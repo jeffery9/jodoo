@@ -24,18 +24,19 @@ public final class Values {
             String seg = segs[i];
             Model m = env.reg.model(curModel);
             if (m == null) return List.of();
-            FieldDef f = m.fields.get(seg);
-            if (f == null) return List.of();
+            boolean pseudoId = i == 0 && "id".equals(seg);
+            FieldDef f = pseudoId ? null : m.fields.get(seg);
+            if (f == null && !pseudoId) return List.of();
             List<Object> next = new ArrayList<>();
             for (Object o : current) {
                 if (!(o instanceof Integer rid)) continue;
-                Object v = env.read(curModel, rid, seg);
+                Object v = pseudoId ? rid : env.read(curModel, rid, seg);
                 if (v == null) continue;
-                if (f.type.isRelational()) next.addAll(idsOf(v));
+                if (f != null && f.type.isRelational()) next.addAll(idsOf(v));
                 else next.add(v);
             }
             current = next;
-            if (f.type.isRelational()) curModel = f.comodel;
+            if (f != null && f.type.isRelational()) curModel = f.comodel;
             if (current.isEmpty()) break;
         }
         return current;

@@ -76,11 +76,11 @@ public final class Assert {
             throw new AssertionError("expected <" + actual + "> to contain <" + element + ">");
     }
 
-    public static void throwsOf(Class<? extends Throwable> type, ThrowingRunnable fn) {
+    public static Throwable throwsOf(Class<? extends Throwable> type, ThrowingRunnable fn) {
         try {
             fn.run();
         } catch (Throwable t) {
-            if (type.isInstance(t)) return;
+            if (type.isInstance(t)) return t;
             throw new AssertionError("expected " + type.getSimpleName() + " but got " + t, t);
         }
         throw new AssertionError("expected " + type.getSimpleName() + " but nothing was thrown");

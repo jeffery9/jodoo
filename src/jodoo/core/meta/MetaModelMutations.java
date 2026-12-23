@@ -29,8 +29,19 @@ public final class MetaModelMutations {
     public Registry create(String model, Map<String, Object> vals) throws Exception {
         List<ModelDef> next = mgr.declarativeDefs();
         switch (model) {
-            case MetaModelDefs.IR_MODEL -> next.add(MetaModelCodec.decodeModelDef(
-                    vals, list(vals, "fields"), list(vals, "constraints"), meta.modelNames()));
+            case MetaModelDefs.IR_MODEL -> {
+                ModelDef def = MetaModelCodec.decodeModelDef(
+                        vals, list(vals, "fields"), list(vals, "constraints"), meta.modelNames());
+                if (!def.name.isEmpty()) {
+                    for (ModelDef existing : mgr.baseDefs())
+                        if (existing.name.equals(def.name))
+                            throw new IllegalArgumentException("model already exists: " + def.name);
+                    for (ModelDef existing : next)
+                        if (existing.name.equals(def.name))
+                            throw new IllegalArgumentException("model already exists: " + def.name);
+                }
+                next.add(def);
+            }
             case MetaModelDefs.IR_MODEL_FIELD -> {
                 String target = targetOf(vals.get("model_id"));
                 FieldDef f = MetaModelCodec.decodeField(vals, meta.modelNames());

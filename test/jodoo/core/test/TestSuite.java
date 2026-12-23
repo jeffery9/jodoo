@@ -7,6 +7,7 @@ public final class TestSuite {
     private TestSuite() {}
 
     public static final List<Class<?>> CLASSES = List.of(
+            BddScenarioTest.class,
             MetadataTest.class,
             ValuesJsonTest.class,
             ExprDomainTest.class,
