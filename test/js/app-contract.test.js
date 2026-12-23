@@ -58,8 +58,9 @@ test("Shell keeps addon contracts while runtime owns components and view constru
     && chrome.includes("delegate("), "runtime must own composable shell chrome");
   assert.ok(view.includes("renderToken") && view.includes("gate"),
     "runtime must own async generation tokens");
-  assert.ok(view.includes("sdk.ArchCompiler.fields") && view.includes("class ViewBuilder")
-    && view.includes("class ViewComponent"), "runtime must build views from semantic IR");
+  assert.ok(view.includes("sdk.ArchCompiler.compile") && view.includes("class ViewBuilder")
+    && view.includes("class Controller") && view.includes("class View")
+    && view.includes("class WithSearch"), "runtime must build views from semantic IR");
   assert.ok(form.includes("ArchCompiler.layout") && form.includes("onchange.run")
     && form.includes("runtime.widgets.html"), "form component must use runtime widgets");
   assert.ok(list.includes("readGroup") && list.includes("exportCsv"),

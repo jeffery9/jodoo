@@ -33,8 +33,20 @@
 
   sdk.Registry = Registry;
   sdk.registry = {
+    category: Registry.category,
     field: Registry.category("field"),
+    fields: Registry.category("fields"),
+    view: Registry.category("views"),
+    views: Registry.category("views"),
     renderer: Registry.category("renderer"),
-    action: Registry.category("action")
+    renderers: Registry.category("renderers"),
+    action: Registry.category("action"),
+    actions: Registry.category("actions"),
+    actionHandlers: Registry.category("actionHandlers"),
+    error_handlers: Registry.category("error_handlers"),
+    systray: Registry.category("systray"),
+    services: Registry.category("services"),
+    formatter: Registry.category("formatters"),
+    formatters: Registry.category("formatters")
   };
 })();

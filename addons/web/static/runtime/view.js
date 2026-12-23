@@ -4,8 +4,8 @@
   const sdk = window.jodooSDK;
   const escapeHtml = runtime.escapeHtml;
 
-  /** Base class for Odoo view components with shared semantic helpers. */
-  class ViewComponent extends runtime.Component {
+  /** OWCS view Controller identity: stable patch target for all built-in and custom views. */
+  class Controller extends runtime.Component {
     constructor(props, env) {
       super(props, env);
       this.viewType = this.constructor.viewType || (props && props.viewType) || "";
@@ -141,12 +141,191 @@
     }
   }
 
+  const ViewComponent = Controller;
+
   function writeStore(store, patch) {
     if (store && typeof store.patch === "function") return store.patch(patch);
     return Object.assign(store || {}, patch);
   }
 
-  /** Builds and mounts view components from the semantic view registry. */
+  /* -------------------------------------------------------------------------
+   * OWCS §6 View System: identity-bearing View -> descriptor -> Controller ->
+   * fixed WithSearch stack. Presentation stays replaceable; addressing points
+   * (classes, js_class keys, descr.props() chain) are preserved for addons.
+   * ------------------------------------------------------------------------- */
+  const viewsRegistry = sdk.registry.category("views");
+
+  /** Base arch parser for custom view descriptions (OWCS §11 ArchParser). */
+  class ArchParser {
+    parse(arch, relatedModels, resModel) {
+      return { arch: arch, relatedModels: relatedModels || {}, resModel: resModel };
+    }
+  }
+
+  /** Presentation base class; safe to replace without touching view identity. */
+  class Renderer extends runtime.Component {}
+
+  /** Fixed search layer component composing the descriptor's Controller. */
+  class WithSearch extends runtime.Component {
+    static get viewType() { return "with-search"; }
+    html() { return '<div class="o_with_search" data-slot="controller"></div>'; }
+  }
+
+  function archJsClass(arch) {
+    const match = String(arch || "").match(/<[^>]*\bjs_class\s*=\s*["']([^"']+)["']/);
+    return match ? match[1] : null;
+  }
+
+  function defaultViewProps(viewProps, descr, config) {
+    void config;
+    let archInfo = null;
+    if (viewProps && typeof viewProps.arch === "string" && viewProps.arch.trim()) {
+      try { archInfo = sdk.ArchCompiler.compile(viewProps.arch, null); }
+      catch (e) { archInfo = null; }
+    }
+    return Object.assign({}, viewProps, {
+      archInfo: archInfo !== null ? archInfo : { type: descr.type }
+    });
+  }
+
+  function wrapViewRegistry(type) {
+    const Ctor = runtime.viewRegistry.find(type);
+    if (typeof Ctor !== "function") return null;
+    return {
+      type: type,
+      Controller: Ctor,
+      ArchParser: ArchParser,
+      props: defaultViewProps
+    };
+  }
+
+  /** Registers a full OWCS view description under its js_class key and type alias. */
+  function registerViewDescription(key, description, options) {
+    const descr = description || {};
+    const opt = options || {};
+    const type = descr.type || key;
+    if (typeof type !== "string" || !type)
+      throw new Error("view description requires a type");
+    if (typeof descr.Controller !== "function")
+      throw new Error("view description requires a Controller");
+    if (!descr.props) descr.props = defaultViewProps;
+    descr.type = type;
+    if (key && key !== type) viewsRegistry.add(key, descr, { force: true });
+    viewsRegistry.add(type, descr, { force: true });
+    runtime.viewRegistry.add(type, descr.Controller,
+      { force: true, sequence: Number.isFinite(opt.sequence) ? opt.sequence : 50 });
+    return descr;
+  }
+
+  /** Resolves a view description by js_class first, then by view type. */
+  function resolveViewDescription(propsOrType) {
+    const props = typeof propsOrType === "string" ? { type: propsOrType } : (propsOrType || {});
+    const type = props.type;
+    const jsClass = props.js_class || archJsClass(props.arch);
+    if (jsClass && viewsRegistry.contains(jsClass)) return viewsRegistry.get(jsClass);
+    if (type && viewsRegistry.contains(type)) return viewsRegistry.get(type);
+    const wrapped = type ? wrapViewRegistry(type) : null;
+    if (wrapped) viewsRegistry.add(type, wrapped, { force: true });
+    return wrapped;
+  }
+
+  /** OWCS §13.1 view_description projection of a get_views / load_views payload. */
+  function normalizeViewDescription(data) {
+    const raw = data || {};
+    const views = Object.create(null);
+    for (const [type, desc] of Object.entries(raw.views || {})) {
+      const view = Object.assign({}, desc || {});
+      if (view.toolbar !== undefined) {
+        view.actionMenus = view.toolbar;
+        delete view.toolbar;
+      }
+      if (view.filters !== undefined) {
+        view.irFilters = view.filters;
+        delete view.filters;
+      }
+      views[type] = view;
+    }
+    if (raw.filters && views.search && views.search.irFilters === undefined)
+      views.search.irFilters = raw.filters;
+    return {
+      fields: raw.fields || {},
+      relatedModels: raw.relatedModels || raw.models || {},
+      views: views
+    };
+  }
+
+  /** OWCS View: setup validation, willStart loading, prop-change reload and descriptor chain. */
+  class View {
+    constructor(props, env) {
+      this.loadCount = 0;
+      this.descr = null;
+      this.controller = null;
+      this.withSearch = null;
+      this.setup(props || {}, env || {});
+    }
+
+    setup(props, env) {
+      if (!props || typeof props.resModel !== "string" || !props.resModel)
+        throw new Error("View requires resModel");
+      if (typeof props.type !== "string" || !props.type)
+        throw new Error("View requires type");
+      if ((props.arch === undefined) !== (props.fields === undefined))
+        throw new Error("View requires arch and fields to be supplied together");
+      if ((props.searchViewArch === undefined) !== (props.searchViewFields === undefined))
+        throw new Error("View requires searchViewArch and searchViewFields to be supplied together");
+      this.props = props;
+      this.env = env || {};
+    }
+
+    /** WCR-VIEW-002: initial view loading happens in willStart via loadView(props). */
+    willStart() { return this.loadView(this.props); }
+
+    /** WCR-VIEW-004/005/006: descriptor props hook, descr.Controller and fixed WithSearch. */
+    loadView(props) {
+      const descr = resolveViewDescription(props);
+      if (!descr || typeof descr.Controller !== "function")
+        throw new Error("unknown view type: " + (props && props.type));
+      const viewProps = typeof descr.props === "function"
+        ? descr.props(Object.assign({}, props), descr, this.env)
+        : Object.assign({}, props);
+      const Ctor = descr.Controller;
+      this.descr = descr;
+      this.controllerProps = viewProps;
+      this.controller = new Ctor(viewProps, this.env);
+      this.withSearch = new WithSearch(Object.assign({}, viewProps, { descr: descr }), this.env);
+      this.withSearch.add(this.controller, "controller");
+      this.loadCount++;
+      return Promise.resolve(descr);
+    }
+
+    /** WCR-VIEW-003: reload only on arch, type or resModel changes, never for search keys. */
+    updateProps(nextProps) {
+      const prev = this.props || {};
+      const next = nextProps || {};
+      if (prev.arch !== next.arch || prev.type !== next.type || prev.resModel !== next.resModel) {
+        this.setup(next, this.env);
+        return this.willStart();
+      }
+      this.props = next;
+      if (this.withSearch) this.withSearch.props = Object.assign({}, this.withSearch.props, next);
+      return Promise.resolve(this.descr);
+    }
+
+    mount(container) {
+      if (!this.withSearch) this.willStart();
+      this.withSearch.mount(container);
+      return this;
+    }
+    unmount() {
+      if (this.withSearch) this.withSearch.unmount();
+      this.withSearch = null;
+      this.controller = null;
+      return this;
+    }
+    get current() { return this.controller; }
+  }
+
+  /** Builds and mounts view components through the canonical OWCS view stack. */
   class ViewBuilder {
     constructor(env, gate) {
       this.env = env;
@@ -155,10 +334,12 @@
         serviceGate = env.get("gate");
       this.gate = gate || serviceGate || null;
       this.currentView = null;
+      this.currentOWCSView = null;
       this.token = 0;
     }
     register(type, ComponentClass, options) {
       runtime.viewRegistry.add(type, ComponentClass, options);
+      registerViewDescription(type, { type: type, Controller: ComponentClass }, options);
       return this;
     }
     available() { return runtime.viewRegistry.keys(); }
@@ -173,7 +354,8 @@
       return this.token;
     }
     build(type, context) {
-      const Ctor = runtime.viewRegistry.find(type);
+      const descr = resolveViewDescription(type);
+      const Ctor = descr && descr.Controller;
       if (typeof Ctor !== "function") throw new Error("unknown view type: " + type);
       const props = Object.assign({}, context || {}, {
         env: this.env, viewType: type, builder: this, gate: this.gate
@@ -193,23 +375,78 @@
     mount(type, context, container) {
       this.destroy();
       const token = this.nextToken();
-      const instance = this.build(type, context);
+      const ctx = context || {};
+      if (!ctx.model && !ctx.resModel) {
+        const legacy = this.build(type, ctx);
+        legacy.renderToken = token;
+        this.currentView = legacy;
+        legacy.mount(container);
+        return legacy;
+      }
+      const known = ctx.views || {};
+      const arch = known[type] && typeof known[type].arch === "string"
+        ? known[type].arch : "";
+      const search = known.search;
+      const searchArch = search && typeof search.arch === "string" ? search.arch : undefined;
+      const viewProps = Object.assign({}, ctx, {
+        resModel: ctx.model,
+        type: type,
+        viewType: type,
+        arch: arch,
+        fields: ctx.fields || {},
+        searchViewArch: searchArch,
+        searchViewFields: searchArch !== undefined ? (ctx.fields || {}) : undefined,
+        js_class: archJsClass(arch) || undefined,
+        env: this.env,
+        builder: this,
+        gate: this.gate
+      });
+      const view = new View(viewProps, this.env);
+      view.willStart();
+      const instance = view.controller;
       instance.renderToken = token;
+      view.mount(container);
       this.currentView = instance;
-      instance.mount(container);
+      this.currentOWCSView = view;
       return instance;
     }
     destroy() {
-      if (this.currentView) {
-        this.currentView.unmount();
-        this.currentView = null;
-      }
+      if (this.currentOWCSView) this.currentOWCSView.unmount();
+      else if (this.currentView) this.currentView.unmount();
+      this.currentView = null;
+      this.currentOWCSView = null;
       this.nextToken();
     }
     current() { return this.currentView; }
   }
 
+  for (const type of ["search", "list", "form", "kanban", "graph", "pivot", "calendar", "dashboard"]) {
+    const descr = wrapViewRegistry(type);
+    if (descr) registerViewDescription(type, descr);
+  }
+
+  if (sdk && typeof sdk.define === "function") {
+    sdk.define("web.View", [], () => View);
+    sdk.define("web.WithSearch", [], () => WithSearch);
+    sdk.define("web.Controller", [], () => Controller);
+    sdk.define("web.Renderer", [], () => Renderer);
+    sdk.define("web.ArchParser", [], () => ArchParser);
+    sdk.define("web.viewsRegistry", [], () => viewsRegistry);
+  }
+  if (window.odoo && typeof window.odoo === "object")
+    Object.assign(window.odoo, { View, WithSearch, Controller, Renderer,
+      ArchParser, registry: sdk.registry, views: viewsRegistry });
+
+  runtime.View = View;
+  runtime.WithSearch = WithSearch;
+  runtime.Controller = Controller;
   runtime.ViewComponent = ViewComponent;
+  runtime.Renderer = Renderer;
+  runtime.ArchParser = ArchParser;
+  runtime.viewsRegistry = viewsRegistry;
+  runtime.registerViewDescription = registerViewDescription;
+  runtime.resolveViewDescription = resolveViewDescription;
+  runtime.normalizeViewDescription = normalizeViewDescription;
   runtime.ViewBuilder = ViewBuilder;
   runtime.writeStore = writeStore;
 })();

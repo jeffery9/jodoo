@@ -165,7 +165,24 @@ public final class WebClientProtocol {
         if (user.get("login") != null) out.put("login", user.get("login"));
         if (user.get("company_id") != null) out.put("company_id", user.get("company_id"));
         out.put("user_context", Map.of("lang", "en_US", "uid", uid));
+        out.put("view_info", viewInfo(root));
         return out;
+    }
+
+    /** OWCS §13.1 view_type_domain: open set built from installed view types. */
+    private Map<String, Object> viewInfo(Env root) {
+        Map<String, Object> info = new LinkedHashMap<>();
+        for (String type : IrDefs.VIEW_TYPES)
+            if (!"qweb".equals(type) && !"card".equals(type))
+                info.put(type, Map.of("multi_record", !"form".equals(type)));
+        if (root.reg.model(IrDefs.IR_UI_VIEW) != null)
+            for (Map<String, Object> row : root.searchRead(IrDefs.IR_UI_VIEW,
+                    List.of(), List.of("type"))) {
+                String type = String.valueOf(row.get("type"));
+                if (!"qweb".equals(type) && !"card".equals(type))
+                    info.putIfAbsent(type, Map.of("multi_record", !"form".equals(type)));
+            }
+        return info;
     }
 
     // ---------- profile ----------
@@ -464,22 +481,34 @@ public final class WebClientProtocol {
         Env env = env(uid(q));
         checkModelRead(env, model);
         Env root = root(manager, store);
+        Map<String, Object> info = viewInfo(root);
         Set<String> visible = visibleFields(env, model);
         Map<String, Object> views = new LinkedHashMap<>();
+        Map<String, Object> models = new LinkedHashMap<>();
+        models.put(model, Map.of("fields",
+                filterFields(ModelIntrospector.fieldsGet(env.reg, model), visible)));
         for (String type : csv(q.getOrDefault("views", "list,form,search"))) {
-            if (!IrDefs.VIEW_TYPES.contains(type))
+            if (!info.containsKey(type))
                 throw new IllegalArgumentException("unknown view type: " + type);
+            Map<String, Object> descriptor;
             try {
-                views.put(type, root.reg.model(IrDefs.IR_UI_VIEW) != null
+                descriptor = root.reg.model(IrDefs.IR_UI_VIEW) != null
                         ? ViewService.getView(root, model, type, null)
-                        : Map.of("model", model, "type", type, "arch", ""));
+                        : Map.of("id", 0, "model", model, "type", type, "arch", "");
             } catch (IllegalArgumentException noView) {
-                views.put(type, Map.of("model", model, "type", type, "arch", ""));
+                descriptor = Map.of("id", 0, "model", model, "type", type, "arch", "");
             }
+            Map<String, Object> desc = new LinkedHashMap<>(descriptor);
+            Map<String, Object> viewModels = new LinkedHashMap<>();
+            viewModels.put(model, new ArrayList<>(visible));
+            collectRelatedModels(env, model, visible, viewModels, models);
+            desc.put("models", viewModels);
+            views.put(type, desc);
         }
         Map<String, Object> fields = filterFields(ModelIntrospector.fieldsGet(env.reg, model), visible);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("views", views);
+        out.put("models", models);
         out.put("fields", fields);
         out.put("generation", env.reg.generation);
         out.put("filters", defaultFilters(fields));
@@ -517,6 +546,23 @@ public final class WebClientProtocol {
     private void checkModelRead(Env env, String model) {
         if (acl != null && env.uid != Env.SUPERUSER_ID)
             acl.checkModel(env, model, "read");
+    }
+
+    /** OWCS §13.1 view_descriptor.models: related models and their visible field names. */
+    private void collectRelatedModels(Env env, String model, Set<String> visible,
+                                      Map<String, Object> viewModels,
+                                      Map<String, Object> models) {
+        Map<String, Object> fields = ModelIntrospector.fieldsGet(env.reg, model);
+        for (String name : visible) {
+            Object raw = fields.get(name);
+            if (!(raw instanceof Map<?, ?> fm)) continue;
+            Object comodel = fm.get("comodel");
+            if (!(comodel instanceof String rel) || env.reg.model(rel) == null) continue;
+            Set<String> relVisible = visibleFields(env, rel);
+            viewModels.put(rel, new ArrayList<>(relVisible));
+            models.putIfAbsent(rel, Map.of("fields",
+                    filterFields(ModelIntrospector.fieldsGet(env.reg, rel), relVisible)));
+        }
     }
 
     private Set<String> visibleFields(Env env, String model) {

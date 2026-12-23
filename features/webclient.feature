@@ -418,3 +418,12 @@ Feature: Web application module and complete webclient protocol
     Then the view switcher offers only switchable main view types without search
     And attempting to switch to the search view is rejected
     And the search view still configures the control panel filters and group-bys
+
+  Scenario: The webclient fully implements the OWCS view system and view data contracts
+    Given a full res-enabled runtime with the installed web application
+    When I request the session, view descriptors and view runtime modules
+    Then the runtime preserves the View, descriptor, Controller and WithSearch identity stack
+    And View setup validates resModel, type, arch/fields and searchViewArch/searchViewFields pairings
+    And willStart loads the view and prop changes reload only on arch, type or resModel
+    And descriptor props hooks and Controller components drive the fixed WithSearch layer
+    And view_info and load_views expose the normative view and field metadata contracts

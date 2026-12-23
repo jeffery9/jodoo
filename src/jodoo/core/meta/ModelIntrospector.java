@@ -37,21 +37,7 @@ public final class ModelIntrospector {
         Map<String, Object> out = new LinkedHashMap<>();
         for (FieldDef f : m.fields.values()) {
             Map<String, Object> meta = new LinkedHashMap<>();
-            meta.put("type", f.type.name().toLowerCase(Locale.ROOT));
-            meta.put("string", f.label);
-            meta.put("required", f.required);
-            meta.put("readonly", f.readonly);
-            meta.put("compute", f.compute != null);
-            meta.put("store", f.store);
-            if (!f.depends.isEmpty()) meta.put("depends", f.depends);
-            meta.put("ondelete", f.ondelete == null ? null : f.ondelete.name());
-            meta.put("proxy", m.isProxyField(f.name));
-            if (m.proxyOf(f.name) != null)
-                meta.put("related", m.proxyOf(f.name)[1] + "." + m.proxyOf(f.name)[2]);
-            if (f.defaultValue != null) meta.put("default", f.defaultValue);
-            if (f.comodel != null) meta.put("comodel", f.comodel);
-            if (f.inverse != null) meta.put("inverse", f.inverse);
-            if (!f.selection.isEmpty()) meta.put("selection", f.selection);
+            populate(meta, m, f);
             out.put(f.name, meta);
         }
         return out;
@@ -64,23 +50,35 @@ public final class ModelIntrospector {
         Map<String, Object> out = new LinkedHashMap<>();
         for (FieldDef f : m.fields.values()) {
             Map<String, Object> meta = new LinkedHashMap<>();
-            meta.put("type", f.type.name().toLowerCase(Locale.ROOT));
-            meta.put("string", f.label);
-            meta.put("required", f.required);
-            meta.put("readonly", f.readonly);
-            meta.put("compute", f.compute != null);
-            meta.put("store", f.store);
-            if (!f.depends.isEmpty()) meta.put("depends", f.depends);
-            meta.put("ondelete", f.ondelete == null ? null : f.ondelete.name());
-            meta.put("proxy", m.isProxyField(f.name));
-            if (m.proxyOf(f.name) != null)
-                meta.put("related", m.proxyOf(f.name)[1] + "." + m.proxyOf(f.name)[2]);
-            if (f.defaultValue != null) meta.put("default", f.defaultValue);
-            if (f.comodel != null) meta.put("comodel", f.comodel);
-            if (f.inverse != null) meta.put("inverse", f.inverse);
-            if (!f.selection.isEmpty()) meta.put("selection", f.selection);
+            populate(meta, m, f);
             out.put(f.name, meta);
         }
         return out;
+    }
+
+    /** OWCS §13.1 field_metadata projection: name/type plus Odoo capability flags. */
+    private static void populate(Map<String, Object> meta, Model m, FieldDef f) {
+        meta.put("name", f.name);
+        meta.put("type", f.type.name().toLowerCase(Locale.ROOT));
+        meta.put("string", f.label);
+        meta.put("required", f.required);
+        meta.put("readonly", f.readonly);
+        meta.put("compute", f.compute != null);
+        meta.put("store", f.store);
+        meta.put("searchable", f.store);
+        meta.put("sortable", f.store);
+        meta.put("groupable", f.store);
+        if (f.comodel != null) {
+            meta.put("comodel", f.comodel);
+            if (f.type.isRelational()) meta.put("relation", f.comodel);
+        }
+        if (!f.depends.isEmpty()) meta.put("depends", f.depends);
+        meta.put("ondelete", f.ondelete == null ? null : f.ondelete.name());
+        meta.put("proxy", m.isProxyField(f.name));
+        if (m.proxyOf(f.name) != null)
+            meta.put("related", m.proxyOf(f.name)[1] + "." + m.proxyOf(f.name)[2]);
+        if (f.defaultValue != null) meta.put("default", f.defaultValue);
+        if (f.inverse != null) meta.put("inverse", f.inverse);
+        if (!f.selection.isEmpty()) meta.put("selection", f.selection);
     }
 }

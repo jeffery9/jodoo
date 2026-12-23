@@ -24,6 +24,11 @@
     if (typeof name !== "string" || !name || value === undefined || value === null) return false;
     if (kind === "shell" || kind === "shell_surface" || kind === "surface")
       return runtime.registerShellSurface(name, value, options);
+    if ((kind === "view" || kind === "views") && typeof value === "object"
+        && value !== null && (typeof value.Controller === "function" || typeof value.type === "string")) {
+      runtime.registerViewDescription(name, value, options);
+      return true;
+    }
     const registry = REGISTRY_BY_KIND[kind] && REGISTRY_BY_KIND[kind]();
     if (!registry) return false;
     registry.add(name, value, options);

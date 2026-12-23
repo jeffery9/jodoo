@@ -123,5 +123,99 @@
     read(el) { return el.value === "" ? null : Number(el.value); }
   });
 
+  /* --- OWCS §13.1 field_format_registry: canonical formatter exports and 22 keys --- */
+  const formatters = Object.create(null);
+  const sdk = window.jodooSDK;
+  const canonicalFormatters = sdk && sdk.registry ? sdk.registry.category("formatters") : null;
+
+  function isEmpty(value) { return value === null || value === undefined || value === ""; }
+  function extractOptions(spec) {
+    const s = spec || {};
+    return Object.assign({}, s.options || {}, s.attrs || {});
+  }
+  function num(value) {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : 0;
+  }
+  function fixed(value, digits) {
+    return num(value).toFixed(Math.max(0, Math.min(10, Number(digits) || 2)));
+  }
+
+  formatters.extractOptions = extractOptions;
+  formatters.formatBinary = (v) => isEmpty(v) ? ""
+    : (typeof v === "string" ? v : "[binary " + (v.size || 0) + " bytes]");
+  formatters.formatBoolean = (v) => v === true || v === "true" || v === 1 ? "Yes" : "No";
+  formatters.formatChar = (v) => isEmpty(v) ? "" : String(v);
+  formatters.formatText = formatters.formatChar;
+  formatters.formatHtml = formatters.formatChar;
+  formatters.formatDate = (v) => isEmpty(v) ? "" : String(v).slice(0, 10);
+  formatters.formatDateTime = (v) => isEmpty(v) ? "" : String(v).slice(0, 16).replace("T", " ");
+  formatters.formatInteger = (v) => isEmpty(v) ? "" : String(Math.trunc(num(v)));
+  formatters.formatFloat = (v, meta, opts) => isEmpty(v) ? ""
+    : fixed(v, opts && opts.digits !== undefined ? opts.digits : (meta && meta.digits ? meta.digits[1] : 2));
+  formatters.formatFloatFactor = (v, meta, opts) => isEmpty(v) ? ""
+    : fixed(num(v) * (opts && opts.factor ? Number(opts.factor) : 1), 2);
+  formatters.formatDuration = (v) => {
+    if (isEmpty(v)) return "";
+    const total = Math.round(num(v) * 60);
+    const sign = total < 0 ? "-" : "";
+    const abs = Math.abs(total);
+    return sign + Math.floor(abs / 60) + ":" + String(abs % 60).padStart(2, "0");
+  };
+  formatters.formatFloatTime = formatters.formatDuration;
+  formatters.formatSelection = (v, meta) => {
+    if (isEmpty(v)) return "";
+    for (const [code, label] of selectionOptions(meta))
+      if (String(code) === String(v)) return String(label);
+    return String(v);
+  };
+  formatters.formatMany2one = (v) => {
+    if (isEmpty(v)) return "";
+    if (!Array.isArray(v)) return String(v);
+    const label = !isEmpty(v[1]) ? v[1] : (!isEmpty(v[0]) ? v[0] : "");
+    return String(label);
+  };
+  formatters.formatX2many = (v) => isEmpty(v) ? ""
+    : (Array.isArray(v) ? String(v.length) : String(v));
+  formatters.formatMonetary = (v, meta, opts) => isEmpty(v) ? ""
+    : (opts && opts.symbol ? opts.symbol : "") + formatters.formatFloat(v, meta, opts);
+  formatters.formatPercentage = (v) => isEmpty(v) ? "" : fixed(num(v) * 100, 1) + "%";
+  formatters.formatReference = (v) => isEmpty(v) ? ""
+    : (Array.isArray(v) ? String(v[1] || "") : String(v));
+  formatters.formatMany2oneReference = (v) => isEmpty(v) ? "" : String(v);
+  formatters.formatJson = (v) => isEmpty(v) ? ""
+    : (typeof v === "string" ? v : JSON.stringify(v));
+  formatters.formatProperties = formatters.formatJson;
+
+  const FORMATTER_KEYS = {
+    binary: formatters.formatBinary, boolean: formatters.formatBoolean,
+    char: formatters.formatChar, date: formatters.formatDate,
+    datetime: formatters.formatDateTime, float: formatters.formatFloat,
+    float_factor: formatters.formatFloatFactor, float_time: formatters.formatFloatTime,
+    html: formatters.formatHtml, integer: formatters.formatInteger,
+    json: formatters.formatJson, many2one: formatters.formatMany2one,
+    many2one_reference: formatters.formatMany2oneReference,
+    one2many: formatters.formatX2many, many2many: formatters.formatX2many,
+    monetary: formatters.formatMonetary, percentage: formatters.formatPercentage,
+    properties: formatters.formatProperties,
+    properties_definition: formatters.formatProperties,
+    reference: formatters.formatReference, selection: formatters.formatSelection,
+    text: formatters.formatText
+  };
+  for (const [key, fn] of Object.entries(FORMATTER_KEYS)) {
+    runtime.formatterRegistry.add(key, fn);
+    if (canonicalFormatters) canonicalFormatters.add(key, fn, { force: true });
+  }
+
+  format = function format(value, meta) {
+    if (value === null || value === undefined || value === "") return "";
+    const m = meta || {};
+    const formatter = (canonicalFormatters && canonicalFormatters.get(m.type))
+      || runtime.formatterRegistry.find(m.type);
+    if (typeof formatter === "function") return formatter(value, m, extractOptions(meta));
+    return String(value);
+  };
+
+  runtime.formatters = formatters;
   runtime.widgets = { register, get, html, read, format };
 })();

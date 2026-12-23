@@ -789,7 +789,8 @@ public class WebClientBddTest {
             isTrue(registry.contains(token), "missing runtime registry capability: " + token);
         for (String token : List.of("register(", "many2one", "selection", "format("))
             isTrue(widgets.contains(token), "missing field widget capability: " + token);
-        for (String token : List.of("class ViewComponent", "class ViewBuilder", "build(", "mount("))
+        for (String token : List.of("class Controller", "class View", "class WithSearch",
+                "class ViewBuilder", "build(", "mount("))
             isTrue(view.contains(token), "missing view builder capability: " + token);
         for (String type : List.of("search-view", "list-view", "form-view",
                 "kanban-view", "chart-view"))
@@ -1339,6 +1340,68 @@ public class WebClientBddTest {
         String suite = Files.readString(Path.of("test/js/app-runtime.test.js"));
         isTrue(suite.contains("view switching excludes the search view"),
                 "missing executable view-switching contract");
+    }
+
+    @Test("Given a full res-enabled runtime; when I request session and view descriptors; then the OWCS view stack identity and view data contracts are implemented")
+    public void owcsViewSystemAndDataContracts() throws Exception {
+        Map<String, Object> sess = json(get("/web/session", "uid=1"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> viewInfo = (Map<String, Object>) sess.get("view_info");
+        notNull(viewInfo);
+        notNull(viewInfo.get("form"));
+        notNull(viewInfo.get("list"));
+        notNull(viewInfo.get("search"));
+        eq(viewInfo.containsKey("qweb"), false);
+
+        WebApp.Response loaded = get("/web/dataset/load_views",
+                "model=" + ResDefs.RES_PARTNER + "&views=list,form,search&uid=1");
+        eq(loaded.status(), 200);
+        Map<String, Object> out = json(loaded);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> views = (Map<String, Object>) out.get("views");
+        for (String type : List.of("list", "form", "search")) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> desc = (Map<String, Object>) views.get(type);
+            notNull(desc);
+            isTrue(desc.get("arch") instanceof String, type + " descriptor must carry arch");
+            notNull(desc.get("id"));
+            eq(desc.get("model"), ResDefs.RES_PARTNER);
+            @SuppressWarnings("unchecked")
+            Map<String, Object> models = (Map<String, Object>) desc.get("models");
+            notNull(models);
+            isTrue(models.get(ResDefs.RES_PARTNER) instanceof List<?>,
+                    type + " descriptor must list primary model fields");
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> models = (Map<String, Object>) out.get("models");
+        notNull(models);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> primary = (Map<String, Object>) models.get(ResDefs.RES_PARTNER);
+        notNull(primary);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> fields = (Map<String, Object>) primary.get("fields");
+        notNull(fields);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> name = (Map<String, Object>) fields.get("name");
+        notNull(name);
+        eq(name.get("name"), "name");
+        eq(name.get("type"), "char");
+        notNull(name.get("searchable"));
+        notNull(name.get("sortable"));
+        notNull(name.get("groupable"));
+
+        String sdkRegistry = get("/web/sdk/registry.js", null).body();
+        isTrue(sdkRegistry.contains("Registry.category"), "SDK registry must expose canonical categories");
+        String viewJs = get("/web/runtime/view.js", null).body();
+        for (String token : List.of("class View", "willStart()", "loadView(", "updateProps(",
+                "class WithSearch", "class Controller", "class Renderer", "class ArchParser",
+                "registerViewDescription(", "normalizeViewDescription(", "descr.props(",
+                "descr.Controller"))
+            isTrue(viewJs.contains(token), "missing OWCS view identity: " + token);
+        String spec = Files.readString(Path.of("test/js/view-spec.test.js"));
+        for (String token : List.of("WCR-VIEW-001", "WCR-VIEW-002", "WCR-VIEW-003",
+                "WCR-VIEW-004", "WCR-VIEW-005", "WCR-VIEW-006", "§13.1"))
+            isTrue(spec.contains(token), "missing executable OWCS view contract: " + token);
     }
 
     private static void irFieldNames(Map<String, Object> node, List<String> out) {
