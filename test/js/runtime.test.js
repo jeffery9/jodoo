@@ -151,3 +151,148 @@ test("Application installs the bridge, exports CSV and renders notification cent
   assert.equal(h.byId("drawer").hidden, false);
   assert.match(h.html("drawer"), /Notification center/);
 });
+
+test("Progressive shell outlets bind real DOM regions and support addon takeover or fallback", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const services = new h.sdk.services.constructor();
+  const initialContent = h.html("content");
+  const outlets = runtime.installShellOutlets(services, { state: {} });
+  assert.equal(outlets.outlets.size, 8);
+  assert.equal(h.byId("content").dataset.shellActive, "native");
+  assert.equal(h.html("content"), initialContent, "native surfaces must not clobber existing DOM");
+
+  runtime.registerShellSurface(runtime.SHELL_SURFACES.WORKSPACE,
+    () => '<div class="addon-workspace">addon workspace</div>', { sequence: 20 });
+  outlets.refresh();
+  assert.equal(h.byId("content").dataset.shellActive, "addon");
+  assert.match(h.html("content"), /addon-workspace/);
+
+  runtime.removeShellSurface(runtime.SHELL_SURFACES.WORKSPACE);
+  outlets.refresh();
+  assert.equal(h.byId("content").dataset.shellActive, "fallback");
+  assert.match(h.html("content"), /data-surface-fallback="chrome.workspace"/);
+  assert.match(h.html("content"), /data-fallback-reason="unimplemented-shell-surface"/);
+  assert.deepEqual(JSON.parse(JSON.stringify(runtime.missingCoreShellSurfaces())), ["chrome.workspace"]);
+  runtime.registerCoreShellSurfaces();
+  outlets.refresh();
+  assert.equal(h.byId("content").dataset.shellActive, "native");
+});
+
+test("View and client action surface resolution drives handoff and fallback notices", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  assert.equal(runtime.resolveViewSurface("tree").viewType, "list");
+  assert.equal(runtime.resolveViewSurface("list").surface, "view.list");
+  assert.equal(runtime.resolveViewSurface("map"), null);
+  assert.equal(runtime.resolveClientActionSurface("missing.tag"), null);
+  runtime.actionRegistry.add("todo.custom", { mount() {} });
+  assert.equal(runtime.resolveClientActionSurface("todo.custom").surface, "action.todo.custom");
+  assert.match(runtime.fallbackNoticeHtml("view.map", "unimplemented-view-type", "/web?webclient=core"),
+    /data-surface-fallback="view.map"/);
+
+  const url = runtime.buildFallbackUrl({
+    action: { type: "ir.actions.client", id: 87 },
+    href: "/web/action-todo.board?menu_id=3"
+  }, { href: "/web/action-todo.board?menu_id=3" });
+  assert.match(url, /^\/web\/action-87\?/);
+  assert.match(url, /menu_id=3/);
+  assert.match(url, /webclient=core/);
+  assert.equal(runtime.isFallbackRequested(url), true);
+  assert.equal(runtime.isFallbackRequested("/web/action-87"), false);
+
+  const storage = new Map();
+  const assigned = [];
+  const env = {
+    href: "/web/action-87?menu_id=3",
+    assign: (target) => assigned.push(target),
+    storage: {
+      getItem: (k) => storage.get(k) || null,
+      setItem: (k, v) => storage.set(k, v)
+    },
+    now: () => 1000
+  };
+  const first = runtime.handoffToFallback({ surface: "action.todo.board" }, env);
+  assert.equal(first.reason, "navigated");
+  assert.equal(assigned.length, 1);
+  assert.equal(runtime.handoffToFallback({ surface: "action.todo.board" }, env).reason, "loop-guard");
+  assert.equal(assigned.length, 1);
+  assert.equal(runtime.handoffToFallback({}, { href: url, assign: (t) => assigned.push(t) }).reason,
+    "already-core");
+});
+
+test("NotificationCenter and session metadata extraction match apps web client semantics", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const center = new runtime.NotificationCenter(3);
+  center.push("First", "info");
+  center.push("Second", "error");
+  assert.equal(center.unreadCount, 2);
+  assert.equal(center.entries()[1].level, "error");
+  center.markAllAsRead();
+  assert.equal(center.unreadCount, 0);
+  center.push("Third", "ok");
+  center.push("Fourth", "warn");
+  assert.equal(center.length, 3);
+  assert.equal(center.entries()[0].message, "Second");
+  center.clearAll();
+  assert.equal(center.length, 0);
+
+  const info = runtime.extractSessionState({
+    uid: 2, name: "Alice", db: "jodoo", company_id: 5,
+    user_companies: { current_company: [4, "A"], allowed_companies: { 4: "A" } },
+    currencies: { 4: "USD" }, user_context: { lang: "en_US" },
+    home_action_id: [42, "Home"], csrf_token: "tok"
+  });
+  assert.equal(info.companyId, 4);
+  assert.equal(info.homeActionId, 42);
+  assert.equal(info.csrfToken, "tok");
+  assert.equal(info.userContext.lang, "en_US");
+  assert.equal(info.userCompanies["4"], "A");
+});
+
+test("Application boot gate, view fallback and notification center actions respond at runtime", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  assert.equal(h.app.shellOutlets.outlets.size, 8);
+  assert.equal(h.byId("content").dataset.shellActive, "native");
+  assert.equal(h.app.state.sessionInfo.homeActionId, null);
+
+  h.app.bridge.registerShellSurface(h.app.runtime.SHELL_SURFACES.WORKSPACE,
+    () => '<p class="bridge-ws">bridge takeover</p>', { sequence: 25 });
+  h.app.shellOutlets.refresh();
+  assert.equal(h.byId("content").dataset.shellActive, "addon");
+  assert.match(h.html("content"), /bridge takeover/);
+  h.app.runtime.removeShellSurface(h.app.runtime.SHELL_SURFACES.WORKSPACE);
+  h.app.shellOutlets.refresh();
+  assert.match(h.html("content"), /data-surface-fallback="chrome.workspace"/);
+  h.app.runtime.registerCoreShellSurfaces();
+  h.app.shellOutlets.refresh();
+
+  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  await h.settle();
+  h.app.state.viewType = "map";
+  h.app.renderActiveView();
+  assert.equal(h.byId("content").dataset.shellActive, "fallback");
+  assert.match(h.html("content"), /data-surface-fallback="view.map"/);
+  assert.match(h.html("content"), /data-fallback-reason="unimplemented-view-type"/);
+
+  h.app.notify("A fresh alert", "warn");
+  h.byId("notification-open").click();
+  assert.match(h.html("drawer"), /A fresh alert/);
+  assert.match(h.html("drawer"), /Mark all as read/);
+  h.byId("drawer").querySelector('[data-action="mark-read"]').click();
+  assert.equal(h.byId("notification-count").textContent, "0");
+  h.byId("drawer").querySelector('[data-action="clear-notifications"]').click();
+  assert.match(h.html("drawer"), /No notifications/);
+});
+
+test("Missing core shell surfaces block application takeover with a handoff notice", () => {
+  const h = createHarness({ handlers: mockBackend(), onBeforeApp(sandbox) {
+    sandbox.jodooRuntime.removeShellSurface(sandbox.jodooRuntime.SHELL_SURFACES.NAVBAR);
+  } });
+  assert.equal(h.calls.length, 0, "boot gate must skip bootstrap RPCs");
+  assert.match(h.html("content"), /data-surface-fallback="chrome.navbar"/);
+  assert.match(h.html("content"), /missing-core-shell-surfaces/);
+  assert.match(h.html("content"), /webclient=core/);
+});

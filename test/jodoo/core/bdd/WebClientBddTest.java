@@ -995,6 +995,66 @@ public class WebClientBddTest {
                 "client must prefer server-compiled IR");
     }
 
+    @Test("Given a full res-enabled runtime; when I request GET /web and the runtime shell module; then shell outlets gate takeover on real DOM regions")
+    public void progressiveShellOutletsTakeOverDomRegions() throws Exception {
+        String html = get("/web", null).body();
+        for (String surface : List.of("chrome.navbar", "chrome.app_switcher", "chrome.control_panel",
+                "chrome.workspace", "chrome.dialogs", "chrome.status_bar",
+                "chrome.command_palette", "chrome.drawer"))
+            isTrue(html.contains("data-shell-surface=\"" + surface + "\""),
+                    "missing shell outlet region: " + surface);
+        String shell = get("/web/runtime/shell.js", null).body();
+        for (String token : List.of("SHELL_SURFACES", "CORE_SHELL_SURFACES", "registerCoreShellSurfaces",
+                "installShellOutlets", "class ShellOutlet", "resolveViewSurface",
+                "resolveClientActionSurface", "fallbackNoticeHtml", "handoffToFallback",
+                "loop-guard", "unimplemented-shell-surface"))
+            isTrue(shell.contains(token), "missing progressive shell contract: " + token);
+        String app = WebBackend.js();
+        for (String token : List.of("installShellOutlets", "missingCoreShellSurfaces", "renderFallback",
+                "resolveViewSurface", "resolveClientActionSurface", "applySessionInfo",
+                "unimplemented-view-type", "unimplemented-client-action",
+                "missing-core-shell-surfaces"))
+            isTrue(app.contains(token), "missing shell orchestration: " + token);
+        String runtimeTests = Files.readString(Path.of("test/js/runtime.test.js"));
+        isTrue(runtimeTests.contains("Progressive shell outlets bind real DOM regions"),
+                "runtime suite must exercise outlet takeover and fallback");
+        isTrue(runtimeTests.contains("Missing core shell surfaces block application takeover"),
+                "runtime suite must exercise the boot takeover gate");
+    }
+
+    @Test("Given a full res-enabled runtime; when I request GET /web and a runtime module; then shell and HTTP security headers are emitted")
+    public void shellEmitsProgressiveAndSecurityHeaders() {
+        WebApp.Response shell = get("/web", null);
+        isTrue("jodoo".equals(shell.headers().get(WebApp.SHELL_HEADER)),
+                "shell response must carry X-WebClient-Shell: jodoo");
+        isTrue(shell.headers().get("Content-Security-Policy").contains("frame-ancestors 'self'"),
+                "shell must emit HTTP CSP with frame-ancestors");
+        eq(shell.headers().get("X-Content-Type-Options"), "nosniff");
+        eq(shell.headers().get("Cache-Control"), "no-store");
+
+        WebApp.Response asset = get("/web/runtime/shell.js", null);
+        eq(asset.headers().get("X-Content-Type-Options"), "nosniff");
+        eq(asset.headers().get("Cache-Control"), "no-cache");
+
+        WebApp.Response api = get("/web/session", null);
+        eq(api.headers().get("Cache-Control"), "no-store");
+    }
+
+    @Test("Given the webclient source tree; when I run the shell runtime contracts; then typed notifications and session metadata are absorbed")
+    public void typedNotificationsAndSessionMetadata() throws Exception {
+        String shell = get("/web/runtime/shell.js", null).body();
+        for (String token : List.of("class NotificationCenter", "unreadCount", "markAllAsRead",
+                "clearAll", "extractSessionState", "home_action_id", "allowed_companies"))
+            isTrue(shell.contains(token), "missing absorbed shell contract: " + token);
+        String app = WebBackend.js();
+        for (String token : List.of("NotificationCenter", "data-action=\"mark-read\"",
+                "data-action=\"clear-notifications\"", "state.sessionInfo"))
+            isTrue(app.contains(token), "missing app notification center integration: " + token);
+        String runtimeTests = Files.readString(Path.of("test/js/runtime.test.js"));
+        isTrue(runtimeTests.contains("NotificationCenter and session metadata extraction"),
+                "runtime suite must exercise notifications and session metadata");
+    }
+
     private static void irFieldNames(Map<String, Object> node, List<String> out) {
         @SuppressWarnings("unchecked")
         Map<String, Object> attrs = (Map<String, Object>) node.get("attrs");

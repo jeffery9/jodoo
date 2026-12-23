@@ -470,6 +470,7 @@ function createHarness(options) {
     vm.runInContext(fs.readFileSync(path.join(STATIC, "runtime", name + ".js"), "utf8"),
       sandbox, { filename: "runtime/" + name + ".js" });
   }
+  if (typeof opt.onBeforeApp === "function") opt.onBeforeApp(sandbox);
   if (!opt.deferApp)
     vm.runInContext(fs.readFileSync(path.join(STATIC, "app.js"), "utf8"), sandbox, { filename: "app.js" });
   return {

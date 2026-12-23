@@ -11,6 +11,11 @@ test("Shell loads layered SDK, runtime and app in dependency order with strict C
     "view-switcher", "content", "modal", "command-palette", "drawer",
     "theme-toggle", "command-open"])
     assert.ok(html.includes('id="' + id + '"'), "missing shell region: " + id);
+  for (const surface of ["chrome.navbar", "chrome.app_switcher", "chrome.control_panel",
+    "chrome.workspace", "chrome.dialogs", "chrome.status_bar",
+    "chrome.command_palette", "chrome.drawer"])
+    assert.ok(html.includes('data-shell-surface="' + surface + '"'),
+      "missing shell outlet region: " + surface);
   assert.ok(html.includes('aria-modal="true"') && html.includes('aria-live="polite"'));
   assert.ok(!html.includes("<style>"), "inline styles violate the strict CSP");
   const appPos = html.indexOf("/web/app.js");

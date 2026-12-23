@@ -328,3 +328,22 @@ Feature: Web application module and complete webclient protocol
     Then each view descriptor carries a server-compiled semantic IR tree
     And the IR preserves field names, attributes, modifiers and child order
     And the SDK consumes server IR without parsing XML when the IR is present
+
+  Scenario: The shell mounts progressive surface outlets on real DOM regions
+    Given a full res-enabled runtime with the installed web application
+    When I request GET /web and the runtime shell module
+    Then the shell marks navbar, app switcher, control panel, workspace, dialogs and drawers as surface outlets
+    And the runtime declares core shell surfaces, view and client action resolution, and handoff loop guards
+    And the application gates boot on core surface availability and renders fallback notices for unimplemented views
+
+  Scenario: The web shell emits progressive shell and HTTP security headers
+    Given a full res-enabled runtime with the installed web application
+    When I request GET /web and a runtime module
+    Then the shell response carries the X-WebClient-Shell header and a strict HTTP content security policy
+    And static assets carry nosniff and no-cache headers while protocol responses carry no-store
+
+  Scenario: The shell absorbs typed notifications and session metadata from apps web client
+    Given the webclient source tree and the executable runtime tests
+    When I run the shell notification and session contracts
+    Then the notification center tracks unread entries and supports mark all as read and clear all
+    And session metadata exposes company, currencies, user context and home action id
