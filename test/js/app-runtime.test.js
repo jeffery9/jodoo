@@ -266,6 +266,51 @@ test("computed fields are read-only and react to onchange", async () => {
     "computed field must stay read-only after onchange");
 });
 
+test("form save displays backend-computed values returned by search_read", async () => {
+  const backend = mockBackend();
+  const views = backend["/web/dataset/load_views"];
+  views.views.form.arch = '<form><group><field name="name"/><field name="summary"/></group></form>';
+  views.views.form.ir.children[0].children.push({ tag: "field", attrs: { name: "summary" } });
+  views.fields.summary = {
+    type: "char", string: "Summary", compute: true, store: true,
+    readonly: true, depends: ["name"]
+  };
+  let name = "Task A";
+  backend["/web/dataset/search_read"] = (entry) => ({
+    records: [{ id: 1, name, summary: name + " (server)" }], total: 1, generation: 3
+  });
+  backend["/web/dataset/onchange"] = () => ({
+    result: { value: { summary: "Stale Preview" } }, warning: null, generation: 3
+  });
+  backend["/web/dataset/call_kw"] = (entry) => {
+    if (entry.body.method === "write") name = entry.body.args[1].name;
+    return { result: true, generation: 3 };
+  };
+  const h = createHarness({ handlers: backend });
+  await h.settle();
+  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  await h.settle();
+  h.byId("content").querySelector('button[data-action="edit"][data-id="1"]').click();
+  await h.settle();
+  const input = h.byId("modal").querySelector('[name="name"]');
+  input.value = "Saved";
+  input.fireInput();
+  await h.settle();
+  assert.equal(h.byId("modal").querySelector('[name="summary"]').value, "Stale Preview");
+  h.byId("modal").querySelector('[data-action="save"]').click();
+  await h.settle();
+  const writes = h.calls.filter((c) => c.route === "/web/dataset/call_kw" && c.body.method === "write");
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].body.args[1].summary, undefined, "computed fields are not written back");
+  const computedReads = h.calls.filter((c) => c.route === "/web/dataset/search_read"
+    && String(c.params.fields || "") === "summary");
+  assert.equal(computedReads.length, 1, "save must read backend-computed values back");
+  h.byId("content").querySelector('button[data-action="edit"][data-id="1"]').click();
+  await h.settle();
+  assert.equal(h.byId("modal").querySelector('[name="summary"]').value, "Saved (server)",
+    "form must display the backend-computed value");
+});
+
 test("My Profile menu opens and saves the current user's profile", async () => {
   const backend = mockBackend();
   let profile = {

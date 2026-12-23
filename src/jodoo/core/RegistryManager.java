@@ -222,7 +222,8 @@ public final class RegistryManager {
         requireModel(model);
         FieldDef prev = current().model(model).fields.get(field);
         if (prev == null) throw new IllegalArgumentException("unknown field " + model + "." + field);
-        FieldDef f = FieldDef.of(field, prev.type).compute(expr, depends).build();
+        FieldDef f = FieldDef.of(field, prev.type).compute(expr, depends)
+                .store(prev.store).build();
         return publish(ModelDef.define("dyn", "").inherit(model).field(f).build());
     }
 

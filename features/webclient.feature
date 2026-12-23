@@ -404,3 +404,10 @@ Feature: Web application module and complete webclient protocol
     And the menu tree registers a My Profile entry bound to the res.users form
     And GET /web/profile returns only the current user's editable profile fields
     And POST /web/profile updates only the current user's allowed profile fields
+
+  Scenario: Backend computed values are returned to the webclient for display
+    Given a full res-enabled runtime with the installed web application
+    When I read stored and non-stored computed fields through web dataset endpoints
+    Then search_read and call_kw read return the backend-computed values
+    And writing a dependency refreshes the computed values returned to the frontend
+    And browser forms re-read backend-computed values after saving

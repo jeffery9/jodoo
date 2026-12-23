@@ -1282,6 +1282,46 @@ public class WebClientBddTest {
         isTrue(rejected.status() >= 400, "profile must reject non-profile fields");
     }
 
+    @Test("Given computed fields on a web model; when I read and write through dataset endpoints; then the frontend receives backend-computed values")
+    public void computedValuesReturnedToFrontend() throws Exception {
+        mgr.addField(DOC, FieldDef.of("x_stored", FieldType.CHAR)
+                .compute("name", "name").store(true).build());
+        mgr.addField(DOC, FieldDef.of("x_live", FieldType.CHAR)
+                .compute("name", "name").store(false).build());
+        Env env = Env.bootstrap(mgr.current(), store);
+        int id = env.create(DOC, Map.of("name", "Alpha"));
+        eq(env.read(DOC, id, "x_stored"), "Alpha");
+
+        String query = "model=" + DOC + "&fields=name,x_stored,x_live&uid=1";
+        Map<String, Object> first = json(get("/web/dataset/search_read", query));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) first.get("records");
+        eq(rows.get(0).get("x_stored"), "Alpha");
+        eq(rows.get(0).get("x_live"), "Alpha");
+
+        Map<String, Object> read = Map.of("model", DOC, "method", "read",
+                "args", List.of(List.of(id), List.of("name", "x_stored", "x_live")), "kwargs", Map.of());
+        Map<String, Object> readOut = json(post("/web/dataset/call_kw", Json.stringify(read)));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> readRows = (List<Map<String, Object>>) readOut.get("result");
+        eq(readRows.get(0).get("x_stored"), "Alpha");
+        eq(readRows.get(0).get("x_live"), "Alpha");
+
+        Map<String, Object> write = Map.of("model", DOC, "method", "write",
+                "args", List.of(List.of(id), Map.of("name", "Beta")), "kwargs", Map.of());
+        eq(post("/web/dataset/call_kw", Json.stringify(write)).status(), 200);
+
+        Map<String, Object> updated = json(get("/web/dataset/search_read", query));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> after = (List<Map<String, Object>>) updated.get("records");
+        eq(after.get(0).get("x_stored"), "Beta");
+        eq(after.get(0).get("x_live"), "Beta");
+
+        String orm = Files.readString(Path.of("addons/web/static/sdk/orm.js"));
+        isTrue(orm.contains("refreshComputed"),
+                "browser records must re-read backend-computed values after saving");
+    }
+
     private static void irFieldNames(Map<String, Object> node, List<String> out) {
         @SuppressWarnings("unchecked")
         Map<String, Object> attrs = (Map<String, Object>) node.get("attrs");

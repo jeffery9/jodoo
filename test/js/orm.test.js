@@ -40,6 +40,36 @@ test("DisplayNames formats selection, many2one, boolean and empty values", () =>
   assert.equal(names.format("todo.task", null, { type: "char" }), "");
 });
 
+test("RecordProxy refreshes backend-computed values after saving without triggering onchange", async () => {
+  const sdk = loadSdk();
+  const client = fakeClient();
+  const calls = [];
+  client.callKw = async (model, method, args) => {
+    calls.push({ method, args });
+    return method === "create" ? 7 : true;
+  };
+  client.searchRead = async (model, domain, fields) => {
+    calls.push({ method: "search_read", domain, fields });
+    return { records: [{ id: 7, summary: "Server Computed" }], total: 1 };
+  };
+  const fields = {
+    name: { type: "char" },
+    summary: { type: "char", compute: true, store: true, readonly: true, depends: ["name"] }
+  };
+  const record = new sdk.RecordProxy("todo.task", { name: "Old", summary: "Old Computed" }, client, fields);
+  const notified = [];
+  record.registerOnchange(["summary"], () => notified.push("summary"));
+  record.set("name", "New");
+  record.setSilent("summary", "Stale Preview");
+  await record.save();
+  assert.equal(record.get("summary"), "Server Computed");
+  assert.equal(notified.length, 0);
+  assert.equal(calls[0].method, "create");
+  assert.equal(calls[0].args[0].summary, undefined);
+  assert.equal(calls[1].method, "search_read");
+  assert.deepEqual(calls[1].fields, ["summary"]);
+});
+
 test("RecordProxy tracks dirty fields, triggers onchange hooks and saves through call_kw", async () => {
   const sdk = loadSdk();
   const client = fakeClient();

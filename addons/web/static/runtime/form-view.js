@@ -23,7 +23,7 @@
             .then((d) => (d.records || [])[0] || {})
         : Promise.resolve(this.defaultValues(fields));
       before.then((row) => {
-        this.record = new sdk.RecordProxy(this.model, row, this.client);
+        this.record = new sdk.RecordProxy(this.model, row, this.client, this.fields);
         this.layout = sdk.ArchCompiler.layout(this.props.irByType.form, "form");
         this.ready = true;
         this.render();
@@ -237,8 +237,11 @@
 
     save() {
       if (!this.record) return;
-      this.el.querySelectorAll("[name]").forEach((el) =>
-        this.record.set(el.name, runtime.widgets.read(el, this.fields[el.name] || {})));
+      this.el.querySelectorAll("[name]").forEach((el) => {
+        const meta = this.fields[el.name] || {};
+        if (meta.compute && !meta.inverse) return;
+        this.record.set(el.name, runtime.widgets.read(el, meta));
+      });
       for (const spec of this.layout.fields) {
         const wrap = this.el.querySelector('[data-field-wrap="' + spec.name + '"]');
         if (!wrap || wrap.classList.contains("is-hidden")) continue;
@@ -248,6 +251,7 @@
           return this.notify((spec.string || this.fieldLabel(spec.name)) + " is required", "warn");
       }
       this.record.save(this.service("session").context()).then(() => {
+        this.syncControls();
         this.close();
         this.notify(this.id ? "Saved" : "Created", "ok");
         this.refreshActiveView();

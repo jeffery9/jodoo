@@ -9,11 +9,12 @@
 
   /** Active-record style proxy with dirty tracking and onchange hooks. */
   class RecordProxy {
-    constructor(model, data, client) {
+    constructor(model, data, client, fields) {
       this.model = model;
       this._data = data && typeof data === "object" ? Object.assign({}, data) : {};
       this._changes = Object.create(null);
       this.client = client || null;
+      this.fields = fields && typeof fields === "object" ? fields : {};
       this.onchangeHandlers = [];
       this.triggering = false;
     }
@@ -57,23 +58,43 @@
     registerOnchange(fields, handler) { this.onchangeHandlers.push({ fields: fields, handler: handler }); }
     discard() { this._changes = Object.create(null); }
 
+    computedFields() {
+      return Object.keys(this.fields).filter((f) => {
+        const meta = this.fields[f] || {};
+        return meta.compute && !meta.inverse;
+      });
+    }
+
     async save(context) {
       if (!this.client) throw new Error("Cannot save without an RPC client");
+      const computed = new Set(this.computedFields());
+      const changes = Object.assign({}, this._changes);
+      for (const f of computed) delete changes[f];
       const id = this.id;
       if (id !== null) {
-        if (!this.isDirty) return id;
-        await this.client.callKw(this.model, "write", [[id], this.changes], { context: context });
+        if (!Object.keys(changes).length) return id;
+        await this.client.callKw(this.model, "write", [[id], changes], { context: context });
         Object.assign(this._data, this._changes);
         this.discard();
+        await this.refreshComputed();
         return id;
       }
       const values = Object.assign({}, this._data, this._changes);
       delete values.id;
+      for (const f of computed) delete values[f];
       const created = await this.client.callKw(this.model, "create", [values], { context: context });
       this._data.id = created;
       Object.assign(this._data, this._changes);
       this.discard();
+      await this.refreshComputed();
       return created;
+    }
+
+    /** Reads backend-computed values back after a save so the form never displays stale previews. */
+    async refreshComputed() {
+      const computed = this.computedFields();
+      if (!computed.length || !this.client || typeof this.client.searchRead !== "function") return this;
+      return this.read(computed);
     }
 
     async read(fields) {

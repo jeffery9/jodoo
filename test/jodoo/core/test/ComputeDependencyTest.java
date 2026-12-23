@@ -83,4 +83,12 @@ public class ComputeDependencyTest {
         Map<String, Object> second = onchange.evaluate(env, "sale.order", values, "partner_id", Map.of());
         eq(Json.object(Json.stringify(second.get("value"))).get("partner_label"), "Gamma");
     }
+
+    @Test("setCompute preserves the store flag of an existing field")
+    public void setComputePreservesStoreFlag() throws Exception {
+        Fixtures.Runtime rt = Fixtures.base();
+        rt.mgr().addField("sale.order", FieldDef.of("x_live", FieldType.CHAR).store(false).build());
+        rt.mgr().setCompute("sale.order", "x_live", "name", "name");
+        eq(rt.mgr().current().model("sale.order").fields.get("x_live").store, false);
+    }
 }
