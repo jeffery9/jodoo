@@ -27,7 +27,7 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 | 路径 | 职责 |
 | :--- | :--- |
 | `src/jodoo/core/` | 16 个阶段 0 基线类平铺；`src/jodoo/core/meta/`、`orm/`、`runtime/`、`module/`、`ir/`、`res/` 为阶段 1–6 增量分包（共 37 个新类，生产类合计 53 个）；目标子包与依赖方向见 §6.1 |
-| `test/jodoo/core/test/` | 零依赖 JUnit 风格框架（`Test`/`Before`/`After`/`Assert`/`TestRunner`/`Fixtures`/`TestSuite`）与 11 个核心测试类；`test/jodoo/core/orm/`、`runtime/`、`module/`、`meta/`、`ir/`、`res/` 为镜像分包测试（含纯 JDK 内存 JDBC 驱动桩 `FakeJdbc`） |
+| `test/jodoo/core/test/` | 零依赖 JUnit 风格框架（`Test`/`Before`/`After`/`Assert`/`TestRunner`/`Fixtures`/`TestSuite`）与 10 个核心测试类；`test/jodoo/core/orm/`、`runtime/`、`module/`、`meta/`、`ir/`、`res/` 为镜像分包测试（含纯 JDK 内存 JDBC 驱动桩 `FakeJdbc`） |
 | `test/jodoo/core/bdd/` | 14 个 `*BddTest` 类与 `features/*.feature` 1:1 对应，共享 `BddSupport`（运行时构造器与记录辅助）；每个类只使用本特性所需的 helper 与断言 |
 | `features/` | Gherkin BDD 行为规格（`dynamic_schema`/`inheritance`/`orm`/`meta_model`/`xmlid`/`modules`/`rpc`/`ir_ui_view`/`ir_ui_menu`/`ir_actions`/`res_partner`/`res_company`/`res_users_groups`/`res_misc` 十四份 `.feature`）；仅作规格与解读依据，不解析、不执行、不引入第三方运行器 |
 | `run-tests.sh` | 一键编译与测试入口 |
