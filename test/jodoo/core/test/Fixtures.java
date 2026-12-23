@@ -85,6 +85,15 @@ public final class Fixtures {
         return out;
     }
 
+    /** Base fixtures without the minimal res.partner/res.users stubs; used by full res.* tests. */
+    public static List<ModelDef> resCompatibleModels() {
+        List<ModelDef> out = new ArrayList<>();
+        for (ModelDef d : baseModels())
+            if (!d.target().equals("res.partner") && !d.target().equals("res.users"))
+                out.add(d);
+        return out;
+    }
+
     /** Minimal two-model fixture for isolated computation and rollback tests. */
     public static List<ModelDef> tinyModels() {
         return List.of(

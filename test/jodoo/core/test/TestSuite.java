@@ -24,6 +24,7 @@ public final class TestSuite {
             jodoo.core.meta.MetaModelTest.class,
             jodoo.core.meta.MetaRpcTest.class,
             jodoo.core.ir.IrModelTest.class,
+            jodoo.core.res.ResModelTest.class,
             RpcServerTest.class
     );
 }

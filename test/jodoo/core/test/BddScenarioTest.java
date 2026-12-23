@@ -19,6 +19,11 @@ import jodoo.core.module.ModuleManifest;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.XmlIds;
+import jodoo.core.res.GroupService;
+import jodoo.core.res.PartnerService;
+import jodoo.core.res.ResAdmin;
+import jodoo.core.res.ResDefs;
+import jodoo.core.res.UserService;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -633,5 +638,313 @@ public class BddScenarioTest {
         eq(ActionService.descriptor(e, IrDefs.IR_ACTIONS_CLIENT, client).get("tag"), "web.home");
         eq(ActionService.descriptor(e, IrDefs.IR_ACTIONS_SERVER, server).get("model_name"), "res.partner");
         eq(ActionService.descriptor(e, IrDefs.IR_ACTIONS_REPORT, report).get("report_name"), "base.partner");
+    }
+
+    // ---------- res.* BDD scenarios ----------
+
+    private static Fixtures.Runtime res() {
+        RegistryManager mgr = RegistryManager.withResModels(Fixtures.resCompatibleModels());
+        Store store = new MemoryStore();
+        new MetaAdmin(mgr, store);
+        return new Fixtures.Runtime(mgr, store, new Env(mgr.current(), store));
+    }
+
+    private static Env resEnv(Fixtures.Runtime r) { return new Env(r.reg(), r.store()); }
+
+    private static int resCreate(Env e, String model, Map<String, Object> vals) throws Exception {
+        return ResAdmin.validateAndCreate(e, model, vals);
+    }
+
+    private static int resCurrency(Env e, String code, String symbol) throws Exception {
+        return resCreate(e, ResDefs.RES_CURRENCY, Map.of("name", code, "symbol", symbol));
+    }
+
+    private static int resCompany(Env e, String name, int currency) throws Exception {
+        return resCreate(e, ResDefs.RES_COMPANY, Map.of("name", name, "currency_id", currency));
+    }
+
+    private static int resGroup(Env e, String name, List<Integer> implied) throws Exception {
+        Map<String, Object> vals = new LinkedHashMap<>();
+        vals.put("name", name);
+        if (implied != null) vals.put("implied_ids", implied);
+        return resCreate(e, ResDefs.RES_GROUPS, vals);
+    }
+
+    private static int resUser(Env e, String login, String name, int company, List<Integer> groups)
+            throws Exception {
+        Map<String, Object> vals = new LinkedHashMap<>();
+        vals.put("login", login);
+        vals.put("name", name);
+        vals.put("company_id", company);
+        vals.put("company_ids", List.of(company));
+        if (groups != null) vals.put("group_ids", groups);
+        return resCreate(e, ResDefs.RES_USERS, vals);
+    }
+
+    @Test("Given a res-enabled server; when I create a company partner Acme and a child contact Alice; then complete_name is hierarchical")
+    public void resPartnerHierarchy() throws Exception {
+        Env e = resEnv(res());
+        int acme = resCreate(e, ResDefs.RES_PARTNER, Map.of("name", "Acme", "is_company", true));
+        int alice = resCreate(e, ResDefs.RES_PARTNER, Map.of("name", "Alice", "parent_id", acme));
+        eq(e.read(ResDefs.RES_PARTNER, alice, "complete_name"), "Acme / Alice");
+        eq(e.read(ResDefs.RES_PARTNER, acme, "complete_name"), "Acme");
+    }
+
+    @Test("Given a res-enabled server; when I create a parent cycle between partners; then the second link is rejected")
+    public void resPartnerCycle() throws Exception {
+        Env e = resEnv(res());
+        int p1 = resCreate(e, ResDefs.RES_PARTNER, Map.of("name", "P1"));
+        int p2 = resCreate(e, ResDefs.RES_PARTNER, Map.of("name", "P2", "parent_id", p1));
+        throwsOf(IllegalArgumentException.class, () -> ResAdmin.validateAndWrite(
+                e, ResDefs.RES_PARTNER, List.of(p1), Map.of("parent_id", p2)));
+        isNull(e.read(ResDefs.RES_PARTNER, p1, "parent_id"));
+    }
+
+    @Test("Given a res-enabled server; when I create a company with nested contacts; then commercial_partner_id is the top company")
+    public void resPartnerCommercial() throws Exception {
+        Env e = resEnv(res());
+        int acme = resCreate(e, ResDefs.RES_PARTNER, Map.of("name", "Acme", "is_company", true));
+        int alice = resCreate(e, ResDefs.RES_PARTNER, Map.of("name", "Alice", "parent_id", acme));
+        int bob = resCreate(e, ResDefs.RES_PARTNER, Map.of("name", "Bob", "parent_id", alice));
+        eq(PartnerService.commercialPartner(e, bob), acme);
+        eq(e.read(ResDefs.RES_PARTNER, bob, "commercial_partner_id"), acme);
+        eq(e.read(ResDefs.RES_PARTNER, acme, "commercial_partner_id"), acme);
+    }
+
+    @Test("Given a res-enabled server; when I toggle company_type and is_company; then both stay in sync")
+    public void resPartnerCompanyType() throws Exception {
+        Env e = resEnv(res());
+        int id = resCreate(e, ResDefs.RES_PARTNER, Map.of("name", "Acme", "company_type", "company"));
+        eq(e.read(ResDefs.RES_PARTNER, id, "is_company"), true);
+        ResAdmin.validateAndWrite(e, ResDefs.RES_PARTNER, List.of(id), Map.of("is_company", false));
+        eq(e.read(ResDefs.RES_PARTNER, id, "company_type"), "person");
+    }
+
+    @Test("Given a res-enabled server; when I create an address with country and state; then contact_address uses the country format")
+    public void resPartnerAddress() throws Exception {
+        Env e = resEnv(res());
+        int us = resCreate(e, ResDefs.RES_COUNTRY, Map.of("name", "United States", "code", "US"));
+        int ca = resCreate(e, ResDefs.RES_COUNTRY_STATE,
+                Map.of("name", "California", "code", "CA", "country_id", us));
+        int id = resCreate(e, ResDefs.RES_PARTNER, Map.of("name", "Alice", "street", "1 Main",
+                "city", "SF", "zip", "94105", "state_id", ca, "country_id", us));
+        String addr = String.valueOf(e.read(ResDefs.RES_PARTNER, id, "contact_address"));
+        isTrue(addr.contains("1 Main") && addr.contains("SF CA 94105") && addr.contains("United States"), addr);
+    }
+
+    @Test("Given a res-enabled server; when I create a contact without a name; then validation fails")
+    public void resPartnerContactRequiresName() throws Exception {
+        Env e = resEnv(res());
+        throwsOf(IllegalArgumentException.class,
+                () -> resCreate(e, ResDefs.RES_PARTNER, Map.of("type", "contact")));
+    }
+
+    @Test("Given a res-enabled server; when I search partners by complete_name or email; then matching contacts are returned")
+    public void resPartnerNameSearch() throws Exception {
+        Env e = resEnv(res());
+        int acme = resCreate(e, ResDefs.RES_PARTNER, Map.of("name", "Acme", "is_company", true));
+        int alice = resCreate(e, ResDefs.RES_PARTNER,
+                Map.of("name", "Alice", "parent_id", acme, "email", "alice@acme.test"));
+        eq(e.nameSearch(ResDefs.RES_PARTNER, "Acme / Alice", List.of(), 0).get(0).get("id"), alice);
+        eq(e.nameSearch(ResDefs.RES_PARTNER, "alice@acme.test", List.of(), 0).get(0).get("id"), alice);
+    }
+
+    @Test("Given a res-enabled server; when I create a company; then its partner mirrors the address bidirectionally")
+    public void resCompanyMirror() throws Exception {
+        Env e = resEnv(res());
+        int eur = resCurrency(e, "EUR", "€");
+        int id = resCreate(e, ResDefs.RES_COMPANY,
+                Map.of("name", "Acme HQ", "street", "2 Market", "city", "Paris", "currency_id", eur));
+        int pid = ((Number) e.read(ResDefs.RES_COMPANY, id, "partner_id")).intValue();
+        eq(e.read(ResDefs.RES_PARTNER, pid, "name"), "Acme HQ");
+        eq(e.read(ResDefs.RES_COMPANY, id, "city"), "Paris");
+        ResAdmin.validateAndWrite(e, ResDefs.RES_COMPANY, List.of(id), Map.of("city", "Lyon"));
+        eq(e.read(ResDefs.RES_PARTNER, pid, "city"), "Lyon");
+    }
+
+    @Test("Given a res-enabled server; when I create a parent and branch company; then parent_path and root_id are set")
+    public void resCompanyHierarchy() throws Exception {
+        Env e = resEnv(res());
+        int usd = resCurrency(e, "USD", "$");
+        int parent = resCompany(e, "Parent", usd);
+        int branch = resCreate(e, ResDefs.RES_COMPANY,
+                Map.of("name", "Branch", "currency_id", usd, "parent_id", parent));
+        isTrue(String.valueOf(e.read(ResDefs.RES_COMPANY, branch, "parent_path"))
+                .startsWith(parent + "/"));
+        eq(e.read(ResDefs.RES_COMPANY, branch, "root_id"), parent);
+    }
+
+    @Test("Given a res-enabled server; when I create a company without currency or partner; then validation fails")
+    public void resCompanyRequired() throws Exception {
+        Env e = resEnv(res());
+        throwsOf(IllegalArgumentException.class,
+                () -> resCreate(e, ResDefs.RES_COMPANY, Map.of("name", "No Currency")));
+        int usd = resCurrency(e, "USD", "$");
+        throwsOf(IllegalArgumentException.class,
+                () -> e.create(ResDefs.RES_COMPANY, Map.of("name", "No Partner", "currency_id", usd)));
+    }
+
+    @Test("Given a res-enabled server; when I delete a company's partner; then deletion is restricted")
+    public void resCompanyPartnerRestrict() throws Exception {
+        Env e = resEnv(res());
+        int usd = resCurrency(e, "USD", "$");
+        int id = resCompany(e, "Protected", usd);
+        int pid = ((Number) e.read(ResDefs.RES_COMPANY, id, "partner_id")).intValue();
+        throwsOf(IllegalArgumentException.class, () -> e.unlink(ResDefs.RES_PARTNER, List.of(pid)));
+    }
+
+    @Test("Given a res-enabled server; when I create a user with name and email; then _inherits delegates to res.partner")
+    public void resUserDelegatesPartner() throws Exception {
+        Env e = resEnv(res());
+        int usd = resCurrency(e, "USD", "$");
+        int company = resCompany(e, "Acme", usd);
+        int uid = resCreate(e, ResDefs.RES_USERS, Map.of("login", "alice", "name", "Alice",
+                "email", "alice@acme.test", "company_id", company, "company_ids", List.of(company)));
+        int pid = ((Number) e.read(ResDefs.RES_USERS, uid, "partner_id")).intValue();
+        eq(e.read(ResDefs.RES_USERS, uid, "name"), "Alice");
+        eq(e.read(ResDefs.RES_PARTNER, pid, "email"), "alice@acme.test");
+        eq(e.read(ResDefs.RES_USERS, uid, "active_partner"), true);
+        ResAdmin.validateAndWrite(e, ResDefs.RES_USERS, List.of(uid), Map.of("email", "new@acme.test"));
+        eq(e.read(ResDefs.RES_PARTNER, pid, "email"), "new@acme.test");
+    }
+
+    @Test("Given a res-enabled server; when I create users with duplicate or missing login; then validation fails")
+    public void resUserLogin() throws Exception {
+        Env e = resEnv(res());
+        int usd = resCurrency(e, "USD", "$");
+        int company = resCompany(e, "Acme", usd);
+        resUser(e, "alice", "Alice", company, null);
+        throwsOf(IllegalArgumentException.class,
+                () -> resUser(e, "ALICE", "Alice 2", company, null));
+        throwsOf(IllegalArgumentException.class, () -> resCreate(e, ResDefs.RES_USERS,
+                Map.of("name", "No Login", "company_id", company)));
+    }
+
+    @Test("Given a res-enabled server; when I assign a user a company outside company_ids; then validation fails")
+    public void resUserCompany() throws Exception {
+        Env e = resEnv(res());
+        int usd = resCurrency(e, "USD", "$");
+        int eur = resCurrency(e, "EUR", "€");
+        int us = resCompany(e, "US Co", usd);
+        int eu = resCompany(e, "EU Co", eur);
+        int uid = resCreate(e, ResDefs.RES_USERS, Map.of("login", "alice", "name", "Alice",
+                "company_id", us, "company_ids", List.of(us)));
+        throwsOf(IllegalArgumentException.class, () -> ResAdmin.validateAndWrite(
+                e, ResDefs.RES_USERS, List.of(uid), Map.of("company_id", eu)));
+        eq(e.read(ResDefs.RES_USERS, uid, "company_id"), us);
+    }
+
+    @Test("Given a res-enabled server; when I build a chain of implied groups and close it into a cycle; then propagation works and the cycle is rejected")
+    public void resGroupsImplied() throws Exception {
+        Env e = resEnv(res());
+        int employee = resGroup(e, "Employee", null);
+        int developer = resGroup(e, "Developer", List.of(employee));
+        int admin = resGroup(e, "Admin", List.of(developer));
+        eq(GroupService.allImplied(e, admin), List.of(admin, developer, employee));
+        eq(GroupService.allImpliedBy(e, employee), List.of(employee, developer, admin));
+        throwsOf(IllegalArgumentException.class, () -> ResAdmin.validateAndWrite(
+                e, ResDefs.RES_GROUPS, List.of(employee), Map.of("implied_ids", List.of(admin))));
+    }
+
+    @Test("Given a res-enabled server; when I assign implied groups to a user; then has_group, all_group_ids and share reflect membership")
+    public void resUserHasGroupAndShare() throws Exception {
+        Env e = resEnv(res());
+        int usd = resCurrency(e, "USD", "$");
+        int company = resCompany(e, "Acme", usd);
+        int employee = resGroup(e, "Employee", null);
+        int developer = resGroup(e, "Developer", List.of(employee));
+        int uid = resUser(e, "dev", "Dev", company, List.of(developer));
+        isTrue(UserService.hasGroup(e, uid, developer));
+        isTrue(UserService.hasGroup(e, uid, employee));
+        isFalse(UserService.hasGroup(e, uid, 99999));
+        eq(e.read(ResDefs.RES_USERS, uid, "share"), true);
+        XmlIds.register(e, "base.group_user", ResDefs.RES_GROUPS, employee, false);
+        UserService.sync(e);
+        isTrue(UserService.hasGroup(e, uid, "base.group_user"));
+        eq(e.read(ResDefs.RES_USERS, uid, "share"), false);
+    }
+
+    @Test("Given a res-enabled server; when I create a group under a privilege; then full_name includes the privilege")
+    public void resGroupFullName() throws Exception {
+        Env e = resEnv(res());
+        int priv = resCreate(e, ResDefs.RES_GROUPS_PRIVILEGE, Map.of("name", "Technical"));
+        int g = resCreate(e, ResDefs.RES_GROUPS, Map.of("name", "Developer", "privilege_id", priv));
+        eq(e.read(ResDefs.RES_GROUPS, g, "full_name"), "Technical / Developer");
+    }
+
+    @Test("Given a res-enabled server; when I inspect the registry; then every base res.* model is present")
+    public void resAllModels() throws Exception {
+        Fixtures.Runtime r = res();
+        for (String name : ResDefs.names())
+            notNull("missing " + name, r.reg().model(name));
+    }
+
+    @Test("Given a res-enabled server; when I create country, state, currency and rate; then relations are validated")
+    public void resReferenceData() throws Exception {
+        Env e = resEnv(res());
+        int us = resCreate(e, ResDefs.RES_COUNTRY, Map.of("name", "United States", "code", "US"));
+        int ca = resCreate(e, ResDefs.RES_COUNTRY_STATE,
+                Map.of("name", "California", "code", "CA", "country_id", us));
+        int usd = resCurrency(e, "USD", "$");
+        int rate = resCreate(e, ResDefs.RES_CURRENCY_RATE,
+                Map.of("name", "2026-01-01", "rate", 1.0, "currency_id", usd));
+        eq(e.read(ResDefs.RES_COUNTRY_STATE, ca, "country_id"), us);
+        eq(e.read(ResDefs.RES_CURRENCY_RATE, rate, "currency_id"), usd);
+        throwsOf(IllegalArgumentException.class, () -> resCreate(e, ResDefs.RES_COUNTRY_STATE,
+                Map.of("name", "Orphan", "code", "XX")));
+    }
+
+    @Test("Given a res-enabled server; when I create a bank account; then sanitized_acc_number and bank_bic are derived")
+    public void resBankAccount() throws Exception {
+        Env e = resEnv(res());
+        int bank = resCreate(e, ResDefs.RES_BANK, Map.of("name", "Citi", "bic", "CITIUS33"));
+        int acme = resCreate(e, ResDefs.RES_PARTNER, Map.of("name", "Acme", "is_company", true));
+        int acc = resCreate(e, ResDefs.RES_PARTNER_BANK, Map.of(
+                "acc_number", "US12 3456 7890", "partner_id", acme, "bank_id", bank));
+        eq(e.read(ResDefs.RES_PARTNER_BANK, acc, "sanitized_acc_number"), "US1234567890");
+        eq(e.read(ResDefs.RES_PARTNER_BANK, acc, "bank_bic"), "CITIUS33");
+        throwsOf(IllegalArgumentException.class, () -> resCreate(e, ResDefs.RES_PARTNER_BANK,
+                Map.of("acc_number", "123")));
+    }
+
+    @Test("Given a res-enabled server; when I create a res.device; then it inherits res.device.log fields")
+    public void resDevice() throws Exception {
+        Env e = resEnv(res());
+        resCreate(e, ResDefs.RES_DEVICE_LOG, Map.of("session_identifier", "s1", "platform", "web"));
+        int dev = resCreate(e, ResDefs.RES_DEVICE,
+                Map.of("session_identifier", "s2", "device_type", "mobile"));
+        eq(e.read(ResDefs.RES_DEVICE, dev, "session_identifier"), "s2");
+        eq(e.read(ResDefs.RES_DEVICE, dev, "device_type"), "mobile");
+    }
+
+    @Test("Given a res-enabled server; when I create transient settings and apikey rows; then both are readable")
+    public void resTransientAndApiKeys() throws Exception {
+        Env e = resEnv(res());
+        int usd = resCurrency(e, "USD", "$");
+        int company = resCompany(e, "Acme", usd);
+        int uid = resUser(e, "alice", "Alice", company, null);
+        int settings = resCreate(e, ResDefs.RES_CONFIG_SETTINGS, Map.of("company_id", company));
+        int key = resCreate(e, ResDefs.RES_USERS_APIKEYS,
+                Map.of("name", "cli", "user_id", uid, "scope", "default"));
+        eq(e.read(ResDefs.RES_CONFIG_SETTINGS, settings, "id"), settings);
+        eq(e.read(ResDefs.RES_USERS_APIKEYS, key, "name"), "cli");
+    }
+
+    @Test("Given a res-enabled server; when I post get_res_models to /admin; then the inventory lists core res models")
+    public void rpcResModelsInventory() throws Exception {
+        Fixtures.Runtime r = res();
+        RpcServer srv = new RpcServer(r.mgr(), r.store(),
+                new ModuleManager(r.mgr(), r.store()), true, true, true);
+        int port = srv.start(0);
+        try {
+            HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+            HttpResponse<String> res = post(http, "http://127.0.0.1:" + port, "/admin",
+                    "{\"action\":\"get_res_models\"}");
+            eq(res.statusCode(), 200);
+            isTrue(res.body().contains("res.partner") && res.body().contains("res.company")
+                    && res.body().contains("res.users") && res.body().contains("res.groups"));
+        } finally {
+            srv.stop();
+        }
     }
 }
