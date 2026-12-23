@@ -43,14 +43,15 @@
       const head = groups.map((g) => "<th>" + escapeHtml(this.fieldLabel(g)) + "</th>").join("");
       const label = this.search.aggregate === "__count" ? "Count" : this.search.aggregate;
       const expanded = this.props.state.expandedGroups;
-      let html = '<div class="toolbar"><button type="button" class="primary" data-action="new">New</button>'
+      let html = '<div class="o_list_view"><div class="toolbar o_list_buttons">'
+        + '<button type="button" class="primary" data-action="new">New</button>'
         + '<span class="pager">' + this.state.groups.length + " group(s)</span>"
         + '<button type="button" data-action="ungroup">Ungroup</button></div>'
-        + "<table><thead><tr>" + head + "<th>" + escapeHtml(label) + "</th><th></th></tr></thead><tbody>";
+        + '<table class="o_list_table"><thead><tr>' + head + "<th>" + escapeHtml(label) + "</th><th></th></tr></thead><tbody>";
       for (const r of this.state.groups) {
         const key = groups.map((g) => this.formatValue(g, r[g])).join(" / ");
         const open = expanded.has(key);
-        html += '<tr class="group-row">' + groups.map((g) =>
+        html += '<tr class="group-row o_group_row">' + groups.map((g) =>
           "<td>" + escapeHtml(this.formatValue(g, r[g])) + "</td>").join("")
           + "<td>" + escapeHtml(this.aggregateValue(r)) + "</td>"
           + '<td><button type="button" data-action="expand" data-key="'
@@ -60,21 +61,26 @@
             + '" data-domain="' + escapeHtml(JSON.stringify(r.__domain || []))
             + '"><td colspan="' + (groups.length + 2) + '"><div class="skeleton"><div class="skeleton-line"></div></div></td></tr>';
       }
-      return html + "</tbody></table>";
+      return html + "</tbody></table></div>";
     }
 
     recordsHtml() {
       const records = this.props.state.records || [];
       const cols = this.irFieldNames("list") || this.visibleFieldNames().slice(0, 8);
       const order = this.search.order;
-      const arrow = (c) => order === c ? " ▲" : order === c + " desc" ? " ▼" : "";
+      const arrow = (c) => order === c
+        ? '<span class="o_sort_arrow">▲</span>'
+        : (order === c + " desc" ? '<span class="o_sort_arrow">▼</span>' : "");
       const head = cols.map((c) =>
         '<th data-action="sort" data-sort="' + escapeHtml(c) + '">'
         + escapeHtml(this.fieldLabel(c)) + arrow(c) + "</th>").join("");
-      const body = records.length ? records.map((r) => "<tr>" +
-        '<td><input type="checkbox" data-id="' + escapeHtml(r.id) + '"></td>' +
+      const body = records.length ? records.map((r) =>
+        '<tr class="o_data_row" data-action="edit" data-id="' + escapeHtml(r.id) + '">'
+        + '<td class="o_list_record_selector"><input type="checkbox" data-action="select-row" data-id="'
+        + escapeHtml(r.id) + '"></td>' +
         cols.map((c) => "<td>" + escapeHtml(this.formatValue(c, r[c])) + "</td>").join("") +
-        '<td><button type="button" data-action="detail" data-id="' + escapeHtml(r.id) + '">Details</button>'
+        '<td class="o_list_record_actions">'
+        + '<button type="button" data-action="detail" data-id="' + escapeHtml(r.id) + '">Details</button>'
         + '<button type="button" data-action="edit" data-id="' + escapeHtml(r.id) + '">Edit</button>'
         + this.visibleButtons("list", r).map((b) => this.buttonHtml(b, r.id)).join("") + "</td></tr>").join("")
         : '<tr><td colspan="' + (cols.length + 2) + '">'
@@ -82,7 +88,7 @@
             "Adjust search filters or create a new record.") + "</td></tr>";
       const from = this.props.state.total ? this.search.offset + 1 : 0;
       const to = this.search.offset + records.length;
-      return '<div class="toolbar">' +
+      return '<div class="o_list_view"><div class="toolbar o_list_buttons">' +
         '<button type="button" class="primary" data-action="new">New</button>' +
         this.visibleButtons("list", null).map((b) => this.buttonHtml(b, undefined)).join("") +
         '<button type="button" data-action="delete-selected">Delete Selected</button>' +
@@ -90,13 +96,16 @@
         '<span class="pager">' + from + "-" + to + " / " + this.props.state.total + "</span>" +
         '<button type="button" data-action="page-prev">Prev</button>' +
         '<button type="button" data-action="page-next">Next</button></div>' +
-        "<table><thead><tr><th><input type=\"checkbox\" data-action=\"select-all\" id=\"select-all\"></th>" +
-        head + "<th></th></tr></thead><tbody>" + body + "</tbody></table>";
+        '<table class="o_list_table"><thead><tr><th class="o_list_record_selector">'
+        + '<input type="checkbox" data-action="select-all" id="select-all"></th>' +
+        head + '<th class="o_list_record_actions"></th></tr></thead><tbody>' + body + "</tbody></table></div>";
     }
 
     onAction(action, event, target) {
       const state = this.props.state;
       switch (action) {
+        case "select-row":
+          break;
         case "new":
           this.props.openForm(this.model, null);
           break;
@@ -174,11 +183,12 @@
           this.irFieldNames("list") || this.visibleFieldNames().slice(0, 8), "", 50, 0).then((data) => {
           if (token !== this.renderToken) return;
           const cols = this.irFieldNames("list") || this.visibleFieldNames().slice(0, 8);
-          el.innerHTML = '<td colspan="' + (groups.length + 2) + '"><table class="inner-table"><tbody>'
-            + (data.records || []).map((rec) => "<tr>" + cols.map((c) =>
+          el.innerHTML = '<td colspan="' + (groups.length + 2)
+            + '"><table class="o_list_table inner-table"><tbody>'
+            + (data.records || []).map((rec) => '<tr class="o_data_row">' + cols.map((c) =>
               "<td>" + escapeHtml(this.formatValue(c, rec[c])) + "</td>").join("")
-              + '<td><button type="button" data-action="edit" data-id="' + escapeHtml(rec.id)
-              + '">Edit</button></td></tr>').join("")
+              + '<td class="o_list_record_actions"><button type="button" data-action="edit" data-id="'
+              + escapeHtml(rec.id) + '">Edit</button></td></tr>').join("")
             + "</tbody></table></td>";
         }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
       });

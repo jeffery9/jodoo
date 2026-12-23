@@ -61,14 +61,55 @@
       return row;
     }
 
+    /** Odoo statusbar uses a selection field, preferring state or widget="statusbar". */
+    statusbarField() {
+      const candidates = this.layout.fields.filter((spec) => {
+        const meta = this.fields[spec.name] || {};
+        return meta.type === "selection" && Array.isArray(meta.selection) && meta.selection.length;
+      });
+      if (!candidates.length) return null;
+      const chosen = candidates.find((s) => s.name === "state" || s.widget === "statusbar")
+        || candidates[0];
+      return { spec: chosen, meta: this.fields[chosen.name] || {} };
+    }
+
+    statusbarPillsHtml() {
+      const found = this.statusbarField();
+      if (!found) return "";
+      const value = this.record.get(found.spec.name);
+      const current = value == null ? "" : String(value);
+      return found.meta.selection.map((option) => {
+        const [code, label] = Array.isArray(option)
+          ? [option[0], option[1] || option[0]] : [option, option];
+        const stateClass = code === "done" ? " o_state_done"
+          : (code === "cancel" || code === "cancelled" ? " o_state_cancelled" : "");
+        const active = String(code) === current ? " active" : "";
+        return '<button type="button" class="o_statusbar_pill' + active + stateClass
+          + '" data-action="statusbar" data-field="' + escapeHtml(found.spec.name)
+          + '" data-value="' + escapeHtml(code) + '">' + escapeHtml(label) + "</button>";
+      }).join("");
+    }
+
+    statusbarHtml() {
+      const pills = this.statusbarPillsHtml();
+      if (!pills) return "";
+      return '<div class="o_form_statusbar"><div class="o_statusbar_status">' + pills
+        + '</div><div class="o_statusbar_buttons"></div></div>';
+    }
+
     html() {
       if (!this.ready) return '<div class="panel"><div class="skeleton"><div class="skeleton-line"></div></div></div>';
       const form = this.layout.groups.map((group) =>
-        '<div class="form-group">' + (group.label
+        '<div class="form-group o_form_group">' + (group.label
           ? '<h4 class="group-label">' + escapeHtml(group.label) + "</h4>" : "")
         + group.fields.map((spec) => this.fieldHtml(spec)).join("") + "</div>").join("");
-      return '<div class="panel"><h3>' + (this.id ? "Edit " : "New ")
-        + escapeHtml(this.model) + "</h3>" + form + '<div class="actions">' +
+      return '<div class="panel o_form_view">'
+        + '<div class="o_dialog_header"><h3>' + (this.id ? "Edit " : "New ")
+        + escapeHtml(this.model) + '</h3><button type="button" class="o_dialog_close"'
+        + ' data-action="cancel" aria-label="Close">×</button></div>'
+        + '<div class="o_dialog_body">' + this.statusbarHtml()
+        + '<div class="o_form_sheet">' + form + '</div></div>'
+        + '<div class="actions o_form_actions">' +
         (this.id ? '<button type="button" data-action="delete">Delete</button>' : "") +
         '<button type="button" data-action="cancel">Cancel</button>' +
         '<button type="button" class="primary" data-action="save">Save</button></div></div>';
@@ -81,7 +122,8 @@
       const required = mods.required || spec.required;
       const invisible = mods.invisible || spec.invisible;
       return '<div class="field' + (invisible ? " is-hidden" : "") + '" data-field-wrap="'
-        + escapeHtml(spec.name) + '"><label>' + escapeHtml(spec.string || this.fieldLabel(spec.name))
+        + escapeHtml(spec.name) + '"><label class="o_form_label">'
+        + escapeHtml(spec.string || this.fieldLabel(spec.name))
         + (required ? " *" : "") + "</label>"
         + runtime.widgets.html(spec.name, meta, this.record.get(spec.name), readonly, required,
           { placeholder: spec.placeholder, action: "field-change" })
@@ -157,6 +199,20 @@
     }
 
     onAction(action, event, target) {
+      if (action === "statusbar") {
+        const field = target.dataset.field;
+        const value = target.dataset.value;
+        let control = null;
+        for (const el of this.el.querySelectorAll("[name]"))
+          if (el.name === field) { control = el; break; }
+        if (control) control.value = value;
+        this.onAction("field-change", event,
+          control || { name: field, value: value });
+        const bar = this.el.querySelector(".o_form_statusbar");
+        if (bar) bar.innerHTML = '<div class="o_statusbar_status">' + this.statusbarPillsHtml()
+          + '</div><div class="o_statusbar_buttons"></div>';
+        return;
+      }
       if (action === "field-change") {
         const meta = this.fields[target.name] || {};
         this.record.set(target.name, runtime.widgets.read(target, meta));

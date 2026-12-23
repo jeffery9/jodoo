@@ -38,13 +38,14 @@
         if (!buckets.has(key)) buckets.set(key, []);
         buckets.get(key).push(r);
       }
-      let html = '<div class="kanban">';
+      let html = '<div class="kanban o_kanban_view">';
       if (!buckets.size) html += window.jodooSDK.Shell.EmptyState.html("No records", "No cards to display.");
       for (const [key, rows] of buckets.entries()) {
-        html += '<div class="kanban-col"><h4>' + escapeHtml(key) + "</h4>";
+        html += '<div class="kanban-col o_kanban_group"><div class="o_kanban_header"><h4>'
+          + escapeHtml(key) + "</h4></div>";
         for (const r of rows) {
           const rec = new sdk.RecordProxy(this.model, r, this.client);
-          html += '<div class="kanban-card" data-action="open" data-id="' + escapeHtml(r.id) + '"><strong>'
+          html += '<div class="kanban-card o_kanban_card" data-action="open" data-id="' + escapeHtml(r.id) + '"><strong>'
             + escapeHtml(rec.get("display_name") || "#" + r.id) + "</strong>"
             + cards.filter((f) => f !== "id" && f !== "name").map((f) =>
               '<div class="card-meta">' + escapeHtml(this.fieldLabel(f)) + ": "

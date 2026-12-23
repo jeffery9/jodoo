@@ -191,6 +191,34 @@
   };
   function controller(method, path, body) { return client.controller(method, path, body); }
 
+  /** Odoo-style fallback filters and group-bys derived from field metadata. */
+  function enrichSearchSpec(fields) {
+    const meta = fields || {};
+    if (!search.spec.filters.length) {
+      for (const [name, field] of Object.entries(meta)) {
+        if (!field || field.type !== "selection" || !Array.isArray(field.selection)) continue;
+        const options = field.selection.map((s) => Array.isArray(s) ? [s[0], s[1] || s[0]] : [s, s]);
+        const label = field.string || name;
+        for (const [code, text] of options) {
+          if (!/^[a-zA-Z0-9_]+$/.test(String(code))) continue;
+          search.spec.filters.push({
+            name: "filter_" + name + "_" + code,
+            string: label + ": " + text,
+            domain: "[('" + name + "','=','" + code + "')]",
+            context: "", separator: "/", defaultFilter: false
+          });
+        }
+      }
+    }
+    if (!search.spec.groupbys.length) {
+      for (const [name, field] of Object.entries(meta)) {
+        if (!field || (field.type !== "selection" && field.type !== "many2one")) continue;
+        search.spec.groupbys.push({ name: name, string: field.string || name,
+          domain: "", context: "" });
+      }
+    }
+  }
+
   function viewContext() {
     return {
       model: state.model, env: services, state: viewStore.data, store: viewStore, gate,
@@ -319,9 +347,15 @@
     }
   });
 
+  /** Odoo app switcher drawer overlays the action workspace until an app is chosen. */
+  function setAppDrawer(open) {
+    const layout = document.querySelector(".o_web_client");
+    if (layout) layout.classList.toggle("o_app_drawer_open", !!open);
+  }
   function selectApp(app) {
     state.activeApp = app;
     $("apps").hidden = true;
+    setAppDrawer(false);
     $("crumb").textContent = app.name;
     chrome.refresh();
     const parsed = menuTree.apps.find((a) => String(a.id) === String(app.menuId)
@@ -348,6 +382,8 @@
   }
   function openView(model, modes, domain, options) {
     const opt = options || {};
+    setAppDrawer(false);
+    $("apps").hidden = true;
     state.model = model;
     state.domain = domain || [];
     viewStore.patch({ records: [], total: 0, expandedGroups: new Set(), calendarMonth: null });
@@ -369,6 +405,7 @@
         if (compiled) state.ir[mode] = compiled;
       }
       search.setSearchIR(state.ir.search || null);
+      enrichSearchSpec(state.fields);
       if (opt.hash) search.restore(opt.hash);
       else search.reset();
       const keys = Object.keys(state.views);
@@ -440,7 +477,7 @@
     if (!h.model) return false;
     state.action = h.action || null;
     openTab(h.action || h.model, () => openView(h.model,
-      "list,form,search,kanban,graph,pivot,calendar,dashboard", [], { hash: h }));
+      "list,form,search,kanban,graph,pivot,calendar", [], { hash: h }));
     return true;
   }
 
@@ -508,6 +545,8 @@
     session.generation = state.generation;
     $("status").textContent = "UID " + session.uid + " / generation " + state.generation;
     if (payload.model) {
+      setAppDrawer(false);
+      $("apps").hidden = true;
       state.model = payload.model;
       state.viewType = payload.viewType || "list";
       state.fields = payload.fields || {};
@@ -521,9 +560,11 @@
         if (compiled) state.ir[mode] = compiled;
       }
       if (state.ir.search) search.setSearchIR(state.ir.search);
+      enrichSearchSpec(state.fields);
       $("crumb").textContent = state.model;
     }
     return loadAssets(payload.assets || []).then(() => {
+      setAppDrawer(!payload.model);
       chrome.refresh();
       registerShellCommands();
       bindHydratedDom();
@@ -567,6 +608,8 @@
       session.generation = state.generation;
       $("status").textContent = "UID " + session.uid + " / generation " + state.generation;
       return loadAssets(bootData.assets).then(() => {
+        setAppDrawer(true);
+        $("apps").hidden = false;
         chrome.refresh();
         registerShellCommands();
         bus.emit("shell:ready", state);
@@ -580,6 +623,7 @@
     state.action = null;
     state.actionName = null;
     $("apps").hidden = false;
+    setAppDrawer(true);
     $("crumb").textContent = "Applications";
     chrome.refresh();
     history.replaceState(null, "", location.pathname + location.search);

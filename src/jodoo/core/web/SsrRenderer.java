@@ -28,11 +28,11 @@ import java.util.Set;
  * stays intact.</p>
  */
 public final class SsrRenderer {
-    private static final String APPS_OPEN = "<div id=\"apps\" class=\"apps\" aria-label=\"Applications\"></div>";
-    private static final String NAV_OPEN = "<nav id=\"nav\" aria-label=\"Application menus\"></nav>";
-    private static final String CONTENT_OPEN = "<div id=\"content\" class=\"content\" aria-live=\"polite\"></div>";
-    private static final String CRUMB = "<span id=\"crumb\" class=\"crumb\">Applications</span>";
-    private static final String STATUS = "<span id=\"status\" class=\"status\" role=\"status\" aria-live=\"polite\"></span>";
+    private static final String APPS_OPEN = "<div id=\"apps\" class=\"apps o_app_drawer\" aria-label=\"Applications\" data-shell-surface=\"chrome.app_switcher\"></div>";
+    private static final String NAV_OPEN = "<nav id=\"nav\" class=\"o_menu_sections_list\" aria-label=\"Application menus\"></nav>";
+    private static final String CONTENT_OPEN = "<div id=\"content\" class=\"content o_content\" aria-live=\"polite\" data-shell-surface=\"chrome.workspace\"></div>";
+    private static final String CRUMB = "<span id=\"crumb\" class=\"crumb o_breadcrumb\">Applications</span>";
+    private static final String STATUS = "<span id=\"status\" class=\"status\" role=\"status\" aria-live=\"polite\" data-shell-surface=\"chrome.status_bar\"></span>";
     private static final String SDK_START = "<script src=\"/web/sdk/bus.js\" defer></script>";
     private static final String HYDRATION_OPEN =
             "<script type=\"application/json\" id=\"jodoo-hydration\">";
@@ -131,17 +131,23 @@ public final class SsrRenderer {
         return views;
     }
 
+    private static String injectRegion(String html, String emptyTag, String fragment, String closeTag) {
+        int end = emptyTag.indexOf('>');
+        if (end < 0) return html;
+        String openTag = emptyTag.substring(0, end) + " data-ssr=\"1\">";
+        return html.replace(emptyTag, openTag + fragment + closeTag);
+    }
+
     private static String inject(String html, String region, String fragment) {
         return switch (region) {
-            case "apps" -> html.replace(APPS_OPEN,
-                    APPS_OPEN.substring(0, APPS_OPEN.length() - 1) + " data-ssr=\"1\">" + fragment + "</div>");
-            case "nav" -> html.replace(NAV_OPEN,
-                    NAV_OPEN.substring(0, NAV_OPEN.length() - 1) + " data-ssr=\"1\">" + fragment + "</nav>");
-            case "content" -> html.replace(CONTENT_OPEN,
-                    CONTENT_OPEN.substring(0, CONTENT_OPEN.length() - 1) + " data-ssr=\"1\">" + fragment + "</div>");
-            case "crumb" -> html.replace(CRUMB, "<span id=\"crumb\" class=\"crumb\">" + fragment + "</span>");
+            case "apps" -> injectRegion(html, APPS_OPEN, fragment, "</div>");
+            case "nav" -> injectRegion(html, NAV_OPEN, fragment, "</nav>");
+            case "content" -> injectRegion(html, CONTENT_OPEN, fragment, "</div>");
+            case "crumb" -> html.replace(CRUMB,
+                    "<span id=\"crumb\" class=\"crumb o_breadcrumb\">" + fragment + "</span>");
             case "status" -> html.replace(STATUS,
-                    "<span id=\"status\" class=\"status\" role=\"status\" aria-live=\"polite\">" + fragment + "</span>");
+                    "<span id=\"status\" class=\"status\" role=\"status\" aria-live=\"polite\""
+                            + " data-shell-surface=\"chrome.status_bar\">" + fragment + "</span>");
             default -> html;
         };
     }
@@ -156,8 +162,12 @@ public final class SsrRenderer {
             String desc = m.get("summary") == null
                     ? String.valueOf(m.get("category") == null ? "" : m.get("category"))
                     : String.valueOf(m.get("summary"));
-            sb.append("<div class=\"card\" data-app=\"").append(i).append("\"><h3>")
-                    .append(escape(name)).append("</h3><p>").append(escape(desc)).append("</p></div>");
+            String initial = name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(java.util.Locale.ROOT);
+            sb.append("<div class=\"card o_app_card\" data-app=\"").append(i).append("\">")
+                    .append("<div class=\"o_app_icon\" aria-hidden=\"true\">").append(escape(initial))
+                    .append("</div><div class=\"o_app_meta\"><h3 class=\"o_app_name\">")
+                    .append(escape(name)).append("</h3><p class=\"o_app_summary\">")
+                    .append(escape(desc)).append("</p></div></div>");
         }
         return sb.toString();
     }
@@ -170,12 +180,15 @@ public final class SsrRenderer {
         Map<String, Object> root = menus.get("root") instanceof Map<?, ?> r
                 ? (Map<String, Object>) r : Map.of();
         List<Object> children = root.get("children") instanceof List<?> l ? (List<Object>) l : List.of();
-        StringBuilder sb = new StringBuilder("<div class=\"group\">Applications</div>");
+        StringBuilder sb = new StringBuilder("<section class=\"o_menu_section\">"
+                + "<div class=\"o_menu_section_label\">Applications</div>"
+                + "<div class=\"o_menu_section_entries\">");
         for (Object cid : children) {
             Map<String, Object> node = menus.get(String.valueOf(cid)) instanceof Map<?, ?> m
                     ? (Map<String, Object>) m : null;
             if (node == null) continue;
-            sb.append("<button type=\"button\" data-menu=\"").append(escape(String.valueOf(node.get("id"))))
+            sb.append("<button type=\"button\" class=\"o_menu_section_link\" data-menu=\"")
+                    .append(escape(String.valueOf(node.get("id"))))
                     .append("\">").append(escape(String.valueOf(node.get("name")))).append("</button>");
             if (node.get("children") instanceof List<?> subs)
                 for (Object subId : subs) {
@@ -184,11 +197,11 @@ public final class SsrRenderer {
                     if (sub == null) continue;
                     sb.append("<button type=\"button\" data-menu=\"")
                             .append(escape(String.valueOf(sub.get("id"))))
-                            .append("\" class=\"sub\">")
+                            .append("\" class=\"o_menu_section_link sub\">")
                             .append(escape(String.valueOf(sub.get("name")))).append("</button>");
                 }
         }
-        return sb.toString();
+        return sb.append("</div></section>").toString();
     }
 
     private static String renderContent(String model, Map<String, Object> fields,
@@ -204,10 +217,12 @@ public final class SsrRenderer {
         StringBuilder body = new StringBuilder();
         for (Map<String, Object> row : records) {
             String id = String.valueOf(row.get("id"));
-            body.append("<tr><td><input type=\"checkbox\" data-id=\"").append(escape(id)).append("\"></td>");
+            body.append("<tr class=\"o_data_row\"><td class=\"o_list_record_selector\">"
+                    + "<input type=\"checkbox\" data-id=\"").append(escape(id)).append("\"></td>");
             for (String col : cols)
                 body.append("<td>").append(escape(display(row.get(col)))).append("</td>");
-            body.append("<td><button type=\"button\" data-detail=\"").append(escape(id))
+            body.append("<td class=\"o_list_record_actions\"><button type=\"button\" data-detail=\"")
+                    .append(escape(id))
                     .append("\">Details</button><button type=\"button\" data-edit=\"")
                     .append(escape(id)).append("\">Edit</button></td></tr>");
         }
@@ -217,11 +232,13 @@ public final class SsrRenderer {
                     + "</td></tr>"
                 : body.toString();
         int from = total > 0 ? 1 : 0;
-        return "<div class=\"toolbar\">"
+        return "<div class=\"o_list_view\"><div class=\"toolbar o_list_buttons\">"
                 + "<button type=\"button\" class=\"primary\" id=\"new-record\">New</button>"
                 + "<span class=\"pager\">" + from + "-" + records.size() + " / " + total + "</span>"
-                + "</div><table><thead><tr><th><input type=\"checkbox\" id=\"select-all\"></th>"
-                + head + "<th></th></tr></thead><tbody>" + rows + "</tbody></table>";
+                + "</div><table class=\"o_list_table\"><thead><tr>"
+                + "<th class=\"o_list_record_selector\"><input type=\"checkbox\" id=\"select-all\"></th>"
+                + head + "<th class=\"o_list_record_actions\"></th></tr></thead><tbody>" + rows
+                + "</tbody></table></div>";
     }
 
     private static String display(Object value) {

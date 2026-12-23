@@ -369,3 +369,10 @@ Feature: Web application module and complete webclient protocol
     And browser widgets render flat or paired selection options without truncating codes
     And new record forms preselect valid option defaults
     And relation fields carry their comodel for browser widgets
+
+  Scenario: The browser shell presents Odoo-consistent navigation, control panel and view chrome
+    Given the webclient source tree and the executable browser application harness
+    When I request GET /web and the stylesheet and boot the real shell
+    Then the shell uses Odoo's purple brand palette, navbar, app drawer and menu sections
+    And the control panel exposes search facets, filters, group-by menus and view switches
+    And list, form and kanban views render Odoo-style sheets, statusbars and hover actions

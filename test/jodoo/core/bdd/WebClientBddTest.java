@@ -1128,6 +1128,43 @@ public class WebClientBddTest {
                 "runtime suite must exercise notifications and session metadata");
     }
 
+    @Test("Given the webclient source tree and the executable browser application harness; when I request GET /web and the stylesheet and boot the real shell; then the shell uses Odoo's purple brand palette, navbar, app drawer and menu sections")
+    public void odooConsistentShellAndViews() throws Exception {
+        String shell = get("/web", null).body();
+        for (String token : List.of("o_main_navbar", "o_app_switcher", "o_app_switcher_dots",
+                "o_breadcrumb", "o_action_tabs", "o_web_client", "o_menu_sections",
+                "o_action_manager", "o_app_drawer", "o_control_panel", "o_view_switcher",
+                "o_content", "o_dialog"))
+            isTrue(shell.contains(token), "missing Odoo shell class: " + token);
+        String css = get("/web/app.css", null).body();
+        for (String token : List.of("--odoo-purple:#714B67", ".o_app_switcher_dots",
+                ".o_app_drawer_open", ".o_app_icon", ".o_menu_section",
+                ".o_searchview_facets", ".o_dropdown_menu",
+                ".o_list_table", ".o_form_statusbar", ".o_statusbar_pill",
+                ".o_dialog_header", ".o_kanban_view"))
+            isTrue(css.contains(token), "missing Odoo design token: " + token);
+        isTrue(!css.contains("http://") && !css.contains("https://"),
+                "Odoo design system must stay self-contained");
+        Map<String, String> chrome = Map.of(
+                "chrome.js", "o_app_icon",
+                "search-view.js", "o_searchview_facets",
+                "list-view.js", "o_list_record_actions",
+                "form-view.js", "o_form_statusbar",
+                "kanban-view.js", "o_kanban_view");
+        for (Map.Entry<String, String> entry : chrome.entrySet()) {
+            String js = get("/web/runtime/" + entry.getKey(), null).body();
+            isTrue(js.contains(entry.getValue()),
+                    "missing Odoo chrome in " + entry.getKey() + ": " + entry.getValue());
+        }
+        partnerFixtures();
+        String ssr = get("/web", "model=" + ResDefs.RES_PARTNER + "&uid=1").body();
+        for (String token : List.of("data-ssr=\"1\"", "o_app_icon", "o_menu_section",
+                "o_list_view", "o_list_table"))
+            isTrue(ssr.contains(token), "missing Odoo SSR markup: " + token);
+        isTrue(!ssr.contains("</div data-ssr=") && !ssr.contains("</nav data-ssr="),
+                "SSR must inject data-ssr into the opening tag");
+    }
+
     private static void irFieldNames(Map<String, Object> node, List<String> out) {
         @SuppressWarnings("unchecked")
         Map<String, Object> attrs = (Map<String, Object>) node.get("attrs");

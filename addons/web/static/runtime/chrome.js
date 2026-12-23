@@ -10,9 +10,12 @@
     html() {
       const apps = (this.props.store && this.props.store.get("apps")) || [];
       return '<div data-region="apps">' + apps.map((a, i) =>
-        '<div class="card" data-action="select-app" data-app="' + i + '"><h3>'
-        + escapeHtml(a.name) + '</h3><p>' + escapeHtml(a.summary || a.category || "")
-        + "</p></div>").join("") + "</div>";
+        '<div class="card o_app_card" data-action="select-app" data-app="' + i + '">'
+        + '<div class="o_app_icon" aria-hidden="true">'
+        + escapeHtml(String(a.name || "?").slice(0, 1).toUpperCase()) + "</div>"
+        + '<div class="o_app_meta"><h3 class="o_app_name">' + escapeHtml(a.name)
+        + '</h3><p class="o_app_summary">' + escapeHtml(a.summary || a.category || "")
+        + "</p></div></div>").join("") + "</div>";
     }
 
     onAction(action, event, target) {
@@ -36,16 +39,19 @@
       const chosen = activeApp
         ? items.find((m) => String(m.id) === String(activeApp.menuId)) : null;
       const list = chosen ? [chosen] : items;
-      let html = '<div class="group">' + escapeHtml(chosen ? chosen.name : "Applications") + "</div>";
+      let html = '<section class="o_menu_section"><div class="o_menu_section_label">'
+        + escapeHtml(chosen ? chosen.name : "Applications")
+        + '</div><div class="o_menu_section_entries">';
       for (const m of list) {
-        html += '<button type="button" data-action="open-menu" data-menu="'
+        html += '<button type="button" class="o_menu_section_link" data-action="open-menu" data-menu="'
           + escapeHtml(m.id) + '">' + escapeHtml(m.name) + "</button>";
         for (const cid of m.children || []) {
           const c = menus[cid];
-          if (c) html += '<button type="button" class="sub" data-action="open-menu" data-menu="'
+          if (c) html += '<button type="button" class="o_menu_section_link sub" data-action="open-menu" data-menu="'
             + escapeHtml(c.id) + '">' + escapeHtml(c.name) + "</button>";
         }
       }
+      html += "</div></section>";
       return '<div data-region="nav">' + html + "</div>";
     }
 

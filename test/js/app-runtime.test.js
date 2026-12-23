@@ -114,3 +114,80 @@ test("app applies field defaults when opening a new record form", async () => {
   await h.settle();
   assert.equal(h.byId("modal").querySelector('[name="state"]').value, "done");
 });
+
+test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets and view sheets", async () => {
+  const backend = mockBackend();
+  backend["/web/dataset/load_views"] = Object.assign({}, backend["/web/dataset/load_views"], {
+    views: Object.assign({}, backend["/web/dataset/load_views"].views, {
+      kanban: { arch: "<kanban/>", ir: { tag: "kanban", attrs: {} } }
+    })
+  });
+  const h = createHarness({ handlers: backend });
+  await h.settle();
+  const doc = h.document;
+  assert.ok(doc.querySelector(".o_main_navbar .o_app_switcher_dots"));
+  assert.ok(doc.querySelector("#apps.o_app_drawer"));
+  assert.ok(doc.querySelector("#nav.o_menu_sections_list"));
+  assert.ok(doc.querySelector("#search-bar.o_control_panel"));
+  assert.ok(doc.querySelector("#view-switcher.o_view_switcher"));
+  assert.ok(doc.querySelector("#modal.o_dialog"));
+  assert.match(h.html("apps"), /o_app_icon/);
+  assert.match(h.html("nav"), /o_menu_section/);
+
+  h.byId("apps-toggle").click();
+  assert.ok(doc.querySelector(".o_web_client.o_app_drawer_open"));
+  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  await h.settle();
+  assert.equal(doc.querySelector(".o_web_client.o_app_drawer_open"), null);
+  assert.match(h.html("search-bar"), /o_searchview_facets/);
+  assert.match(h.html("search-bar"), /o_dropdown_menu/);
+  assert.match(h.html("content"), /o_list_view/);
+  assert.match(h.html("content"), /o_list_table/);
+  assert.match(h.html("content"), /o_data_row/);
+  assert.match(h.html("content"), /o_list_record_selector/);
+  assert.match(h.html("content"), /o_list_record_actions/);
+
+  h.byId("content").querySelector('button[data-action="edit"][data-id="1"]').click();
+  await h.settle();
+  assert.match(h.html("modal"), /o_dialog_header/);
+  assert.match(h.html("modal"), /o_dialog_body/);
+  assert.match(h.html("modal"), /o_form_view/);
+  assert.match(h.html("modal"), /o_form_statusbar/);
+  assert.match(h.html("modal"), /o_statusbar_pill/);
+  h.byId("modal").querySelector('.o_statusbar_pill[data-value="done"]').click();
+  await h.settle();
+  assert.equal(h.byId("modal").querySelector('[name="state"]').value, "done");
+  h.byId("modal").querySelector('[data-action="cancel"]').click();
+
+  h.byId("view-switcher").querySelector('[data-view="kanban"]').click();
+  await h.settle();
+  assert.match(h.html("content"), /o_kanban_view/);
+  assert.match(h.html("content"), /o_kanban_card/);
+});
+
+test("control panel derives Odoo-style filters and group-bys from field metadata", async () => {
+  const backend = mockBackend();
+  backend["/web/dataset/load_views"] = Object.assign({}, backend["/web/dataset/load_views"], {
+    views: Object.assign({}, backend["/web/dataset/load_views"].views, {
+      search: { arch: '<search><field name="name"/><field name="state"/></search>',
+        ir: { tag: "search", attrs: {}, children: [
+          { tag: "field", attrs: { name: "name" } },
+          { tag: "field", attrs: { name: "state" } }
+        ] } }
+    })
+  });
+  const h = createHarness({ handlers: backend });
+  await h.settle();
+  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  await h.settle();
+  const filters = h.byId("search-bar").querySelectorAll('[data-action="filter"]');
+  assert.equal(filters.length, 2);
+  assert.equal(filters[0].dataset.filter, "filter_state_todo");
+  const groups = h.byId("search-bar").querySelectorAll('[data-action="group-by"]');
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].dataset.value, "state");
+  filters[0].click();
+  await h.settle();
+  assert.match(h.html("search-bar"), /o_searchview_facet/);
+  assert.equal(h.app.search.domain[0][0], "state");
+});

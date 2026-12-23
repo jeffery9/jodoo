@@ -8,28 +8,28 @@
 <link rel="stylesheet" href="/web/app.css">
 </head>
 <body>
-<header class="topbar" data-shell-surface="chrome.navbar">
-  <button id="apps-toggle" type="button" class="brand" title="Applications (Ctrl+K)">jodoo</button>
+<header class="topbar o_main_navbar" data-shell-surface="chrome.navbar">
+  <button id="apps-toggle" type="button" class="brand o_app_switcher" title="Applications (Ctrl+K)" aria-label="Applications"><span class="o_app_switcher_dots" aria-hidden="true"></span></button>
   <button id="command-open" type="button" class="command-trigger" aria-label="Open command palette">Quick search (Ctrl+K)</button>
-  <span id="crumb" class="crumb">Applications</span>
+  <span id="crumb" class="crumb o_breadcrumb">Applications</span>
   <span id="status" class="status" role="status" aria-live="polite" data-shell-surface="chrome.status_bar"></span>
   <button id="notification-open" type="button" class="theme-toggle" aria-label="Open notification center">Alerts <span id="notification-count">0</span></button>
   <button id="theme-toggle" type="button" class="theme-toggle" aria-label="Toggle color theme">Theme</button>
   <label class="uid-label">UID <input id="uid" type="number" min="1" value="1"></label>
 </header>
-<div id="tabs" class="tabs" role="tablist" aria-label="Open actions"></div>
-<main class="layout">
-  <aside class="sidebar" id="sidebar">
-    <nav id="nav" aria-label="Application menus"></nav>
+<div id="tabs" class="tabs o_action_tabs" role="tablist" aria-label="Open actions"></div>
+<main class="layout o_web_client">
+  <aside class="sidebar o_menu_sections" id="sidebar">
+    <nav id="nav" class="o_menu_sections_list" aria-label="Application menus"></nav>
   </aside>
-  <section class="workspace">
-    <div id="apps" class="apps" aria-label="Applications" data-shell-surface="chrome.app_switcher"></div>
-    <div id="search-bar" class="search-bar" role="search" data-shell-surface="chrome.control_panel"></div>
-    <div id="view-switcher" class="view-switcher" aria-label="View types"></div>
-    <div id="content" class="content" aria-live="polite" data-shell-surface="chrome.workspace"></div>
+  <section class="workspace o_action_manager">
+    <div id="apps" class="apps o_app_drawer" aria-label="Applications" data-shell-surface="chrome.app_switcher"></div>
+    <div id="search-bar" class="search-bar o_control_panel" role="search" data-shell-surface="chrome.control_panel"></div>
+    <div id="view-switcher" class="view-switcher o_view_switcher" aria-label="View types"></div>
+    <div id="content" class="content o_content" aria-live="polite" data-shell-surface="chrome.workspace"></div>
   </section>
 </main>
-<div id="modal" class="modal" hidden role="dialog" aria-modal="true" data-shell-surface="chrome.dialogs"></div>
+<div id="modal" class="modal o_dialog" hidden role="dialog" aria-modal="true" data-shell-surface="chrome.dialogs"></div>
 <div id="command-palette" class="palette" hidden role="dialog" aria-modal="true" aria-label="Command palette" data-shell-surface="chrome.command_palette"></div>
 <div id="drawer" class="drawer" hidden role="dialog" aria-modal="true" aria-label="Details" data-shell-surface="chrome.drawer"></div>
 <div id="notifications" class="notifications" aria-live="polite"></div>
