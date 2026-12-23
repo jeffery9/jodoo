@@ -1,0 +1,280 @@
+package jodoo.core.ir;
+
+import jodoo.core.Domain;
+import jodoo.core.FieldDef;
+import jodoo.core.Json;
+import jodoo.core.Model;
+import jodoo.core.Values;
+import jodoo.core.meta.MetaModelDefs;
+import jodoo.core.orm.AccessControl;
+import jodoo.core.orm.AccessError;
+import jodoo.core.orm.Env;
+import jodoo.core.res.ResDefs;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Odoo three-layer access control: model ACLs (ir.model.access), field groups
+ * (FieldDef.groups / ir.model.fields.groups) and record rules (ir.rule).
+ * All rule/metadata reads use an internal root Env so ACL evaluation never
+ * recurses into itself and is never blocked by the caller's own permissions.
+ */
+public final class AclService implements AccessControl {
+    private static final Pattern SINGLE_QUOTED = Pattern.compile("'([^'\\\\]*)'");
+    private static final Pattern COMPANY_IDS_VAR = Pattern.compile("(?<=,\\s*)company_ids(?=\\s*[,)\\]])");
+
+    /** Immutable evaluation context for Odoo-style domain_force expressions. */
+    public record Context(int uid, int companyId, List<Integer> companyIds, List<Integer> groupIds) {}
+
+    /** Parses an Odoo single-quoted or JSON domain_force using the given context values. */
+    public static Object parseDomain(String expr, Context ctx) {
+        if (expr == null || expr.isBlank()) return List.of();
+        String s = expr.trim();
+        s = s.replace("user.company_id.id", String.valueOf(ctx.companyId()))
+                .replace("user.company_id", String.valueOf(ctx.companyId()))
+                .replace("user.id", String.valueOf(ctx.uid()))
+                .replace("user.all_group_ids", Json.stringify(ctx.groupIds()));
+        s = COMPANY_IDS_VAR.matcher(s).replaceAll(Matcher.quoteReplacement(Json.stringify(ctx.companyIds())));
+        if (s.contains("user.") || s.contains("time."))
+            throw new IllegalArgumentException("unsupported domain_force expression: " + expr);
+        Matcher m = SINGLE_QUOTED.matcher(s);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) m.appendReplacement(sb, Matcher.quoteReplacement(Json.stringify(m.group(1))));
+        m.appendTail(sb);
+        s = sb.toString().replaceAll("\\bTrue\\b", "true")
+                .replaceAll("\\bFalse\\b", "false").replaceAll("\\bNone\\b", "null");
+        s = tuplesToArrays(s);
+        try {
+            Object parsed = Json.parse(s);
+            if (!(parsed instanceof List<?> list))
+                throw new IllegalArgumentException("domain_force must be a list: " + expr);
+            for (Object token : list) {
+                if ("&".equals(token) || "|".equals(token) || "!".equals(token)) continue;
+                if (!(token instanceof Collection<?> leaf) || leaf.size() != 3)
+                    throw new IllegalArgumentException("invalid domain_force term: " + token);
+            }
+            return parsed;
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("invalid domain_force: " + expr, e);
+        }
+    }
+
+    /** Converts Odoo Python tuple parentheses outside string literals into JSON array brackets. */
+    private static String tuplesToArrays(String s) {
+        StringBuilder out = new StringBuilder(s.length());
+        boolean quoted = false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '"' && (i == 0 || s.charAt(i - 1) != '\\')) quoted = !quoted;
+            if (!quoted && c == '(') out.append('[');
+            else if (!quoted && c == ')') out.append(']');
+            else out.append(c);
+        }
+        return out.toString();
+    }
+
+    private static Env root(Env env) { return new Env(env.reg, env.store); }
+
+    private static boolean truth(Object v, boolean fallback) {
+        return v == null ? fallback : Values.bool(v);
+    }
+
+    private static int modelRowId(Env root, String model) {
+        for (int id : root.store.ids(MetaModelDefs.IR_MODEL)) {
+            Map<String, Object> row = root.store.get(MetaModelDefs.IR_MODEL, id);
+            if (row != null && model.equals(row.get("model"))) return id;
+        }
+        return 0;
+    }
+
+    private static Set<Integer> userGroups(Env root, int uid) {
+        Set<Integer> out = new LinkedHashSet<>();
+        Map<String, Object> user = root.store.get(ResDefs.RES_USERS, uid);
+        if (user != null)
+            for (int gid : Values.idsOf(user.get("group_ids"))) collectGroup(root, gid, out);
+        return out;
+    }
+
+    private static void collectGroup(Env root, int gid, Set<Integer> out) {
+        if (!out.add(gid)) return;
+        Map<String, Object> row = root.store.get(ResDefs.RES_GROUPS, gid);
+        if (row != null)
+            for (int next : Values.idsOf(row.get("implied_ids"))) collectGroup(root, next, out);
+    }
+
+    private static Context context(Env root, int uid) {
+        Set<Integer> groups = userGroups(root, uid);
+        Map<String, Object> user = root.store.get(ResDefs.RES_USERS, uid);
+        int companyId = 1;
+        List<Integer> companyIds = new ArrayList<>();
+        if (user != null) {
+            List<Integer> ids = Values.idsOf(user.get("company_ids"));
+            if (!ids.isEmpty()) companyIds.addAll(ids);
+            List<Integer> single = Values.idsOf(user.get("company_id"));
+            if (!single.isEmpty()) companyId = single.get(0);
+        }
+        if (companyIds.isEmpty()) companyIds.add(companyId);
+        return new Context(uid, companyId, companyIds, new ArrayList<>(groups));
+    }
+
+    private static Set<String> groupXmlIds(Env root, Set<Integer> groupIds) {
+        Set<String> out = new LinkedHashSet<>();
+        for (int id : root.store.ids(MetaModelDefs.IR_MODEL_DATA)) {
+            Map<String, Object> row = root.store.get(MetaModelDefs.IR_MODEL_DATA, id);
+            if (row == null || !ResDefs.RES_GROUPS.equals(row.get("model"))) continue;
+            int target = ((Number) row.get("res_id")).intValue();
+            if (groupIds.contains(target))
+                out.add(row.get("module") + "." + row.get("name"));
+        }
+        return out;
+    }
+
+    private static boolean fieldAllowed(FieldDef f, Set<String> xmlIds, Set<Integer> groupIds) {
+        if (f.groups.isEmpty()) return true;
+        for (String g : f.groups) {
+            if (g.matches("\\d+")) {
+                if (groupIds.contains(Integer.parseInt(g))) return true;
+            } else if (xmlIds.contains(g)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<String> groupNamesWithAccess(Env root, int modelId, String mode) {
+        List<String> out = new ArrayList<>();
+        for (int id : root.store.ids(AclDefs.IR_MODEL_ACCESS)) {
+            Map<String, Object> row = root.store.get(AclDefs.IR_MODEL_ACCESS, id);
+            if (row == null || !truth(row.get("active"), true)) continue;
+            if (!truth(row.get("perm_" + mode), false)) continue;
+            Object mid = row.get("model_id");
+            if (mid == null || ((Number) mid).intValue() != modelId) continue;
+            Object gid = row.get("group_id");
+            if (gid == null) continue;
+            Map<String, Object> group = root.store.get(ResDefs.RES_GROUPS, ((Number) gid).intValue());
+            if (group != null && group.get("name") != null) out.add(String.valueOf(group.get("name")));
+        }
+        return out;
+    }
+
+    @Override
+    public void checkModel(Env env, String model, String mode) {
+        if (env.uid == Env.SUPERUSER_ID) return;
+        Env root = root(env);
+        int modelId = modelRowId(root, model);
+        Set<Integer> groups = userGroups(root, env.uid);
+        List<String> allowed = groupNamesWithAccess(root, modelId, mode);
+        for (int id : root.store.ids(AclDefs.IR_MODEL_ACCESS)) {
+            Map<String, Object> row = root.store.get(AclDefs.IR_MODEL_ACCESS, id);
+            if (row == null || !truth(row.get("active"), true)) continue;
+            if (!truth(row.get("perm_" + mode), false)) continue;
+            Object mid = row.get("model_id");
+            if (mid == null || ((Number) mid).intValue() != modelId) continue;
+            Object gid = row.get("group_id");
+            if (gid == null || groups.contains(((Number) gid).intValue())) return;
+        }
+        throw new AccessError(model, mode, env.uid, allowed);
+    }
+
+    @Override
+    public void checkFields(Env env, String model, Collection<String> fields, String mode) {
+        if (env.uid == Env.SUPERUSER_ID) return;
+        Model m = env.reg.model(model);
+        if (m == null) return;
+        Env root = root(env);
+        Set<String> xmlIds = groupXmlIds(root, userGroups(root, env.uid));
+        Set<Integer> groups = userGroups(root, env.uid);
+        for (String name : fields) {
+            if ("id".equals(name)) continue;
+            FieldDef f = m.fields.get(name);
+            if (f != null && !fieldAllowed(f, xmlIds, groups))
+                throw new AccessError(model, mode, env.uid, f.groups);
+        }
+    }
+
+    @Override
+    public Set<String> visibleFields(Env env, String model) {
+        Model m = env.reg.model(model);
+        Set<String> out = new LinkedHashSet<>();
+        if (m == null) return out;
+        if (env.uid == Env.SUPERUSER_ID) {
+            out.addAll(m.fields.keySet());
+            return out;
+        }
+        Env root = root(env);
+        Set<Integer> groups = userGroups(root, env.uid);
+        Set<String> xmlIds = groupXmlIds(root, groups);
+        for (FieldDef f : m.fields.values())
+            if (fieldAllowed(f, xmlIds, groups)) out.add(f.name);
+        return out;
+    }
+
+    @Override
+    public List<Object> ruleDomain(Env env, String model, String mode) {
+        if (env.uid == Env.SUPERUSER_ID) return List.of();
+        Env root = root(env);
+        if (root.store.ids(AclDefs.IR_RULE).isEmpty()) return List.of();
+        int modelId = modelRowId(root, model);
+        if (modelId == 0) return List.of();
+        Context ctx = context(root, env.uid);
+        Set<Integer> userGroups = new LinkedHashSet<>(ctx.groupIds());
+        List<List<Object>> globalDomains = new ArrayList<>();
+        List<List<Object>> groupDomains = new ArrayList<>();
+        for (int id : root.store.ids(AclDefs.IR_RULE)) {
+            Map<String, Object> row = root.store.get(AclDefs.IR_RULE, id);
+            if (row == null || !truth(row.get("active"), true)) continue;
+            if (!truth(row.get("perm_" + mode), true)) continue;
+            Object mid = row.get("model_id");
+            if (mid == null || ((Number) mid).intValue() != modelId) continue;
+            List<Integer> ruleGroups = Values.idsOf(row.get("groups"));
+            boolean matchedGroup = false;
+            if (!ruleGroups.isEmpty()) {
+                for (int gid : ruleGroups) if (userGroups.contains(gid)) { matchedGroup = true; break; }
+                if (!matchedGroup) continue;
+            }
+            Object parsed = parseDomain(row.get("domain_force") == null ? null
+                    : String.valueOf(row.get("domain_force")), ctx);
+            @SuppressWarnings("unchecked")
+            List<Object> domain = (List<Object>) parsed;
+            if (ruleGroups.isEmpty()) globalDomains.add(domain);
+            else groupDomains.add(domain);
+        }
+        if (!groupDomains.isEmpty()) globalDomains.add(combine("|", groupDomains));
+        return combine("&", globalDomains);
+    }
+
+    @Override
+    public void checkRecords(Env env, String model, Collection<Integer> ids, String mode) {
+        if (env.uid == Env.SUPERUSER_ID || ids.isEmpty()) return;
+        List<Object> domain = ruleDomain(env, model, mode);
+        if (domain.isEmpty()) return;
+        Env internal = root(env);
+        for (int id : ids)
+            if (!Domain.match(internal, model, id, domain))
+                throw new AccessError(model, mode, env.uid, List.of());
+    }
+
+    @Override
+    public void checkCreate(Env env, String model, int id) {
+        checkRecords(env, model, List.of(id), "create");
+    }
+
+    /** Concatenates Odoo prefix domains under a boolean operator (AND / OR). */
+    private static List<Object> combine(String op, List<List<Object>> domains) {
+        if (domains.isEmpty()) return List.of();
+        if (domains.size() == 1) return domains.get(0);
+        List<Object> out = new ArrayList<>();
+        for (int i = 0; i < domains.size() - 1; i++) out.add(op);
+        for (List<Object> d : domains) out.addAll(d);
+        return out;
+    }
+}

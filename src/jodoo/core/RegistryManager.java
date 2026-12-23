@@ -1,5 +1,6 @@
 package jodoo.core;
 
+import jodoo.core.ir.AclDefs;
 import jodoo.core.ir.IrDefs;
 import jodoo.core.ir.IrModuleDefs;
 import jodoo.core.meta.MetaModelDefs;
@@ -85,6 +86,7 @@ public final class RegistryManager {
         all.addAll(IrDefs.defs());
         all.addAll(IrModuleDefs.defs());
         all.addAll(ResDefs.defs());
+        all.addAll(AclDefs.defs());
         all.addAll(base);
         return new RegistryManager(all);
     }

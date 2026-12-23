@@ -1,0 +1,110 @@
+Feature: Model, field and record access control
+  As an Odoo-style runtime operator
+  I want model ACLs, field group restrictions and record rules enforced on every ORM path
+  So that non-superuser access is denied by default and granted only by explicit rules
+
+  Background:
+    Given a res-enabled runtime with an ACL-protected document model
+
+  Scenario: ACL models are declared and projected onto ir.model
+    Then ir.model.access and ir.rule are registered with their permission flags
+    And both ACL models have ir.model rows
+
+  Scenario: Superuser bypasses all three ACL layers
+    When superuser creates a document with a secret field
+    Then superuser can read, write and unlink the document including secret
+
+  Scenario: A user without model ACL rules is denied every operation
+    When an unprivileged user reads documents
+    Then access is denied with an AccessError mentioning read and the model name
+    And an unprivileged user is denied create, write, unlink and search
+
+  Scenario: Model ACL permission bits are checked independently
+    Given a global model ACL granting read and create but not write and unlink
+    When the user creates a document and reads it
+    Then the user can create and read the document
+    And the user is denied write and unlink on the document
+
+  Scenario: A group-scoped model ACL grants access through implied groups
+    Given a model ACL granted to a parent user group
+    When a user belongs only to a child group implying that parent group
+    Then the user can read documents
+    And a user in an unrelated group is denied read
+
+  Scenario: An inactive model ACL does not grant access
+    Given an inactive global read ACL for the document model
+    When the unprivileged user reads documents
+    Then access is denied
+
+  Scenario: Field-level groups restrict fields_get and read
+    Given a global read ACL for the document model
+    When superuser creates a document with a secret field
+    And the unprivileged user calls fields_get and reads the document
+    Then fields_get omits the secret field
+    And reading the secret field is denied
+    And search_read returns the document without the secret field
+
+  Scenario: Field-level groups restrict create and write and roll back on denial
+    Given a global read and create ACL for the document model
+    When the unprivileged user creates a document containing the secret field
+    Then the create is denied by field access control
+    And no document row remains
+    And writing the secret field on an existing document is denied
+
+  Scenario: Field-level groups are satisfied by implied group membership
+    Given a global read ACL and a secret field restricted to a parent group
+    When a user in an implied child group reads the document
+    Then the secret field is readable
+
+  Scenario: A global record rule is AND-ed for every user
+    Given a global read and write ACL for the document model
+    And a global record rule requiring company_id to equal user.company_id.id
+    When superuser creates one document in each of two companies
+    Then a user of the first company reads only the first company's document
+    And updating the other company's document is denied
+    And search and search_count return only the first company's document
+
+  Scenario: Group record rules are OR-ed and combined with global rules
+    Given a global read ACL for the document model
+    And a global record rule requiring amount to differ from 7
+    And a group record rule requiring amount to be at most 5 granted to the reviewer group
+    And a group record rule requiring amount to be at least 10 granted to the auditor group
+    When superuser creates documents with amounts 3, 7 and 20
+    Then a user in the reviewer group reads only the document with amount 3
+    And a user in both groups reads the documents with amounts 3 and 20
+
+  Scenario: Record rules are enforced on create and roll back denied rows
+    Given a global create and read ACL for the document model
+    And a global record rule requiring amount to be at least 10
+    When the user creates a document with amount 3
+    Then the create is denied by record rules
+    And no document row remains
+
+  Scenario: Record rules are enforced on unlink
+    Given a global read and unlink ACL for the document model
+    And a global record rule requiring amount to be at least 10
+    When superuser creates a document with amount 3 and another with amount 20
+    Then the user is denied unlinking the document with amount 3
+    And the user can unlink the document with amount 20
+
+  Scenario: Domain fields must be readable by the current user
+    Given a global read ACL for the document model
+    When the unprivileged user searches on the secret field
+    Then access is denied because the domain references a restricted field
+
+  Scenario: Sudo bypasses all three ACL layers
+    Given a global read ACL and a global record rule requiring amount to be at least 10
+    When superuser creates a document with amount 3
+    Then the user's sudo environment reads and unlinks that document
+
+  Scenario: JSON-RPC applies the caller uid from context
+    Given a global read ACL for the document model
+    And superuser created a document with a secret field
+    When JSON-RPC calls fields_get and search_read with the unprivileged uid
+    Then the JSON-RPC result omits the secret field
+    And JSON-RPC calling read on the secret field returns an error
+
+  Scenario: Access error messages list groups that grant the requested operation
+    Given a model ACL granting read to the named reader group
+    When the unprivileged user attempts to read documents
+    Then the AccessError message lists the reader group name

@@ -22,6 +22,7 @@ public final class TestSuite {
             jodoo.core.bdd.ResUsersGroupsBddTest.class,
             jodoo.core.bdd.ResMiscBddTest.class,
             jodoo.core.bdd.IrModuleBddTest.class,
+            jodoo.core.bdd.AccessControlBddTest.class,
             jodoo.core.bdd.IrAttachmentBddTest.class,
             jodoo.core.bdd.RegistrySyncBddTest.class,
             jodoo.core.bdd.WorkerRolesBddTest.class,
@@ -53,6 +54,7 @@ public final class TestSuite {
             jodoo.core.worker.WorkerTest.class,
             jodoo.core.ir.IrModelTest.class,
             jodoo.core.ir.IrModuleTest.class,
+            jodoo.core.ir.AclServiceTest.class,
             jodoo.core.ir.IrAttachmentTest.class,
             jodoo.core.res.ResModelTest.class,
             RpcServerTest.class

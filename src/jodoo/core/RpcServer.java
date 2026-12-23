@@ -2,14 +2,16 @@ package jodoo.core;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import jodoo.core.ir.AclDefs;
+import jodoo.core.ir.AclService;
 import jodoo.core.ir.IrAdmin;
-import jodoo.core.orm.AccessControl;
 import jodoo.core.ir.IrModuleDefs;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.ModelIntrospector;
 import jodoo.core.module.ModuleAdmin;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.module.ModuleMetaAdmin;
+import jodoo.core.orm.AccessControl;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.Query;
 import jodoo.core.orm.XmlIds;
@@ -86,7 +88,6 @@ public final class RpcServer {
         this.manager = manager;
         this.store = store;
         this.registrySync = registrySync;
-        this.acl = acl;
         if (irModels)
             for (String name : IrModuleDefs.names())
                 if (manager.current().model(name) == null)
@@ -96,6 +97,9 @@ public final class RpcServer {
         this.moduleMetaAdmin = irModels ? new ModuleMetaAdmin(manager, store, modules) : null;
         this.irAdmin = irModels ? new IrAdmin(manager, store) : null;
         this.resAdmin = resModels ? new ResAdmin(manager, store) : null;
+        this.acl = acl != null ? acl
+                : (resModels && manager.current().model(AclDefs.IR_MODEL_ACCESS) != null
+                    ? new AclService() : null);
     }
 
     public int start(int port) throws IOException {
