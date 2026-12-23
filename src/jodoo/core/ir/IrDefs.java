@@ -24,6 +24,7 @@ public final class IrDefs {
     public static final String IR_ACTIONS_SERVER = "ir.actions.server";
     public static final String IR_ACTIONS_REPORT = "ir.actions.report";
     public static final String IR_ACTIONS_TODO = "ir.actions.todo";
+    public static final String IR_ATTACHMENT = "ir.attachment";
 
     /** Odoo 19 view modes; 'tree' is retained as the legacy alias of 'list'. */
     public static final List<String> VIEW_TYPES = List.of(
@@ -38,7 +39,8 @@ public final class IrDefs {
     public static List<String> names() {
         return List.of(IR_UI_VIEW, IR_UI_MENU, IR_ACTIONS_ACTIONS, IR_ACTIONS_ACT_WINDOW,
                 IR_ACTIONS_ACT_WINDOW_VIEW, IR_ACTIONS_ACT_WINDOW_CLOSE, IR_ACTIONS_ACT_URL,
-                IR_ACTIONS_CLIENT, IR_ACTIONS_SERVER, IR_ACTIONS_REPORT, IR_ACTIONS_TODO);
+                IR_ACTIONS_CLIENT, IR_ACTIONS_SERVER, IR_ACTIONS_REPORT, IR_ACTIONS_TODO,
+                IR_ATTACHMENT);
     }
 
     public static boolean isIrModel(String name) { return name != null && names().contains(name); }
@@ -56,6 +58,7 @@ public final class IrDefs {
         out.add(server());
         out.add(report());
         out.add(todo());
+        out.add(attachment());
         return out;
     }
 
@@ -244,6 +247,40 @@ public final class IrDefs {
                         .selection("open", "done").required(true).defaultValue("open").build())
                 .field(FieldDef.of("name", FieldType.CHAR).build())
                 .build();
+    }
+
+    private static ModelDef attachment() {
+        return ModelDef.define("base", IR_ATTACHMENT)
+                .recName("name")
+                .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("description", FieldType.TEXT).build())
+                .field(FieldDef.of("res_name", FieldType.CHAR).readonly(true).build())
+                .field(FieldDef.of("res_model", FieldType.CHAR).build())
+                .field(FieldDef.of("res_field", FieldType.CHAR).build())
+                .field(FieldDef.of("res_id", FieldType.INTEGER).build())
+                .field(FieldDef.of("type", FieldType.SELECTION)
+                        .selection("url", "binary").required(true).defaultValue("binary").build())
+                .field(FieldDef.of("url", FieldType.CHAR).build())
+                .field(FieldDef.of("public", FieldType.BOOLEAN).defaultValue(false).build())
+                .field(FieldDef.of("access_token", FieldType.CHAR).build())
+                .field(FieldDef.of("datas", FieldType.BINARY).build())
+                .field(FieldDef.of("db_datas", FieldType.BINARY).build())
+                .field(FieldDef.of("store_fname", FieldType.CHAR).readonly(true).build())
+                .field(FieldDef.of("file_size", FieldType.INTEGER).readonly(true).build())
+                .field(FieldDef.of("checksum", FieldType.CHAR).readonly(true).build())
+                .field(FieldDef.of("mimetype", FieldType.CHAR).readonly(true).build())
+                .field(FieldDef.of("index_content", FieldType.TEXT).readonly(true).build())
+                .method("generate_access_token", (c, a) -> AttachmentService.generateAccessTokens(
+                        c.env, a.length > 0 ? jodoo.core.Values.idsOf(a[0]) : c.ids))
+                .method("create_unique", (c, a) -> AttachmentService.createUnique(
+                        c.env, a.length > 0 ? asMap(a[0]) : java.util.Map.of()))
+                .build();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static java.util.Map<String, Object> asMap(Object o) {
+        return o instanceof java.util.Map<?, ?> m
+                ? (java.util.Map<String, Object>) m : java.util.Map.of();
     }
 
     private static String[] viewTypes() { return VIEW_TYPES.toArray(String[]::new); }

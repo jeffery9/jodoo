@@ -99,7 +99,17 @@ public final class ResDefs {
         out.add(changePasswordWizard());
         out.add(changePasswordUser());
         out.add(changePasswordOwn());
+        out.add(attachmentCompany());
         return out;
+    }
+
+    /** Odoo base extension attaching a company to ir.attachment when res.* is enabled. */
+    private static ModelDef attachmentCompany() {
+        return ModelDef.define("base", "ir.attachment")
+                .inherit("ir.attachment")
+                .field(FieldDef.of("company_id", FieldType.MANY2ONE)
+                        .comodel(RES_COMPANY).ondelete("set_null").build())
+                .build();
     }
 
     // ---------- address and vat label mixins (AbstractModel) ----------

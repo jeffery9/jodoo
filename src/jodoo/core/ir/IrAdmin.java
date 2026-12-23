@@ -28,6 +28,8 @@ public final class IrAdmin {
 
     /** Validates IR semantics before delegating create to Env. */
     public static int validateAndCreate(Env env, String model, Map<String, Object> vals) throws Exception {
+        if (IrDefs.IR_ATTACHMENT.equals(model))
+            return AttachmentService.validateAndCreate(env, vals);
         validateCreate(env, model, vals);
         return env.create(model, vals);
     }
@@ -35,6 +37,10 @@ public final class IrAdmin {
     /** Validates IR semantics before delegating write to Env. */
     public static void validateAndWrite(Env env, String model, Collection<Integer> ids,
                                         Map<String, Object> vals) throws Exception {
+        if (IrDefs.IR_ATTACHMENT.equals(model)) {
+            AttachmentService.validateAndWrite(env, ids, vals);
+            return;
+        }
         validateWrite(env, model, ids, vals);
         env.write(model, ids, vals);
     }
@@ -99,6 +105,12 @@ public final class IrAdmin {
             case "get_views" -> ActionService.views(env, ints(args.get(0)).get(0));
             case "get_bindings" -> ActionService.bindings(env, str(args.get(0)),
                     args.size() > 1 ? str(args.get(1)) : "action");
+            case "generate_access_token" -> IrDefs.IR_ATTACHMENT.equals(model)
+                    ? AttachmentService.generateAccessTokens(env, args.isEmpty() ? List.of() : ints(args.get(0)))
+                    : null;
+            case "create_unique" -> IrDefs.IR_ATTACHMENT.equals(model)
+                    ? AttachmentService.createUnique(env, args.isEmpty() ? Map.of() : asMap(args.get(0)))
+                    : null;
             default -> null;
         };
         return result == null ? PASSTHROUGH : new RpcOutcome(result, true);
