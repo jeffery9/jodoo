@@ -138,7 +138,7 @@ public class WebClientBddTest {
         isTrue(!java.nio.file.Files.exists(backend.resolve("static")));
         try (var stream = java.nio.file.Files.list(backend)) {
             List<String> files = stream.map(p -> p.getFileName().toString()).sorted().toList();
-            eq(files, List.of("WebApp.java", "WebBackend.java", "WebClientProtocol.java"));
+            eq(files, List.of("SsrRenderer.java", "WebApp.java", "WebBackend.java", "WebClientProtocol.java"));
         }
     }
 
@@ -682,6 +682,63 @@ public class WebClientBddTest {
         for (String token : List.of("theme.toggle", "palette.toggle", "drawer.open",
                 "Skeleton.html", "EmptyState.html"))
             isTrue(app.contains(token), "missing modern application capability: " + token);
+    }
+
+    @Test("Given an installed web application; when I request GET /web with a model deep link; then SSR emits ACL-filtered first-screen HTML and hydration data")
+    public void serverRenderedFirstScreen() throws Exception {
+        partnerFixtures();
+        Map<String, Object> loaded = Json.object(get("/web/dataset/load_views",
+                "model=" + ResDefs.RES_PARTNER + "&views=list,form,search").body());
+        isTrue(((Map<?, ?>) loaded.get("views")).containsKey("list"));
+        WebApp.Response r = get("/web", "model=" + ResDefs.RES_PARTNER + "&uid=1");
+        eq(r.status(), 200);
+        isTrue(r.contentType().startsWith("text/html"));
+        String html = r.body();
+        for (String token : List.of("Content-Security-Policy", "data-ssr=\"1\"",
+                "id=\"jodoo-hydration\"", "type=\"application/json\"", "id=\"nav\"",
+                "id=\"apps\"", "Alpha", "Beta", "Gamma"))
+            isTrue(html.contains(token), "missing SSR markup: " + token);
+        isTrue(!html.contains("<script>"), "SSR must not contain inline JavaScript");
+        int start = html.indexOf("<script type=\"application/json\" id=\"jodoo-hydration\">");
+        int end = html.indexOf("</script>", start);
+        isTrue(start > 0 && end > start, "missing hydration payload block");
+        String payload = html.substring(
+                start + "<script type=\"application/json\" id=\"jodoo-hydration\">".length(), end);
+        Map<String, Object> data = Json.object(payload);
+        eq(data.get("ssr"), true);
+        eq(data.get("model"), ResDefs.RES_PARTNER);
+        eq(((Number) data.get("generation")).longValue(), mgr.generation());
+        isTrue(data.get("records") instanceof List<?> l && l.size() >= 3,
+                "hydration must carry server-loaded records: " + payload);
+        isTrue(data.get("apps") instanceof List<?>, "hydration must carry app descriptors");
+        isTrue(data.get("menus") instanceof Map<?, ?>, "hydration must carry menus");
+        isTrue(data.get("fields") instanceof Map<?, ?>, "hydration must carry field metadata");
+        String app = get("/web/app.js", null).body();
+        for (String token : List.of("jodoo-hydration", "hydrate(", "bindHydratedDom"))
+            isTrue(app.contains(token), "missing client hydration capability: " + token);
+    }
+
+    @Test("Given an installed web application; when I render SSR for a restricted model; then hidden fields are excluded")
+    public void serverRenderedFirstScreenRespectsAcl() throws Exception {
+        int modelId = BddSupport.modelId(root, DOC);
+        root.create(AclDefs.IR_MODEL_ACCESS, Map.of("name", "doc read", "model_id", modelId,
+                "perm_read", true));
+        int docId = root.create(DOC, Map.of("name", "Public Doc", "secret", "Hidden", "amount", 9));
+        WebApp.Response r = get("/web", "model=" + DOC + "&uid=42");
+        eq(r.status(), 200);
+        String html = r.body();
+        isTrue(html.contains("Public Doc"), "SSR must render readable records");
+        isTrue(!html.contains("Hidden"), "SSR must not leak group-restricted field values");
+        String json = html.substring(html.indexOf("id=\"jodoo-hydration\">") + 21,
+                html.indexOf("</script>", html.indexOf("id=\"jodoo-hydration\">")));
+        Map<String, Object> data = Json.object(json);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> fields = (Map<String, Object>) data.get("fields");
+        isTrue(!fields.containsKey("secret"), "hydration payload must exclude hidden fields");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> records = (List<Map<String, Object>>) data.get("records");
+        isTrue(!records.get(0).containsKey("secret"), "hydration records must exclude hidden fields");
+        eq(records.get(0).get("id"), docId);
     }
 
     @Test("Given a full res-enabled runtime; when I request view descriptors; then each descriptor carries server-compiled semantic IR")

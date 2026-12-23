@@ -217,9 +217,6 @@
     grid.innerHTML = state.apps.map((a, i) =>
       '<div class="card" data-app="' + i + '"><h3>' + escapeHtml(a.name)
       + '</h3><p>' + escapeHtml(a.summary || a.category || "") + "</p></div>").join("");
-    grid.querySelectorAll(".card").forEach((el) => {
-      el.addEventListener("click", () => selectApp(state.apps[Number(el.dataset.app)]));
-    });
   }
   function renderNav() {
     const nav = $("nav");
@@ -240,9 +237,6 @@
       }
     }
     nav.innerHTML = html;
-    nav.querySelectorAll("button[data-menu]").forEach((el) => {
-      el.addEventListener("click", () => openMenu(state.menus[el.dataset.menu]));
-    });
   }
   function renderTabs() {
     const bar = $("tabs");
@@ -1008,9 +1002,84 @@
     return true;
   }
 
+  let hydrated = false;
+  function readHydration() {
+    try {
+      const el = document.getElementById("jodoo-hydration");
+      if (!el) return null;
+      const parsed = JSON.parse(el.textContent || "null");
+      return parsed && parsed.ssr ? parsed : null;
+    } catch (e) { return null; }
+  }
+
+  function bindHydratedDom() {
+    const root = $("content");
+    if (!root || root.dataset.ssr !== "1") return;
+    root.querySelectorAll("button[data-detail]").forEach((el) => {
+      el.addEventListener("click", () => {
+        const rec = state.records.find((r) => String(r.id) === el.dataset.detail);
+        if (!rec) return;
+        const cols = Object.keys(state.fields).filter((k) => k !== "id"
+          && state.records.some((r) => r[k] !== undefined));
+        const rows = cols.map((k) => "<p><strong>" + escapeHtml(state.fields[k].string || k)
+          + ":</strong> " + escapeHtml(rec[k] == null ? "" : String(rec[k])) + "</p>").join("");
+        drawer.open(rec.name || "#" + rec.id, rows);
+      });
+    });
+    root.querySelectorAll("button[data-edit]").forEach((el) =>
+      el.addEventListener("click", () => openForm(state.model, Number(el.dataset.edit))));
+    const newBtn = root.querySelector("#new-record");
+    if (newBtn) newBtn.addEventListener("click", () => openForm(state.model, null));
+    root.querySelectorAll("th[data-sort]").forEach((el) =>
+      el.addEventListener("click", () => {
+        const col = el.dataset.sort;
+        state.order = state.order === col ? col + " desc" : col;
+        renderActiveView();
+      }));
+    bindObjectButtons(root, null, selectedIds(root));
+  }
+
+  function hydrate(payload) {
+    state.session = payload.session || { uid: payload.uid, generation: payload.generation };
+    state.menus = payload.menus || {};
+    state.apps = payload.apps || [];
+    state.generation = Number(payload.generation) || 0;
+    session.generation = state.generation;
+    $("status").textContent = "UID " + session.uid + " / generation " + state.generation;
+    if (payload.model) {
+      state.model = payload.model;
+      state.viewType = payload.viewType || "list";
+      state.fields = payload.fields || {};
+      state.records = payload.records || [];
+      state.total = Number(payload.total) || 0;
+      state.views = payload.views || {};
+      state.ir = Object.create(null);
+      for (const mode of Object.keys(state.views)) {
+        const descriptor = state.views[mode];
+        const compiled = sdk.ArchCompiler.compile(descriptor && descriptor.arch,
+          descriptor && descriptor.ir);
+        if (compiled) state.ir[mode] = compiled;
+      }
+      if (state.ir.search) search.setSearchIR(state.ir.search);
+      $("crumb").textContent = state.model;
+    }
+    return loadAssets(payload.assets || []).then(() => {
+      renderTabs();
+      registerShellCommands();
+      bindHydratedDom();
+      bus.emit("shell:ready", state);
+    });
+  }
+
   function boot() {
     $("uid").value = String(session.uid);
     search.uid = session.uid;
+    const payload = hydrated ? null : readHydration();
+    if (payload) {
+      hydrated = true;
+      hydrate(payload).catch(fail);
+      return;
+    }
     Promise.all([
       client.request("/web/session", { uid: session.uid }),
       client.request("/web/bootstrap", { uid: session.uid })
@@ -1060,6 +1129,14 @@
   $("apps-toggle").addEventListener("click", () => {
     $("sidebar").classList.toggle("open");
     showApps();
+  });
+  $("apps").addEventListener("click", (e) => {
+    const card = e.target.closest(".card[data-app]");
+    if (card) selectApp(state.apps[Number(card.dataset.app)]);
+  });
+  $("nav").addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-menu]");
+    if (btn) openMenu(state.menus[btn.dataset.menu]);
   });
   $("command-open").addEventListener("click", () => palette.open());
   $("theme-toggle").addEventListener("click", () => theme.toggle());

@@ -56,10 +56,10 @@ public final class WebApp {
             "rpc.js", "session.js", "orm.js", "action.js", "registry.js", "search.js",
             "shell.js", "loader.js");
 
-    private final RegistryManager manager;
+    final RegistryManager manager;
     private final Store store;
     private final ModuleManager modules;
-    private final AccessControl acl;
+    final AccessControl acl;
     private final WebClientProtocol protocol;
 
     public WebApp(RegistryManager manager, Store store, ModuleManager modules, AccessControl acl) {
@@ -95,7 +95,7 @@ public final class WebApp {
             return json(404, Map.of("error", "web module is not installed"));
         }
         return switch (path == null ? "" : path) {
-            case "/web", "/web/" -> readOnly(method, () -> new Response(200, HTML, WebBackend.html()));
+            case "/web", "/web/" -> readOnly(method, () -> new Response(200, HTML, SsrRenderer.render(this, query)));
             case "/web/app.css" -> readOnly(method, () -> new Response(200, CSS, WebBackend.css()));
             case "/web/app.js" -> readOnly(method, () -> new Response(200, JS, WebBackend.js()));
             case "/web/apps" -> readOnly(method, () -> json(200, apps(env(uid(query)))));
@@ -166,11 +166,11 @@ public final class WebApp {
         }
     }
 
-    private Env env(int uid) throws Exception {
+    Env env(int uid) throws Exception {
         return Env.bootstrap(manager.current(), store, uid, acl);
     }
 
-    private Map<String, Object> apps(Env env) throws Exception {
+    Map<String, Object> apps(Env env) throws Exception {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("uid", env.uid);
         out.put("generation", manager.generation());
@@ -241,7 +241,7 @@ public final class WebApp {
         return children.get(0);
     }
 
-    private Map<String, Object> bootstrap(Env env) throws Exception {
+    Map<String, Object> bootstrap(Env env) throws Exception {
         Map<String, Object> out = apps(env);
         out.put("menus", env.reg.model(IrDefs.IR_UI_MENU) != null ? MenuService.loadMenus(env) : Map.of());
         out.put("assets", AddonPackage.assetsForInstalled(modules));
@@ -288,7 +288,7 @@ public final class WebApp {
         return json(200, out);
     }
 
-    private static int uid(String query) {
+    static int uid(String query) {
         String raw = parseQuery(query).get("uid");
         if (raw == null || raw.isBlank()) return Env.SUPERUSER_ID;
         try {
@@ -299,7 +299,7 @@ public final class WebApp {
         }
     }
 
-    private static Map<String, String> parseQuery(String query) {
+    static Map<String, String> parseQuery(String query) {
         Map<String, String> out = new LinkedHashMap<>();
         if (query == null || query.isBlank()) return out;
         for (String part : query.split("&")) {

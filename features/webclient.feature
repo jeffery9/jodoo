@@ -252,6 +252,14 @@ Feature: Web application module and complete webclient protocol
     And the stylesheet supports light and dark themes, responsive layout, skeleton loading and empty states
     And the application toggles the theme, opens the command palette and renders accessible loading and empty states
 
+  Scenario: The server renders the first screen with an embedded hydration payload
+    Given a full res-enabled runtime with the installed web application
+    And a list view and an act_window action for res.partner exist
+    When I request GET /web with a model deep link
+    Then the response contains server-rendered menus, apps and record rows
+    And the response embeds a JSON hydration payload without inline JavaScript
+    And restricted fields are excluded from the rendered rows and the hydration payload
+
   Scenario: The server compiles view arch into semantic JSON IR ahead of the client
     Given a full res-enabled runtime with the installed web application
     And a list view and an act_window action for res.partner exist
