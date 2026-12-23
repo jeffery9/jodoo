@@ -6,7 +6,8 @@ const SDK_DIR = path.join(ROOT, "addons/web/static/sdk");
 const SDK_ORDER = ["bus", "expr", "domain", "wasm", "modifiers", "arch", "rpc",
   "session", "orm", "onchange", "action", "registry", "search", "shell", "loader"];
 const RUNTIME_ORDER = ["component", "registry", "store", "widgets", "view", "shell", "menu", "chrome",
-  "search-view", "list-view", "form-view", "kanban-view", "chart-view", "bridge", "index"];
+  "cog", "control-panel", "action-container", "search-view", "list-view", "form-view",
+  "kanban-view", "chart-view", "bridge", "index"];
 
 function decodeEntities(text) {
   return String(text).replace(/&(lt|gt|amp|quot|apos|#39);/g, (_, e) => ({

@@ -69,7 +69,6 @@
     env: services, state, search, names, client, session,
     notify: (m, l) => notify(m, l), renderActiveView: () => renderActiveView()
   }, services);
-  searchView.mount($("search-bar"));
 
   /** Composable shell chrome: child components own their own DOM regions. */
   const chrome = new runtime.ShellChrome({
@@ -79,17 +78,58 @@
     onActivateTab: (kind, index) => {
       if (kind === "close") return closeTab(index);
       state.activeTab = index;
+      setAppDrawer(false);
       chrome.refresh();
+      const tab = state.tabs[state.activeTab];
+      if (tab) {
+        $("crumb").textContent = tab.title;
+        actionContainer.setAction(state.action, tab.title);
+      }
       state.tabs[state.activeTab].render();
     },
-    onSwitchView: (mode) => {
-      state.viewType = mode;
-      chrome.refresh();
-      renderActiveView();
-    }
+    onSwitchView: (mode) => actionContainer.switchView(mode)
   }, services);
   chrome.mount({
     apps: $("apps"), nav: $("nav"), tabs: $("tabs"), viewSwitcher: $("view-switcher")
+  });
+
+  let actionContainer = null;
+  let dataset = null;
+  /** Odoo control panel: breadcrumb, pager, cog action menu and search view slots. */
+  const controlPanel = new runtime.ControlPanel({
+    store: shellStore, search, env: services, state,
+    searchView: searchView,
+    getSelectedIds: () => actionContainer ? actionContainer.selectedIds() : [],
+    onNew: () => openForm(state.model, null),
+    onExport: () => {
+      const current = viewBuilder.current();
+      if (current && typeof current.exportCsv === "function") current.exportCsv();
+      else notify("No exportable view", "warn");
+    },
+    onRefresh: () => renderActiveView(),
+    renderActiveView: () => renderActiveView()
+  }, services);
+  controlPanel.mount($("search-bar"));
+  const cog = controlPanel.cog;
+
+  /** Odoo action container: owns the active action and its view lifecycle. */
+  actionContainer = new runtime.ActionContainer({
+    store: shellStore, viewStore, gate, viewBuilder, search, names, client, dataset,
+    actions, session, sdk, chrome, searchView, controlPanel,
+    resolveViewSurface: runtime.resolveViewSurface,
+    viewSurfaceId: runtime.viewSurfaceId,
+    viewContext: () => viewContext(),
+    syncSearchState: () => syncSearchState(),
+    encodeHash: () => encodeHash(),
+    setBreadcrumb: (text) => { $("crumb").textContent = text; },
+    openForm: (model, id) => openForm(model, id),
+    enrichSearchSpec: (fields) => enrichSearchSpec(fields),
+    fallback: (surface, reason) => renderFallback(surface, reason),
+    notify: (m, l) => notify(m, l),
+    fail: (e) => fail(e)
+  }, services);
+  actionContainer.mount({
+    controlPanel: $("search-bar"), content: $("content"), viewSwitcher: $("view-switcher")
   });
 
   /** SDK contracts for addon components and browser shell. */
@@ -168,7 +208,7 @@
     jsonrpc: "2.0", method: "call",
     params: { model: model, method: method, args: args || [], kwargs: kwargs || {}, context: session.context() }
   }, "POST");
-  const dataset = {
+  dataset = {
     searchRead: (model, domain, fields, sort, limit, offset) =>
       client.request("/web/dataset/search_read", {
         model: model, domain: sdk.Domain.toRPC(sdk.Domain.parse(domain || [])),
@@ -189,6 +229,8 @@
         aggregates: sdk.RPCClient.list(aggregates || []), uid: session.uid
       }).then(watchGeneration)
   };
+  controlPanel.props.dataset = dataset;
+  actionContainer.props.dataset = dataset;
   function controller(method, path, body) { return client.controller(method, path, body); }
 
   /** Odoo-style fallback filters and group-bys derived from field metadata. */
@@ -235,7 +277,7 @@
       ? viewBuilder.current().refreshRecords(token) : Promise.resolve(null),
     renderActiveView,
     sdk, runtime, bridge, viewBuilder, formBuilder,
-    gate, shellStore, viewStore, chrome,
+    gate, shellStore, viewStore, chrome, actionContainer, controlPanel, cog,
     bus, actions, session, client, search, names, onchangeManager, registry: sdk.registry,
     services, shell, shellOutlets, theme, palette, drawer, wasmDomain,
     define: sdk.define, require: sdk.require, patch: sdk.patch, unpatch: sdk.unpatch,
@@ -253,6 +295,7 @@
   sdk.define("web.registry", [], () => sdk.registry);
   sdk.define("web.fields", [], () => runtime.widgets);
   sdk.define("web.renderers", [], () => runtime.viewRegistry);
+  sdk.define("web.cogRegistry", [], () => runtime.cogRegistry);
   sdk.define("web.core", [], () => ({ bus, client, session, actions, registry: sdk.registry }));
   sdk.define("web.app", [], () => window.jodoo);
 
@@ -263,9 +306,15 @@
     state.activeTab = state.tabs.length ? Math.min(index, state.tabs.length - 1) : null;
     chrome.refresh();
     if (state.activeTab == null) {
-      viewBuilder.destroy();
-      $("content").innerHTML = "";
-    } else state.tabs[state.activeTab].render();
+      actionContainer.close();
+      $("crumb").textContent = "Applications";
+      setAppDrawer(true);
+    } else {
+      const tab = state.tabs[state.activeTab];
+      $("crumb").textContent = tab.title;
+      actionContainer.setAction(state.action, tab.title);
+      tab.render();
+    }
   }
   function openTab(title, renderer) {
     const index = state.tabs.length;
@@ -357,6 +406,7 @@
     $("apps").hidden = true;
     setAppDrawer(false);
     $("crumb").textContent = app.name;
+    actionContainer.setAction(null, app.name);
     chrome.refresh();
     const parsed = menuTree.apps.find((a) => String(a.id) === String(app.menuId)
       || a.name === app.name);
@@ -365,7 +415,11 @@
   }
   function openMenuAction(action, label) {
     if (!action || !action.action_model || !action.action_id) return;
-    if (label) { $("crumb").textContent = label; state.actionName = label; }
+    if (label) {
+      $("crumb").textContent = label;
+      state.actionName = label;
+      actionContainer.setAction(null, label);
+    }
     state.action = null;
     client.request("/web/action/load", {
       action_model: action.action_model, action_id: action.action_id, uid: session.uid
@@ -381,59 +435,12 @@
       .then((act) => actions.doAction(act)).catch(fail);
   }
   function openView(model, modes, domain, options) {
-    const opt = options || {};
     setAppDrawer(false);
     $("apps").hidden = true;
-    state.model = model;
-    state.domain = domain || [];
-    viewStore.patch({ records: [], total: 0, expandedGroups: new Set(), calendarMonth: null });
-    const token = gate.next("view");
-    $("content").innerHTML = sdk.Shell.Skeleton.html(4);
-    const requested = String(modes || "list,form,search").split(",").map((m) => m.trim()).filter(Boolean);
-    dataset.loadViews(model, requested).then((data) => {
-      if (!gate.isCurrent("view", token)) return;
-      const rawViews = data.views || {};
-      state.views = Object.create(null);
-      for (const [mode, desc] of Object.entries(rawViews))
-        if (desc && typeof desc.arch === "string" && desc.arch.trim()) state.views[mode] = desc;
-      state.fields = data.fields || {};
-      state.ir = Object.create(null);
-      for (const mode of Object.keys(state.views)) {
-        const descriptor = state.views[mode];
-        const compiled = sdk.ArchCompiler.compile(descriptor && descriptor.arch,
-          descriptor && descriptor.ir);
-        if (compiled) state.ir[mode] = compiled;
-      }
-      search.setSearchIR(state.ir.search || null);
-      enrichSearchSpec(state.fields);
-      if (opt.hash) search.restore(opt.hash);
-      else search.reset();
-      const keys = Object.keys(state.views);
-      state.viewType = opt.hash && opt.hash.view && keys.includes(opt.hash.view)
-        ? opt.hash.view
-        : (opt.resId ? "form" : (keys.includes("list") ? "list" : keys[0]));
-      $("crumb").textContent = state.actionName || model;
-      chrome.refresh();
-      searchView.render();
-      if (opt.resId) openForm(model, opt.resId);
-      else renderActiveView();
-    }).catch(fail);
+    return actionContainer.openView(model, modes, domain, options);
   }
   function renderActiveView(renderSearch) {
-    if (!state.model) return null;
-    syncSearchState();
-    encodeHash();
-    const surface = runtime.resolveViewSurface(state.viewType);
-    if (!surface) {
-      renderFallback(runtime.viewSurfaceId(state.viewType), "unimplemented-view-type");
-      if (renderSearch !== false) searchView.render();
-      return null;
-    }
-    $("content").innerHTML = "";
-    const view = viewBuilder.mount(surface.viewType, viewContext(), $("content"));
-    $("content").dataset.shellActive = "native";
-    if (renderSearch !== false) searchView.render();
-    return view;
+    return actionContainer.renderActiveView(renderSearch);
   }
   function openForm(model, id) {
     const modal = $("modal");
@@ -562,6 +569,7 @@
       if (state.ir.search) search.setSearchIR(state.ir.search);
       enrichSearchSpec(state.fields);
       $("crumb").textContent = state.model;
+      actionContainer.setAction(null, state.model);
     }
     return loadAssets(payload.assets || []).then(() => {
       setAppDrawer(!payload.model);
@@ -625,6 +633,7 @@
     $("apps").hidden = false;
     setAppDrawer(true);
     $("crumb").textContent = "Applications";
+    actionContainer.setAction(null, "Applications");
     chrome.refresh();
     history.replaceState(null, "", location.pathname + location.search);
   }

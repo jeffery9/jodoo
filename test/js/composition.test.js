@@ -156,3 +156,79 @@ test("Field widgets declare delegated change actions without string patching", (
   assert.ok(!form.includes(".replace(/<(input|select|textarea)"),
     "form must not patch widget markup by string replacement");
 });
+
+test("ActionContainer, ControlPanel and Cog compose the Odoo action chrome", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  assert.equal(typeof runtime.Cog, "function");
+  assert.equal(typeof runtime.ControlPanel, "function");
+  assert.equal(typeof runtime.ActionContainer, "function");
+  assert.ok(runtime.cogRegistry instanceof runtime.RuntimeRegistry);
+
+  const calls = [];
+  runtime.cogRegistry.add("custom:audit", {
+    label: "Audit", sequence: 20,
+    run(ctx) { calls.push(["audit", ctx.ids]); }
+  });
+  assert.deepEqual(Array.from(runtime.cogRegistry.getEntries(), ([k]) => k), ["custom:audit"]);
+
+  const notes = [];
+  const env = { bus: { emit: (name, payload) => {
+    if (name === "notify") notes.push(payload);
+  }, on: () => () => {} } };
+  const cog = new runtime.Cog({
+    model: "todo.task",
+    store: new runtime.Store({ total: 2 }),
+    search: { offset: 0, limit: 20 },
+    getSelectedIds: () => [1],
+    onNew: () => calls.push(["new", null]),
+    onExport: () => calls.push(["export", null]),
+    dataset: { callKw: (model, method, args) => {
+      calls.push([method, args]);
+      return Promise.resolve(true);
+    } }
+  }, env);
+  cog.mount(h.byId("content"));
+  assert.match(h.html("content"), /o_cog_button/);
+  assert.match(h.html("content"), /o_action_menu/);
+  assert.match(h.html("content"), /data-item="custom:audit"/);
+  assert.match(h.html("content"), /data-item="duplicate"/);
+  cog.runItem("custom:audit");
+  assert.deepEqual(calls[0], ["audit", [1]]);
+
+  const panel = new runtime.ControlPanel({
+    store: new runtime.Store({ total: 2 }),
+    search: { offset: 0, limit: 20 }, title: "Tasks"
+  }, env);
+  assert.match(panel.html(), /o_control_panel_breadcrumb/);
+  assert.match(panel.html(), /o_control_panel_pager/);
+  assert.match(panel.html(), /data-slot="cog"/);
+  assert.match(panel.html(), /data-slot="search"/);
+
+  const container = new runtime.ActionContainer({
+    store: new runtime.Store({}), viewBuilder: { current: () => null }
+  }, env);
+  for (const method of ["openView", "switchView", "renderActiveView", "close"])
+    assert.equal(typeof container[method], "function", "ActionContainer must provide " + method);
+});
+
+test("Cog hides selection-dependent items and warns on unknown items", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const notes = [];
+  const env = { bus: { emit: (name, payload) => {
+    if (name === "notify") notes.push(payload);
+  }, on: () => () => {} } };
+  const cog = new runtime.Cog({
+    model: "todo.task",
+    getSelectedIds: () => [],
+    dataset: { callKw: () => Promise.resolve(true) }
+  }, env);
+  cog.mount(h.byId("content"));
+  assert.equal(cog.html().includes('data-item="duplicate"'), false);
+  assert.equal(cog.html().includes('data-item="delete"'), false);
+  assert.match(cog.html(), /data-item="new"/);
+  cog.runItem("missing:item");
+  assert.equal(notes.length, 1);
+  assert.match(notes[0].message, /unknown cog action/);
+});

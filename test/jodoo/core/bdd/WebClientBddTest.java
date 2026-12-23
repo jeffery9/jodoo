@@ -664,8 +664,11 @@ public class WebClientBddTest {
             isTrue(arch.contains(token), "missing arch semantics: " + token);
         for (String token : List.of("DisplayNames", "name_get", "format", "clear"))
             isTrue(orm.contains(token), "missing display-name semantics: " + token);
-        for (String token : List.of("renderActiveView", "searchView.render", "viewBuilder", "formBuilder"))
+        for (String token : List.of("renderActiveView", "new runtime.SearchView(", "viewBuilder", "formBuilder"))
             isTrue(app.contains(token), "missing shell capability: " + token);
+        String container = get("/web/runtime/action-container.js", null).body();
+        isTrue(container.contains("searchView.render") && container.contains("viewBuilder.mount"),
+                "action container must own view mounting and search refresh");
         for (String token : List.of("aggregateOptions", "data-action=\"filter\"", "setGroupBy2"))
             isTrue(searchView.contains(token), "missing runtime search panel capability: " + token);
         for (String token : List.of("refreshModifiers", "ArchCompiler.layout",
@@ -927,8 +930,10 @@ public class WebClientBddTest {
                 ":focus-visible"))
             isTrue(css.contains(token), "missing modern design capability: " + token);
         for (String token : List.of("theme.toggle", "palette.toggle", "drawer.open",
-                "Skeleton.html", "EmptyState.html"))
+                "EmptyState.html"))
             isTrue(app.contains(token), "missing modern application capability: " + token);
+        isTrue(get("/web/runtime/action-container.js", null).body().contains("Skeleton.html"),
+                "action container must render the loading skeleton");
     }
 
     @Test("Given an installed web application; when I request the WebAssembly kernel; then the shell and binary are consistent")
@@ -1085,9 +1090,10 @@ public class WebClientBddTest {
         String app = WebBackend.js();
         for (String token : List.of("installShellOutlets", "missingCoreShellSurfaces", "renderFallback",
                 "resolveViewSurface", "resolveClientActionSurface", "applySessionInfo",
-                "unimplemented-view-type", "unimplemented-client-action",
-                "missing-core-shell-surfaces"))
+                "unimplemented-client-action", "missing-core-shell-surfaces"))
             isTrue(app.contains(token), "missing shell orchestration: " + token);
+        isTrue(get("/web/runtime/action-container.js", null).body().contains("unimplemented-view-type"),
+                "action container must guard unimplemented view types");
         String runtimeTests = Files.readString(Path.of("test/js/runtime.test.js"));
         isTrue(runtimeTests.contains("Progressive shell outlets bind real DOM regions"),
                 "runtime suite must exercise outlet takeover and fallback");
@@ -1163,6 +1169,58 @@ public class WebClientBddTest {
             isTrue(ssr.contains(token), "missing Odoo SSR markup: " + token);
         isTrue(!ssr.contains("</div data-ssr=") && !ssr.contains("</nav data-ssr="),
                 "SSR must inject data-ssr into the opening tag");
+    }
+
+    @Test("Given the webclient source tree and the executable browser application harness; when I boot a model action in the real shell; then the action container owns the active action, view switching and view lifecycle")
+    public void advancedShellComponentsComposeActionContainerControlPanelAndCog() throws Exception {
+        String shell = get("/web", null).body();
+        int chrome = shell.indexOf("/web/runtime/chrome.js");
+        int cog = shell.indexOf("/web/runtime/cog.js");
+        int panel = shell.indexOf("/web/runtime/control-panel.js");
+        int container = shell.indexOf("/web/runtime/action-container.js");
+        int app = shell.indexOf("/web/app.js");
+        isTrue(chrome > 0 && cog > chrome && panel > cog && container > panel && app > container,
+                "advanced components must load after chrome.js and before app.js");
+        String css = get("/web/app.css", null).body();
+        for (String token : List.of(".o_action_container", ".o_control_panel_main",
+                ".o_control_panel_breadcrumb", ".o_control_panel_pager",
+                ".o_cog_button", ".o_action_menu", ".o_menu_item"))
+            isTrue(css.contains(token), "missing advanced component style: " + token);
+        for (Map.Entry<String, List<String>> entry : Map.of(
+                "cog.js", List.of("class Cog", "cogRegistry", "o_action_menu", "data-item="),
+                "control-panel.js", List.of("class ControlPanel", "data-slot=\"cog\"",
+                        "data-slot=\"search\"", "o_control_panel_pager"),
+                "action-container.js", List.of("class ActionContainer", "switchView(",
+                        "renderActiveView(", "openView(", "close(")).entrySet()) {
+            String js = get("/web/runtime/" + entry.getKey(), null).body();
+            for (String token : entry.getValue())
+                isTrue(js.contains(token), "missing advanced component capability in "
+                        + entry.getKey() + ": " + token);
+        }
+        String appJs = WebBackend.js();
+        for (String token : List.of("new runtime.ControlPanel(", "new runtime.ActionContainer(",
+                "runtime.cogRegistry", "actionContainer, controlPanel, cog"))
+            isTrue(appJs.contains(token), "missing advanced component wiring: " + token);
+        String composition = Files.readString(Path.of("test/js/composition.test.js"));
+        String runtimeSuite = Files.readString(Path.of("test/js/app-runtime.test.js"));
+        isTrue(composition.contains("ActionContainer, ControlPanel and Cog compose"),
+                "composition suite must exercise advanced component composition");
+        isTrue(runtimeSuite.contains("app routes actions through the action container"),
+                "runtime suite must exercise the advanced component workflow");
+    }
+
+    @Test("Given the webclient source tree and the executable browser application harness; when I invoke the cog menu with no selection and an unregistered item or close the action container; then selection-dependent items stay hidden and unknown items report a warning without crashing")
+    public void advancedShellComponentsDegradeSafely() throws Exception {
+        String cog = get("/web/runtime/cog.js", null).body();
+        for (String token : List.of("unknown cog action", "visible(", "getSelectedIds",
+                "notify(", "closeDropdown("))
+            isTrue(cog.contains(token), "missing cog guard: " + token);
+        String container = get("/web/runtime/action-container.js", null).body();
+        for (String token : List.of("destroy()", "reset(", "unknown view type"))
+            isTrue(container.contains(token), "missing action container cleanup guard: " + token);
+        String suite = Files.readString(Path.of("test/js/composition.test.js"));
+        isTrue(suite.contains("Cog hides selection-dependent items"),
+                "composition suite must exercise cog boundary behavior");
     }
 
     private static void irFieldNames(Map<String, Object> node, List<String> out) {

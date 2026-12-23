@@ -191,3 +191,42 @@ test("control panel derives Odoo-style filters and group-bys from field metadata
   assert.match(h.html("search-bar"), /o_searchview_facet/);
   assert.equal(h.app.search.domain[0][0], "state");
 });
+
+test("app routes actions through the action container, control panel and cog menu", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  const { actionContainer, controlPanel, cog, runtime } = h.app;
+  assert.ok(actionContainer && controlPanel && cog);
+  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  await h.settle();
+  assert.equal(h.app.state.model, "todo.task");
+  assert.equal(actionContainer.current().viewType, "list");
+  assert.match(h.html("search-bar"), /o_control_panel_main/);
+  assert.match(h.html("search-bar"), /o_control_panel_breadcrumb/);
+  assert.match(h.html("search-bar"), /o_control_panel_pager/);
+  assert.match(h.html("search-bar"), /o_cog_button/);
+  assert.equal(controlPanel.children.length, 2, "control panel composes cog and search");
+
+  const calls = [];
+  runtime.cogRegistry.add("custom:smoke", { label: "Smoke", sequence: 80,
+    run(ctx) { calls.push(ctx.ids); } });
+  controlPanel.render();
+  const cb = h.byId("content").querySelector('input[data-id="1"]');
+  cb.checked = true;
+  cb.fireChange();
+  h.byId("search-bar").querySelector('[data-item="custom:smoke"]').click();
+  assert.deepEqual(Array.from(calls, (ids) => Array.from(ids)), [[1]]);
+
+  h.byId("search-bar").querySelector('[data-item="duplicate"]').click();
+  await h.settle();
+  const dupes = h.calls.filter((c) => c.route === "/web/dataset/call_kw" && c.body.method === "copy");
+  assert.equal(dupes.length, 1);
+  assert.deepEqual(dupes[0].body.args[0], [1]);
+
+  actionContainer.switchView("form");
+  await h.settle();
+  assert.equal(actionContainer.current().viewType, "form");
+  actionContainer.close();
+  assert.equal(actionContainer.current(), null);
+  assert.equal(h.html("content").includes("o_list_view"), false);
+});

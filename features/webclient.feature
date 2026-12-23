@@ -376,3 +376,16 @@ Feature: Web application module and complete webclient protocol
     Then the shell uses Odoo's purple brand palette, navbar, app drawer and menu sections
     And the control panel exposes search facets, filters, group-by menus and view switches
     And list, form and kanban views render Odoo-style sheets, statusbars and hover actions
+
+  Scenario: The browser shell composes an action container, control panel and cog menu
+    Given the webclient source tree and the executable browser application harness
+    When I boot a model action in the real shell
+    Then the action container owns the active action, view switching and view lifecycle
+    And the control panel composes breadcrumb, pager, search facets and cog slots
+    And the cog menu exposes built-in and registered action items for the active selection
+
+  Scenario: Advanced shell components degrade safely on empty selection and unknown action items
+    Given the webclient source tree and the executable browser application harness
+    When I invoke the cog menu with no selection and an unregistered item or close the action container
+    Then selection-dependent items stay hidden and unknown items report a warning without crashing
+    And closing the action container clears the active view and resets the control panel

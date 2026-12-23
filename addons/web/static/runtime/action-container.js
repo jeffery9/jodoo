@@ -1,0 +1,204 @@
+(function () {
+  "use strict";
+  const runtime = window.jodooRuntime = window.jodooRuntime || {};
+
+  /** Odoo ActionContainer: owns the active action, control panel and view lifecycle. */
+  class ActionContainer extends runtime.Component {
+    static get viewType() { return "action-container"; }
+
+    constructor(props, env) {
+      super(props, env);
+      this.controlPanel = props.controlPanel || null;
+      if (this.controlPanel) this.add(this.controlPanel);
+      this.hosts = {};
+      this.action = null;
+      this.token = 0;
+    }
+
+    mount(hosts) {
+      if (this.mounted) return this;
+      this.hosts = hosts || {};
+      this.mounted = true;
+      if (this.controlPanel && this.hosts.controlPanel)
+        this.controlPanel.mountInto(this.hosts.controlPanel);
+      const viewStore = this.props.viewStore;
+      if (viewStore && typeof viewStore.subscribe === "function") {
+        this._storeUnsub = viewStore.subscribe((patch) => {
+          if (patch && patch.total !== undefined && this.controlPanel)
+            this.controlPanel.update({ total: patch.total });
+        });
+      }
+      if (this.hosts.content) {
+        this._selectionListener = () => this.refreshCog();
+        this.hosts.content.addEventListener("change", this._selectionListener);
+      }
+      this.onMounted();
+      return this;
+    }
+
+    unmount() {
+      if (!this.mounted) return this;
+      this.close();
+      if (this._storeUnsub) this._storeUnsub();
+      this._storeUnsub = null;
+      if (this._selectionListener && this.hosts.content)
+        this.hosts.content.removeEventListener("change", this._selectionListener);
+      this._selectionListener = null;
+      if (this.controlPanel) this.controlPanel.unmount();
+      this.mounted = false;
+      return this;
+    }
+
+    refreshCog() {
+      if (this.controlPanel && this.controlPanel.cog) this.controlPanel.cog.render();
+      return this;
+    }
+
+    setAction(action, title) {
+      this.action = action || null;
+      const store = this.props.store;
+      if (store) {
+        store.set("action", this.action);
+        if (title) store.set("actionName", title);
+      }
+      if (this.controlPanel)
+        this.controlPanel.update({
+          action: this.action,
+          title: title || (this.action && this.action.name) || (store && store.get("model")) || ""
+        });
+      return this;
+    }
+
+    /** Loads view descriptors for a model action and mounts its initial view. */
+    openView(model, modes, domain, options) {
+      const opt = options || {};
+      const props = this.props;
+      const store = props.store;
+      const gate = props.gate;
+      const viewBuilder = props.viewBuilder;
+      const dataset = props.dataset;
+      const search = props.search;
+      if (!store || !viewBuilder || !dataset || !search) return Promise.resolve(null);
+      this.token = gate && typeof gate.next === "function" ? gate.next("view") : ++this.token;
+      const token = this.token;
+      if (props.viewStore)
+        props.viewStore.patch({ records: [], total: 0, expandedGroups: new Set(), calendarMonth: null });
+      if (this.hosts.content)
+        this.hosts.content.innerHTML = props.sdk.Shell.Skeleton.html(4);
+      const requested = String(modes || "list,form,search").split(",")
+        .map((m) => m.trim()).filter(Boolean);
+      return dataset.loadViews(model, requested).then((data) => {
+        if (gate && typeof gate.isCurrent === "function" && !gate.isCurrent("view", token))
+          return null;
+        const rawViews = data.views || {};
+        const stateViews = Object.create(null);
+        for (const [mode, desc] of Object.entries(rawViews))
+          if (desc && typeof desc.arch === "string" && desc.arch.trim()) stateViews[mode] = desc;
+        store.set("views", stateViews);
+        store.set("fields", data.fields || {});
+        const ir = Object.create(null);
+        for (const mode of Object.keys(stateViews)) {
+          const descriptor = stateViews[mode];
+          const compiled = props.sdk.ArchCompiler.compile(descriptor.arch, descriptor.ir);
+          if (compiled) ir[mode] = compiled;
+        }
+        store.set("ir", ir);
+        search.setSearchIR(ir.search || null);
+        if (typeof props.enrichSearchSpec === "function")
+          props.enrichSearchSpec(data.fields || {});
+        if (opt.hash) search.restore(opt.hash);
+        else search.reset();
+        const keys = Object.keys(stateViews);
+        const viewType = opt.hash && opt.hash.view && keys.includes(opt.hash.view)
+          ? opt.hash.view
+          : (opt.resId ? "form" : (keys.includes("list") ? "list" : keys[0]));
+        store.set("model", model);
+        store.set("domain", domain || []);
+        store.set("viewType", viewType);
+        if (props.setBreadcrumb) props.setBreadcrumb(store.get("actionName") || model);
+        if (props.chrome) props.chrome.refresh();
+        if (this.controlPanel) this.controlPanel.update({
+          title: store.get("actionName") || model,
+          model: model,
+          total: store.get("total")
+        });
+        if (opt.resId && props.openForm) props.openForm(model, opt.resId);
+        else return this.renderActiveView();
+        return null;
+      }).catch((e) => {
+        if (props.fail) props.fail(e);
+        return null;
+      });
+    }
+
+    switchView(viewType) {
+      const store = this.props.store;
+      const views = (store && store.get("views")) || {};
+      if (!views[viewType]) {
+        if (this.props.notify) this.props.notify("unknown view type: " + viewType, "warn");
+        return null;
+      }
+      if (store) store.set("viewType", viewType);
+      if (this.props.chrome) this.props.chrome.refresh();
+      return this.renderActiveView();
+    }
+
+    renderActiveView(renderSearch) {
+      const props = this.props;
+      const store = props.store;
+      if (!store || !store.get("model")) return null;
+      if (typeof props.syncSearchState === "function") props.syncSearchState();
+      if (typeof props.encodeHash === "function") props.encodeHash();
+      const viewType = store.get("viewType");
+      const surface = props.resolveViewSurface(viewType);
+      const content = this.hosts.content;
+      if (!surface) {
+        if (props.fallback) props.fallback(props.viewSurfaceId(viewType), "unimplemented-view-type");
+        if (renderSearch !== false && props.searchView) props.searchView.render();
+        this.refreshCog();
+        return null;
+      }
+      if (content) {
+        content.innerHTML = "";
+        props.viewBuilder.mount(surface.viewType, props.viewContext(), content);
+        content.dataset.shellActive = "native";
+      }
+      if (this.controlPanel) this.controlPanel.update({ total: store.get("total") });
+      if (renderSearch !== false && props.searchView) props.searchView.render();
+      this.refreshCog();
+      return props.viewBuilder.current();
+    }
+
+    selectedIds() {
+      const content = this.hosts.content;
+      if (!content) return [];
+      return Array.from(content.querySelectorAll("input[data-id]"))
+        .filter((el) => !!el.checked)
+        .map((el) => Number(el.dataset.id)).filter((id) => Number.isSafeInteger(id));
+    }
+
+    close() {
+      if (this.props.viewStore)
+        this.props.viewStore.patch({ records: [], total: 0, expandedGroups: new Set(), calendarMonth: null });
+      if (this.props.viewBuilder) this.props.viewBuilder.destroy();
+      if (this.hosts.content) {
+        this.hosts.content.innerHTML = "";
+        delete this.hosts.content.dataset.shellActive;
+      }
+      if (this.controlPanel) {
+        this.controlPanel.update({ title: "", actionName: "", model: "", total: 0 });
+        this.refreshCog();
+      }
+      this.action = null;
+      return this;
+    }
+
+    current() {
+      return this.props.viewBuilder ? this.props.viewBuilder.current() : null;
+    }
+
+    html() { return ""; }
+  }
+
+  runtime.ActionContainer = ActionContainer;
+})();
