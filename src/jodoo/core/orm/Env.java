@@ -458,6 +458,13 @@ public final class Env {
                 if (f.comodel != null && store.get(f.comodel, id) == null)
                     throw new IllegalArgumentException("missing " + f.comodel + " record #" + id);
         }
+        if (f.type == FieldType.REFERENCE && v != null) {
+            String[] ref = Values.parseReference(v);
+            Model refModel = reg.model(ref[0]);
+            if (refModel == null || refModel.abstractModel
+                    || store.get(ref[0], Integer.parseInt(ref[1])) == null)
+                throw new IllegalArgumentException("missing reference target " + ref[0] + "#" + ref[1]);
+        }
         return v;
     }
 

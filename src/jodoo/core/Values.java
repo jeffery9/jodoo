@@ -67,6 +67,31 @@ public final class Values {
         return v != null && !v.toString().isEmpty();
     }
 
+    /** Parses Odoo Reference notation {@code "model,id"} or RPC pair {@code [model, id]}. */
+    public static String[] parseReference(Object v) {
+        String model;
+        String id;
+        if (v instanceof List<?> l) {
+            if (l.size() != 2) throw new IllegalArgumentException("invalid reference: " + v);
+            model = String.valueOf(l.get(0));
+            id = String.valueOf(l.get(1));
+        } else {
+            String s = String.valueOf(v);
+            int comma = s.indexOf(',');
+            if (comma < 0) throw new IllegalArgumentException("invalid reference: " + s);
+            model = s.substring(0, comma).trim();
+            id = s.substring(comma + 1).trim();
+        }
+        if (!model.matches("[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)*"))
+            throw new IllegalArgumentException("invalid reference model: " + model);
+        try {
+            if (Integer.parseInt(id) <= 0) throw new NumberFormatException();
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("invalid reference id: " + id);
+        }
+        return new String[]{model, id};
+    }
+
     public static Object coerce(FieldDef f, Object v) {
         if (v == null) return null;
         return switch (f.type) {
@@ -76,6 +101,10 @@ public final class Values {
             case CHAR, TEXT, DATE, SELECTION -> v.toString();
             case MANY2ONE -> idsOf(v).stream().findFirst().orElse(null);
             case ONE2MANY, MANY2MANY -> idsOf(v);
+            case REFERENCE -> {
+                String[] ref = parseReference(v);
+                yield ref[0] + "," + ref[1];
+            }
         };
     }
 
@@ -87,6 +116,8 @@ public final class Values {
             case CHAR, TEXT, DATE, SELECTION -> v instanceof String;
             case MANY2ONE -> v instanceof Number || v instanceof Collection<?>;
             case ONE2MANY, MANY2MANY -> v instanceof Collection<?> || v instanceof Number;
+            case REFERENCE -> v instanceof String
+                    || (v instanceof List<?> l && l.size() == 2);
         };
     }
 }

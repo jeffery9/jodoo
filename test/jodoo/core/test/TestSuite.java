@@ -23,6 +23,7 @@ public final class TestSuite {
             jodoo.core.module.ModuleManagerTest.class,
             jodoo.core.meta.MetaModelTest.class,
             jodoo.core.meta.MetaRpcTest.class,
+            jodoo.core.ir.IrModelTest.class,
             RpcServerTest.class
     );
 }

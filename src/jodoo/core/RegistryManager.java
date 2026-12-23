@@ -1,5 +1,6 @@
 package jodoo.core;
 
+import jodoo.core.ir.IrDefs;
 import jodoo.core.meta.MetaModelDefs;
 
 import java.util.ArrayList;
@@ -29,6 +30,14 @@ public final class RegistryManager {
     /** Creates a manager whose base defs include the ir.model meta-model family. */
     public static RegistryManager withMetaModels(List<ModelDef> base) {
         List<ModelDef> all = new ArrayList<>(MetaModelDefs.defs());
+        all.addAll(base);
+        return new RegistryManager(all);
+    }
+
+    /** Creates a manager with ir.model*, ir.ui.view, ir.ui.menu and ir.actions* infrastructure. */
+    public static RegistryManager withIrModels(List<ModelDef> base) {
+        List<ModelDef> all = new ArrayList<>(MetaModelDefs.defs());
+        all.addAll(IrDefs.defs());
         all.addAll(base);
         return new RegistryManager(all);
     }

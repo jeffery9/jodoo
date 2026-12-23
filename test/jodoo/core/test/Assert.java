@@ -36,15 +36,17 @@ public final class Assert {
                     + "expected <" + expected + "> but was <" + n.doubleValue() + ">");
     }
 
-    public static void isTrue(boolean actual) { isTrue(null, actual); }
+    public static void isTrue(boolean actual) { isTrue((String) null, actual); }
     public static void isTrue(String label, boolean actual) {
         if (!actual) throw new AssertionError((label == null ? "" : label + ": ") + "expected true");
     }
+    public static void isTrue(boolean actual, String label) { isTrue(label, actual); }
 
-    public static void isFalse(boolean actual) { isFalse(null, actual); }
+    public static void isFalse(boolean actual) { isFalse((String) null, actual); }
     public static void isFalse(String label, boolean actual) {
         if (actual) throw new AssertionError((label == null ? "" : label + ": ") + "expected false");
     }
+    public static void isFalse(boolean actual, String label) { isFalse(label, actual); }
 
     public static void isNull(Object actual) { isNull(null, actual); }
     public static void isNull(String label, Object actual) {
@@ -52,10 +54,11 @@ public final class Assert {
                 + "expected null but was <" + actual + ">");
     }
 
-    public static void notNull(Object actual) { notNull(null, actual); }
+    public static void notNull(Object actual) { notNull((String) null, actual); }
     public static void notNull(String label, Object actual) {
         if (actual == null) throw new AssertionError((label == null ? "" : label + ": ") + "expected non-null");
     }
+    public static void notNull(Object actual, String label) { notNull(label, actual); }
 
     public static void same(Object actual, Object expected) {
         if (actual != expected) throw new AssertionError("expected same instance <" + expected + ">");

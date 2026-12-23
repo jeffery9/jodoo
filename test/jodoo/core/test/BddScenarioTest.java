@@ -8,6 +8,11 @@ import jodoo.core.ModelDef;
 import jodoo.core.RegistryManager;
 import jodoo.core.RpcServer;
 import jodoo.core.Store;
+import jodoo.core.ir.ActionService;
+import jodoo.core.ir.IrAdmin;
+import jodoo.core.ir.IrDefs;
+import jodoo.core.ir.MenuService;
+import jodoo.core.ir.ViewService;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.MetaModelDefs;
 import jodoo.core.module.ModuleManifest;
@@ -20,6 +25,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +41,38 @@ public class BddScenarioTest {
         Store store = new MemoryStore();
         new MetaAdmin(mgr, store); // projects declarations into ir.model* records
         return new Fixtures.Runtime(mgr, store, new Env(mgr.current(), store));
+    }
+
+    private static Fixtures.Runtime ir() {
+        RegistryManager mgr = RegistryManager.withIrModels(Fixtures.baseModels());
+        Store store = new MemoryStore();
+        new MetaAdmin(mgr, store);
+        return new Fixtures.Runtime(mgr, store, new Env(mgr.current(), store));
+    }
+
+    private static Env irEnv(Fixtures.Runtime r) { return new Env(r.reg(), r.store()); }
+
+    private static int irView(Env env, String name, String model, String type, String arch) throws Exception {
+        return IrAdmin.validateAndCreate(env, IrDefs.IR_UI_VIEW,
+                Map.of("name", name, "model", model, "type", type, "arch", arch, "mode", "primary"));
+    }
+
+    private static int irMenu(Env env, String name, Integer parentId, String action) throws Exception {
+        Map<String, Object> vals = new LinkedHashMap<>();
+        vals.put("name", name);
+        if (parentId != null) vals.put("parent_id", parentId);
+        if (action != null) vals.put("action", action);
+        return IrAdmin.validateAndCreate(env, IrDefs.IR_UI_MENU, vals);
+    }
+
+    private static int irActWindow(Env env, String name, String resModel, String viewMode,
+                                   Integer viewId) throws Exception {
+        Map<String, Object> vals = new LinkedHashMap<>();
+        vals.put("name", name);
+        vals.put("res_model", resModel);
+        vals.put("view_mode", viewMode);
+        if (viewId != null) vals.put("view_id", viewId);
+        return IrAdmin.validateAndCreate(env, IrDefs.IR_ACTIONS_ACT_WINDOW, vals);
     }
 
     private static Map<String, Object> modelSpec(String model, String... nameTtypePairs) {
@@ -381,5 +419,219 @@ public class BddScenarioTest {
         } finally {
             srv.stop();
         }
+    }
+
+    // --- features/ir_ui_view.feature ---
+
+    @Test("Given two form views with priorities 16 and 8; when I ask for the default form view; then V2 wins")
+    public void irUiViewDefaultPriority() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        irView(e, "V1", "res.partner", "form", "<form><field name='name'/></form>");
+        int v2 = IrAdmin.validateAndCreate(e, IrDefs.IR_UI_VIEW,
+                Map.of("name", "V2", "model", "res.partner", "type", "form",
+                        "arch", "<form><field name='email'/></form>", "priority", 8, "mode", "primary"));
+        eq(ViewService.defaultView(e, "res.partner", "form"), v2);
+        eq(ViewService.getView(e, "res.partner", "form", null).get("id"), v2);
+    }
+
+    @Test("Given a base form view and an xpath inside extension; when I combine; then the arch contains both fields in order")
+    public void irUiViewXpathInside() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        int v1 = irView(e, "V1", "res.partner", "form",
+                "<form><sheet><field name='name'/></sheet></form>");
+        int v2 = IrAdmin.validateAndCreate(e, IrDefs.IR_UI_VIEW,
+                Map.of("name", "V2", "inherit_id", v1, "arch",
+                        "<xpath expr='//sheet' position='inside'><field name='email'/></xpath>"));
+        eq(e.read(IrDefs.IR_UI_VIEW, v2, "mode"), "extension");
+        String arch = ViewService.combinedArch(e, v1);
+        isTrue(arch.indexOf("name") < arch.indexOf("email"), arch);
+    }
+
+    @Test("Given attributes and replace extensions; when I combine; then required is set and sheet is replaced")
+    public void irUiViewXpathAttributesAndReplace() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        int v1 = irView(e, "V1", "res.partner", "form",
+                "<form><sheet><field name='name'/></sheet></form>");
+        IrAdmin.validateAndCreate(e, IrDefs.IR_UI_VIEW,
+                Map.of("name", "V2", "inherit_id", v1, "priority", 8,
+                        "arch", "<xpath expr='//sheet' position='replace'>"
+                                + "<group><field name='name'/></group></xpath>"));
+        IrAdmin.validateAndCreate(e, IrDefs.IR_UI_VIEW,
+                Map.of("name", "V3", "inherit_id", v1, "priority", 16,
+                        "arch", "<xpath expr='//field[@name=\"name\"]' position='attributes'>"
+                                + "<attribute name='required' value='1'/></xpath>"));
+        String arch = ViewService.combinedArch(e, v1);
+        isTrue(arch.contains("required=\"1\""), arch);
+        isFalse(arch.contains("<sheet"), arch);
+    }
+
+    @Test("Given an inactive extension view; when I combine the base arch; then its specs are skipped")
+    public void irUiViewInactiveExtension() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        int v1 = irView(e, "V1", "res.partner", "form",
+                "<form><sheet><field name='name'/></sheet></form>");
+        int v2 = IrAdmin.validateAndCreate(e, IrDefs.IR_UI_VIEW,
+                Map.of("name", "V2", "inherit_id", v1, "active", false,
+                        "arch", "<xpath expr='//sheet' position='inside'><field name='email'/></xpath>"));
+        eq(e.read(IrDefs.IR_UI_VIEW, v2, "active"), false);
+        String arch = ViewService.combinedArch(e, v1);
+        isTrue(arch.contains("name") && !arch.contains("email"), arch);
+    }
+
+    @Test("Given a base view; when I create malformed arch or a self-inheriting view; then both are rejected")
+    public void irUiViewInvalidArchAndCycle() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        isTrue(throwsOf(IllegalArgumentException.class, () -> IrAdmin.validateAndCreate(e,
+                IrDefs.IR_UI_VIEW, Map.of("name", "Bad", "type", "form", "arch", "<form><sheet>")))
+                .getMessage().contains("arch"));
+        int v1 = irView(e, "V1", "res.partner", "form", "<form><sheet/></form>");
+        Throwable err = throwsOf(IllegalArgumentException.class, () -> {
+            int id = IrAdmin.validateAndCreate(e, IrDefs.IR_UI_VIEW,
+                    Map.of("name", "Self", "inherit_id", v1,
+                            "arch", "<xpath expr='//sheet' position='inside'><field name='name'/></xpath>"));
+            IrAdmin.validateAndWrite(e, IrDefs.IR_UI_VIEW, List.of(id), Map.of("inherit_id", id));
+        });
+        isTrue(err.getMessage().contains("cyclic"));
+    }
+
+    // --- features/ir_ui_menu.feature ---
+
+    @Test("Given a parent menu Sales and child Orders; when I read complete_name; then Sales / Orders")
+    public void irUiMenuCompleteName() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        int sales = irMenu(e, "Sales", null, null);
+        int orders = irMenu(e, "Orders", sales, null);
+        eq(MenuService.completeName(e, orders), "Sales / Orders");
+    }
+
+    @Test("Given active and inactive menus; when I load menus; then app_id, action and xmlid are present")
+    public void irUiMenuLoadMenus() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        int act = irActWindow(e, "Partners", "res.partner", "list,form", null);
+        int sales = irMenu(e, "Sales", null, null);
+        XmlIds.register(e, "base.menu_sales", IrDefs.IR_UI_MENU, sales, false);
+        int orders = irMenu(e, "Orders", sales, IrDefs.IR_ACTIONS_ACT_WINDOW + "," + act);
+        int archived = irMenu(e, "Archived", sales, null);
+        e.write(IrDefs.IR_UI_MENU, List.of(archived), Map.of("active", false));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> menus = (Map<String, Object>) MenuService.loadMenus(e).get("menus");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> o = (Map<String, Object>) menus.get(String.valueOf(orders));
+        eq(o.get("app_id"), String.valueOf(sales));
+        eq(o.get("action_id"), act);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> s = (Map<String, Object>) menus.get(String.valueOf(sales));
+        eq(s.get("xmlid"), "base.menu_sales");
+        isFalse(menus.containsKey(String.valueOf(archived)));
+    }
+
+    @Test("Given a menu hierarchy; when I set a cyclic parent or missing action; then both fail")
+    public void irUiMenuCycleAndReference() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        int sales = irMenu(e, "Sales", null, null);
+        int orders = irMenu(e, "Orders", sales, null);
+        isTrue(throwsOf(IllegalArgumentException.class, () -> IrAdmin.validateAndWrite(e,
+                IrDefs.IR_UI_MENU, List.of(sales), Map.of("parent_id", orders)))
+                .getMessage().contains("cyclic"));
+        isTrue(throwsOf(IllegalArgumentException.class, () -> IrAdmin.validateAndCreate(e,
+                IrDefs.IR_UI_MENU, Map.of("name", "Broken", "action", "ir.actions.act_window,999")))
+                .getMessage().contains("reference"));
+    }
+
+    @Test("Given a parent menu with a child; when I unlink the parent; then restrict rejects")
+    public void irUiMenuParentRestrict() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        int sales = irMenu(e, "Sales", null, null);
+        irMenu(e, "Orders", sales, null);
+        Throwable err = throwsOf(IllegalArgumentException.class,
+                () -> e.unlink(IrDefs.IR_UI_MENU, List.of(sales)));
+        isTrue(err.getMessage().contains("restricted") || err.getMessage().contains("children"));
+    }
+
+    // --- features/ir_actions.feature ---
+
+    @Test("Given an act_window with a form view binding; when I compute views; then explicit binding precedes view_mode")
+    public void irActionsViewIdsPrecedence() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        int f1 = irView(e, "F1", "res.partner", "form", "<form><sheet/></form>");
+        int act = irActWindow(e, "A1", "res.partner", "list,form", null);
+        IrAdmin.validateAndCreate(e, IrDefs.IR_ACTIONS_ACT_WINDOW_VIEW,
+                Map.of("act_window_id", act, "view_id", f1, "view_mode", "form", "sequence", 10));
+        eq(ActionService.views(e, act), List.of(List.of(f1, "form"), Arrays.asList(null, "list")));
+    }
+
+    @Test("Given an act_window with view_id; when I compute views; then view_id's mode is first")
+    public void irActionsViewIdFirst() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        int f1 = irView(e, "F1", "res.partner", "form", "<form><sheet/></form>");
+        int act = irActWindow(e, "A1", "res.partner", "list,form", f1);
+        eq(ActionService.views(e, act), List.of(List.of(f1, "form"), Arrays.asList(null, "list")));
+    }
+
+    @Test("Given an act_window with an xmlid; when I resolve the action; then the descriptor carries res_model")
+    public void irActionsResolveXmlid() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        int act = irActWindow(e, "A1", "res.partner", "list,form", null);
+        XmlIds.register(e, "base.action_partner", IrDefs.IR_ACTIONS_ACT_WINDOW, act, false);
+        Map<String, Object> desc = ActionService.resolve(e, "base.action_partner");
+        eq(desc.get("type"), "ir.actions.act_window");
+        eq(desc.get("res_model"), "res.partner");
+    }
+
+    @Test("Given an IR-enabled runtime; when I create duplicate or unknown view_mode; then validation fails")
+    public void irActionsRejectBadViewMode() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        isTrue(throwsOf(IllegalArgumentException.class,
+                () -> irActWindow(e, "Bad", "res.partner", "form, form", null))
+                .getMessage().contains("view_mode"));
+        isTrue(throwsOf(IllegalArgumentException.class,
+                () -> irActWindow(e, "Bad", "res.partner", "bogus", null))
+                .getMessage().contains("view_mode"));
+    }
+
+    @Test("Given an act_window with a view binding; when I unlink the action; then bindings cascade")
+    public void irActionsCascadeBindings() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        int f1 = irView(e, "F1", "res.partner", "form", "<form><sheet/></form>");
+        int act = irActWindow(e, "A1", "res.partner", "list,form", null);
+        IrAdmin.validateAndCreate(e, IrDefs.IR_ACTIONS_ACT_WINDOW_VIEW,
+                Map.of("act_window_id", act, "view_id", f1, "view_mode", "form"));
+        e.unlink(IrDefs.IR_ACTIONS_ACT_WINDOW, List.of(act));
+        size(e.searchRead(IrDefs.IR_ACTIONS_ACT_WINDOW_VIEW, List.of(), List.of()), 0);
+    }
+
+    @Test("Given an IR-enabled runtime; when I create act_url, client, server and report actions; then all are queryable")
+    public void irActionsFamily() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        int meta = 0;
+        for (Map<String, Object> row : e.searchRead(MetaModelDefs.IR_MODEL, List.of(), List.of()))
+            if ("res.partner".equals(row.get("model"))) meta = ((Number) row.get("id")).intValue();
+        int url = IrAdmin.validateAndCreate(e, IrDefs.IR_ACTIONS_ACT_URL,
+                Map.of("name", "Login", "url", "/web/login"));
+        int client = IrAdmin.validateAndCreate(e, IrDefs.IR_ACTIONS_CLIENT,
+                Map.of("name", "Home", "tag", "web.home"));
+        int server = IrAdmin.validateAndCreate(e, IrDefs.IR_ACTIONS_SERVER,
+                Map.of("name", "Archive", "model_id", meta));
+        int report = IrAdmin.validateAndCreate(e, IrDefs.IR_ACTIONS_REPORT,
+                Map.of("name", "PDF", "model", "res.partner", "report_name", "base.partner"));
+        eq(ActionService.descriptor(e, IrDefs.IR_ACTIONS_ACT_URL, url).get("url"), "/web/login");
+        eq(ActionService.descriptor(e, IrDefs.IR_ACTIONS_CLIENT, client).get("tag"), "web.home");
+        eq(ActionService.descriptor(e, IrDefs.IR_ACTIONS_SERVER, server).get("model_name"), "res.partner");
+        eq(ActionService.descriptor(e, IrDefs.IR_ACTIONS_REPORT, report).get("report_name"), "base.partner");
     }
 }
