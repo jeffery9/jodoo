@@ -1,0 +1,260 @@
+package jodoo.core.config;
+
+import jodoo.core.http.ServerConfig;
+import jodoo.core.worker.WorkerConfig;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.Properties;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
+
+/**
+ * Immutable startup configuration for the HTTP server and background worker,
+ * loaded from UTF-8 Java {@code .properties} sources with strict key and value validation.
+ *
+ * <p>Precedence (lowest to highest): {@code ServerConfig}/{@code WorkerConfig} builder defaults,
+ * properties file, environment variables ({@code JODOO_<UPPER_SNAKE_KEY>}), system properties
+ * ({@code -Dserver.port=...}). All resulting values are revalidated by the existing builders.</p>
+ */
+public final class JodooConfig {
+    public static final String ENV_PREFIX = "JODOO_";
+
+    public static final Set<String> KEYS = Set.of(
+            "server.host", "server.port", "server.maxConnections", "server.maxRequests",
+            "server.permitWaitMillis", "server.requestTimeoutMillis", "server.drainTimeoutMillis",
+            "server.maxBodyBytes", "server.workers", "server.directDispatch", "server.httpEnabled",
+            "worker.ownerId", "worker.instances", "worker.maxWorkers", "worker.maxPerKind",
+            "worker.pollIntervalMillis",
+            "worker.leaseMillis", "worker.maxAttempts", "worker.backoffBaseMillis",
+            "worker.drainTimeoutMillis", "worker.maxJobsPerPoll", "worker.cronEnabled", "worker.enabled",
+            "registry.syncEnabled", "registry.syncPollIntervalMillis", "registry.nodeId",
+            "registry.notifyMode", "registry.notifyChannel", "registry.notifyPollMillis");
+
+    private final ServerConfig server;
+    private final WorkerConfig worker;
+    private final RegistrySyncConfig registry;
+
+    private JodooConfig(ServerConfig server, WorkerConfig worker, RegistrySyncConfig registry) {
+        this.server = server;
+        this.worker = worker;
+        this.registry = registry;
+    }
+
+    public ServerConfig server() { return server; }
+    public WorkerConfig worker() { return worker; }
+    public RegistrySyncConfig registry() { return registry; }
+
+    /** Pure defaults with no file, environment, or system-property layer. */
+    public static JodooConfig defaults() {
+        return resolve(new Properties(), false);
+    }
+
+    /** Defaults overlaid with environment variables and system properties. */
+    public static JodooConfig fromEnvironment() {
+        return resolve(new Properties(), true);
+    }
+
+    /** Loads a required UTF-8 properties file, then applies environment and system overrides. */
+    public static JodooConfig load(Path path) throws IOException {
+        if (path == null) throw new IllegalArgumentException("path is required");
+        if (!Files.isRegularFile(path))
+            throw new IllegalArgumentException("config file not found: " + path);
+        try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+            return fromReader(reader, "config file " + path);
+        }
+    }
+
+    /** Like {@link #load(Path)}, but falls back to defaults when the file does not exist. */
+    public static JodooConfig loadIfExists(Path path) throws IOException {
+        if (path == null) throw new IllegalArgumentException("path is required");
+        if (!Files.isRegularFile(path)) return fromEnvironment();
+        return load(path);
+    }
+
+    /** Loads UTF-8 properties from a stream, then applies environment and system overrides. */
+    public static JodooConfig load(InputStream in) throws IOException {
+        if (in == null) throw new IllegalArgumentException("input stream is required");
+        return fromReader(new InputStreamReader(in, StandardCharsets.UTF_8), "input stream");
+    }
+
+    /** Resolves an in-memory properties source, then applies environment and system overrides. */
+    public static JodooConfig fromProperties(Properties props) {
+        return resolve(props, true);
+    }
+
+    /**
+     * Resolves a properties source without environment or system overrides.
+     * Used for deterministic round-trip checks and host code that manages overrides itself.
+     */
+    public static JodooConfig plain(Properties props) {
+        return resolve(props, false);
+    }
+
+    /** Serializes the effective values of all 29 known keys. */
+    public Properties toProperties() {
+        Properties p = new Properties();
+        p.setProperty("server.host", server.host());
+        p.setProperty("server.port", String.valueOf(server.port()));
+        p.setProperty("server.maxConnections", String.valueOf(server.maxConnections()));
+        p.setProperty("server.maxRequests", String.valueOf(server.maxRequests()));
+        p.setProperty("server.permitWaitMillis", String.valueOf(server.permitWaitMillis()));
+        p.setProperty("server.requestTimeoutMillis", String.valueOf(server.requestTimeoutMillis()));
+        p.setProperty("server.drainTimeoutMillis", String.valueOf(server.drainTimeoutMillis()));
+        p.setProperty("server.maxBodyBytes", String.valueOf(server.maxBodyBytes()));
+        p.setProperty("server.workers", String.valueOf(server.workers()));
+        p.setProperty("server.directDispatch", String.valueOf(server.directDispatch()));
+        p.setProperty("server.httpEnabled", String.valueOf(server.httpEnabled()));
+        p.setProperty("worker.ownerId", worker.ownerId());
+        p.setProperty("worker.instances", String.valueOf(worker.instances()));
+        p.setProperty("worker.maxWorkers", String.valueOf(worker.maxWorkers()));
+        p.setProperty("worker.maxPerKind", String.valueOf(worker.maxPerKind()));
+        p.setProperty("worker.pollIntervalMillis", String.valueOf(worker.pollIntervalMillis()));
+        p.setProperty("worker.leaseMillis", String.valueOf(worker.leaseMillis()));
+        p.setProperty("worker.maxAttempts", String.valueOf(worker.maxAttempts()));
+        p.setProperty("worker.backoffBaseMillis", String.valueOf(worker.backoffBaseMillis()));
+        p.setProperty("worker.drainTimeoutMillis", String.valueOf(worker.drainTimeoutMillis()));
+        p.setProperty("worker.maxJobsPerPoll", String.valueOf(worker.maxJobsPerPoll()));
+        p.setProperty("worker.cronEnabled", String.valueOf(worker.cronEnabled()));
+        p.setProperty("worker.enabled", String.valueOf(worker.enabled()));
+        p.setProperty("registry.syncEnabled", String.valueOf(registry.enabled()));
+        p.setProperty("registry.syncPollIntervalMillis", String.valueOf(registry.pollIntervalMillis()));
+        p.setProperty("registry.nodeId", registry.nodeId());
+        p.setProperty("registry.notifyMode", registry.notifyMode().key());
+        p.setProperty("registry.notifyChannel", registry.notifyChannel());
+        p.setProperty("registry.notifyPollMillis", String.valueOf(registry.notifyPollMillis()));
+        return p;
+    }
+
+    private static JodooConfig fromReader(Reader reader, String source) throws IOException {
+        Properties p = new Properties();
+        p.load(reader);
+        return resolve(p, true);
+    }
+
+    /** Maps a dotted config key to its environment variable name. */
+    public static String envKey(String key) {
+        if (key == null || !KEYS.contains(key))
+            throw new IllegalArgumentException("unknown config key: " + key);
+        return ENV_PREFIX + key.replace('.', '_').toUpperCase(Locale.ROOT);
+    }
+
+    /** Core resolution with the process environment; defaults -> source -> env -> system. */
+    public static JodooConfig resolve(Properties source, boolean applyOverrides) {
+        return resolve(source, applyOverrides, System::getenv);
+    }
+
+    /**
+     * Core resolution with an injectable environment lookup, allowing deterministic precedence tests.
+     * The system-property layer always wins over the environment layer.
+     */
+    public static JodooConfig resolve(Properties source, boolean applyOverrides,
+                                      Function<String, String> envLookup) {
+        if (source == null) throw new IllegalArgumentException("properties source is required");
+        if (applyOverrides && envLookup == null) throw new IllegalArgumentException("env lookup is required");
+        Properties merged = new JodooConfig(ServerConfig.defaults(), WorkerConfig.defaults(),
+                RegistrySyncConfig.builder().nodeId("registry-" + UUID.randomUUID()).build()).toProperties();
+        merged.putAll(validated(source, "properties"));
+        if (applyOverrides) {
+            Properties env = new Properties();
+            for (String key : KEYS) {
+                String value = envLookup.apply(envKey(key));
+                if (value != null) env.setProperty(key, value);
+            }
+            merged.putAll(validated(env, "environment"));
+            merged.putAll(validated(systemOverrides(), "system properties"));
+        }
+        ServerConfig server = ServerConfig.builder()
+                .host(str(merged, "server.host"))
+                .port(intVal(merged, "server.port"))
+                .maxConnections(intVal(merged, "server.maxConnections"))
+                .maxRequests(intVal(merged, "server.maxRequests"))
+                .permitWaitMillis(longVal(merged, "server.permitWaitMillis"))
+                .requestTimeoutMillis(longVal(merged, "server.requestTimeoutMillis"))
+                .drainTimeoutMillis(longVal(merged, "server.drainTimeoutMillis"))
+                .maxBodyBytes(intVal(merged, "server.maxBodyBytes"))
+                .workers(intVal(merged, "server.workers"))
+                .directDispatch(boolVal(merged, "server.directDispatch"))
+                .httpEnabled(boolVal(merged, "server.httpEnabled"))
+                .build();
+        WorkerConfig worker = WorkerConfig.builder()
+                .ownerId(str(merged, "worker.ownerId"))
+                .instances(intVal(merged, "worker.instances"))
+                .maxWorkers(intVal(merged, "worker.maxWorkers"))
+                .maxPerKind(intVal(merged, "worker.maxPerKind"))
+                .pollIntervalMillis(intVal(merged, "worker.pollIntervalMillis"))
+                .leaseMillis(longVal(merged, "worker.leaseMillis"))
+                .maxAttempts(intVal(merged, "worker.maxAttempts"))
+                .backoffBaseMillis(longVal(merged, "worker.backoffBaseMillis"))
+                .drainTimeoutMillis(longVal(merged, "worker.drainTimeoutMillis"))
+                .maxJobsPerPoll(intVal(merged, "worker.maxJobsPerPoll"))
+                .cronEnabled(boolVal(merged, "worker.cronEnabled"))
+                .enabled(boolVal(merged, "worker.enabled"))
+                .build();
+        RegistrySyncConfig registry = RegistrySyncConfig.builder()
+                .enabled(boolVal(merged, "registry.syncEnabled"))
+                .pollIntervalMillis(intVal(merged, "registry.syncPollIntervalMillis"))
+                .nodeId(str(merged, "registry.nodeId"))
+                .notifyMode(RegistrySyncConfig.NotifyMode.parse(str(merged, "registry.notifyMode")))
+                .notifyChannel(str(merged, "registry.notifyChannel"))
+                .notifyPollMillis(longVal(merged, "registry.notifyPollMillis"))
+                .build();
+        return new JodooConfig(server, worker, registry);
+    }
+
+    private static Properties systemOverrides() {
+        Properties p = new Properties();
+        for (String key : KEYS) {
+            String value = System.getProperty(key);
+            if (value != null) p.setProperty(key, value);
+        }
+        return p;
+    }
+
+    private static Properties validated(Properties source, String layer) {
+        Properties out = new Properties();
+        Set<String> names = new LinkedHashSet<>(source.stringPropertyNames());
+        for (String name : names) {
+            if (!KEYS.contains(name))
+                throw new IllegalArgumentException("unknown " + layer + " config key: " + name);
+            String v = source.getProperty(name);
+            if (v == null || v.isBlank())
+                throw new IllegalArgumentException("blank " + layer + " config value for: " + name);
+            out.setProperty(name, v.trim());
+        }
+        return out;
+    }
+
+    private static String str(Properties p, String key) { return p.getProperty(key); }
+
+    private static int intVal(Properties p, String key) {
+        String v = p.getProperty(key);
+        try { return Integer.parseInt(v); }
+        catch (NumberFormatException e) {
+            throw new IllegalArgumentException("invalid integer for " + key + ": " + v, e);
+        }
+    }
+
+    private static long longVal(Properties p, String key) {
+        String v = p.getProperty(key);
+        try { return Long.parseLong(v); }
+        catch (NumberFormatException e) {
+            throw new IllegalArgumentException("invalid long for " + key + ": " + v, e);
+        }
+    }
+
+    private static boolean boolVal(Properties p, String key) {
+        String v = p.getProperty(key);
+        if ("true".equalsIgnoreCase(v)) return true;
+        if ("false".equalsIgnoreCase(v)) return false;
+        throw new IllegalArgumentException("invalid boolean for " + key + ": " + v);
+    }
+}

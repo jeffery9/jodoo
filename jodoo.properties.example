@@ -1,0 +1,37 @@
+# jodoo startup configuration (UTF-8 .properties)
+# Copy to jodoo.properties and adjust; JODOO_* environment variables and
+# -D system properties / --set options override these values.
+# Full 29-key reference: docs/CONFIGURATION.md
+
+server.host = 127.0.0.1
+server.port = 8069
+server.maxConnections = 256
+server.maxRequests = 32
+server.permitWaitMillis = 5000
+server.requestTimeoutMillis = 120000
+server.drainTimeoutMillis = 10000
+server.maxBodyBytes = 4194304
+server.workers = 8
+server.directDispatch = false
+server.httpEnabled = true
+
+worker.instances = 2
+worker.maxWorkers = 4
+worker.maxPerKind = 2
+worker.pollIntervalMillis = 100
+worker.leaseMillis = 30000
+worker.maxAttempts = 3
+worker.backoffBaseMillis = 500
+worker.drainTimeoutMillis = 10000
+worker.maxJobsPerPoll = 16
+worker.cronEnabled = true
+worker.enabled = true
+
+# Cross-worker registry generation sync (share one Store across nodes via --store-dir or --jdbc-url)
+registry.syncEnabled = false
+registry.syncPollIntervalMillis = 500
+registry.nodeId = node-1
+# pg_notify requires --jdbc-url (PostgreSQL JDBC driver at runtime) and adds LISTEN/NOTIFY wakeups
+registry.notifyMode = poll
+registry.notifyChannel = jodoo_registry
+registry.notifyPollMillis = 100
