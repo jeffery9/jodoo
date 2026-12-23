@@ -1229,7 +1229,8 @@ public class WebClientBddTest {
     @Test("Given the webclient source tree; when I run the computed field metadata and onchange contracts; then compute flags, dependencies and read-only form controls are exposed")
     public void computedFieldsInWebclient() throws Exception {
         String shell = get("/web", null).body();
-        isTrue(shell.contains("o_user_menu") && shell.contains("data-action=\"my-profile\""),
+        String navbar = get("/web/runtime/navbar.js", null).body();
+        isTrue(shell.contains("o_user_menu") && navbar.contains("my-profile"),
                 "navbar user menu must expose the My Profile action");
         String app = WebBackend.js();
         isTrue(app.contains("openMyProfile") && app.contains("/web/profile"),
@@ -1249,9 +1250,11 @@ public class WebClientBddTest {
                 "company_id", company, "company_ids", List.of(company)));
         eq(uid, 1);
         String shell = get("/web", null).body();
-        for (String token : List.of("o_user_menu", "o_user_avatar", "My Profile",
-                "data-action=\"my-profile\""))
+        for (String token : List.of("o_user_menu", "o_user_avatar"))
             isTrue(shell.contains(token), "missing My Profile shell token: " + token);
+        String navbar = get("/web/runtime/navbar.js", null).body();
+        for (String token : List.of("My Profile", "my-profile", "web.profile"))
+            isTrue(navbar.contains(token), "missing My Profile navbar token: " + token);
         Map<String, Object> bootstrap = json(get("/web/bootstrap", "uid=1"));
         isTrue(bootstrap.get("menus").toString().contains("My Profile"),
                 "My Profile menu must be present in load_menus");
@@ -1403,6 +1406,26 @@ public class WebClientBddTest {
         for (String token : List.of("WCR-VIEW-001", "WCR-VIEW-002", "WCR-VIEW-003",
                 "WCR-VIEW-004", "WCR-VIEW-005", "WCR-VIEW-006", "§13.1"))
             isTrue(spec.contains(token), "missing executable OWCS view contract: " + token);
+    }
+
+    @Test("Given a full res-enabled runtime; when I request the navbar runtime module; then the OWCS NavBar and systray identity surface is implemented")
+    public void owcsNavbarAndSystrayIdentitySurface() throws Exception {
+        String shell = get("/web", null).body();
+        isTrue(shell.contains("id=\"systray\"") && shell.contains("chrome.navbar"),
+                "shell must provide a navbar systray outlet");
+        String navbar = get("/web/runtime/navbar.js", null).body();
+        for (String token : List.of("class NavBar", "class MenuDropdown", "class UserMenu",
+                "web.NavBar", "web.MenuDropdown", "web.UserMenu", "category(\"systray\")",
+                "category(\"user_menuitems\")", "web.user_menu", "isDisplayed", "getEntries()",
+                ".reverse()", "getElements()", "sequence: 0", "UPDATE"))
+            isTrue(navbar.contains(token), "missing OWCS navbar identity: " + token);
+        String registry = get("/web/sdk/registry.js", null).body();
+        for (String token : List.of("getEntries()", "getAll()", "addEventListener(type",
+                "\"UPDATE\"", "sequence", "user_menuitems"))
+            isTrue(registry.contains(token), "missing OWCS registry identity: " + token);
+        String spec = Files.readString(Path.of("test/js/navbar-spec.test.js"));
+        for (String token : List.of("§8.1", "isDisplayed", "UPDATE", "user_menuitems"))
+            isTrue(spec.contains(token), "missing executable NavBar contract: " + token);
     }
 
     @Test("Given a full res-enabled runtime; when I request action endpoints and action runtime modules; then the OWCS action system and action data contracts are implemented")

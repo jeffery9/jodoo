@@ -35,6 +35,10 @@
     if ((kind === "action_handler" || kind === "actionHandlers")
         && typeof value === "function" && svc.actions)
       svc.actions.registerActionHandler(name, value);
+    if ((kind === "systray" || kind === "systrays") && typeof value === "object")
+      sdk.registry.category("systray").add(name, value, options);
+    if ((kind === "user_menu_item" || kind === "user_menuitems") && typeof value === "function")
+      sdk.registry.category("user_menuitems").add(name, value, options);
     const registry = REGISTRY_BY_KIND[kind] && REGISTRY_BY_KIND[kind]();
     if (!registry) return false;
     registry.add(name, value, options);
@@ -62,6 +66,11 @@
       registerViewWidget: (name, value, options) => dispatchRegister("view_widget", name, value, options),
       registerErrorHandler: (name, value, options) => dispatchRegister("error_handler", name, value, options),
       registerFormatter: (name, value, options) => dispatchRegister("formatter", name, value, options),
+      registerSystray: (name, entry, options) => dispatchRegister("systray", name, entry, options),
+      registerUserMenuItem: (name, factory, options) =>
+        dispatchRegister("user_menuitems", name, factory, options),
+      systray: sdk.registry.category("systray"),
+      userMenuItems: sdk.registry.category("user_menuitems"),
       registerShellSurface: (id, entry, options) => runtime.registerShellSurface(id, entry, options),
       shell: {
         surfaces: runtime.SHELL_SURFACES,

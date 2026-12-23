@@ -1,0 +1,112 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createHarness } = require("./dom-harness");
+
+test("OWCS §8.1 NavBar, MenuDropdown and UserMenu class identities are exposed", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const sdk = h.sandbox.jodooSDK;
+  const document = h.document;
+  assert.equal(typeof runtime.NavBar, "function");
+  assert.equal(typeof runtime.MenuDropdown, "function");
+  assert.equal(typeof runtime.UserMenu, "function");
+  assert.equal(runtime.NavBar.template, "web.NavBar");
+  assert.equal(runtime.MenuDropdown.template, "web.MenuDropdown");
+  assert.equal(runtime.UserMenu.template, "web.UserMenu");
+  assert.ok(document.querySelector('.o_main_navbar [data-shell-surface="chrome.navbar"]')
+    || document.querySelector('[data-shell-surface="chrome.navbar"]'));
+  assert.ok(document.getElementById("systray"), "navbar must provide a systray outlet");
+  assert.equal(sdk.registry.category("systray").get("web.user_menu").Component, runtime.UserMenu);
+  assert.equal(sdk.registry.category("systray").getEntries()[0][0], "web.user_menu");
+});
+
+test("OWCS §8.1 canonical Registry orders by sequence and emits UPDATE events", () => {
+  const h = createHarness({ deferApp: true });
+  const reg = h.sandbox.jodooSDK.registry.category("systray");
+  const events = [];
+  const unsubscribe = reg.addEventListener("UPDATE", (e) => events.push(e.type));
+  reg.add("alpha", { label: "A" }, { sequence: 40 });
+  reg.add("beta", { label: "B" }, { sequence: 10 });
+  assert.deepEqual(Array.from(reg.getEntries(), ([k]) => k), ["web.user_menu", "beta", "alpha"]);
+  assert.deepEqual(Array.from(reg.getAll(), (v) => v.label), [undefined, "B", "A"]);
+  assert.equal(events.length, 2);
+  reg.remove("beta");
+  assert.equal(events.length, 3);
+  unsubscribe();
+  reg.add("gamma", {}, { sequence: 5 });
+  assert.equal(events.length, 3);
+});
+
+test("OWCS NavBar consumes systray with isDisplayed guard and reversed sequence order", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const sdk = h.sandbox.jodooSDK;
+  const systray = sdk.registry.category("systray");
+  class Probe extends runtime.Component {
+    html() { return '<span class="probe">' + escapeHtml(this.props.item.key) + "</span>"; }
+  }
+  function escapeHtml(v) { return runtime.escapeHtml(v); }
+  systray.add("visible.first", { Component: Probe, isDisplayed: () => true }, { sequence: 10 });
+  systray.add("hidden.item", { Component: Probe, isDisplayed: () => false }, { sequence: 20 });
+  systray.add("throwing.item", { Component: Probe, isDisplayed: () => { throw new Error("boom"); } },
+    { sequence: 30 });
+  systray.add("visible.last", { Component: Probe }, { sequence: 40 });
+
+  const bar = new runtime.NavBar({}, { services: h.sdk.services });
+  assert.deepEqual(Array.from(bar.systrayItems, (i) => i.key),
+    ["visible.last", "visible.first", "web.user_menu"]);
+  bar.systrayItems = []; // Odoo compatibility setter must be a no-op
+  assert.equal(bar.systrayItems.length, 3);
+});
+
+test("OWCS UserMenu consumes user_menuitems factories filtered by show and sorted by sequence", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const sdk = h.sandbox.jodooSDK;
+  const items = sdk.registry.category("user_menuitems");
+  items.add("hidden", () => ({ type: "component", label: "Hidden", show: () => false }), { sequence: 5 });
+  items.add("late", () => ({ type: "component", label: "Late" }), { sequence: 200 });
+  const menu = new runtime.UserMenu({}, { services: sdk.services });
+  assert.deepEqual(Array.from(menu.getElements(), (i) => (i.contentComponent || i).label),
+    ["My Profile", "Late"]);
+  assert.ok(menu.html().includes('data-action="my-profile"'));
+  assert.ok(menu.html().includes(">My Profile<"));
+});
+
+test("OWCS NavBar mounts systray extensions and refreshes on registry UPDATE", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const sdk = h.sandbox.jodooSDK;
+  const document = h.document;
+  const systray = sdk.registry.category("systray");
+  const systrayHost = document.getElementById("systray");
+  const userMenuHost = document.querySelector("#user-menu .o_dropdown_menu");
+  assert.ok(userMenuHost);
+  const bar = new runtime.NavBar({}, { services: sdk.services });
+  bar.mount({ systray: systrayHost, userMenu: userMenuHost });
+  assert.ok(userMenuHost.innerHTML.includes('data-action="my-profile"'));
+  assert.ok(systrayHost.querySelector('[data-systray-key="web.user_menu"]') === null,
+    "web.user_menu owns the existing #user-menu outlet");
+
+  systray.add("probe.systray", {
+    Component: class extends runtime.Component {
+      html() { return '<span class="systray-probe">' + escapeHtml(this.props.item.key) + "</span>"; }
+    }
+  }, { sequence: 50 });
+  function escapeHtml(v) { return runtime.escapeHtml(v); }
+  const slot = systrayHost.querySelector('[data-systray-key="probe.systray"]');
+  assert.ok(slot, "NavBar must render a slot for a newly registered systray entry");
+  assert.ok(slot.innerHTML.includes("probe.systray"), "NavBar must mount the systray component");
+
+  systray.add("probe.second", { Component: class extends runtime.Component {
+    html() { return "<span>second</span>"; }
+  } }, { sequence: 60 });
+  assert.ok(systrayHost.querySelector('[data-systray-key="probe.systray"]').innerHTML
+    .includes("probe.systray"), "subsequent registry UPDATE must keep mounted systray components");
+
+  systray.remove("probe.second");
+  systray.remove("probe.systray");
+  assert.equal(systrayHost.querySelector('[data-systray-key="probe.systray"]'), null);
+  bar.unmount();
+});

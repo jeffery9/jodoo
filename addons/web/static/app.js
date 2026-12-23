@@ -102,6 +102,12 @@
     apps: $("apps"), nav: $("nav"), tabs: $("tabs"), viewSwitcher: $("view-switcher")
   });
 
+  /** Odoo NavBar identity: systray registry consumption and user menu items. */
+  const navbarEnv = { services: services, bus: bus };
+  const navbar = new runtime.NavBar({ store: shellStore }, navbarEnv);
+  const userMenuHost = $("user-menu") && $("user-menu").querySelector(".o_dropdown_menu");
+  navbar.mount({ systray: $("systray"), userMenu: userMenuHost });
+
   let actionContainer = null;
   let dataset = null;
   /** Odoo control panel: breadcrumb, pager, cog action menu and search view slots. */
@@ -293,7 +299,7 @@
       ? viewBuilder.current().refreshRecords(token) : Promise.resolve(null),
     renderActiveView,
     sdk, runtime, bridge, viewBuilder, formBuilder,
-    gate, shellStore, viewStore, chrome, actionContainer, controlPanel, cog,
+    gate, shellStore, viewStore, chrome, navbar, actionContainer, controlPanel, cog,
     bus, actions, session, client, search, names, onchangeManager, registry: sdk.registry,
     services, shell, shellOutlets, theme, palette, drawer, wasmDomain,
     define: sdk.define, require: sdk.require, patch: sdk.patch, unpatch: sdk.unpatch,
@@ -312,6 +318,9 @@
   sdk.define("web.fields", [], () => runtime.widgets);
   sdk.define("web.renderers", [], () => runtime.viewRegistry);
   sdk.define("web.cogRegistry", [], () => runtime.cogRegistry);
+  sdk.define("web.NavBar", [], () => runtime.NavBar);
+  sdk.define("web.MenuDropdown", [], () => runtime.MenuDropdown);
+  sdk.define("web.UserMenu", [], () => runtime.UserMenu);
   sdk.define("web.core", [], () => ({ bus, client, session, actions, registry: sdk.registry }));
   sdk.define("web.app", [], () => window.jodoo);
 

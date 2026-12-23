@@ -38,6 +38,9 @@ button{cursor:pointer}
 .command-trigger,.theme-toggle{border:1px solid rgba(255,255,255,.28);border-radius:var(--radius);background:rgba(255,255,255,.1);color:#FFFFFF;padding:4px 10px;font-size:12px}
 .command-trigger:hover,.theme-toggle:hover{background:rgba(255,255,255,.2)}
 #notification-count{display:inline-block;min-width:16px;padding:0 4px;border-radius:9px;background:var(--odoo-gold);color:#3B2A06;font-size:10px;font-weight:700;text-align:center;margin-left:3px}
+.o_systray{display:inline-flex;align-items:center;gap:6px}
+.o_systray_item{display:inline-flex;align-items:center}
+.o_user_menu_items{display:flex;flex-direction:column}
 
 /* Action tabs strip */
 .tabs{display:flex;align-items:stretch;gap:2px;min-height:32px;padding:0 10px;border-bottom:1px solid var(--border);background:var(--surface-alt);overflow-x:auto}

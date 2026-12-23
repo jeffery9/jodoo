@@ -436,3 +436,11 @@ Feature: Web application module and complete webclient protocol
     And act_window navigation checks uncommitted changes before proceeding
     And client actions resolve by tag through the actions registry and extensions through actionHandlersRegistry
     And action load, run and breadcrumbs endpoints follow the normative action data contracts
+
+  Scenario: The webclient preserves the OWCS NavBar and systray identity surface
+    Given a full res-enabled runtime with the installed web application
+    When I request the navbar runtime module and shell registry categories
+    Then the navbar renders the web.NavBar, web.MenuDropdown and web.UserMenu identities
+    And the systray registry admits entries by isDisplayed in reversed sequence order
+    And the user menu consumes user_menuitems factories with show and sequence
+    And registry categories emit UPDATE events so navbar extensions mount live

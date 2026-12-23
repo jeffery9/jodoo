@@ -16,11 +16,10 @@
   <button id="notification-open" type="button" class="theme-toggle" aria-label="Open notification center">Alerts <span id="notification-count">0</span></button>
   <button id="theme-toggle" type="button" class="theme-toggle" aria-label="Toggle color theme">Theme</button>
   <label class="uid-label">UID <input id="uid" type="number" min="1" value="1"></label>
+  <div id="systray" class="o_systray" data-region="systray"></div>
   <details class="o_dropdown o_user_menu" id="user-menu" data-shell-surface="chrome.user_menu">
     <summary class="o_user_avatar" id="user-avatar" title="User menu" aria-label="User menu">?</summary>
-    <div class="o_dropdown_menu o_user_menu_menu">
-      <button type="button" class="o_menu_item" data-action="my-profile">My Profile</button>
-    </div>
+    <div class="o_dropdown_menu o_user_menu_menu"></div>
   </details>
 </header>
 <div id="tabs" class="tabs o_action_tabs" role="tablist" aria-label="Open actions"></div>
@@ -62,6 +61,7 @@
 <script src="/web/runtime/shell.js" defer></script>
 <script src="/web/runtime/menu.js" defer></script>
 <script src="/web/runtime/chrome.js" defer></script>
+<script src="/web/runtime/navbar.js" defer></script>
 <script src="/web/runtime/cog.js" defer></script>
 <script src="/web/runtime/control-panel.js" defer></script>
 <script src="/web/runtime/action-container.js" defer></script>
