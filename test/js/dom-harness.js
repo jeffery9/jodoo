@@ -8,7 +8,7 @@ const ROOT = path.resolve(__dirname, "../..");
 const STATIC = path.join(ROOT, "addons/web/static");
 const SDK_ORDER = ["bus", "expr", "domain", "wasm", "modifiers", "arch", "rpc",
   "session", "orm", "onchange", "action", "registry", "search", "shell", "loader"];
-const RUNTIME_ORDER = ["component", "registry", "widgets", "view", "shell", "menu",
+const RUNTIME_ORDER = ["component", "registry", "store", "widgets", "view", "shell", "menu", "chrome",
   "search-view", "list-view", "form-view", "kanban-view", "chart-view", "bridge", "index"];
 const VOID_TAGS = new Set(["meta", "link", "input", "br", "img", "hr", "source", "area", "base", "col"]);
 const AUTO_CLOSE = {

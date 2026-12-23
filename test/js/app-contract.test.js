@@ -36,7 +36,8 @@ test("Shell loads layered SDK, runtime and app in dependency order with strict C
 test("Shell keeps addon contracts while runtime owns components and view construction", () => {
   const app = readAsset("addons/web/static/app.js");
   for (const token of ["SearchManager", "DisplayNames", "search.setSearchIR",
-    "hashchange", "location.hash", "history.replaceState", "renderToken", "generation",
+    "hashchange", "location.hash", "history.replaceState", "AsyncGate", "ViewStore",
+    "ShellChrome", "generation",
     "/web/session", "/web/action/load", "/web/dataset/call_kw", "escapeHtml",
     "jodoo-hydration", "hydrate(", "bindHydratedDom", "dataset.ssr",
     "wasmDomain.load", "sdk.define(\"web.wasm\"", "viewBuilder", "formBuilder",
@@ -44,9 +45,19 @@ test("Shell keeps addon contracts while runtime owns components and view constru
     'sdk.define("web.app"', 'sdk.define("web.rpc"', 'sdk.define("web.registry"',
     'sdk.define("web.fields"', 'sdk.define("web.renderers"'])
     assert.ok(app.includes(token), "missing shell capability: " + token);
+  assert.ok(!app.includes("renderTabs(") && !app.includes("renderNav(")
+    && !app.includes("renderApps("), "shell chrome rendering must live in runtime");
+  const store = readAsset("addons/web/static/runtime/store.js");
+  const chrome = readAsset("addons/web/static/runtime/chrome.js");
   const view = readAsset("addons/web/static/runtime/view.js");
   const form = readAsset("addons/web/static/runtime/form-view.js");
   const list = readAsset("addons/web/static/runtime/list-view.js");
+  assert.ok(store.includes("class Store") && store.includes("class AsyncGate")
+    && store.includes("class ViewStore"), "runtime must provide composable store primitives");
+  assert.ok(chrome.includes("class ShellChrome") && chrome.includes("class TabBar")
+    && chrome.includes("delegate("), "runtime must own composable shell chrome");
+  assert.ok(view.includes("renderToken") && view.includes("gate"),
+    "runtime must own async generation tokens");
   assert.ok(view.includes("sdk.ArchCompiler.fields") && view.includes("class ViewBuilder")
     && view.includes("class ViewComponent"), "runtime must build views from semantic IR");
   assert.ok(form.includes("ArchCompiler.layout") && form.includes("onchange.run")

@@ -635,8 +635,11 @@ public class WebClientBddTest {
     public void hashRoutingAndRenderGuard() {
         String app = get("/web/app.js", null).body();
         for (String token : List.of("encodeHash", "readHash", "applyHash", "hashchange",
-                "history.replaceState", "renderToken", "noteGeneration", "watchGeneration"))
+                "history.replaceState", "AsyncGate", "noteGeneration", "watchGeneration"))
             isTrue(app.contains(token), "missing routing or guard capability: " + token);
+        String view = get("/web/runtime/view.js", null).body();
+        isTrue(view.contains("renderToken") && view.contains("isCurrentToken"),
+                "async generation tokens must be owned by the runtime view builder");
     }
 
     @Test("Given an installed web application; when I request the client script; then grouped views, aggregates and month-based calendar are implemented")
@@ -708,7 +711,7 @@ public class WebClientBddTest {
         String form = Files.readString(Path.of("addons/web/static/runtime/form-view.js"));
         for (String token : List.of("onchangeManager", "onchange:warning"))
             isTrue(app.contains(token), "missing shell onchange integration: " + token);
-        for (String token : List.of("onchange.run", "setSpec("))
+        for (String token : List.of("onchange.run", "registerOnchange", "field-change"))
             isTrue(form.contains(token), "missing runtime form onchange integration: " + token);
         isTrue(runtime.contains("form edits trigger onchange"),
                 "missing executable runtime onchange test");
@@ -728,8 +731,13 @@ public class WebClientBddTest {
         String registry = get("/web/runtime/registry.js", null).body();
         String widgets = get("/web/runtime/widgets.js", null).body();
         String view = get("/web/runtime/view.js", null).body();
-        for (String token : List.of("class Component", "setState", "mount(", "unmount()", "data-action"))
+        for (String token : List.of("class Component", "setState", "mount(", "unmount()", "data-action",
+                "mountInto", "patchHtml", "delegate(", "mountChildren"))
             isTrue(component.contains(token), "missing component capability: " + token);
+        String store = get("/web/runtime/store.js", null).body();
+        for (String token : List.of("class Store", "class ComposedStore", "class ViewStore",
+                "class AsyncGate", "subscribe(", "isCurrent("))
+            isTrue(store.contains(token), "missing composable store capability: " + token);
         for (String token : List.of("class RuntimeRegistry", "getEntries", "componentRegistry",
                 "viewRegistry", "widgetRegistry"))
             isTrue(registry.contains(token), "missing runtime registry capability: " + token);
@@ -742,6 +750,28 @@ public class WebClientBddTest {
             eq(get("/web/runtime/" + type + ".js", null).status(), 200);
         eq(get("/web/runtime/unknown.js", null).status(), 404);
         eq(get("/web/sdk/unknown.js", null).status(), 404);
+    }
+
+    @Test("Given the webclient source tree and the executable runtime tests; when I run the composition and shell chrome contracts; then the runtime provides composable stores, a per-view store and one scoped async generation gate")
+    public void compositionLayerAndShellChrome() throws Exception {
+        String html = get("/web", null).body();
+        isTrue(html.indexOf("/web/runtime/store.js") > html.indexOf("/web/runtime/registry.js")
+                && html.indexOf("/web/runtime/chrome.js") > html.indexOf("/web/runtime/menu.js")
+                && html.indexOf("/web/runtime/chrome.js") < html.indexOf("/web/app.js"),
+                "composition runtime modules must load before app.js");
+        String chrome = get("/web/runtime/chrome.js", null).body();
+        for (String token : List.of("class AppsGrid", "class MenuNav", "class TabBar",
+                "class ViewSwitcher", "class ShellChrome", "delegate(", "mountInto"))
+            isTrue(chrome.contains(token), "missing composable shell chrome: " + token);
+        String app = WebBackend.js();
+        for (String token : List.of("new runtime.AsyncGate()", "new runtime.ViewStore()",
+                "new runtime.ShellChrome(", "gate, shellStore, viewStore, chrome"))
+            isTrue(app.contains(token), "missing shell composition wiring: " + token);
+        String suite = Files.readString(Path.of("test/js/composition.test.js"));
+        for (String token : List.of("Store, ComposedStore, ViewStore and AsyncGate",
+                "Component composes child components", "ShellChrome child components",
+                "ViewBuilder isolates per-view records", "Field widgets declare delegated"))
+            isTrue(suite.contains(token), "missing executable composition test: " + token);
     }
 
     @Test("Given a full res-enabled runtime; when I request the shell and runtime modules from GET /web; then hierarchical menus and progressive shell surfaces are available")

@@ -347,3 +347,10 @@ Feature: Web application module and complete webclient protocol
     When I run the shell notification and session contracts
     Then the notification center tracks unread entries and supports mark all as read and clear all
     And session metadata exposes company, currencies, user context and home action id
+
+  Scenario: The browser shell is composed from layered stores, child components and one async gate
+    Given the webclient source tree and the executable runtime tests
+    When I run the composition and shell chrome contracts
+    Then the runtime provides composable stores, a per-view store and one scoped async generation gate
+    And shell chrome regions are child components with declarative delegates and region-wise updates
+    And view records stay isolated per view while onchange and view loads share the generation gate
