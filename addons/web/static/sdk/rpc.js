@@ -44,6 +44,8 @@
       return q.toString();
     }
 
+    static list(value) { return Array.isArray(value) ? value.join(",") : value; }
+
     async request(path, params, method) {
       const verb = String(method || "GET").toUpperCase();
       const clean = path.startsWith("/") ? path : "/" + path;
@@ -73,16 +75,20 @@
     runAction(params) {
       return this.request("/web/action/run", Object.assign({ uid: this.uid }, params), "POST");
     }
-    loadViews(model, views) { return this.request("/web/dataset/load_views", { model: model, views: views, uid: this.uid }); }
+    loadViews(model, views) {
+      return this.request("/web/dataset/load_views",
+        { model: model, views: RPCClient.list(views), uid: this.uid });
+    }
     searchRead(model, domain, fields, sort, limit, offset) {
       return this.request("/web/dataset/search_read", {
-        model: model, domain: domain || [], fields: fields, sort: sort,
+        model: model, domain: domain || [], fields: RPCClient.list(fields), sort: sort,
         limit: limit, offset: offset, uid: this.uid
       });
     }
-    readGroup(model, groupby, domain) {
+    readGroup(model, groupby, domain, aggregates) {
       return this.request("/web/dataset/read_group", {
-        model: model, groupby: groupby || [], domain: domain || [], uid: this.uid
+        model: model, groupby: RPCClient.list(groupby || []),
+        domain: domain || [], aggregates: RPCClient.list(aggregates || []), uid: this.uid
       });
     }
     callKw(model, method, args, kwargs) {

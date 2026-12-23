@@ -27,6 +27,15 @@
   function evalContext(record, env) {
     const base = env || {};
     return new Proxy(base, {
+      has(target, prop) {
+        if (typeof prop !== "string") return false;
+        if (Object.prototype.hasOwnProperty.call(target, prop)) return true;
+        if (prop in Object.prototype || prop.startsWith("__")) return false;
+        if (!record) return false;
+        return typeof record.get === "function"
+          ? record.get(prop) !== undefined
+          : Object.prototype.hasOwnProperty.call(record, prop);
+      },
       get(target, prop) {
         if (typeof prop !== "string") return undefined;
         if (Object.prototype.hasOwnProperty.call(target, prop)) return target[prop];

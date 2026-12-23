@@ -253,6 +253,7 @@ public final class WebClientProtocol {
         out.put("records", records);
         out.put("length", records.size());
         out.put("total", total);
+        out.put("generation", env.reg.generation);
         out.put("fields", filterFields(ModelIntrospector.fieldsGet(env.reg, model), visible));
         return json(200, out);
     }
@@ -388,6 +389,7 @@ public final class WebClientProtocol {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("views", views);
         out.put("fields", fields);
+        out.put("generation", env.reg.generation);
         out.put("filters", defaultFilters(fields));
         out.put("groupby", defaultGroupBy(fields));
         return json(200, out);
@@ -406,6 +408,7 @@ public final class WebClientProtocol {
                 aggregates);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("groups", groups);
+        out.put("generation", env.reg.generation);
         out.put("fields", filterFields(ModelIntrospector.fieldsGet(env.reg, model),
                 visibleFields(env, model)));
         return json(200, out);
@@ -539,6 +542,17 @@ public final class WebClientProtocol {
     private static List<String> csv(String raw) {
         List<String> out = new ArrayList<>();
         if (raw == null || raw.isBlank()) return out;
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("[")) {
+            Object parsed = Json.parse(trimmed);
+            if (parsed instanceof List<?> l) {
+                for (Object part : l) {
+                    String p = String.valueOf(part).trim();
+                    if (!p.isEmpty()) out.add(p);
+                }
+                return out;
+            }
+        }
         for (String part : raw.split(",")) {
             String p = part.trim();
             if (!p.isEmpty()) out.add(p);

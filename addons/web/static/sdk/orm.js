@@ -86,5 +86,62 @@
     }
   }
 
+  /** Batch name_get cache for relational fields and list display values. */
+  class DisplayNames {
+    constructor(client) {
+      this.client = client || null;
+      this.cache = new Map();
+    }
+
+    clear(model) {
+      if (model) this.cache.delete(model);
+      else this.cache.clear();
+      return this;
+    }
+
+    get(model, id) {
+      const bucket = this.cache.get(model);
+      return bucket && bucket.has(id) ? bucket.get(id) : null;
+    }
+
+    async load(model, ids) {
+      const unique = Array.from(new Set((ids || [])
+        .map((v) => typeof v === "number" ? v : Number(v))
+        .filter((n) => Number.isSafeInteger(n) && n > 0)));
+      if (!unique.length || !this.client) return this;
+      const missing = unique.filter((id) => this.get(model, id) === null);
+      if (!missing.length) return this;
+      const result = await this.client.callKw(model, "name_get", [missing]);
+      const rows = Array.isArray(result) ? result
+        : (result && Array.isArray(result.records) ? result.records : []);
+      let bucket = this.cache.get(model);
+      if (!bucket) { bucket = new Map(); this.cache.set(model, bucket); }
+      for (const row of rows) {
+        const id = Array.isArray(row) ? Number(row[0]) : Number(row.id);
+        const name = Array.isArray(row) ? row[1] : (row.display_name || row.name);
+        if (Number.isSafeInteger(id) && id > 0) bucket.set(id, String(name == null ? "#" + id : name));
+      }
+      for (const id of missing) if (!bucket.has(id)) bucket.set(id, "#" + id);
+      return this;
+    }
+
+    format(model, value, meta) {
+      const m = meta || {};
+      if (value === null || value === undefined || value === "") return "";
+      if (m.type === "selection") {
+        const found = (m.selection || []).find((s) => String(s[0]) === String(value));
+        return found ? String(found[1] || found[0]) : String(value);
+      }
+      if (m.type === "boolean") return value === true || value === "true" || value === 1 ? "Yes" : "No";
+      if (m.type === "many2one") {
+        const id = typeof value === "number" ? value : Number(value);
+        if (Number.isSafeInteger(id) && id > 0) return this.get(m.comodel || model, id) || "#" + id;
+        return typeof value === "string" ? value : String(value);
+      }
+      return String(value);
+    }
+  }
+
+  sdk.DisplayNames = DisplayNames;
   sdk.RecordProxy = RecordProxy;
 })();

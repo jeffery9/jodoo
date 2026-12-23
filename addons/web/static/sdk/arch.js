@@ -68,6 +68,70 @@
       walk(ir, (node) => { if (node.tag === "field" && node.attrs.name) out.push(node.attrs.name); });
       return out;
     },
+    searchSpec(ir) {
+      const out = { filters: [], groupbys: [], fields: [] };
+      if (!ir || ir.tag !== "search") return out;
+      let separator = "";
+      walk(ir, (node) => {
+        const a = node.attrs || {};
+        if (node.tag === "separator") { separator = "/"; return; }
+        if (node.tag === "filter" && a.name) {
+          out.filters.push({
+            name: a.name, string: a.string || a.name,
+            domain: a.domain || "", context: a.context || "",
+            separator: a.separator || separator,
+            defaultFilter: a.default === "1" || a.default === "true"
+          });
+          separator = "";
+        } else if (node.tag === "groupby" && a.name) {
+          out.groupbys.push({
+            name: a.name, string: a.string || a.name,
+            domain: a.domain || "", context: a.context || ""
+          });
+        } else if (node.tag === "field" && a.name) {
+          out.fields.push({
+            name: a.name, string: a.string || a.name,
+            filterDomain: a.filter_domain || ""
+          });
+        }
+      });
+      return out;
+    },
+    layout(ir, viewType) {
+      const out = { groups: [], fields: [] };
+      if (!ir || ir.tag !== viewType) return out;
+      function fieldSpec(node) {
+        const a = node.attrs || {};
+        return {
+          name: a.name, string: a.string || "", widget: a.widget || "",
+          placeholder: a.placeholder || "", modifiers: node.modifiers || {},
+          readonly: a.readonly === "1" || a.readonly === "true",
+          required: a.required === "1" || a.required === "true",
+          invisible: a.invisible === "1" || a.invisible === "true",
+          domain: a.domain || "", context: a.context || "", onChange: a.on_change || ""
+        };
+      }
+      function collect(node, group) {
+        const a = node.attrs || {};
+        if (node.tag === "field" && a.name) {
+          const spec = fieldSpec(node);
+          out.fields.push(spec);
+          if (group) group.fields.push(spec);
+          return;
+        }
+        if (node.tag === "group" && viewType === "form") {
+          const next = { label: a.string || "", fields: [] };
+          out.groups.push(next);
+          for (const child of node.children || []) collect(child, next);
+          return;
+        }
+        for (const child of node.children || []) collect(child, group);
+      }
+      collect(ir, null);
+      if (viewType === "form" && !out.groups.length && out.fields.length)
+        out.groups.push({ label: "", fields: out.fields.slice() });
+      return out;
+    },
     walk: walk
   };
 

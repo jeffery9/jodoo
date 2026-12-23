@@ -353,8 +353,8 @@
     switch (node.type) {
       case "literal": return node.value;
       case "identifier": {
-        const hasOwn = Object.prototype.hasOwnProperty.call(env, node.name);
-        if (hasOwn && !BLOCKED_PROPERTIES.has(node.name) && !node.name.startsWith("__")) return env[node.name];
+        if (BLOCKED_PROPERTIES.has(node.name) || node.name.startsWith("__")) return undefined;
+        if (!(node.name in Object.prototype) && node.name in env) return env[node.name];
         if (Object.prototype.hasOwnProperty.call(BUILTINS, node.name)) return BUILTINS[node.name];
         return undefined;
       }
