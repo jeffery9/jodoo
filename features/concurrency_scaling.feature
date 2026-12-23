@@ -1,0 +1,44 @@
+Feature: Concurrent store and high-throughput HTTP serving
+  jodoo removes the global store lock and provides bounded multi-threaded HTTP
+  request workers plus an optional direct-dispatch high-throughput path
+
+  Background:
+    Given a fresh in-memory store
+
+  Scenario: Concurrent reads and writes preserve every row
+    When 8 threads each write 100 distinct rows and read them back
+    Then all 800 rows are present with intact field values
+
+  Scenario: Concurrent ID allocation produces unique identifiers
+    When 8 threads each allocate 100 IDs from the same model
+    Then all 800 IDs are unique
+
+  Scenario: Store rows are defensive copies safe for Env mutation
+    When I mutate a map returned by store.get
+    Then the stored row is unchanged
+
+  Scenario: Server config exposes high-throughput and role flags
+    Then directDispatch defaults to false and httpEnabled defaults to true
+    And WorkerConfig instances defaults to 2 and enabled defaults to true
+
+  Scenario: High-concurrency HTTP requests all succeed
+    Given a bounded HTTP server with 32 request permits and 32 accept workers
+    When 16 clients each send 50 JSON-RPC requests
+    Then all 800 responses have status 200
+    And the server reports 800 completed requests and zero rejections
+
+  Scenario: Direct-dispatch mode serves requests without the dispatch thread handoff
+    Given a bounded HTTP server with directDispatch enabled
+    When a JSON-RPC request is posted
+    Then the response has status 200
+    And the server stats report directDispatch true
+
+  Scenario: Server stats expose concurrency capacity
+    Given a bounded HTTP server with 12 request permits and 8 accept workers
+    Then the stats report maxRequests 12 and acceptThreads 8
+    And the stats report dispatchThreads 12 and maxConnections 256
+
+  Scenario: Configuration keys cover scaling and role enablement
+    When I resolve properties with server.directDispatch, server.httpEnabled, worker.enabled and worker.instances
+    Then directDispatch and httpEnabled are true
+    And worker enabled is false and instances is 4

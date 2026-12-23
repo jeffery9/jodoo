@@ -1,0 +1,82 @@
+package jodoo.core.runtime;
+
+import jodoo.core.RegistryManager;
+import jodoo.core.RpcServer;
+import jodoo.core.Store;
+import jodoo.core.config.JodooConfig;
+import jodoo.core.http.JodooServer;
+import jodoo.core.worker.WorkerControl;
+import jodoo.core.worker.WorkerPool;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Supervises jodoo's two worker roles independently:
+ *
+ * <ul>
+ *   <li>{@link WorkerRole#HTTP} — {@link JodooServer} bounded concurrent request workers;</li>
+ *   <li>{@link WorkerRole#CRON} — {@link WorkerPool} multi-instance durable job and {@code ir.cron} workers.</li>
+ * </ul>
+ *
+ * <p>Either role can be disabled through {@code server.httpEnabled} / {@code worker.enabled},
+ * allowing HTTP-only, cron-only, or combined deployments from one {@link JodooConfig}.
+ * When HTTP is enabled, the cron pool is attached to {@code JodooServer} so its lifecycle
+ * is drained after in-flight requests and its {@code /admin} controls remain available.</p>
+ */
+public final class WorkerSupervisor implements AutoCloseable {
+    private final JodooServer http;
+    private final WorkerControl cron;
+    private final List<WorkerRole> roles = new ArrayList<>();
+
+    public WorkerSupervisor(JodooConfig config, RegistryManager manager, Store store) {
+        this(config, manager, store, new RpcServer(manager, store));
+    }
+
+    public WorkerSupervisor(JodooConfig config, RegistryManager manager, Store store, RpcServer rpc) {
+        if (config == null || manager == null || store == null || rpc == null)
+            throw new IllegalArgumentException("config, manager, store and rpc are required");
+        this.cron = config.worker().enabled() ? new WorkerPool(manager, store, config.worker()) : null;
+        this.http = config.server().httpEnabled()
+                ? (cron == null ? new JodooServer(rpc, config.server())
+                                : new JodooServer(rpc, config.server(), cron))
+                : null;
+        if (http != null) roles.add(http);
+        if (cron != null) roles.add(cron);
+    }
+
+    public JodooServer http() { return http; }
+    public WorkerControl cron() { return cron; }
+    public List<WorkerRole> roles() { return List.copyOf(roles); }
+    public boolean hasRole(String kind) {
+        return roles.stream().anyMatch(r -> r.kind().equals(kind));
+    }
+
+    /** Starts all enabled roles. */
+    public void start() throws IOException {
+        if (http != null) http.start();
+        if (cron != null && http == null) cron.start();
+    }
+
+    /** Drains HTTP first, then the cron role when not owned by HTTP. */
+    public void stop() {
+        if (http != null) http.stop();
+        if (cron != null && http == null) cron.stop();
+    }
+
+    public Map<String, Object> stats() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        List<String> kinds = new ArrayList<>();
+        for (WorkerRole role : roles) {
+            kinds.add(role.kind());
+            out.put(role.kind(), role.stats());
+        }
+        out.put("roles", kinds);
+        return out;
+    }
+
+    @Override public void close() { stop(); }
+}
