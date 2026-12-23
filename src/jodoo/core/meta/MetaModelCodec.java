@@ -1,0 +1,171 @@
+package jodoo.core.meta;
+
+import jodoo.core.FieldDef;
+import jodoo.core.FieldType;
+import jodoo.core.Json;
+import jodoo.core.ModelDef;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * Bidirectional codec between declarative {@link ModelDef} instances and
+ * Odoo-style meta-model records (ir.model / ir.model.fields / ir.model.constraint).
+ * No Store access: identity resolution (comodel_id ↔ comodel name) is supplied
+ * by the caller as an id-to-name map.
+ */
+public final class MetaModelCodec {
+    private MetaModelCodec() {}
+
+    public static Map<String, Object> encodeModelRow(ModelDef def, String state, List<String> modules) {
+        String target = def.target();
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("name", target);
+        row.put("model", target);
+        row.put("state", state);
+        row.put("abstract", def.abstractModel);
+        row.put("rec_name", def.recName);
+        row.put("inherit", String.join(",", def.inherit));
+        row.put("inherits", Json.stringify(def.delegates));
+        row.put("modules", String.join(",", modules));
+        return row;
+    }
+
+    public static Map<String, Object> encodeFieldRow(FieldDef f, int modelId, Integer comodelId) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("name", f.name);
+        row.put("model_id", modelId);
+        row.put("field_description", f.label);
+        row.put("ttype", f.type.name().toLowerCase(Locale.ROOT));
+        row.put("required", f.required);
+        row.put("readonly", f.readonly);
+        row.put("store", f.store);
+        row.put("ondelete", f.ondelete == null ? null : f.ondelete.name().toLowerCase(Locale.ROOT));
+        row.put("comodel_id", comodelId);
+        row.put("inverse", f.inverse);
+        row.put("compute", f.compute);
+        row.put("depends", String.join(",", f.depends));
+        row.put("selection", String.join(",", f.selection));
+        row.put("default_value", f.defaultValue == null ? null : Json.stringify(f.defaultValue));
+        return row;
+    }
+
+    public static Map<String, Object> encodeConstraintRow(int modelId, List<String> fields, String method) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("model_id", modelId);
+        row.put("fields", String.join(",", fields));
+        row.put("method", method);
+        return row;
+    }
+
+    /** Rebuilds a ModelDef from an ir.model row plus its field and constraint rows. */
+    public static ModelDef decodeModelDef(Map<String, Object> modelRow,
+                                          List<Map<String, Object>> fieldRows,
+                                          List<Map<String, Object>> constraintRows,
+                                          Map<Integer, String> modelNamesById) {
+        String name = str(modelRow.getOrDefault("model", modelRow.get("name")));
+        String module = str(modelRow.get("modules"));
+        if (module == null || module.isEmpty()) module = "meta";
+        else module = module.split(",")[0].trim();
+        ModelDef.Builder b = ModelDef.define(module, name);
+        if (Boolean.TRUE.equals(modelRow.get("abstract"))) b.abstractModel(true);
+        if (modelRow.get("rec_name") != null) b.recName(str(modelRow.get("rec_name")));
+        List<String> parents = parseList(modelRow.get("inherit"));
+        if (!parents.isEmpty()) b.inherit(parents.toArray(String[]::new));
+        for (Map.Entry<String, String> e : parseMap(modelRow.get("inherits")).entrySet())
+            b.inherits(e.getKey(), e.getValue());
+        for (Map<String, Object> f : fieldRows) b.field(decodeField(f, modelNamesById));
+        for (Map<String, Object> c : constraintRows)
+            b.constraint(parseList(c.get("fields")), str(c.get("method")));
+        return b.build();
+    }
+
+    /** Decodes a single field record (or an /admin field spec map). */
+    public static FieldDef decodeField(Map<String, Object> row, Map<Integer, String> modelNamesById) {
+        FieldType type = FieldType.parse(str(row.get("ttype") != null ? row.get("ttype") : row.get("type")));
+        String fieldName = str(row.get("name"));
+        FieldDef.Builder b = FieldDef.of(fieldName, type);
+        if (row.get("field_description") != null) b.label(str(row.get("field_description")));
+        else if (row.get("label") != null) b.label(str(row.get("label")));
+        if (row.containsKey("required")) b.required(Boolean.TRUE.equals(row.get("required")));
+        if (row.containsKey("readonly")) b.readonly(Boolean.TRUE.equals(row.get("readonly")));
+        if (row.containsKey("store")) b.store(Boolean.TRUE.equals(row.get("store")));
+        if (row.get("ondelete") != null) b.ondelete(str(row.get("ondelete")));
+        if (row.get("comodel_id") != null) {
+            String comodel = modelNamesById.get(num(row.get("comodel_id")));
+            if (comodel == null)
+                throw new IllegalArgumentException("unknown comodel_id " + row.get("comodel_id"));
+            b.comodel(comodel);
+        }
+        if (row.get("comodel") != null) b.comodel(str(row.get("comodel")));
+        if (type.isRelational() && row.get("comodel") == null && row.get("comodel_id") == null)
+            throw new IllegalArgumentException("relational field requires comodel: " + fieldName);
+        if (row.get("inverse") != null) b.inverse(str(row.get("inverse")));
+        List<String> selection = parseList(row.get("selection"));
+        if (!selection.isEmpty()) b.selection(selection.toArray(String[]::new));
+        if (row.get("default_value") != null) b.defaultValue(decodeJson(row.get("default_value")));
+        else if (row.get("default") != null) b.defaultValue(row.get("default"));
+        String compute = str(row.get("compute"));
+        if (compute != null && !compute.isEmpty())
+            b.compute(compute, parseList(row.get("depends")).toArray(String[]::new));
+        return b.build();
+    }
+
+    static Object decodeJson(Object v) {
+        if (v == null) return null;
+        String s = String.valueOf(v);
+        try { return Json.parse(s); }
+        catch (IllegalArgumentException e) { return s; }
+    }
+
+    static List<String> parseList(Object v) {
+        if (v == null) return List.of();
+        if (v instanceof List<?> l) {
+            List<String> out = new ArrayList<>();
+            for (Object x : l) out.add(String.valueOf(x).trim());
+            return out;
+        }
+        String s = String.valueOf(v).trim();
+        if (s.isEmpty()) return List.of();
+        if (s.startsWith("[")) {
+            try {
+                List<String> out = new ArrayList<>();
+                for (Object x : (List<?>) Json.parse(s)) out.add(String.valueOf(x).trim());
+                return out;
+            } catch (IllegalArgumentException e) { /* fall through to comma-separated */ }
+        }
+        List<String> out = new ArrayList<>();
+        for (String part : s.split(",")) {
+            String p = part.trim();
+            if (!p.isEmpty()) out.add(p);
+        }
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    static Map<String, String> parseMap(Object v) {
+        if (v == null) return Map.of();
+        Map<String, String> out = new LinkedHashMap<>();
+        if (v instanceof Map<?, ?> m) {
+            for (Map.Entry<?, ?> e : m.entrySet()) out.put(String.valueOf(e.getKey()), str(e.getValue()));
+            return out;
+        }
+        String s = String.valueOf(v).trim();
+        if (s.isEmpty() || "{}".equals(s)) return out;
+        try {
+            for (Map.Entry<String, Object> e : ((Map<String, Object>) Json.parse(s)).entrySet())
+                out.put(e.getKey(), str(e.getValue()));
+        } catch (IllegalArgumentException | ClassCastException e) {
+            throw new IllegalArgumentException("invalid inherits map: " + s);
+        }
+        return out;
+    }
+
+    private static String str(Object o) { return o == null ? null : String.valueOf(o); }
+    private static int num(Object o) {
+        return o instanceof Number n ? n.intValue() : Integer.parseInt(String.valueOf(o));
+    }
+}

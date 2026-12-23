@@ -19,6 +19,8 @@ public final class TestSuite {
             jodoo.core.runtime.OrmTest.class,
             jodoo.core.runtime.ConnectionPoolTest.class,
             jodoo.core.module.ModuleManagerTest.class,
+            jodoo.core.meta.MetaModelTest.class,
+            jodoo.core.meta.MetaRpcTest.class,
             RpcServerTest.class
     );
 }

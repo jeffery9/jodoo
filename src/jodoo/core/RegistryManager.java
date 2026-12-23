@@ -1,5 +1,7 @@
 package jodoo.core;
 
+import jodoo.core.meta.MetaModelDefs;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -15,7 +17,7 @@ public final class RegistryManager {
             Pattern.compile("[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)*");
 
     private final List<ModelDef> baseDefs;
-    private final List<ModelDef> dynamicDefs = new ArrayList<>();
+    private List<ModelDef> dynamicDefs = new ArrayList<>();
     private List<ModelDef> moduleDefs = new ArrayList<>();
     private final AtomicReference<Registry> current;
 
@@ -24,8 +26,22 @@ public final class RegistryManager {
         this.current = new AtomicReference<>(Registry.compose(1L, allDefs(moduleDefs, dynamicDefs)));
     }
 
+    /** Creates a manager whose base defs include the ir.model meta-model family. */
+    public static RegistryManager withMetaModels(List<ModelDef> base) {
+        List<ModelDef> all = new ArrayList<>(MetaModelDefs.defs());
+        all.addAll(base);
+        return new RegistryManager(all);
+    }
+
     public Registry current() { return current.get(); }
     public long generation() { return current.get().generation; }
+    public List<ModelDef> baseDefs() { return baseDefs; }
+    /** Serializable declarations (module + dynamic deltas) mirrored by the meta-model. */
+    public List<ModelDef> declarativeDefs() {
+        List<ModelDef> out = new ArrayList<>(moduleDefs);
+        out.addAll(dynamicDefs);
+        return out;
+    }
 
     /** Composes defs in Odoo load order: base -> installed modules -> dynamic deltas. */
     private List<ModelDef> allDefs(List<ModelDef> modules, List<ModelDef> dynamic) {
@@ -147,5 +163,37 @@ public final class RegistryManager {
                 throw new IllegalArgumentException("unknown mixin " + mixin);
         }
         return publish(ModelDef.define("dyn", "").inherit(model).inherit(mixins).build());
+    }
+
+    /** Atomically publishes a complete declaration (extension, prototype, mixin or delegation). */
+    public synchronized Registry addDeclaration(ModelDef def) {
+        List<ModelDef> candidate = new ArrayList<>(dynamicDefs);
+        candidate.add(def);
+        Registry next = Registry.compose(current.get().generation + 1,
+                allDefs(moduleDefs, candidate));
+        dynamicDefs = candidate;
+        current.set(next);
+        return next;
+    }
+
+    /** Atomically replaces all module/dynamic declarations in one generation. */
+    public synchronized Registry replaceDeclarativeDefs(List<ModelDef> nextDeclarative) {
+        List<ModelDef> candidate = List.copyOf(nextDeclarative);
+        Registry next = Registry.compose(current.get().generation + 1,
+                allDefs(candidate, List.of()));
+        moduleDefs = candidate;
+        dynamicDefs.clear();
+        current.set(next);
+        return next;
+    }
+
+    /** Restores a previous generation and its exact declaration set after a failed operation. */
+    public synchronized Registry rollbackTo(Registry previous) {
+        List<ModelDef> defs = previous.defs();
+        int base = Math.min(baseDefs.size(), defs.size());
+        moduleDefs = new ArrayList<>(defs.subList(base, defs.size()));
+        dynamicDefs.clear();
+        current.set(previous);
+        return previous;
     }
 }

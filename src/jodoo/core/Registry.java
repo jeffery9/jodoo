@@ -380,6 +380,8 @@ public final class Registry {
     }
 
     public Model model(String name) { return models.get(name); }
+    /** Original declarative contributions in load order (before inheritance expansion). */
+    public List<ModelDef> defs() { return defs; }
     public int rankOf(String model, String field) {
         return rank.getOrDefault(new FieldKey(model, field), 0);
     }

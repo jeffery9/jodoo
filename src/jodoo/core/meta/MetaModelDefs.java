@@ -1,0 +1,86 @@
+package jodoo.core.meta;
+
+import jodoo.core.FieldDef;
+import jodoo.core.FieldType;
+import jodoo.core.ModelDef;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.stream.Collectors;
+
+/**
+ * Declarative meta-model definitions (Odoo ir.model / ir.model.fields /
+ * ir.model.constraint). These are core ORM machinery, not business models:
+ * they describe ModelDef instances as ordinary queryable records.
+ */
+public final class MetaModelDefs {
+    public static final String IR_MODEL = "ir.model";
+    public static final String IR_MODEL_FIELD = "ir.model.fields";
+    public static final String IR_MODEL_CONSTRAINT = "ir.model.constraint";
+
+    private MetaModelDefs() {}
+
+    public static List<String> names() {
+        return List.of(IR_MODEL, IR_MODEL_FIELD, IR_MODEL_CONSTRAINT);
+    }
+
+    public static boolean isMetaModel(String name) {
+        return names().contains(name);
+    }
+
+    public static List<ModelDef> defs() {
+        List<ModelDef> out = new ArrayList<>();
+        out.add(ModelDef.define("base", IR_MODEL)
+                .recName("name")
+                .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("model", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("state", FieldType.SELECTION)
+                        .selection("base", "manual", "module").defaultValue("manual").build())
+                .field(FieldDef.of("info", FieldType.TEXT).build())
+                .field(FieldDef.of("abstract", FieldType.BOOLEAN).defaultValue(false).build())
+                .field(FieldDef.of("rec_name", FieldType.CHAR).build())
+                .field(FieldDef.of("inherit", FieldType.TEXT).build())
+                .field(FieldDef.of("inherits", FieldType.TEXT).build())
+                .field(FieldDef.of("modules", FieldType.TEXT).build())
+                .field(FieldDef.of("field_ids", FieldType.ONE2MANY)
+                        .comodel(IR_MODEL_FIELD).inverse("model_id").build())
+                .field(FieldDef.of("constraint_ids", FieldType.ONE2MANY)
+                        .comodel(IR_MODEL_CONSTRAINT).inverse("model_id").build())
+                .build());
+        out.add(ModelDef.define("base", IR_MODEL_FIELD)
+                .recName("name")
+                .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("model_id", FieldType.MANY2ONE)
+                        .comodel(IR_MODEL).required(true).ondelete("cascade").build())
+                .field(FieldDef.of("field_description", FieldType.CHAR).build())
+                .field(FieldDef.of("ttype", FieldType.SELECTION)
+                        .selection(types()).required(true).build())
+                .field(FieldDef.of("required", FieldType.BOOLEAN).defaultValue(false).build())
+                .field(FieldDef.of("readonly", FieldType.BOOLEAN).defaultValue(false).build())
+                .field(FieldDef.of("store", FieldType.BOOLEAN).defaultValue(true).build())
+                .field(FieldDef.of("ondelete", FieldType.SELECTION)
+                        .selection("restrict", "set_null", "cascade").build())
+                .field(FieldDef.of("comodel_id", FieldType.MANY2ONE)
+                        .comodel(IR_MODEL).ondelete("set_null").build())
+                .field(FieldDef.of("inverse", FieldType.CHAR).build())
+                .field(FieldDef.of("compute", FieldType.TEXT).build())
+                .field(FieldDef.of("depends", FieldType.TEXT).build())
+                .field(FieldDef.of("selection", FieldType.TEXT).build())
+                .field(FieldDef.of("default_value", FieldType.CHAR).build())
+                .build());
+        out.add(ModelDef.define("base", IR_MODEL_CONSTRAINT)
+                .field(FieldDef.of("model_id", FieldType.MANY2ONE)
+                        .comodel(IR_MODEL).required(true).ondelete("cascade").build())
+                .field(FieldDef.of("fields", FieldType.TEXT).required(true).build())
+                .field(FieldDef.of("method", FieldType.CHAR).required(true).build())
+                .build());
+        return out;
+    }
+
+    private static String[] types() {
+        return Arrays.stream(FieldType.values())
+                .map(t -> t.name().toLowerCase(java.util.Locale.ROOT))
+                .collect(Collectors.toList()).toArray(String[]::new);
+    }
+}

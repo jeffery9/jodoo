@@ -2,6 +2,8 @@ package jodoo.core;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import jodoo.core.meta.MetaAdmin;
+import jodoo.core.meta.ModelIntrospector;
 import jodoo.core.module.ModuleAdmin;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.runtime.Query;
@@ -21,16 +23,23 @@ public final class RpcServer {
     private final RegistryManager manager;
     private final Store store;
     private final ModuleAdmin moduleAdmin;
+    private final MetaAdmin metaAdmin;
     private HttpServer server;
 
     public RpcServer(RegistryManager manager, Store store) {
-        this(manager, store, new ModuleManager(manager, store));
+        this(manager, store, new ModuleManager(manager, store), false);
     }
 
     public RpcServer(RegistryManager manager, Store store, ModuleManager modules) {
+        this(manager, store, modules, false);
+    }
+
+    /** Enables ir.model meta-model introspection and record-driven schema evolution. */
+    public RpcServer(RegistryManager manager, Store store, ModuleManager modules, boolean metaModels) {
         this.manager = manager;
         this.store = store;
         this.moduleAdmin = new ModuleAdmin(manager, modules);
+        this.metaAdmin = metaModels ? new MetaAdmin(manager, store) : null;
     }
 
     public int start(int port) throws IOException {
@@ -62,6 +71,17 @@ public final class RpcServer {
             Map<String, Object> kw = new LinkedHashMap<>(asMap(params.get("kwargs")));
             if (!args.isEmpty() && args.get(args.size() - 1) instanceof Map<?, ?> m)
                 kw.putAll(asMap(m));
+            if (metaAdmin != null) {
+                MetaAdmin.RpcOutcome outcome = metaAdmin.handleRpc(env, model, method, args, kw);
+                if (outcome != MetaAdmin.PASSTHROUGH) {
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("jsonrpc", "2.0");
+                    out.put("result", outcome.result());
+                    out.put("generation", outcome.generation());
+                    respond(ex, 200, Json.stringify(out));
+                    return;
+                }
+            }
             Object result = dispatch(env, model, method, args, kw);
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("jsonrpc", "2.0");
@@ -110,23 +130,7 @@ public final class RpcServer {
                 env.unlink(model, ints(args.get(0)));
                 yield true;
             }
-            case "fields_get" -> {
-                Model m = env.reg.model(model);
-                Map<String, Object> out = new LinkedHashMap<>();
-                for (FieldDef f : m.fields.values()) {
-                    Map<String, Object> meta = new LinkedHashMap<>();
-                    meta.put("type", f.type.name().toLowerCase(java.util.Locale.ROOT));
-                    meta.put("string", f.label);
-                    meta.put("required", f.required);
-                    meta.put("readonly", f.readonly);
-                    meta.put("compute", f.compute != null);
-                    meta.put("store", f.store);
-                    meta.put("ondelete", f.ondelete == null ? null : f.ondelete.name());
-                    meta.put("proxy", m.isProxyField(f.name));
-                    out.put(f.name, meta);
-                }
-                yield out;
-            }
+            case "fields_get" -> ModelIntrospector.fieldsGet(env.reg, model);
             default -> env.invoke(model, ints(args.get(0)), method,
                     args.size() > 1 ? args.subList(1, args.size()).toArray() : new Object[0]);
         };
@@ -141,8 +145,15 @@ public final class RpcServer {
                 respond(ex, 200, Json.stringify(moduleResult));
                 return;
             }
+            if (metaAdmin != null) {
+                Map<String, Object> metaResult = metaAdmin.handle(action, req);
+                if (metaResult != null) {
+                    respond(ex, 200, Json.stringify(metaResult));
+                    return;
+                }
+            }
             if ("get_models".equals(action)) {
-                respond(ex, 200, Json.stringify(introspectModels()));
+                respond(ex, 200, Json.stringify(ModelIntrospector.models(manager)));
                 return;
             }
             if ("get_fields".equals(action)) {
@@ -154,7 +165,7 @@ public final class RpcServer {
                 out.put("model", name);
                 out.put("abstract", m.abstractModel);
                 out.put("mixins", m.mixins());
-                out.put("fields", fieldMeta(m));
+                out.put("fields", ModelIntrospector.fieldMeta(m));
                 respond(ex, 200, Json.stringify(out));
                 return;
             }
@@ -189,49 +200,6 @@ public final class RpcServer {
         } catch (Exception e) {
             respond(ex, 400, Json.stringify(Map.of("error", String.valueOf(e.getMessage()))));
         }
-    }
-
-    private Map<String, Object> introspectModels() {
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("generation", manager.generation());
-        Map<String, Object> models = new LinkedHashMap<>();
-        for (Model m : manager.current().models.values()) {
-            Map<String, Object> entry = new LinkedHashMap<>();
-            entry.put("modules", m.mods);
-            entry.put("abstract", m.abstractModel);
-            entry.put("rec_name", m.recName);
-            entry.put("inherit", m.inheritChain());
-            entry.put("mixins", m.mixins());
-            entry.put("inherits", m.delegates());
-            entry.put("fields", fieldMeta(m));
-            entry.put("methods", m.methodNames());
-            models.put(m.name, entry);
-        }
-        out.put("models", models);
-        return out;
-    }
-
-    private Map<String, Object> fieldMeta(Model m) {
-        Map<String, Object> out = new LinkedHashMap<>();
-        for (FieldDef f : m.fields.values()) {
-            Map<String, Object> meta = new LinkedHashMap<>();
-            meta.put("type", f.type.name().toLowerCase(java.util.Locale.ROOT));
-            meta.put("string", f.label);
-            meta.put("required", f.required);
-            meta.put("readonly", f.readonly);
-            meta.put("compute", f.compute != null);
-            meta.put("store", f.store);
-            meta.put("ondelete", f.ondelete == null ? null : f.ondelete.name());
-            meta.put("proxy", m.isProxyField(f.name));
-            if (m.proxyOf(f.name) != null)
-                meta.put("related", m.proxyOf(f.name)[1] + "." + m.proxyOf(f.name)[2]);
-            if (f.defaultValue != null) meta.put("default", f.defaultValue);
-            if (f.comodel != null) meta.put("comodel", f.comodel);
-            if (f.inverse != null) meta.put("inverse", f.inverse);
-            if (!f.selection.isEmpty()) meta.put("selection", f.selection);
-            out.put(f.name, meta);
-        }
-        return out;
     }
 
     private static Query queryOf(Map<String, Object> kw, List<?> args) {

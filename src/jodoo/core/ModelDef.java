@@ -67,6 +67,19 @@ public final class ModelDef {
         return name.isEmpty() ? inherit.get(0) : name;
     }
 
+    /** Returns a mutable builder preloaded with this declaration (for meta-model edits). */
+    public Builder rebuild() {
+        Builder b = new Builder(module, name);
+        b.inherit.addAll(inherit);
+        b.recName = recName;
+        b.abstractModel = abstractModel;
+        b.delegates.putAll(delegates);
+        b.fields.addAll(fields);
+        b.methods.putAll(methods);
+        b.constraints.addAll(constraints);
+        return b;
+    }
+
     /** Returns a copy attributed to another module (used by module registration). */
     public ModelDef withModule(String module) {
         Builder b = new Builder(module, name);
@@ -108,6 +121,18 @@ public final class ModelDef {
             constraints.add(new Constraint(fields, method));
             return this;
         }
+        public Builder clearFields() { fields.clear(); return this; }
+        public Builder clearConstraints() { constraints.clear(); return this; }
+        public Builder clearInherit() { inherit.clear(); return this; }
+        public int fieldCount() { return fields.size(); }
+        public int methodCount() { return methods.size(); }
+        public int constraintCount() { return constraints.size(); }
+        public boolean isEmpty() {
+            return fields.isEmpty() && methods.isEmpty() && constraints.isEmpty()
+                    && delegates.isEmpty() && inherit.isEmpty()
+                    && recName == null && !abstractModel;
+        }
+
         public ModelDef build() {
             if (name.isEmpty() && inherit.isEmpty())
                 throw new IllegalArgumentException("pure extension requires inherit");
