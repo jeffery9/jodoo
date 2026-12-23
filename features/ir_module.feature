@@ -78,3 +78,8 @@ Feature: ir.module* module catalog metadata
     Given a meta-enabled runtime with IR and ModuleManager
     When I sync meta models and reload declarations
     Then ir.module.category and ir.module.module are still registered
+
+  Scenario: Uninstallable modules project state and Odoo catalog fields
+    Given an IR-enabled runtime with a ModuleManager
+    When I register an uninstallable module with a sequence and icon
+    Then the ir.module.module row carries state uninstallable, sequence and icon

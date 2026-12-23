@@ -29,6 +29,8 @@ public final class TestSuite {
             jodoo.core.bdd.ConcurrencyScalingBddTest.class,
             jodoo.core.bdd.ConfigurationBddTest.class,
             jodoo.core.bdd.ServerWorkerBddTest.class,
+            jodoo.core.bdd.WebClientBddTest.class,
+            jodoo.core.bdd.AddonsBddTest.class,
             MetadataTest.class,
             ValuesJsonTest.class,
             ExprDomainTest.class,
@@ -57,6 +59,11 @@ public final class TestSuite {
             jodoo.core.ir.AclServiceTest.class,
             jodoo.core.ir.IrAttachmentTest.class,
             jodoo.core.res.ResModelTest.class,
+            jodoo.core.web.WebAppTest.class,
+            jodoo.core.web.WebClientProtocolTest.class,
+            jodoo.core.module.AddonPackageTest.class,
+            jodoo.core.module.AddonExtensionsTest.class,
+            jodoo.core.module.AddonCodeTest.class,
             RpcServerTest.class
     );
 }

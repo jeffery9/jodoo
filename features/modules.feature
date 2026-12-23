@@ -26,3 +26,47 @@ Feature: Odoo-style business modules
     When I attempt to install module "mrp_ext"
     Then the operation fails with "missing dependency"
     And the generation is 1
+
+  Scenario: Installable flag and exclusions gate module installation
+    Given a base runtime
+    When I register an uninstallable module and two mutually exclusive modules
+    Then installing the uninstallable module is rejected
+    And installing one of two mutually exclusive modules is rejected
+
+  Scenario: Sequence determines loading order within a dependency level
+    Given a base runtime
+    When I register independent modules with different sequences and a dependent module
+    Then auto_install orders independent modules by sequence before the dependent module
+
+  Scenario: Demo data stays separate from install data and loads on demand
+    Given a runtime with the todo addon installed
+    When I load the todo demo data
+    Then todo task and project demo rows are created
+
+  Scenario: noupdate flags protect records during module upgrade
+    Given a base runtime
+    When I parse XML data with a noupdate record and upgrade the module
+    Then the protected record is preserved and unprotected records are refreshed
+
+  Scenario: Module lifecycle hooks run around install and uninstall
+    Given a base runtime
+    When I register a module with pre-init, post-init and uninstall hooks
+    Then hooks run in pre-init, data, post-init and uninstall order
+
+  Scenario: Manifest and application metadata expose Odoo catalog fields
+    Given a runtime with the todo addon installed
+    When I inspect the todo manifest, module info and /web/apps entry
+    Then installable, sequence, icon and demo are declared
+    And /web/apps exposes the real icon URL, author, license and version
+
+  Scenario: Enabled and disabled module states survive a restart
+    Given a runtime with the todo addon installed
+    When I uninstall the todo addon and restore the module catalog from the store
+    Then the todo addon stays disabled even though it is auto_install
+    When I install the todo addon again and restore the module catalog from the store
+    Then the todo addon is installed again
+
+  Scenario: Uninstalling a module removes rows of its own models
+    Given a base runtime
+    When I install a module with a model, create a record and uninstall it
+    Then the record of the removed model is gone after reinstall

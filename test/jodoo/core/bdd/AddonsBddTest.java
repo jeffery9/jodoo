@@ -1,0 +1,941 @@
+package jodoo.core.bdd;
+
+import jodoo.core.CrudMethods;
+import jodoo.core.FieldType;
+import jodoo.core.Json;
+import jodoo.core.MemoryStore;
+import jodoo.core.RegistryManager;
+import jodoo.core.RpcServer;
+import jodoo.core.Store;
+import jodoo.core.ir.AclDefs;
+import jodoo.core.ir.AclService;
+import jodoo.core.meta.MetaAdmin;
+import jodoo.core.module.AddonCode;
+import jodoo.core.module.AddonController;
+import jodoo.core.module.AddonMethod;
+import jodoo.core.module.AddonPackage;
+import jodoo.core.module.AddonRouter;
+import jodoo.core.module.ModuleManager;
+import jodoo.core.module.ModuleManifest;
+import jodoo.core.module.ModuleManifest.DataRow;
+import jodoo.core.module.ModuleMetaAdmin;
+import jodoo.core.module.ModuleState;
+import jodoo.core.orm.Env;
+import jodoo.core.orm.Query;
+import jodoo.core.orm.XmlIds;
+import jodoo.core.test.Before;
+import jodoo.core.test.Test;
+import jodoo.core.web.WebApp;
+import jodoo.core.web.WebBackend;
+import jodoo.core.worker.WorkerDefs;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import static jodoo.core.test.Assert.*;
+
+/** 1:1 implementation of features/addons.feature. */
+public class AddonsBddTest {
+    private static final String BOARD_CSS = "/web/addons/todo/static/src/css/todo_board.css";
+    private static final String BOARD_JS = "/web/addons/todo/static/src/js/todo_board.js";
+
+    private RegistryManager mgr;
+    private Store store;
+    private ModuleManager modules;
+    private AclService acl;
+    private WebApp app;
+    private RpcServer rpc;
+    private AddonRouter router;
+    private long installedGeneration;
+
+    @Before
+    public void setup() throws Exception {
+        mgr = RegistryManager.withResModels(WorkerDefs.defs());
+        store = new MemoryStore();
+        new MetaAdmin(mgr, store);
+        modules = new ModuleManager(mgr, store);
+        new ModuleMetaAdmin(mgr, store, modules);
+        WebBackend.installAuto(modules);
+        acl = new AclService();
+        app = new WebApp(mgr, store, modules, acl);
+        rpc = new RpcServer(mgr, store, modules, true, true, true, null, acl, app);
+        router = new AddonRouter(mgr, store, modules, acl);
+    }
+
+    private void installTodo() {
+        AddonPackage.installAuto(modules);
+        installedGeneration = mgr.generation();
+    }
+
+    private Env env() {
+        return new Env(mgr.current(), store);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> json(WebApp.Response r) {
+        return Json.object(r.body());
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> json(AddonRouter.Result r) {
+        return Json.object(r.body());
+    }
+
+    private boolean hasMethod(String model, String method) {
+        return mgr.current().defs().stream()
+                .filter(d -> model.equals(d.target()))
+                .anyMatch(d -> d.methods.containsKey(method));
+    }
+
+    private WebApp.Response callKw(String model, String method, String args) {
+        return app.handle("POST", "/web/dataset/call_kw", null,
+                "{\"model\":\"" + model + "\",\"method\":\"" + method + "\","
+                        + "\"args\":" + args + ",\"kwargs\":{},\"uid\":1}");
+    }
+
+    private int createTask(String name) throws Exception {
+        return env().create("todo.task", Map.of("name", name));
+    }
+
+    @Test("When I discover addon packages on the classpath; then the todo package is present with a valid application manifest")
+    public void discoverTodoPackage() {
+        isTrue(AddonPackage.discover().contains("todo"));
+        var m = AddonPackage.manifest("todo");
+        eq(m.name, "todo");
+        m.validate();
+        isTrue(m.application);
+        isTrue(m.autoInstall);
+        eq(m.depends, List.of("web"));
+        eq(m.models.size(), 0);
+        eq(AddonPackage.codeModels("todo").size(), 2);
+        isTrue(m.data.size() >= 10);
+        isTrue(AddonPackage.assets("todo").stream().anyMatch(a -> a.kind().equals("js")
+                && a.path().equals("static/src/js/todo_board.js")));
+        isTrue(AddonPackage.assets("todo").stream().anyMatch(a -> a.kind().equals("css")
+                && a.path().equals("static/src/css/todo_board.css")));
+    }
+
+    @Test("Given a full res-enabled runtime with web installed; when I install the todo addon; then todo.task and todo.project are present and xmlids are registered")
+    public void installPublishesModelsAndData() throws Exception {
+        long before = mgr.generation();
+        installTodo();
+        isTrue(mgr.generation() > before);
+        eq(modules.info("todo").state(), ModuleState.INSTALLED);
+        notNull(mgr.current().model("todo.task"));
+        notNull(mgr.current().model("todo.project"));
+        Env env = new Env(mgr.current(), store);
+        notNull(XmlIds.find(env, "todo.menu_todo"));
+        notNull(XmlIds.find(env, "todo.menu_todo_board"));
+        notNull(XmlIds.find(env, "todo.action_todo_board"));
+        notNull(XmlIds.find(env, "todo.view_task_list"));
+        notNull(XmlIds.find(env, "todo.view_task_form"));
+        notNull(XmlIds.find(env, "todo.view_task_search"));
+        notNull(XmlIds.find(env, "todo.view_task_kanban"));
+    }
+
+    @Test("Given the todo addon is installed; when I inspect the todo menus; then xmlid references and typed XML values are resolved")
+    public void xmlReferencesAndTypesResolve() throws Exception {
+        installTodo();
+        Env env = new Env(mgr.current(), store);
+        List<Map<String, Object>> menus = env.searchRead("ir.ui.menu",
+                List.of(List.of("name", "in", List.of("To-Do", "Task Board", "All Tasks", "Projects"))),
+                List.of("name", "parent_id", "action", "sequence"));
+        eq(menus.size(), 4);
+        Map<String, Object> root = menus.stream().filter(m -> "To-Do".equals(m.get("name"))).findFirst().orElse(null);
+        notNull(root);
+        isTrue(root.get("sequence") instanceof Number);
+        for (Map<String, Object> m : menus) {
+            if (m == root) continue;
+            eq(((Number) m.get("parent_id")).intValue(), ((Number) root.get("id")).intValue());
+            isTrue(m.get("action") instanceof String a && a.contains(","), Json.stringify(m));
+        }
+    }
+
+    @Test("Given the todo addon is installed; when I request GET /web/bootstrap; then addon browser assets are advertised")
+    public void bootstrapAdvertisesAssets() {
+        installTodo();
+        WebApp.Response r = app.handle("GET", "/web/bootstrap", null);
+        eq(r.status(), 200);
+        List<?> assets = (List<?>) json(r).get("assets");
+        isTrue(assets.size() >= 2, Json.stringify(assets));
+        Map<?, ?> css = (Map<?, ?>) assets.get(0);
+        Map<?, ?> js = (Map<?, ?>) assets.get(1);
+        eq(css.get("addon"), "todo");
+        eq(css.get("kind"), "css");
+        eq(css.get("path"), BOARD_CSS);
+        eq(js.get("addon"), "todo");
+        eq(js.get("kind"), "js");
+        eq(js.get("path"), BOARD_JS);
+    }
+
+    @Test("Given the todo addon is installed; when I request the todo stylesheet and script; then package assets are served and traversal is rejected")
+    public void packageAssetsServed() {
+        installTodo();
+        WebApp.Response css = app.handle("GET", BOARD_CSS, null);
+        WebApp.Response js = app.handle("GET", BOARD_JS, null);
+        eq(css.status(), 200);
+        eq(js.status(), 200);
+        isTrue(css.contentType().startsWith("text/css"));
+        isTrue(js.contentType().startsWith("application/javascript"));
+        isTrue(css.body().contains(".todo-board"));
+        isTrue(js.body().contains("jodooComponents.register(\"todo.board\""));
+        isTrue(!css.body().contains("http://") && !css.body().contains("https://"));
+        isTrue(!js.body().contains("http://") && !js.body().contains("https://"));
+        eq(app.handle("GET", "/web/addons/todo/manifest.toml", null).status(), 404);
+        eq(app.handle("GET", "/web/addons/todo/static/../manifest.toml", null).status(), 404);
+        eq(app.handle("POST", BOARD_JS, null).status(), 405);
+    }
+
+    @Test("Given the todo addon is installed; when I request /web/action/load for the todo board action; then the client component descriptor is returned")
+    public void clientActionDescriptor() {
+        installTodo();
+        WebApp.Response r = app.handle("GET", "/web/action/load", "xmlid=todo.action_todo_board");
+        eq(r.status(), 200);
+        Map<String, Object> out = json(r);
+        eq(out.get("type"), "ir.actions.client");
+        eq(out.get("tag"), "todo.board");
+        eq(out.get("res_model"), "todo.task");
+        eq(out.get("executable"), true);
+    }
+
+    @Test("Given the todo addon is installed; when I post create, search_read, write and unlink calls for todo.task; then all four succeed")
+    public void taskDatasetCrud() {
+        installTodo();
+        String cr = "{\"model\":\"todo.task\",\"method\":\"create\","
+                + "\"args\":[{\"name\":\"Write docs\",\"state\":\"todo\",\"priority\":\"high\"}],\"kwargs\":{}}";
+        WebApp.Response created = app.handle("POST", "/web/dataset/call_kw", null, cr);
+        eq(created.status(), 200);
+        int id = ((Number) json(created).get("result")).intValue();
+
+        WebApp.Response read = app.handle("GET", "/web/dataset/search_read",
+                "model=todo.task&fields=name,state,priority&sort=id");
+        eq(read.status(), 200);
+        List<?> rows = (List<?>) json(read).get("records");
+        eq(rows.size(), 1);
+        eq(((Map<?, ?>) rows.get(0)).get("name"), "Write docs");
+        eq(((Map<?, ?>) rows.get(0)).get("priority"), "high");
+
+        WebApp.Response written = app.handle("POST", "/web/dataset/call_kw", null,
+                "{\"model\":\"todo.task\",\"method\":\"write\","
+                        + "\"args\":[[" + id + "],{\"state\":\"done\"}],\"kwargs\":{}}");
+        eq(written.status(), 200);
+        eq(new Env(mgr.current(), store).read("todo.task", id, "state"), "done");
+
+        WebApp.Response deleted = app.handle("POST", "/web/dataset/call_kw", null,
+                "{\"model\":\"todo.task\",\"method\":\"unlink\",\"args\":[[" + id + "]],\"kwargs\":{}}");
+        eq(deleted.status(), 200);
+        isNull(new Env(mgr.current(), store).store.get("todo.task", id));
+    }
+
+    @Test("Given the web client shell and the todo board script; when I inspect the shell and the todo component; then component registration and dispatch are implemented")
+    public void clientComponentContract() {
+        String shell = WebBackend.html();
+        String client = WebBackend.js();
+        String board = AddonPackage.text("todo", "static/src/js/todo_board.js");
+        isTrue(shell.contains("Content-Security-Policy") && !shell.contains("https://"));
+        isTrue(client.contains("window.jodooComponents") && client.contains("register(tag, component)"));
+        isTrue(client.contains("loadAssets(bootData.assets)"));
+        isTrue(client.contains("components[act.tag]") && client.contains("ir.actions.client"));
+        isTrue(client.contains("state.tabs[state.activeTab].render()"));
+        isTrue(board.contains("window.jodooComponents.register(\"todo.board\""));
+        for (String token : List.of("todo-columns", "todo-card", "todo-search", "todo-new",
+                "todo-star", "data-move", "jodoo.dataset.searchRead", "jodoo.dataset.callKw",
+                "escapeHtml", "in_progress", "cancelled"))
+            isTrue(board.contains(token), "missing todo component capability: " + token);
+    }
+
+    @Test("Given the todo addon is installed; when I uninstall the todo addon; then its models, data and assets are withdrawn")
+    public void uninstallWithdrawsAddon() throws Exception {
+        installTodo();
+        long before = mgr.generation();
+        modules.uninstall("todo");
+        isTrue(mgr.generation() > before);
+        eq(modules.info("todo").state(), ModuleState.UNINSTALLED);
+        isNull(mgr.current().model("todo.task"));
+        isNull(mgr.current().model("todo.project"));
+        Env env = new Env(mgr.current(), store);
+        isNull(XmlIds.find(env, "todo.menu_todo"));
+        isNull(XmlIds.find(env, "todo.action_todo_board"));
+        eq(app.handle("GET", BOARD_JS, null).status(), 404);
+        isTrue(((List<?>) json(app.handle("GET", "/web/bootstrap", null)).get("assets")).isEmpty());
+        isTrue(installedGeneration > 0);
+    }
+
+    @Test("Given a runtime with the todo addon installed; when I inspect the Java model declarations and the todo.task and todo.project definitions; then both models and their typed fields are contributed by the todo addon Java code, every method layer is implemented in Java, and no JSON model or controller declaration file is required by the todo addon")
+    public void javaDeclaresModelsFieldsAndMethods() {
+        installTodo();
+        List<AddonCode.ModelSpec> specs = AddonPackage.codeModels("todo");
+        eq(specs.size(), 2);
+        eq(specs.stream().map(AddonCode.ModelSpec::name).collect(Collectors.toSet()),
+                Set.of("todo.project", "todo.task"));
+        eq(AddonPackage.manifest("todo").models.size(), 0);
+        isTrue(!AddonPackage.exists("todo", "models/todo.json"));
+        isTrue(!AddonPackage.exists("todo", "controllers/todo.json"));
+
+        var task = mgr.current().model("todo.task");
+        notNull(task);
+        eq(task.recName, "name");
+        eq(task.fields.get("name").type, FieldType.CHAR);
+        isTrue(task.fields.get("name").required);
+        eq(task.fields.get("state").type, FieldType.SELECTION);
+        eq(task.fields.get("priority").selection, List.of("low", "normal", "high"));
+        eq(task.fields.get("due_date").type, FieldType.DATE);
+        eq(task.fields.get("project_id").comodel, "todo.project");
+        eq(task.fields.get("project_id").type, FieldType.MANY2ONE);
+        var project = mgr.current().model("todo.project");
+        notNull(project);
+        eq(project.fields.get("active").defaultValue, Boolean.TRUE);
+
+        List<String> javaMethods = AddonPackage.codeMethods("todo").stream()
+                .map(AddonCode.MethodSpec::name).toList();
+        for (String name : List.of("create", "write", "unlink", "search_read",
+                "action_start", "action_done", "action_cancel", "action_reset",
+                "action_toggle_star", "action_set_priority", "action_mark_high",
+                "action_archive", "action_postpone", "action_escalate_overdue",
+                "board_summary"))
+            isTrue(javaMethods.contains(name), name);
+        isTrue(javaMethods.contains("action_archive_tasks"));
+        for (var def : mgr.current().defs()) {
+            if (!"todo".equals(def.module)) continue;
+            for (var e : def.methods.entrySet())
+                isTrue(!(e.getValue() instanceof AddonMethod), "non-Java method: " + e.getKey());
+        }
+    }
+
+    @Test("Given a runtime with the todo addon installed; when I request the todo board endpoints and task action endpoints; then every route is backed by a Java handler with matching auth and response type, and the handlers invoke the Java model methods through Env")
+    public void javaControllerHandlersServeAllEndpoints() throws Exception {
+        installTodo();
+        List<AddonController> routes = AddonPackage.controllers("todo");
+        eq(routes.size(), 11);
+        isTrue(routes.stream().allMatch(c -> c.handler != null));
+        Map<String, AddonController> byPath = routes.stream()
+                .collect(Collectors.toMap(c -> c.route, c -> c, (a, b) -> a));
+
+        eq(byPath.get("/todo/ping").auth, "none");
+        eq(byPath.get("/todo/ping").type, "json");
+        eq(byPath.get("/todo/board/banner").auth, "none");
+        eq(byPath.get("/todo/board/banner").type, "http");
+        eq(byPath.get("/todo/board/banner").contentType, "text/plain; charset=utf-8");
+        eq(byPath.get("/todo/board/summary").auth, "public");
+        eq(byPath.get("/todo/task/<int:id>/priority").match("/todo/task/42/priority").get("id"), 42);
+
+        AddonRouter.Result ping = router.dispatch("GET", "/todo/ping", null, null);
+        eq(ping.status(), 200);
+        eq(byPath.get("/todo/ping").auth, "none");
+        AddonRouter.Result banner = router.dispatch("GET", "/todo/board/banner", null, null);
+        eq(banner.status(), 200);
+        eq(banner.body(), "todo board ready");
+
+        Env env = new Env(mgr.current(), store);
+        int id = env.create("todo.task", Map.of("name", "Java endpoint task", "state", "todo"));
+        eq(router.dispatch("POST", "/todo/task/" + id + "/start", "uid=1", null).status(), 200);
+        eq(env.read("todo.task", id, "state"), "in_progress");
+        eq(router.dispatch("POST", "/todo/task/" + id + "/done", "uid=1", null).status(), 200);
+        eq(env.read("todo.task", id, "state"), "done");
+        eq(router.dispatch("POST", "/todo/task/" + id + "/star", "uid=1", null).status(), 200);
+        eq(env.read("todo.task", id, "is_starred"), Boolean.TRUE);
+        eq(router.dispatch("POST", "/todo/task/" + id + "/priority",
+                "uid=1", "{\"priority\":\"high\"}").status(), 200);
+        eq(env.read("todo.task", id, "priority"), "high");
+        AddonRouter.Result summary = router.dispatch("GET", "/todo/board/summary", null, null);
+        eq(summary.status(), 200);
+        isTrue(jodoo.core.Json.object(summary.body()).get("result").toString().contains("by_state"));
+    }
+
+    @Test("Given a runtime with the todo addon installed and ACL enabled; when I uninstall the todo addon and inspect the registry and router; then the Java-defined models, method layers and controller routes are withdrawn atomically")
+    public void javaModelsAndRoutesFollowLifecycle() {
+        installTodo();
+        eq(modules.info("todo").state(), ModuleState.INSTALLED);
+        notNull(mgr.current().model("todo.task"));
+        eq(router.routes().size(), 11);
+        long before = mgr.generation();
+        modules.uninstall("todo");
+        isTrue(mgr.generation() > before);
+        eq(modules.info("todo").state(), ModuleState.UNINSTALLED);
+        isNull(mgr.current().model("todo.task"));
+        isNull(mgr.current().model("todo.project"));
+        isTrue(router.routes().isEmpty());
+        isTrue(mgr.current().defs().stream().noneMatch(d -> "todo".equals(d.module)));
+    }
+
+    @Test("Given a runtime with the todo addon installed; when I inspect todo.task and todo.project method declarations; then the state, star, priority and summary methods are present and calling them through Env.invoke updates task records")
+    public void methodsPublishedInRegistry() throws Exception {
+        installTodo();
+        Env env = env();
+        for (String name : List.of("action_start", "action_done", "action_cancel",
+                "action_reset", "action_toggle_star", "action_set_priority", "board_summary"))
+            isTrue(hasMethod("todo.task", name), name);
+        isTrue(hasMethod("todo.project", "action_archive_tasks"));
+        int id = env.create("todo.task", Map.of("name", "Method task", "state", "todo"));
+        eq(env.invoke("todo.task", List.of(id), "action_start"), Boolean.TRUE);
+        eq(env.read("todo.task", id, "state"), "in_progress");
+        eq(env.invoke("todo.task", List.of(id), "action_done"), Boolean.TRUE);
+        eq(env.read("todo.task", id, "state"), "done");
+        eq(env.invoke("todo.task", List.of(id), "action_cancel"), Boolean.TRUE);
+        eq(env.read("todo.task", id, "state"), "cancelled");
+        eq(env.invoke("todo.task", List.of(id), "action_reset"), Boolean.TRUE);
+        eq(env.read("todo.task", id, "state"), "todo");
+        Map<String, Object> summary = (Map<String, Object>)
+                env.invoke("todo.task", List.of(), "board_summary");
+        isTrue(summary.containsKey("by_state"));
+    }
+
+    @Test("Given a runtime with the todo addon installed; when I apply action_toggle_star to two tasks and action_set_priority with a parameter; then each task star is evaluated against its own record and the priority parameter is written and project action_archive_tasks archives the project tasks by domain")
+    public void expressionsParamsAndCrossModelWrites() throws Exception {
+        installTodo();
+        Env env = env();
+        int a = env.create("todo.task", Map.of("name", "A", "is_starred", false));
+        int b = env.create("todo.task", Map.of("name", "B", "is_starred", true));
+        eq(env.invoke("todo.task", List.of(a, b), "action_toggle_star"), Boolean.TRUE);
+        eq(env.read("todo.task", a, "is_starred"), Boolean.TRUE);
+        eq(env.read("todo.task", b, "is_starred"), Boolean.FALSE);
+        eq(env.invoke("todo.task", List.of(a), "action_set_priority", "high"), Boolean.TRUE);
+        eq(env.read("todo.task", a, "priority"), "high");
+        int project = env.create("todo.project", Map.of("name", "Release"));
+        env.write("todo.task", List.of(a), Map.of("project_id", project));
+        eq(env.invoke("todo.project", List.of(project), "action_archive_tasks"), Boolean.TRUE);
+        eq(env.read("todo.task", a, "active"), Boolean.FALSE);
+        eq(env.read("todo.task", b, "active"), Boolean.TRUE);
+    }
+
+    @Test("Given a runtime with the todo addon installed; when I inspect the todo controller declarations; then the routes cover json and http response types and none, public and user auth and path parameters such as int id are parsed into integer values")
+    public void controllerDeclarationsParsed() {
+        installTodo();
+        List<AddonController> routes = AddonPackage.controllers("todo");
+        isTrue(routes.size() >= 8, "routes=" + routes.size());
+        isTrue(routes.stream().allMatch(c -> c.handler != null));
+        AddonController ping = routes.stream().filter(c -> c.route.equals("/todo/ping")).findFirst().orElse(null);
+        notNull(ping);
+        eq(ping.auth, "none");
+        eq(ping.type, "json");
+        eq(ping.methods(), java.util.Set.of("GET"));
+        AddonController banner = routes.stream().filter(c -> c.route.equals("/todo/board/banner"))
+                .findFirst().orElse(null);
+        notNull(banner);
+        eq(banner.auth, "none");
+        eq(banner.type, "http");
+        AddonController summary = routes.stream().filter(c -> c.route.equals("/todo/board/summary"))
+                .findFirst().orElse(null);
+        notNull(summary);
+        eq(summary.auth, "public");
+        AddonController done = routes.stream().filter(c -> c.route.equals("/todo/task/<int:id>/done"))
+                .findFirst().orElse(null);
+        notNull(done);
+        eq(done.auth, "user");
+        eq(done.match("/todo/task/42/done").get("id"), 42);
+        isNull(done.match("/todo/task/abc/done"));
+        eq(router.routes().size(), routes.size());
+    }
+
+    @Test("Given a runtime with the todo addon installed; when I request /todo/ping, /todo/board/banner and /todo/board/summary; then the none-auth json route returns the todo status and the none-auth http route returns plain text and the public route invokes the todo.task board_summary model method")
+    public void authAndResponseTypes() throws Exception {
+        installTodo();
+        int id = env().create("todo.task", Map.of("name", "Summary task", "state", "done"));
+        AddonRouter.Result ping = router.dispatch("GET", "/todo/ping", null, null);
+        eq(ping.status(), 200);
+        isTrue(ping.contentType().startsWith("application/json"));
+        eq(json(ping).get("result"), Map.of("status", "ok", "addon", "todo"));
+        eq(json(ping).get("generation"), (int) mgr.generation());
+        AddonRouter.Result banner = router.dispatch("GET", "/todo/board/banner", null, null);
+        eq(banner.status(), 200);
+        eq(banner.contentType(), "text/plain; charset=utf-8");
+        eq(banner.body(), "todo board ready");
+        AddonRouter.Result summary = router.dispatch("GET", "/todo/board/summary", null, null);
+        eq(summary.status(), 200);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> result = (Map<String, Object>) json(summary).get("result");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> groups = (List<Map<String, Object>>) result.get("by_state");
+        eq(groups.size(), 1);
+        eq(groups.get(0).get("state"), "done");
+        eq(groups.get(0).get("__count"), 1);
+        isTrue(id > 0);
+    }
+
+    @Test("Given a runtime with the todo addon installed; when I post start, done, star and priority requests for a task; then the task state, star flag and priority are updated by the addon methods and each response carries the current generation and route")
+    public void pathAndBodyTemplatesInvokeMethods() throws Exception {
+        installTodo();
+        Env env = env();
+        int id = env.create("todo.task", Map.of("name", "Controller task", "state", "todo"));
+        AddonRouter.Result start = router.dispatch("POST", "/todo/task/" + id + "/start",
+                "uid=1", null);
+        eq(start.status(), 200);
+        eq(json(start).get("result"), Boolean.TRUE);
+        eq(json(start).get("route"), "/todo/task/<int:id>/start");
+        eq(json(start).get("generation"), (int) mgr.generation());
+        eq(env.read("todo.task", id, "state"), "in_progress");
+        eq(router.dispatch("POST", "/todo/task/" + id + "/done", "uid=1", null).status(), 200);
+        eq(env.read("todo.task", id, "state"), "done");
+        eq(router.dispatch("POST", "/todo/task/" + id + "/star", "uid=1", null).status(), 200);
+        eq(env.read("todo.task", id, "is_starred"), Boolean.TRUE);
+        AddonRouter.Result priority = router.dispatch("POST", "/todo/task/" + id + "/priority",
+                "uid=1", "{\"priority\":\"high\"}");
+        eq(priority.status(), 200);
+        eq(env.read("todo.task", id, "priority"), "high");
+    }
+
+    @Test("Given a runtime with the todo addon installed; when I call a user-auth route without uid, with a disallowed method or an unknown path; then authentication, method and not-found errors are returned and uninstalling the todo addon withdraws every controller route")
+    public void guardsAndUninstall() throws Exception {
+        installTodo();
+        int id = env().create("todo.task", Map.of("name", "Guarded"));
+        String path = "/todo/task/" + id + "/done";
+        AddonRouter.Result anonymous = router.dispatch("POST", path, null, null);
+        eq(anonymous.status(), 400);
+        eq(json(anonymous).get("error"), "authentication required");
+        AddonRouter.Result wrongMethod = router.dispatch("GET", path, "uid=1", null);
+        eq(wrongMethod.status(), 405);
+        isNull(router.dispatch("GET", "/todo/unknown", null, null));
+        isTrue(router.routes().size() >= 8);
+        modules.uninstall("todo");
+        eq(modules.info("todo").state(), ModuleState.UNINSTALLED);
+        isTrue(router.routes().isEmpty());
+        isNull(router.dispatch("POST", path, "uid=1", null));
+        eq(router.dispatch("GET", "/todo/ping", null, null), null);
+    }
+
+    @Test("Given a runtime with the todo addon installed and ACL enabled; when a user without write rights on todo.task calls a controller route; then the request is refused with access denied and granting write rights allows the same model method to succeed")
+    public void controllerRespectsAcl() throws Exception {
+        installTodo();
+        new MetaAdmin(mgr, store).metaModel().sync();
+        int id = env().create("todo.task", Map.of("name", "ACL task", "state", "todo"));
+        String path = "/todo/task/" + id + "/done";
+        int modelId = BddSupport.modelId(env(), "todo.task");
+        Map<String, Object> readOnly = new LinkedHashMap<>();
+        readOnly.put("name", "task read only");
+        readOnly.put("model_id", modelId);
+        readOnly.put("active", true);
+        readOnly.put("perm_read", true);
+        int accessId = env().create(AclDefs.IR_MODEL_ACCESS, readOnly);
+        AddonRouter.Result denied = router.dispatch("POST", path, "uid=2", null);
+        eq(denied.status(), 403);
+        isTrue(String.valueOf(json(denied).get("error")).contains("write"));
+        eq(env().read("todo.task", id, "state"), "todo");
+        env().write(AclDefs.IR_MODEL_ACCESS, List.of(accessId), Map.of("perm_write", true));
+        AddonRouter.Result allowed = router.dispatch("POST", path, "uid=2", null);
+        eq(allowed.status(), 200);
+        eq(env().read("todo.task", id, "state"), "done");
+    }
+
+    @Test("Given the web client shell and the todo board script; when I inspect the shell and the todo component; then the client exposes a controller helper with caller uid and the todo board calls addon controller routes for star and state transitions")
+    public void clientControllerHelper() {
+        String shell = WebBackend.js();
+        String board = AddonPackage.text("todo", "static/src/js/todo_board.js");
+        isTrue(shell.contains("function controller(method, path, body)"));
+        isTrue(shell.contains("window.jodoo = {"));
+        isTrue(shell.contains("dataset, controller,"));
+        isTrue(AddonPackage.text("web", "static/sdk/rpc.js").contains("encodeURIComponent(this.uid)"));
+        isTrue(board.contains("jodoo.controller(\"POST\", \"/todo/task/\""));
+        isTrue(board.contains("/star") && board.contains("\"done\"")
+                && board.contains("\"start\"") && board.contains("\"reset\""));
+        isTrue(board.contains("function cardHtml(t, col)"));
+        isTrue(board.contains("inCol.map((t) => cardHtml(t, col))"));
+    }
+
+    @Test("Given a runtime with the todo addon installed; when I inspect the addon code declaration and the todo.task method chain; then the todo addon Java implementation is loaded from the classpath and the Java method layers are attributed to the todo module")
+    public void codeClassesLoadedAndAttributed() {
+        installTodo();
+        List<AddonCode> code = AddonPackage.code("todo");
+        eq(code.size(), 2);
+        isTrue(code.stream().allMatch(c -> "todo".equals(c.addon())));
+        eq(AddonPackage.codeModels("todo").size(), 2);
+        eq(AddonPackage.codeMethods("todo").size(), 16);
+        for (String name : List.of("action_done", "action_postpone", "action_escalate_overdue")) {
+            isTrue(mgr.current().defs().stream()
+                    .anyMatch(d -> "todo".equals(d.module) && "todo.task".equals(d.target())
+                            && d.methods.containsKey(name)), name);
+        }
+    }
+
+    @Test("Given a runtime with the todo addon installed; when I call action_done on a cancelled task and on an active task; then the Java method rejects the cancelled task and the active task is completed by the Java write")
+    public void javaOverrideDelegatesWithSuper() throws Exception {
+        installTodo();
+        Env env = env();
+        int cancelled = env.create("todo.task", Map.of("name", "Cancelled", "state", "cancelled"));
+        try {
+            env.invoke("todo.task", List.of(cancelled), "action_done");
+            throw new AssertionError("expected cancelled task guard");
+        } catch (IllegalArgumentException e) {
+            eq(e.getMessage(), "cancelled task cannot be completed");
+        }
+        eq(env.read("todo.task", cancelled, "state"), "cancelled");
+        int active = env.create("todo.task", Map.of("name", "Active", "state", "todo"));
+        eq(env.invoke("todo.task", List.of(active), "action_done"), Boolean.TRUE);
+        eq(env.read("todo.task", active, "state"), "done");
+    }
+
+    @Test("Given a runtime with the todo addon installed; when I call action_postpone with valid and invalid day counts; then the due date is advanced by the requested number of days and out-of-range or missing day counts are rejected")
+    public void javaMethodComputesDatesAndValidates() throws Exception {
+        installTodo();
+        Env env = env();
+        int id = env.create("todo.task", Map.of("name", "Due", "due_date", "2026-01-10"));
+        eq(env.invoke("todo.task", List.of(id), "action_postpone", 5), "2026-01-15");
+        eq(env.read("todo.task", id, "due_date"), "2026-01-15");
+        for (Object bad : new Object[]{null, 0, -1, 366, "many"}) {
+            try {
+                env.invoke("todo.task", List.of(id), "action_postpone", bad);
+                throw new AssertionError("expected invalid days rejection for " + bad);
+            } catch (IllegalArgumentException expected) {
+                isTrue(expected.getMessage().contains("days"));
+            }
+        }
+        eq(env.read("todo.task", id, "due_date"), "2026-01-15");
+        int noDue = env.create("todo.task", Map.of("name", "No due"));
+        String moved = (String) env.invoke("todo.task", List.of(noDue), "action_postpone", 3);
+        eq(env.read("todo.task", noDue, "due_date"), moved);
+    }
+
+    @Test("Given a runtime with the todo addon installed and overdue tasks of mixed priority; when I call action_escalate_overdue; then only active overdue non-high tasks are raised to high priority and the number of updated tasks is returned")
+    public void javaMethodComputesDomainAndWrites() throws Exception {
+        installTodo();
+        Env env = env();
+        int overdue = env.create("todo.task", Map.of("name", "Overdue",
+                "due_date", "2020-01-01", "state", "todo", "priority", "normal"));
+        int alreadyHigh = env.create("todo.task", Map.of("name", "High",
+                "due_date", "2020-01-01", "state", "in_progress", "priority", "high"));
+        int cancelled = env.create("todo.task", Map.of("name", "Cancelled",
+                "due_date", "2020-01-01", "state", "cancelled", "priority", "low"));
+        int inactive = env.create("todo.task", Map.of("name", "Inactive",
+                "due_date", "2020-01-01", "state", "todo", "priority", "low", "active", false));
+        int future = env.create("todo.task", Map.of("name", "Future",
+                "due_date", "2999-01-01", "state", "todo", "priority", "low"));
+        eq(env.invoke("todo.task", List.of(), "action_escalate_overdue"), 1);
+        eq(env.read("todo.task", overdue, "priority"), "high");
+        eq(env.read("todo.task", alreadyHigh, "priority"), "high");
+        eq(env.read("todo.task", cancelled, "priority"), "low");
+        eq(env.read("todo.task", inactive, "priority"), "low");
+        eq(env.read("todo.task", future, "priority"), "low");
+        eq(env.invoke("todo.task", List.of(), "action_escalate_overdue"), 0);
+    }
+
+    @Test("Given a runtime with the todo addon installed; when I inspect the code-defined controller routes; then the none-auth info route, user-auth postpone route and escalate route are present and uninstalling the todo addon withdraws every code-defined route")
+    public void codeControllersFollowLifecycle() {
+        installTodo();
+        List<AddonController> codeRoutes = AddonPackage.codeControllers("todo");
+        eq(codeRoutes.size(), 11);
+        isTrue(codeRoutes.stream().allMatch(c -> c.handler != null));
+        isTrue(codeRoutes.stream().anyMatch(c -> "/todo/code/info".equals(c.route)
+                && "none".equals(c.auth) && c.methods().contains("GET")));
+        isTrue(codeRoutes.stream().anyMatch(c -> "/todo/task/<int:id>/postpone".equals(c.route)
+                && "user".equals(c.auth) && c.methods().contains("POST")));
+        isTrue(codeRoutes.stream().anyMatch(c -> "/todo/task/escalate_overdue".equals(c.route)));
+        eq(router.routes().size(), 11);
+        eq(json(router.dispatch("GET", "/todo/code/info", null, null)).get("result"),
+                Map.of("addon", "todo", "engine", "java"));
+        modules.uninstall("todo");
+        eq(modules.info("todo").state(), ModuleState.UNINSTALLED);
+        isTrue(router.routes().isEmpty());
+        isNull(router.dispatch("GET", "/todo/code/info", null, null));
+    }
+
+    @Test("Given a runtime with the todo addon installed; when I post to the code-defined postpone and escalate routes; then the path id, request body days and caller uid reach the Java handler and the query days fallback, authentication and method guards are enforced")
+    public void javaControllerBindsRequestAndInvokesMethods() throws Exception {
+        installTodo();
+        int id = env().create("todo.task", Map.of("name", "Controller due",
+                "due_date", "2026-03-01", "state", "todo", "priority", "normal"));
+        String path = "/todo/task/" + id + "/postpone";
+        AddonRouter.Result body = router.dispatch("POST", path, "uid=1", "{\"days\":4}");
+        eq(body.status(), 200);
+        eq(json(body).get("result"), "2026-03-05");
+        eq(json(body).get("route"), "/todo/task/<int:id>/postpone");
+        eq(json(body).get("generation"), (int) mgr.generation());
+        eq(env().read("todo.task", id, "due_date"), "2026-03-05");
+        AddonRouter.Result query = router.dispatch("POST", path, "uid=1&days=2", null);
+        eq(query.status(), 200);
+        eq(json(query).get("result"), "2026-03-07");
+        AddonRouter.Result invalid = router.dispatch("POST", path, "uid=1", "{\"days\":999}");
+        eq(invalid.status(), 400);
+        isTrue(String.valueOf(json(invalid).get("error")).contains("days"));
+        eq(router.dispatch("POST", path, null, "{\"days\":2}").status(), 400);
+        eq(router.dispatch("GET", path, "uid=1", null).status(), 405);
+        AddonRouter.Result escalate = router.dispatch("POST", "/todo/task/escalate_overdue",
+                "uid=1", null);
+        eq(escalate.status(), 200);
+        eq(json(escalate).get("result"), 1);
+        eq(env().read("todo.task", id, "priority"), "high");
+    }
+
+    @Test("Given a runtime with the todo addon installed and ACL enabled; when a user without write rights on todo.task calls a code-defined method and controller; then the Java method and the Java controller are refused with access denied and granting write rights allows both to succeed")
+    public void javaLogicRespectsAcl() throws Exception {
+        installTodo();
+        new MetaAdmin(mgr, store).metaModel().sync();
+        int id = env().create("todo.task", Map.of("name", "ACL", "state", "todo"));
+        int modelId = BddSupport.modelId(env(), "todo.task");
+        Map<String, Object> readOnly = new LinkedHashMap<>();
+        readOnly.put("name", "task read only");
+        readOnly.put("model_id", modelId);
+        readOnly.put("active", true);
+        readOnly.put("perm_read", true);
+        int accessId = env().create(AclDefs.IR_MODEL_ACCESS, readOnly);
+        Env user = new Env(mgr.current(), store, 2, acl);
+        try {
+            user.invoke("todo.task", List.of(id), "action_postpone", 2);
+            throw new AssertionError("expected access denial");
+        } catch (jodoo.core.orm.AccessError e) {
+            isTrue(e.getMessage().contains("write"));
+        }
+        AddonRouter.Result denied = router.dispatch("POST", "/todo/task/" + id + "/postpone",
+                "uid=2", "{\"days\":2}");
+        eq(denied.status(), 403);
+        isTrue(String.valueOf(json(denied).get("error")).contains("write"));
+        env().write(AclDefs.IR_MODEL_ACCESS, List.of(accessId), Map.of("perm_write", true));
+        AddonRouter.Result allowed = router.dispatch("POST", "/todo/task/" + id + "/postpone",
+                "uid=2", "{\"days\":2}");
+        eq(allowed.status(), 200);
+        eq(env().read("todo.task", id, "state"), "todo");
+    }
+
+    @Test("Given a runtime with the todo addon installed; when I inspect the todo.task method chain for create, write, unlink and search_read; then each CRUD method has a Java layer attributed to the todo module and calling the CRUD methods delegates through the base ORM layer")
+    public void crudLayersJoinMethodChain() throws Exception {
+        installTodo();
+        for (String method : List.of("create", "write", "unlink", "search_read")) {
+            isTrue(mgr.current().model("todo.task").methodChain(method).contains("todo"), method);
+            isTrue(CrudMethods.overridden(mgr.current().model("todo.task"), method), method);
+        }
+        int id = (int) env().invoke("todo.task", List.of(), "create", Map.of("name", "  Chain  "));
+        eq(env().read("todo.task", id, "name"), "Chain");
+        eq(env().invoke("todo.task", List.of(id), "write", List.of(id),
+                Map.of("name", "  Chained  ")), Boolean.TRUE);
+        eq(env().read("todo.task", id, "name"), "Chained");
+        eq(env().invoke("todo.task", List.of(id), "unlink", List.of(id)), Boolean.TRUE);
+        isNull(env().store.get("todo.task", id));
+        List<?> rows = (List<?>) env().invoke("todo.task", List.of(), "search_read",
+                List.of(), List.of("name"), Map.of());
+        eq(rows.size(), 0);
+    }
+
+    @Test("Given a runtime with the todo addon installed; when I create a todo.task through the web dataset call_kw endpoint with padded and blank names; then the stored name is trimmed and the blank name is rejected and the new record id is returned")
+    public void createOverrideNormalizesNames() {
+        installTodo();
+        WebApp.Response created = callKw("todo.task", "create",
+                "[{\"name\":\"  Write docs  \",\"state\":\"todo\",\"priority\":\"high\"}]");
+        eq(created.status(), 200);
+        int id = ((Number) json(created).get("result")).intValue();
+        isTrue(id > 0);
+        eq(env().read("todo.task", id, "name"), "Write docs");
+        eq(env().read("todo.task", id, "priority"), "high");
+        WebApp.Response blank = callKw("todo.task", "create", "[{\"name\":\"   \"}]");
+        eq(blank.status(), 400);
+        isTrue(String.valueOf(json(blank).get("error")).contains("task name is required"));
+    }
+
+    @Test("Given a runtime with the todo addon installed and a task record; when I write a padded name and then a blank name through /web/dataset/call_kw; then the padded name is stored trimmed and the blank name is rejected and the original name remains unchanged after the failed write")
+    public void writeOverrideNormalizesNames() throws Exception {
+        installTodo();
+        int id = createTask("Original");
+        WebApp.Response ok = callKw("todo.task", "write",
+                "[[" + id + "],{\"name\":\"  Renamed  \"}]");
+        eq(ok.status(), 200);
+        eq(json(ok).get("result"), true);
+        eq(env().read("todo.task", id, "name"), "Renamed");
+        WebApp.Response blank = callKw("todo.task", "write",
+                "[[" + id + "],{\"name\":\"  \"}]");
+        eq(blank.status(), 400);
+        isTrue(String.valueOf(json(blank).get("error")).contains("task name is required"));
+        eq(env().read("todo.task", id, "name"), "Renamed");
+    }
+
+    @Test("Given a runtime with the todo addon installed and a plain task and a starred task; when I unlink both tasks through /web/dataset/call_kw; then the request is rejected and both tasks still exist and unlinking only the plain task succeeds")
+    public void unlinkOverrideProtectsStarred() throws Exception {
+        installTodo();
+        int plain = createTask("Plain");
+        int starred = env().create("todo.task", Map.of("name", "Starred", "is_starred", true));
+        WebApp.Response denied = callKw("todo.task", "unlink",
+                "[[" + plain + "," + starred + "]]");
+        eq(denied.status(), 400);
+        isTrue(String.valueOf(json(denied).get("error")).contains("starred task cannot be deleted"));
+        notNull(env().store.get("todo.task", plain));
+        notNull(env().store.get("todo.task", starred));
+        WebApp.Response ok = callKw("todo.task", "unlink", "[[" + plain + "]]");
+        eq(ok.status(), 200);
+        isNull(env().store.get("todo.task", plain));
+        notNull(env().store.get("todo.task", starred));
+    }
+
+    @Test("Given a runtime with the todo addon installed and tasks with different sequence values; when I read tasks through /web/dataset/search_read without and with an explicit sort; then the default order follows sequence and id and an explicit sort overrides the addon default")
+    public void searchReadOverrideAppliesDefaultOrder() throws Exception {
+        installTodo();
+        int late = env().create("todo.task", Map.of("name", "Late", "sequence", 30));
+        int early = env().create("todo.task", Map.of("name", "Early", "sequence", 5));
+        WebApp.Response def = app.handle("GET", "/web/dataset/search_read",
+                "model=todo.task&fields=name,sequence");
+        eq(def.status(), 200);
+        List<?> rows = (List<?>) json(def).get("records");
+        eq(rows.size(), 2);
+        eq(((Map<?, ?>) rows.get(0)).get("name"), "Early");
+        eq(((Map<?, ?>) rows.get(1)).get("name"), "Late");
+        WebApp.Response sorted = app.handle("GET", "/web/dataset/search_read",
+                "model=todo.task&fields=name,sequence&sort=id");
+        eq(sorted.status(), 200);
+        List<?> byId = (List<?>) json(sorted).get("records");
+        eq(((Map<?, ?>) byId.get(0)).get("name"), "Late");
+        isTrue(late > 0 && early > 0);
+    }
+
+    @Test("Given a runtime with the todo addon installed; when I call create, write and search_read through /jsonrpc; then the addon normalization is applied on every path")
+    public void jsonRpcUsesCrudOverrides() {
+        installTodo();
+        RpcServer.Reply created = rpc.handleJsonRpc(
+                "{\"jsonrpc\":\"2.0\",\"method\":\"call\",\"params\":{\"model\":\"todo.task\","
+                        + "\"method\":\"create\",\"args\":[{\"name\":\"  RPC task  \"}]}}");
+        eq(created.status(), 200);
+        int id = ((Number) Json.object(created.json()).get("result")).intValue();
+        eq(env().read("todo.task", id, "name"), "RPC task");
+        RpcServer.Reply written = rpc.handleJsonRpc(
+                "{\"jsonrpc\":\"2.0\",\"method\":\"call\",\"params\":{\"model\":\"todo.task\","
+                        + "\"method\":\"write\",\"args\":[[" + id + "],{\"name\":\"  RPC renamed  \"}]}}");
+        eq(written.status(), 200);
+        eq(env().read("todo.task", id, "name"), "RPC renamed");
+        RpcServer.Reply read = rpc.handleJsonRpc(
+                "{\"jsonrpc\":\"2.0\",\"method\":\"call\",\"params\":{\"model\":\"todo.task\","
+                        + "\"method\":\"search_read\",\"args\":[[]]}}");
+        eq(read.status(), 200);
+        List<?> rows = (List<?>) Json.object(read.json()).get("result");
+        eq(rows.size(), 1);
+        eq(((Map<?, ?>) rows.get(0)).get("name"), "RPC renamed");
+    }
+
+    @Test("Given a runtime with the todo addon installed; when I load the todo.task form, list and kanban views and call a button method; then every view arch declares object buttons bound to todo.task methods and calling action_mark_high through /web/dataset/call_kw sets the priority to high")
+    public void viewObjectButtonsCallDeclaredMethods() throws Exception {
+        installTodo();
+        int id = createTask("Button task");
+        WebApp.Response views = app.handle("GET", "/web/dataset/load_views",
+                "model=todo.task&views=form,list,kanban");
+        eq(views.status(), 200);
+        Map<?, ?> descriptors = (Map<?, ?>) json(views).get("views");
+        for (String type : List.of("form", "list", "kanban")) {
+            String arch = String.valueOf(((Map<?, ?>) descriptors.get(type)).get("arch"));
+            isTrue(arch.contains("type=\"object\""), type);
+            isTrue(arch.contains("name=\"action_"), type);
+        }
+        String form = String.valueOf(((Map<?, ?>) descriptors.get("form")).get("arch"));
+        isTrue(form.contains("name=\"action_mark_high\""));
+        isTrue(form.contains("name=\"action_archive\""));
+        isTrue(WebBackend.js().contains("data-object-button") && WebBackend.js().contains("callKw"));
+        WebApp.Response called = callKw("todo.task", "action_mark_high", "[[" + id + "]]");
+        eq(called.status(), 200);
+        eq(env().read("todo.task", id, "priority"), "high");
+        WebApp.Response archive = callKw("todo.task", "action_archive", "[[" + id + "]]");
+        eq(archive.status(), 200);
+        eq(env().read("todo.task", id, "active"), false);
+    }
+
+    @Test("Given a runtime with the todo addon installed and ACL enabled; when a restricted user calls an overridden write method and I uninstall the todo addon; then the restricted write is refused with access denied and after uninstall the CRUD layers and view buttons are withdrawn and base ORM dispatch is restored")
+    public void aclAndUninstallBoundary() throws Exception {
+        installTodo();
+        new MetaAdmin(mgr, store).metaModel().sync();
+        int id = createTask("Guarded");
+        int modelId = BddSupport.modelId(env(), "todo.task");
+        Map<String, Object> readOnly = new LinkedHashMap<>();
+        readOnly.put("name", "task read only");
+        readOnly.put("model_id", modelId);
+        readOnly.put("active", true);
+        readOnly.put("perm_read", true);
+        env().create(AclDefs.IR_MODEL_ACCESS, readOnly);
+        String body = "{\"model\":\"todo.task\",\"method\":\"write\","
+                + "\"args\":[[" + id + "],{\"name\":\"  Denied  \"}],\"kwargs\":{},\"uid\":2}";
+        WebApp.Response denied = app.handle("POST", "/web/dataset/call_kw", null, body);
+        eq(denied.status(), 403);
+        isTrue(String.valueOf(json(denied).get("error")).contains("write"));
+        eq(env().read("todo.task", id, "name"), "Guarded");
+
+        modules.uninstall("todo");
+        eq(modules.info("todo").state(), ModuleState.UNINSTALLED);
+        isNull(mgr.current().model("todo.task"));
+        WebApp.Response after = app.handle("POST", "/web/dataset/call_kw", null, body);
+        eq(after.status(), 400);
+        isTrue(String.valueOf(json(after).get("error")).contains("unknown model"));
+        WebApp.Response plain = app.handle("POST", "/web/dataset/call_kw", null,
+                "{\"model\":\"ir.ui.view\",\"method\":\"create\","
+                        + "\"args\":[{\"name\":\"  Untrimmed  \",\"model\":\"res.partner\","
+                        + "\"type\":\"form\",\"arch\":\"<form/>\"}],\"kwargs\":{}}");
+        eq(plain.status(), 200);
+        int viewId = ((Number) json(plain).get("result")).intValue();
+        eq(env().read("ir.ui.view", viewId, "name"), "  Untrimmed  ");
+    }
+
+    @Test("Given a full res-enabled runtime with web installed; when I register the discovered addon packages; then the todo manifest carries code class names but no loaded hooks and todo.task and the todo controller routes are absent until I enable and disable the todo addon")
+    public void compiledCodeResolvesOnEnable() {
+        for (String name : AddonPackage.discover()) {
+            try { modules.manifest(name); }
+            catch (IllegalArgumentException notRegistered) {
+                modules.register(AddonPackage.manifest(name));
+            }
+        }
+        ModuleManifest manifest = AddonPackage.manifest("todo");
+        isTrue(manifest.hooks.isEmpty(), "compiled hooks must stay unresolved until activation");
+        eq(manifest.codeClasses, List.of("jodoo.addons.todo.models.TodoModels",
+                "jodoo.addons.todo.controllers.TodoControllers"));
+        isTrue(modules.installed().stream().noneMatch("todo"::equals));
+        isTrue(mgr.current().model("todo.task") == null);
+        isTrue(router.routes().stream().noneMatch(c -> "todo".equals(c.addon)));
+        modules.install("todo");
+        notNull(mgr.current().model("todo.task"));
+        isTrue(router.routes().stream().anyMatch(c -> "/todo/ping".equals(c.route)));
+        modules.uninstall("todo");
+        isTrue(mgr.current().model("todo.task") == null);
+        isTrue(router.routes().stream().noneMatch(c -> "todo".equals(c.addon)));
+    }
+
+    @Test("Given a runtime with the todo addon installed; when I inspect the todo addon directory structure; then the manifest, README, description, icon, models, controllers, views, data, security, i18n and static description are present and every Java model and controller implementation is compiled from its standard directory")
+    public void odooPhysicalLayout() {
+        installTodo();
+        for (String path : List.of("manifest.toml", "README.rst", "DESCRIPTION.rst",
+                "icons/icon.png", "models/TodoModels.java", "controllers/TodoControllers.java",
+                "views/todo_views.xml", "data/todo_demo.xml",
+                "security/ir.model.access.csv", "security/todo_security.xml",
+                "i18n/todo.pot", "static/description/index.html",
+                "static/src/js/todo_board.js", "static/src/css/todo_board.css"))
+            isTrue(Files.isRegularFile(Path.of("addons/todo", path)), path);
+        List<String> classes = AddonPackage.code("todo").stream()
+                .map(c -> c.getClass().getName()).toList();
+        eq(classes, List.of("jodoo.addons.todo.models.TodoModels",
+                "jodoo.addons.todo.controllers.TodoControllers"));
+        eq(AddonPackage.manifest("todo").models.size(), 0);
+        eq(AddonPackage.codeModels("todo").size(), 2);
+    }
+
+    @Test("Given a runtime with the todo addon installed; when I inspect the todo XML data sources; then views, actions and menus are loaded from views/todo_views.xml and demo records are kept separately in data/todo_demo.xml without affecting installed data")
+    public void xmlDirectoriesSeparated() throws Exception {
+        installTodo();
+        List<DataRow> views = AddonPackage.parseXmlData(
+                AddonPackage.ROOT + "todo/", "views/todo_views.xml", "todo");
+        isTrue(views.size() >= 10, "views=" + views.size());
+        isTrue(views.stream().anyMatch(r -> "ir.ui.view".equals(r.model())));
+        isTrue(views.stream().anyMatch(r -> "ir.actions.client".equals(r.model())));
+        isTrue(views.stream().anyMatch(r -> "ir.ui.menu".equals(r.model())));
+        List<DataRow> demo = AddonPackage.parseXmlData(
+                AddonPackage.ROOT + "todo/", "data/todo_demo.xml", "todo");
+        isTrue(demo.size() >= 2, "demo=" + demo.size());
+        isTrue(demo.stream().allMatch(r -> "todo.task".equals(r.model())
+                || "todo.project".equals(r.model())));
+        eq(env().searchCount("todo.task", Query.of()), 0);
+    }
+
+    @Test("Given a runtime with the todo addon installed; when I inspect the security CSV, translation template, icon and description page; then the model access rows declare Odoo standard columns and boolean permissions and the i18n template is discovered and the icon and description page are served from the addon package")
+    public void securityTranslationsAndDescription() {
+        installTodo();
+        List<AddonPackage.AccessRow> rows = AddonPackage.accessCsv("todo");
+        eq(rows.size(), 2);
+        AddonPackage.AccessRow task = rows.stream()
+                .filter(r -> "access_todo_task".equals(r.id())).findFirst().orElse(null);
+        notNull(task);
+        eq(task.modelRef(), "todo.model_todo_task");
+        isTrue(task.permRead());
+        isTrue(!task.permWrite() && !task.permCreate() && !task.permUnlink());
+        eq(AddonPackage.translations("todo"), List.of("i18n/todo.pot"));
+        WebApp.Response icon = app.handle("GET", "/web/addons/todo/icons/icon.png", null);
+        eq(icon.status(), 200);
+        isTrue(icon.contentType().startsWith("image/png"));
+        WebApp.Response desc = app.handle("GET", "/web/addons/todo/static/description/index.html", null);
+        eq(desc.status(), 200);
+        isTrue(desc.contentType().startsWith("text/html"));
+        isTrue(desc.body().contains("To-Do") && desc.body().contains("待办"));
+        eq(app.handle("GET", "/web/addons/todo/manifest.toml", null).status(), 404);
+        eq(app.handle("GET", "/web/addons/todo/security/ir.model.access.csv", null).status(), 404);
+    }
+}

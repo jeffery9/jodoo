@@ -1,0 +1,76 @@
+package jodoo.core.web;
+
+import jodoo.core.Json;
+import jodoo.core.MemoryStore;
+import jodoo.core.RegistryManager;
+import jodoo.core.Store;
+import jodoo.core.ir.AclService;
+import jodoo.core.ir.IrDefs;
+import jodoo.core.module.ModuleManager;
+import jodoo.core.module.ModuleMetaAdmin;
+import jodoo.core.test.Fixtures;
+import jodoo.core.test.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static jodoo.core.test.Assert.*;
+
+/** Unit-level verification of the webclient protocol endpoints and guards. */
+public class WebClientProtocolTest {
+    private static WebApp app() throws Exception {
+        RegistryManager mgr = RegistryManager.withResModels(Fixtures.resCompatibleModels());
+        Store store = new MemoryStore();
+        ModuleManager modules = new ModuleManager(mgr, store);
+        new ModuleMetaAdmin(mgr, store, modules);
+        modules.register(WebBackend.manifest());
+        modules.install(WebBackend.NAME);
+        return new WebApp(mgr, store, modules, new AclService());
+    }
+
+    @Test("The session endpoint rejects invalid actions and non-positive uid")
+    public void sessionGuards() throws Exception {
+        WebApp a = app();
+        eq(a.handle("POST", "/web/session", null,
+                "{\"action\":\"drop_database\"}").status(), 400);
+        eq(a.handle("POST", "/web/session", null,
+                "{\"action\":\"set_uid\",\"uid\":0}").status(), 400);
+        eq(a.handle("GET", "/web/session", "uid=abc", null).status(), 200);
+        eq(Json.object(a.handle("GET", "/web/session", "uid=abc", null).body()).get("uid"), 1);
+    }
+
+    @Test("The action endpoint rejects unknown action models and missing ids")
+    public void actionGuards() throws Exception {
+        WebApp a = app();
+        eq(a.handle("GET", "/web/action/load", "action_model=no.such.action&action_id=1", null).status(), 400);
+        eq(a.handle("GET", "/web/action/load", "action_model=" + IrDefs.IR_ACTIONS_ACT_WINDOW, null).status(), 400);
+    }
+
+    @Test("Dataset search_read validates domain, limit and offset")
+    public void datasetQueryGuards() throws Exception {
+        WebApp a = app();
+        eq(a.handle("GET", "/web/dataset/search_read", "model=res.partner&domain=not-json", null).status(), 400);
+        eq(a.handle("GET", "/web/dataset/search_read", "model=res.partner&limit=-1", null).status(), 400);
+        eq(a.handle("GET", "/web/dataset/search_read", "model=res.partner&offset=-1", null).status(), 400);
+        eq(a.handle("GET", "/web/dataset/read_group", "model=res.partner", null).status(), 400);
+        eq(a.handle("GET", "/web/dataset/load_views", "model=res.partner&views=unknown", null).status(), 400);
+    }
+
+    @Test("Dataset call_kw rejects malformed payloads and empty bodies")
+    public void callKwPayloadGuards() throws Exception {
+        WebApp a = app();
+        eq(a.handle("POST", "/web/dataset/call_kw", null, "").status(), 400);
+        eq(a.handle("POST", "/web/dataset/call_kw", null,
+                Json.stringify(Map.of("model", "res.partner"))).status(), 400);
+        eq(a.handle("POST", "/web/dataset/call_kw", null,
+                Json.stringify(Map.of("model", "res.partner", "method", "create",
+                        "args", List.of()))).status(), 400);
+    }
+
+    @Test("The web client protocol rejects write methods over GET")
+    public void methodGuards() throws Exception {
+        WebApp a = app();
+        eq(a.handle("GET", "/web/dataset/call_kw", null, null).status(), 405);
+        eq(a.handle("POST", "/web/dataset/search_read", null, "{}").status(), 405);
+    }
+}

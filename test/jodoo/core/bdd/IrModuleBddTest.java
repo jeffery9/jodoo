@@ -243,4 +243,18 @@ public class IrModuleBddTest {
         new MetaAdmin(mgr, store).metaModel().reload();
         for (String name : IrModuleDefs.names()) notNull(name, mgr.current().model(name));
     }
+
+    @Test("Given an IR-enabled runtime with a ModuleManager; when I register an uninstallable module with a sequence and icon; then ir.module.module carries state uninstallable, sequence and icon")
+    public void uninstallableProjectsCatalogFields() throws Exception {
+        modules.register(ModuleManifest.builder("locked")
+                .installable(false).sequence(25).icon("icons/locked.png").build());
+        admin.sync();
+        Map<String, Object> row = env.searchRead(IrModuleDefs.IR_MODULE_MODULE,
+                List.of(List.of("name", "=", "locked")), List.of()).get(0);
+        eq(row.get("state"), "uninstallable");
+        eq(((Number) row.get("sequence")).intValue(), 25);
+        eq(row.get("icon"), "icons/locked.png");
+        modules.installAuto();
+        isFalse(modules.installed().contains("locked"));
+    }
 }

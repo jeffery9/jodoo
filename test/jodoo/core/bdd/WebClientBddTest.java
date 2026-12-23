@@ -1,0 +1,546 @@
+package jodoo.core.bdd;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import jodoo.core.FieldDef;
+import jodoo.core.FieldType;
+import jodoo.core.Json;
+import jodoo.core.MemoryStore;
+import jodoo.core.ModelDef;
+import jodoo.core.RegistryManager;
+import jodoo.core.RpcServer;
+import jodoo.core.Store;
+import jodoo.core.http.JodooServer;
+import jodoo.core.http.ServerConfig;
+import jodoo.core.ir.AclDefs;
+import jodoo.core.ir.AclService;
+import jodoo.core.ir.IrDefs;
+import jodoo.core.meta.MetaAdmin;
+import jodoo.core.module.AddonPackage;
+import jodoo.core.module.ModuleManager;
+import jodoo.core.module.ModuleMetaAdmin;
+import jodoo.core.module.ModuleState;
+import jodoo.core.orm.Env;
+import jodoo.core.orm.XmlIds;
+import jodoo.core.res.ResDefs;
+import jodoo.core.test.After;
+import jodoo.core.test.Before;
+import jodoo.core.test.Fixtures;
+import jodoo.core.test.Test;
+import jodoo.core.web.WebApp;
+import jodoo.core.web.WebBackend;
+
+import static jodoo.core.test.Assert.*;
+
+/** 1:1 implementation of features/webclient.feature. */
+public class WebClientBddTest {
+    private static final String DOC = "wc.doc";
+
+    private RegistryManager mgr;
+    private Store store;
+    private ModuleManager modules;
+    private Env root;
+    private WebApp app;
+    private JodooServer server;
+    private HttpClient http;
+    private int currency, company, partnerView, partnerAction;
+    private int partnerA, partnerB, partnerC;
+
+    @Before
+    public void setup() throws Exception {
+        List<ModelDef> defs = new ArrayList<>(Fixtures.resCompatibleModels());
+        defs.add(ModelDef.define("base", DOC)
+                .recName("name")
+                .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("secret", FieldType.CHAR).groups("base.group_system").build())
+                .field(FieldDef.of("company_id", FieldType.MANY2ONE)
+                        .comodel(ResDefs.RES_COMPANY).ondelete("set_null").build())
+                .field(FieldDef.of("amount", FieldType.INTEGER).defaultValue(0).build())
+                .build());
+        mgr = RegistryManager.withResModels(defs);
+        store = new MemoryStore();
+        new MetaAdmin(mgr, store);
+        modules = new ModuleManager(mgr, store);
+        new ModuleMetaAdmin(mgr, store, modules);
+        modules.register(WebBackend.manifest());
+        modules.install(WebBackend.NAME);
+        root = Env.bootstrap(mgr.current(), store);
+        app = new WebApp(mgr, store, modules, new AclService());
+        http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+
+        currency = BddSupport.resCurrency(root, "USD", "$");
+        company = BddSupport.resCompany(root, "Acme", currency);
+    }
+
+    @After
+    public void teardown() {
+        if (server != null) server.stop();
+    }
+
+    private WebApp.Response call(String method, String path) {
+        return app.handle(method, path, null);
+    }
+
+    private WebApp.Response get(String path, String query) {
+        return app.handle("GET", path, query, null);
+    }
+
+    private WebApp.Response post(String path, String body) {
+        return app.handle("POST", path, null, body);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> json(WebApp.Response r) {
+        return Json.object(r.body());
+    }
+
+    private void installWeb() {
+        modules.install(WebBackend.NAME);
+    }
+
+    private void partnerFixtures() throws Exception {
+        partnerView = BddSupport.irView(root, "Partner List", ResDefs.RES_PARTNER,
+                "list", "<list><field name=\"name\"/><field name=\"company_id\"/></list>");
+        partnerAction = BddSupport.irActWindow(root, "Partners", ResDefs.RES_PARTNER,
+                "list,form", partnerView);
+        partnerA = BddSupport.resCreate(root, ResDefs.RES_PARTNER,
+                Map.of("name", "Alpha", "company_id", company));
+        partnerB = BddSupport.resCreate(root, ResDefs.RES_PARTNER,
+                Map.of("name", "Beta", "company_id", company));
+        partnerC = BddSupport.resCreate(root, ResDefs.RES_PARTNER,
+                Map.of("name", "Gamma", "company_id", company));
+    }
+
+    @Test("When I inspect the web addon package and the backend web package; then the addon and backend are physically separated")
+    public void webAddonAndBackendWebAreSeparated() throws Exception {
+        java.nio.file.Path addon = java.nio.file.Path.of("addons/web");
+        java.nio.file.Path backend = java.nio.file.Path.of("src/jodoo/core/web");
+        isTrue(java.nio.file.Files.isRegularFile(addon.resolve("manifest.toml")));
+        isTrue(java.nio.file.Files.isRegularFile(addon.resolve("data/web_views.xml")));
+        for (String asset : List.of("static/index.html", "static/app.css", "static/app.js"))
+            isTrue(java.nio.file.Files.isRegularFile(addon.resolve(asset)));
+        isTrue(AddonPackage.discover().contains("web"));
+        isTrue(AddonPackage.manifest("web").application);
+        isTrue(AddonPackage.manifest("web").autoInstall);
+        isTrue(!AddonPackage.manifest("web").data.isEmpty());
+        isTrue(AddonPackage.text("web", "static/index.html").startsWith("<!DOCTYPE html>"));
+        isTrue(!java.nio.file.Files.exists(backend.resolve("manifest.toml")));
+        isTrue(!java.nio.file.Files.exists(backend.resolve("data")));
+        isTrue(!java.nio.file.Files.exists(backend.resolve("static")));
+        try (var stream = java.nio.file.Files.list(backend)) {
+            List<String> files = stream.map(p -> p.getFileName().toString()).sorted().toList();
+            eq(files, List.of("WebApp.java", "WebBackend.java", "WebClientProtocol.java"));
+        }
+    }
+
+    @Test("Given a full res-enabled runtime; when I inspect the web module manifest; then it declares an application")
+    public void manifestDeclaresApplication() {
+        var m = WebBackend.manifest();
+        eq(m.name, WebBackend.NAME);
+        isTrue(m.application);
+        isTrue(!m.summary.isBlank());
+        isTrue(!m.category.isBlank());
+        isTrue(!m.data.isEmpty());
+    }
+
+    @Test("Given a full res-enabled runtime with a module manager; when I install the web application; then launcher data is registered")
+    public void installRegistersLauncherData() throws Exception {
+        modules.uninstall(WebBackend.NAME);
+        long before = mgr.generation();
+        installWeb();
+        isTrue(mgr.generation() > before);
+        eq(modules.installed(), List.of(WebBackend.NAME));
+        Env env = new Env(mgr.current(), store);
+        isTrue(!env.searchRead(IrDefs.IR_UI_MENU, List.of(), List.of()).isEmpty());
+        isTrue(!env.searchRead(IrDefs.IR_ACTIONS_ACT_WINDOW, List.of(), List.of()).isEmpty());
+        notNull(XmlIds.find(env, WebBackend.XMLID_MENU));
+        notNull(XmlIds.find(env, WebBackend.XMLID_ACTION));
+    }
+
+    @Test("Given an installed web application; when I request GET /web; then the HTML shell is returned")
+    public void htmlShell() {
+        installWeb();
+        WebApp.Response r = call("GET", "/web");
+        eq(r.status(), 200);
+        isTrue(r.contentType().startsWith("text/html"));
+        isTrue(r.body().contains("Content-Security-Policy"));
+        isTrue(r.body().contains("background:#FFFFFF"));
+        isTrue(r.body().contains("/web/app.js"));
+    }
+
+    @Test("Given an installed web application; when I request GET /web/app.css and GET /web/app.js; then assets are served")
+    public void assets() {
+        installWeb();
+        WebApp.Response css = call("GET", "/web/app.css");
+        WebApp.Response js = call("GET", "/web/app.js");
+        eq(css.status(), 200);
+        eq(js.status(), 200);
+        isTrue(css.contentType().startsWith("text/css"));
+        isTrue(js.contentType().startsWith("application/javascript"));
+        isTrue(js.body().contains("/jsonrpc"));
+        isTrue(js.body().contains("/web/bootstrap"));
+    }
+
+    @Test("Given an installed web application; when I request GET /web/apps; then installed applications are listed")
+    public void listApplications() {
+        installWeb();
+        WebApp.Response r = call("GET", "/web/apps");
+        eq(r.status(), 200);
+        isTrue(r.contentType().startsWith("application/json"));
+        List<?> apps = (List<?>) json(r).get("apps");
+        eq(apps.size(), 1);
+        Map<?, ?> entry = (Map<?, ?>) apps.get(0);
+        eq(entry.get("name"), WebBackend.NAME);
+        isTrue(entry.get("summary") instanceof String s && !s.isBlank());
+        isTrue(entry.get("category") instanceof String s && !s.isBlank());
+        notNull(entry.get("menuId"));
+    }
+
+    @Test("Given an installed web application; when I request GET /web/bootstrap for uid 1; then menus and applications are returned")
+    public void bootstrap() {
+        installWeb();
+        WebApp.Response r = app.handle("GET", "/web/bootstrap", "uid=1");
+        eq(r.status(), 200);
+        Map<String, Object> out = json(r);
+        eq(out.get("uid"), 1);
+        eq(((Number) out.get("generation")).longValue(), mgr.generation());
+        notNull(out.get("menus"));
+        notNull(out.get("apps"));
+    }
+
+    @Test("Given an installed web application; when I request GET /web/view for ir.module.module; then a list view is returned")
+    public void viewDescriptor() {
+        installWeb();
+        WebApp.Response r = app.handle("GET", "/web/view", "model=ir.module.module&view_type=list");
+        eq(r.status(), 200);
+        Map<String, Object> view = (Map<String, Object>) json(r).get("view");
+        notNull(view);
+        eq(view.get("type"), "list");
+        isTrue(view.get("arch") instanceof String a && a.contains("<list"));
+        Map<?, ?> fields = (Map<?, ?>) json(r).get("fields");
+        notNull(fields.get("name"));
+    }
+
+    @Test("Given a group-restricted field; when I request /web/view as an unprivileged user; then the field is hidden")
+    public void fieldGroupsEnforced() throws Exception {
+        installWeb();
+        mgr.addModel(ModelDef.define("test", "web.note")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .field(FieldDef.of("secret", FieldType.CHAR)
+                        .groups("web.group_web_manager").build())
+                .build());
+        new MetaAdmin(mgr, store); // re-project ir.model*
+        Env root = new Env(mgr.current(), store);
+        int modelId = BddSupport.modelId(root, "web.note");
+        root.create(AclDefs.IR_MODEL_ACCESS, Map.of("name", "note read", "model_id", modelId,
+                "perm_read", true));
+        WebApp.Response r = app.handle("GET", "/web/view", "model=web.note&view_type=list&uid=1");
+        eq(r.status(), 200);
+        Map<?, ?> adminFields = (Map<?, ?>) json(r).get("fields");
+        notNull(adminFields.get("secret"));
+        // A non-superuser without the group must not see the restricted field.
+        WebApp.Response restricted = app.handle("GET", "/web/view", "model=web.note&view_type=list&uid=42");
+        eq(restricted.status(), 200);
+        Map<?, ?> fields = (Map<?, ?>) json(restricted).get("fields");
+        notNull(fields.get("name"));
+        isNull(fields.get("secret"));
+    }
+
+    @Test("Given an installed web application; when I request unknown routes and POST; then 404 and 405 are returned")
+    public void rejectUnknownRoutesAndMethods() {
+        installWeb();
+        eq(call("GET", "/web/unknown").status(), 404);
+        eq(call("POST", "/web").status(), 405);
+    }
+
+    @Test("Given a menu with a script payload; when I request /web and /web/bootstrap; then markup is not injected")
+    public void escapeUntrustedNames() throws Exception {
+        installWeb();
+        String payload = "<script>alert(1)</script>";
+        Env env = new Env(mgr.current(), store);
+        env.create(IrDefs.IR_UI_MENU, Map.of("name", payload));
+        WebApp.Response shell = call("GET", "/web");
+        isTrue(!shell.body().contains(payload));
+        WebApp.Response boot = call("GET", "/web/bootstrap");
+        isTrue(!boot.body().contains("</script>alert"));
+        isTrue(json(boot).toString().contains(payload));
+    }
+
+    @Test("Given an installed web application; when I start the bounded HTTP server; then GET /web succeeds")
+    public void boundedServerIntegration() throws Exception {
+        installWeb();
+        RpcServer rpc = new RpcServer(mgr, store, modules, true, true, true, null, new AclService(), app);
+        server = new JodooServer(rpc, ServerConfig.defaults());
+        int port = server.start();
+        HttpResponse<String> res = http.send(HttpRequest.newBuilder(
+                        new URI("http://127.0.0.1:" + port + "/web")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        eq(res.statusCode(), 200);
+        isTrue(res.headers().firstValue("Content-Type").orElse("").startsWith("text/html"));
+        isTrue(((Number) server.stats().get("completed")).longValue() >= 1);
+    }
+
+    @Test("Given an installed web application; when I uninstall it; then launcher data is removed")
+    public void uninstallRemovesLauncherData() throws Exception {
+        installWeb();
+        long before = mgr.generation();
+        modules.uninstall(WebBackend.NAME);
+        isTrue(mgr.generation() > before);
+        eq(modules.info(WebBackend.NAME).state(), ModuleState.UNINSTALLED);
+        // Uninstalling the addon unregisters its routes as well as its launcher data.
+        WebApp.Response after = call("GET", "/web/apps");
+        eq(after.status(), 404);
+        eq(json(after).get("error"), "web module is not installed");
+        Env env = new Env(mgr.current(), store);
+        isNull(XmlIds.find(env, WebBackend.XMLID_MENU));
+        isNull(XmlIds.find(env, WebBackend.XMLID_ACTION));
+    }
+
+    @Test("Given a full res-enabled runtime; when I request GET /web/session; then identity and context are returned")
+    public void sessionIdentity() {
+        WebApp.Response r = get("/web/session", "uid=1");
+        eq(r.status(), 200);
+        Map<String, Object> out = json(r);
+        eq(out.get("uid"), 1);
+        eq(((Number) out.get("generation")).longValue(), mgr.generation());
+        notNull(out.get("version"));
+        notNull(out.get("user"));
+        notNull(out.get("company"));
+    }
+
+    @Test("Given a full res-enabled runtime; when I post a session uid override; then it is returned")
+    public void sessionUidOverride() {
+        WebApp.Response r = post("/web/session", "{\"action\":\"set_uid\",\"uid\":7}");
+        eq(r.status(), 200);
+        eq(json(r).get("uid"), 7);
+    }
+
+    @Test("Given a list view and action; when I request /web/action/load; then the descriptor and views are returned")
+    public void actionLoad() throws Exception {
+        partnerFixtures();
+        WebApp.Response r = get("/web/action/load",
+                "action_model=" + IrDefs.IR_ACTIONS_ACT_WINDOW + "&action_id=" + partnerAction);
+        eq(r.status(), 200);
+        Map<String, Object> out = json(r);
+        eq(out.get("res_model"), ResDefs.RES_PARTNER);
+        notNull(out.get("views"));
+    }
+
+    @Test("Given a server action; when I request /web/action/load; then it is marked non-executable")
+    public void serverActionNotExecutable() throws Exception {
+        root.create(IrDefs.IR_ACTIONS_SERVER, Map.of("name", "Python", "state", "code",
+                "code", "print('hello')", "model_name", ResDefs.RES_PARTNER,
+                "model_id", BddSupport.modelId(root, ResDefs.RES_PARTNER)));
+        int id = root.searchRead(IrDefs.IR_ACTIONS_SERVER, List.of(), List.of("id")).get(0)
+                .get("id") instanceof Number n ? n.intValue() : 0;
+        WebApp.Response r = get("/web/action/load",
+                "action_model=" + IrDefs.IR_ACTIONS_SERVER + "&action_id=" + id);
+        eq(r.status(), 200);
+        eq(json(r).get("executable"), false);
+    }
+
+    @Test("Given three partners; when I request /web/dataset/search_read; then domain, order and paging apply")
+    public void datasetSearchRead() throws Exception {
+        partnerFixtures();
+        WebApp.Response r = get("/web/dataset/search_read",
+                "model=" + ResDefs.RES_PARTNER + "&domain=" + url(
+                        "[\"&\",[\"name\",\"in\",[\"Alpha\",\"Beta\",\"Gamma\"]],[\"name\",\"!=\",\"Beta\"]]")
+                        + "&fields=name,company_id&sort=name desc&limit=1&offset=0");
+        eq(r.status(), 200);
+        Map<String, Object> out = json(r);
+        isTrue(Integer.valueOf(2).equals(out.get("total")), Json.stringify(out));
+        eq(out.get("length"), 1);
+        List<?> rows = (List<?>) out.get("records");
+        eq(rows.size(), 1);
+        eq(((Map<?, ?>) rows.get(0)).get("name"), "Gamma");
+        notNull(out.get("fields"));
+    }
+
+    @Test("Given a record rule and field groups; when I request search_read as a restricted user; then both apply")
+    public void datasetAclEnforced() throws Exception {
+        int modelId = BddSupport.modelId(root, DOC);
+        root.create(AclDefs.IR_MODEL_ACCESS, Map.of("name", "doc read", "model_id", modelId,
+                "perm_read", true));
+        root.create(AclDefs.IR_RULE, Map.of("name", "doc rule", "model_id", modelId,
+                "domain_force", "[['amount','>=',10]]", "perm_read", true));
+        root.create(DOC, Map.of("name", "low", "amount", 3, "secret", "hidden"));
+        root.create(DOC, Map.of("name", "high", "amount", 20, "secret", "hidden"));
+        WebApp.Response r = get("/web/dataset/search_read",
+                "model=" + DOC + "&fields=name,amount,secret&uid=42");
+        eq(r.status(), 200);
+        List<?> rows = (List<?>) json(r).get("records");
+        eq(rows.size(), 1);
+        Map<?, ?> row = (Map<?, ?>) rows.get(0);
+        eq(row.get("name"), "high");
+        isNull(row.get("secret"));
+    }
+
+    @Test("Given the installed web application; when I call create, search_read, write and unlink; then all succeed")
+    public void datasetCallKw() {
+        Map<String, Object> create = Map.of("model", ResDefs.RES_PARTNER, "method", "create",
+                "args", List.of(Map.of("name", "Delta", "company_id", company)), "kwargs", Map.of());
+        WebApp.Response cr = post("/web/dataset/call_kw", Json.stringify(create));
+        eq(cr.status(), 200);
+        int id = ((Number) json(cr).get("result")).intValue();
+        notNull(json(cr).get("generation"));
+
+        Map<String, Object> read = Map.of("model", ResDefs.RES_PARTNER, "method", "search_read",
+                "args", List.of(List.of(List.of("id", "=", id)), List.of("name")), "kwargs", Map.of());
+        WebApp.Response rd = post("/web/dataset/call_kw", Json.stringify(read));
+        eq(rd.status(), 200);
+        eq(((Map<?, ?>) ((List<?>) json(rd).get("result")).get(0)).get("name"), "Delta");
+
+        Map<String, Object> write = Map.of("model", ResDefs.RES_PARTNER, "method", "write",
+                "args", List.of(List.of(id), Map.of("name", "Delta II")), "kwargs", Map.of());
+        eq(post("/web/dataset/call_kw", Json.stringify(write)).status(), 200);
+        eq(root.read(ResDefs.RES_PARTNER, id, "name"), "Delta II");
+
+        Map<String, Object> unlink = Map.of("model", ResDefs.RES_PARTNER, "method", "unlink",
+                "args", List.of(List.of(id)), "kwargs", Map.of());
+        eq(post("/web/dataset/call_kw", Json.stringify(unlink)).status(), 200);
+        isNull(root.store.get(ResDefs.RES_PARTNER, id));
+    }
+
+    @Test("Given the installed web application; when I call unknown models and methods; then 400 is returned")
+    public void datasetCallKwGuards() {
+        eq(post("/web/dataset/call_kw", Json.stringify(Map.of(
+                "model", "no.such.model", "method", "search_read", "args", List.of()))).status(), 400);
+        eq(post("/web/dataset/call_kw", Json.stringify(Map.of(
+                "model", ResDefs.RES_PARTNER, "method", "no_such_method", "args", List.of()))).status(), 400);
+    }
+
+    @Test("Given partner views; when I request /web/dataset/load_views; then all requested descriptors are returned")
+    public void datasetLoadViews() throws Exception {
+        BddSupport.irView(root, "Partner Form", ResDefs.RES_PARTNER,
+                "form", "<form><field name=\"name\"/></form>");
+        partnerFixtures();
+        WebApp.Response r = get("/web/dataset/load_views",
+                "model=" + ResDefs.RES_PARTNER + "&views=list,form,search");
+        eq(r.status(), 200);
+        Map<String, Object> out = json(r);
+        Map<?, ?> views = (Map<?, ?>) out.get("views");
+        notNull(views.get("list"));
+        notNull(views.get("form"));
+        notNull(views.get("search"));
+        notNull(((Map<?, ?>) out.get("fields")).get("name"));
+        notNull(out.get("filters"));
+        notNull(out.get("groupby"));
+    }
+
+    @Test("Given partner records; when I request /web/dataset/read_group; then grouped counts are returned")
+    public void datasetReadGroup() throws Exception {
+        partnerFixtures();
+        WebApp.Response r = get("/web/dataset/read_group",
+                "model=" + ResDefs.RES_PARTNER + "&groupby=company_id&domain="
+                        + url("[[\"company_id\",\"=\"," + company + "]]"));
+        isTrue(r.status() == 200, r.body());
+        List<?> groups = (List<?>) json(r).get("groups");
+        eq(groups.size(), 1);
+        Map<?, ?> first = (Map<?, ?>) groups.get(0);
+        eq(((Number) first.get("__count")).intValue(), 3);
+    }
+
+    @Test("Given the installed web application; when I request GET /web; then the tabbed shell is returned")
+    public void tabbedShell() {
+        String html = get("/web", null).body();
+        isTrue(html.contains("Content-Security-Policy"));
+        isTrue(html.contains("id=\"tabs\""));
+        isTrue(html.contains("id=\"notifications\""));
+        isTrue(html.contains("id=\"view-switcher\""));
+        isTrue(html.contains("background:#FFFFFF"));
+    }
+
+    @Test("Given the installed web application; when I request GET /web/app.js; then the full view family is implemented")
+    public void clientScriptCompleteness() {
+        String js = get("/web/app.js", null).body();
+        for (String token : List.of("list", "form", "search", "kanban", "graph", "pivot", "calendar",
+                "/web/session", "/web/action/load", "/web/dataset/call_kw", "escapeHtml"))
+            isTrue(js.contains(token), "missing client capability: " + token);
+    }
+
+    @Test("Given the installed web application; when I request the shell and SDK modules; then the layered webclient SDK is loaded and self-contained")
+    public void layeredSemanticSdk() {
+        String html = get("/web", null).body();
+        List<String> modules = List.of("bus", "expr", "domain", "modifiers", "arch", "rpc",
+                "session", "orm", "action", "registry", "loader");
+        int appPos = html.indexOf("/web/app.js");
+        isTrue(appPos > 0, "shell must load app.js");
+        int prev = -1;
+        StringBuilder all = new StringBuilder();
+        for (String name : modules) {
+            String path = "/web/sdk/" + name + ".js";
+            int pos = html.indexOf(path);
+            isTrue(pos > 0 && pos < appPos && pos > prev, "SDK script order: " + path);
+            prev = pos;
+            WebApp.Response r = get(path, null);
+            eq(r.status(), 200);
+            String js = r.body();
+            isTrue(!js.contains("http://") && !js.contains("https://"), "external URL in " + path);
+            isTrue(!js.contains("eval(") && !js.contains("new Function"), "dynamic code in " + path);
+            all.append(js).append('\n');
+        }
+        for (String token : List.of("EventBus", "Expression", "Domain", "Modifier", "ArchCompiler",
+                "RPCClient", "SessionManager", "RecordProxy", "ActionManager", "Registry",
+                "ModuleLoader", "window.jodooSDK", "window.odoo"))
+            isTrue(all.toString().contains(token), "missing SDK export: " + token);
+        String app = get("/web/app.js", null).body();
+        isTrue(app.contains("window.jodooSDK"), "app must consume SDK");
+        isTrue(app.contains("ArchCompiler.compile"), "app must compile arch to IR");
+        isTrue(app.contains("window.jodooComponents"), "addon component contract must remain");
+        isTrue(app.contains("window.jodoo ="), "jodoo global contract must remain");
+    }
+
+    @Test("Given the installed web application; when I request GET /web and the module loader script; then Odoo-style define and patch are available")
+    public void odooDefineAndPatch() {
+        String html = get("/web", null).body();
+        int registryPos = html.indexOf("/web/sdk/registry.js");
+        int loaderPos = html.indexOf("/web/sdk/loader.js");
+        int appPos = html.indexOf("/web/app.js");
+        isTrue(registryPos > 0 && loaderPos > registryPos && appPos > loaderPos,
+                "shell must load loader.js after registry.js and before app.js");
+        WebApp.Response r = get("/web/sdk/loader.js", null);
+        eq(r.status(), 200);
+        String loader = r.body();
+        isTrue(!loader.contains("http://") && !loader.contains("https://")
+                && !loader.contains("eval(") && !loader.contains("new Function"),
+                "module loader must stay self-contained");
+        for (String token : List.of("ModuleLoader", "define(", "require(", "patch(", "unpatch(",
+                "_super", "circular dependency", "window.odoo", "window.define", "window.require"))
+            isTrue(loader.contains(token), "missing loader capability: " + token);
+        String app = get("/web/app.js", null).body();
+        for (String token : List.of("sdk.define(\"web.app\"", "sdk.define(\"web.rpc\"",
+                "sdk.define(\"web.registry\"", "sdk.define(\"web.fields\"",
+                "sdk.define(\"web.renderers\"", "define: sdk.define", "patch: sdk.patch", "render:"))
+            isTrue(app.contains(token), "missing core module or patchable target: " + token);
+    }
+
+    @Test("Given the installed web application; when I request the asset bundle; then no external URL appears")
+    public void selfContainedAssets() {
+        String css = get("/web/app.css", null).body();
+        String js = get("/web/app.js", null).body();
+        isTrue(!css.contains("http://") && !css.contains("https://"));
+        isTrue(!js.contains("http://") && !js.contains("https://"));
+    }
+
+    @Test("Given the installed web application; when I send malformed dataset requests; then 400 is returned")
+    public void malformedDatasetRequests() {
+        eq(get("/web/dataset/search_read", null).status(), 400);
+        eq(post("/web/dataset/call_kw", "").status(), 400);
+    }
+
+    private static String url(String raw) {
+        try {
+            return java.net.URLEncoder.encode(raw, java.nio.charset.StandardCharsets.UTF_8.name());
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+}
