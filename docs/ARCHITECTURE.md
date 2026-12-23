@@ -87,7 +87,7 @@ public interface Method {
 }
 ```
 
-`Call` is the execution context of a single method-layer invocation (`src/jodoo/core/Call.java:8-33`): `env`, `model`, `ids`, `method`, `depth`; `call.get(field)` reads the first record's field; `invokeSuper(args)` takes layer `depth - 1` and constructs a new `Call` to continue.
+`Call` is the execution context of a single method-layer invocation (`src/jodoo/core/Call.java`): `env`, `model`, `ids`, `method`, `depth`, `args`; `call.get(field)` reads the first record's field, and the Odoo-style `self` facade (`read`, `write`, `create`, `unlink`, `vals`, `superWith`) covers recordset CRUD and `vals` delegation; `invokeSuper(args)` takes layer `depth - 1` and constructs a new `Call` to continue.
 
 ### 2.2 Layer-Chain Construction Order
 

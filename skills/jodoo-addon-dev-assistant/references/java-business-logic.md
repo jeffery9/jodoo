@@ -48,6 +48,22 @@ new MethodSpec("todo.task", "unlink", (call, args) -> {
 });
 ```
 
+`Call` also exposes an Odoo-style `self` facade for the common recordset patterns:
+`call.get(field)` reads one field from the first record, `call.read(fields...)` returns
+`id` + requested fields for the whole recordset, `call.write(vals)`, `call.create(vals)`
+and `call.unlink()` delegate to `Env` (matching Odoo's `self.write({...})` / `True`
+return), `call.vals()` returns a mutable copy of the incoming `create`/`write` values,
+and `call.superWith(vals)` delegates to the previous layer with modified `vals`:
+
+```java
+new MethodSpec("todo.task", "write", (call, args) -> {
+    Map<String, Object> vals = call.vals();
+    if (vals.containsKey("name"))
+        vals.put("name", String.valueOf(vals.get("name")).trim());
+    return call.superWith(vals);
+});
+```
+
 `Call.invokeSuper(Object... args)` walks to the previous layer; at the bottom,
 `CrudMethods.invokeBase` executes `create`, `write`, `unlink`, `read`, `search`,
 `search_count`, `search_read`, `read_group`, `name_get`, `name_search`.

@@ -179,7 +179,9 @@ generation pinning and three-layer access control; `AccessError` maps to `403`.
 - Overriding `todo.task.create`, `write`, `unlink` and `search_read` in Java to
   trim task names, protect starred tasks from deletion and apply a default
   `sequence, id` ordering, delegating to the base ORM layer via
-  `Call.invokeSuper` (§7).
+  `Call.vals()` / `Call.superWith(vals)` / `Call.invokeSuper` and using the
+  Odoo-style `self` facade (`Call.write`, `Call.read`, `Call.create`,
+  `Call.unlink`) for recordset actions (§7).
 - `todo.task.action_postpone(days)` — validates a 1..365 day count, computes a
   new `due_date` with `java.time.LocalDate` from the current date or today, and
   writes through `Env`.

@@ -118,6 +118,61 @@ public class ComputeConstraintTest {
         throwsOf(IllegalStateException.class, () -> env.invoke("t.leaf", List.of(id), "act"));
     }
 
+    @Test("Call exposes an Odoo-style self facade for recordset CRUD and vals delegation")
+    public void callSelfFacade() throws Exception {
+        jodoo.core.RegistryManager mgr = new jodoo.core.RegistryManager(List.of(
+                ModelDef.define("t", "t.self")
+                        .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                        .field(FieldDef.of("qty", FieldType.INTEGER).defaultValue(1).build())
+                        .method("create", (c, a) -> {
+                            Map<String, Object> vals = c.vals();
+                            vals.put("name", String.valueOf(vals.get("name")).trim());
+                            return c.superWith(vals);
+                        })
+                        .method("write", (c, a) -> {
+                            Map<String, Object> vals = c.vals();
+                            vals.put("name", String.valueOf(vals.get("name")).trim());
+                            return c.superWith(vals);
+                        })
+                        .method("action_bump", (c, a) -> c.write(
+                                Map.of("qty", jodoo.core.Values.num(c.get("qty")) + 1)))
+                        .method("action_read", (c, a) -> c.read("name", "qty"))
+                        .method("action_clone", (c, a) -> c.create(Map.of("name", "Clone")))
+                        .method("action_remove", (c, a) -> c.unlink())
+                        .method("action_bad_super", (c, a) -> c.superWith(Map.of()))
+                        .build()));
+        jodoo.core.MemoryStore store = new jodoo.core.MemoryStore();
+        Env env = new Env(mgr.current(), store);
+        int id = (int) env.invoke("t.self", List.of(), "create", Map.of("name", "  A  "));
+        eq(env.read("t.self", id, "name"), "A");
+        eq(env.invoke("t.self", List.of(id), "action_bump"), true);
+        eq(env.read("t.self", id, "qty"), 2);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> rows = (List<Map<String, Object>>)
+                env.invoke("t.self", List.of(id), "action_read");
+        eq(rows.size(), 1);
+        eq(rows.get(0).get("name"), "A");
+        eq(rows.get(0).get("qty"), 2);
+
+        eq(env.invoke("t.self", List.of(id), "write", List.of(id),
+                Map.of("name", "  B  ")), true);
+        eq(env.read("t.self", id, "name"), "B");
+
+        Map<String, Object> incoming = new java.util.LinkedHashMap<>(Map.of("name", "  C  "));
+        eq(env.invoke("t.self", List.of(), "create", incoming), 2);
+        eq("vals() must return a mutable copy", incoming.get("name"), "  C  ");
+        eq(env.read("t.self", 2, "name"), "C");
+
+        eq(env.invoke("t.self", List.of(id), "action_clone"), 3);
+        eq(env.read("t.self", 3, "name"), "Clone");
+        throwsOf(IllegalStateException.class,
+                () -> env.invoke("t.self", List.of(id), "action_bad_super"));
+        eq(env.invoke("t.self", List.of(id), "action_remove"), true);
+        isTrue(env.search("t.self", List.of()).contains(2));
+        isTrue(env.search("t.self", List.of()).contains(3));
+    }
+
     @Test("unchanged writes do not trigger recomputation or constraints")
     public void noOpWrite() throws Exception {
         Fixtures.Runtime rt = Fixtures.tiny();

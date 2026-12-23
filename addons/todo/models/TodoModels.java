@@ -79,25 +79,18 @@ public final class TodoModels implements AddonCode {
     }
 
     /** CRUD override: trims task names on create before delegating to the base ORM layer. */
-    @SuppressWarnings("unchecked")
     private Object createTask(Call call, Object... args) throws Exception {
-        Map<String, Object> vals = args.length > 0 && args[0] instanceof Map<?, ?> m
-                ? new LinkedHashMap<>((Map<String, Object>) m) : new LinkedHashMap<>();
+        Map<String, Object> vals = call.vals();
         vals.put("name", cleanName(vals.get("name")));
-        Object[] next = args.length > 0 ? args.clone() : new Object[1];
-        next[0] = vals;
-        return call.invokeSuper(next);
+        return call.superWith(vals);
     }
 
     /** CRUD override: trims a task name on write, rejecting blank updates. */
-    @SuppressWarnings("unchecked")
     private Object writeTask(Call call, Object... args) throws Exception {
-        if (args.length > 1 && args[1] instanceof Map<?, ?> m && m.containsKey("name")) {
-            Map<String, Object> vals = new LinkedHashMap<>((Map<String, Object>) m);
+        Map<String, Object> vals = call.vals();
+        if (vals.containsKey("name")) {
             vals.put("name", cleanName(vals.get("name")));
-            Object[] next = args.clone();
-            next[1] = vals;
-            return call.invokeSuper(next);
+            return call.superWith(vals);
         }
         return call.invokeSuper(args);
     }
@@ -132,8 +125,7 @@ public final class TodoModels implements AddonCode {
     }
 
     private Object setState(Call call, String state) throws Exception {
-        call.env.write("todo.task", call.ids, Map.of("state", state));
-        return Boolean.TRUE;
+        return call.write(Map.of("state", state));
     }
 
     private Object actionStart(Call call, Object... args) throws Exception {
@@ -170,18 +162,15 @@ public final class TodoModels implements AddonCode {
         if (priority == null && args.length > 0 && args[args.length - 1] instanceof Map<?, ?> kw)
             priority = kw.get("priority");
         if (priority == null) throw new IllegalArgumentException("priority is required");
-        call.env.write("todo.task", call.ids, Map.of("priority", String.valueOf(priority)));
-        return Boolean.TRUE;
+        return call.write(Map.of("priority", String.valueOf(priority)));
     }
 
     private Object actionMarkHigh(Call call, Object... args) throws Exception {
-        call.env.write("todo.task", call.ids, Map.of("priority", "high"));
-        return Boolean.TRUE;
+        return call.write(Map.of("priority", "high"));
     }
 
     private Object actionArchive(Call call, Object... args) throws Exception {
-        call.env.write("todo.task", call.ids, Map.of("active", false));
-        return Boolean.TRUE;
+        return call.write(Map.of("active", false));
     }
 
     /** Groups active tasks by state for the board summary endpoint. */

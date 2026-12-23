@@ -43,7 +43,7 @@ public final class Model {
         if (layers == null || layers.isEmpty())
             throw new IllegalArgumentException(name + " has no method " + method);
         int depth = layers.size() - 1;
-        return layers.get(depth).fn.invoke(new Call(env, this, ids, method, depth), args);
+        return layers.get(depth).fn.invoke(new Call(env, this, ids, method, depth, args), args);
     }
     public boolean isProxyField(String field) { return proxyFields.containsKey(field); }
     /** Returns {delegateModel, m2oLinkField, sourceField} for an _inherits proxy field. */
