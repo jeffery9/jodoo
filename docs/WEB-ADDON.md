@@ -192,53 +192,63 @@ evaluation (`eval` / `new Function` are absent, so the strict CSP
 addons/web/static/
 ├── index.html                 # Loads SDK, then runtime, then app.js in dependency order
 ├── app.css                    # Self-contained stylesheet
-├── app.js                     # Thin shell assembly, services, routing and hydration
-├── sdk/                       # Framework-free semantic layers (window.jodooSDK)
+├── app.js                     # Composition root only: instantiate, wire, route and hydrate
+├── sdk/                       # DOM-free semantic layers (window.jodooSDK)
 │   ├── bus.js                 # EventBus: closed notification channel
 │   ├── expr.js                # Expression: Python-like tokenizer, AST, evaluator
 │   ├── domain.js              # Domain: parse / toRPC / parseString / evaluate (WASM-aware)
 │   ├── wasm.js                # WasmDomain: WebAssembly kernel loader with JS fallback
 │   ├── modifiers.js           # Modifier: compile + evaluate attrs/states/invisible/readonly/required
-│   ├── arch.js                # ArchCompiler: server IR hydration / XML fallback, searchSpec + layout
+│   ├── arch.js                # ArchCompiler: server IR hydration / injected XML parser, searchSpec + layout
 │   ├── rpc.js                 # RPCClient + runAction + list query helper + typed errors
-│   ├── session.js             # SessionManager: uid, context, generation
+│   ├── session.js             # SessionManager: uid, context, generation, injected storage
 │   ├── orm.js                 # RecordProxy + DisplayNames (batch name_get cache, setSilent)
 │   ├── onchange.js            # OnchangeManager: dataset onchange, stale guard, recursion bound
 │   ├── action.js              # ActionManager: action stack, server action execution, dispatcher
-│   ├── registry.js            # Registry: safe-key component / field / renderer registries
+│   ├── registry.js            # Registry: canonical ordered categories with UPDATE events
 │   ├── search.js              # SearchManager: search view domains, groupby, hash state
-│   ├── shell.js               # ServiceContainer, ShellRegistry, CommandPalette, Drawer, Theme, Skeleton, EmptyState
+│   ├── shell.js               # ServiceContainer, ShellRegistry, Skeleton, EmptyState (DOM-free)
 │   └── loader.js              # ModuleLoader + Odoo-style define / require / patch / unpatch
-├── runtime/                   # Components, registries, widgets, views and addon bridge (window.jodooRuntime)
+├── runtime/                   # All DOM, components, views and addon bridge (window.jodooRuntime)
 │   ├── component.js           # Component: props, state, mount/unmount, delegated data-action, bus cleanup
-│   ├── registry.js            # RuntimeRegistry: ordered registries (view, widget, action, formatter, ...)
+│   ├── registry.js            # RuntimeRegistry: compatibility adapters over canonical sdk.registry
 │   ├── widgets.js             # Field widgets: html / read / format / register / get
-│   ├── view.js                # ViewComponent + ViewBuilder: IR, domain, aggregates, modifiers, buttons
-│   ├── shell.js               # SHELL_SURFACES, CORE_SHELL_SURFACES, takeover gate, ShellOutlet
+│   ├── view.js                # View / WithSearch / Controller / ViewBuilder, view descriptions
+│   ├── shell.js               # SHELL_SURFACES, takeover gate, ShellOutlet, CommandPalette, Drawer, Theme, ShellUi
 │   ├── menu.js                # MenuTree: flat menu map -> apps, subsections and actionable items
+│   ├── chrome.js              # AppsGrid, MenuNav, TabBar, ViewSwitcher, ShellChrome
+│   ├── navbar.js              # NavBar, MenuDropdown, UserMenu: systray + user_menuitems identity
+│   ├── cog.js                 # Cog: Odoo action menu with sequence-ordered extensions
+│   ├── control-panel.js       # ControlPanel: breadcrumb, pager, cog and search slots
+│   ├── action-container.js    # ActionContainer: active action and view lifecycle
 │   ├── search-view.js         # SearchView: filters, groupby, groupby2, aggregate, page size
 │   ├── list-view.js           # ListView: sort, paging, grouping, aggregates, CSV export, object buttons
 │   ├── form-view.js           # FormView: grouped layout, reactive modifiers, onchange, validation
 │   ├── kanban-view.js         # KanbanView: grouped cards and object buttons
 │   ├── chart-view.js          # GraphView, PivotView, CalendarView, DashboardView
 │   ├── bridge.js              # installAddonBridge: window.jodooBridge with _queue flush
-│   └── index.js               # createViewBuilder + sdk.define("web.runtime", ...)
+│   └── index.js               # DOM capability injection, createViewBuilder, sdk.define("web.runtime", ...)
 └── wasm/
     └── domain.wasm            # Build-time WebAssembly MVP domain kernel
 ```
 
 `WebApp.sdkAsset` serves `/web/sdk/<name>.js` from a strict fifteen-file whitelist
 and `WebApp.runtimeAsset` serves `/web/runtime/<name>.js` from a strict
-fifteen-file whitelist, both returning `application/javascript; charset=utf-8`
+nineteen-file whitelist, both returning `application/javascript; charset=utf-8`
 or 404 for unknown modules. `index.html` loads the SDK scripts with `defer`
 first, then runtime modules, then `/web/app.js`; `window.jodooSDK` and
-`window.jodooRuntime` are the only channels between layers. Dependency direction
-is one way: the semantic core (`bus`, `expr`, `domain`, `modifiers`, `arch`,
-`search`) has no RPC dependency; transport and state (`rpc`, `session`, `orm`,
-`onchange`, `action`, `registry`) consume the core; `loader.js` provides the
-Odoo-style module/patch layer; `runtime` builds components and views on top of
-the SDK; and `app.js` assembles the shell while exposing `window.jodoo` and
-`window.jodooComponents` unchanged for addon components such as `todo.board`.
+`window.jodooRuntime` are the only channels between layers. The SDK has no DOM,
+rendering or composition: `runtime/index.js` injects `DOMParser` into
+`ArchCompiler.setParser` and `localStorage` into `SessionManager.setStorage`,
+and `app.js` injects storage explicitly when constructing the session.
+Dependency direction is one way: the semantic core (`bus`, `expr`, `domain`,
+`modifiers`, `arch`, `search`) has no RPC dependency; transport and state
+(`rpc`, `session`, `orm`, `onchange`, `action`, `registry`) consume the core;
+`loader.js` provides the Odoo-style module/patch layer; `runtime` owns all DOM
+components, progressive shell surfaces, views and registry adapters on top of
+the canonical `sdk.registry`; `app.js` is only the composition root, while
+exposing `window.jodoo` and `window.jodooComponents` unchanged for addon
+components such as `todo.board`.
 
 `ViewIrCompiler` compiles each combined view `<arch>` into a semantic JSON IR on
 the server once per distinct arch string (bounded cache) and `ViewService.getView`
@@ -350,15 +360,19 @@ design system. `jodoo` reimplements those ideas under pure JDK 17 + zero third-p
 dependencies and adds server rendering and a semantic WebAssembly kernel that the reference
 project does not have.
 
-**Progressive shell surfaces and DI**: `sdk/shell.js` provides `ServiceContainer` (lazy
-singleton or transient factories with dependency injection), `ShellRegistry` (ordered
-contributions to `navbar`, `sidebar`, `controlPanel`, `searchPanel`, `workspace`,
-`commandPalette`, `drawer`, and `statusBar`), `CommandPalette` (ranked command search with
-keyboard navigation and no dynamic evaluation), `Drawer`, `Theme` (light/dark persisted in
-local storage), `Skeleton`, and `EmptyState`. `app.js` registers the core services
+**Progressive shell surfaces and DI**: `sdk/shell.js` provides DOM-free `ServiceContainer`
+(lazy singleton or transient factories with dependency injection), `ShellRegistry`
+(ordered contributions to `navbar`, `sidebar`, `controlPanel`, `searchPanel`, `workspace`,
+`commandPalette`, `drawer`, and `statusBar`), `Skeleton`, and `EmptyState`.
+`runtime/shell.js` owns the DOM-bound surfaces: `CommandPalette` (ranked command search
+with keyboard navigation and no dynamic evaluation), `Drawer`, `Theme` (light/dark
+persisted in local storage), and `ShellUi` (toolbar controls, keyboard shortcuts,
+notifications, hydration bindings and dialogs). `runtime/navbar.js` implements the
+OWCS `NavBar` / `MenuDropdown` / `UserMenu` identity surface consuming `systray` and
+`user_menuitems`. `app.js` registers the core services
 (`bus`, `rpc`, `session`, `actions`, `search`, `displayNames`, `theme`, `commandPalette`,
-`drawer`, `wasmDomain`), binds Ctrl+K to the palette, Escape to close overlays, and uses
-skeletons and empty states in the workspace. `app.css` defines CSS variables for both
+`drawer`, `wasmDomain`), composes `runtime.ShellUi`, and uses skeletons and empty states
+in the workspace. `app.css` defines CSS variables for both
 themes, focus-visible outlines, responsive off-canvas sidebar, overlay/palette/drawer,
 skeleton shimmer with `prefers-reduced-motion`, and ARIA-compatible status regions. The
 CSP shell has no inline `<style>` or inline `<script>`.
@@ -440,5 +454,10 @@ child hosts. `runtime/chrome.js` composes `AppsGrid`, `MenuNav`, `TabBar` and
 renders shell chrome with `innerHTML` or rebinds tab and switcher listeners.
 `runtime/widgets.js` accepts `options.action` so form controls declare their
 `data-action` natively instead of relying on regex patching in `FormView`.
-`test/js/composition.test.js` executes these contracts in the zero-dependency
-DOM harness.
+The three-layer boundary is strict: `sdk` never touches `document`, `DOMParser`,
+`localStorage` or `sessionStorage`; `runtime` owns every DOM component, the OWCS
+`View` / `WithSearch` / `Controller` stack, `ActionContainer` / `ControlPanel` /
+`Cog`, `ShellUi`, and `RuntimeRegistry` adapters over the one canonical
+`sdk.registry`; `app.js` is limited to instantiation, service assembly, routing
+and hydration. `test/js/composition.test.js` and `test/js/app-contract.test.js`
+execute these contracts in the zero-dependency DOM harness.

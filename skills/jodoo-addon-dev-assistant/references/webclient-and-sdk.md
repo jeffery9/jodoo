@@ -28,34 +28,35 @@ then `/web/app.js`:
 | `domain.js` | `Domain.parse`, `toRPC`, `parseString`, `evaluate` (WASM-aware) |
 | `wasm.js` | `WasmDomain`: WebAssembly kernel loader with pure-JS fallback |
 | `modifiers.js` | `Modifier.compile` / `evaluate` (`invisible`, `readonly`, `required`, `attrs`, `states`) |
-| `arch.js` | `ArchCompiler.compile(xml, ir)` / `fromIr` (server IR hydration, XML fallback), `buttons`, `fields`, `searchSpec`, `layout`, `walk` |
+| `arch.js` | `ArchCompiler.compile(xml, ir)` / `fromIr` (server IR hydration), `setParser` (runtime XML injection), `buttons`, `fields`, `searchSpec`, `layout`, `walk` |
 | `rpc.js` | `RPCClient`, `RPCClient.list`, `JodooError`, `AccessError`, `ValidationError` |
-| `session.js` | `SessionManager` (uid, context, generation) |
+| `session.js` | `SessionManager` (uid, context, generation, `setStorage`) |
 | `orm.js` | `RecordProxy` (dirty tracking, `setSilent`, onchange hooks, `save`), `DisplayNames` (batch `name_get` cache) |
 | `onchange.js` | `OnchangeManager`: `/web/dataset/onchange`, stale response discard, recursion bound, warning events |
 | `action.js` | `ActionManager` (action stack, handler admission, dispatcher) |
-| `registry.js` | `Registry.category(...)` with safe keys (`field`, `renderer`, `action`) |
+| `registry.js` | Canonical `Registry.category(...)` with safe keys, sequence, `getEntries` and `UPDATE` events |
 | `search.js` | `SearchManager` (search view filters, separator groups, text domain, groupby, URL hash state) |
-| `shell.js` | `ServiceContainer`, `ShellRegistry`, `CommandPalette`, `Drawer`, `Theme`, `Skeleton`, `EmptyState` |
+| `shell.js` | DOM-free `ServiceContainer`, `ShellRegistry`, `Skeleton`, `EmptyState` |
 | `loader.js` | `ModuleLoader` + Odoo-style `define` / `require` / `patch` / `unpatch` |
 
 `WebApp.sdkAsset` serves `/web/sdk/<name>.js` from a strict fifteen-file whitelist and
-`WebApp.runtimeAsset` serves `/web/runtime/<name>.js` from a strict fifteen-file whitelist.
+`WebApp.runtimeAsset` serves `/web/runtime/<name>.js` from a strict nineteen-file whitelist.
 CSP is `default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:;
 connect-src 'self'`: no external URLs, no `eval(`, and no `new Function`. `window.jodooSDK`
-is the semantic SDK channel, `window.jodooRuntime` owns components and views, and
-`window.jodoo` / `window.jodooComponents` remain the addon component contracts.
+is the DOM-free semantic SDK channel, `window.jodooRuntime` owns components, all DOM
+and views, and `window.jodoo` / `window.jodooComponents` remain the addon component
+contracts. `runtime/index.js` injects `DOMParser` and `localStorage` into the SDK.
 
 ## Runtime (`addons/web/static/runtime/`)
 
 | Module | Export |
 | :--- | :--- |
 | `component.js` | `Component`: props, state, `mount`/`mountInto`/`unmount`, child composition, `delegate`, region-wise `patchHtml`, bus cleanup |
-| `registry.js` | `RuntimeRegistry`: sequence-ordered registries for components, views, widgets, renderers, actions, formatters, error handlers and shell surfaces |
+| `registry.js` | `RuntimeRegistry`: compatibility adapters over canonical `sdk.registry` categories |
 | `store.js` | `Store`, `ComposedStore`, `ViewStore`, `AsyncGate`: composable state and one scoped async generation authority |
 | `widgets.js` | Field widgets: `html` / `read` / `format` / `register` / `get` |
-| `view.js` | `ViewComponent` + `ViewBuilder`: IR fields, domain, aggregates, modifiers, object buttons |
-| `shell.js` | `SHELL_SURFACES`, `CORE_SHELL_SURFACES`, `missingCoreShellSurfaces`, `ShellOutlet` / `installShellOutlets`, `resolveViewSurface` / `resolveClientActionSurface`, `buildFallbackUrl` / `handoffToFallback`, `NotificationCenter`, `extractSessionState` |
+| `view.js` | `View` / `WithSearch` / `Controller` / `ViewBuilder`: OWCS view identity stack, IR fields, modifiers, object buttons |
+| `shell.js` | `SHELL_SURFACES`, `CORE_SHELL_SURFACES`, `missingCoreShellSurfaces`, `ShellOutlet` / `installShellOutlets`, `resolveViewSurface` / `resolveClientActionSurface`, `buildFallbackUrl` / `handoffToFallback`, `NotificationCenter`, `extractSessionState`, `CommandPalette`, `Drawer`, `Theme`, `ShellUi`, `enrichSearchSpec` |
 | `menu.js` | `MenuTree`: flat Odoo menu map -> apps, subsections, actionable items, action-id lookup |
 | `chrome.js` | `AppsGrid`, `MenuNav`, `TabBar`, `ViewSwitcher`, `ShellChrome`: composable shell chrome child components |
 | `search-view.js`, `list-view.js`, `form-view.js`, `kanban-view.js`, `chart-view.js` | Concrete view components (`search`, `list`, `form`, `kanban`, `graph`, `pivot`, `calendar`, `dashboard`) |

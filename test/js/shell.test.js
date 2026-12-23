@@ -37,37 +37,18 @@ test("ShellRegistry collects progressive surfaces in registration order", () => 
   assert.throws(() => shell.register("unknown", "a", () => 1), /unknown surface/);
 });
 
-test("CommandPalette ranks registered commands and executes selection", () => {
+test("SDK shell stays DOM-free while Skeleton and EmptyState produce escaped accessible markup", () => {
   const sdk = loadSdk();
-  const palette = new sdk.Shell.CommandPalette();
-  const executed = [];
-  palette.register({ id: "todo", title: "Open To-Do", category: "Apps", keywords: ["tasks"], run: () => executed.push("todo") });
-  palette.register({ id: "theme", title: "Toggle Theme", category: "Settings", keywords: ["dark"], run: () => executed.push("theme") });
-  assert.deepEqual(palette.query("dark").map((c) => c.id), ["theme"]);
-  assert.deepEqual(palette.query("open").map((c) => c.id), ["todo"]);
-  assert.equal(palette.query("nonexistent").length, 0);
-  palette.open();
-  assert.equal(palette.isOpen(), true);
-  palette.execute("todo");
-  assert.deepEqual(executed, ["todo"]);
-  palette.close();
-  assert.equal(palette.isOpen(), false);
-  assert.throws(() => palette.register({ id: "bad" }), /invalid command/);
-});
-
-test("Theme persists selection and Skeleton and EmptyState produce escaped accessible markup", () => {
-  const sdk = loadSdk();
+  const source = require("node:fs").readFileSync(
+    require("node:path").join(__dirname, "../../addons/web/static/sdk/shell.js"), "utf8");
+  assert.ok(!/\bdocument\b|\blocalStorage\b|\bDOMParser\b/.test(source),
+    "SDK shell must not depend on browser DOM globals");
+  for (const name of ["CommandPalette", "Drawer", "Theme"])
+    assert.equal(sdk.Shell[name], undefined, name + " belongs in runtime");
   const html = sdk.Shell.Skeleton.html(3);
   assert.ok(html.includes('aria-busy="true"'));
   assert.equal((html.match(/skeleton-line/g) || []).length, 3);
   const empty = sdk.Shell.EmptyState.html("<No records>", "Try another filter");
   assert.ok(empty.includes("&lt;No records&gt;"));
   assert.ok(!empty.includes("<No records>"));
-  const theme = new sdk.Shell.Theme();
-  assert.equal(theme.current(), "light");
-  theme.toggle();
-  assert.equal(theme.current(), "dark");
-  assert.equal(global.localStorage.getItem("jodoo_theme"), "dark");
-  theme.set("light");
-  assert.equal(theme.current(), "light");
 });

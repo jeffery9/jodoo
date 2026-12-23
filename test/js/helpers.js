@@ -108,6 +108,9 @@ function loadSdk() {
     delete require.cache[require.resolve(file)];
     require(file);
   }
+  // Mirror runtime/index.js DOM capability injection for the semantic SDK.
+  global.jodooSDK.ArchCompiler.setParser((xml) => new MiniDOMParser().parseFromString(xml));
+  global.jodooSDK.SessionManager.setStorage(global.localStorage);
   return global.jodooSDK;
 }
 

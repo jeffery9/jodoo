@@ -29,9 +29,6 @@
       runtime.registerViewDescription(name, value, options);
       return true;
     }
-    if ((kind === "action" || kind === "actions") && typeof value === "object"
-        && value !== null && typeof value.mount === "function")
-      sdk.registry.category("actions").add(name, value, { force: true });
     if ((kind === "action_handler" || kind === "actionHandlers")
         && typeof value === "function" && svc.actions)
       svc.actions.registerActionHandler(name, value);

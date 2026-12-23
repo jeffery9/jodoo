@@ -3,6 +3,16 @@
   const sdk = window.jodooSDK = window.jodooSDK || {};
   const MODIFIER_KEYS = new Set(sdk.Modifier.MODIFIER_ATTRIBUTE_KEYS);
   const cache = new Map();
+  let parser = null;
+
+  /** Runtime injects DOMParser; the semantic SDK never touches DOM globals. */
+  function setParser(parse) {
+    if (parse !== null && typeof parse !== "function")
+      throw new Error("arch parser must be a function");
+    parser = parse;
+    cache.clear();
+    return ArchCompiler;
+  }
 
   /** Hydrates a semantic IR node with compiled modifiers and directive metadata. */
   function hydrate(ir) {
@@ -74,9 +84,11 @@
       if (ir && typeof ir === "object") return this.fromIr(ir);
       if (!xml || typeof xml !== "string" || !xml.trim()) return null;
       if (cache.has(xml)) return cache.get(xml);
-      const doc = new DOMParser().parseFromString(xml, "application/xml");
-      const root = doc.documentElement;
-      if (!root || doc.getElementsByTagName("parsererror").length) return null;
+      if (typeof parser !== "function") return null;
+      const doc = parser(xml);
+      const root = doc && doc.documentElement;
+      if (!root || (doc.getElementsByTagName
+          && doc.getElementsByTagName("parsererror").length)) return null;
       const compiled = transform(root);
       if (cache.size >= 512) cache.clear();
       cache.set(xml, compiled);
@@ -171,7 +183,8 @@
         out.groups.push({ label: "", fields: out.fields.slice() });
       return out;
     },
-    walk: walk
+    walk: walk,
+    setParser: setParser
   };
 
   sdk.ArchCompiler = ArchCompiler;

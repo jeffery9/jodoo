@@ -2,11 +2,15 @@
   "use strict";
   const sdk = window.jodooSDK = window.jodooSDK || {};
 
+  let defaultStorage = null;
+
   /** Holds the caller identity and broadcasts uid changes to the shell. */
   class SessionManager {
-    constructor(client, bus) {
+    constructor(client, bus, options) {
+      const opts = options || {};
       this.client = client;
       this.bus = bus || new sdk.EventBus();
+      this.storage = "storage" in opts ? opts.storage : defaultStorage;
       this.uid = Number(client && client.uid) || 1;
       this.name = null;
       this.companyId = null;
@@ -32,9 +36,17 @@
       await this.client.setUid(next);
       this.uid = next;
       this.client.uid = next;
-      try { localStorage.setItem("jodoo_uid", String(next)); } catch (e) { /* storage may be unavailable */ }
+      try {
+        if (this.storage) this.storage.setItem("jodoo_uid", String(next));
+      } catch (e) { /* storage may be unavailable */ }
       this.bus.emit("session:changed", this);
       return this;
+    }
+
+    /** Runtime injects browser localStorage; SDK never accesses the global directly. */
+    static setStorage(storage) {
+      defaultStorage = storage === undefined ? null : storage;
+      return SessionManager;
     }
   }
 

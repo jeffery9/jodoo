@@ -80,3 +80,14 @@ test("ArchCompiler.layout returns ordered field columns for list and kanban IR",
   assert.deepEqual(layout.fields.map((f) => f.name), ["name", "state"]);
   assert.equal(layout.groups.length, 0);
 });
+
+test("ArchCompiler requires an injected parser for XML while semantic IR stays available", () => {
+  const sdk = loadSdk();
+  const ir = { tag: "form", children: [{ tag: "field", attrs: { name: "name" } }] };
+  sdk.ArchCompiler.setParser(null);
+  assert.equal(sdk.ArchCompiler.compile("<form><field name=\"name\"/></form>"), null);
+  assert.deepEqual(sdk.ArchCompiler.fields(sdk.ArchCompiler.fromIr(ir)), ["name"]);
+  sdk.ArchCompiler.setParser((xml) => new global.DOMParser().parseFromString(xml));
+  assert.ok(sdk.ArchCompiler.compile("<form><field name=\"name\"/></form>"));
+  assert.throws(() => sdk.ArchCompiler.setParser("xml"), /parser must be a function/);
+});

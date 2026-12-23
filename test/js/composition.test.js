@@ -212,6 +212,70 @@ test("ActionContainer, ControlPanel and Cog compose the Odoo action chrome", () 
     assert.equal(typeof container[method], "function", "ActionContainer must provide " + method);
 });
 
+test("Runtime registries are canonical registry adapters with one source of truth", () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sdk;
+  const runtime = h.sandbox.jodooRuntime;
+  assert.equal(runtime.formatterRegistry.canonical, sdk.registry.category("formatters"));
+  assert.equal(runtime.widgetRegistry.canonical, sdk.registry.category("fields"));
+  assert.equal(runtime.actionRegistry.canonical, sdk.registry.category("actions"));
+  assert.equal(runtime.rendererRegistry.canonical, sdk.registry.category("renderers"));
+  assert.equal(runtime.errorHandlerRegistry.canonical, sdk.registry.category("error_handlers"));
+  assert.equal(runtime.shellSurfaceRegistry.canonical, sdk.registry.category("shell_surfaces"));
+  assert.equal(runtime.cogRegistry.canonical, sdk.registry.category("cog_actions"));
+  const before = runtime.formatterRegistry.version;
+  sdk.registry.category("formatters").add("custom_fmt", () => "CUSTOM", { sequence: 5 });
+  assert.equal(runtime.formatterRegistry.find("custom_fmt")(), "CUSTOM");
+  assert.equal(runtime.formatterRegistry.keys()[0], "custom_fmt");
+  assert.equal(runtime.formatterRegistry.version, before + 1);
+  runtime.widgetRegistry.add("custom_widget", { html: () => "w" }, { sequence: 1 });
+  assert.equal(sdk.registry.category("fields").get("custom_widget").html(), "w");
+  assert.equal(runtime.actionRegistry.has("web.dashboard"), false);
+  sdk.registry.category("actions").add("custom.action", { mount() {} });
+  assert.equal(runtime.actionRegistry.find("custom.action").mount instanceof Function, true);
+  assert.equal(runtime.formatterRegistry.sequenceOf("custom_fmt"), 5);
+});
+
+test("CommandPalette ranks registered commands and executes selection", () => {
+  const h = createHarness({ deferApp: true });
+  const palette = new h.sandbox.jodooRuntime.CommandPalette({ root: h.byId("command-palette") });
+  const executed = [];
+  palette.register({ id: "todo", title: "Open To-Do", category: "Apps", keywords: ["tasks"], run: () => executed.push("todo") });
+  palette.register({ id: "theme", title: "Toggle Theme", category: "Settings", keywords: ["dark"], run: () => executed.push("theme") });
+  assert.deepEqual(JSON.parse(JSON.stringify(palette.query("dark").map((c) => c.id))), ["theme"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(palette.query("open").map((c) => c.id))), ["todo"]);
+  assert.equal(palette.query("nonexistent").length, 0);
+  palette.open();
+  assert.equal(palette.isOpen(), true);
+  assert.match(h.html("command-palette"), /data-command="todo"/);
+  palette.execute("todo");
+  assert.deepEqual(executed, ["todo"]);
+  palette.close();
+  assert.equal(palette.isOpen(), false);
+  assert.throws(() => palette.register({ id: "bad" }), /invalid command/);
+});
+
+test("Theme persists selection in runtime and Drawer renders escaped accessible content", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const theme = new runtime.Theme();
+  assert.equal(theme.current(), "light");
+  theme.toggle();
+  assert.equal(theme.current(), "dark");
+  assert.equal(h.sandbox.localStorage.getItem("jodoo_theme"), "dark");
+  theme.set("light");
+  assert.equal(theme.current(), "light");
+  const drawer = new runtime.Drawer({ root: h.byId("drawer") });
+  drawer.open("<Details>", "<p>Safe body</p>");
+  assert.equal(drawer.isOpen(), true);
+  assert.equal(h.byId("drawer").querySelector("h3").textContent, "<Details>");
+  assert.equal(h.byId("drawer").querySelector("details"), null,
+    "drawer title must be escaped text, not parsed markup");
+  assert.match(h.html("drawer"), /drawer-close/);
+  drawer.close();
+  assert.equal(drawer.isOpen(), false);
+});
+
 test("Cog hides selection-dependent items and warns on unknown items", () => {
   const h = createHarness({ deferApp: true });
   const runtime = h.sandbox.jodooRuntime;

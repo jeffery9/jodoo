@@ -528,8 +528,10 @@ public class WebClientBddTest {
     public void clientScriptCompleteness() {
         String js = get("/web/app.js", null).body();
         for (String token : List.of("list", "form", "search", "kanban", "graph", "pivot", "calendar",
-                "/web/session", "/web/action/load", "/web/dataset/call_kw", "escapeHtml"))
+                "/web/session", "/web/dataset/call_kw", "escapeHtml"))
             isTrue(js.contains(token), "missing client capability: " + token);
+        isTrue(get("/web/runtime/shell.js", null).body().contains("/web/action/load"),
+                "runtime shell must load menu actions");
     }
 
     @Test("Given the installed web application; when I request the shell and SDK modules; then the layered webclient SDK is loaded and self-contained")
@@ -681,9 +683,11 @@ public class WebClientBddTest {
     @Test("Given an installed web application; when I request the client script; then view state is hashed and async renders are guarded")
     public void hashRoutingAndRenderGuard() {
         String app = get("/web/app.js", null).body();
-        for (String token : List.of("encodeHash", "readHash", "applyHash", "hashchange",
+        for (String token : List.of("encodeHash", "readHash", "applyHash",
                 "history.replaceState", "AsyncGate", "noteGeneration", "watchGeneration"))
             isTrue(app.contains(token), "missing routing or guard capability: " + token);
+        isTrue(get("/web/runtime/shell.js", null).body().contains("hashchange"),
+                "runtime shell must bind hash routing");
         String view = get("/web/runtime/view.js", null).body();
         isTrue(view.contains("renderToken") && view.contains("isCurrentToken"),
                 "async generation tokens must be owned by the runtime view builder");
@@ -756,8 +760,9 @@ public class WebClientBddTest {
             isTrue(sdk.contains(token), "missing onchange SDK capability: " + token);
         String app = WebBackend.js();
         String form = Files.readString(Path.of("addons/web/static/runtime/form-view.js"));
-        for (String token : List.of("onchangeManager", "onchange:warning"))
-            isTrue(app.contains(token), "missing shell onchange integration: " + token);
+        isTrue(app.contains("onchangeManager"), "missing shell onchange integration");
+        isTrue(get("/web/runtime/shell.js", null).body().contains("onchange:warning"),
+                "runtime shell must surface onchange warnings");
         for (String token : List.of("onchange.run", "registerOnchange", "field-change"))
             isTrue(form.contains(token), "missing runtime form onchange integration: " + token);
         isTrue(runtime.contains("form edits trigger onchange"),
@@ -869,9 +874,11 @@ public class WebClientBddTest {
     @Test("Given the webclient source tree and the unified verification script; when I run the executable browser application harness; then debounced search, CSV export and notification history work")
     public void debouncedSearchCsvExportAndNotificationHistory() throws Exception {
         String app = WebBackend.js();
-        for (String token : List.of("searchTimer", "setTimeout", "showNotifications", "notifications",
+        isTrue(app.contains("notifications"), "composition root must provide notification history");
+        String shellUi = get("/web/runtime/shell.js", null).body();
+        for (String token : List.of("searchTimer", "setTimeout", "showNotifications",
                 "notification-open", "download"))
-            isTrue(app.contains(token), "missing shell search or notification capability: " + token);
+            isTrue(shellUi.contains(token), "missing shell search or notification capability: " + token);
         String list = Files.readString(Path.of("addons/web/static/runtime/list-view.js"));
         for (String token : List.of("export-csv", "exportCsv", "this.model + \".csv\"", "\\uFEFF"))
             isTrue(list.contains(token), "missing list CSV export capability: " + token);
@@ -893,7 +900,7 @@ public class WebClientBddTest {
                 "app opens a form and saves edited values through dataset call_kw",
                 "app hydrates from the SSR payload without bootstrap RPC"))
             isTrue(runtime.contains(token), "missing executable runtime test: " + token);
-        isTrue(app.indexOf("const $ =") < app.indexOf("new sdk.Shell.CommandPalette"),
+        isTrue(app.indexOf("const $ =") < app.indexOf("new runtime.CommandPalette"),
                 "shell helpers must be initialized before constructing shell components");
     }
 
@@ -908,12 +915,21 @@ public class WebClientBddTest {
         int appPos = html.indexOf("/web/app.js");
         isTrue(search > 0 && shellPos > search && shellPos < loader && loader < appPos,
                 "shell must load search.js after search and before loader.js and app.js");
-        for (String token : List.of("ServiceContainer", "ShellRegistry", "CommandPalette",
-                "Drawer", "Theme", "Skeleton", "EmptyState", "sdk.services", "sdk.shell", "aria-busy"))
+        for (String token : List.of("ServiceContainer", "ShellRegistry",
+                "Skeleton", "EmptyState", "sdk.services", "sdk.shell", "aria-busy"))
             isTrue(shell.contains(token), "missing shell SDK capability: " + token);
-        for (String token : List.of("services.register", "shell.register", "palette.register",
-                "palette.open", "theme.init", "sdk.define(\"web.shell\"" ))
+        isTrue(!shell.contains("document") && !shell.contains("localStorage")
+                && !shell.contains("DOMParser"),
+                "shell SDK must stay DOM-free");
+        String runtimeShell = get("/web/runtime/shell.js", null).body();
+        for (String token : List.of("class CommandPalette", "class Drawer", "class Theme"))
+            isTrue(runtimeShell.contains(token), "missing runtime shell widget: " + token);
+        for (String token : List.of("services.register", "shell.register",
+                "theme.init", "sdk.define(\"web.shell\""))
             isTrue(app.contains(token), "missing shell integration: " + token);
+        String shellUi = get("/web/runtime/shell.js", null).body();
+        for (String token : List.of("palette.register", "palette.open"))
+            isTrue(shellUi.contains(token), "missing runtime command palette integration: " + token);
         isTrue(!shell.contains("eval(") && !shell.contains("new Function"),
                 "shell SDK must not evaluate dynamic code");
     }
@@ -932,9 +948,10 @@ public class WebClientBddTest {
                 ".palette", ".drawer", ".skeleton", ".empty-state", "prefers-reduced-motion",
                 ":focus-visible"))
             isTrue(css.contains(token), "missing modern design capability: " + token);
+        String shellUi = get("/web/runtime/shell.js", null).body();
         for (String token : List.of("theme.toggle", "palette.toggle", "drawer.open",
                 "EmptyState.html"))
-            isTrue(app.contains(token), "missing modern application capability: " + token);
+            isTrue(shellUi.contains(token), "missing modern shell UI capability: " + token);
         isTrue(get("/web/runtime/action-container.js", null).body().contains("Skeleton.html"),
                 "action container must render the loading skeleton");
     }
@@ -1129,9 +1146,13 @@ public class WebClientBddTest {
                 "clearAll", "extractSessionState", "home_action_id", "allowed_companies"))
             isTrue(shell.contains(token), "missing absorbed shell contract: " + token);
         String app = WebBackend.js();
-        for (String token : List.of("NotificationCenter", "data-action=\"mark-read\"",
-                "data-action=\"clear-notifications\"", "state.sessionInfo"))
+        for (String token : List.of("NotificationCenter", "state.sessionInfo",
+                "new runtime.ShellUi("))
             isTrue(app.contains(token), "missing app notification center integration: " + token);
+        String shellUi = get("/web/runtime/shell.js", null).body();
+        for (String token : List.of("data-action=\"mark-read\"",
+                "data-action=\"clear-notifications\""))
+            isTrue(shellUi.contains(token), "missing runtime notification center action: " + token);
         String runtimeTests = Files.readString(Path.of("test/js/runtime.test.js"));
         isTrue(runtimeTests.contains("NotificationCenter and session metadata extraction"),
                 "runtime suite must exercise notifications and session metadata");
@@ -1233,8 +1254,11 @@ public class WebClientBddTest {
         isTrue(shell.contains("o_user_menu") && navbar.contains("my-profile"),
                 "navbar user menu must expose the My Profile action");
         String app = WebBackend.js();
-        isTrue(app.contains("openMyProfile") && app.contains("/web/profile"),
-                "missing My Profile client integration");
+        String shellUi = get("/web/runtime/shell.js", null).body();
+        isTrue(shellUi.contains("openMyProfile") && shellUi.contains("/web/profile"),
+                "missing My Profile runtime integration");
+        isTrue(app.contains("new runtime.ShellUi("),
+                "composition root must install the runtime shell UI");
         String form = get("/web/runtime/form-view.js", null).body();
         isTrue(form.contains("meta.readonly") && form.contains("meta.compute"),
                 "computed fields must stay read-only in browser forms");

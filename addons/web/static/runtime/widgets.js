@@ -125,8 +125,6 @@
 
   /* --- OWCS §13.1 field_format_registry: canonical formatter exports and 22 keys --- */
   const formatters = Object.create(null);
-  const sdk = window.jodooSDK;
-  const canonicalFormatters = sdk && sdk.registry ? sdk.registry.category("formatters") : null;
 
   function isEmpty(value) { return value === null || value === undefined || value === ""; }
   function extractOptions(spec) {
@@ -202,16 +200,13 @@
     reference: formatters.formatReference, selection: formatters.formatSelection,
     text: formatters.formatText
   };
-  for (const [key, fn] of Object.entries(FORMATTER_KEYS)) {
-    runtime.formatterRegistry.add(key, fn);
-    if (canonicalFormatters) canonicalFormatters.add(key, fn, { force: true });
-  }
+  for (const [key, fn] of Object.entries(FORMATTER_KEYS))
+    runtime.formatterRegistry.add(key, fn, { force: true });
 
   format = function format(value, meta) {
     if (value === null || value === undefined || value === "") return "";
     const m = meta || {};
-    const formatter = (canonicalFormatters && canonicalFormatters.get(m.type))
-      || runtime.formatterRegistry.find(m.type);
+    const formatter = runtime.formatterRegistry.find(m.type);
     if (typeof formatter === "function") return formatter(value, m, extractOptions(meta));
     return String(value);
   };

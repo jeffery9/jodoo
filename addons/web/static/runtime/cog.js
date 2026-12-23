@@ -4,7 +4,7 @@
   const escapeHtml = runtime.escapeHtml;
 
   /** Ordered registry of cog menu items; addons contribute through sequence. */
-  runtime.cogRegistry = new runtime.RuntimeRegistry("cog action");
+  runtime.cogRegistry = new runtime.RuntimeRegistry("cog action", "cog_actions");
 
   /** Odoo action menu (cog): built-in record actions plus registered extensions. */
   class Cog extends runtime.Component {

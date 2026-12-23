@@ -817,7 +817,8 @@ public class AddonsBddTest {
         String form = String.valueOf(((Map<?, ?>) descriptors.get("form")).get("arch"));
         isTrue(form.contains("name=\"action_mark_high\""));
         isTrue(form.contains("name=\"action_archive\""));
-        isTrue(WebBackend.js().contains("data-object-button") && WebBackend.js().contains("callKw"));
+        isTrue(WebBackend.js().contains("callKw")
+                && app.handle("GET", "/web/runtime/view.js", null).body().contains("data-object-button"));
         WebApp.Response called = callKw("todo.task", "action_mark_high", "[[" + id + "]]");
         eq(called.status(), 200);
         eq(env().read("todo.task", id, "priority"), "high");

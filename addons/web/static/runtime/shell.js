@@ -30,7 +30,7 @@
   const HANDOFF_GUARD_WINDOW_MS = 5000;
 
   /** Ordered shell surface registry; addons can override a surface with sequence. */
-  const shellSurfaceRegistry = new runtime.RuntimeRegistry("shell_surface");
+  const shellSurfaceRegistry = new runtime.RuntimeRegistry("shell_surface", "shell_surfaces");
 
   function registerShellSurface(id, entry, options) {
     if (typeof id !== "string" || !id) return false;
@@ -48,7 +48,7 @@
     const entries = shellSurfaceRegistry.getEntries().filter(([key]) => key === id);
     if (!entries.length) return null;
     const [key, entry] = entries[entries.length - 1];
-    return { id: key, entry, sequence: shellSurfaceRegistry.sequences.get(key) };
+    return { id: key, entry, sequence: shellSurfaceRegistry.sequenceOf(key) };
   }
   function renderSurface(id, context) {
     const resolved = resolveSurface(id);
@@ -304,6 +304,524 @@
     };
   }
 
+  /** Searchable command palette with no dynamic code evaluation (runtime DOM surface). */
+  class CommandPalette {
+    constructor(options) {
+      const opts = options || {};
+      this.commands = new Map();
+      this.root = opts.root || null;
+      this.queryText = "";
+      this.activeIndex = 0;
+      this.opened = false;
+      this.onSelect = opts.onSelect || null;
+    }
+
+    register(command) {
+      if (!command || typeof command.id !== "string" || !command.id
+          || typeof command.title !== "string" || !command.title
+          || typeof command.run !== "function")
+        throw new Error("invalid command");
+      this.commands.set(command.id, command);
+      return this;
+    }
+
+    unregister(id) { return this.commands.delete(id); }
+
+    query(text) {
+      const terms = String(text || "").toLowerCase().trim().split(/\s+/).filter(Boolean);
+      const scored = [];
+      for (const cmd of this.commands.values()) {
+        const hay = [cmd.title, cmd.category || "", (cmd.keywords || []).join(" ")]
+          .join(" ").toLowerCase();
+        let score = 0;
+        let matched = true;
+        for (const term of terms) {
+          if (!hay.includes(term)) { matched = false; break; }
+          score += cmd.title.toLowerCase().includes(term) ? 3 : 1;
+        }
+        if (matched) scored.push({ command: cmd, score: score });
+      }
+      scored.sort((a, b) => b.score - a.score
+        || a.command.title.localeCompare(b.command.title));
+      return scored.map((s) => s.command);
+    }
+
+    open() {
+      this.opened = true;
+      this.queryText = "";
+      this.activeIndex = 0;
+      this.render();
+      return this;
+    }
+
+    close() {
+      this.opened = false;
+      if (this.root) this.root.hidden = true;
+      return this;
+    }
+
+    toggle() { return this.opened ? this.close() : this.open(); }
+    isOpen() { return this.opened; }
+
+    search(text) {
+      this.queryText = String(text || "");
+      this.activeIndex = 0;
+      this.render();
+      return this.query(this.queryText);
+    }
+
+    move(delta) {
+      const matches = this.query(this.queryText);
+      if (!matches.length) return;
+      this.activeIndex = (this.activeIndex + delta + matches.length) % matches.length;
+      this.render();
+    }
+
+    execute(id) {
+      const cmd = typeof id === "string"
+        ? this.commands.get(id) : this.query(this.queryText)[this.activeIndex];
+      if (!cmd) return false;
+      this.close();
+      cmd.run();
+      if (this.onSelect) this.onSelect(cmd);
+      return true;
+    }
+
+    render() {
+      const root = this.root || (typeof document !== "undefined"
+        ? document.getElementById("command-palette") : null);
+      if (!root || !this.opened) return;
+      this.root = root;
+      const matches = this.query(this.queryText);
+      const options = matches.map((cmd, i) =>
+        '<button type="button" role="option" aria-selected="' + (i === this.activeIndex) + '"'
+        + ' class="palette-item' + (i === this.activeIndex ? " active" : "") + '"'
+        + ' data-command="' + escapeHtml(cmd.id) + '">'
+        + '<span>' + escapeHtml(cmd.title) + "</span>"
+        + '<small>' + escapeHtml(cmd.category || "") + "</small></button>").join("");
+      root.innerHTML = '<div class="palette-dialog">'
+        + '<input class="palette-input" type="search" role="combobox"'
+        + ' aria-expanded="true" aria-controls="command-palette-list"'
+        + ' placeholder="Search commands..." value="' + escapeHtml(this.queryText) + '">'
+        + '<div id="command-palette-list" class="palette-list" role="listbox">'
+        + (options || '<div class="empty-state">No matching commands</div>')
+        + "</div></div>";
+      root.hidden = false;
+      const input = root.querySelector(".palette-input");
+      if (input && typeof input.focus === "function") input.focus();
+    }
+  }
+
+  /** Accessible side drawer for contextual details without losing shell state. */
+  class Drawer {
+    constructor(options) {
+      const opts = options || {};
+      this.root = opts.root || null;
+      this.opened = false;
+      this.restoreFocus = null;
+    }
+
+    open(title, content) {
+      const root = this.root || (typeof document !== "undefined"
+        ? document.getElementById("drawer") : null);
+      if (!root) return this;
+      this.root = root;
+      this.restoreFocus = typeof document !== "undefined" ? document.activeElement : null;
+      root.innerHTML = '<div class="drawer-panel" role="document">'
+        + '<div class="drawer-header"><h3>' + escapeHtml(title) + "</h3>"
+        + '<button type="button" class="drawer-close" aria-label="Close drawer">&times;</button></div>'
+        + '<div class="drawer-body">' + (content || "") + "</div></div>";
+      root.hidden = false;
+      this.opened = true;
+      return this;
+    }
+
+    close() {
+      this.opened = false;
+      if (this.root) this.root.hidden = true;
+      if (this.restoreFocus && typeof this.restoreFocus.focus === "function")
+        this.restoreFocus.focus();
+      return this;
+    }
+
+    isOpen() { return this.opened; }
+  }
+
+  /** Light/dark theme controller persisted in local storage without inline scripts. */
+  class Theme {
+    constructor(options) {
+      const opts = options || {};
+      this.storage = opts.storage !== undefined ? opts.storage
+        : (typeof localStorage !== "undefined" ? localStorage : null);
+      this.doc = opts.document !== undefined ? opts.document
+        : (typeof document !== "undefined" ? document : null);
+      this.stored = this.storage ? this.storage.getItem("jodoo_theme") : null;
+      this.value = this.stored === "dark" ? "dark" : "light";
+    }
+
+    init() { return this.set(this.value); }
+    current() { return this.value; }
+
+    set(theme) {
+      this.value = theme === "dark" ? "dark" : "light";
+      if (this.storage) this.storage.setItem("jodoo_theme", this.value);
+      if (this.doc && this.doc.documentElement)
+        this.doc.documentElement.setAttribute("data-theme", this.value);
+      return this.value;
+    }
+
+    toggle() { return this.set(this.value === "dark" ? "light" : "dark"); }
+  }
+
+  /** DOM-bound shell interactions owned by runtime; app.js only composes this object. */
+  class ShellUi {
+    constructor(config) {
+      this.cfg = config || {};
+      this.searchTimer = null;
+      this.profileBuilder = null;
+      this._bind();
+    }
+
+    get $() { return this.cfg.$; }
+    get state() { return this.cfg.state; }
+    get notifications() { return this.cfg.notifications; }
+    get bus() { return this.cfg.bus; }
+
+    notify(message, level) {
+      const entry = this.notifications.push(message, level);
+      this.bus.emit("notify", entry);
+      return entry;
+    }
+    fail(e) { return this.notify(e && e.message ? e.message : e, "error"); }
+
+    setAppDrawer(open) {
+      const layout = this.cfg.document.querySelector(".o_web_client");
+      if (layout) layout.classList.toggle("o_app_drawer_open", !!open);
+    }
+
+    showApps() {
+      const cfg = this.cfg;
+      cfg.state.activeApp = null;
+      cfg.state.action = null;
+      cfg.state.actionName = null;
+      this.$("apps").hidden = false;
+      this.setAppDrawer(true);
+      this.$("crumb").textContent = "Applications";
+      cfg.actionContainer.setAction(null, "Applications");
+      cfg.chrome.refresh();
+      cfg.history.replaceState(null, "", cfg.location.pathname + cfg.location.search);
+    }
+
+    selectApp(app) {
+      const cfg = this.cfg;
+      cfg.state.activeApp = app;
+      this.$("apps").hidden = true;
+      this.setAppDrawer(false);
+      this.$("crumb").textContent = app.name;
+      cfg.actionContainer.setAction(null, app.name);
+      cfg.chrome.refresh();
+      const tree = cfg.menuTree();
+      const parsed = tree.apps.find((a) => String(a.id) === String(app.menuId)
+        || a.name === app.name);
+      const item = tree.firstActionableItem(parsed);
+      if (item && item.action) this.openMenuAction(item.action, item.name);
+    }
+
+    openMenuAction(action, label) {
+      const cfg = this.cfg;
+      if (!action || !action.action_model || !action.action_id) return;
+      if (label) {
+        this.$("crumb").textContent = label;
+        cfg.state.actionName = label;
+        cfg.actionContainer.setAction(null, label);
+      }
+      cfg.state.action = null;
+      cfg.client.request("/web/action/load", {
+        action_model: action.action_model, action_id: action.action_id, uid: cfg.session.uid
+      }).then((act) => cfg.actions.doAction(act)).catch((e) => this.fail(e));
+    }
+
+    openMenu(menu) {
+      if (!menu || !menu.action_model || !menu.action_id) return;
+      this.openMenuAction({ action_model: menu.action_model, action_id: menu.action_id }, menu.name);
+    }
+
+    openView(model, modes, domain, options) {
+      this.setAppDrawer(false);
+      this.$("apps").hidden = true;
+      return this.cfg.actionContainer.openView(model, modes, domain, options);
+    }
+
+    renderActiveView(renderSearch) {
+      return this.cfg.actionContainer.renderActiveView(renderSearch);
+    }
+
+    openForm(model, id) {
+      const modal = this.$("modal");
+      modal.hidden = false;
+      const ctx = this.cfg.viewContext();
+      ctx.model = model;
+      ctx.resId = id;
+      this.cfg.formBuilder.mount("form", ctx, modal);
+    }
+
+    openMyProfile() {
+      const cfg = this.cfg;
+      const menu = this.$("user-menu");
+      if (menu) menu.removeAttribute("open");
+      if (!this.profileBuilder) {
+        // Profile edits whitelisted fields only; avoid res.users dataset onchange RPCs
+        // that non-superusers cannot run under record-level ACLs.
+        const profileEnv = {
+          get: (name) => name === "onchange"
+            ? { run: () => Promise.resolve(null) } : cfg.services.get(name),
+          has: (name) => cfg.services.has(name),
+          names: () => cfg.services.names()
+        };
+        this.profileBuilder = new runtime.ViewBuilder(profileEnv, cfg.gate);
+      }
+      return cfg.client.request("/web/profile", { uid: cfg.session.uid }).then((data) => {
+        const ir = data.ir ? cfg.sdk.ArchCompiler.compile(null, data.ir)
+          : cfg.sdk.ArchCompiler.compile(data.arch, null);
+        if (!ir) throw new Error("My Profile form is unavailable");
+        const modal = this.$("modal");
+        modal.hidden = false;
+        const ctx = cfg.viewContext();
+        ctx.model = "res.users";
+        ctx.resId = data.id || cfg.session.uid;
+        ctx.fields = data.fields || {};
+        ctx.irByType = Object.assign({}, cfg.state.ir, { form: ir });
+        ctx.dataset = Object.assign({}, cfg.dataset, {
+          searchRead: () => Promise.resolve({ records: [data], total: 1 })
+        });
+        ctx.client = Object.assign({}, cfg.client, {
+          callKw: (model, method, args, kwargs) => method === "write"
+            ? cfg.client.request("/web/profile",
+              { uid: cfg.session.uid, values: (args && args[1]) || {} }, "POST")
+            : cfg.client.callKw(model, method, args, kwargs)
+        });
+        this.profileBuilder.mount("form", ctx, modal);
+        return data;
+      }).catch((e) => this.fail(e));
+    }
+
+    updateNotificationBadge() {
+      const badge = this.$("notification-count");
+      if (badge) badge.textContent = String(this.notifications.unreadCount);
+    }
+
+    showNotifications() {
+      const entries = this.notifications.entries();
+      const body = '<div class="o_notification_actions">'
+        + '<button type="button" data-action="mark-read">Mark all as read</button>'
+        + '<button type="button" data-action="clear-notifications">Clear all</button>'
+        + "</div>"
+        + (entries.length
+          ? entries.slice().reverse().map((n) =>
+            '<div class="toast ' + escapeHtml(n.level) + '" data-notification-id="' + n.id + '">'
+            + (n.read ? "" : '<span class="unread-dot" aria-label="unread"></span>')
+            + escapeHtml(n.message) + (n.time ? '<time>' + escapeHtml(n.time) + "</time>" : "")
+            + "</div>").join("")
+          : sdk.Shell.EmptyState.html("No notifications", "Recent messages appear here."));
+      this.cfg.drawer.open("Notification center (" + this.notifications.unreadCount + " unread)", body);
+    }
+
+    registerShellCommands() {
+      const cfg = this.cfg;
+      cfg.palette.register({ id: "shell:apps", title: "Browse applications", category: "Shell",
+        keywords: ["home", "apps"], run: () => this.showApps() });
+      cfg.palette.register({ id: "shell:theme", title: "Toggle color theme", category: "Settings",
+        keywords: ["dark", "light"], run: () => cfg.theme.toggle() });
+      cfg.palette.register({ id: "shell:notifications", title: "Notification center", category: "Shell",
+        keywords: ["messages", "history"], run: () => this.showNotifications() });
+      cfg.palette.register({ id: "user:profile", title: "My Profile", category: "Settings",
+        keywords: ["account", "user", "preferences"], run: () => this.openMyProfile() });
+      for (const app of cfg.state.apps)
+        cfg.palette.register({ id: "app:" + app.name, title: app.name, category: "Applications",
+          keywords: [app.summary || "", app.category || ""], run: () => this.selectApp(app) });
+      const ids = (cfg.state.menus.root && cfg.state.menus.root.children) || [];
+      for (const id of ids) {
+        const menu = cfg.state.menus[id];
+        if (!menu || !menu.action_model || !menu.action_id) continue;
+        cfg.palette.register({ id: "menu:" + id, title: menu.name, category: "Menus",
+          keywords: [menu.name], run: () => this.openMenu(menu) });
+      }
+    }
+
+    bindHydratedDom() {
+      const cfg = this.cfg;
+      const root = this.$("content");
+      if (!root || root.dataset.ssr !== "1") return;
+      root.querySelectorAll("button[data-detail]").forEach((el) => {
+        el.addEventListener("click", () => {
+          const records = cfg.viewStore.get("records");
+          const rec = records.find((r) => String(r.id) === el.dataset.detail);
+          if (!rec) return;
+          const cols = Object.keys(cfg.state.fields).filter((k) => k !== "id"
+            && records.some((r) => r[k] !== undefined));
+          const rows = cols.map((k) => "<p><strong>" + escapeHtml(cfg.state.fields[k].string || k)
+            + ":</strong> " + escapeHtml(rec[k] == null ? "" : String(rec[k])) + "</p>").join("");
+          cfg.drawer.open(rec.name || "#" + rec.id, rows);
+        });
+      });
+      root.querySelectorAll("button[data-edit]").forEach((el) =>
+        el.addEventListener("click", () => this.openForm(cfg.state.model, Number(el.dataset.edit))));
+      const newBtn = root.querySelector("#new-record");
+      if (newBtn) newBtn.addEventListener("click", () => this.openForm(cfg.state.model, null));
+      root.querySelectorAll("th[data-sort]").forEach((el) =>
+        el.addEventListener("click", () => {
+          const col = el.dataset.sort;
+          cfg.state.order = cfg.state.order === col ? col + " desc" : col;
+          this.renderActiveView();
+        }));
+      this.bindHydratedObjectButtons(root);
+    }
+
+    bindHydratedObjectButtons(root) {
+      const cfg = this.cfg;
+      root.querySelectorAll("button[data-object-button]").forEach((el) => {
+        el.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const ids = el.hasAttribute("data-ids") ? JSON.parse(el.dataset.ids || "[]") : [];
+          cfg.dataset.callKw(cfg.state.model, el.dataset.objectButton, [ids],
+            { context: cfg.search.context }).then(() => {
+            this.notify(el.dataset.objectButton + " executed", "ok");
+            this.renderActiveView();
+          }).catch((err) => this.fail(err));
+        });
+      });
+    }
+
+    _bind() {
+      const cfg = this.cfg;
+      const $ = cfg.$;
+      cfg.bus.on("notify", (entry) => {
+        const box = $("notifications");
+        if (!box) return;
+        const item = cfg.document.createElement("div");
+        item.className = "toast " + entry.level;
+        item.textContent = entry.message;
+        box.appendChild(item);
+        cfg.setTimeout(() => item.remove(), 4000);
+        this.updateNotificationBadge();
+      });
+      cfg.bus.on("onchange:warning", (w) => {
+        this.notify(w && (w.message || w.title) ? (w.message || w.title) : "Warning", "warn");
+      });
+      cfg.bus.on("download", (file) => {
+        if (typeof Blob === "function" && typeof URL !== "undefined" && URL.createObjectURL) {
+          const url = URL.createObjectURL(new Blob([file.content], { type: file.mime }));
+          const link = cfg.document.createElement("a");
+          link.href = url;
+          link.download = file.filename;
+          cfg.document.body.appendChild(link);
+          link.click();
+          link.remove();
+          cfg.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+        this.notify("Exported " + file.filename, "ok");
+      });
+      $("drawer").addEventListener("click", (e) => {
+        const target = e.target && e.target.closest ? e.target.closest("[data-action]") : null;
+        if (!target) return;
+        if (target.dataset.action === "mark-read") {
+          this.notifications.markAllAsRead();
+          this.updateNotificationBadge();
+          this.showNotifications();
+        } else if (target.dataset.action === "clear-notifications") {
+          this.notifications.clearAll();
+          this.updateNotificationBadge();
+          this.showNotifications();
+        }
+      });
+      const bind = (id, type, handler) => {
+        const el = $(id);
+        if (el) el.addEventListener(type, handler);
+      };
+      bind("apps-toggle", "click", () => {
+        $("sidebar").classList.toggle("open");
+        this.showApps();
+      });
+      bind("command-open", "click", () => cfg.palette.open());
+      bind("theme-toggle", "click", () => cfg.theme.toggle());
+      bind("notification-open", "click", () => this.showNotifications());
+      bind("user-menu", "click", (e) => {
+        const item = e.target.closest && e.target.closest('[data-action="my-profile"]');
+        if (item) this.openMyProfile();
+      });
+      bind("command-palette", "click", (e) => {
+        if (e.target === $("command-palette")) return cfg.palette.close();
+        const item = e.target.closest("[data-command]");
+        if (item) cfg.palette.execute(item.dataset.command);
+      });
+      bind("command-palette", "input", (e) => {
+        if (e.target.classList.contains("palette-input")) cfg.palette.search(e.target.value);
+      });
+      bind("drawer", "click", (e) => {
+        if (e.target === $("drawer") || e.target.classList.contains("drawer-close"))
+          cfg.drawer.close();
+      });
+      bind("uid", "change", (e) => {
+        cfg.onUidChange(e.target.value);
+      });
+      cfg.document.addEventListener("input", (e) => {
+        if (!e.target || e.target.id !== "search-input") return;
+        if (this.searchTimer) cfg.clearTimeout(this.searchTimer);
+        const text = e.target.value;
+        this.searchTimer = cfg.setTimeout(() => {
+          cfg.search.setText(text);
+          this.renderActiveView(false);
+        }, 300);
+      });
+      cfg.window.addEventListener("hashchange", () => cfg.onHashChange());
+      cfg.document.addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === "k") {
+          e.preventDefault();
+          cfg.palette.toggle();
+        } else if (e.key === "Escape") {
+          cfg.palette.close();
+          cfg.drawer.close();
+          $("sidebar").classList.remove("open");
+        } else if (cfg.palette.isOpen() && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+          e.preventDefault();
+          cfg.palette.move(e.key === "ArrowDown" ? 1 : -1);
+        } else if (cfg.palette.isOpen() && e.key === "Enter") {
+          e.preventDefault();
+          cfg.palette.execute();
+        }
+      });
+    }
+  }
+
+  /** Odoo-style fallback filters and group-bys derived from field metadata. */
+  function enrichSearchSpec(search, fields) {
+    const meta = fields || {};
+    if (!search.spec.filters.length) {
+      for (const [name, field] of Object.entries(meta)) {
+        if (!field || field.type !== "selection" || !Array.isArray(field.selection)) continue;
+        const options = field.selection.map((s) => Array.isArray(s) ? [s[0], s[1] || s[0]] : [s, s]);
+        const label = field.string || name;
+        for (const [code, text] of options) {
+          if (!/^[a-zA-Z0-9_]+$/.test(String(code))) continue;
+          search.spec.filters.push({
+            name: "filter_" + name + "_" + code,
+            string: label + ": " + text,
+            domain: "[('" + name + "','=','" + code + "')]",
+            context: "", separator: "/", defaultFilter: false
+          });
+        }
+      }
+    }
+    if (!search.spec.groupbys.length) {
+      for (const [name, field] of Object.entries(meta)) {
+        if (!field || (field.type !== "selection" && field.type !== "many2one")) continue;
+        search.spec.groupbys.push({ name: name, string: field.string || name,
+          domain: "", context: "" });
+      }
+    }
+    return search;
+  }
+
   runtime.SHELL_SURFACES = SHELL_SURFACES;
   runtime.CORE_SHELL_SURFACES = CORE_SHELL_SURFACES;
   runtime.FALLBACK_QUERY_PARAM = FALLBACK_QUERY_PARAM;
@@ -335,5 +853,9 @@
   runtime.installShellOutlets = installShellOutlets;
   runtime.NotificationCenter = NotificationCenter;
   runtime.extractSessionState = extractSessionState;
-  void sdk;
+  runtime.CommandPalette = CommandPalette;
+  runtime.Drawer = Drawer;
+  runtime.Theme = Theme;
+  runtime.ShellUi = ShellUi;
+  runtime.enrichSearchSpec = enrichSearchSpec;
 })();

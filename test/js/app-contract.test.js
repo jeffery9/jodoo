@@ -36,17 +36,24 @@ test("Shell loads layered SDK, runtime and app in dependency order with strict C
 test("Shell keeps addon contracts while runtime owns components and view construction", () => {
   const app = readAsset("addons/web/static/app.js");
   for (const token of ["SearchManager", "DisplayNames", "search.setSearchIR",
-    "hashchange", "location.hash", "history.replaceState", "AsyncGate", "ViewStore",
-    "ShellChrome", "generation",
-    "/web/session", "/web/action/load", "/web/dataset/call_kw", "escapeHtml",
-    "jodoo-hydration", "hydrate(", "bindHydratedDom", "dataset.ssr",
+    "history.replaceState", "AsyncGate", "ViewStore",
+    "ShellChrome", "generation", "new runtime.ShellUi(",
+    "/web/session", "/web/dataset/call_kw", "escapeHtml",
+    "jodoo-hydration", "hydrate(", "bindHydratedDom",
     "wasmDomain.load", "sdk.define(\"web.wasm\"", "viewBuilder", "formBuilder",
     "window.jodooSDK", "window.jodoo =", "window.jodooComponents",
     'sdk.define("web.app"', 'sdk.define("web.rpc"', 'sdk.define("web.registry"',
     'sdk.define("web.fields"', 'sdk.define("web.renderers"'])
-    assert.ok(app.includes(token), "missing shell capability: " + token);
+    assert.ok(app.includes(token), "missing composition root capability: " + token);
   assert.ok(!app.includes("renderTabs(") && !app.includes("renderNav(")
-    && !app.includes("renderApps("), "shell chrome rendering must live in runtime");
+    && !app.includes("renderApps(") && !app.includes("addEventListener(\"keydown\""),
+    "shell chrome and DOM bindings must live in runtime");
+  const runtimeShell = readAsset("addons/web/static/runtime/shell.js");
+  for (const token of ["class ShellUi", "hashchange", "location", "searchTimer",
+    "setTimeout", "showNotifications", "registerShellCommands", "bindHydratedDom",
+    "dataset.ssr", "/web/profile", "theme.toggle", "palette.toggle", "drawer.open",
+    "EmptyState.html"])
+    assert.ok(runtimeShell.includes(token), "missing runtime shell UI: " + token);
   const store = readAsset("addons/web/static/runtime/store.js");
   const chrome = readAsset("addons/web/static/runtime/chrome.js");
   const view = readAsset("addons/web/static/runtime/view.js");
@@ -65,6 +72,24 @@ test("Shell keeps addon contracts while runtime owns components and view constru
     && form.includes("runtime.widgets.html"), "form component must use runtime widgets");
   assert.ok(list.includes("readGroup") && list.includes("exportCsv"),
     "list component must support grouping and CSV export");
+});
+
+test("Semantic SDK consumes browser DOM facilities only through runtime injection", () => {
+  const browserGlobals = /\bDOMParser\b|\blocalStorage\b|\bsessionStorage\b|document\.(getElementById|createElement|documentElement|activeElement|querySelector)/;
+  for (const name of SDK_ORDER) {
+    const code = readAsset("addons/web/static/sdk/" + name + ".js")
+      .replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+    assert.ok(!browserGlobals.test(code),
+      "SDK must not access browser globals directly: " + name);
+  }
+  const arch = readAsset("addons/web/static/sdk/arch.js");
+  assert.ok(arch.includes("setParser"), "ArchCompiler must accept an injected XML parser");
+  const session = readAsset("addons/web/static/sdk/session.js");
+  assert.ok(session.includes("setStorage") && session.includes("this.storage"),
+    "SessionManager must accept injected storage");
+  const runtime = readAsset("addons/web/static/runtime/index.js");
+  assert.ok(runtime.includes("ArchCompiler.setParser") && runtime.includes("SessionManager.setStorage"),
+    "runtime must inject DOM facilities into the SDK");
 });
 
 test("Browser assets stay self-contained without external URLs or dynamic code evaluation", () => {
