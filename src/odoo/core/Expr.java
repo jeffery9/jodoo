@@ -15,7 +15,13 @@ public final class Expr {
     @FunctionalInterface
     public interface Node { Object eval(Env env, String model, int id); }
 
-    public static Node parse(String src) { return new Parser(src).parseOr(); }
+    public static Node parse(String src) {
+        Parser p = new Parser(src);
+        Node node = p.parseOr();
+        if (!p.peek().equals("EOF"))
+            throw new IllegalArgumentException("trailing expression token: " + p.peek());
+        return node;
+    }
 
     private static final class Parser {
         private final List<String> tok = new ArrayList<>();
@@ -60,10 +66,11 @@ public final class Expr {
         private String peek() { return tok.get(p); }
         private String next() { return tok.get(p++); }
         private boolean eat(String s) { if (peek().equals(s)) { p++; return true; } return false; }
+        private boolean eatWord(String w) { if (peek().equals("ID:" + w)) { p++; return true; } return false; }
 
         Node parseOr() {
             Node left = parseAnd();
-            while (eat("or") || eat("||")) {
+            while (eatWord("or") || eat("||")) {
                 Node r = parseAnd();
                 Node l = left;
                 left = (env, m, id) -> Values.bool(l.eval(env, m, id)) || Values.bool(r.eval(env, m, id));
@@ -73,7 +80,7 @@ public final class Expr {
 
         Node parseAnd() {
             Node left = parseNot();
-            while (eat("and") || eat("&&")) {
+            while (eatWord("and") || eat("&&")) {
                 Node r = parseNot();
                 Node l = left;
                 left = (env, m, id) -> Values.bool(l.eval(env, m, id)) && Values.bool(r.eval(env, m, id));
@@ -82,7 +89,7 @@ public final class Expr {
         }
 
         Node parseNot() {
-            if (eat("not")) {
+            if (eatWord("not")) {
                 Node inner = parseNot();
                 return (env, m, id) -> !Values.bool(inner.eval(env, m, id));
             }

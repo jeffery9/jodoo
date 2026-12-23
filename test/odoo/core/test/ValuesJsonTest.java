@@ -1,0 +1,131 @@
+package odoo.core.test;
+
+import odoo.core.Env;
+import odoo.core.FieldDef;
+import odoo.core.FieldType;
+import odoo.core.Json;
+import odoo.core.Values;
+
+import java.util.List;
+import java.util.Map;
+
+import static odoo.core.test.Assert.*;
+
+/** Field value coercion, dot-path traversal and the JDK-only JSON codec. */
+public class ValuesJsonTest {
+
+    @Test("idsOf extracts integers from scalars and collections")
+    public void idsOf() {
+        eq(Values.idsOf(3), List.of(3));
+        eq(Values.idsOf(3L), List.of(3));
+        eq(Values.idsOf(List.of(1, 2L, "x", 4)), List.of(1, 2, 4));
+        eq(Values.idsOf(null), List.of());
+    }
+
+    @Test("num and bool follow Odoo-like loose conversions")
+    public void numAndBool() {
+        numEq(Values.num(7), 7);
+        numEq(Values.num(2.5), 2.5);
+        numEq(Values.num(true), 1);
+        numEq(Values.num(false), 0);
+        numEq(Values.num("12.5"), 12.5);
+        numEq(Values.num(""), 0);
+        numEq(Values.num("abc"), 0);
+        numEq(Values.num(null), 0);
+        isTrue(Values.bool(true));
+        isTrue(Values.bool(1));
+        isTrue(Values.bool("x"));
+        isFalse(Values.bool(false));
+        isFalse(Values.bool(0.0));
+        isFalse(Values.bool(""));
+        isFalse(Values.bool(null));
+    }
+
+    @Test("coerce normalizes each field type and respects null")
+    public void coerce() {
+        eq(Values.coerce(FieldDef.of("i", FieldType.INTEGER).build(), 3.9), 3);
+        eq(Values.coerce(FieldDef.of("f", FieldType.FLOAT).build(), 3), 3.0);
+        eq(Values.coerce(FieldDef.of("b", FieldType.BOOLEAN).build(), "yes"), true);
+        eq(Values.coerce(FieldDef.of("c", FieldType.CHAR).build(), 42), "42");
+        eq(Values.coerce(FieldDef.of("s", FieldType.SELECTION).build(), 7), "7");
+        eq(Values.coerce(FieldDef.of("p", FieldType.MANY2ONE).build(), List.of(9, 10)), 9);
+        eq(Values.coerce(FieldDef.of("o", FieldType.ONE2MANY).build(), List.of(1, 2)), List.of(1, 2));
+        eq(Values.coerce(FieldDef.of("m", FieldType.MANY2MANY).build(), 4), List.of(4));
+        isNull(Values.coerce(FieldDef.of("c", FieldType.CHAR).build(), null));
+    }
+
+    @Test("compatible rejects wrong Java types for each field type")
+    public void compatible() {
+        isTrue(Values.compatible(FieldType.INTEGER, 1));
+        isFalse(Values.compatible(FieldType.INTEGER, "1"));
+        isTrue(Values.compatible(FieldType.FLOAT, 1.5));
+        isFalse(Values.compatible(FieldType.BOOLEAN, 1));
+        isTrue(Values.compatible(FieldType.BOOLEAN, false));
+        isTrue(Values.compatible(FieldType.CHAR, "x"));
+        isFalse(Values.compatible(FieldType.CHAR, 1));
+        isTrue(Values.compatible(FieldType.SELECTION, "draft"));
+        isTrue(Values.compatible(FieldType.MANY2ONE, 1));
+        isTrue(Values.compatible(FieldType.MANY2ONE, List.of(1)));
+        isTrue(Values.compatible(FieldType.ONE2MANY, List.of(1)));
+        isTrue(Values.compatible(FieldType.MANY2MANY, 1));
+        isTrue(Values.compatible(FieldType.DATE, "2026-12-23"));
+        isTrue(Values.compatible(FieldType.CHAR, null));
+    }
+
+    @Test("path traverses relations and returns all matched leaf values")
+    public void path() throws Exception {
+        Fixtures.Runtime rt = Fixtures.base();
+        Env env = rt.env();
+        int acme = Fixtures.partner(env, "Acme");
+        int order = Fixtures.order(env, "SO-1", acme);
+        eq(Values.path(env, "sale.order", order, "name"), List.of("SO-1"));
+        eq(Values.path(env, "sale.order", order, "partner_id.name"), List.of("Acme"));
+        eq(Values.scalar(env, "sale.order", order, "partner_id.name"), "Acme");
+        eq(Values.path(env, "sale.order", order, "ghost"), List.of());
+        eq(Values.path(env, "ghost.model", order, "name"), List.of());
+        eq(Values.path(env, "sale.order", order, "partner_id.ghost"), List.of());
+        eq(Values.path(env, "res.partner", acme, "name"), List.of("Acme"));
+    }
+
+    @Test("JSON parse handles all primitives, nesting and escapes")
+    public void jsonParse() {
+        Map<String, Object> doc = Json.object("{\"a\":1,\"b\":2.5,\"c\":true,\"d\":false,"
+                + "\"e\":null,\"f\":[\"x\",[1,2]],\"g\":\"line\\n\\t\\\"\\\\\\/\\u0041\"}");
+        eq(doc.get("a"), 1);
+        eq(doc.get("b"), 2.5);
+        eq(doc.get("c"), true);
+        eq(doc.get("d"), false);
+        isNull(doc.get("e"));
+        eq(((List<?>) doc.get("f")).size(), 2);
+        eq(doc.get("g"), "line\n\t\"\\/A");
+        eq(Json.parse("{}"), Map.of());
+        eq(Json.parse("[]"), List.of());
+        eq(Json.parse("-42"), -42);
+        eq(Json.parse("2147483648"), 2147483648L);
+    }
+
+    @Test("JSON stringify escapes control chars and roundtrips nested documents")
+    public void jsonStringify() {
+        Map<String, Object> doc = Map.of("a", 1, "b", List.of("x", "y"), "c", true,
+                "d", "tab\there\n\"quoted\"\\slash\u0007");
+        String s = Json.stringify(doc);
+        eq(Json.stringify(Json.parse(s)), s);
+        isTrue(s.contains("\\u0007"));
+        isTrue(s.contains("\\t"));
+        isTrue(s.contains("\\\""));
+        eq(Json.stringify(null), "null");
+        eq(Json.stringify(List.of(1, "two", false)), "[1,\"two\",false]");
+    }
+
+    @Test("JSON parser rejects malformed input")
+    public void jsonErrors() {
+        throwsOf(IllegalArgumentException.class, () -> Json.parse("{} {}"));
+        throwsOf(IllegalArgumentException.class, () -> Json.parse("\"unterminated"));
+        throwsOf(IllegalArgumentException.class, () -> Json.parse("\"bad\\q\""));
+        throwsOf(IllegalArgumentException.class, () -> Json.parse("{1:2}"));
+        throwsOf(IllegalArgumentException.class, () -> Json.parse("{\"a\" 2}"));
+        throwsOf(IllegalArgumentException.class, () -> Json.parse("tru"));
+        throwsOf(IllegalArgumentException.class, () -> Json.parse("["));
+        throwsOf(IllegalArgumentException.class, () -> Json.parse("xyz"));
+    }
+}

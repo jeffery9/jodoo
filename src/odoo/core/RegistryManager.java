@@ -22,8 +22,11 @@ public final class RegistryManager {
     public long generation() { return current.get().generation; }
 
     private synchronized Registry publish(ModelDef delta) {
-        defs.add(delta);
-        Registry next = Registry.compose(current.get().generation + 1, defs);
+        List<ModelDef> candidate = new ArrayList<>(defs);
+        candidate.add(delta);
+        Registry next = Registry.compose(current.get().generation + 1, candidate);
+        defs.clear();
+        defs.addAll(candidate);
         current.set(next);
         return next;
     }

@@ -213,9 +213,9 @@ public final class Env {
     }
 
     private Object validate(FieldDef f, Object value) {
-        Object v = Values.coerce(f, value);
         if (!Values.compatible(f.type, value))
             throw new IllegalArgumentException("bad type for " + f.name + ": " + f.type);
+        Object v = Values.coerce(f, value);
         if (f.type == FieldType.SELECTION && v != null && !f.selection.contains(v.toString()))
             throw new IllegalArgumentException("invalid selection value " + v + " for " + f.name);
         if (f.type.isRelational() && v != null) {
