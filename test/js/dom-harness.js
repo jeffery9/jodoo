@@ -410,6 +410,39 @@ function parseIndexHtml() {
   return doc;
 }
 
+/** Minimal XML DOM adapter so SDK ArchCompiler can parse arch strings in Node. */
+function xmlNodeOf(el) {
+  if (el.localName === "#text") return { nodeType: 3, nodeValue: el._text, childNodes: [] };
+  return {
+    nodeType: 1,
+    tagName: el.tagName,
+    attributes: Object.keys(el.attributes).map((name) => ({ name, value: el.attributes[name] })),
+    childNodes: el.children.map(xmlNodeOf)
+  };
+}
+
+class DOMParserShim {
+  parseFromString(xml) {
+    const roots = parseHtmlFragment(String(xml || ""), new Document())
+      .filter((node) => node.localName !== "#text");
+    const documentElement = roots.length ? xmlNodeOf(roots[0]) : null;
+    const all = [];
+    const collect = (node) => {
+      if (node.nodeType !== 1) return;
+      all.push(node);
+      for (const child of node.childNodes) collect(child);
+    };
+    if (documentElement) collect(documentElement);
+    return {
+      documentElement: documentElement,
+      getElementsByTagName(tag) {
+        const wanted = String(tag || "").toLowerCase();
+        return all.filter((node) => node.tagName.toLowerCase() === wanted);
+      }
+    };
+  }
+}
+
 /** Builds an isolated browser-like sandbox and executes the real SDK + app.js. */
 function createHarness(options) {
   const opt = options || {};
@@ -431,6 +464,7 @@ function createHarness(options) {
       if (typeof url === "string" && url.startsWith("#")) sandbox.location.hash = url.slice(1);
     } },
     URLSearchParams: URLSearchParams,
+    DOMParser: DOMParserShim,
     setTimeout(fn, delay) {
       const id = setTimeout(() => { timers.delete(id); fn(); }, delay || 0);
       timers.add(id);

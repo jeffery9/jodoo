@@ -342,6 +342,7 @@ public final class Env {
         try {
             Set<String> visited = new HashSet<>();
             for (int id : ids) unlinkCascade(model, id, visited);
+            try { flush(); } catch (Exception e) { throw new IllegalStateException(e); }
             commit();
         } catch (RuntimeException e) { abort(); throw e; }
     }
@@ -366,6 +367,7 @@ public final class Env {
                     case SET_NULL -> {
                         row.put(f.inverse, null);
                         put(f.comodel, cid, row);
+                        queueTriggers(f.comodel, Set.of(f.inverse), List.of(cid));
                     }
                 }
             }
@@ -393,6 +395,7 @@ public final class Env {
                             remaining.remove(Integer.valueOf(id));
                             row.put(f.name, f.type == FieldType.MANY2ONE ? null : remaining);
                             put(other.name, oid, row);
+                            queueTriggers(other.name, Set.of(f.name), List.of(oid));
                         }
                     }
                 }
@@ -624,6 +627,24 @@ public final class Env {
                 state.todo.computeIfAbsent(key, k -> new LinkedHashSet<>()).addAll(children);
                 state.checks.computeIfAbsent(pe.spec().model() + "." + pe.spec().field(),
                         k -> new LinkedHashSet<>()).addAll(children);
+            }
+            // Dotted m2o dependencies: a parent field change marks referencing computes.
+            for (Registry.CrossTrigger ct : reg.crossTriggersFor(model, field)) {
+                List<Integer> affected = ids;
+                for (Registry.Link link : ct.back()) {
+                    List<Integer> next = new ArrayList<>();
+                    for (int oid : store.ids(link.owner())) {
+                        Object v = read(link.owner(), oid, link.field());
+                        if (Values.idsOf(v).stream().anyMatch(affected::contains)) next.add(oid);
+                    }
+                    affected = next;
+                    if (affected.isEmpty()) break;
+                }
+                if (affected.isEmpty()) continue;
+                Registry.FieldKey key = new Registry.FieldKey(ct.spec().model(), ct.spec().field());
+                state.todo.computeIfAbsent(key, k -> new LinkedHashSet<>()).addAll(affected);
+                state.checks.computeIfAbsent(ct.spec().model() + "." + ct.spec().field(),
+                        k -> new LinkedHashSet<>()).addAll(affected);
             }
         }
         // Inverse relation: a line change marks its parent's relational trigger.

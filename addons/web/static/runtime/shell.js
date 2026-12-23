@@ -14,6 +14,7 @@
     STATUS_BAR: "chrome.status_bar",
     COMMAND_PALETTE: "chrome.command_palette",
     DRAWER: "chrome.drawer",
+    USER_MENU: "chrome.user_menu",
     LOGIN_PORTAL: "chrome.login_portal"
   });
   const CORE_SHELL_SURFACES = Object.freeze([

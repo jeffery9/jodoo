@@ -389,3 +389,18 @@ Feature: Web application module and complete webclient protocol
     When I invoke the cog menu with no selection and an unregistered item or close the action container
     Then selection-dependent items stay hidden and unknown items report a warning without crashing
     And closing the action container clears the active view and resets the control panel
+
+  Scenario: Computed fields expose dependencies, stay read-only and react to form edits
+    Given a full res-enabled runtime with the installed web application
+    When I request field metadata for a computed field and evaluate onchange after editing its dependency
+    Then the metadata carries compute, store and depends flags
+    And onchange recomputes the dependent field from dotted paths
+    And browser form widgets keep computed fields read-only while editing dependencies triggers onchange
+
+  Scenario: The webclient exposes a My Profile menu for the current user
+    Given a full res-enabled runtime with the installed web application
+    When I request GET /web, /web/profile and the installed web menu tree
+    Then the navbar user menu exposes a My Profile action
+    And the menu tree registers a My Profile entry bound to the res.users form
+    And GET /web/profile returns only the current user's editable profile fields
+    And POST /web/profile updates only the current user's allowed profile fields

@@ -31,6 +31,7 @@ import jodoo.core.module.ModuleMetaAdmin;
 import jodoo.core.module.ModuleState;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.XmlIds;
+import jodoo.core.res.ResAdmin;
 import jodoo.core.res.ResDefs;
 import jodoo.core.test.After;
 import jodoo.core.test.Before;
@@ -1221,6 +1222,64 @@ public class WebClientBddTest {
         String suite = Files.readString(Path.of("test/js/composition.test.js"));
         isTrue(suite.contains("Cog hides selection-dependent items"),
                 "composition suite must exercise cog boundary behavior");
+    }
+
+    @Test("Given the webclient source tree; when I run the computed field metadata and onchange contracts; then compute flags, dependencies and read-only form controls are exposed")
+    public void computedFieldsInWebclient() throws Exception {
+        String shell = get("/web", null).body();
+        isTrue(shell.contains("o_user_menu") && shell.contains("data-action=\"my-profile\""),
+                "navbar user menu must expose the My Profile action");
+        String app = WebBackend.js();
+        isTrue(app.contains("openMyProfile") && app.contains("/web/profile"),
+                "missing My Profile client integration");
+        String form = get("/web/runtime/form-view.js", null).body();
+        isTrue(form.contains("meta.readonly") && form.contains("meta.compute"),
+                "computed fields must stay read-only in browser forms");
+        String tests = Files.readString(Path.of("test/js/app-runtime.test.js"));
+        isTrue(tests.contains("computed fields are read-only and react to onchange"),
+                "browser suite must exercise computed form fields");
+    }
+
+    @Test("Given the web application is installed; when I request /web/profile and the installed menus; then My Profile is reachable and only the current user's allowed fields are readable and writable")
+    public void myProfileMenuAndEndpoint() throws Exception {
+        int uid = ResAdmin.validateAndCreate(root, ResDefs.RES_USERS, Map.of(
+                "login", "admin", "name", "Admin", "email", "admin@acme.test",
+                "company_id", company, "company_ids", List.of(company)));
+        eq(uid, 1);
+        String shell = get("/web", null).body();
+        for (String token : List.of("o_user_menu", "o_user_avatar", "My Profile",
+                "data-action=\"my-profile\""))
+            isTrue(shell.contains(token), "missing My Profile shell token: " + token);
+        Map<String, Object> bootstrap = json(get("/web/bootstrap", "uid=1"));
+        isTrue(bootstrap.get("menus").toString().contains("My Profile"),
+                "My Profile menu must be present in load_menus");
+        Map<String, Object> session = json(get("/web/session", "uid=1"));
+        isTrue(session.get("name") != null, "session must expose the current user name");
+
+        WebApp.Response read = get("/web/profile", "uid=1");
+        eq(read.status(), 200);
+        Map<String, Object> profile = json(read);
+        eq(profile.get("uid"), 1);
+        isTrue(profile.get("name") != null && profile.get("login") != null,
+                "profile must expose name and login");
+        Map<String, Object> fields = Json.object(Json.stringify(profile.get("fields")));
+        isTrue(fields.containsKey("name") && fields.containsKey("email")
+                && fields.containsKey("phone"), "profile fields must include editable contact fields");
+        isTrue(!fields.containsKey("password") && !fields.containsKey("group_ids"),
+                "profile fields must not expose privileged fields");
+        isTrue(String.valueOf(profile.get("arch")).contains("name"),
+                "profile arch must describe a form view");
+
+        WebApp.Response write = post("/web/profile",
+                "{\"uid\":1,\"values\":{\"name\":\"Admin Updated\",\"email\":\"admin@example.com\"}}");
+        eq(write.status(), 200);
+        Map<String, Object> updated = json(get("/web/profile", "uid=1"));
+        eq(updated.get("name"), "Admin Updated");
+        eq(updated.get("email"), "admin@example.com");
+
+        WebApp.Response rejected = post("/web/profile",
+                "{\"uid\":1,\"values\":{\"group_ids\":[1]}}");
+        isTrue(rejected.status() >= 400, "profile must reject non-profile fields");
     }
 
     private static void irFieldNames(Map<String, Object> node, List<String> out) {

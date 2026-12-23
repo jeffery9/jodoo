@@ -60,6 +60,8 @@ public final class WebClientProtocol {
         return switch (path == null ? "" : path) {
             case "/web/session" -> "POST".equalsIgnoreCase(method)
                     ? safe(() -> sessionPost(body)) : safe(() -> sessionGet(query));
+            case "/web/profile" -> "POST".equalsIgnoreCase(method)
+                    ? safe(() -> profilePost(body)) : readOnly(method, () -> profileGet(query));
             case "/web/action/load" -> readOnly(method, () -> actionLoad(query));
             case "/web/action/run" -> "POST".equalsIgnoreCase(method)
                     ? safe(() -> actionRun(body)) : methodNotAllowed();
@@ -159,6 +161,59 @@ public final class WebClientProtocol {
         }
         out.put("user", user);
         out.put("company", company);
+        if (user.get("name") != null) out.put("name", user.get("name"));
+        if (user.get("login") != null) out.put("login", user.get("login"));
+        if (user.get("company_id") != null) out.put("company_id", user.get("company_id"));
+        out.put("user_context", Map.of("lang", "en_US", "uid", uid));
+        return out;
+    }
+
+    // ---------- profile ----------
+
+    /** Editable profile fields exposed by the Odoo-style My Profile menu. */
+    private static final List<String> PROFILE_FIELDS = List.of(
+            "name", "login", "email", "phone", "company_id", "lang", "tz", "function", "signature");
+    private static final Set<String> PROFILE_EDITABLE = Set.of(
+            "name", "email", "phone", "lang", "tz", "function", "signature");
+
+    private WebApp.Response profileGet(String query) throws Exception {
+        return json(200, profilePayload(root(manager, store), uidOf(uid(query))));
+    }
+
+    private WebApp.Response profilePost(String body) throws Exception {
+        Map<String, Object> req = Json.object(body);
+        int uid = uidOf(req.get("uid"));
+        Map<String, Object> values = req.get("values") instanceof Map<?, ?> m
+                ? Json.object(Json.stringify(m)) : Map.of();
+        for (String key : values.keySet())
+            if (!PROFILE_EDITABLE.contains(key))
+                throw new IllegalArgumentException("profile field not allowed: " + key);
+        Env root = root(manager, store);
+        root.write(ResDefs.RES_USERS, List.of(uid), values);
+        return json(200, profilePayload(root, uid));
+    }
+
+    private Map<String, Object> profilePayload(Env root, int uid) throws Exception {
+        if (root.reg.model(ResDefs.RES_USERS) == null || root.store.get(ResDefs.RES_USERS, uid) == null)
+            throw new IllegalArgumentException("unknown profile user: " + uid);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("uid", uid);
+        out.put("id", uid);
+        for (String field : PROFILE_FIELDS)
+            out.put(field, root.read(ResDefs.RES_USERS, uid, field));
+        Map<String, Object> all = ModelIntrospector.fieldsGet(root.reg, ResDefs.RES_USERS);
+        Map<String, Object> fields = new LinkedHashMap<>();
+        for (String field : PROFILE_FIELDS)
+            if (all.get(field) != null) fields.put(field, all.get(field));
+        out.put("fields", fields);
+        try {
+            Map<String, Object> view = ViewService.getView(root, ResDefs.RES_USERS, "form", null);
+            out.put("arch", view.get("arch"));
+            out.put("ir", view.get("ir"));
+        } catch (IllegalArgumentException missing) {
+            out.put("arch", "");
+            out.put("ir", null);
+        }
         return out;
     }
 

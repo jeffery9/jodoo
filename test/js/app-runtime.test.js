@@ -230,3 +230,76 @@ test("app routes actions through the action container, control panel and cog men
   assert.equal(actionContainer.current(), null);
   assert.equal(h.html("content").includes("o_list_view"), false);
 });
+
+test("computed fields are read-only and react to onchange", async () => {
+  const backend = mockBackend();
+  const views = backend["/web/dataset/load_views"];
+  const form = views.views.form;
+  form.arch = '<form><group><field name="name"/><field name="summary"/></group></form>';
+  form.ir.children[0].children.push({ tag: "field", attrs: { name: "summary" } });
+  views.fields.summary = {
+    type: "char", string: "Summary", compute: true, store: true,
+    readonly: true, depends: ["name"]
+  };
+  backend["/web/dataset/search_read"] = (entry) => ({
+    records: [{ id: 1, name: "Task A", summary: "Task A (computed)" }], total: 1, generation: 3
+  });
+  backend["/web/dataset/onchange"] = (entry) => ({
+    result: { value: { summary: entry.body.values.name + " (computed)" }, warning: null }, generation: 3
+  });
+  const h = createHarness({ handlers: backend });
+  await h.settle();
+  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  await h.settle();
+  h.byId("content").querySelector('button[data-action="edit"][data-id="1"]').click();
+  await h.settle();
+  const computed = h.byId("modal").querySelector('[name="summary"]');
+  assert.ok(computed, "computed field must be rendered in the form");
+  assert.equal(computed.disabled, true, "computed field must be read-only");
+  assert.equal(computed.value, "Task A (computed)");
+  const name = h.byId("modal").querySelector('[name="name"]');
+  name.value = "Renamed";
+  name.fireInput();
+  await h.settle();
+  assert.equal(h.byId("modal").querySelector('[name="summary"]').value, "Renamed (computed)");
+  assert.equal(h.byId("modal").querySelector('[name="summary"]').disabled, true,
+    "computed field must stay read-only after onchange");
+});
+
+test("My Profile menu opens and saves the current user's profile", async () => {
+  const backend = mockBackend();
+  let profile = {
+    uid: 1, id: 1, name: "Administrator", login: "admin", email: "admin@example.com",
+    phone: "", company_id: 1, lang: "en_US", tz: "UTC",
+    arch: '<form><group><field name="name"/><field name="email"/></group></form>',
+    fields: {
+      name: { type: "char", string: "Name", required: true },
+      email: { type: "char", string: "Email" }
+    }
+  };
+  backend["/web/profile"] = (entry) => {
+    if (entry.method === "POST") {
+      profile = Object.assign({}, profile, entry.body.values || {});
+      return { profile: profile, generation: 3 };
+    }
+    return profile;
+  };
+  const h = createHarness({ handlers: backend });
+  await h.settle();
+  const trigger = h.byId("user-menu").querySelector('[data-action="my-profile"]');
+  assert.ok(trigger, "navbar user menu must expose My Profile");
+  trigger.click();
+  await h.settle();
+  assert.equal(h.byId("modal").hidden, false);
+  const name = h.byId("modal").querySelector('[name="name"]');
+  assert.equal(name.value, "Administrator");
+  name.value = "Admin Profile";
+  name.fireInput();
+  h.byId("modal").querySelector('[data-action="save"]').click();
+  await h.settle();
+  const posts = h.calls.filter((c) => c.route === "/web/profile" && c.method === "POST");
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].body.values.name, "Admin Profile");
+  assert.equal(h.calls.some((c) => c.route === "/web/dataset/onchange"), false,
+    "profile form must not invoke model onchange RPCs");
+});

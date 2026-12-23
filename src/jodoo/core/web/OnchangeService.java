@@ -100,17 +100,27 @@ public final class OnchangeService {
                                                   Set<String> visible) throws Exception {
         Map<String, Object> value = new LinkedHashMap<>();
         List<FieldDef> candidates = new ArrayList<>();
+        Set<String> computedNames = new LinkedHashSet<>();
         for (FieldDef f : def.fields.values())
-            if (f.compute != null && visible.contains(f.name) && !input.containsKey(f.name))
+            if (f.compute != null && visible.contains(f.name)) {
                 candidates.add(f);
+                computedNames.add(f.name);
+            }
         if (candidates.isEmpty()) return Map.of("value", value);
 
+        // A form carries the stored value of computed fields; those stale values must not
+        // count as user edits and must be refreshed when a real dependency changes.
+        List<String> triggers = changed.stream()
+                .filter(c -> !computedNames.contains(c)).toList();
         Integer id = input.get("id") instanceof Number n ? n.intValue() : null;
         int rid = id == null || id <= 0 ? SYNTHETIC_ID : id;
         Store overlay = new OverlayStore(store, model, rid, input);
-        Env sandbox = Env.bootstrap(manager.current(), overlay, env.uid, acl);
+        // Do not bootstrap: the overlay is read-only and bootstrap settles existing stored
+        // computes, which would try to write back through the overlay store.
+        Env sandbox = new Env(manager.current(), overlay, env.uid, acl);
         for (FieldDef f : candidates) {
-            boolean dependsOnChange = f.depends.isEmpty() || changed.stream().anyMatch(f.depends::contains);
+            boolean dependsOnChange = f.depends.isEmpty() || triggers.stream().anyMatch(c ->
+                    f.depends.stream().anyMatch(d -> d.equals(c) || d.startsWith(c + ".")));
             if (!dependsOnChange) continue;
             Expr.Node node;
             try {

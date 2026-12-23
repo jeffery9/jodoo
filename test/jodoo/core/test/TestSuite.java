@@ -37,6 +37,7 @@ public final class TestSuite {
             ExprDomainTest.class,
             StoreCrudTest.class,
             ComputeConstraintTest.class,
+            ComputeDependencyTest.class,
             EvolutionTest.class,
             DynamicSchemaTest.class,
             InheritanceTest.class,

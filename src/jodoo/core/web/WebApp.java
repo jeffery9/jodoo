@@ -132,7 +132,7 @@ public final class WebApp {
             case "/web/apps" -> readOnly(method, () -> json(200, apps(env(uid(query)))));
             case "/web/bootstrap" -> readOnly(method, () -> json(200, bootstrap(env(uid(query)))));
             case "/web/view" -> readOnly(method, () -> view(query));
-            case "/web/session", "/web/action/load", "/web/action/run", "/web/dataset/search_read",
+            case "/web/session", "/web/profile", "/web/action/load", "/web/action/run", "/web/dataset/search_read",
                  "/web/dataset/call_kw", "/web/dataset/onchange", "/web/dataset/load_views",
                  "/web/dataset/read_group"
                     -> protocol.handle(method, path, query, body);

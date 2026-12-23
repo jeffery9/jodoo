@@ -65,6 +65,15 @@
   let menuTree = new runtime.MenuTree({});
   const viewBuilder = runtime.createViewBuilder(services, gate);
   const formBuilder = new runtime.ViewBuilder(services, gate);
+  // My Profile edits whitelisted fields only; avoid res.users dataset onchange RPCs
+  // that non-superusers cannot run under record-level ACLs.
+  const profileEnv = {
+    get: (name) => name === "onchange"
+      ? { run: () => Promise.resolve(null) } : services.get(name),
+    has: (name) => services.has(name),
+    names: () => services.names()
+  };
+  const profileBuilder = new runtime.ViewBuilder(profileEnv, gate);
   const searchView = new runtime.SearchView({
     env: services, state, search, names, client, session,
     notify: (m, l) => notify(m, l), renderActiveView: () => renderActiveView()
@@ -187,6 +196,12 @@
     session.name = info.name || session.name;
     session.companyId = info.companyId;
     session.userContext = info.userContext;
+    const avatar = $("user-avatar");
+    if (avatar) {
+      const label = session.name || ("UID " + session.uid);
+      avatar.textContent = String(label).slice(0, 1).toUpperCase();
+      avatar.title = label;
+    }
     return info;
   }
   function noteGeneration(gen) {
@@ -450,6 +465,32 @@
     ctx.resId = id;
     formBuilder.mount("form", ctx, modal);
   }
+  function openMyProfile() {
+    const menu = $("user-menu");
+    if (menu) menu.removeAttribute("open");
+    return client.request("/web/profile", { uid: session.uid }).then((data) => {
+      const ir = data.ir ? sdk.ArchCompiler.compile(null, data.ir)
+        : sdk.ArchCompiler.compile(data.arch, null);
+      if (!ir) throw new Error("My Profile form is unavailable");
+      const modal = $("modal");
+      modal.hidden = false;
+      const ctx = viewContext();
+      ctx.model = "res.users";
+      ctx.resId = data.id || session.uid;
+      ctx.fields = data.fields || {};
+      ctx.irByType = Object.assign({}, state.ir, { form: ir });
+      ctx.dataset = Object.assign({}, dataset, {
+        searchRead: () => Promise.resolve({ records: [data], total: 1 })
+      });
+      ctx.client = Object.assign({}, client, {
+        callKw: (model, method, args, kwargs) => method === "write"
+          ? client.request("/web/profile", { uid: session.uid, values: (args && args[1]) || {} }, "POST")
+          : client.callKw(model, method, args, kwargs)
+      });
+      profileBuilder.mount("form", ctx, modal);
+      return data;
+    }).catch(fail);
+  }
 
   /** Loads CSS and JS assets declared by installed addons in install order. */
   function loadAssets(assets) {
@@ -644,6 +685,8 @@
       keywords: ["dark", "light"], run: () => theme.toggle() });
     palette.register({ id: "shell:notifications", title: "Notification center", category: "Shell",
       keywords: ["messages", "history"], run: showNotifications });
+    palette.register({ id: "user:profile", title: "My Profile", category: "Settings",
+      keywords: ["account", "user", "preferences"], run: openMyProfile });
     for (const app of state.apps)
       palette.register({ id: "app:" + app.name, title: app.name, category: "Applications",
         keywords: [app.summary || "", app.category || ""], run: () => selectApp(app) });
@@ -699,6 +742,10 @@
   bind("command-open", "click", () => palette.open());
   bind("theme-toggle", "click", () => theme.toggle());
   bind("notification-open", "click", showNotifications);
+  bind("user-menu", "click", (e) => {
+    const item = e.target.closest && e.target.closest('[data-action="my-profile"]');
+    if (item) openMyProfile();
+  });
   bind("command-palette", "click", (e) => {
     if (e.target === $("command-palette")) return palette.close();
     const item = e.target.closest("[data-command]");

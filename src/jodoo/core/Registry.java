@@ -36,6 +36,7 @@ public final class Registry {
     final Map<String, List<ComputedSpec>> triggers = new HashMap<>();
     final Map<String, List<ReverseTrigger>> reverseTriggers = new HashMap<>();
     final Map<String, List<ProxyEdge>> proxyEdges = new HashMap<>();
+    final Map<String, List<CrossTrigger>> crossTriggers = new HashMap<>();
     final Map<FieldKey, Integer> rank = new HashMap<>();
     final List<ModelDef> defs;
 
@@ -43,6 +44,11 @@ public final class Registry {
     public record ComputedSpec(String model, String field, List<String> depends, int rank) {}
     public record ReverseTrigger(String parentModel, String relField, String inverseField,
                                  ComputedSpec spec) {}
+    /** One m2o link traversed backwards from a related model to the compute's model. */
+    public record Link(String owner, String field) {}
+    /** A change on a dotted dependency target recomputes referencing records via reverse m2o links. */
+    public record CrossTrigger(String sourceModel, String sourceField, String targetModel,
+                               List<Link> back, ComputedSpec spec) {}
     /** A delegated field change propagates to a child computed field via the m2o link. */
     public record ProxyEdge(String child, String linkField, String proxyField,
                             String delegate, String sourceField, ComputedSpec spec) {}
@@ -295,6 +301,7 @@ public final class Registry {
                                 .add(new ReverseTrigger(m.name, root, rel.inverse, spec));
                     }
                     addRankEdges(m.name, path, new FieldKey(m.name, f.name), graph);
+                    addCrossTriggers(m.name, path, spec);
                 }
             }
         }
@@ -355,6 +362,29 @@ public final class Registry {
                     new ComputedSpec(pe.spec().model(), pe.spec().field(), pe.spec().depends(),
                             rank.getOrDefault(new FieldKey(pe.spec().model(), pe.spec().field()), 0))));
         }
+        for (List<CrossTrigger> list : crossTriggers.values()) {
+            list.replaceAll(ct -> new CrossTrigger(ct.sourceModel(), ct.sourceField(), ct.targetModel(),
+                    ct.back(), new ComputedSpec(ct.spec().model(), ct.spec().field(),
+                            ct.spec().depends(), rank.getOrDefault(
+                                    new FieldKey(ct.spec().model(), ct.spec().field()), 0))));
+        }
+    }
+
+    /** Registers reverse m2o triggers for dotted depends such as partner_id.name. */
+    private void addCrossTriggers(String model, String path, ComputedSpec spec) {
+        String[] seg = path.split("\\.");
+        if (seg.length < 2) return;
+        String cur = model;
+        List<Link> back = new ArrayList<>();
+        for (int i = 0; i < seg.length - 1; i++) {
+            Model cm = models.get(cur);
+            FieldDef rel = cm == null ? null : cm.fields.get(seg[i]);
+            if (rel == null || rel.type != FieldType.MANY2ONE || rel.comodel == null) return;
+            back.add(new Link(cur, rel.name));
+            cur = rel.comodel;
+            crossTriggers.computeIfAbsent(cur + "." + seg[i + 1], k -> new ArrayList<>())
+                    .add(new CrossTrigger(cur, seg[i + 1], model, List.copyOf(back), spec));
+        }
     }
 
     private void addRankEdges(String model, String path, FieldKey target, Map<FieldKey, Set<FieldKey>> graph) {
@@ -408,5 +438,8 @@ public final class Registry {
     }
     public List<ReverseTrigger> reverseTriggersFor(String model) {
         return reverseTriggers.getOrDefault(model, List.of());
+    }
+    public List<CrossTrigger> crossTriggersFor(String model, String field) {
+        return crossTriggers.getOrDefault(model + "." + field, List.of());
     }
 }

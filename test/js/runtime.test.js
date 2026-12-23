@@ -193,7 +193,7 @@ test("Progressive shell outlets bind real DOM regions and support addon takeover
   const services = new h.sdk.services.constructor();
   const initialContent = h.html("content");
   const outlets = runtime.installShellOutlets(services, { state: {} });
-  assert.equal(outlets.outlets.size, 8);
+  assert.equal(outlets.outlets.size, 9);
   assert.equal(h.byId("content").dataset.shellActive, "native");
   assert.equal(h.html("content"), initialContent, "native surfaces must not clobber existing DOM");
 
@@ -289,7 +289,7 @@ test("NotificationCenter and session metadata extraction match apps web client s
 test("Application boot gate, view fallback and notification center actions respond at runtime", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();
-  assert.equal(h.app.shellOutlets.outlets.size, 8);
+  assert.equal(h.app.shellOutlets.outlets.size, 9);
   assert.equal(h.byId("content").dataset.shellActive, "native");
   assert.equal(h.app.state.sessionInfo.homeActionId, null);
 

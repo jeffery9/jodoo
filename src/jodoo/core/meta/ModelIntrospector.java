@@ -43,6 +43,7 @@ public final class ModelIntrospector {
             meta.put("readonly", f.readonly);
             meta.put("compute", f.compute != null);
             meta.put("store", f.store);
+            if (!f.depends.isEmpty()) meta.put("depends", f.depends);
             meta.put("ondelete", f.ondelete == null ? null : f.ondelete.name());
             meta.put("proxy", m.isProxyField(f.name));
             if (m.proxyOf(f.name) != null)
@@ -69,6 +70,7 @@ public final class ModelIntrospector {
             meta.put("readonly", f.readonly);
             meta.put("compute", f.compute != null);
             meta.put("store", f.store);
+            if (!f.depends.isEmpty()) meta.put("depends", f.depends);
             meta.put("ondelete", f.ondelete == null ? null : f.ondelete.name());
             meta.put("proxy", m.isProxyField(f.name));
             if (m.proxyOf(f.name) != null)

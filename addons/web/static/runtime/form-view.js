@@ -118,7 +118,8 @@
     fieldHtml(spec) {
       const meta = this.fields[spec.name] || {};
       const mods = sdk.Modifier.evaluate(spec.modifiers, this.record, this.modifierEnv(this.record));
-      const readonly = mods.readonly || spec.readonly || (meta.readonly && !this.id);
+      const readonly = mods.readonly || spec.readonly || meta.readonly
+        || (meta.compute && !meta.inverse);
       const required = mods.required || spec.required;
       const invisible = mods.invisible || spec.invisible;
       return '<div class="field' + (invisible ? " is-hidden" : "") + '" data-field-wrap="'
@@ -165,7 +166,8 @@
         wrap.classList.toggle("is-hidden", !!(mods.invisible || spec.invisible));
         const el = wrap.querySelector("[name]");
         if (el) {
-          el.disabled = !!(mods.readonly || spec.readonly || (meta.readonly && !this.record.id));
+          el.disabled = !!(mods.readonly || spec.readonly || meta.readonly
+            || (meta.compute && !meta.inverse));
           el.required = !!(mods.required || spec.required) && !el.disabled;
         }
       }

@@ -11,6 +11,13 @@ Feature: ORM queries, computed fields and constraints
     Then the line subtotal is 20.0
     And the order "SO1" total is 20.0
 
+  Scenario: Computed fields follow dotted dependencies across related models
+    Given a partner "P1"
+    And a sale order "SO1" for partner "P1"
+    And a sale order line for "SO1" with qty 2 and price 10
+    When I write name "P1 Renamed" on partner "P1"
+    Then the computed partner label on order "SO1" reflects "P1 Renamed"
+
   Scenario: Constraint failure rolls back the write
     Given a partner "P1"
     And a sale order "SO1" for partner "P1"
