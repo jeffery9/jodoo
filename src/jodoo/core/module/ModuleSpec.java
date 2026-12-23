@@ -18,8 +18,14 @@ public final class ModuleSpec {
         ModuleManifest.Builder b = ModuleManifest.builder(name);
         if (m.containsKey("version")) b.version(str(m.get("version")));
         if (m.containsKey("summary")) b.summary(str(m.get("summary")));
+        if (m.containsKey("short_desc")) b.shortDesc(str(m.get("short_desc")));
+        if (m.containsKey("description")) b.description(str(m.get("description")));
+        if (m.containsKey("author")) b.author(str(m.get("author")));
+        if (m.containsKey("license")) b.license(str(m.get("license")));
         if (m.containsKey("category")) b.category(str(m.get("category")));
+        if (m.containsKey("application")) b.application(Boolean.TRUE.equals(m.get("application")));
         if (m.containsKey("depends")) b.depends(strings(m.get("depends")));
+        if (m.containsKey("excludes")) b.excludes(strings(m.get("excludes")));
         if (m.containsKey("auto_install")) b.autoInstall(Boolean.TRUE.equals(m.get("auto_install")));
         for (Object o : list(m, "models")) b.model(modelFromMap(asMap(o), name));
         for (Object o : list(m, "data")) {

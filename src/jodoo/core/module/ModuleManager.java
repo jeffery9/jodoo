@@ -15,6 +15,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * Odoo-style business module lifecycle: register declarations, install/enable
@@ -30,6 +31,7 @@ public final class ModuleManager {
     private final Map<String, ModuleManifest> catalog = new LinkedHashMap<>();
     private final Set<String> installed = new LinkedHashSet<>();
     private final Map<String, List<DataRef>> installedData = new LinkedHashMap<>();
+    private final List<Consumer<ModuleManager>> listeners = new ArrayList<>();
     private List<String> installOrder = new ArrayList<>();
 
     public ModuleManager(RegistryManager manager, Store store) {
@@ -42,12 +44,29 @@ public final class ModuleManager {
     public long generation() { return manager.generation(); }
     public List<String> installed() { return List.copyOf(installOrder); }
 
+    /** Registers a listener notified after every successful catalog or lifecycle change. */
+    public synchronized ModuleManager onChange(Consumer<ModuleManager> listener) {
+        listeners.add(listener);
+        return this;
+    }
+
+    /** Returns the immutable declaration of a registered module. */
+    public synchronized ModuleManifest manifest(String name) {
+        requireRegistered(name);
+        return catalog.get(name);
+    }
+
+    private void notifyChange() {
+        for (Consumer<ModuleManager> listener : listeners) listener.accept(this);
+    }
+
     /** Registers a module declaration without installing it. */
     public synchronized ModuleManager register(ModuleManifest manifest) {
         ModuleManifest m = manifest.attributed();
         if (catalog.containsKey(m.name))
             throw new IllegalArgumentException("module already registered: " + m.name);
         catalog.put(m.name, m);
+        notifyChange();
         return this;
     }
 
@@ -57,7 +76,9 @@ public final class ModuleManager {
         if (!catalog.containsKey(m.name))
             throw new IllegalArgumentException("unknown module: " + m.name);
         catalog.put(m.name, m);
-        return installed.contains(m.name) ? upgrade(m.name) : manager.current();
+        if (installed.contains(m.name)) return upgrade(m.name);
+        notifyChange();
+        return manager.current();
     }
 
     /** Installs targets plus their transitive dependencies in one atomic generation. */
@@ -106,6 +127,7 @@ public final class ModuleManager {
         installOrder = nextOrder;
         installed.addAll(fresh);
         installedData.putAll(created);
+        notifyChange();
         return fresh;
     }
 
@@ -146,6 +168,7 @@ public final class ModuleManager {
                 store.delete(refs.get(i).model(), refs.get(i).id());
         installOrder = nextOrder;
         installed.remove(name);
+        notifyChange();
         return next;
     }
 
@@ -179,6 +202,7 @@ public final class ModuleManager {
             }
             if (!created.isEmpty())
                 installedData.computeIfAbsent(name, k -> new ArrayList<>()).addAll(created);
+            notifyChange();
             return manager.current();
         } catch (Exception e) {
             for (int i = created.size() - 1; i >= 0; i--)

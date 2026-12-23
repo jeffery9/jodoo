@@ -21,6 +21,7 @@ public final class TestSuite {
             jodoo.core.bdd.ResCompanyBddTest.class,
             jodoo.core.bdd.ResUsersGroupsBddTest.class,
             jodoo.core.bdd.ResMiscBddTest.class,
+            jodoo.core.bdd.IrModuleBddTest.class,
             MetadataTest.class,
             ValuesJsonTest.class,
             ExprDomainTest.class,
@@ -37,6 +38,7 @@ public final class TestSuite {
             jodoo.core.meta.MetaModelTest.class,
             jodoo.core.meta.MetaRpcTest.class,
             jodoo.core.ir.IrModelTest.class,
+            jodoo.core.ir.IrModuleTest.class,
             jodoo.core.res.ResModelTest.class,
             RpcServerTest.class
     );

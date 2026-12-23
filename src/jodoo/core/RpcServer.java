@@ -3,10 +3,12 @@ package jodoo.core;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import jodoo.core.ir.IrAdmin;
+import jodoo.core.ir.IrModuleDefs;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.ModelIntrospector;
 import jodoo.core.module.ModuleAdmin;
 import jodoo.core.module.ModuleManager;
+import jodoo.core.module.ModuleMetaAdmin;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.Query;
 import jodoo.core.orm.XmlIds;
@@ -28,6 +30,7 @@ public final class RpcServer {
     private final Store store;
     private final ModuleAdmin moduleAdmin;
     private final MetaAdmin metaAdmin;
+    private final ModuleMetaAdmin moduleMetaAdmin;
     private final IrAdmin irAdmin;
     private final ResAdmin resAdmin;
     private HttpServer server;
@@ -60,8 +63,13 @@ public final class RpcServer {
             throw new IllegalArgumentException("res models require IR models");
         this.manager = manager;
         this.store = store;
+        if (irModels)
+            for (String name : IrModuleDefs.names())
+                if (manager.current().model(name) == null)
+                    throw new IllegalArgumentException("IR module model not registered: " + name);
         this.moduleAdmin = new ModuleAdmin(manager, modules);
         this.metaAdmin = metaModels ? new MetaAdmin(manager, store) : null;
+        this.moduleMetaAdmin = irModels ? new ModuleMetaAdmin(manager, store, modules) : null;
         this.irAdmin = irModels ? new IrAdmin(manager, store) : null;
         this.resAdmin = resModels ? new ResAdmin(manager, store) : null;
     }
@@ -113,6 +121,17 @@ public final class RpcServer {
                     out.put("jsonrpc", "2.0");
                     out.put("result", outcome.result());
                     out.put("generation", env.reg.generation);
+                    respond(ex, 200, Json.stringify(out));
+                    return;
+                }
+            }
+            if (moduleMetaAdmin != null) {
+                ModuleMetaAdmin.RpcOutcome outcome = moduleMetaAdmin.handleRpc(env, model, method, args);
+                if (outcome.handled()) {
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("jsonrpc", "2.0");
+                    out.put("result", outcome.result());
+                    out.put("generation", manager.generation());
                     respond(ex, 200, Json.stringify(out));
                     return;
                 }
@@ -205,6 +224,13 @@ public final class RpcServer {
             if (moduleResult != null) {
                 respond(ex, 200, Json.stringify(moduleResult));
                 return;
+            }
+            if (moduleMetaAdmin != null) {
+                Map<String, Object> metaResult = moduleMetaAdmin.handle(action, req);
+                if (metaResult != null) {
+                    respond(ex, 200, Json.stringify(metaResult));
+                    return;
+                }
             }
             if (metaAdmin != null) {
                 Map<String, Object> metaResult = metaAdmin.handle(action, req);

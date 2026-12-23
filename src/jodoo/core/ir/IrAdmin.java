@@ -19,7 +19,7 @@ public final class IrAdmin {
     private final Store store;
 
     public IrAdmin(RegistryManager mgr, Store store) {
-        for (String name : IrDefs.names())
+        for (String name : irModelNames())
             if (mgr.current().model(name) == null)
                 throw new IllegalArgumentException("IR model not registered: " + name);
         this.mgr = mgr;
@@ -112,7 +112,7 @@ public final class IrAdmin {
                 Map<String, Object> out = new LinkedHashMap<>();
                 out.put("generation", mgr.generation());
                 List<Map<String, Object>> models = new ArrayList<>();
-                for (String name : IrDefs.names())
+                for (String name : irModelNames())
                     models.add(Map.of("model", name, "records", env.searchCount(name,
                             jodoo.core.orm.Query.of())));
                 out.put("ir_models", models);
@@ -126,6 +126,12 @@ public final class IrAdmin {
                     str(req.get("res_model")), str(req.getOrDefault("binding_type", "action"))));
             default -> null;
         };
+    }
+
+    private static List<String> irModelNames() {
+        List<String> out = new ArrayList<>(IrDefs.names());
+        out.addAll(IrModuleDefs.names());
+        return out;
     }
 
     @SuppressWarnings("unchecked")

@@ -1,6 +1,7 @@
 package jodoo.core;
 
 import jodoo.core.ir.IrDefs;
+import jodoo.core.ir.IrModuleDefs;
 import jodoo.core.meta.MetaModelDefs;
 import jodoo.core.res.ResDefs;
 
@@ -35,10 +36,11 @@ public final class RegistryManager {
         return new RegistryManager(all);
     }
 
-    /** Creates a manager with ir.model*, ir.ui.view, ir.ui.menu and ir.actions* infrastructure. */
+    /** Creates a manager with ir.model*, ir.ui.view, ir.ui.menu, ir.actions* and ir.module* infrastructure. */
     public static RegistryManager withIrModels(List<ModelDef> base) {
         List<ModelDef> all = new ArrayList<>(MetaModelDefs.defs());
         all.addAll(IrDefs.defs());
+        all.addAll(IrModuleDefs.defs());
         all.addAll(base);
         return new RegistryManager(all);
     }
@@ -47,6 +49,7 @@ public final class RegistryManager {
     public static RegistryManager withResModels(List<ModelDef> base) {
         List<ModelDef> all = new ArrayList<>(MetaModelDefs.defs());
         all.addAll(IrDefs.defs());
+        all.addAll(IrModuleDefs.defs());
         all.addAll(ResDefs.defs());
         all.addAll(base);
         return new RegistryManager(all);

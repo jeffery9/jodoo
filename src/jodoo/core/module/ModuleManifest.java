@@ -32,8 +32,14 @@ public final class ModuleManifest {
     public final String name;
     public final String version;
     public final String summary;
+    public final String shortDesc;
+    public final String description;
+    public final String author;
+    public final String license;
     public final String category;
+    public final boolean application;
     public final List<String> depends;
+    public final List<String> excludes;
     public final boolean autoInstall;
     public final List<ModelDef> models;
     public final List<DataRow> data;
@@ -42,8 +48,14 @@ public final class ModuleManifest {
         this.name = b.name;
         this.version = b.version;
         this.summary = b.summary;
+        this.shortDesc = b.shortDesc;
+        this.description = b.description;
+        this.author = b.author;
+        this.license = b.license;
         this.category = b.category;
+        this.application = b.application;
         this.depends = List.copyOf(b.depends);
+        this.excludes = List.copyOf(b.excludes);
         this.autoInstall = b.autoInstall;
         this.models = List.copyOf(b.models);
         this.data = List.copyOf(b.data);
@@ -60,8 +72,10 @@ public final class ModuleManifest {
     public ModuleManifest attributed() {
         List<ModelDef> tagged = new ArrayList<>();
         for (ModelDef d : models) tagged.add(d.withModule(name));
-        return builder(name).version(version).summary(summary).category(category)
-                .depends(depends).autoInstall(autoInstall).models(tagged).data(data).build();
+        return builder(name).version(version).summary(summary).shortDesc(shortDesc)
+                .description(description).author(author).license(license).category(category)
+                .application(application).depends(depends).excludes(excludes)
+                .autoInstall(autoInstall).models(tagged).data(data).build();
     }
 
     public void validate() {
@@ -78,6 +92,15 @@ public final class ModuleManifest {
             if (!seen.add(dep))
                 throw new IllegalArgumentException("duplicate dependency: " + dep);
         }
+        Set<String> seenExcludes = new LinkedHashSet<>();
+        for (String excl : excludes) {
+            if (excl == null || !NAME.matcher(excl).matches())
+                throw new IllegalArgumentException("invalid exclusion: " + excl);
+            if (excl.equals(name))
+                throw new IllegalArgumentException("module cannot exclude itself: " + name);
+            if (!seenExcludes.add(excl))
+                throw new IllegalArgumentException("duplicate exclusion: " + excl);
+        }
         for (DataRow row : data)
             if (row.model() == null || row.model().isBlank())
                 throw new IllegalArgumentException("data row requires a model");
@@ -87,8 +110,14 @@ public final class ModuleManifest {
         private final String name;
         private String version = "1.0";
         private String summary = "";
+        private String shortDesc = "";
+        private String description = "";
+        private String author = "";
+        private String license = "LGPL-3";
         private String category = "";
+        private boolean application;
         private final Set<String> depends = new LinkedHashSet<>();
+        private final List<String> excludes = new ArrayList<>();
         private boolean autoInstall;
         private final List<ModelDef> models = new ArrayList<>();
         private final List<DataRow> data = new ArrayList<>();
@@ -97,9 +126,16 @@ public final class ModuleManifest {
 
         public Builder version(String v) { version = v; return this; }
         public Builder summary(String v) { summary = v == null ? "" : v; return this; }
+        public Builder shortDesc(String v) { shortDesc = v == null ? "" : v; return this; }
+        public Builder description(String v) { description = v == null ? "" : v; return this; }
+        public Builder author(String v) { author = v == null ? "" : v; return this; }
+        public Builder license(String v) { license = v == null ? "LGPL-3" : v; return this; }
         public Builder category(String v) { category = v == null ? "" : v; return this; }
+        public Builder application(boolean v) { application = v; return this; }
         public Builder depends(String... names) { depends.addAll(List.of(names)); return this; }
         public Builder depends(List<String> names) { depends.addAll(names); return this; }
+        public Builder excludes(String... names) { excludes.addAll(List.of(names)); return this; }
+        public Builder excludes(List<String> names) { excludes.addAll(names); return this; }
         public Builder autoInstall(boolean v) { autoInstall = v; return this; }
         public Builder models(List<ModelDef> defs) { models.addAll(defs); return this; }
         public Builder model(ModelDef def) { models.add(def); return this; }
