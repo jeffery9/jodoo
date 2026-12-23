@@ -1,0 +1,90 @@
+package odoo.core;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+
+/** Field value coercion and dot-path traversal across relations. */
+public final class Values {
+    private Values() {}
+
+    public static Object scalar(Env env, String model, int id, String field) {
+        List<Object> found = path(env, model, id, field);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Returns all values reachable along a dot path; relational hops any-match. */
+    public static List<Object> path(Env env, String model, int id, String path) {
+        List<Object> current = List.of(id);
+        String curModel = model;
+        String[] segs = path.split("\\.");
+        for (int i = 0; i < segs.length; i++) {
+            String seg = segs[i];
+            Model m = env.reg.model(curModel);
+            if (m == null) return List.of();
+            FieldDef f = m.fields.get(seg);
+            if (f == null) return List.of();
+            boolean last = i == segs.length - 1;
+            List<Object> next = new ArrayList<>();
+            for (Object o : current) {
+                if (!(o instanceof Integer rid)) continue;
+                Object v = env.read(curModel, rid, seg);
+                if (v == null) continue;
+                if (!last && f.type.isRelational()) next.addAll(idsOf(v));
+                else next.add(v);
+            }
+            current = next;
+            if (f.type.isRelational()) curModel = f.comodel;
+            if (current.isEmpty()) break;
+        }
+        return current;
+    }
+
+    public static List<Integer> idsOf(Object v) {
+        List<Integer> out = new ArrayList<>();
+        if (v instanceof Integer i) out.add(i);
+        else if (v instanceof Number n) out.add(n.intValue());
+        else if (v instanceof Collection<?> c) {
+            for (Object o : c) if (o instanceof Number n) out.add(n.intValue());
+        }
+        return out;
+    }
+
+    public static double num(Object v) {
+        if (v instanceof Number n) return n.doubleValue();
+        if (v instanceof Boolean b) return b ? 1 : 0;
+        if (v instanceof String s && !s.isEmpty()) {
+            try { return Double.parseDouble(s); } catch (NumberFormatException ignored) {}
+        }
+        return 0;
+    }
+
+    public static boolean bool(Object v) {
+        if (v instanceof Boolean b) return b;
+        if (v instanceof Number n) return n.doubleValue() != 0;
+        return v != null && !v.toString().isEmpty();
+    }
+
+    public static Object coerce(FieldDef f, Object v) {
+        if (v == null) return null;
+        return switch (f.type) {
+            case INTEGER -> ((Number) v).intValue();
+            case FLOAT -> ((Number) v).doubleValue();
+            case BOOLEAN -> Values.bool(v);
+            case CHAR, TEXT, DATE, SELECTION -> v.toString();
+            case MANY2ONE -> idsOf(v).stream().findFirst().orElse(null);
+            case ONE2MANY, MANY2MANY -> idsOf(v);
+        };
+    }
+
+    public static boolean compatible(FieldType t, Object v) {
+        if (v == null) return true;
+        return switch (t) {
+            case INTEGER, FLOAT -> v instanceof Number;
+            case BOOLEAN -> v instanceof Boolean;
+            case CHAR, TEXT, DATE, SELECTION -> v instanceof String;
+            case MANY2ONE -> v instanceof Number || v instanceof Collection<?>;
+            case ONE2MANY, MANY2MANY -> v instanceof Collection<?> || v instanceof Number;
+        };
+    }
+}

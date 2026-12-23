@@ -1,0 +1,16 @@
+package odoo.core;
+
+/** Minimal Odoo field types supported by the core. */
+public enum FieldType {
+    CHAR, TEXT, INTEGER, FLOAT, BOOLEAN, DATE, SELECTION,
+    MANY2ONE, ONE2MANY, MANY2MANY;
+
+    public static FieldType parse(String s) {
+        if (s == null) throw new IllegalArgumentException("null field type");
+        return valueOf(s.trim().toUpperCase(java.util.Locale.ROOT));
+    }
+
+    public boolean isRelational() {
+        return this == MANY2ONE || this == ONE2MANY || this == MANY2MANY;
+    }
+}
