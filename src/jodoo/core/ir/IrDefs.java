@@ -6,6 +6,7 @@ import jodoo.core.ModelDef;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Declarative Odoo IR infrastructure models: ir.ui.view, ir.ui.menu and the
@@ -211,11 +212,16 @@ public final class IrDefs {
                 .field(FieldDef.of("model_name", FieldType.CHAR)
                         .compute("model_id.model").store(false).build())
                 .field(FieldDef.of("code", FieldType.TEXT).build())
+                .field(FieldDef.of("method", FieldType.CHAR).build())
                 .field(FieldDef.of("value", FieldType.TEXT).build())
                 .field(FieldDef.of("parent_id", FieldType.MANY2ONE)
                         .comodel(IR_ACTIONS_SERVER).ondelete("cascade").build())
                 .field(FieldDef.of("child_ids", FieldType.ONE2MANY)
                         .comodel(IR_ACTIONS_SERVER).inverse("parent_id").build())
+                .method("run", (c, a) -> ServerActionService.execute(c.env,
+                        c.ids.isEmpty() ? 0 : c.ids.get(0),
+                        a.length > 0 && a[0] instanceof Map<?, ?> m
+                                ? (Map<String, Object>) m : Map.of()))
                 .build();
     }
 

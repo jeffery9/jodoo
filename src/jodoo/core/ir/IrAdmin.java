@@ -51,6 +51,7 @@ public final class IrAdmin {
             case IrDefs.IR_UI_MENU -> MenuService.checkParent(env, intOrNull(vals.get("parent_id")), null);
             case IrDefs.IR_ACTIONS_ACT_WINDOW -> ActionService.validateActWindow(env, vals, null);
             case IrDefs.IR_ACTIONS_ACT_WINDOW_VIEW -> ActionService.validateActWindowView(env, vals, null);
+            case IrDefs.IR_ACTIONS_SERVER -> ServerActionService.validate(env, vals, null);
             default -> { /* generic Env validation */ }
         }
     }
@@ -75,6 +76,9 @@ public final class IrAdmin {
             }
             case IrDefs.IR_ACTIONS_ACT_WINDOW_VIEW -> {
                 for (int id : targets) ActionService.validateActWindowView(env, vals, id);
+            }
+            case IrDefs.IR_ACTIONS_SERVER -> {
+                for (int id : targets) ServerActionService.validate(env, vals, id);
             }
             default -> { /* generic Env validation */ }
         }

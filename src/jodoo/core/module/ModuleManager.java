@@ -9,6 +9,7 @@ import jodoo.core.Registry;
 import jodoo.core.RegistryManager;
 import jodoo.core.Store;
 import jodoo.core.ir.IrModuleDefs;
+import jodoo.core.ir.ServerActionHandler;
 import jodoo.core.module.ModuleManifest.DataRow;
 import jodoo.core.module.ModuleManifest.XmlRef;
 
@@ -111,7 +112,7 @@ public final class ModuleManager {
                 hook.preInit(bootstrapEnv(previous));
         Registry next;
         try {
-            next = manager.setModuleDefs(defsFor(nextOrder));
+            next = manager.setModuleDefs(defsFor(nextOrder), handlersFor(nextOrder));
         } catch (RuntimeException e) {
             manager.rollback(previous, previousDefs);
             throw e;
@@ -227,7 +228,7 @@ public final class ModuleManager {
         nextOrder.remove(name);
         Registry next;
         try {
-            next = manager.setModuleDefs(defsFor(nextOrder));
+            next = manager.setModuleDefs(defsFor(nextOrder), handlersFor(nextOrder));
         } catch (RuntimeException e) {
             manager.rollback(previous, previousDefs);
             throw e;
@@ -257,7 +258,7 @@ public final class ModuleManager {
         List<ModelDef> previousDefs = defsFor(installOrder);
         List<DataRef> created = new ArrayList<>();
         try {
-            Registry next = manager.setModuleDefs(defsFor(installOrder));
+            Registry next = manager.setModuleDefs(defsFor(installOrder), handlersFor(installOrder));
             Env env = Env.bootstrap(next, store);
             for (DataRow row : catalog.get(name).data) {
                 if (row.xmlId() == null) continue;
@@ -383,6 +384,11 @@ public final class ModuleManager {
             case MANY2ONE -> s.isBlank() ? null : Integer.valueOf(s.trim());
             default -> s;
         };
+    }
+
+    /** Resolves compiled server action handlers for the given install order. */
+    private Map<String, ServerActionHandler> handlersFor(List<String> order) {
+        return AddonPackage.serverActionHandlers(order);
     }
 
     private List<ModelDef> defsFor(List<String> order) {

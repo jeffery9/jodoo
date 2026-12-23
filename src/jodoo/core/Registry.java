@@ -1,5 +1,7 @@
 package jodoo.core;
 
+import jodoo.core.ir.ServerActionHandler;
+
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -29,6 +31,8 @@ import java.util.Set;
 public final class Registry {
     public final long generation;
     public final Map<String, Model> models = new LinkedHashMap<>();
+    /** Immutable compiled Java server action handlers published by installed addons. */
+    public final Map<String, ServerActionHandler> serverActions;
     final Map<String, List<ComputedSpec>> triggers = new HashMap<>();
     final Map<String, List<ReverseTrigger>> reverseTriggers = new HashMap<>();
     final Map<String, List<ProxyEdge>> proxyEdges = new HashMap<>();
@@ -60,14 +64,21 @@ public final class Registry {
         Effective(String target) { this.target = target; }
     }
 
-    private Registry(long generation, List<ModelDef> defs) {
+    private Registry(long generation, List<ModelDef> defs,
+                     Map<String, ServerActionHandler> serverActions) {
         this.generation = generation;
         this.defs = List.copyOf(defs);
+        this.serverActions = Map.copyOf(serverActions);
         compose();
     }
 
     public static Registry compose(long generation, List<ModelDef> defs) {
-        return new Registry(generation, defs);
+        return compose(generation, defs, Map.of());
+    }
+
+    public static Registry compose(long generation, List<ModelDef> defs,
+                                   Map<String, ServerActionHandler> serverActions) {
+        return new Registry(generation, defs, serverActions);
     }
 
     private void compose() {

@@ -78,7 +78,7 @@ public final class ActionService {
             case IrDefs.IR_ACTIONS_ACT_URL -> copyIfPresent(out, row, "url", "target");
             case IrDefs.IR_ACTIONS_CLIENT -> copyIfPresent(out, row, "tag", "params", "res_model");
             case IrDefs.IR_ACTIONS_SERVER -> {
-                copyIfPresent(out, row, "state", "code", "value");
+                copyIfPresent(out, row, "state", "code", "method", "value");
                 out.put("model_name", env.read(IrDefs.IR_ACTIONS_SERVER, actionId, "model_name"));
             }
             case IrDefs.IR_ACTIONS_REPORT -> copyIfPresent(out, row, "model", "report_name",

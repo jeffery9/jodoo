@@ -2,6 +2,7 @@ package jodoo.core.module;
 
 import jodoo.core.Json;
 import jodoo.core.ModelDef;
+import jodoo.core.ir.ServerActionHandler;
 import jodoo.core.module.ModuleManifest.DataRow;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -22,6 +23,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -284,6 +286,25 @@ public final class AddonPackage {
     public static List<AddonController> codeControllers(String addon) {
         List<AddonController> out = new ArrayList<>();
         for (AddonCode impl : code(addon)) out.addAll(impl.controllers());
+        return out;
+    }
+
+    /** Returns compiled Java server action handlers contributed by one addon package. */
+    public static List<ServerActionSpec> codeServerActions(String addon) {
+        List<ServerActionSpec> out = new ArrayList<>();
+        for (AddonCode impl : code(addon)) out.addAll(impl.serverActions());
+        return out;
+    }
+
+    /** Returns the merged compiled handler map for installed addons in install order. */
+    public static Map<String, ServerActionHandler> serverActionHandlers(Collection<String> addons) {
+        Map<String, ServerActionHandler> out = new LinkedHashMap<>();
+        for (String name : addons)
+            for (ServerActionSpec spec : codeServerActions(name)) {
+                if (out.containsKey(spec.name()))
+                    throw new IllegalStateException("duplicate server action handler: " + spec.name());
+                out.put(spec.name(), spec.handler());
+            }
         return out;
     }
 

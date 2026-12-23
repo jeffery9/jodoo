@@ -3,6 +3,7 @@ package jodoo.core.module;
 import jodoo.core.Call;
 import jodoo.core.FieldDef;
 import jodoo.core.Method;
+import jodoo.core.ir.ServerActionHandler;
 
 import java.util.List;
 
@@ -37,6 +38,9 @@ public interface AddonCode extends ModuleHook {
 
     /** Java-defined HTTP controller routes, in declaration order. */
     default List<AddonController> controllers() { return List.of(); }
+
+    /** Compiled Java handlers for {@code ir.actions.server} rows, in declaration order. */
+    default List<ServerActionSpec> serverActions() { return List.of(); }
 
     /** One Java-defined model contribution: typed fields and optional rec_name. */
     record ModelSpec(String name, String recName, List<FieldDef> fields) {

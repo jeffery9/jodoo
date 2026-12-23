@@ -1,6 +1,7 @@
 package jodoo.core;
 
 import jodoo.core.ir.AclDefs;
+import jodoo.core.ir.ServerActionHandler;
 import jodoo.core.ir.IrDefs;
 import jodoo.core.ir.IrModuleDefs;
 import jodoo.core.meta.MetaModelDefs;
@@ -9,6 +10,7 @@ import jodoo.core.worker.WorkerDefs;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -26,6 +28,7 @@ public final class RegistryManager {
     private final List<ModelDef> baseDefs;
     private List<ModelDef> dynamicDefs = new ArrayList<>();
     private List<ModelDef> moduleDefs = new ArrayList<>();
+    private Map<String, ServerActionHandler> moduleHandlers = Map.of();
     private final AtomicReference<Registry> current;
     private final List<Consumer<Registry>> generationListeners = new CopyOnWriteArrayList<>();
 
@@ -57,7 +60,7 @@ public final class RegistryManager {
     public synchronized Registry applySynced(long generation, List<ModelDef> declarativeDefs) {
         if (generation < current.get().generation) return current.get();
         List<ModelDef> candidate = List.copyOf(declarativeDefs);
-        Registry next = Registry.compose(generation, allDefs(candidate, List.of()));
+        Registry next = Registry.compose(generation, allDefs(candidate, List.of()), moduleHandlers);
         moduleDefs = candidate;
         dynamicDefs.clear();
         current.set(next);
@@ -118,10 +121,29 @@ public final class RegistryManager {
 
     /** Atomically publishes the complete set of installed module contributions in one generation. */
     public synchronized Registry setModuleDefs(List<ModelDef> nextModuleDefs) {
+        return setModuleDefs(nextModuleDefs, moduleHandlers);
+    }
+
+    /** Atomically publishes module model contributions and compiled server action handlers. */
+    public synchronized Registry setModuleDefs(List<ModelDef> nextModuleDefs,
+                                               Map<String, ServerActionHandler> handlers) {
         List<ModelDef> candidate = List.copyOf(nextModuleDefs);
+        Map<String, ServerActionHandler> nextHandlers = Map.copyOf(handlers);
         Registry next = Registry.compose(current.get().generation + 1,
-                allDefs(candidate, dynamicDefs));
+                allDefs(candidate, dynamicDefs), nextHandlers);
         moduleDefs = candidate;
+        moduleHandlers = nextHandlers;
+        current.set(next);
+        notifyGeneration(next);
+        return next;
+    }
+
+    /** Publishes a new generation with a replaced compiled server action handler table. */
+    public synchronized Registry setServerActionHandlers(Map<String, ServerActionHandler> handlers) {
+        Map<String, ServerActionHandler> nextHandlers = Map.copyOf(handlers);
+        Registry next = Registry.compose(current.get().generation + 1,
+                allDefs(moduleDefs, dynamicDefs), nextHandlers);
+        moduleHandlers = nextHandlers;
         current.set(next);
         notifyGeneration(next);
         return next;
@@ -130,6 +152,7 @@ public final class RegistryManager {
     /** Restores a previous generation and its module contributions after a failed operation. */
     public synchronized Registry rollback(Registry previous, List<ModelDef> previousModuleDefs) {
         moduleDefs = List.copyOf(previousModuleDefs);
+        moduleHandlers = previous.serverActions;
         current.set(previous);
         notifyGeneration(previous);
         return previous;
@@ -249,7 +272,7 @@ public final class RegistryManager {
     public synchronized Registry replaceDeclarativeDefs(List<ModelDef> nextDeclarative) {
         List<ModelDef> candidate = List.copyOf(nextDeclarative);
         Registry next = Registry.compose(current.get().generation + 1,
-                allDefs(candidate, List.of()));
+                allDefs(candidate, List.of()), moduleHandlers);
         moduleDefs = candidate;
         dynamicDefs.clear();
         current.set(next);
