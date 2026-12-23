@@ -1,5 +1,7 @@
 package jodoo.core;
 
+import jodoo.core.orm.Env;
+
 import java.util.List;
 
 /** Execution context for one method chain layer; mirrors Odoo's super(). */

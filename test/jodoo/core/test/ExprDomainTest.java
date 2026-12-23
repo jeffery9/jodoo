@@ -1,7 +1,7 @@
 package jodoo.core.test;
 
 import jodoo.core.Domain;
-import jodoo.core.Env;
+import jodoo.core.orm.Env;
 import jodoo.core.Expr;
 import jodoo.core.Registry;
 

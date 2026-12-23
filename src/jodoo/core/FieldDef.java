@@ -1,6 +1,6 @@
 package jodoo.core;
 
-import jodoo.core.meta.OnDelete;
+import jodoo.core.orm.OnDelete;
 
 import java.util.ArrayList;
 import java.util.List;

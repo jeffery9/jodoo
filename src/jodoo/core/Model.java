@@ -35,6 +35,15 @@ public final class Model {
     }
     public List<Constraint> constraints() { return List.copyOf(constraints); }
     public List<String> methodNames() { return List.copyOf(methods.keySet()); }
+    /** Invokes the top method layer; layers may delegate downward via Call.invokeSuper. */
+    public Object invoke(jodoo.core.orm.Env env, List<Integer> ids, String method, Object... args)
+            throws Exception {
+        List<Layer> layers = methods.get(method);
+        if (layers == null || layers.isEmpty())
+            throw new IllegalArgumentException(name + " has no method " + method);
+        int depth = layers.size() - 1;
+        return layers.get(depth).fn.invoke(new Call(env, this, ids, method, depth), args);
+    }
     public boolean isProxyField(String field) { return proxyFields.containsKey(field); }
     /** Returns {delegateModel, m2oLinkField, sourceField} for an _inherits proxy field. */
     public String[] proxyOf(String field) { return proxyFields.get(field); }

@@ -1,6 +1,6 @@
 package jodoo.core.module;
 
-import jodoo.core.Env;
+import jodoo.core.orm.Env;
 import jodoo.core.ModelDef;
 import jodoo.core.Registry;
 import jodoo.core.RegistryManager;

@@ -391,4 +391,7 @@ public final class Registry {
     public List<ProxyEdge> proxyEdgesFor(String model, String field) {
         return proxyEdges.getOrDefault(model + "." + field, List.of());
     }
+    public List<ReverseTrigger> reverseTriggersFor(String model) {
+        return reverseTriggers.getOrDefault(model, List.of());
+    }
 }

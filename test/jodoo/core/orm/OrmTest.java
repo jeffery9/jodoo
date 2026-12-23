@@ -1,11 +1,9 @@
-package jodoo.core.runtime;
+package jodoo.core.orm;
 
-import jodoo.core.Env;
 import jodoo.core.FieldDef;
 import jodoo.core.FieldType;
 import jodoo.core.ModelDef;
 import jodoo.core.Registry;
-import jodoo.core.meta.OnDelete;
 import jodoo.core.test.Before;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;

@@ -1,6 +1,6 @@
 package jodoo.core.runtime;
 
-import jodoo.core.Env;
+import jodoo.core.orm.Env;
 import jodoo.core.RegistryManager;
 import jodoo.core.Store;
 import jodoo.core.test.Before;

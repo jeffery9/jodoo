@@ -1,6 +1,5 @@
-package jodoo.core.runtime;
+package jodoo.core.orm;
 
-import jodoo.core.Env;
 import jodoo.core.FieldDef;
 import jodoo.core.Model;
 import jodoo.core.Values;

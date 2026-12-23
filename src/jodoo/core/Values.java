@@ -1,5 +1,7 @@
 package jodoo.core;
 
+import jodoo.core.orm.Env;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;

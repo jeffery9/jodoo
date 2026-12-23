@@ -1,4 +1,4 @@
-package jodoo.core.meta;
+package jodoo.core.orm;
 
 import java.util.Locale;
 

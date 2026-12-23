@@ -1,8 +1,14 @@
-package jodoo.core;
+package jodoo.core.orm;
 
-import jodoo.core.meta.OnDelete;
-import jodoo.core.runtime.Query;
-import jodoo.core.runtime.ReadGroup;
+import jodoo.core.Call;
+import jodoo.core.Constraint;
+import jodoo.core.Expr;
+import jodoo.core.FieldDef;
+import jodoo.core.FieldType;
+import jodoo.core.Model;
+import jodoo.core.Registry;
+import jodoo.core.Store;
+import jodoo.core.Values;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -77,7 +83,7 @@ public final class Env {
             List<Integer> ids = store.ids(m.name);
             if (ids.isEmpty()) continue;
             for (FieldDef f : m.fields.values()) {
-                if (m.proxyFields.containsKey(f.name)) continue;
+                if (m.isProxyField(f.name)) continue;
                 if (f.defaultValue != null) {
                     for (int id : ids) {
                         Map<String, Object> row = store.get(m.name, id);
@@ -106,7 +112,7 @@ public final class Env {
     public Object read(String model, int id, String field) {
         Model m = reg.model(model);
         if (m == null || m.abstractModel) return null;
-        String[] proxy = m.proxyFields.get(field);
+        String[] proxy = m.proxyOf(field);
         if (proxy != null) {
             Object link = readRaw(model, id, proxy[1]);
             List<Integer> ids = Values.idsOf(link);
@@ -186,7 +192,7 @@ public final class Env {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", store.nextId(model));
             for (FieldDef f : reg.model(model).fields.values()) {
-                if (reg.model(model).proxyFields.containsKey(f.name)) continue;
+                if (reg.model(model).isProxyField(f.name)) continue;
                 if (f.defaultValue != null && !local.containsKey(f.name))
                     row.put(f.name, Values.coerce(f, f.defaultValue));
             }
@@ -408,12 +414,7 @@ public final class Env {
     }
 
     public Object invoke(String model, Collection<Integer> ids, String method, Object... args) throws Exception {
-        Model m = requireConcrete(model);
-        List<Model.Layer> chain = m.methods.get(method);
-        if (chain == null || chain.isEmpty())
-            throw new IllegalArgumentException(model + " has no method " + method);
-        Call c = new Call(this, m, List.copyOf(ids), method, chain.size() - 1);
-        return chain.get(chain.size() - 1).fn.invoke(c, args);
+        return requireConcrete(model).invoke(this, List.copyOf(ids), method, args);
     }
 
     private Model requireModel(String model) {
@@ -454,7 +455,7 @@ public final class Env {
         if (row == null) return;
         Model m = reg.model(model);
         for (FieldDef f : m.fields.values()) {
-            if (m.proxyFields.containsKey(f.name)) continue;
+            if (m.isProxyField(f.name)) continue;
             if (f.required && f.compute == null && row.get(f.name) == null)
                 throw new IllegalArgumentException("missing required field " + model + "." + f.name);
         }
@@ -489,7 +490,7 @@ public final class Env {
             }
         }
         // Inverse relation: a line change marks its parent's relational trigger.
-        for (Registry.ReverseTrigger rt : reg.reverseTriggers.getOrDefault(model, List.of())) {
+        for (Registry.ReverseTrigger rt : reg.reverseTriggersFor(model)) {
             List<Integer> parents = new ArrayList<>();
             for (int id : ids) parents.addAll(Values.idsOf(read(model, id, rt.inverseField())));
             if (parents.isEmpty()) continue;

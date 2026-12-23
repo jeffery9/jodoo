@@ -1,6 +1,6 @@
 package jodoo.core.module;
 
-import jodoo.core.Env;
+import jodoo.core.orm.Env;
 import jodoo.core.FieldDef;
 import jodoo.core.FieldType;
 import jodoo.core.Json;

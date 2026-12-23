@@ -1,7 +1,6 @@
-package jodoo.core.runtime;
+package jodoo.core.orm;
 
 import jodoo.core.Domain;
-import jodoo.core.Env;
 import jodoo.core.Model;
 import jodoo.core.Registry;
 import jodoo.core.Values;

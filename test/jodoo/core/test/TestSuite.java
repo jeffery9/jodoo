@@ -16,7 +16,7 @@ public final class TestSuite {
             DynamicSchemaTest.class,
             InheritanceTest.class,
             MixinTest.class,
-            jodoo.core.runtime.OrmTest.class,
+            jodoo.core.orm.OrmTest.class,
             jodoo.core.runtime.ConnectionPoolTest.class,
             jodoo.core.module.ModuleManagerTest.class,
             jodoo.core.meta.MetaModelTest.class,

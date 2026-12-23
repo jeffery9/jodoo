@@ -6,7 +6,8 @@ import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.ModelIntrospector;
 import jodoo.core.module.ModuleAdmin;
 import jodoo.core.module.ModuleManager;
-import jodoo.core.runtime.Query;
+import jodoo.core.orm.Env;
+import jodoo.core.orm.Query;
 
 import java.io.IOException;
 import java.io.InputStream;

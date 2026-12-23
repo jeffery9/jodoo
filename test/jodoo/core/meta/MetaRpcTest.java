@@ -1,6 +1,6 @@
 package jodoo.core.meta;
 
-import jodoo.core.Env;
+import jodoo.core.orm.Env;
 import jodoo.core.Json;
 import jodoo.core.MemoryStore;
 import jodoo.core.RegistryManager;
