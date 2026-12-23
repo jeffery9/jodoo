@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+  <record id="view_module_list" model="ir.ui.view">
+    <field name="name">Applications List</field>
+    <field name="model">ir.module.module</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="summary"/><field name="application"/><field name="state"/></list></field>
+  </record>
+  <record id="action_apps" model="ir.actions.act_window">
+    <field name="name">Applications</field>
+    <field name="res_model">ir.module.module</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <record id="menu_web" model="ir.ui.menu">
+    <field name="name">Web</field>
+    <field name="web_icon">lucide:monitor</field>
+  </record>
+</odoo>

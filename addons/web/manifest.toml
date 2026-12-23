@@ -1,0 +1,12 @@
+# Odoo-style addon manifest for the jodoo web module.
+name = "web"
+version = "1.0"
+summary = "Web application shell and launcher"
+short_desc = "Web App"
+description = "Default browser application for menus, actions and records"
+author = "jodoo"
+license = "LGPL-3"
+category = "Web"
+application = true
+auto_install = true
+data = ["data/web_views.xml"]
