@@ -229,7 +229,7 @@ addons/web/static/
 
 `WebApp.sdkAsset` serves `/web/sdk/<name>.js` from a strict fifteen-file whitelist
 and `WebApp.runtimeAsset` serves `/web/runtime/<name>.js` from a strict
-thirteen-file whitelist, both returning `application/javascript; charset=utf-8`
+fifteen-file whitelist, both returning `application/javascript; charset=utf-8`
 or 404 for unknown modules. `index.html` loads the SDK scripts with `defer`
 first, then runtime modules, then `/web/app.js`; `window.jodooSDK` and
 `window.jodooRuntime` are the only channels between layers. Dependency direction
@@ -371,7 +371,7 @@ read with the caller's ACL. Dynamic strings are HTML-escaped, and the hydration 
 embedded in an inert `<script type="application/json" id="jodoo-hydration">` block whose
 JSON escapes `<`, `>`, `&`, U+2028 and U+2029 so no `</script>` breakout is possible.
 `app.js` reads the payload, hydrates state without redundant `/web/session` and
-`/web/bootstrap` calls, and reuses the SSR DOM through delegated `#apps` / `#nav` handlers
+`/web/bootstrap` calls, and reuses the SSR DOM through the composed `ShellChrome` child components
 and `bindHydratedDom`. If SSR fails (for example on an access error), the payload records
 `error` and the client falls back to the normal bootstrap path.
 
@@ -415,3 +415,21 @@ asynchronously; `sdk.Domain.evaluate` prefers the kernel for numeric/boolean pre
 and falls back to the pure JavaScript evaluator for unsupported operators, strings, missing
 fields, or environments without WebAssembly. No WebAssembly compilation or code generation
 happens in the browser or at request time.
+
+**Layering, composition and componentization**: the browser app is organized as
+`sdk` (semantic/protocol core) -> `runtime` (composable stores, component tree,
+shell chrome and view components) -> `app.js` (assembly, services and routing).
+`runtime/store.js` provides `Store`, `ComposedStore`, `ViewStore` and `AsyncGate`:
+shell state and per-view records are separated, `ViewBuilder` creates an isolated
+`ViewStore` per mounted view, and one scoped `AsyncGate` governs view loads,
+view render tokens and `/web/dataset/onchange` stale-response protection.
+`runtime/component.js` adds child component composition (`add` / `mountInto` /
+`mountChildren`), declarative event delegation (`delegate`) and region-wise
+`patchHtml` that updates `[data-region]` blocks without clobbering `[data-slot]`
+child hosts. `runtime/chrome.js` composes `AppsGrid`, `MenuNav`, `TabBar` and
+`ViewSwitcher` as child components under `ShellChrome`, so `app.js` no longer
+renders shell chrome with `innerHTML` or rebinds tab and switcher listeners.
+`runtime/widgets.js` accepts `options.action` so form controls declare their
+`data-action` natively instead of relying on regex patching in `FormView`.
+`test/js/composition.test.js` executes these contracts in the zero-dependency
+DOM harness.

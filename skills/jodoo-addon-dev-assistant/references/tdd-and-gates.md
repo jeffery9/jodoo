@@ -9,7 +9,7 @@ classes in `test/jodoo/core/test/TestSuite.java`. Mirror production subsystems u
 `test/jodoo/core/<subsystem>/` for unit tests.
 
 Current baseline: 25 `.feature` files, 25 `*BddTest` classes, 286 BDD `@Test` cases,
-101 production classes, **597 PASS / 0 FAIL** Java cases and **46 PASS / 0 FAIL** JavaScript
+101 production classes, **598 PASS / 0 FAIL** Java cases and **51 PASS / 0 FAIL** JavaScript
 tests in `./run-tests.sh`. Recompute these counts with:
 
 ```bash

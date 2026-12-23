@@ -18,7 +18,7 @@ responses with `Reply.bytes()` and `contentType` so PNG icons pass through witho
 
 ## Semantic SDK (`addons/web/static/sdk/`)
 
-`index.html` loads all 15 modules with `defer` in dependency order, then the 13 runtime modules,
+`index.html` loads all 15 modules with `defer` in dependency order, then the 15 runtime modules,
 then `/web/app.js`:
 
 | Module | Export |
@@ -40,7 +40,7 @@ then `/web/app.js`:
 | `loader.js` | `ModuleLoader` + Odoo-style `define` / `require` / `patch` / `unpatch` |
 
 `WebApp.sdkAsset` serves `/web/sdk/<name>.js` from a strict fifteen-file whitelist and
-`WebApp.runtimeAsset` serves `/web/runtime/<name>.js` from a strict thirteen-file whitelist.
+`WebApp.runtimeAsset` serves `/web/runtime/<name>.js` from a strict fifteen-file whitelist.
 CSP is `default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:;
 connect-src 'self'`: no external URLs, no `eval(`, and no `new Function`. `window.jodooSDK`
 is the semantic SDK channel, `window.jodooRuntime` owns components and views, and
@@ -50,12 +50,14 @@ is the semantic SDK channel, `window.jodooRuntime` owns components and views, an
 
 | Module | Export |
 | :--- | :--- |
-| `component.js` | `Component`: props, state, `mount`/`unmount`, delegated `data-action`, bus cleanup |
+| `component.js` | `Component`: props, state, `mount`/`mountInto`/`unmount`, child composition, `delegate`, region-wise `patchHtml`, bus cleanup |
 | `registry.js` | `RuntimeRegistry`: sequence-ordered registries for components, views, widgets, renderers, actions, formatters, error handlers and shell surfaces |
+| `store.js` | `Store`, `ComposedStore`, `ViewStore`, `AsyncGate`: composable state and one scoped async generation authority |
 | `widgets.js` | Field widgets: `html` / `read` / `format` / `register` / `get` |
 | `view.js` | `ViewComponent` + `ViewBuilder`: IR fields, domain, aggregates, modifiers, object buttons |
 | `shell.js` | `SHELL_SURFACES`, `CORE_SHELL_SURFACES`, `missingCoreShellSurfaces`, `ShellOutlet` / `installShellOutlets`, `resolveViewSurface` / `resolveClientActionSurface`, `buildFallbackUrl` / `handoffToFallback`, `NotificationCenter`, `extractSessionState` |
 | `menu.js` | `MenuTree`: flat Odoo menu map -> apps, subsections, actionable items, action-id lookup |
+| `chrome.js` | `AppsGrid`, `MenuNav`, `TabBar`, `ViewSwitcher`, `ShellChrome`: composable shell chrome child components |
 | `search-view.js`, `list-view.js`, `form-view.js`, `kanban-view.js`, `chart-view.js` | Concrete view components (`search`, `list`, `form`, `kanban`, `graph`, `pivot`, `calendar`, `dashboard`) |
 | `bridge.js` | `installAddonBridge`: `window.jodooBridge` with `_queue` flush, registration, bus and action APIs |
 | `index.js` | `createViewBuilder` + `sdk.define("web.runtime", ...)` |
