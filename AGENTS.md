@@ -6,7 +6,7 @@
 
 ```bash
 cd /Users/jeffery/Downloads/rust-odoo/jodoo
-./run-tests.sh                                   # 编译 src + test，运行全套 273 用例
+./run-tests.sh                                   # 编译 src + test，运行全套 300 用例
 ./run-tests.sh --filter ExprDomainTest --stack   # 按类名/方法名过滤，打印完整异常堆栈
 ./run-tests.sh --list                            # 列出全部用例
 ./run-tests.sh --quiet --json out-test/report.json
@@ -26,10 +26,10 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 
 | 路径 | 职责 |
 | :--- | :--- |
-| `src/jodoo/core/` | 16 个阶段 0 基线类平铺；`src/jodoo/core/meta/`、`orm/`、`runtime/`、`module/`、`ir/`、`res/` 为阶段 1–6 增量分包（共 37 个新类，生产类合计 53 个）；目标子包与依赖方向见 §6.1 |
+| `src/jodoo/core/` | 16 个阶段 0 基线类平铺；`src/jodoo/core/meta/`、`orm/`、`runtime/`、`module/`、`ir/`、`res/` 为阶段 1–6 增量分包（共 40 个新类，生产类合计 56 个）；目标子包与依赖方向见 §6.1 |
 | `test/jodoo/core/test/` | 零依赖 JUnit 风格框架（`Test`/`Before`/`After`/`Assert`/`TestRunner`/`Fixtures`/`TestSuite`）与 10 个核心测试类；`test/jodoo/core/orm/`、`runtime/`、`module/`、`meta/`、`ir/`、`res/` 为镜像分包测试（含纯 JDK 内存 JDBC 驱动桩 `FakeJdbc`） |
-| `test/jodoo/core/bdd/` | 14 个 `*BddTest` 类与 `features/*.feature` 1:1 对应，共享 `BddSupport`（运行时构造器与记录辅助）；每个类只使用本特性所需的 helper 与断言 |
-| `features/` | Gherkin BDD 行为规格（`dynamic_schema`/`inheritance`/`orm`/`meta_model`/`xmlid`/`modules`/`rpc`/`ir_ui_view`/`ir_ui_menu`/`ir_actions`/`res_partner`/`res_company`/`res_users_groups`/`res_misc` 十四份 `.feature`）；仅作规格与解读依据，不解析、不执行、不引入第三方运行器 |
+| `test/jodoo/core/bdd/` | 15 个 `*BddTest` 类与 `features/*.feature` 1:1 对应，共享 `BddSupport`（运行时构造器与记录辅助）；每个类只使用本特性所需的 helper 与断言 |
+| `features/` | Gherkin BDD 行为规格（`dynamic_schema`/`inheritance`/`orm`/`meta_model`/`xmlid`/`modules`/`rpc`/`ir_ui_view`/`ir_ui_menu`/`ir_actions`/`res_partner`/`res_company`/`res_users_groups`/`res_misc`/`ir_module` 十五份 `.feature`）；仅作规格与解读依据，不解析、不执行、不引入第三方运行器 |
 | `run-tests.sh` | 一键编译与测试入口 |
 | `out/`、`out-test/` | 编译产物与 JSON 报告 `out-test/report.json`，不纳入手工编辑 |
 
@@ -41,13 +41,13 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 | 组合与演进 | `Registry`、`RegistryManager` | `Registry.compose` 解析 `_inherit`（原地扩展/原型/多父混入，扩展可附加 mixin）、`_inherits` 代理字段与 related 传播，计算 rank 拓扑、triggers、o2m 反向触发器，检测继承/委托环；抽象性由声明决定、不随继承传递，mixin 计算在具体宿主解析，拒绝把 mixin 作为 comodel 或委托目标；`Registry.defs()` 暴露声明级 defs；`RegistryManager` 用 `AtomicReference<Registry>` 原子发布新代，维护 `base → module → dynamic` 三层 defs，支持 `withMetaModels`/`withIrModels`/`withResModels` opt-in 注入基础设施、`setModuleDefs`/`rollback`/`replaceDeclarativeDefs`/`rollbackTo`/`addDeclaration` 与 `addModel`/`addMixin`/`addFields`/`addInherits`/`applyMixin` 动态建模，失败发布不污染 defs |
 | 运行时 | `Call`、`Store`、`MemoryStore` | `Method`（元数据层）为一等函数接口，`Call.invokeSuper` 实现方法链；`Model.invoke` 从顶层方法层发起调用；`Store`/`MemoryStore` 提供通用记录存储 |
 | 语言与查询 | `Expr`、`Domain`、`Values` | `Expr` 解析算术/比较/逻辑/函数（`sum/count/len/abs/min/max/if`），`Domain` 求值前缀 `& \| !` 与叶谓词，`Values` 负责类型强制、点路径遍历与 `parseReference`（`model,id` / `[model, id]`） |
-| 编解码与端点 | `Json`、`RpcServer` | 纯 JDK JSON 编解码；`/jsonrpc`（search_read/search/search_count/read_group/name_get/name_search/browse/read/create/write/unlink/fields_get/invoke、xmlid 方法 `ref`/`xmlid_to_res_id`/`xmlid_to_res_model_res_id`/`get_object_reference`/`get_xml_id`/`register_xmlid`/`unlink_xmlid`，支持 `kwargs` 的 order/offset/limit/active_test/groupby/aggregates）、`/admin`（add_model 支持 inherit/inherits/abstract/rec_name、add_mixin/apply_mixin、add_field/add_fields/set_compute/add_constraint/add_inherits/get_models/get_fields，启用元模型后另支持 get_meta_models/define_model/meta_sync/meta_reload，启用 IR 后另支持 get_ir_models/get_view/load_menus/get_action/get_bindings，启用 res 后另支持 get_res_models/sync_groups/has_group）、`/health`；自省输出 `abstract`/`mixins`/`rec_name`/`inherit`/`inherits`/`proxy`/`related`/`ondelete`/`store`；自省逻辑抽至 `ModelIntrospector` |
+| 编解码与端点 | `Json`、`RpcServer` | 纯 JDK JSON 编解码；`/jsonrpc`（search_read/search/search_count/read_group/name_get/name_search/browse/read/create/write/unlink/fields_get/invoke、xmlid 方法 `ref`/`xmlid_to_res_id`/`xmlid_to_res_model_res_id`/`get_object_reference`/`get_xml_id`/`register_xmlid`/`unlink_xmlid`，支持 `kwargs` 的 order/offset/limit/active_test/groupby/aggregates）、`/admin`（add_model 支持 inherit/inherits/abstract/rec_name、add_mixin/apply_mixin、add_field/add_fields/set_compute/add_constraint/add_inherits/get_models/get_fields，启用元模型后另支持 get_meta_models/define_model/meta_sync/meta_reload，启用 IR 后另支持 get_ir_models/get_view/load_menus/get_action/get_bindings/sync_ir_modules，启用 res 后另支持 get_res_models/sync_groups/has_group）、`/health`；自省输出 `abstract`/`mixins`/`rec_name`/`inherit`/`inherits`/`proxy`/`related`/`ondelete`/`store`；自省逻辑抽至 `ModelIntrospector` |
 | 元模型（`jodoo.core.meta`） | `MetaModelDefs`、`MetaModelCodec`、`MetaModel`、`MetaModelMutations`、`MetaAdmin`、`ModelIntrospector` | `MetaModelDefs` 以 `ModelDef` 声明 `ir.model`/`ir.model.fields`/`ir.model.constraint`/`ir.model.data`（`RegistryManager.withMetaModels` 注入；前三者为声明模型，由 `MetaAdmin` 路由到声明演进，`ir.model.data` 为普通数据模型）；`MetaModelCodec` 实现 `ModelDef ↔ 元模型行` 双向编解码（含 inherit/inherits/abstract/rec_name/字段全属性/constraints/默认值 JSON 编码）；`MetaModel.sync`/`describe`/`defineModel`/`defineField`/`reload` 按声明级 defs 幂等投影并从非 base 行重放声明；`MetaModelMutations` 将 ir.model* 记录 create/write/unlink 转为单次声明原子替换；`MetaAdmin` 将 `/jsonrpc` 与 `/admin` 接到元模型服务；`ModelIntrospector` 负责只读自省 |
-| IR 基础设施层（`jodoo.core.ir`） | `IrDefs`、`ViewService`、`MenuService`、`ActionService`、`IrAdmin` | `IrDefs` 声明 `ir.ui.view`、`ir.ui.menu`、`ir.actions.actions`/`act_window`/`act_window.view`/`act_window_close`/`act_url`/`client`/`server`/`report`/`todo`（随 `RegistryManager.withIrModels` opt-in 注入 baseDefs）；`ViewService` 用 JDK DOM/XPath 实现默认视图选择、arch 校验与 `inside`/`after`/`before`/`replace`/`attributes` 视图继承（禁用外部实体）；`MenuService` 实现递归 `complete_name`、父环检测与 `load_menus` 树（app_id/action/xmlid/active 过滤）；`ActionService` 实现 `_compute_views` 优先级、动作描述符、xmlid 解析与 `binding_model_id` 绑定发现；`IrAdmin` 提供 create/write 校验、语义 RPC 与 `/admin` 端点 |
+| IR 基础设施层（`jodoo.core.ir`） | `IrDefs`、`IrModuleDefs`、`IrModuleService`、`ViewService`、`MenuService`、`ActionService`、`IrAdmin` | `IrDefs` 声明 `ir.ui.view`、`ir.ui.menu`、`ir.actions.actions`/`act_window`/`act_window.view`/`act_window_close`/`act_url`/`client`/`server`/`report`/`todo`，`IrModuleDefs` 声明 `ir.module.category`/`ir.module.module`/`ir.module.module.dependency`/`ir.module.module.exclusion`（随 `RegistryManager.withIrModels` opt-in 注入 baseDefs）；`ViewService` 用 JDK DOM/XPath 实现默认视图选择、arch 校验与 `inside`/`after`/`before`/`replace`/`attributes` 视图继承（禁用外部实体）；`MenuService` 实现递归 `complete_name`、父环检测与 `load_menus` 树（app_id/action/xmlid/active 过滤）；`ActionService` 实现 `_compute_views` 优先级、动作描述符、xmlid 解析与 `binding_model_id` 绑定发现；`IrModuleService` 实现目录投影、父环/唯一约束、`xml_id` 与依赖/排除派生状态、待执行状态按钮与 `all_dependencies`；`IrAdmin` 提供 create/write 校验、语义 RPC 与 `/admin` 端点 |
 | Odoo base res 层（`jodoo.core.res`） | `ResDefs`、`PartnerService`、`CompanyService`、`GroupService`、`UserService`、`ResAdmin` | `ResDefs` 声明 Odoo 19 `base` 模块全部 29 个 `res.*` 与 `change.password.*` 模型，另加 `format.address.mixin`/`format.vat.label.mixin` 两个 AbstractModel（随 `RegistryManager.withResModels` opt-in 注入 baseDefs，受元模型 `state=base` 保护）；`PartnerService` 实现 contact 必填名、父链环检测、`complete_name`、`commercial_partner_id`、`contact_address` 与 `is_company`/`company_type` 联动；`CompanyService` 实现公司父子 `parent_path`/`root_id` 与 partner 地址双向镜像；`GroupService` 实现 `implied_ids` 环检测、传递闭包 `all_implied_ids`/`all_implied_by_ids`/`implied_by_ids`、`all_group_ids` 与 `share` 同步；`UserService` 实现 `login` 大小写不敏感唯一、`company_ids` 一致性与 `has_group`；`ResAdmin` 提供 create/write 校验、派生字段同步、语义 RPC 与 `/admin` 端点 |
 | ORM 层（`jodoo.core.orm`） | `Env`、`Query`、`RecordSet`、`ReadGroup`、`OnDelete`、`XmlIds` | `Env` 钉住单代 `Registry`，`bootstrap` 回填新增字段默认值并重算计算字段（跳过抽象模型），执行 create/write/unlink/search/readGroup/name_get/name_search/invoke/ref、undo 日志事务；抽象模型拒绝记录操作；`_inherits` 代理字段 create/write 透传至父记录，缺失链接时自动创建父记录，父字段变更传播至子计算字段；`OnDelete` 定义 `RESTRICT`/`SET_NULL`/`CASCADE`（Odoo 默认 m2o/m2m 为 `SET_NULL`、o2m 为 `CASCADE`）；`Query` 实现 active_test、order（含点路径）、offset/limit；`RecordSet` 为不可变 `(env, model, ids)`，支持 browse/exists/ensureOne/filtered/filteredDomain/sorted/mapped/集合运算/name_get/name_search/search/readGroup/invoke；`ReadGroup` 实现 groupby 与 sum/avg/min/max/count 聚合；`XmlIds` 以 `ir.model.data` 实现 Odoo 外部标识（register/ref/objectReference/externalId/unlink/forget，`noupdate` 粘性保护） |
 | 连接池与 JDBC 存储（`jodoo.core.runtime`） | `PoolConfig`、`PoolStats`、`PoolEntry`、`PooledConnection`、`ConnectionValidator`、`ConnectionPool`、`JdbcStore` | `ConnectionPool` 为纯 `java.sql` 连接池：`minIdle`/`maxSize`、公平等待与借用超时、idleTimeout/maxLifetime 驱逐（含后台 evictor）、`isValid`/`validationQuery` 校验、致命 SQLState 回收、生命周期指标；`PooledConnection` 以动态代理将 `close()` 转为归还；`JdbcStore` 以 `(model,id)+JSON 文本` 表实现无 DDL 的 `Store`，序列与显式 id 同步 |
-| 业务模块层（`jodoo.core.module`） | `ModuleManifest`、`ModuleState`、`ModuleInfo`、`ModuleGraph`、`ModuleSpec`、`ModuleManager`、`ModuleAdmin` | 仿 Odoo `__manifest__.py` 的模块声明（name/version/depends/auto_install/models/data）；`ModuleGraph` 拓扑排序与缺失/环依赖检测；`ModuleManager` 负责 register/update/install/enable/uninstall/disable/upgrade/installAuto、初始化数据写入与失败回滚、反向依赖保护；`ModuleAdmin` 将 `/admin` 模块动作映射到管理器 |
+| 业务模块层（`jodoo.core.module`） | `ModuleManifest`、`ModuleState`、`ModuleInfo`、`ModuleGraph`、`ModuleSpec`、`ModuleManager`、`ModuleMetaAdmin`、`ModuleAdmin` | 仿 Odoo `__manifest__.py` 的模块声明（name/version/summary/short_desc/description/author/license/category/application/depends/excludes/auto_install/models/data）；`ModuleGraph` 拓扑排序与缺失/环依赖检测；`ModuleManager` 负责 register/update/install/enable/uninstall/disable/upgrade/installAuto、初始化数据写入与失败回滚、反向依赖保护，并通过 `onChange` 通知元数据监听者；`ModuleMetaAdmin` 将模块目录投影到 `ir.module*`（Category 层级、依赖/排除行、派生状态与 xml_id）并将 `button_immediate_*` 桥接到生命周期；`ModuleAdmin` 将 `/admin` 模块动作映射到管理器 |
 
 ## 3. 核心不变量
 
@@ -65,12 +65,13 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 12. **外部标识稳定性**：`ir.model.data` 的 `(module, name)` 唯一，未加模块前缀的 xmlid 归属 `__main__`；`register` 为幂等 upsert，重指向受 `noupdate` 保护且 `noupdate` 只增不减；`env.ref` 校验目标记录仍存在；模块 `data` 的 xmlid 安装时登记、升级时按 `noupdate` 决定是否重写目标、卸载时随目标记录一并清理。
 13. **IR 界面与动作一致性**：`ir.ui.view` 的组合 arch 由根视图按继承深度、优先级与 id 确定性应用活跃 `extension` 视图的 xpath 规格；`primary` 模式继承视图以最近主视图为基底再应用自身规格；`ir.ui.menu` 的 `complete_name` 与 `load_menus` 由活跃父链与 `action` 引用（`REFERENCE`）决定，父链成环被拒绝、父菜单 `ondelete=restrict`；`ir.actions.act_window` 的 `views` 按 `view_ids` → `view_id` → `view_mode` 顺序合并，`view_mode` 禁止重复与空白，每条 action 的 `(act_window_id, view_mode)` 唯一，删除 action 级联清除视图绑定。IR 声明随 `baseDefs` 受元模型 `state=base` 保护，`meta_reload` 不丢失。
 14. **Odoo base res 一致性**：`res.users` 经 `_inherits` 委托 `res.partner`（`name`/`email`/`phone` 等代理字段读写透传），`login` 大小写不敏感唯一、`company_id` 必属于 `company_ids`；`res.company` 与 `partner_id` 地址双向镜像，`parent_id` 为 `restrict`，`partner_id` 不可删除；`res.partner` 的 `type=contact` 必须有 `name`，`is_company` 与 `company_type` 联动，`commercial_partner_id` 指向父链顶层公司，`contact_address` 遵循 `res.country.address_format`；`res.groups.implied_ids` 传递闭包与环检测由 `GroupService` 维护，用户 `has_group` 包含隐含组，`share` 反映是否属于 `base.group_user`。res 声明随 `baseDefs` 受元模型 `state=base` 保护，`meta_reload` 不丢失。
+15. **ir.module* 目录一致性**：`ir.module.category`/`ir.module.module`/`ir.module.module.dependency`/`ir.module.module.exclusion` 与 `ModuleManager` 目录双向联动——`register`/`update`/`install`/`uninstall`/`upgrade` 成功后经 `onChange` 幂等投影，`ir.module.module` 的 `state` 与已安装集合一致，待执行态（`to install`/`to remove`/`to upgrade`）由状态按钮维护并在实际安装状态变化时收敛；依赖/排除行的目标与 `state` 由 `name` 对应的 `ir.module.module` 派生（无对应行时为 `unknown`），`ir.module.category.xml_id` 取自 `ir.model.data`；`button_immediate_*` 驱动真实生命周期并受反向依赖保护。ir.module* 声明随 `baseDefs` 受元模型 `state=base` 保护，`meta_reload` 不丢失。
 
-## 4. 测试规划（18 个子系统 + 14 份 Gherkin 规格，273 用例）
+## 4. 测试规划（19 个子系统 + 15 份 Gherkin 规格，300 用例）
 
 | 测试类 | 覆盖边界 |
 | :--- | :--- |
-| `test/jodoo/core/bdd/`（14 个 `*BddTest` + `BddSupport`） | 按 `features/*.feature` 1:1 拆分：`DynamicSchemaBddTest`、`InheritanceBddTest`、`OrmBddTest`、`MetaModelBddTest`、`XmlidBddTest`、`ModulesBddTest`、`RpcBddTest`、`IrUiViewBddTest`、`IrUiMenuBddTest`、`IrActionsBddTest`、`ResPartnerBddTest`、`ResCompanyBddTest`、`ResUsersGroupsBddTest`、`ResMiscBddTest`；共 62 个 `@Test`，覆盖动态 schema、继承与方法链、ORM 计算/约束/Domain、元模型演进、xmlid、模块依赖、JSON-RPC 与 `/admin`、视图继承、菜单树、动作族及 `res.*` 全族；`BddSupport` 仅提供共享运行时构造器与记录辅助，不含用例 |
+| `test/jodoo/core/bdd/`（15 个 `*BddTest` + `BddSupport`） | 按 `features/*.feature` 1:1 拆分：`DynamicSchemaBddTest`、`InheritanceBddTest`、`OrmBddTest`、`MetaModelBddTest`、`XmlidBddTest`、`ModulesBddTest`、`RpcBddTest`、`IrUiViewBddTest`、`IrUiMenuBddTest`、`IrActionsBddTest`、`ResPartnerBddTest`、`ResCompanyBddTest`、`ResUsersGroupsBddTest`、`ResMiscBddTest`、`IrModuleBddTest`；共 76 个 `@Test`，覆盖动态 schema、继承与方法链、ORM 计算/约束/Domain、元模型演进、xmlid、模块依赖、JSON-RPC 与 `/admin`、视图继承、菜单树、动作族、`res.*` 全族与 `ir.module*` 目录联动；`BddSupport` 仅提供共享运行时构造器与记录辅助，不含用例 |
 | `MetadataTest` | 字段类型/构建器、模块合并与冲突、`_inherits` 代理、rank 拓扑与环检测、约束元数据 |
 | `ValuesJsonTest` | 值强制转换/类型兼容、点路径遍历、JSON 编解码与转义/异常 |
 | `ExprDomainTest` | 表达式全运算符与内置函数、Domain 前缀组合与点路径 any-match |
@@ -87,6 +88,7 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 | `MetaModelTest`（`jodoo.core.meta`） | 元模型自描述与 CRUD、codec 全属性往返、sync 幂等投影、defineModel 与计算字段、字段/模型记录 create-write-unlink 演进、reload 重放与 Java 方法层保留、base 声明保护、失败回滚、describe 纯函数与代际钉住 |
 | `MetaRpcTest`（`jodoo.core.meta`） | 启用元模型的 `/jsonrpc` 元模型读与 create/write/unlink 驱动演进、非法声明 400 且 generation 不变、`/admin` get_meta_models/define_model/meta_sync/meta_reload |
 | `IrModelTest`（`jodoo.core.ir`） | IR 模型声明与 `ir.model` 投影、默认视图优先级、xpath 五种 position 与嵌套继承顺序、arch/环/非法 locator 校验、菜单 `complete_name`/`load_menus`/父环与 restrict、act_window `views` 优先级与字段校验、动作族描述符与 xmlid 解析、绑定发现、模块 data 安装、JSON-RPC 与 `/admin` 端点、`meta_reload` 保留 |
+| `IrModuleTest`（`jodoo.core.ir`） | `ir.module*` 声明完整性（states/rec_name/ondelete/元模型投影）、`ModuleManager` 回调自动投影与幂等、类别层级/`xml_id` 与父环、类别路径与模块关联、依赖/排除唯一性与派生状态、待执行状态按钮、`button_immediate_*` 驱动与反向依赖保护、`all_dependencies`、`/admin sync_ir_modules`、`ModuleManifest.excludes` 校验 |
 | `ResModelTest`（`jodoo.core.res`） | 29 个 res.* 声明与元模型投影、扩展字段类型、partner 层级/`complete_name`/父环/`commercial_partner_id`/`contact_address`/`company_type` 联动/contact 约束/`_rec_names_search`、company 伙伴镜像与 `parent_path`/`root_id`/restrict、user `_inherits` 代理/`login` 唯一/公司一致性/`has_group`/`share`、group `implied_ids` 传递闭包与环检测/`full_name`、国家/货币/银行/设备/瞬态模型、JSON-RPC 与 `/admin` 端点、`meta_reload` 保留 |
 | `RpcServerTest` | `/jsonrpc` 全方法（含 kwargs 与 ORM 查询 API）、`/admin` 全动作（含 inherit/inherits/abstract/mixin）、`/health`、错误 400 与 server 存活 |
 
@@ -126,6 +128,7 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 - 元模型为 opt-in（`RegistryManager.withMetaModels` / `RpcServer(..., true)`），默认关闭以保持既有内核模型数不变；`base` 声明投影为 `state=base` 的只读元模型行，禁止通过元模型删除或改写，可追加扩展字段覆盖属性；约束所需 Java 方法体与计算表达式以外的自定义方法仍只能来自 baseDefs，元模型声明的约束若引用不存在的方法会在 `Env.flush` 报错；`reload` 仅重放非 base 行，调用前应先 `sync` 以免丢失未投影的动态声明。
 - Odoo base `res.*` 为 opt-in（`RegistryManager.withResModels` / `RpcServer(..., true, true, true)`，隐式启用元模型与 IR），需构造 `new MetaAdmin(mgr, store)` 或启用 RPC 以投影到 `ir.model`；`res.company` 创建未给 `partner_id` 时自动创建伙伴，`res.users` 经 `_inherits` 代理 `res.partner`；派生字段（`commercial_partner_id`/`contact_address`/公司镜像/组闭包/`share`/`sanitized_acc_number`）由 `ResAdmin` 协调服务同步，直接调用 `Env.create`/`Env.write` 仅触发声明式约束（contact 必填名、login 唯一、父环、组环、公司一致性），不自动刷新派生字段；无 ACL/记录规则、无密码哈希、无货币汇率换算与语言翻译；
 - IR 基础设施为 opt-in（`RegistryManager.withIrModels` / `RpcServer(..., true, true)`，隐式启用元模型），需构造 `new MetaAdmin(mgr, store)` 或启用 RPC 以将 base 声明投影到 `ir.model`；`ir.ui.view` 继承仅支持 `inside`/`after`/`before`/`replace`/`attributes` 与 XPath 定位，无 `arch_fs`、翻译及前端 postprocess；`ir.ui.menu` 无 `res.groups` 可见性过滤与 `web_icon_data` 附件；`ir.actions.server` 仅存储 `state`/`code`/`model_id`，不执行 Python 代码；动作子类型采用原型继承各自存储，故 `ir.ui.menu.action` 与 `ir.actions.todo.action` 使用 `REFERENCE`（`model,id`）而非共享 `ir.actions.actions` 序列。
+- `ir.module*` 随 IR 一起 opt-in，所有派生字段（`xml_id`、`depend_id`/`exclusion_id`、依赖/排除行 `state`）由 `IrModuleService.sync` 协调同步，直接 `Env.create`/`Env.write` 仅触发声明式约束（类别父环、模块 `name` 唯一、link `(module_id, name)` 唯一、selection 校验）；`ir.module.category` 的层级由 `ModuleManifest.category` 的 `" / "` 路径近似（Odoo 中以类别 xmlid 关联），`ir.module.module.country_ids` 与 `ir.module.category.privilege_ids` 等指向 `res.*` 的关系字段因 `withIrModels` 不加载 `res.*` 而未声明；`button_immediate_*` 仅作用于已注册模块，不执行 Python 或外部模块扫描。
 
 ## 6. 模块化要求
 
@@ -142,8 +145,8 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 | `jodoo.core.expr` | 表达式与查询求值 | `Expr`、`Domain`、`Values` |
 | `jodoo.core.runtime` | 方法链、存储适配、连接池 | `Call`、`Store`、`MemoryStore`、`PoolConfig`、`PoolStats`、`PoolEntry`、`PooledConnection`、`ConnectionValidator`、`ConnectionPool`、`JdbcStore` |
 | `jodoo.core.http` | JSON 编解码与传输适配 | `Json`、`RpcServer` |
-| `jodoo.core.module` | 业务模块声明、依赖拓扑与生命周期 | `ModuleManifest`、`ModuleState`、`ModuleInfo`、`ModuleGraph`、`ModuleSpec`、`ModuleManager`、`ModuleAdmin` |
-| `jodoo.core.ir` | Odoo IR 界面与动作基础设施 | `IrDefs`、`ViewService`、`MenuService`、`ActionService`、`IrAdmin` |
+| `jodoo.core.module` | 业务模块声明、依赖拓扑与生命周期 | `ModuleManifest`、`ModuleState`、`ModuleInfo`、`ModuleGraph`、`ModuleSpec`、`ModuleManager`、`ModuleMetaAdmin`、`ModuleAdmin` |
+| `jodoo.core.ir` | Odoo IR 界面、动作与模块目录基础设施 | `IrDefs`、`IrModuleDefs`、`IrModuleService`、`ViewService`、`MenuService`、`ActionService`、`IrAdmin` |
 | `jodoo.core.res` | Odoo base 伙伴/公司/用户/权限及参考数据 | `ResDefs`、`PartnerService`、`CompanyService`、`GroupService`、`UserService`、`ResAdmin` |
 
 **依赖方向（单向，禁止包间环）**：
@@ -152,8 +155,8 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 - `meta` 过渡期仅因元模型行读写依赖 `orm.Env`；`runtime` 只依赖根包（过渡期，不依赖 `orm`/`expr`/`http`），`Call` 经 `Model.invoke` 参与方法链，`JdbcStore` 实现 `Store`，不触碰 `Env` 事务边界；
 - `expr` 依赖 `meta` 与 `orm` 的只读 `Env` 契约，实现 `ComputeEvaluator`；
 - `http` 依赖 `orm`、`runtime` 与 `meta` 的公共 API，不直接操作 `Store`；
-- `module` 依赖 `meta`（模型声明与代际）与 `orm`/`runtime`（`Env`/`Store` 初始化数据），`http` 仅通过 `ModuleAdmin` 调用模块生命周期，不直接操作模块目录；
-- `ir` 依赖 `meta`（`MetaModelDefs` 与 `ir.model` 投影）、`orm`（`Env`/`XmlIds`）与根包声明，不依赖 `module`/`http`；根包仅通过 `IrDefs` 声明与 `IrAdmin` 适配器接入；
+- `module` 依赖 `meta`（模型声明与代际）、`orm`/`runtime`（`Env`/`Store` 初始化数据）与 `ir`（仅 `IrModuleDefs`/`IrModuleService` 目录投影契约，`ModuleMetaAdmin` 实现 `IrModuleService.Catalog`），`http` 仅通过 `ModuleAdmin`/`ModuleMetaAdmin` 调用模块生命周期，不直接操作模块目录；
+- `ir` 依赖 `meta`（`MetaModelDefs` 与 `ir.model` 投影）、`orm`（`Env`/`XmlIds`）与根包声明，不依赖 `module`/`http`；根包仅通过 `IrDefs`/`IrModuleDefs` 声明、`IrAdmin`/`IrModuleService` 适配器接入；
 - `res` 依赖根包声明与 `orm`（`Env`/`XmlIds`），不依赖 `module`/`http`/`ir` 的服务类；根包仅通过 `ResDefs` 声明与 `ResAdmin` 适配器接入；
 - 当前 `Env.flush` 直接调用 `Expr.parse`、`MetaModel` 直接调用 `orm.Env` 属于阶段 0/4 遗留耦合，拆包时必须以 SPI 解除。
 
@@ -167,7 +170,7 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 
 ### 6.2 业务模块模块化（Odoo 模块化）
 
-**核心与业务分离**：`jodoo.core` 只提供机制（Registry 组合、继承解析、代际演进、CRUD/事务、Expr/Domain、RPC）与 Odoo `base` 模块基础设施（`ir.model*`、`ir.ui.view`、`ir.ui.menu`、`ir.actions*` 以及 `res.*` 伙伴/公司/用户/权限/参考数据模型，均为 opt-in），**禁止在 `src/` 中硬编码任何业务模块模型**（如销售、采购、库存、制造）；`Fixtures` 中的 `sale.order`、`sale.order.line` 等仅为测试夹具，不得进入生产 core。业务能力以 Odoo 模块为单位外置为声明式贡献。
+**核心与业务分离**：`jodoo.core` 只提供机制（Registry 组合、继承解析、代际演进、CRUD/事务、Expr/Domain、RPC）与 Odoo `base` 模块基础设施（`ir.model*`、`ir.ui.view`、`ir.ui.menu`、`ir.actions*`、`ir.module*` 以及 `res.*` 伙伴/公司/用户/权限/参考数据模型，均为 opt-in），**禁止在 `src/` 中硬编码任何业务模块模型**（如销售、采购、库存、制造）；`Fixtures` 中的 `sale.order`、`sale.order.line` 等仅为测试夹具，不得进入生产 core。业务能力以 Odoo 模块为单位外置为声明式贡献。
 
 **一个业务模块的组成**（对应 Odoo `__manifest__.py` + `models/*.py`）：
 
@@ -182,6 +185,6 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 2. **单一入口**：跨模块交互只允许通过公开模型名、字段、方法与 `_inherit`/`_inherits` 契约；禁止直写其他模块的 `Store` 行，所有写入经 `Env` 并继承其 undo 事务。
 3. **命名与冲突**：跨模块同名字段按 `mergeField` 单调合并，类型冲突即拒绝加载；自定义字段建议采用 `x_` 前缀降低命名碰撞。
 4. **整模块原子发布**：`ModuleManager` 按 `depends` 拓扑顺序收集所有已安装模块的 `ModelDef`，通过 `RegistryManager.setModuleDefs` 一次性发布为一个新 `Registry` 代；依赖缺失/成环、组合失败或初始化数据失败均回滚到旧代，`generation` 不变（见 §3 第 10 条）。
-5. **按需启用与停用**：`register` 仅登记不生效；`install`/`enable` 自动补齐依赖并写入 `data`；`uninstall`/`disable` 在存在已安装反向依赖时拒绝；`upgrade` 重发元数据并回填默认值；`installAuto` 安装全部 `auto_install` 模块。`/admin` 提供 `get_modules`、`register_module`、`update_module`、`install_module`、`enable_module`、`uninstall_module`、`disable_module`、`upgrade_module`、`install_auto`。
+5. **按需启用与停用**：`register` 仅登记不生效；`install`/`enable` 自动补齐依赖并写入 `data`；`uninstall`/`disable` 在存在已安装反向依赖时拒绝；`upgrade` 重发元数据并回填默认值；`installAuto` 安装全部 `auto_install` 模块。`/admin` 提供 `get_modules`、`register_module`、`update_module`、`install_module`、`enable_module`、`uninstall_module`、`disable_module`、`upgrade_module`、`install_auto`、`sync_ir_modules`。
 6. **模块可测性**：每个业务模块自带测试，仅依赖最小内核 + 本模块 `ModelDef`，不依赖其他业务模块的具体记录；跨模块行为单列集成测试。
 7. **校验归属**：`Env` 统一执行类型/必填/selection/关系/`REFERENCE` 目标/约束校验，业务模块只声明规则，不重复实现校验逻辑。
