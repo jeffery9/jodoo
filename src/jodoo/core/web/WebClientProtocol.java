@@ -447,9 +447,9 @@ public final class WebClientProtocol {
         Map<String, Object> ctx = new LinkedHashMap<>();
         if (req.get("context") instanceof Map<?, ?> m)
             ctx.putAll(Json.object(Json.stringify(m)));
-        if (req.containsKey("active_model")) ctx.put("active_model", req.get("active_model"));
-        if (req.containsKey("active_ids")) ctx.put("active_ids", req.get("active_ids"));
-        if (req.containsKey("active_id")) ctx.put("active_id", req.get("active_id"));
+        if (req.get("active_model") != null) ctx.put("active_model", req.get("active_model"));
+        if (req.get("active_ids") != null) ctx.put("active_ids", req.get("active_ids"));
+        if (req.get("active_id") != null) ctx.put("active_id", req.get("active_id"));
         Object result = ServerActionService.execute(caller, actionId, ctx);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("result", result);

@@ -283,20 +283,29 @@ test("Cog hides selection-dependent items and warns on unknown items", () => {
   const env = { bus: { emit: (name, payload) => {
     if (name === "notify") notes.push(payload);
   }, on: () => () => {} } };
+  runtime.cogRegistry.add("custom:context_only", {
+    label: "Global Search", sequence: 85, contextAction: true,
+    run: () => undefined
+  });
   const cog = new runtime.Cog({
     model: "todo.task",
     getSelectedIds: () => [],
+    onExport: () => undefined,
     dataset: { callKw: () => Promise.resolve(true) }
   }, env);
   cog.mount(h.byId("content"));
-  assert.equal(cog.html().includes('data-item="duplicate"'), false);
-  assert.equal(cog.html().includes('data-item="unlink"'), false);
-  assert.match(cog.html(), /data-group="print"/);
-  assert.match(cog.html(), /data-item="print"/);
-  assert.match(cog.html(), /data-group="actions"/);
+  const markup = cog.html();
+  for (const id of ["duplicate", "print", "export", "unlink"])
+    assert.equal(markup.includes('data-item="' + id + '"'), false,
+      "no record action may be offered before selection: " + id);
+  assert.equal(markup.includes('data-item="custom:context_only"'), true,
+    "context-only extensions resolve their own domain without a selection");
+  assert.match(markup, /data-group="print"/);
+  assert.match(markup, /data-group="actions"/);
   cog.runItem("missing:item");
   assert.equal(notes.length, 1);
   assert.match(notes[0].message, /unknown cog action/);
+  runtime.cogRegistry.remove("custom:context_only");
 });
 
 test("Odoo cog groups print and actions and dispatches multi-record and context-bound actions", () => {

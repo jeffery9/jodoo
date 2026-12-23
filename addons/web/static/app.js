@@ -150,7 +150,8 @@
     },
     onExport: (ctx) => {
       const current = viewBuilder.current();
-      if (current && typeof current.exportCsv === "function") current.exportCsv(ctx);
+      if (current && typeof current.exportCsv === "function")
+        current.exportCsv(ctx && ctx.ids);
       else notify("No exportable view", "warn");
     },
     onPrint: (ctx, report) => {

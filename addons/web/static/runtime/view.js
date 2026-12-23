@@ -73,7 +73,8 @@
         + ">" + escapeHtml(btn.string) + "</button>";
     }
     selectedIds(container) {
-      return Array.from(container.querySelectorAll("input[data-id]:checked"))
+      return Array.from(container.querySelectorAll("input[data-id]"))
+        .filter((el) => !!el.checked)
         .map((el) => Number(el.dataset.id));
     }
     invokeObjectButton(el, batchIds, closeModal) {

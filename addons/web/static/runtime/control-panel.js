@@ -16,6 +16,11 @@
       this.cog = props.cog || new runtime.Cog(props, env);
       this.add(this.cog, "cog");
       if (props.searchView) this.add(props.searchView, "search");
+      // Select -> Act: refresh Edit and cog visibility as soon as the selection changes.
+      this.on("selection-change", () => {
+        this.render();
+        this.cog.render();
+      });
     }
 
     get mode() { return this.props.mode === "edit" ? "edit" : "read"; }

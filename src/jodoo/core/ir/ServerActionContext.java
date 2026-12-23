@@ -2,6 +2,7 @@ package jodoo.core.ir;
 
 import jodoo.core.orm.Env;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -11,7 +12,12 @@ public record ServerActionContext(Env env, int actionId, Map<String, Object> act
                                   Map<String, Object> context) {
     public ServerActionContext {
         activeIds = activeIds == null ? List.of() : List.copyOf(activeIds);
-        context = context == null ? Map.of() : Map.copyOf(context);
+        Map<String, Object> safe = new LinkedHashMap<>();
+        if (context != null)
+            for (Map.Entry<String, Object> entry : context.entrySet())
+                if (entry.getKey() != null && entry.getValue() != null)
+                    safe.put(entry.getKey(), entry.getValue());
+        context = Map.copyOf(safe);
     }
 
     /** Reads a field of the underlying ir.actions.server record. */

@@ -376,7 +376,14 @@ application drawer. `ControlPanel` shows `Create` / `Edit` in read mode and `Sav
 (duplicate, export, unlink, archive, unarchive, `cogRegistry` extensions and backend
 `binding_model_id` actions) with multi-record selection via `active_ids`, and `SearchView`
 offers persisted Favorites (`/web/action/bindings` exposes model-bound actions and reports).
-`app.js` registers the core services
+**Select → Act** is the webclient's first UX principle: record objects are selected before
+acting on them. With an empty selection, list toolbar object buttons, `Delete Selected` and
+`Export CSV` are disabled, `Edit` is disabled, and the cog hides `Print PDF`, `Export`, bound
+reports and `cogRegistry` extensions; `Create`/`New` stays available because it produces a
+new object, and model-bound context actions may resolve their own domain without a selection.
+Checking rows emits `selection-change`, which enables those controls and passes `active_ids`
+to record methods, CSV export and bound actions. Form and kanban object buttons already act
+on their displayed record. `app.js` registers the core services
 (`bus`, `rpc`, `session`, `actions`, `search`, `displayNames`, `theme`, `commandPalette`,
 `drawer`, `wasmDomain`), composes `runtime.ShellUi`, and uses skeletons and empty states
 in the workspace. `app.css` defines CSS variables for both

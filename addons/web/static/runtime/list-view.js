@@ -7,6 +7,31 @@
   class ListView extends runtime.ViewComponent {
     static get viewType() { return "list"; }
 
+    constructor(props, env) {
+      super(props, env);
+      this.delegate("change", "input", (event, input) => {
+        if (input.dataset.id !== undefined || input.dataset.action === "select-all")
+          this.syncToolbar();
+      });
+    }
+
+    /** Select -> Act: record actions stay disabled until a selection exists. */
+    syncToolbar() {
+      if (!this.el) return;
+      const toolbar = this.el.querySelector(".o_list_buttons");
+      if (!toolbar) return;
+      const ids = this.selectedIds(this.el);
+      const disabled = ids.length === 0;
+      toolbar.querySelectorAll('[data-action="delete-selected"], [data-action="export-csv"],'
+        + ' button[data-object-button]').forEach((el) => { el.disabled = disabled; });
+      const all = toolbar.querySelector('input[data-action="select-all"]');
+      if (all) {
+        const rows = this.el.querySelectorAll("input[data-id]");
+        all.checked = rows.length > 0 && ids.length === rows.length;
+      }
+      this.emit("selection-change", { ids: ids });
+    }
+
     onMounted() { this.load(); }
 
     load() {
@@ -90,9 +115,10 @@
       const to = this.search.offset + records.length;
       return '<div class="o_list_view"><div class="toolbar o_list_buttons">' +
         '<button type="button" class="primary" data-action="new">New</button>' +
-        this.visibleButtons("list", null).map((b) => this.buttonHtml(b, undefined)).join("") +
-        '<button type="button" data-action="delete-selected">Delete Selected</button>' +
-        '<button type="button" data-action="export-csv">Export CSV</button>' +
+        this.visibleButtons("list", null).map((b) => this.buttonHtml(b, undefined)
+          .replace("<button ", '<button disabled ')).join("") +
+        '<button type="button" data-action="delete-selected" disabled>Delete Selected</button>' +
+        '<button type="button" data-action="export-csv" disabled>Export CSV</button>' +
         '<span class="pager">' + from + "-" + to + " / " + this.props.state.total + "</span>" +
         '<button type="button" data-action="page-prev">Prev</button>' +
         '<button type="button" data-action="page-next">Next</button></div>' +
@@ -147,7 +173,7 @@
           break;
         }
         case "export-csv":
-          this.exportCsv();
+          this.exportCsv(this.selectedIds(this.el));
           break;
         case "page-prev":
           this.search.setOffset(Math.max(0, this.search.offset - this.search.limit));
@@ -194,12 +220,16 @@
       });
     }
 
-    /** Exports the current view records as RFC 4180 CSV with UTF-8 BOM. */
-    exportCsv() {
+    /** Exports the selected records (or all view records when no ids are passed). */
+    exportCsv(ids) {
       const cols = this.irFieldNames("list") || this.visibleFieldNames().slice(0, 8);
       const quote = (v) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
+      const selected = Array.isArray(ids) ? ids.map(Number) : null;
+      const rows = selected
+        ? (this.props.state.records || []).filter((r) => selected.includes(Number(r.id)))
+        : (this.props.state.records || []);
       const lines = [cols.map((c) => quote(this.fieldLabel(c))).join(",")];
-      for (const row of this.props.state.records || [])
+      for (const row of rows)
         lines.push(cols.map((c) => quote(this.formatValue(c, row[c]))).join(","));
       this.emit("download", { filename: this.model + ".csv",
         content: "\uFEFF" + lines.join("\r\n") + "\r\n", mime: "text/csv" });

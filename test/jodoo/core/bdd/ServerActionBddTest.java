@@ -245,6 +245,20 @@ public class ServerActionBddTest {
         eq(env.read("res.partner", frank, "active"), false);
     }
 
+    @Test("Given a multi-record selection with null active_id; when I POST /web/action/run; then the server action executes without failing")
+    public void httpActionRunWithNullActiveId() throws Exception {
+        WebApp app = webApp();
+        int action = serverAction("Archive", "code", Map.of("code", "test.archive_partner"));
+        int frank = partner("Frank");
+        String body = "{\"action_id\":" + action
+                + ",\"active_model\":\"res.partner\",\"active_ids\":[" + frank
+                + "],\"active_id\":null,\"uid\":1}";
+        WebApp.Response r = app.handle("POST", "/web/action/run", null, body);
+        eq("status " + r.body(), r.status(), 200);
+        eq(Json.object(r.body()).get("result"), 1);
+        eq(env.read("res.partner", frank, "active"), false);
+    }
+
     @Test("Given a server action; when I request /web/action/load; then it is executable and the SDK runs it")
     public void webclientExecutesServerAction() throws Exception {
         WebApp app = webApp();

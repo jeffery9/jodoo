@@ -1310,6 +1310,30 @@ public class WebClientBddTest {
                 "bound PDF report must be exposed to the cog print group");
     }
 
+    @Test("Given the webclient source tree; when I inspect selection-aware controls; then the select-then-act UX principle gates record actions on the current selection")
+    public void selectThenActGatesRecordActions() throws Exception {
+        String cog = get("/web/runtime/cog.js", null).body();
+        for (String token : List.of("c.ids.length > 0", "spec.contextAction === true",
+                "Model-bound context actions may resolve", "active_ids"))
+            isTrue(cog.contains(token), "missing select-then-act cog guard: " + token);
+        String list = get("/web/runtime/list-view.js", null).body();
+        for (String token : List.of("syncToolbar()", "selection-change",
+                "exportCsv(this.selectedIds(this.el))"))
+            isTrue(list.contains(token), "missing select-then-act list guard: " + token);
+        String panel = get("/web/runtime/control-panel.js", null).body();
+        for (String token : List.of("selection-change", "data-action=\"cp-create\"",
+                "selected.length !== 1"))
+            isTrue(panel.contains(token), "missing select-then-act control panel guard: " + token);
+        isTrue(WebBackend.js().contains("current.exportCsv(ctx && ctx.ids)"),
+                "control panel export must pass the selected ids");
+        String composition = Files.readString(Path.of("test/js/composition.test.js"));
+        String runtimeSuite = Files.readString(Path.of("test/js/app-runtime.test.js"));
+        isTrue(composition.contains("no record action may be offered before selection"),
+                "composition suite must lock empty-selection cog behavior");
+        isTrue(runtimeSuite.contains("select-then-act gates toolbar"),
+                "runtime suite must lock select-then-act toolbar behavior");
+    }
+
     @Test("Given the webclient source tree; when I run the computed field metadata and onchange contracts; then compute flags, dependencies and read-only form controls are exposed")
     public void computedFieldsInWebclient() throws Exception {
         String shell = get("/web", null).body();

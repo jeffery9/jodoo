@@ -454,3 +454,13 @@ Feature: Web application module and complete webclient protocol
     And the cog separates Print PDF from duplicate, export, unlink, archive, unarchive and context-bound actions
     And the cog executes record actions and bound actions over the multi-record active_ids selection
     And the search view saves, applies and removes favorites persisted per user and model
+
+  Scenario: The webclient applies the select-then-act UX principle to record actions
+    Given a full res-enabled runtime with the installed web application
+    When I open a model action and change the row selection
+    Then control panel Create stays available without a selection
+    And list toolbar object buttons, Delete Selected and Export CSV stay disabled until rows are selected
+    And the cog hides Print PDF, Export, bound reports and registered actions until rows are selected
+    And selecting a row emits selection-change and enables Edit, the toolbar and the cog record actions
+    And selecting multiple rows runs record methods, CSV export and bound actions over active_ids
+    And model-bound context actions and Create remain available as explicit exceptions

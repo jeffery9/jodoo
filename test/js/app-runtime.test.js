@@ -238,6 +238,48 @@ test("app routes actions through the action container, control panel and cog men
   assert.equal(h.html("content").includes("o_list_view"), false);
 });
 
+test("select-then-act gates toolbar, control panel edit and cog on the selection", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  await h.settle();
+  const content = h.byId("content");
+  const toolbar = content.querySelector(".o_list_buttons");
+  const allDisabled = () => Array.from(toolbar.querySelectorAll(
+    '[data-action="delete-selected"], [data-action="export-csv"], button[data-object-button]'))
+    .every((el) => el.disabled);
+  const editDisabled = () => h.byId("search-bar")
+    .querySelector('[data-action="cp-edit"]').disabled;
+  assert.equal(allDisabled(), true, "record actions stay disabled before selection");
+  assert.equal(editDisabled(), true, "Edit requires one selected record");
+  assert.equal(h.html("search-bar").includes('data-item="print"'), false);
+  assert.equal(h.html("search-bar").includes('data-item="export"'), false);
+
+  const first = content.querySelector('input[data-id="1"]');
+  first.checked = true;
+  first.fireChange();
+  assert.equal(allDisabled(), false, "record actions enable after selecting a row");
+  assert.equal(editDisabled(), false);
+  assert.match(h.html("search-bar"), /data-item="print"/);
+  assert.match(h.html("search-bar"), /data-item="export"/);
+
+  const second = content.querySelector('input[data-id="2"]');
+  second.checked = true;
+  second.fireChange();
+  assert.equal(editDisabled(), true, "Edit requires exactly one selected record");
+  assert.match(h.html("search-bar"), /o_cog_selection_count/);
+
+  first.checked = false;
+  first.fireChange();
+  const downloads = [];
+  h.app.bus.on("download", (file) => downloads.push(file));
+  toolbar.querySelector('[data-action="export-csv"]').click();
+  assert.equal(downloads.length, 1);
+  assert.match(downloads[0].content, /"Task B"/);
+  assert.equal(downloads[0].content.includes('"Task A"'), false,
+    "CSV export must contain only the selected records");
+});
+
 test("computed fields are read-only and react to onchange", async () => {
   const backend = mockBackend();
   const views = backend["/web/dataset/load_views"];

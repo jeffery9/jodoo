@@ -74,14 +74,14 @@
     items(ctx) {
       const out = [
         { id: "print", string: "Print PDF", group: "print", icon: "\u2399", sequence: 10,
-          visible: (c) => !!c.model,
+          visible: (c) => !!c.model && c.ids.length > 0,
           run: (c) => typeof this.props.onPrint === "function"
             ? this.props.onPrint(c) : this.notify("No print handler configured", "warn") },
         { id: "duplicate", string: "Duplicate", group: "actions", icon: "\u29c9", sequence: 20,
           visible: (c) => c.ids.length === 1,
           run: (c) => this.call("copy", [c.ids[0]], undefined, "Duplicated") },
         { id: "export", string: "Export", group: "actions", icon: "\u2193", sequence: 30,
-          visible: () => !!this.props.onExport,
+          visible: (c) => c.ids.length > 0 && !!this.props.onExport,
           run: (c) => this.props.onExport && this.props.onExport(c) },
         { id: "unlink", string: "Delete", group: "actions", icon: "\u00d7", sequence: 40,
           visible: (c) => c.ids.length > 0,
@@ -102,7 +102,7 @@
           id: "report:" + report.id,
           string: report.name || report.report_name || ("Report " + report.id),
           group: "print", icon: "\u2399", sequence: 15,
-          visible: (c) => !report.model || report.model === c.model,
+          visible: (c) => c.ids.length > 0 && (!report.model || report.model === c.model),
           run: (c) => typeof this.props.onPrint === "function"
             ? this.props.onPrint(c, report)
             : this.notify("No print handler configured", "warn")
@@ -119,11 +119,13 @@
           cls: spec.cls || "",
           group: group,
           sequence: Number.isFinite(spec.sequence) ? spec.sequence : 70,
-          visible: (c) => (multi || c.ids.length === 1)
+          visible: (c) => (spec.contextAction === true || c.ids.length > 0)
+            && (multi || c.ids.length === 1)
             && (typeof spec.visible === "function" ? spec.visible(c) : true),
           run: (c) => typeof spec.run === "function" ? spec.run(c) : undefined
         });
       }
+      // Model-bound context actions may resolve their own domain without a selection.
       for (const action of this.boundActions) {
         if (!action || action.id == null) continue;
         const key = "bound:" + (action.type || "ir.actions.server") + ":" + action.id;
