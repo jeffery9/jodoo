@@ -14,23 +14,51 @@ public final class RegistryManager {
     private static final Pattern MODEL_NAME =
             Pattern.compile("[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)*");
 
-    private final List<ModelDef> defs;
+    private final List<ModelDef> baseDefs;
+    private final List<ModelDef> dynamicDefs = new ArrayList<>();
+    private List<ModelDef> moduleDefs = new ArrayList<>();
     private final AtomicReference<Registry> current;
 
     public RegistryManager(List<ModelDef> base) {
-        this.defs = new ArrayList<>(base);
-        this.current = new AtomicReference<>(Registry.compose(1L, defs));
+        this.baseDefs = List.copyOf(base);
+        this.current = new AtomicReference<>(Registry.compose(1L, allDefs(moduleDefs, dynamicDefs)));
     }
 
     public Registry current() { return current.get(); }
     public long generation() { return current.get().generation; }
 
+    /** Composes defs in Odoo load order: base -> installed modules -> dynamic deltas. */
+    private List<ModelDef> allDefs(List<ModelDef> modules, List<ModelDef> dynamic) {
+        List<ModelDef> out = new ArrayList<>(baseDefs);
+        out.addAll(modules);
+        out.addAll(dynamic);
+        return out;
+    }
+
+    /** Atomically publishes the complete set of installed module contributions in one generation. */
+    public synchronized Registry setModuleDefs(List<ModelDef> nextModuleDefs) {
+        List<ModelDef> candidate = List.copyOf(nextModuleDefs);
+        Registry next = Registry.compose(current.get().generation + 1,
+                allDefs(candidate, dynamicDefs));
+        moduleDefs = candidate;
+        current.set(next);
+        return next;
+    }
+
+    /** Restores a previous generation and its module contributions after a failed operation. */
+    public synchronized Registry rollback(Registry previous, List<ModelDef> previousModuleDefs) {
+        moduleDefs = List.copyOf(previousModuleDefs);
+        current.set(previous);
+        return previous;
+    }
+
     private synchronized Registry publish(ModelDef delta) {
-        List<ModelDef> candidate = new ArrayList<>(defs);
+        List<ModelDef> candidate = new ArrayList<>(dynamicDefs);
         candidate.add(delta);
-        Registry next = Registry.compose(current.get().generation + 1, candidate);
-        defs.clear();
-        defs.addAll(candidate);
+        Registry next = Registry.compose(current.get().generation + 1,
+                allDefs(moduleDefs, candidate));
+        dynamicDefs.clear();
+        dynamicDefs.addAll(candidate);
         current.set(next);
         return next;
     }

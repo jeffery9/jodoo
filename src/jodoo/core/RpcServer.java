@@ -2,6 +2,8 @@ package jodoo.core;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import jodoo.core.module.ModuleAdmin;
+import jodoo.core.module.ModuleManager;
 import jodoo.core.runtime.Query;
 
 import java.io.IOException;
@@ -18,11 +20,17 @@ import java.util.Map;
 public final class RpcServer {
     private final RegistryManager manager;
     private final Store store;
+    private final ModuleAdmin moduleAdmin;
     private HttpServer server;
 
     public RpcServer(RegistryManager manager, Store store) {
+        this(manager, store, new ModuleManager(manager, store));
+    }
+
+    public RpcServer(RegistryManager manager, Store store, ModuleManager modules) {
         this.manager = manager;
         this.store = store;
+        this.moduleAdmin = new ModuleAdmin(manager, modules);
     }
 
     public int start(int port) throws IOException {
@@ -128,6 +136,11 @@ public final class RpcServer {
         try {
             Map<String, Object> req = Json.object(body(ex));
             String action = str(req.get("action"));
+            Map<String, Object> moduleResult = moduleAdmin.handle(action, req);
+            if (moduleResult != null) {
+                respond(ex, 200, Json.stringify(moduleResult));
+                return;
+            }
             if ("get_models".equals(action)) {
                 respond(ex, 200, Json.stringify(introspectModels()));
                 return;
@@ -239,20 +252,7 @@ public final class RpcServer {
     }
 
     private FieldDef fieldFromMap(Map<String, Object> f) {
-        FieldType t = FieldType.parse(str(f.get("type")));
-        FieldDef.Builder b = FieldDef.of(str(f.get("name")), t);
-        if (f.containsKey("label")) b.label(str(f.get("label")));
-        if (f.containsKey("required")) b.required(Boolean.TRUE.equals(f.get("required")));
-        if (f.containsKey("readonly")) b.readonly(Boolean.TRUE.equals(f.get("readonly")));
-        if (f.containsKey("store")) b.store(Boolean.TRUE.equals(f.get("store")));
-        if (f.containsKey("ondelete")) b.ondelete(str(f.get("ondelete")));
-        if (f.containsKey("comodel")) b.comodel(str(f.get("comodel")));
-        if (f.containsKey("inverse")) b.inverse(str(f.get("inverse")));
-        if (f.containsKey("default")) b.defaultValue(f.get("default"));
-        if (f.containsKey("selection")) b.selection(strings(f.get("selection")).toArray(String[]::new));
-        if (f.containsKey("compute")) b.compute(str(f.get("compute")),
-                strings(f.get("depends")).toArray(String[]::new));
-        return b.build();
+        return FieldDef.fromMap(f);
     }
 
     private static void respond(HttpExchange ex, int code, String json) throws IOException {

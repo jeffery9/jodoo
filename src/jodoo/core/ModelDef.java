@@ -67,6 +67,19 @@ public final class ModelDef {
         return name.isEmpty() ? inherit.get(0) : name;
     }
 
+    /** Returns a copy attributed to another module (used by module registration). */
+    public ModelDef withModule(String module) {
+        Builder b = new Builder(module, name);
+        b.inherit.addAll(inherit);
+        b.recName = recName;
+        b.abstractModel = abstractModel;
+        b.delegates.putAll(delegates);
+        b.fields.addAll(fields);
+        b.methods.putAll(methods);
+        b.constraints.addAll(constraints);
+        return b.build();
+    }
+
     public static final class Builder {
         private final String module;
         private final String name;

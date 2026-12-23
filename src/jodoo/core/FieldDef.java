@@ -4,6 +4,7 @@ import jodoo.core.meta.OnDelete;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /** One field declaration; compute is a runtime expression stored as metadata. */
 public final class FieldDef {
@@ -38,6 +39,33 @@ public final class FieldDef {
     }
 
     public static Builder of(String name, FieldType type) { return new Builder(name, type); }
+
+    /** Builds a field from a JSON/map declaration (shared by /admin and module manifests). */
+    @SuppressWarnings("unchecked")
+    public static FieldDef fromMap(Map<String, Object> f) {
+        FieldType t = FieldType.parse(str(f.get("type")));
+        Builder b = of(str(f.get("name")), t);
+        if (f.containsKey("label")) b.label(str(f.get("label")));
+        if (f.containsKey("required")) b.required(Boolean.TRUE.equals(f.get("required")));
+        if (f.containsKey("readonly")) b.readonly(Boolean.TRUE.equals(f.get("readonly")));
+        if (f.containsKey("store")) b.store(Boolean.TRUE.equals(f.get("store")));
+        if (f.containsKey("ondelete")) b.ondelete(str(f.get("ondelete")));
+        if (f.containsKey("comodel")) b.comodel(str(f.get("comodel")));
+        if (f.containsKey("inverse")) b.inverse(str(f.get("inverse")));
+        if (f.containsKey("default")) b.defaultValue(f.get("default"));
+        if (f.containsKey("selection")) b.selection(strs(f.get("selection")).toArray(String[]::new));
+        if (f.containsKey("compute"))
+            b.compute(str(f.get("compute")), strs(f.get("depends")).toArray(String[]::new));
+        return b.build();
+    }
+
+    private static String str(Object o) { return o == null ? null : String.valueOf(o); }
+    private static List<String> strs(Object o) {
+        if (!(o instanceof List<?> l)) return List.of();
+        List<String> out = new ArrayList<>();
+        for (Object x : l) out.add(String.valueOf(x));
+        return out;
+    }
 
     public static final class Builder {
         private final String name;

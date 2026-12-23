@@ -6,7 +6,7 @@
 
 ```bash
 cd /Users/jeffery/Downloads/rust-odoo/jodoo
-./run-tests.sh                                   # 编译 src + test，运行全套 127 用例
+./run-tests.sh                                   # 编译 src + test，运行全套 139 用例
 ./run-tests.sh --filter ExprDomainTest --stack   # 按类名/方法名过滤，打印完整异常堆栈
 ./run-tests.sh --list                            # 列出全部用例
 ./run-tests.sh --quiet --json out-test/report.json
@@ -26,8 +26,8 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 
 | 路径 | 职责 |
 | :--- | :--- |
-| `src/jodoo/core/` | 17 个阶段 0 基线类平铺；`src/jodoo/core/meta/`、`src/jodoo/core/runtime/` 为阶段 1/2 增量分包（共 11 个新类，生产类合计 28 个）；目标子包与依赖方向见 §6.1 |
-| `test/jodoo/core/test/` | 零依赖 JUnit 风格框架（`Test`/`Before`/`After`/`Assert`/`TestRunner`/`Fixtures`/`TestSuite`）与 10 个测试类；`test/jodoo/core/runtime/` 为镜像分包测试（含纯 JDK 内存 JDBC 驱动桩 `FakeJdbc`） |
+| `src/jodoo/core/` | 17 个阶段 0 基线类平铺；`src/jodoo/core/meta/`、`runtime/`、`module/` 为阶段 1–3 增量分包（共 18 个新类，生产类合计 35 个）；目标子包与依赖方向见 §6.1 |
+| `test/jodoo/core/test/` | 零依赖 JUnit 风格框架（`Test`/`Before`/`After`/`Assert`/`TestRunner`/`Fixtures`/`TestSuite`）与 10 个测试类；`test/jodoo/core/runtime/`、`test/jodoo/core/module/` 为镜像分包测试（含纯 JDK 内存 JDBC 驱动桩 `FakeJdbc`） |
 | `run-tests.sh` | 一键编译与测试入口 |
 | `out/`、`out-test/` | 编译产物与 JSON 报告 `out-test/report.json`，不纳入手工编辑 |
 
@@ -36,13 +36,14 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 | 层 | 类 | 要点 |
 | :--- | :--- | :--- |
 | 元数据 | `FieldType`、`FieldDef`、`ModelDef`、`Model`、`Constraint`、`Method` | `Model` 是**不可变元数据对象**，不是 Java 类型；`FieldDef.compute` 为运行时表达式字符串；`ModelDef` 表达 Odoo `_name`/`_inherit`/`_inherits` 与 `abstractModel`（AbstractModel / mixin）声明；`Model.isMixin()` 与 `Model.mixins()` 暴露抽象性与抽象父链 |
-| 组合与演进 | `Registry`、`RegistryManager` | `Registry.compose` 解析 `_inherit`（原地扩展/原型/多父混入，扩展可附加 mixin）、`_inherits` 代理字段与 related 传播，计算 rank 拓扑、triggers、o2m 反向触发器，检测继承/委托环；抽象性由声明决定、不随继承传递，mixin 计算在具体宿主解析，拒绝把 mixin 作为 comodel 或委托目标；`RegistryManager` 用 `AtomicReference<Registry>` 原子发布新代，支持 `addModel`/`addMixin`/`addFields`/`addInherits`/`applyMixin` 动态建模，严格校验名称与重复，失败发布不污染 defs |
+| 组合与演进 | `Registry`、`RegistryManager` | `Registry.compose` 解析 `_inherit`（原地扩展/原型/多父混入，扩展可附加 mixin）、`_inherits` 代理字段与 related 传播，计算 rank 拓扑、triggers、o2m 反向触发器，检测继承/委托环；抽象性由声明决定、不随继承传递，mixin 计算在具体宿主解析，拒绝把 mixin 作为 comodel 或委托目标；`RegistryManager` 用 `AtomicReference<Registry>` 原子发布新代，维护 `base → module → dynamic` 三层 defs，支持 `setModuleDefs`/`rollback` 与 `addModel`/`addMixin`/`addFields`/`addInherits`/`applyMixin` 动态建模，失败发布不污染 defs |
 | 运行时 | `Env`、`Call`、`Store`、`MemoryStore` | `Env` 钉住单代 `Registry`，`bootstrap` 回填新增字段默认值并重算计算字段（跳过抽象模型）；抽象模型拒绝 create/write/unlink/search/read/invoke 等记录操作；`_inherits` 代理字段 create/write 透传至父记录，缺失链接时自动创建父记录，父字段变更传播至子计算字段；`Method`（元数据层）为一等函数接口，`Call.invokeSuper` 实现方法链；`Env` 用 undo 日志实现事务回滚 |
 | 语言与查询 | `Expr`、`Domain`、`Values` | `Expr` 解析算术/比较/逻辑/函数（`sum/count/len/abs/min/max/if`），`Domain` 求值前缀 `& \| !` 与叶谓词，`Values` 负责类型强制与点路径遍历 |
 | 编解码与端点 | `Json`、`RpcServer` | 纯 JDK JSON 编解码；`/jsonrpc`（search_read/search/search_count/read_group/name_get/name_search/browse/read/create/write/unlink/fields_get/invoke，支持 `kwargs` 的 order/offset/limit/active_test/groupby/aggregates）、`/admin`（add_model 支持 inherit/inherits/abstract/rec_name、add_mixin/apply_mixin、add_field/add_fields/set_compute/add_constraint/add_inherits/get_models/get_fields）、`/health`；自省输出 `abstract`/`mixins`/`rec_name`/`inherit`/`inherits`/`proxy`/`related`/`ondelete`/`store` |
 | ORM 元数据（`jodoo.core.meta`） | `OnDelete` | `RESTRICT` / `SET_NULL` / `CASCADE`，Odoo 默认 m2o/m2m 为 `SET_NULL`、o2m 为 `CASCADE` |
 | ORM 层（`jodoo.core.runtime`） | `Query`、`RecordSet`、`ReadGroup` | `Query` 实现 active_test、order（含点路径）、offset/limit；`RecordSet` 为不可变 `(env, model, ids)`，支持 browse/exists/ensureOne/filtered/filteredDomain/sorted/mapped/集合运算/name_get/name_search/search/readGroup/invoke；`ReadGroup` 实现 groupby 与 sum/avg/min/max/count 聚合 |
 | 连接池与 JDBC 存储（`jodoo.core.runtime`） | `PoolConfig`、`PoolStats`、`PoolEntry`、`PooledConnection`、`ConnectionValidator`、`ConnectionPool`、`JdbcStore` | `ConnectionPool` 为纯 `java.sql` 连接池：`minIdle`/`maxSize`、公平等待与借用超时、idleTimeout/maxLifetime 驱逐（含后台 evictor）、`isValid`/`validationQuery` 校验、致命 SQLState 回收、生命周期指标；`PooledConnection` 以动态代理将 `close()` 转为归还；`JdbcStore` 以 `(model,id)+JSON 文本` 表实现无 DDL 的 `Store`，序列与显式 id 同步 |
+| 业务模块层（`jodoo.core.module`） | `ModuleManifest`、`ModuleState`、`ModuleInfo`、`ModuleGraph`、`ModuleSpec`、`ModuleManager`、`ModuleAdmin` | 仿 Odoo `__manifest__.py` 的模块声明（name/version/depends/auto_install/models/data）；`ModuleGraph` 拓扑排序与缺失/环依赖检测；`ModuleManager` 负责 register/update/install/enable/uninstall/disable/upgrade/installAuto、初始化数据写入与失败回滚、反向依赖保护；`ModuleAdmin` 将 `/admin` 模块动作映射到管理器 |
 
 ## 3. 核心不变量
 
@@ -55,8 +56,9 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 7. **抽象模型边界**：mixin 仅贡献元数据（字段/方法层/约束/`_inherits` 链接），不持有记录、不作为 comodel 或委托目标；抽象性不随 `_inherit` 传递给具体子类。
 8. **引用完整性与事务**：`unlink` 先按 o2m 的 `ondelete` 处理子记录，再处理外部 m2o/m2m 引用；`RESTRICT` 抛异常后整个 `Env` undo 日志回滚；`inTransaction` 提供显式原子边界。
 9. **连接生命周期**：借出的 JDBC 连接是代理，其 `close()` 只归还池而不关闭物理连接；物理连接仅在驱逐、校验失败或池关闭时销毁；`Store` 实现不绕过 `Env` 自行定义事务边界。
+10. **模块生命周期**：模块安装/升级/卸载以单个 `Registry` 代原子发布；缺失依赖、继承环、反向依赖与初始化数据失败均不改变 `generation` 与已安装集合；`Env` 的代际钉住在模块切换期间保持有效。
 
-## 4. 测试规划（12 个子系统，127 用例）
+## 4. 测试规划（13 个子系统，139 用例）
 
 | 测试类 | 覆盖边界 |
 | :--- | :--- |
@@ -71,6 +73,7 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 | `MixinTest` | AbstractModel 不可实例化、原型/扩展继承 mixin、mixin 计算依赖宿主字段、多 mixin 顺序与 super 链、嵌套 mixin、mixin 携带 `_inherits`、非法引用拒绝、动态 addMixin/applyMixin 与回填 |
 | `OrmTest`（`jodoo.core.runtime`） | RecordSet 基本操作与集合运算、Query active_test/order/offset/limit、like 通配符与 `=?`、read_group 聚合、ondelete 级联/置空/拒绝、m2m 关系、非存储计算字段、name_get/name_search、显式事务回滚 |
 | `ConnectionPoolTest`（`jodoo.core.runtime`） | 配置校验、DriverManager 借还复用、maxSize 与超时、并发借用、idleTimeout/maxLifetime/后台驱逐、validationQuery、致命 SQLState 回收、优雅关闭、统计快照、创建失败恢复、JdbcStore 与 Env 集成及跨池持久化（基于纯 JDK `FakeJdbc`） |
+| `ModuleManagerTest`（`jodoo.core.module`） | 注册/按需安装、依赖拓扑单次代际发布、缺失与环依赖拒绝、初始化数据与幂等、反向依赖保护与逆序卸载、升级与默认值回填、auto_install、失败整体回滚、动态演进共存、Env 代际钉住、enable/disable 别名及 `/admin` 模块端点 |
 | `RpcServerTest` | `/jsonrpc` 全方法（含 kwargs 与 ORM 查询 API）、`/admin` 全动作（含 inherit/inherits/abstract/mixin）、`/health`、错误 400 与 server 存活 |
 
 编写新测试时：使用 `@Test` 标注用例、`@Before`/`@After` 做隔离与清理、公共模型集统一放 `Fixtures`（**唯一 fixture 源**），通过 `Assert` 断言；不要用 `System.exit`。
@@ -85,6 +88,7 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 - 存储可选 `MemoryStore` 或 `JdbcStore`（经 `ConnectionPool` 借用标准 JDBC 连接，表结构为通用 `(model,id,data)` 与序列，无需按模型 DDL）；`JdbcStore` 在同 JVM 内以 `synchronized` 保证 put/nextId 原子性，跨进程并发需数据库级 upsert/序列；`Env` 的 undo 日志仍是事务边界，而非数据库事务。
 - 无 ACL/记录规则、无 Python 转译器；计算规则使用内置 `Expr` DSL 而非编译 Java/Python 源码。
 - `MANY2MANY` 以记录内 id 列表存储，不自动维护反向 `inverse` 字段（关系表对称同步待实现）；`ondelete` 在删除时传播，不由数据库外键执行。
+- 业务模块可用 Java `ModuleManifest`/`ModelDef` 声明（支持方法层）或 `/admin register_module` 的 JSON 声明（仅字段/模型/约束/初始化数据，不支持 Java 方法体）；模块卸载仅删除其 `data` 创建的记录，不级联清理用户在此模块模型上创建的记录，也不传播 `ondelete`。
 
 ## 6. 模块化要求
 
@@ -92,7 +96,7 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 
 ### 6.1 Java 代码组织的模块化
 
-**目标包结构**：当前 `src/jodoo/core/` 平铺于单一包，视为阶段 0 基线；**新增生产类必须先落到目标子包**，存量类按 `meta → expr → runtime → http` 顺序增量迁移，每次迁移后全量回归。阶段 1 落地 `jodoo.core.meta.OnDelete` 与 `jodoo.core.runtime.{Query,RecordSet,ReadGroup}`，阶段 2 落地 `jodoo.core.runtime.{PoolConfig,PoolStats,PoolEntry,PooledConnection,ConnectionValidator,ConnectionPool,JdbcStore}`；由于根包 `Env` 尚未迁移，当前与 `runtime` 存在过渡期双向引用，须在 `Env` 迁入 `runtime`、`Expr/Domain/Values` 迁入 `expr` 后按下方依赖方向解除。
+**目标包结构**：当前 `src/jodoo/core/` 平铺于单一包，视为阶段 0 基线；**新增生产类必须先落到目标子包**，存量类按 `meta → expr → runtime → http` 顺序增量迁移，每次迁移后全量回归。阶段 1 落地 `jodoo.core.meta.OnDelete` 与 `jodoo.core.runtime.{Query,RecordSet,ReadGroup}`，阶段 2 落地 `jodoo.core.runtime.{PoolConfig,PoolStats,PoolEntry,PooledConnection,ConnectionValidator,ConnectionPool,JdbcStore}`，阶段 3 落地 `jodoo.core.module.{ModuleManifest,ModuleState,ModuleInfo,ModuleGraph,ModuleSpec,ModuleManager,ModuleAdmin}`；由于根包 `Env` 尚未迁移，当前与 `runtime` 存在过渡期双向引用，须在 `Env` 迁入 `runtime`、`Expr/Domain/Values` 迁入 `expr` 后按下方依赖方向解除。
 
 | 目标包 | 职责 | 归属类 |
 | :--- | :--- | :--- |
@@ -100,6 +104,7 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 | `jodoo.core.expr` | 表达式与查询求值 | `Expr`、`Domain`、`Values` |
 | `jodoo.core.runtime` | 事务执行、方法链、存储适配、连接池 | `Env`、`Call`、`Store`、`MemoryStore`、`PoolConfig`、`PoolStats`、`PoolEntry`、`PooledConnection`、`ConnectionValidator`、`ConnectionPool`、`JdbcStore` |
 | `jodoo.core.http` | JSON 编解码与传输适配 | `Json`、`RpcServer` |
+| `jodoo.core.module` | 业务模块声明、依赖拓扑与生命周期 | `ModuleManifest`、`ModuleState`、`ModuleInfo`、`ModuleGraph`、`ModuleSpec`、`ModuleManager`、`ModuleAdmin` |
 
 **依赖方向（单向，禁止包间环）**：
 
@@ -107,6 +112,7 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 - `runtime` 只依赖 `meta`，并通过 `ComputeEvaluator` SPI 接口回调表达式求值，**不直接 import `expr` 具体类**；
 - `expr` 依赖 `meta` 与 `runtime` 的只读 `Env` 契约，实现 `ComputeEvaluator`；
 - `http` 依赖 `runtime` 与 `meta` 的公共 API，不直接操作 `Store`；
+- `module` 依赖 `meta`（模型声明与代际）与 `runtime`（`Env`/`Store` 初始化数据），`http` 仅通过 `ModuleAdmin` 调用模块生命周期，不直接操作模块目录；
 - 当前 `Env.flush` 直接调用 `Expr.parse` 属于阶段 0 遗留耦合，拆包时必须以 SPI 解除。
 
 **准入规则**：
@@ -133,6 +139,7 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 1. **拓扑加载**：按 `depends` 拓扑排序后依次登记 `ModelDef`；依赖缺失或成环在加载期拒绝；父模型及其扩展必须先于子模块登记（与 `_inherit` 语义一致）。
 2. **单一入口**：跨模块交互只允许通过公开模型名、字段、方法与 `_inherit`/`_inherits` 契约；禁止直写其他模块的 `Store` 行，所有写入经 `Env` 并继承其 undo 事务。
 3. **命名与冲突**：跨模块同名字段按 `mergeField` 单调合并，类型冲突即拒绝加载；自定义字段建议采用 `x_` 前缀降低命名碰撞。
-4. **整模块原子发布**：一个业务模块的 `ModelDef` 集合一次性发布为一个新 `Registry` 代，失败不改变 `generation`；`RegistryManager` 当前按单 delta 发布，须逐步升级为按模块分组发布。
-5. **模块可测性**：每个业务模块自带测试，仅依赖最小内核 + 本模块 `ModelDef`，不依赖其他业务模块的具体记录；跨模块行为单列集成测试。
-6. **校验归属**：`Env` 统一执行类型/必填/selection/关系/约束校验，业务模块只声明规则，不重复实现校验逻辑。
+4. **整模块原子发布**：`ModuleManager` 按 `depends` 拓扑顺序收集所有已安装模块的 `ModelDef`，通过 `RegistryManager.setModuleDefs` 一次性发布为一个新 `Registry` 代；依赖缺失/成环、组合失败或初始化数据失败均回滚到旧代，`generation` 不变（见 §3 第 10 条）。
+5. **按需启用与停用**：`register` 仅登记不生效；`install`/`enable` 自动补齐依赖并写入 `data`；`uninstall`/`disable` 在存在已安装反向依赖时拒绝；`upgrade` 重发元数据并回填默认值；`installAuto` 安装全部 `auto_install` 模块。`/admin` 提供 `get_modules`、`register_module`、`update_module`、`install_module`、`enable_module`、`uninstall_module`、`disable_module`、`upgrade_module`、`install_auto`。
+6. **模块可测性**：每个业务模块自带测试，仅依赖最小内核 + 本模块 `ModelDef`，不依赖其他业务模块的具体记录；跨模块行为单列集成测试。
+7. **校验归属**：`Env` 统一执行类型/必填/selection/关系/约束校验，业务模块只声明规则，不重复实现校验逻辑。
