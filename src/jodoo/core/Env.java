@@ -120,19 +120,66 @@ public final class Env {
         return raw;
     }
 
+    private record Split(Map<String, Object> local,
+                         Map<String, Map<String, Object>> delegated,
+                         Map<String, String> links,
+                         Set<String> proxyFields) {}
+
+    /** Separates local writes from _inherits proxy writes, validating each against its owner model. */
+    private Split splitDelegated(String model, Map<String, Object> vals) {
+        Model m = requireModel(model);
+        Map<String, Object> local = new LinkedHashMap<>();
+        Map<String, Map<String, Object>> delegated = new LinkedHashMap<>();
+        Map<String, String> links = new LinkedHashMap<>();
+        Set<String> proxyFields = new LinkedHashSet<>();
+        for (Map.Entry<String, Object> e : vals.entrySet()) {
+            if (e.getKey().equals("id")) continue;
+            String[] proxy = m.proxyOf(e.getKey());
+            if (proxy == null) {
+                local.put(e.getKey(), e.getValue());
+            } else {
+                FieldDef pf = requireField(proxy[0], e.getKey());
+                delegated.computeIfAbsent(proxy[0], k -> new LinkedHashMap<>())
+                        .put(e.getKey(), validate(pf, e.getValue()));
+                links.put(proxy[0], proxy[1]);
+                proxyFields.add(e.getKey());
+            }
+        }
+        return new Split(local, delegated, links, proxyFields);
+    }
+
+    private Object defaultOf(String model, String field) {
+        FieldDef f = requireField(model, field);
+        return f.defaultValue == null ? null : Values.coerce(f, f.defaultValue);
+    }
+
     public int create(String model, Map<String, Object> vals) throws Exception {
         requireModel(model);
         begin();
         try {
+            Split split = splitDelegated(model, vals);
+            Map<String, Object> local = split.local;
+            for (Map.Entry<String, Map<String, Object>> de : split.delegated.entrySet()) {
+                String delegate = de.getKey();
+                String m2o = split.links.get(delegate);
+                Object link = local.containsKey(m2o) ? local.get(m2o) : defaultOf(model, m2o);
+                List<Integer> pids = Values.idsOf(link);
+                if (pids.isEmpty()) {
+                    local.put(m2o, create(delegate, de.getValue()));
+                } else if (pids.size() == 1) {
+                    write(delegate, pids, de.getValue());
+                } else {
+                    throw new IllegalArgumentException("ambiguous delegation link " + model + "." + m2o);
+                }
+            }
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", store.nextId(model));
             for (FieldDef f : reg.model(model).fields.values()) {
                 if (reg.model(model).proxyFields.containsKey(f.name)) continue;
-                if (f.defaultValue != null && !vals.containsKey(f.name))
+                if (f.defaultValue != null && !local.containsKey(f.name))
                     row.put(f.name, Values.coerce(f, f.defaultValue));
             }
-            for (Map.Entry<String, Object> e : vals.entrySet()) {
-                if (e.getKey().equals("id")) continue;
+            for (Map.Entry<String, Object> e : local.entrySet()) {
                 FieldDef f = requireField(model, e.getKey());
                 if (f.readonly && f.compute != null) continue;
                 row.put(f.name, validate(f, e.getValue()));
@@ -140,7 +187,9 @@ public final class Env {
             validateRequired(model, row);
             int id = (Integer) row.get("id");
             put(model, id, row);
-            queueTriggers(model, new HashSet<>(row.keySet()), List.of(id));
+            Set<String> changed = new HashSet<>(row.keySet());
+            changed.addAll(split.proxyFields);
+            queueTriggers(model, changed, List.of(id));
             flush();
             commit();
             return id;
@@ -152,9 +201,9 @@ public final class Env {
         begin();
         try {
             List<Integer> target = List.copyOf(ids);
+            Split split = splitDelegated(model, vals);
             Set<String> changed = new LinkedHashSet<>();
-            for (Map.Entry<String, Object> e : vals.entrySet()) {
-                if (e.getKey().equals("id")) continue;
+            for (Map.Entry<String, Object> e : split.local.entrySet()) {
                 FieldDef f = requireField(model, e.getKey());
                 if (f.readonly && f.compute != null) continue;
                 Object v = validate(f, e.getValue());
@@ -168,6 +217,25 @@ public final class Env {
                     }
                 }
             }
+            for (Map.Entry<String, Map<String, Object>> de : split.delegated.entrySet()) {
+                String delegate = de.getKey();
+                String m2o = split.links.get(delegate);
+                for (int id : target) {
+                    Map<String, Object> row = store.get(model, id);
+                    if (row == null) continue;
+                    List<Integer> pids = Values.idsOf(read(model, id, m2o));
+                    if (pids.isEmpty()) {
+                        row.put(m2o, create(delegate, de.getValue()));
+                        put(model, id, row);
+                        changed.add(m2o);
+                    } else if (pids.size() == 1) {
+                        write(delegate, pids, de.getValue());
+                    } else {
+                        throw new IllegalArgumentException("ambiguous delegation link " + model + "." + m2o);
+                    }
+                }
+            }
+            changed.addAll(split.proxyFields);
             if (changed.isEmpty()) { commit(); return; }
             for (int id : target) validateRequired(model, store.get(model, id));
             queueTriggers(model, changed, target);
@@ -264,6 +332,19 @@ public final class Env {
                     checks.computeIfAbsent(spec.model() + "." + spec.field(),
                             k -> new LinkedHashSet<>()).addAll(affected);
                 }
+            }
+            // _inherits: a delegated field change propagates to child computes via the link.
+            for (Registry.ProxyEdge pe : reg.proxyEdgesFor(model, field)) {
+                List<Integer> children = new ArrayList<>();
+                for (int cid : store.ids(pe.child())) {
+                    List<Integer> links = Values.idsOf(read(pe.child(), cid, pe.linkField()));
+                    for (int pid : links) if (ids.contains(pid)) { children.add(cid); break; }
+                }
+                if (children.isEmpty()) continue;
+                Registry.FieldKey key = new Registry.FieldKey(pe.spec().model(), pe.spec().field());
+                todo.computeIfAbsent(key, k -> new LinkedHashSet<>()).addAll(children);
+                checks.computeIfAbsent(pe.spec().model() + "." + pe.spec().field(),
+                        k -> new LinkedHashSet<>()).addAll(children);
             }
         }
         // Inverse relation: a line change marks its parent's relational trigger.

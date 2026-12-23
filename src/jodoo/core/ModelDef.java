@@ -5,7 +5,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** One module's declarative contribution to a model. */
+/**
+ * One module's declarative contribution to a model, mirroring Odoo's
+ * _name / _inherit / _inherits semantics:
+ * <ul>
+ *   <li>extension: name is empty or appears in inherit -> extend the target in place</li>
+ *   <li>prototype / mixin: name is new and inherit lists parents -> compose a new model</li>
+ *   <li>delegation: delegates maps a parent model to a local many2one link (_inherits)</li>
+ * </ul>
+ */
 public final class ModelDef {
     public final String module;
     public final String name;   // "" = pure extension of inherit[0]
@@ -29,6 +37,16 @@ public final class ModelDef {
     public static Builder define(String module, String name) { return new Builder(module, name); }
     public static Builder extend(String target) { return new Builder("base", "").inherit(target); }
 
+    /** Prototype inheritance: define a new model inheriting fields/methods from parents. */
+    public static Builder inherit(String module, String name, String... parents) {
+        return new Builder(module, name).inherit(parents);
+    }
+
+    /** True when this contribution extends an existing model rather than defining a new one. */
+    public boolean isExtension() {
+        return name.isEmpty() || inherit.isEmpty() || inherit.contains(name);
+    }
+
     public String target() {
         return name.isEmpty() ? inherit.get(0) : name;
     }
@@ -48,6 +66,8 @@ public final class ModelDef {
         }
         public Builder inherit(String... names) { inherit.addAll(List.of(names)); return this; }
         public Builder delegate(String model, String m2oField) { delegates.put(model, m2oField); return this; }
+        /** Odoo _inherits spelling; alias of delegate(model, m2oField). */
+        public Builder inherits(String model, String m2oField) { return delegate(model, m2oField); }
         public Builder field(FieldDef f) { fields.add(f); return this; }
         public Builder method(String name, Method fn) { methods.put(name, fn); return this; }
         public Builder constraint(List<String> fields, String method) {

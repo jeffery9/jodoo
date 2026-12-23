@@ -93,4 +93,11 @@ public final class RegistryManager {
         return publish(ModelDef.define("dyn", "").inherit(model)
                 .constraint(fields, method).build());
     }
+
+    /** Adds an _inherits delegation link to an existing model in one atomic generation. */
+    public synchronized Registry addInherits(String model, String delegate, String m2oField) {
+        requireModel(model);
+        return publish(ModelDef.define("dyn", "").inherit(model)
+                .inherits(delegate, m2oField).build());
+    }
 }

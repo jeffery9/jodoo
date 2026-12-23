@@ -13,12 +13,22 @@ import java.util.Set;
  * Immutable composed model registry for one generation. Every dynamic model
  * change builds a brand-new Registry; in-flight Env instances keep their own
  * reference to the old generation until they finish.
+ *
+ * Odoo inheritance semantics:
+ * <ul>
+ *   <li>_inherit extension: name empty/equal to parent -> extend target in place</li>
+ *   <li>_inherit prototype/mixin: new name + parent list -> copy fields, method
+ *       layers, constraints and _inherits links from parents before own contribution</li>
+ *   <li>_inherits delegation: parent fields appear as proxy fields linked through
+ *       a local many2one; writes delegate to the parent record</li>
+ * </ul>
  */
 public final class Registry {
     public final long generation;
     public final Map<String, Model> models = new LinkedHashMap<>();
     final Map<String, List<ComputedSpec>> triggers = new HashMap<>();
     final Map<String, List<ReverseTrigger>> reverseTriggers = new HashMap<>();
+    final Map<String, List<ProxyEdge>> proxyEdges = new HashMap<>();
     final Map<FieldKey, Integer> rank = new HashMap<>();
     final List<ModelDef> defs;
 
@@ -26,6 +36,20 @@ public final class Registry {
     public record ComputedSpec(String model, String field, List<String> depends, int rank) {}
     public record ReverseTrigger(String parentModel, String relField, String inverseField,
                                  ComputedSpec spec) {}
+    /** A delegated field change propagates to a child computed field via the m2o link. */
+    public record ProxyEdge(String child, String linkField, String proxyField,
+                            String delegate, String sourceField, ComputedSpec spec) {}
+
+    private record LayerContribution(String module, String name, Method fn) {}
+    private record Effective(String target, Map<String, FieldDef> fields,
+                             List<LayerContribution> methods, List<Constraint> constraints,
+                             Map<String, String> delegates, List<String> mods,
+                             List<String> inherit) {
+        static Effective empty(String target) {
+            return new Effective(target, new LinkedHashMap<>(), new ArrayList<>(), new ArrayList<>(),
+                    new LinkedHashMap<>(), new ArrayList<>(), new ArrayList<>());
+        }
+    }
 
     private Registry(long generation, List<ModelDef> defs) {
         this.generation = generation;
@@ -38,7 +62,18 @@ public final class Registry {
     }
 
     private void compose() {
-        for (ModelDef d : defs) apply(d);
+        Map<String, List<ModelDef>> byTarget = new LinkedHashMap<>();
+        for (ModelDef d : defs) byTarget.computeIfAbsent(d.target(), k -> new ArrayList<>()).add(d);
+
+        Map<String, Effective> cache = new HashMap<>();
+        Set<String> visiting = new HashSet<>();
+        List<Effective> contributions = new ArrayList<>();
+        for (ModelDef d : defs) {
+            contributions.add(d.isExtension()
+                    ? contribution(d)
+                    : resolvePrototype(d, byTarget, cache, visiting));
+        }
+        for (Effective e : contributions) apply(e);
         expandDelegation();
         buildTriggersAndRank();
         validate();
@@ -48,24 +83,89 @@ public final class Registry {
         return models.computeIfAbsent(name, Model::new);
     }
 
-    private void apply(ModelDef d) {
-        String target = d.target();
-        Model m = ensureModel(target);
-        if (!m.mods.contains(d.module)) m.mods.add(d.module);
+    private Effective contribution(ModelDef d) {
+        Effective e = Effective.empty(d.target());
+        for (FieldDef f : d.fields) e.fields.put(f.name, f);
+        for (Map.Entry<String, Method> m : d.methods.entrySet())
+            e.methods.add(new LayerContribution(d.module, m.getKey(), m.getValue()));
+        e.constraints.addAll(d.constraints);
+        e.delegates.putAll(d.delegates);
+        e.mods.add(d.module);
+        if (!d.isExtension()) e.inherit.addAll(d.inherit);
+        return e;
+    }
 
-        for (FieldDef f : d.fields) {
-            FieldDef prev = m.fields.get(f.name);
-            if (prev != null && prev.type != f.type) {
-                throw new IllegalArgumentException("conflicting type for " + target + "." + f.name);
+    /** Resolve one prototype/mixin definition against all parents, recursively. */
+    private Effective resolvePrototype(ModelDef d, Map<String, List<ModelDef>> byTarget,
+                                       Map<String, Effective> cache, Set<String> visiting) {
+        String key = d.target();
+        if (cache.containsKey(key)) return cache.get(key);
+        if (!visiting.add(key)) throw new IllegalStateException("cyclic _inherit: " + key);
+        try {
+            Effective acc = Effective.empty(key);
+            for (String parent : d.inherit) {
+                if (parent.equals(key)) continue;
+                Effective pe = resolveParent(parent, byTarget, cache, visiting);
+                merge(acc, pe);
+                addAllUnique(acc.inherit, pe.inherit);
+                addAllUnique(acc.inherit, List.of(parent));
             }
+            merge(acc, contribution(d));
+            cache.put(key, acc);
+            return acc;
+        } finally {
+            visiting.remove(key);
+        }
+    }
+
+    private Effective resolveParent(String parent, Map<String, List<ModelDef>> byTarget,
+                                    Map<String, Effective> cache, Set<String> visiting) {
+        List<ModelDef> list = byTarget.get(parent);
+        if (list == null || list.isEmpty())
+            throw new IllegalArgumentException("unknown _inherit target " + parent);
+        Effective acc = Effective.empty(parent);
+        for (ModelDef pd : list) {
+            Effective part = pd.isExtension()
+                    ? contribution(pd)
+                    : resolvePrototype(pd, byTarget, cache, visiting);
+            merge(acc, part);
+        }
+        return acc;
+    }
+
+    private void merge(Effective acc, Effective part) {
+        for (FieldDef f : part.fields.values()) {
+            FieldDef prev = acc.fields.get(f.name);
+            if (prev != null && prev.type != f.type)
+                throw new IllegalArgumentException("conflicting type for " + acc.target + "." + f.name);
+            acc.fields.put(f.name, prev == null ? f : mergeField(prev, f));
+        }
+        acc.methods.addAll(part.methods);
+        acc.constraints.addAll(part.constraints);
+        acc.delegates.putAll(part.delegates);
+        addAllUnique(acc.mods, part.mods);
+        addAllUnique(acc.inherit, part.inherit);
+    }
+
+    private void addAllUnique(List<String> into, List<String> from) {
+        for (String s : from) if (!into.contains(s)) into.add(s);
+    }
+
+    private void apply(Effective e) {
+        Model m = ensureModel(e.target);
+        addAllUnique(m.mods, e.mods);
+        addAllUnique(m.inherit, e.inherit);
+        for (FieldDef f : e.fields.values()) {
+            FieldDef prev = m.fields.get(f.name);
+            if (prev != null && prev.type != f.type)
+                throw new IllegalArgumentException("conflicting type for " + e.target + "." + f.name);
             m.fields.put(f.name, prev == null ? f : mergeField(prev, f));
         }
-        for (Map.Entry<String, Method> e : d.methods.entrySet()) {
-            m.methods.computeIfAbsent(e.getKey(), k -> new ArrayList<>())
-                    .add(new Model.Layer(d.module, e.getValue()));
-        }
-        m.constraints.addAll(d.constraints);
-        m.delegates.putAll(d.delegates);
+        for (LayerContribution lc : e.methods)
+            m.methods.computeIfAbsent(lc.name, k -> new ArrayList<>())
+                    .add(new Model.Layer(lc.module, lc.fn));
+        m.constraints.addAll(e.constraints);
+        m.inherits.putAll(e.delegates);
     }
 
     private FieldDef mergeField(FieldDef prev, FieldDef next) {
@@ -87,8 +187,19 @@ public final class Registry {
 
     /** _inherits: expose delegate fields as proxy fields on the child model. */
     private void expandDelegation() {
+        Map<String, String> edges = new HashMap<>();
+        for (Model m : models.values())
+            for (String delegate : m.inherits.keySet()) edges.put(m.name, delegate);
+        for (String start : edges.keySet()) {
+            Set<String> seen = new HashSet<>();
+            String cur = start;
+            while (cur != null) {
+                if (!seen.add(cur)) throw new IllegalStateException("cyclic _inherits: " + start);
+                cur = edges.get(cur);
+            }
+        }
         for (Model m : models.values()) {
-            for (Map.Entry<String, String> e : m.delegates.entrySet()) {
+            for (Map.Entry<String, String> e : m.inherits.entrySet()) {
                 String delegateName = e.getKey();
                 String m2o = e.getValue();
                 Model delegate = models.get(delegateName);
@@ -101,7 +212,7 @@ public final class Registry {
                             .label(f.label).required(f.required).readonly(f.readonly)
                             .comodel(f.comodel).inverse(f.inverse)
                             .selection(f.selection.toArray(String[]::new)).build()) == null) {
-                        m.proxyFields.put(f.name, new String[]{delegateName, m2o});
+                        m.proxyFields.put(f.name, new String[]{delegateName, m2o, f.name});
                     }
                 }
             }
@@ -124,6 +235,26 @@ public final class Registry {
                                 .add(new ReverseTrigger(m.name, root, rel.inverse, spec));
                     }
                     addRankEdges(m.name, path, new FieldKey(m.name, f.name), graph);
+                }
+            }
+        }
+        // _inherits proxy fields are related fields: parent field -> child proxy,
+        // and parent field changes propagate to child computes depending on the proxy.
+        for (Model m : models.values()) {
+            for (String[] proxy : m.proxyFields.values()) {
+                String delegate = proxy[0], m2o = proxy[1], source = proxy[2];
+                String edgeKey = delegate + "." + source;
+                graph.computeIfAbsent(new FieldKey(delegate, source), k -> new HashSet<>())
+                        .add(new FieldKey(m.name, source));
+                for (FieldDef cf : m.fields.values()) {
+                    if (cf.compute == null) continue;
+                    for (String path : cf.depends) {
+                        if (path.equals(source)) {
+                            ComputedSpec spec = new ComputedSpec(m.name, cf.name, cf.depends, 0);
+                            proxyEdges.computeIfAbsent(edgeKey, k -> new ArrayList<>())
+                                    .add(new ProxyEdge(m.name, m2o, source, delegate, source, spec));
+                        }
+                    }
                 }
             }
         }
@@ -157,6 +288,12 @@ public final class Registry {
                     new ComputedSpec(rt.spec().model(), rt.spec().field(), rt.spec().depends(),
                             rank.getOrDefault(new FieldKey(rt.spec().model(), rt.spec().field()), 0))));
         }
+        for (List<ProxyEdge> list : proxyEdges.values()) {
+            list.replaceAll(pe -> new ProxyEdge(pe.child(), pe.linkField(), pe.proxyField(),
+                    pe.delegate(), pe.sourceField(),
+                    new ComputedSpec(pe.spec().model(), pe.spec().field(), pe.spec().depends(),
+                            rank.getOrDefault(new FieldKey(pe.spec().model(), pe.spec().field()), 0))));
+        }
     }
 
     private void addRankEdges(String model, String path, FieldKey target, Map<FieldKey, Set<FieldKey>> graph) {
@@ -175,6 +312,9 @@ public final class Registry {
 
     private void validate() {
         for (Model m : models.values()) {
+            for (String parent : m.inherit)
+                if (!models.containsKey(parent))
+                    throw new IllegalArgumentException("unknown _inherit target " + parent + " on " + m.name);
             for (FieldDef f : m.fields.values()) {
                 if (f.type == FieldType.SELECTION && f.selection.isEmpty())
                     throw new IllegalArgumentException("selection needs values: " + m.name + "." + f.name);
@@ -190,5 +330,8 @@ public final class Registry {
     }
     public List<ComputedSpec> triggersFor(String model, String field) {
         return triggers.getOrDefault(model + "." + field, List.of());
+    }
+    public List<ProxyEdge> proxyEdgesFor(String model, String field) {
+        return proxyEdges.getOrDefault(model + "." + field, List.of());
     }
 }

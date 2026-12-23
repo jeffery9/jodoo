@@ -14,6 +14,7 @@ public final class TestSuite {
             ComputeConstraintTest.class,
             EvolutionTest.class,
             DynamicSchemaTest.class,
+            InheritanceTest.class,
             RpcServerTest.class
     );
 }

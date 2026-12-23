@@ -244,4 +244,44 @@ public class RpcServerTest {
         isTrue(String.valueOf(Json.object(dup.body()).get("error")).contains("already exists"));
         eq(Json.object(get("/health").body()).get("generation"), 2);
     }
+
+    @Test("admin add_model/add_inherits expose _inherit/_inherits and proxy writes via RPC")
+    public void adminInheritAndInherits() throws Exception {
+        HttpResponse<String> proto = post("/admin", "{\"action\":\"add_model\","
+                + "\"model\":\"x.vip_order\",\"inherit\":[\"sale.order\"],"
+                + "\"fields\":[{\"name\":\"x_level\",\"type\":\"integer\",\"default\":2}]}");
+        eq(proto.statusCode(), 200);
+        Map<?, ?> all = (Map<?, ?>) Json.object(post("/admin", "{\"action\":\"get_models\"}").body())
+                .get("models");
+        Map<?, ?> vip = (Map<?, ?>) all.get("x.vip_order");
+        eq(vip.get("inherit"), List.of("sale.order"));
+        isTrue(((Map<?, ?>) vip.get("fields")).containsKey("amount_total"));
+
+        HttpResponse<String> inh = post("/admin", "{\"action\":\"add_inherits\","
+                + "\"model\":\"sale.order\",\"delegate\":\"res.partner\",\"link\":\"partner_id\"}");
+        eq(inh.statusCode(), 200);
+        Map<?, ?> so = (Map<?, ?>) ((Map<?, ?>) Json.object(post("/admin",
+                "{\"action\":\"get_models\"}").body()).get("models")).get("sale.order");
+        eq(so.get("inherits"), Map.of("res.partner", "partner_id"));
+        Map<?, ?> soFields = (Map<?, ?>) so.get("fields");
+        eq(((Map<?, ?>) soFields.get("email")).get("proxy"), true);
+        eq(((Map<?, ?>) soFields.get("email")).get("related"), "partner_id.email");
+
+        HttpResponse<String> fieldsGet = post("/jsonrpc", "{\"jsonrpc\":\"2.0\",\"method\":\"call_kw\","
+                + "\"params\":{\"model\":\"sale.order\",\"method\":\"fields_get\",\"args\":[[]]}}");
+        eq(((Map<?, ?>) ((Map<?, ?>) Json.object(fieldsGet.body()).get("result")).get("email"))
+                .get("proxy"), true);
+
+        HttpResponse<String> created = post("/jsonrpc", "{\"jsonrpc\":\"2.0\",\"method\":\"call_kw\","
+                + "\"params\":{\"model\":\"sale.order\",\"method\":\"create\","
+                + "\"args\":[{\"name\":\"SO-P\",\"partner_id\":" + partnerId
+                + ",\"email\":\"so@acme.com\"}]}}");
+        eq(created.statusCode(), 200);
+        eq(store.get("res.partner", partnerId).get("email"), "so@acme.com");
+        HttpResponse<String> read = post("/jsonrpc", "{\"jsonrpc\":\"2.0\",\"method\":\"call_kw\","
+                + "\"params\":{\"model\":\"sale.order\",\"method\":\"read\","
+                + "\"args\":[[" + Json.object(created.body()).get("result") + "],[\"email\"]]}}");
+        eq(((Map<?, ?>) ((List<?>) Json.object(read.body()).get("result")).get(0)).get("email"),
+                "so@acme.com");
+    }
 }

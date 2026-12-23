@@ -10,14 +10,17 @@ public final class Model {
     public final String name;
     public final Map<String, FieldDef> fields = new LinkedHashMap<>();
     public final List<String> mods = new ArrayList<>();
+    public final List<String> inherit = new ArrayList<>();           // Odoo _inherit parent chain
+    public final Map<String, String> inherits = new LinkedHashMap<>(); // Odoo _inherits: delegate -> m2o
     final Map<String, List<Layer>> methods = new LinkedHashMap<>();
     final List<Constraint> constraints = new ArrayList<>();
-    final Map<String, String> delegates = new LinkedHashMap<>();
-    final Map<String, String[]> proxyFields = new LinkedHashMap<>();
+    final Map<String, String[]> proxyFields = new LinkedHashMap<>(); // field -> {delegate, m2o, sourceField}
 
     Model(String name) { this.name = name; }
 
     public List<String> fieldOrder() { return List.copyOf(fields.keySet()); }
+    public List<String> inheritChain() { return List.copyOf(inherit); }
+    public Map<String, String> delegates() { return Map.copyOf(inherits); }
     public List<String> methodChain(String method) {
         List<Layer> layers = methods.get(method);
         if (layers == null) return List.of();
@@ -28,6 +31,8 @@ public final class Model {
     public List<Constraint> constraints() { return List.copyOf(constraints); }
     public List<String> methodNames() { return List.copyOf(methods.keySet()); }
     public boolean isProxyField(String field) { return proxyFields.containsKey(field); }
+    /** Returns {delegateModel, m2oLinkField, sourceField} for an _inherits proxy field. */
+    public String[] proxyOf(String field) { return proxyFields.get(field); }
 
     static final class Layer {
         final String module;

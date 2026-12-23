@@ -87,11 +87,18 @@ public final class RpcServer {
                 yield true;
             }
             case "fields_get" -> {
+                Model m = env.reg.model(model);
                 Map<String, Object> out = new LinkedHashMap<>();
-                for (FieldDef f : env.reg.model(model).fields.values())
-                    out.put(f.name, Map.of("type", f.type.name().toLowerCase(),
-                            "string", f.label, "required", f.required,
-                            "readonly", f.readonly, "compute", f.compute != null));
+                for (FieldDef f : m.fields.values()) {
+                    Map<String, Object> meta = new LinkedHashMap<>();
+                    meta.put("type", f.type.name().toLowerCase(java.util.Locale.ROOT));
+                    meta.put("string", f.label);
+                    meta.put("required", f.required);
+                    meta.put("readonly", f.readonly);
+                    meta.put("compute", f.compute != null);
+                    meta.put("proxy", m.isProxyField(f.name));
+                    out.put(f.name, meta);
+                }
                 yield out;
             }
             default -> env.invoke(model, ints(args.get(0)), method,
@@ -119,7 +126,15 @@ public final class RpcServer {
                 return;
             }
             Registry reg = switch (action) {
-                case "add_model" -> manager.addModel(str(req.get("model")), fieldSpecs(req));
+                case "add_model" -> {
+                    ModelDef.Builder b = ModelDef.define("dyn", str(req.get("model")));
+                    if (req.containsKey("inherit"))
+                        b.inherit(strings(req.get("inherit")).toArray(String[]::new));
+                    for (Map.Entry<String, Object> ie : asMap(req.get("inherits")).entrySet())
+                        b.inherits(ie.getKey(), str(ie.getValue()));
+                    for (FieldDef f : fieldSpecs(req)) b.field(f);
+                    yield manager.addModel(b.build());
+                }
                 case "add_field" -> manager.addField(str(req.get("model")),
                         fieldFromMap(asMap(req.get("field"))));
                 case "add_fields" -> manager.addFields(str(req.get("model")), fieldSpecs(req));
@@ -127,6 +142,8 @@ public final class RpcServer {
                         str(req.get("expr")), strings(req.get("depends")).toArray(String[]::new));
                 case "add_constraint" -> manager.addConstraint(str(req.get("model")),
                         strings(req.get("fields")), str(req.get("method")));
+                case "add_inherits" -> manager.addInherits(str(req.get("model")),
+                        str(req.get("delegate")), str(req.get("link")));
                 default -> throw new IllegalArgumentException("unknown admin action: " + action);
             };
             respond(ex, 200, Json.stringify(Map.of("generation", reg.generation, "models", reg.models.size())));
@@ -142,6 +159,8 @@ public final class RpcServer {
         for (Model m : manager.current().models.values()) {
             Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("modules", m.mods);
+            entry.put("inherit", m.inheritChain());
+            entry.put("inherits", m.delegates());
             entry.put("fields", fieldMeta(m));
             entry.put("methods", m.methodNames());
             models.put(m.name, entry);
@@ -161,6 +180,8 @@ public final class RpcServer {
             meta.put("compute", f.compute != null);
             meta.put("store", f.store);
             meta.put("proxy", m.isProxyField(f.name));
+            if (m.proxyOf(f.name) != null)
+                meta.put("related", m.proxyOf(f.name)[1] + "." + m.proxyOf(f.name)[2]);
             if (f.defaultValue != null) meta.put("default", f.defaultValue);
             if (f.comodel != null) meta.put("comodel", f.comodel);
             if (f.inverse != null) meta.put("inverse", f.inverse);
