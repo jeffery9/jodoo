@@ -21,6 +21,7 @@
     get id() { return normalizeId(this._changes.id !== undefined ? this._changes.id : this._data.id); }
     get isDirty() { return Object.keys(this._changes).length > 0; }
     get changes() { return Object.assign({}, this._changes); }
+    values() { return Object.assign({}, this._data, this._changes); }
 
     get(field) {
       if (field === "id") return this.id;
@@ -41,9 +42,16 @@
         this.triggering = true;
         try {
           for (const entry of this.onchangeHandlers)
-            if (entry.fields.includes(field)) entry.handler(this);
+            if (entry.fields.includes(field)) entry.handler(this, field);
         } finally { this.triggering = false; }
       }
+    }
+
+    /** Applies a server-computed value without dispatching reactive onchange hooks. */
+    setSilent(field, value) {
+      const pristine = this._data[field];
+      if (pristine === value) delete this._changes[field];
+      else this._changes[field] = value;
     }
 
     registerOnchange(fields, handler) { this.onchangeHandlers.push({ fields: fields, handler: handler }); }

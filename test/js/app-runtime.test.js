@@ -60,6 +60,10 @@ function mockBackend(overrides) {
     "/web/dataset/load_views": { views: views, fields: fields, generation: 3 },
     "/web/dataset/search_read": { records: records, total: records.length, generation: 3 },
     "/web/dataset/read_group": { groups: [], generation: 3 },
+    "/web/dataset/onchange": (entry) => ({ result: {
+      value: entry.body.field_name === "name" ? { state: "done" } : {},
+      warning: entry.body.field_name === "name" ? { title: "Changed", message: "State updated" } : null
+    }, generation: 3 }),
     "/web/dataset/call_kw": { result: true, generation: 3 }
   }, overrides || {});
 }
@@ -106,6 +110,24 @@ test("app opens a form and saves edited values through dataset call_kw", async (
   const writes = h.calls.filter((c) => c.route === "/web/dataset/call_kw" && c.body.method === "write");
   assert.equal(writes.length, 1);
   assert.equal(writes[0].body.args[1].name, "Task A updated");
+});
+
+test("form edits trigger onchange and update dependent controls without recursion", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  await h.settle();
+  h.byId("content").querySelector('button[data-edit="1"]').click();
+  await h.settle();
+  const nameInput = h.byId("modal").querySelector('[name="name"]');
+  nameInput.value = "Renamed";
+  nameInput.fireInput();
+  await h.settle();
+  const calls = h.calls.filter((c) => c.route === "/web/dataset/onchange");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.field_name, "name");
+  assert.equal(h.byId("modal").querySelector('[name="state"]').value, "done");
+  assert.match(h.html("notifications"), /State updated/);
 });
 
 test("app hydrates from the SSR payload without bootstrap RPC", async () => {

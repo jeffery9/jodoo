@@ -43,6 +43,7 @@ public final class WebClientProtocol {
     private final Store store;
     private final ModuleManager modules;
     private final AccessControl acl;
+    private final OnchangeService onchange;
 
     public WebClientProtocol(RegistryManager manager, Store store, ModuleManager modules,
                              AccessControl acl) {
@@ -52,6 +53,7 @@ public final class WebClientProtocol {
         this.store = store;
         this.modules = modules;
         this.acl = acl;
+        this.onchange = new OnchangeService(manager, store, acl);
     }
 
     public WebApp.Response handle(String method, String path, String query, String body) {
@@ -64,6 +66,8 @@ public final class WebClientProtocol {
             case "/web/dataset/search_read" -> readOnly(method, () -> searchRead(query));
             case "/web/dataset/call_kw" -> "POST".equalsIgnoreCase(method)
                     ? safe(() -> callKw(body)) : methodNotAllowed();
+            case "/web/dataset/onchange" -> "POST".equalsIgnoreCase(method)
+                    ? safe(() -> onchange(body)) : methodNotAllowed();
             case "/web/dataset/load_views" -> readOnly(method, () -> loadViews(query));
             case "/web/dataset/read_group" -> readOnly(method, () -> readGroup(query));
             default -> json(404, Map.of("error", "unknown route"));
@@ -284,6 +288,31 @@ public final class WebClientProtocol {
         }
     }
 
+    private WebApp.Response onchange(String body) {
+        Map<String, Object> req = Json.object(body == null || body.isBlank() ? "{}" : body);
+        String model = req.get("model") == null ? "" : String.valueOf(req.get("model"));
+        if (model.isBlank() || manager.current().model(model) == null)
+            return json(400, Map.of("error", "unknown model: " + model));
+        Map<String, Object> values = req.get("values") instanceof Map<?, ?> m
+                ? Json.object(Json.stringify(m)) : Map.of();
+        Map<String, Object> spec = req.get("field_onchange") instanceof Map<?, ?> m
+                ? Json.object(Json.stringify(m)) : Map.of();
+        String field = req.get("field_name") == null ? "" : String.valueOf(req.get("field_name"));
+        int uid = uidOf(req.get("uid"));
+        try {
+            Env env = env(uid);
+            checkModelRead(env, model);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("result", onchange.evaluate(env, model, values, field, spec));
+            out.put("generation", manager.generation());
+            return json(200, out);
+        } catch (AccessError e) {
+            return json(403, Map.of("error", e.getMessage()));
+        } catch (Exception e) {
+            return json(400, Map.of("error", e.getClass().getSimpleName() + ": " + e.getMessage()));
+        }
+    }
+
     private Object dispatch(Env env, String model, String method, List<?> args,
                             Map<String, Object> kw) throws Exception {
         return switch (method) {
@@ -350,6 +379,14 @@ public final class WebClientProtocol {
                 List<Integer> ids = ints(args, 0);
                 Object over = CrudMethods.invoke(env, model, method, ids, ids);
                 yield over == CrudMethods.PASSTHROUGH ? env.nameGet(model, ids) : over;
+            }
+            case "onchange" -> {
+                Map<String, Object> vals = !args.isEmpty() && args.get(0) instanceof Map<?, ?> m
+                        ? Json.object(Json.stringify(m)) : Map.of();
+                String field = args.size() > 1 ? String.valueOf(args.get(1)) : "";
+                Map<String, Object> spec = args.size() > 2 && args.get(2) instanceof Map<?, ?> m
+                        ? Json.object(Json.stringify(m)) : Map.of();
+                yield onchange.evaluate(env, model, vals, field, spec);
             }
             case "fields_get" -> visibleFields(env, model);
             case "load_menus" -> MenuService.loadMenus(env);

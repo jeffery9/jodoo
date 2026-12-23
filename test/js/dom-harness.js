@@ -7,7 +7,7 @@ const vm = require("node:vm");
 const ROOT = path.resolve(__dirname, "../..");
 const STATIC = path.join(ROOT, "addons/web/static");
 const SDK_ORDER = ["bus", "expr", "domain", "wasm", "modifiers", "arch", "rpc",
-  "session", "orm", "action", "registry", "search", "shell", "loader"];
+  "session", "orm", "onchange", "action", "registry", "search", "shell", "loader"];
 const VOID_TAGS = new Set(["meta", "link", "input", "br", "img", "hr", "source", "area", "base", "col"]);
 const AUTO_CLOSE = {
   p: new Set(["p", "div", "table", "h3", "h4"]),
@@ -32,7 +32,8 @@ function serializeAttributes(attrs) {
 
 class Element {
   constructor(tagName, attributes, ownerDocument) {
-    this.tagName = String(tagName || "div").toLowerCase();
+    this.tagName = String(tagName || "div").toUpperCase();
+    this.localName = this.tagName.toLowerCase();
     this.attributes = Object.assign(Object.create(null), attributes || {});
     this.ownerDocument = ownerDocument;
     this.children = [];
@@ -42,7 +43,7 @@ class Element {
     this._classList = null;
     this._dataset = null;
     this.onkeydown = null;
-    this._valueInitialized = this.tagName === "input" || this.tagName === "textarea";
+    this._valueInitialized = this.localName === "input" || this.localName === "textarea";
     this._value = this.attributes.value !== undefined ? this.attributes.value : "";
     this.checked = this.attributes.checked !== undefined;
     this.disabled = this.attributes.disabled !== undefined;
@@ -55,7 +56,7 @@ class Element {
   setAttribute(name, value) { this.attributes[String(name)] = String(value); }
   getAttribute(name) { return this.attributes[String(name)] !== undefined ? this.attributes[String(name)] : null; }
   removeAttribute(name) { delete this.attributes[String(name)]; }
-  get type() { return this.attributes.type || (this.tagName === "button" ? "submit" : "text"); }
+  get type() { return this.attributes.type || (this.localName === "button" ? "submit" : "text"); }
   get className() { return this.attributes.class || ""; }
   set className(v) { this.attributes.class = String(v); }
   get firstChild() { return this.children[0] || null; }
@@ -75,7 +76,7 @@ class Element {
         },
         toggle(name, force) {
           const has = this.contains(name);
-          if (force === undefined ? has : !!force) this.remove(name);
+          if (force === undefined ? has : !force) this.remove(name);
           else this.add(name);
           return force === undefined ? !has : !!force;
         }
@@ -108,7 +109,7 @@ class Element {
   }
 
   get value() {
-    if (this.tagName === "select") {
+    if (this.localName === "select") {
       const options = this.querySelectorAll("option");
       const selected = options.find((o) => o.attributes.selected !== undefined);
       if (this._valueInitialized === false) return selected ? selected.value : (options[0] ? options[0].value : "");
@@ -119,14 +120,14 @@ class Element {
   set value(v) {
     this._value = String(v == null ? "" : v);
     this._valueInitialized = true;
-    if (this.tagName === "select")
+    if (this.localName === "select")
       for (const o of this.querySelectorAll("option"))
         if (o.value === this._value) o.attributes.selected = "";
         else delete o.attributes.selected;
   }
 
   get textContent() {
-    if (this.tagName === "#text") return this._text;
+    if (this.localName === "#text") return this._text;
     if (this.children.length) return this.children.map((c) => c.textContent).join("");
     return this._text;
   }
@@ -135,12 +136,14 @@ class Element {
     this.children = [];
   }
   get innerHTML() {
-    return this.children.map((c) => c.outerHTML).join("");
+    if (this.localName === "#text") return this._text;
+    return this.children.map((c) => c.outerHTML).join("")
+      + (this.children.length ? "" : this._text.replace(/&/g, "&amp;").replace(/</g, "&lt;"));
   }
   get outerHTML() {
-    if (this.tagName === "#text") return this._text;
-    return "<" + this.tagName + serializeAttributes(this.attributes) + ">"
-      + this.innerHTML + (VOID_TAGS.has(this.tagName) ? "" : "</" + this.tagName + ">");
+    if (this.localName === "#text") return this._text;
+    return "<" + this.localName + serializeAttributes(this.attributes) + ">"
+      + this.innerHTML + (VOID_TAGS.has(this.localName) ? "" : "</" + this.localName + ">");
   }
   set innerHTML(html) {
     for (const child of this.children) child.parentNode = null;
@@ -240,7 +243,7 @@ function matchesSimple(el, token) {
   const re = /^([a-z0-9-]*)?((?:[#.][\w-]+)|(?:\[[^\]]+\]))*$/i;
   const m = re.exec(token);
   if (!m) return false;
-  if (m[1] && el.tagName !== m[1].toLowerCase()) return false;
+  if (m[1] && el.localName !== m[1].toLowerCase()) return false;
   const rest = m[2] || "";
   const parts = rest.match(/[#.][\w-]+|\[[^\]]+\]/g) || [];
   for (const part of parts) {
@@ -315,7 +318,7 @@ function parseHtmlFragment(html, doc) {
       const end = html.indexOf(">", lt + 2);
       const tag = html.slice(lt + 2, end).trim().toLowerCase();
       for (let s = stack.length - 1; s > 0; s--) {
-        if (stack[s].tagName === tag) { stack.length = s; break; }
+        if (stack[s].localName === tag) { stack.length = s; break; }
       }
       i = end + 1;
       continue;
@@ -346,7 +349,7 @@ function parseHtmlFragment(html, doc) {
       attrs[key] = m[2] !== undefined ? decodeEntities(m[2])
         : (m[3] !== undefined ? decodeEntities(m[3]) : "");
     }
-    const auto = AUTO_CLOSE[stack[stack.length - 1].tagName];
+    const auto = AUTO_CLOSE[stack[stack.length - 1].localName];
     if (auto && auto.has(tag)) stack.pop();
     const el = new Element(tag, attrs, doc);
     stack[stack.length - 1].appendChild(el);

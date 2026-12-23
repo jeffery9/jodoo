@@ -238,6 +238,18 @@ Feature: Web application module and complete webclient protocol
     Then the verification script runs the JavaScript suite after the Java suite
     And the suite covers domain, modifier, arch layout, search manager, display names, action manager, module loader and application contracts
 
+  Scenario: The server evaluates onchange through the model method chain and computed fields
+    Given a full res-enabled runtime with the installed web application
+    When I call /web/dataset/onchange for a changed form field
+    Then the response returns computed values and an optional warning
+    And restricted fields are excluded from the onchange result
+
+  Scenario: The client applies onchange results to form fields without recursion
+    Given the webclient source tree and the unified verification script
+    When I run the executable JavaScript SDK and runtime suites
+    Then the onchange manager calls the dataset endpoint, applies field diffs silently and surfaces warnings
+    And form field edits trigger onchange and update dependent controls
+
   Scenario: The browser application executes from the real shell markup without runtime errors
     Given the webclient source tree and the unified verification script
     When I run the executable browser application harness

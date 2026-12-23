@@ -15,6 +15,7 @@
   const actions = new sdk.ActionManager(client);
   const search = new sdk.SearchManager(bus, { uid: initialUid });
   const names = new sdk.DisplayNames(client);
+  const onchangeManager = new sdk.OnchangeManager(client, { bus });
   const wasmDomain = sdk.wasmDomain;
   const services = sdk.services;
   const shell = sdk.shell;
@@ -28,6 +29,7 @@
   services.register("actions", () => actions);
   services.register("search", () => search);
   services.register("displayNames", () => names);
+  services.register("onchange", () => onchangeManager);
   services.register("theme", () => theme);
   services.register("commandPalette", () => palette);
   services.register("drawer", () => drawer);
@@ -71,6 +73,9 @@
     setTimeout(() => item.remove(), 4000);
   });
   function fail(e) { notify(e && e.message ? e.message : e, "error"); }
+  bus.on("onchange:warning", (w) => {
+    notify(w && (w.message || w.title) ? (w.message || w.title) : "Warning", "warn");
+  });
 
   /** Thin compatibility facade over the SDK RPC client. */
   function noteGeneration(gen) {
@@ -118,7 +123,7 @@
   window.jodoo = {
     escapeHtml, notify, api, post, rpc, dataset, controller,
     openForm, refreshRecords, renderActiveView,
-    sdk, bus, actions, session, client, search, names, registry: sdk.registry,
+    sdk, bus, actions, session, client, search, names, onchangeManager, registry: sdk.registry,
     services, shell, theme, palette, drawer, wasmDomain,
     define: sdk.define, require: sdk.require, patch: sdk.patch, unpatch: sdk.unpatch,
     get state() { return state; }
@@ -130,6 +135,7 @@
   sdk.define("web.bus", [], () => bus);
   sdk.define("web.rpc", [], () => client);
   sdk.define("web.session", [], () => session);
+  sdk.define("web.onchange", [], () => onchangeManager);
   sdk.define("web.actions", [], () => actions);
   sdk.define("web.registry", [], () => sdk.registry);
   sdk.define("web.fields", [], () => sdk.registry.field);
@@ -745,6 +751,14 @@
       bindObjectButtons(bar, modal);
     }
   }
+  function syncFormControls(modal, record) {
+    modal.querySelectorAll("[name]").forEach((el) => {
+      const value = record.get(el.name);
+      if (el.type === "checkbox") el.checked = value === true || value === "true" || value === 1;
+      else if (el.tagName === "SELECT" || el.tagName === "INPUT" || el.tagName === "TEXTAREA")
+        el.value = value == null ? "" : String(value);
+    });
+  }
   function loadRelationalOptions(modal, record, clientRef) {
     return Array.from(modal.querySelectorAll("select[data-relational]")).map((el) => {
       const comodel = el.dataset.relational;
@@ -784,8 +798,18 @@
       modal.hidden = false;
       bindObjectButtons(modal, modal);
       refreshFormModifiers(modal, record, layout);
-      record.registerOnchange(layout.fields.map((f) => f.name),
-        () => refreshFormModifiers(modal, record, layout));
+      const onchangeSpec = Object.create(null);
+      for (const f of layout.fields) if (f.onChange) onchangeSpec[f.name] = f.onChange;
+      onchangeManager.setSpec(onchangeSpec);
+      record.registerOnchange(layout.fields.map((f) => f.name), (rec, field) => {
+        refreshFormModifiers(modal, record, layout);
+        return onchangeManager.run(rec, field, onchangeSpec).then((result) => {
+          if (!result) return null;
+          syncFormControls(modal, record);
+          refreshFormModifiers(modal, record, layout);
+          return result;
+        }).catch(fail);
+      });
       modal.querySelectorAll("[name]").forEach((el) => {
         const event = el.type === "checkbox" || el.tagName === "SELECT" ? "change" : "input";
         el.addEventListener(event, () => record.set(el.name, readControl(el, state.fields[el.name] || {})));

@@ -65,6 +65,22 @@ public class WebClientBddTest {
                 .field(FieldDef.of("company_id", FieldType.MANY2ONE)
                         .comodel(ResDefs.RES_COMPANY).ondelete("set_null").build())
                 .field(FieldDef.of("amount", FieldType.INTEGER).defaultValue(0).build())
+                .method("onchange", (c, a) -> {
+                    Map<String, Object> vals = a.length > 0 && a[0] instanceof Map<?, ?> m
+                            ? Json.object(Json.stringify(m)) : Map.of();
+                    String field = a.length > 1 ? String.valueOf(a[1]) : "";
+                    Map<String, Object> value = new LinkedHashMap<>();
+                    Map<String, Object> result = new LinkedHashMap<>();
+                    if ("amount".equals(field)
+                            && vals.get("amount") instanceof Number n && n.intValue() > 100) {
+                        value.put("name", "Large");
+                        value.put("secret", "Must be filtered");
+                        result.put("warning", Map.of("title", "High amount",
+                                "message", "Amount exceeds 100"));
+                    }
+                    result.put("value", value);
+                    return result;
+                })
                 .build());
         mgr = RegistryManager.withResModels(defs);
         store = new MemoryStore();
@@ -139,7 +155,8 @@ public class WebClientBddTest {
         try (var stream = java.nio.file.Files.list(backend)) {
             List<String> files = stream.filter(java.nio.file.Files::isRegularFile)
                     .map(p -> p.getFileName().toString()).sorted().toList();
-            eq(files, List.of("SsrRenderer.java", "WebApp.java", "WebBackend.java", "WebClientProtocol.java"));
+            eq(files, List.of("OnchangeService.java", "SsrRenderer.java", "WebApp.java",
+                    "WebBackend.java", "WebClientProtocol.java"));
         }
     }
 
@@ -643,6 +660,47 @@ public class WebClientBddTest {
             for (String token : e.getValue())
                 isTrue(source.contains(token), "missing JS test coverage in " + e.getKey() + ": " + token);
         }
+    }
+
+    @Test("Given a full res-enabled runtime; when I call /web/dataset/onchange for a changed form field; then computed values, method results and ACL filtering apply")
+    public void serverEvaluatesOnchange() throws Exception {
+        root.create(AclDefs.IR_MODEL_ACCESS, Map.of("name", "doc onchange read",
+                "model_id", BddSupport.modelId(root, DOC), "perm_read", true));
+        WebApp.Response computed = post("/web/dataset/onchange",
+                "{\"model\":\"sale.order.line\",\"values\":{\"qty\":3,\"price\":4.0},"
+                        + "\"field_name\":\"qty\",\"uid\":1}");
+        eq(computed.status(), 200);
+        Map<String, Object> body = json(computed);
+        Map<String, Object> result = Json.object(Json.stringify(body.get("result")));
+        Map<String, Object> value = Json.object(Json.stringify(result.get("value")));
+        numEq(value.get("subtotal"), 12.0);
+        eq(((Number) body.get("generation")).longValue(), mgr.generation());
+
+        WebApp.Response custom = post("/web/dataset/onchange",
+                "{\"model\":\"" + DOC + "\",\"values\":{\"name\":\"Initial\",\"amount\":150,\"secret\":\"Hidden\"},"
+                        + "\"field_name\":\"amount\",\"uid\":42}");
+        eq(custom.status(), 200);
+        Map<String, Object> customResult = Json.object(Json.stringify(json(custom).get("result")));
+        Map<String, Object> customValues = Json.object(Json.stringify(customResult.get("value")));
+        eq(customValues.get("name"), "Large");
+        isTrue(!customValues.containsKey("secret"), "restricted fields must be excluded from onchange");
+        isTrue(Json.object(Json.stringify(customResult.get("warning"))).containsKey("title"),
+                "onchange method warning must be preserved");
+    }
+
+    @Test("Given the webclient source tree and the unified verification script; when I run the executable JavaScript SDK and runtime suites; then onchange applies diffs and updates forms")
+    public void clientAppliesOnchange() throws Exception {
+        String sdk = Files.readString(Path.of("addons/web/static/sdk/onchange.js"));
+        String runtime = Files.readString(Path.of("test/js/app-runtime.test.js"));
+        String suite = Files.readString(Path.of("test/js/onchange.test.js"));
+        for (String token : List.of("/web/dataset/onchange", "setSilent", "warning", "stale"))
+            isTrue(sdk.contains(token), "missing onchange SDK capability: " + token);
+        String app = WebBackend.js();
+        for (String token : List.of("onchangeManager", "onchange:warning", "setSpec("))
+            isTrue(app.contains(token), "missing runtime onchange integration: " + token);
+        isTrue(runtime.contains("form edits trigger onchange"),
+                "missing executable runtime onchange test");
+        isTrue(suite.contains("OnchangeManager"), "missing executable onchange SDK test");
     }
 
     @Test("Given the webclient source tree and the unified verification script; when I run the executable browser application harness; then boot, navigation, form save and hydration work")
