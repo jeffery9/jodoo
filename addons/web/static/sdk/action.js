@@ -2,7 +2,7 @@
   "use strict";
   const sdk = window.jodooSDK = window.jodooSDK || {};
 
-  /** Action stack and handler admission rules; server actions are never executed. */
+  /** Action stack and handler admission rules; server actions run compiled Java business code. */
   class ActionManager {
     constructor(client) {
       this.client = client || null;
@@ -40,8 +40,11 @@
         if (result === undefined || result === null) return null;
       }
       if (action.type === "ir.actions.server") {
-        this.bus.emit("action:rejected", action);
-        return null;
+        const result = await this.runServerAction(action);
+        if (result && typeof result === "object" && typeof result.type === "string"
+            && result.type.startsWith("ir.actions."))
+          return this.doAction(result);
+        return result;
       }
       if (action.type === "ir.actions.act_window_close") { this.close(); return null; }
       const index = this.stack.length;
@@ -49,6 +52,21 @@
       this.bus.emit("action:opened", { action: action, index: index });
       if (this.dispatcher) await this.dispatcher(action, index);
       return action;
+    }
+
+    async runServerAction(action) {
+      if (!this.client) throw new Error("No RPC client attached");
+      const params = {
+        action_id: action.id,
+        action_model: action.type,
+        active_model: action.model_name || (action.context && action.context.active_model),
+        context: action.context || {}
+      };
+      const result = typeof this.client.runAction === "function"
+        ? await this.client.runAction(params)
+        : await this.client.request("/web/action/run", params, "POST");
+      this.bus.emit("action:executed", { action: action, result: result });
+      return result;
     }
 
     close() {

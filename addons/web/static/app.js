@@ -309,7 +309,7 @@
         break;
       }
       case "ir.actions.server":
-        notify("Server actions are not executable in jodoo", "warn");
+        notify("Server action returned a result", "info");
         break;
       case "ir.actions.report":
         notify("Report: " + (act.report_name || act.name || ""), "info");

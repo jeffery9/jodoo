@@ -70,6 +70,9 @@
     bootstrap() { return this.request("/web/bootstrap", { uid: this.uid }); }
     apps() { return this.request("/web/apps", { uid: this.uid }); }
     action(params) { return this.request("/web/action/load", Object.assign({ uid: this.uid }, params)); }
+    runAction(params) {
+      return this.request("/web/action/run", Object.assign({ uid: this.uid }, params), "POST");
+    }
     loadViews(model, views) { return this.request("/web/dataset/load_views", { model: model, views: views, uid: this.uid }); }
     searchRead(model, domain, fields, sort, limit, offset) {
       return this.request("/web/dataset/search_read", {

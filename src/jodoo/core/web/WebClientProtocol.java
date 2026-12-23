@@ -8,6 +8,7 @@ import jodoo.core.Values;
 import jodoo.core.ir.ActionService;
 import jodoo.core.ir.IrDefs;
 import jodoo.core.ir.MenuService;
+import jodoo.core.ir.ServerActionService;
 import jodoo.core.ir.ViewService;
 import jodoo.core.meta.ModelIntrospector;
 import jodoo.core.module.ModuleManager;
@@ -15,6 +16,7 @@ import jodoo.core.orm.AccessControl;
 import jodoo.core.orm.AccessError;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.Query;
+import jodoo.core.orm.XmlIds;
 import jodoo.core.res.ResDefs;
 
 import java.io.UnsupportedEncodingException;
@@ -57,6 +59,8 @@ public final class WebClientProtocol {
             case "/web/session" -> "POST".equalsIgnoreCase(method)
                     ? safe(() -> sessionPost(body)) : safe(() -> sessionGet(query));
             case "/web/action/load" -> readOnly(method, () -> actionLoad(query));
+            case "/web/action/run" -> "POST".equalsIgnoreCase(method)
+                    ? safe(() -> actionRun(body)) : methodNotAllowed();
             case "/web/dataset/search_read" -> readOnly(method, () -> searchRead(query));
             case "/web/dataset/call_kw" -> "POST".equalsIgnoreCase(method)
                     ? safe(() -> callKw(body)) : methodNotAllowed();
@@ -172,10 +176,40 @@ public final class WebClientProtocol {
             descriptor = ActionService.descriptor(root, actionModel, Integer.parseInt(rawId));
         }
         Map<String, Object> out = new LinkedHashMap<>(descriptor);
-        out.put("executable", !IrDefs.IR_ACTIONS_SERVER.equals(descriptor.get("type"))
-                && !IrDefs.IR_ACTIONS_SERVER.equals(q.get("action_model")));
+        out.put("executable", true);
         if (IrDefs.IR_ACTIONS_ACT_WINDOW_CLOSE.equals(descriptor.get("type")))
             out.put("close", true);
+        return json(200, out);
+    }
+
+    /** Executes an ir.actions.server row through compiled Java business code. */
+    private WebApp.Response actionRun(String body) throws Exception {
+        Map<String, Object> req = Json.object(body);
+        Env caller = env(uidOf(req.get("uid")));
+        int actionId;
+        Object xmlid = req.get("xmlid");
+        if (xmlid instanceof String s && !s.isBlank()) {
+            XmlIds.Ref ref = XmlIds.ref(caller, s);
+            if (!IrDefs.IR_ACTIONS_SERVER.equals(ref.model()))
+                throw new IllegalArgumentException("not a server action: " + s);
+            actionId = ref.resId();
+        } else if (req.get("action_id") instanceof Number n) {
+            actionId = n.intValue();
+        } else if (req.get("action_id") instanceof String s && !s.isBlank()) {
+            actionId = Integer.parseInt(s.trim());
+        } else {
+            throw new IllegalArgumentException("action_id or xmlid is required");
+        }
+        Map<String, Object> ctx = new LinkedHashMap<>();
+        if (req.get("context") instanceof Map<?, ?> m)
+            ctx.putAll(Json.object(Json.stringify(m)));
+        if (req.containsKey("active_model")) ctx.put("active_model", req.get("active_model"));
+        if (req.containsKey("active_ids")) ctx.put("active_ids", req.get("active_ids"));
+        if (req.containsKey("active_id")) ctx.put("active_id", req.get("active_id"));
+        Object result = ServerActionService.execute(caller, actionId, ctx);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("result", result);
+        out.put("generation", caller.reg.generation);
         return json(200, out);
     }
 
