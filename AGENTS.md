@@ -27,7 +27,8 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 | 路径 | 职责 |
 | :--- | :--- |
 | `src/jodoo/core/` | 16 个阶段 0 基线类平铺；`src/jodoo/core/meta/`、`orm/`、`runtime/`、`module/`、`ir/`、`res/` 为阶段 1–6 增量分包（共 37 个新类，生产类合计 53 个）；目标子包与依赖方向见 §6.1 |
-| `test/jodoo/core/test/` | 零依赖 JUnit 风格框架（`Test`/`Before`/`After`/`Assert`/`TestRunner`/`Fixtures`/`TestSuite`）与 12 个测试类（含 `BddScenarioTest`，逐场景对应 `features/*.feature`）；`test/jodoo/core/orm/`、`runtime/`、`module/`、`meta/`、`ir/`、`res/` 为镜像分包测试（含纯 JDK 内存 JDBC 驱动桩 `FakeJdbc`） |
+| `test/jodoo/core/test/` | 零依赖 JUnit 风格框架（`Test`/`Before`/`After`/`Assert`/`TestRunner`/`Fixtures`/`TestSuite`）与 11 个核心测试类；`test/jodoo/core/orm/`、`runtime/`、`module/`、`meta/`、`ir/`、`res/` 为镜像分包测试（含纯 JDK 内存 JDBC 驱动桩 `FakeJdbc`） |
+| `test/jodoo/core/bdd/` | 14 个 `*BddTest` 类与 `features/*.feature` 1:1 对应，共享 `BddSupport`（运行时构造器与记录辅助）；每个类只使用本特性所需的 helper 与断言 |
 | `features/` | Gherkin BDD 行为规格（`dynamic_schema`/`inheritance`/`orm`/`meta_model`/`xmlid`/`modules`/`rpc`/`ir_ui_view`/`ir_ui_menu`/`ir_actions`/`res_partner`/`res_company`/`res_users_groups`/`res_misc` 十四份 `.feature`）；仅作规格与解读依据，不解析、不执行、不引入第三方运行器 |
 | `run-tests.sh` | 一键编译与测试入口 |
 | `out/`、`out-test/` | 编译产物与 JSON 报告 `out-test/report.json`，不纳入手工编辑 |
@@ -69,7 +70,7 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 
 | 测试类 | 覆盖边界 |
 | :--- | :--- |
-| `BddScenarioTest` | 逐条对应 `features/*.feature` 的 Gherkin 场景：动态 schema、继承与方法链、ORM 计算/约束/Domain、元模型演进、xmlid、模块依赖、JSON-RPC 与 `/admin`、视图继承、菜单树、动作族、res.partner、res.company、res.users/res.groups、其他 res.* |
+| `test/jodoo/core/bdd/`（14 个 `*BddTest` + `BddSupport`） | 按 `features/*.feature` 1:1 拆分：`DynamicSchemaBddTest`、`InheritanceBddTest`、`OrmBddTest`、`MetaModelBddTest`、`XmlidBddTest`、`ModulesBddTest`、`RpcBddTest`、`IrUiViewBddTest`、`IrUiMenuBddTest`、`IrActionsBddTest`、`ResPartnerBddTest`、`ResCompanyBddTest`、`ResUsersGroupsBddTest`、`ResMiscBddTest`；共 62 个 `@Test`，覆盖动态 schema、继承与方法链、ORM 计算/约束/Domain、元模型演进、xmlid、模块依赖、JSON-RPC 与 `/admin`、视图继承、菜单树、动作族及 `res.*` 全族；`BddSupport` 仅提供共享运行时构造器与记录辅助，不含用例 |
 | `MetadataTest` | 字段类型/构建器、模块合并与冲突、`_inherits` 代理、rank 拓扑与环检测、约束元数据 |
 | `ValuesJsonTest` | 值强制转换/类型兼容、点路径遍历、JSON 编解码与转义/异常 |
 | `ExprDomainTest` | 表达式全运算符与内置函数、Domain 前缀组合与点路径 any-match |
@@ -101,7 +102,7 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 2. **关键字语义**：`Feature` 给出一个功能单元及其价值；`Background` 给出该 Feature 下每个 `Scenario` 共享的前置条件；`Scenario` 以 `Given`（前置状态）→ `When`（触发动作）→ `Then`（可观察结果）表达单一行为；`And`/`But` 延续前一步关键字；`Scenario Outline` + `Examples` 用表格参数化同一行为；`| ... |` 数据表承载结构化输入。注释以 `#` 起首。
 3. **场景来源**：场景必须追溯到 §3 核心不变量或明确的 Odoo 语义（`_inherit`/`_inherits`、mixin、ondelete、代际隔离、`noupdate` 等），不接受仅描述内部实现细节的场景。
 4. **场景矩阵**：每个新增行为至少覆盖正常路径、边界条件与失败/回滚路径；涉及代际发布、模块生命周期或元模型变更时，必须同时断言失败后 `generation` 不变、既有数据不被污染。
-5. **场景与用例映射**：每个 `Scenario`（Outline 的每个 Examples 行）对应 `BddScenarioTest` 中一个 `@Test` 方法；`@Test("Given ...; when ...; then ...")` 用英文复述该场景，`Assert` 表达可观察结果。跨子系统行为单列集成测试，公共模型集仍只来自 `Fixtures`。
+5. **场景与用例映射**：每份 `features/<name>.feature` 对应 `test/jodoo/core/bdd/<Name>BddTest` 一个测试类，每个 `Scenario`（Outline 的每个 Examples 行）对应其中一个 `@Test` 方法；`@Test("Given ...; when ...; then ...")` 用英文复述该场景，`Assert` 表达可观察结果，共享构造器与记录辅助下沉到 `BddSupport`。跨子系统行为单列集成测试，公共模型集仍只来自 `Fixtures`。
 
 **TDD 循环（红 → 绿 → 重构）**
 
