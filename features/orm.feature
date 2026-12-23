@@ -1,0 +1,32 @@
+Feature: ORM queries, computed fields and constraints
+  Records obey domain filters, rank-ordered computation and transactional rollback
+
+  Background:
+    Given a base runtime
+
+  Scenario: Computed line subtotal and order total
+    Given a partner "P1"
+    And a sale order "SO1" for partner "P1"
+    And a sale order line for "SO1" with qty 2 and price 10
+    Then the line subtotal is 20.0
+    And the order "SO1" total is 20.0
+
+  Scenario: Constraint failure rolls back the write
+    Given a partner "P1"
+    And a sale order "SO1" for partner "P1"
+    And a sale order line for "SO1" with qty 2 and price 10
+    When I attempt to write qty 0 on the line
+    Then the operation fails with "qty must be positive"
+    And the line qty remains 2
+
+  Scenario: Domain search filters records by field value
+    Given a partner "P1"
+    And a partner "P2"
+    When I search "res.partner" where "name" = "P2"
+    Then the search returns 1 record
+
+  Scenario: Domain search filters by the id pseudo-field
+    Given a partner "P1"
+    And a partner "P2"
+    When I search "res.partner" where "id" = "2"
+    Then the search returns 1 record

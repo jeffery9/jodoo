@@ -20,14 +20,15 @@ javac -d out-test -cp out $(find test -name '*.java')
 java -cp out:out-test jodoo.core.test.TestRunner [options]
 ```
 
-**约束**：任何生产代码改动都必须运行 `./run-tests.sh` 并确认全绿；新增行为必须按 §4.1 的 BDD 场景与 TDD 红→绿→重构循环推进，补对应单测并在 `TestSuite.CLASSES` 注册。生产 `src/` 下不放 `main` 演示或自检入口，验证职责统一由 `TestRunner` 承担。
+**约束**：任何生产代码改动都必须运行 `./run-tests.sh` 并确认全绿；新增行为必须按 §4.1 在 `features/*.feature` 撰写 Gherkin 场景，并以 TDD 红→绿→重构循环落实为 Java 单测、在 `TestSuite.CLASSES` 注册。生产 `src/` 下不放 `main` 演示或自检入口，验证职责统一由 `TestRunner` 承担。
 
 ## 2. 目录与职责
 
 | 路径 | 职责 |
 | :--- | :--- |
 | `src/jodoo/core/` | 16 个阶段 0 基线类平铺；`src/jodoo/core/meta/`、`orm/`、`runtime/`、`module/` 为阶段 1–4 增量分包（共 26 个新类，生产类合计 42 个）；目标子包与依赖方向见 §6.1 |
-| `test/jodoo/core/test/` | 零依赖 JUnit 风格框架（`Test`/`Before`/`After`/`Assert`/`TestRunner`/`Fixtures`/`TestSuite`）与 10 个测试类；`test/jodoo/core/orm/`、`runtime/`、`module/`、`meta/` 为镜像分包测试（含纯 JDK 内存 JDBC 驱动桩 `FakeJdbc`） |
+| `test/jodoo/core/test/` | 零依赖 JUnit 风格框架（`Test`/`Before`/`After`/`Assert`/`TestRunner`/`Fixtures`/`TestSuite`）与 11 个测试类（含 `BddScenarioTest`，逐场景对应 `features/*.feature`）；`test/jodoo/core/orm/`、`runtime/`、`module/`、`meta/` 为镜像分包测试（含纯 JDK 内存 JDBC 驱动桩 `FakeJdbc`） |
+| `features/` | Gherkin BDD 行为规格（`dynamic_schema`/`inheritance`/`orm`/`meta_model`/`xmlid`/`modules`/`rpc` 七份 `.feature`）；仅作规格与解读依据，不解析、不执行、不引入第三方运行器 |
 | `run-tests.sh` | 一键编译与测试入口 |
 | `out/`、`out-test/` | 编译产物与 JSON 报告 `out-test/report.json`，不纳入手工编辑 |
 
@@ -60,10 +61,11 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 11. **元模型同构**：启用元模型后，`ir.model` / `ir.model.fields` / `ir.model.constraint` 记录与声明级 `ModelDef` 双向同构；`sync` 幂等投影、`reload` 从非 base 行重放声明；对元模型记录的 create/write/unlink 转为单次 `Registry` 代原子替换，失败回滚到旧代且不改变元模型行；Java 方法层只存于 baseDefs，不序列化进元模型。
 12. **外部标识稳定性**：`ir.model.data` 的 `(module, name)` 唯一，未加模块前缀的 xmlid 归属 `__main__`；`register` 为幂等 upsert，重指向受 `noupdate` 保护且 `noupdate` 只增不减；`env.ref` 校验目标记录仍存在；模块 `data` 的 xmlid 安装时登记、升级时按 `noupdate` 决定是否重写目标、卸载时随目标记录一并清理。
 
-## 4. 测试规划（16 个子系统，159 用例）
+## 4. 测试规划（16 个子系统 + 7 份 Gherkin 规格，183 用例）
 
 | 测试类 | 覆盖边界 |
 | :--- | :--- |
+| `BddScenarioTest` | 逐条对应 `features/*.feature` 的 Gherkin 场景：动态 schema、继承与方法链、ORM 计算/约束/Domain、元模型演进、xmlid、模块依赖、JSON-RPC 与 `/admin` |
 | `MetadataTest` | 字段类型/构建器、模块合并与冲突、`_inherits` 代理、rank 拓扑与环检测、约束元数据 |
 | `ValuesJsonTest` | 值强制转换/类型兼容、点路径遍历、JSON 编解码与转义/异常 |
 | `ExprDomainTest` | 表达式全运算符与内置函数、Domain 前缀组合与点路径 any-match |
@@ -83,23 +85,24 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 
 编写新测试时：使用 `@Test` 标注用例、`@Before`/`@After` 做隔离与清理、公共模型集统一放 `Fixtures`（**唯一 fixture 源**），通过 `Assert` 断言；不要用 `System.exit`。
 
-### 4.1 BDD 与 TDD 开发约定
+### 4.1 BDD（Gherkin 规格）与 TDD 开发约定
 
-本项目以 **BDD 定义行为、TDD 驱动实现**：先写可执行的场景，再写使其通过的最小生产代码。受 §3 第 5 条「零第三方依赖」约束，不引入 Cucumber/Gherkin 或 JUnit：BDD 场景以 `@Test("Given ...; when ...; then ...")` 标注的 Java 方法承载，由 `TestRunner` 直接执行，场景描述与断言同处一处、不可漂移。
+本项目以 **Gherkin 描述行为、TDD 落实实现**：先在 `features/*.feature` 用标准 Gherkin 撰写行为规格，解读场景语义后再以 Java 单测按红→绿→重构循环实现与验证。
 
-**BDD 场景规范**
+**Gherkin 规格解读规范**
 
-1. **场景来源**：行为场景必须追溯到 §3 核心不变量或明确的 Odoo 语义（如 `_inherit`/`_inherits`、mixin、ondelete、代际隔离、`noupdate`）；不接受仅描述内部实现细节的用例。
-2. **场景格式**：`@Test` 描述用英文写明前置条件（Given）、触发动作（when）与可观察结果（then），一个场景只断言一个行为焦点；测试方法名副其实，场景正文以 `Assert` 表达可观察结果。该格式适用于新增与改动的行为场景，存量用例不追溯改写。
-3. **场景矩阵**：每个新增行为至少覆盖正常路径、边界条件与失败/回滚路径；涉及代际发布、模块生命周期或元模型变更的场景，必须同时断言失败时 `generation` 不变、既有数据不被污染。
-4. **场景归属**：按镜像分包落入对应 `*Test.java` 并注册到 `TestSuite.CLASSES`；跨子系统行为单列集成测试，公共模型集仍只来自 `Fixtures`。
+1. **纯规格、不执行**：`.feature` 是供人与 Agent 阅读的行为契约，不引入 Cucumber/Gherkin 解析器，也不自研执行器或步骤绑定；受 §3 第 5 条「零第三方依赖」约束，验证统一由 `TestRunner` 执行 Java 用例。
+2. **关键字语义**：`Feature` 给出一个功能单元及其价值；`Background` 给出该 Feature 下每个 `Scenario` 共享的前置条件；`Scenario` 以 `Given`（前置状态）→ `When`（触发动作）→ `Then`（可观察结果）表达单一行为；`And`/`But` 延续前一步关键字；`Scenario Outline` + `Examples` 用表格参数化同一行为；`| ... |` 数据表承载结构化输入。注释以 `#` 起首。
+3. **场景来源**：场景必须追溯到 §3 核心不变量或明确的 Odoo 语义（`_inherit`/`_inherits`、mixin、ondelete、代际隔离、`noupdate` 等），不接受仅描述内部实现细节的场景。
+4. **场景矩阵**：每个新增行为至少覆盖正常路径、边界条件与失败/回滚路径；涉及代际发布、模块生命周期或元模型变更时，必须同时断言失败后 `generation` 不变、既有数据不被污染。
+5. **场景与用例映射**：每个 `Scenario`（Outline 的每个 Examples 行）对应 `BddScenarioTest` 中一个 `@Test` 方法；`@Test("Given ...; when ...; then ...")` 用英文复述该场景，`Assert` 表达可观察结果。跨子系统行为单列集成测试，公共模型集仍只来自 `Fixtures`。
 
 **TDD 循环（红 → 绿 → 重构）**
 
-1. **红**：先写恰好覆盖一个 BDD 场景的测试，运行 `./run-tests.sh --filter <TestClass>[.<method>] --stack`，确认因断言失败而非编译错误或测试代码异常而红灯；若编译需要新类型或签名，仅引入最小声明，不得预先铺开实现逻辑。
-2. **绿**：以最小实现使当前场景通过，重复过滤运行至绿灯；禁止一次为多个尚未写成场景的行为编写生产代码。
-3. **重构**：在保持全绿的前提下整理结构、拆协作者与导入，并核对 §6.1 包边界、无环依赖与准入规则；每步重构后运行 `./run-tests.sh`。
-4. **提交门禁**：只在全绿状态提交；同一功能单元的 BDD 场景与生产实现同单元提交，不留红灯提交，也不把未写成场景的行为并入实现提交；提交消息采用英文 Conventional Commits 格式（`type: Description`）。
+1. **解读与红灯**：阅读 `.feature` 场景，按 Given/When/Then 写出对应 Java 用例并注册 `TestSuite.CLASSES`，运行 `./run-tests.sh --filter <TestClass>[.<method>] --stack`；新行为缺口必须表现为断言失败（红灯）而非编译错误，若编译需要新类型或签名仅引入最小声明。
+2. **绿灯**：以最小生产实现使该场景通过，并核对语义是否符合 Odoo（如非 `noupdate` 的 xmlid 允许重指向、重复模型主定义拒绝）；重复过滤运行至绿灯。
+3. **重构**：保持全绿前提下整理结构、拆协作者与导入，核对 §6.1 包边界、无环依赖与准入规则；每步重构后运行 `./run-tests.sh`。
+4. **提交门禁**：只在全绿状态提交；同一功能单元的 Gherkin 场景、TDD 用例与生产实现同单元提交，不留红灯提交；提交消息采用英文 Conventional Commits 格式（`type: Description`）。
 
 ## 5. 已知语义边界（当前设计，非缺陷隐藏）
 
@@ -112,8 +115,8 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 - 无 ACL/记录规则、无 Python 转译器；计算规则使用内置 `Expr` DSL 而非编译 Java/Python 源码。
 - `MANY2MANY` 以记录内 id 列表存储，不自动维护反向 `inverse` 字段（关系表对称同步待实现）；`ondelete` 在删除时传播，不由数据库外键执行。
 - 业务模块可用 Java `ModuleManifest`/`ModelDef` 声明（支持方法层）或 `/admin register_module` 的 JSON 声明（仅字段/模型/约束/初始化数据，不支持 Java 方法体）；模块卸载仅删除其 `data` 创建的记录，不级联清理用户在此模块模型上创建的记录，也不传播 `ondelete`。
-- `ir.model.data` 随元模型族 opt-in（`RegistryManager.withMetaModels` / `RpcServer(..., true)`）；未启用时 `XmlIds` 与 `Env.ref` 快速失败，模块 `data` 含 `xml_id`/`id` 时安装亦需启用元模型；`Domain` 暂不支持 `id` 伪字段过滤，`XmlIds` 内部按 `store.get` 读单行；模块升级只重载带 xmlid 的数据行。
-- 元模型为 opt-in（`RegistryManager.withMetaModels` / `RpcServer(..., true)`），默认关闭以保持既有内核模型数不变；`base` 声明投影为 `state=base` 的只读元模型行，禁止通过元模型删除或改写，可追加扩展字段覆盖属性；约束所需 Java 方法体与计算表达式以外的自定义方法仍只能来自 baseDefs，元模型声明的约束若引用不存在的方法会在 `Env.flush` 报错；`reload` 仅重放非 base 行，调用前应先 `sync` 以免丢失未投影的动态声明；`Domain` 暂不支持 `id` 伪字段过滤。
+- `ir.model.data` 随元模型族 opt-in（`RegistryManager.withMetaModels` / `RpcServer(..., true)`）；未启用时 `XmlIds` 与 `Env.ref` 快速失败，模块 `data` 含 `xml_id`/`id` 时安装亦需启用元模型；`Values.path` 首段支持 `id` 伪字段（Domain 可按 `id` 过滤），`XmlIds` 内部按 `store.get` 读单行；模块升级只重载带 xmlid 的数据行。
+- 元模型为 opt-in（`RegistryManager.withMetaModels` / `RpcServer(..., true)`），默认关闭以保持既有内核模型数不变；`base` 声明投影为 `state=base` 的只读元模型行，禁止通过元模型删除或改写，可追加扩展字段覆盖属性；约束所需 Java 方法体与计算表达式以外的自定义方法仍只能来自 baseDefs，元模型声明的约束若引用不存在的方法会在 `Env.flush` 报错；`reload` 仅重放非 base 行，调用前应先 `sync` 以免丢失未投影的动态声明。
 
 ## 6. 模块化要求
 
