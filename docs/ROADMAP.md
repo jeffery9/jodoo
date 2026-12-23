@@ -1,45 +1,59 @@
 # jodoo Evolution Recommendations and Priority Route
 
-> This is an **internal recommendations document** for jodoo, based on the current implementation in `src/jodoo/core/`, the 22 core invariants in `AGENTS.md` §3 and known semantic boundaries in §5, and the performance measurements in `docs/ARCHITECTURE.md` §3. It proposes prioritized improvements with acceptance criteria.
+> This is an **internal recommendations document** for jodoo, based on the current implementation in `src/jodoo/core/` and `addons/`, the 28 core invariants in `AGENTS.md` §3 and known semantic boundaries in §5, the microbenchmarks in `docs/ARCHITECTURE.md` §3, and the live-server Odoo 19 comparison in `docs/BENCHMARK.md`. It proposes prioritized improvements with acceptance criteria.
 >
-> **Positioning statement**: everything listed here is a **recommendation, not an implemented or verified capability**. Each item states its evidence source, expected benefit, constraints, and acceptance method. Once implemented, update the corresponding `features/*.feature` and Java test cases first, then register the corresponding mechanism document in `docs/README.md` §2. This document does not record HEAD commit hashes; source state is described only as "consistent with the current implementation" plus file paths/line numbers.
+> **Positioning statement**: everything marked **Open** or **Partially addressed** below is a **recommendation, not an implemented or verified capability**; items marked **Closed** record work already completed with its evidence. Each recommendation states its evidence source, expected benefit, constraints, and acceptance method. Once implemented, update the corresponding `features/*.feature` and Java test cases first, then register the corresponding mechanism document in `docs/README.md` §2. This document does not record HEAD commit hashes; source state is described only as "consistent with the current implementation" plus file paths/line numbers.
 >
 > **Path convention**: all source, specification, and script paths are relative to the repository root `jodoo/` (the directory containing `run-tests.sh`).
 
 ## 0. Evaluation Baseline
 
-Current baseline: **462 PASS / 0 FAIL**, 81 production classes, 22 `.feature` specifications, 51 registered test classes; implemented mechanisms cover declaration composition, inheritance and method-layer chains, ORM, meta-model, xmlid, module lifecycle, IR (`ir.ui.view`, `ir.ui.menu`, `ir.actions*`, `ir.attachment`), Odoo base `res.*`, bounded HTTP server, durable multi-instance cron worker pool, explicit HTTP/cron worker roles, lock-free `MemoryStore`, properties-based startup configuration, the `./run-server.sh` host entry point, and cross-VM registry generation synchronization over a shared `Store` with optional PostgreSQL `LISTEN/NOTIFY` wakeup.
+Current baseline: **633 Java PASS / 96 JS PASS / 0 FAIL**, 101 Java production sources, 26 `.feature` specifications, 70 test Java sources, 15 mechanism documents (`docs/README.md` §3 is empty). Implemented mechanisms cover declaration composition, inheritance and method-layer chains, ORM, computed-field dependencies and backend value propagation, meta-model, xmlid, module lifecycle, IR (`ir.ui.view`, `ir.ui.menu`, `ir.actions*`, `ir.attachment`), Odoo base `res.*`, three-layer access control (`ir.model.access`, field groups, `ir.rule`), bounded HTTP server, durable multi-instance cron worker pool, explicit HTTP/cron worker roles, lock-free `MemoryStore`, JDBC `Store` and `ConnectionPool`, properties-based startup configuration, the `./run-server.sh` host entry point, cross-VM registry generation synchronization over a shared `Store` with optional PostgreSQL `LISTEN/NOTIFY` wakeup, the Odoo-style `web` addon and webclient with SDK/Runtime/App layering and OWCS identity surfaces, external compiled Java addon packages, AGPL-3.0 licensing, and security/SQL-injection hardening.
+
+`scripts/bench_vs_odoo.py` + `docs/BENCHMARK.md` provide a repeatable live-server comparison against Odoo 19 on an aligned dynamic model: jodoo's in-memory store is 2–4x faster on CRUD/domain evaluation, while `JdbcStore` pays a fixed ~420–580 ms per RPC caused by per-request `Env.bootstrap` store scans. That measurement directly motivates R13.
 
 Recommendations are prioritized along three dimensions rather than by feature count:
 
-1. **Invariant compatibility**: must not violate the 22 core invariants in `AGENTS.md` §3 (especially invariant 1, no model class generation; invariant 5, zero third-party dependencies; invariant 11, meta-model isomorphism with "Java method layers are not serialized into the meta-model"; and invariant 6, business modules externalized).
-2. **Evidence strength**: prioritize deterministic issues backed by measurements (`docs/ARCHITECTURE.md` §3.2) or explicitly recorded in `AGENTS.md` §5; avoid unsupported performance or security claims.
+1. **Invariant compatibility**: must not violate the 28 core invariants in `AGENTS.md` §3 (especially invariant 1, no model class generation; invariant 5, zero third-party dependencies; invariant 11, meta-model isomorphism with "Java method layers are not serialized into the meta-model"; invariant 6, business modules externalized; invariant 22, three-layer access control; invariant 9, `Store` implementations do not define transaction boundaries outside `Env`).
+2. **Evidence strength**: prioritize deterministic issues backed by measurements (`docs/ARCHITECTURE.md` §3.2, `docs/BENCHMARK.md` §3) or explicitly recorded in `AGENTS.md` §5; avoid unsupported performance or security claims.
 3. **Benefit / risk ratio**: eliminate architecture-independent naive implementation bottlenecks first, then close semantic loops, then tidy engineering structure.
 
 ---
 
 ## 1. Recommendations at a Glance
 
-| ID | Recommendation | Category | Priority | Primary Evidence | Disruptiveness |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| R1 | Make `Store` rows immutable / copy-on-write and remove full-row copies on reads (global lock removed in `MemoryStore`; defensive full-row copy on `get` remains) | Performance | P0 | `ARCHITECTURE.md` §3.2–3.3 | Low (interface unchanged) |
-| R2 | Precompute required-field sets, proxy edges, and incoming-reference tables into `Registry` | Performance | P0 | `Env.java:486-494,511-522,313-339` | Low |
-| R3 | Add lightweight `(model, field)` indexes to replace full-table `search` scans | Performance | P1 | `Env.java:347-352`; measured 18.6 µs/row | Medium |
-| R4 | Push domain / `rank` / `order` down to SQL in `JdbcStore` | Performance | P1 | `JdbcStore.java:46-49` | Medium |
-| R5 | Merge incremental declarations for the same model in `dynamicDefs`, or implement incremental `compose` | Performance | P2 | `RegistryManager.java:93-102`; measured 425 µs/generation | Medium |
-| R6 | Complete cross-model dot-path dependency triggering | Semantics | P1 | `AGENTS.md` §5 item 3 | Low |
-| R7 | Synchronize inverse sides of `MANY2MANY` relations | Semantics | P2 | `AGENTS.md` §5 item 7 | Medium |
-| R8 | Apply `ondelete` cascading cleanup of user data on module uninstall | Semantics | P2 | `AGENTS.md` §5 item 8 | Medium |
-| R9 | Define the insertion point and boundaries for ACL / record rules | Semantics | P2 | `AGENTS.md` §5 item 6 | High (requires a new invariant) |
-| R10 | Define cooperative semantics between `Env` and JDBC transactions | Semantics | P2 | `AGENTS.md` §5 item 5 | High |
-| R11 | Complete the target package migration in `AGENTS.md` §6.1 and remove transitional bidirectional coupling | Engineering | P2 | `AGENTS.md` §6.1 | Medium |
-| R12 | Establish a repeatable performance regression baseline and complete the mechanism document set | Engineering | P3 | `docs/README.md` §3 | Low |
+| ID | Recommendation | Category | Priority | Status | Primary Evidence | Disruptiveness |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| R13 | Eliminate per-RPC `Env.bootstrap` full-store default/compute scans on `JdbcStore` | Performance | P0 | Open | `BENCHMARK.md` §3 (2195 store calls / 462 ms per RPC); `Env.java` `bootstrap`; `JdbcStore.java` | Low–Medium |
+| R1 | Make `Store` rows immutable / copy-on-write and remove full-row copies on reads (global lock removed in `MemoryStore`; defensive full-row copy on `get` remains) | Performance | P0 | Partially addressed | `ARCHITECTURE.md` §3.2–3.3 | Low (interface unchanged) |
+| R2 | Precompute required-field sets, proxy edges, and incoming-reference tables into `Registry` | Performance | P0 | Open | `Env.java` `validateRequired`, `queueTriggers`, `unlinkCascade` | Low |
+| R3 | Add lightweight `(model, field)` indexes to replace full-table `search` scans | Performance | P1 | Open | `Env.java` `search`; measured 18.6 µs/row | Medium |
+| R4 | Push domain / `rank` / `order` down to SQL in `JdbcStore` | Performance | P1 | Open | `JdbcStore.java` `get`/`ids` | Medium |
+| R5 | Merge incremental declarations for the same model in `dynamicDefs`, or implement incremental `compose` | Performance | P2 | Open | `RegistryManager.java` `setModuleDefs`/`publish`; measured 425 µs/generation | Medium |
+| R6 | Complete cross-model dot-path dependency triggering | Semantics | P1 | Closed | `Registry.java` `addCrossTriggers`/`addRankEdges`; `features/orm.feature`; `ComputeDependencyTest.java` | Low |
+| R7 | Synchronize inverse sides of `MANY2MANY` relations | Semantics | P2 | Open | `AGENTS.md` §5 (`MANY2MANY` inverse bullet) | Medium |
+| R8 | Apply `ondelete` cascading cleanup of user data on module uninstall | Semantics | P2 | Partially addressed | `ModuleManager.java` `uninstall` removes owned-model and data rows; `AGENTS.md` §5 (module uninstall bullet) | Medium |
+| R9 | Define the insertion point and boundaries for ACL / record rules | Semantics | P2 | Closed | `AGENTS.md` §3 invariant 22; `features/access_control.feature`; `AclService.java`, `AccessControlBddTest.java`, `AclServiceTest.java` | High |
+| R10 | Define cooperative semantics between `Env` and JDBC transactions | Semantics | P2 | Open | `AGENTS.md` §5 (`JdbcStore`/`Env` transaction bullet) | High |
+| R11 | Complete the target package migration in `AGENTS.md` §6.1 and remove transitional bidirectional coupling | Engineering | P2 | Open | `AGENTS.md` §6.1 | Medium |
+| R12 | Add repeatable in-repo performance regression cases (mechanism document set complete) | Engineering | P3 | Partially addressed | `BENCHMARK.md`, `scripts/bench_vs_odoo.py`; `docs/README.md` §3 empty | Low |
 
 ---
 
 ## 2. Performance Recommendations (P0–P2)
 
-The architecture itself is not the bottleneck: a 1-layer method call takes **44 ns**, a 21-layer super chain **260 ns**, and full `compose` on generation change **425 µs**; meanwhile `env.read` takes **232 ns/call**, entirely from `MemoryStore.get`'s full-row copy, and `env.create` **159 µs/row** and `env.search` **18.6 µs/row** (synthetic model with 211 fields / 5,000 rows, JDK 17.0.4.1, single thread, one-off microbenchmark; see `docs/ARCHITECTURE.md` §3.2). All recommendations below therefore **leave the "metadata + ordered function-layer chains + generation-immutable `Registry`" architecture unchanged**.
+The architecture itself is not the bottleneck: a 1-layer method call takes **44 ns**, a 21-layer super chain **260 ns**, and full `compose` on generation change **425 µs**; meanwhile `env.read` takes **232 ns/call**, entirely from `MemoryStore.get`'s full-row copy, and `env.create` **159 µs/row** and `env.search` **18.6 µs/row** (synthetic model with 211 fields / 5,000 rows, JDK 17.0.4.1, single thread, one-off microbenchmark; see `docs/ARCHITECTURE.md` §3.2). The live-server comparison (`docs/BENCHMARK.md`) adds the production-path finding that `Env.bootstrap` dominates `JdbcStore` latency. All recommendations below therefore **leave the "metadata + ordered function-layer chains + generation-immutable `Registry`" architecture unchanged**.
+
+### R13 Eliminate Per-RPC `Env.bootstrap` Full-Store Scans (P0)
+
+- **Problem (measured)**: `RpcServer.handleJsonRpc` calls `Env.bootstrap(reg, store, uid, acl)` on every request. `Env.bootstrap` calls `store.ids(model)` for every non-abstract model and scans existing rows for every field with a default value. On the seeded JDBC database (300 benchmark rows plus system rows) a single bootstrap performs **2,195 `JdbcStore` calls: 2,143 `get` + 52 `ids`**. Each call borrows a pooled connection (`testOnBorrow=true`, `Connection.isValid(2)`) and executes a `PreparedStatement`; measured `Env.bootstrap` is **462.52 ms** steady state (860 ms cold), producing ~420–580 ms per RPC across all six benchmark operations (`docs/BENCHMARK.md` §3). Raw `SELECT 1` is 0.212 ms and `JdbcStore.get` is 0.858 ms; the pool reuses connections correctly, so the cost is call count, not connection creation.
+- **Recommendation**: make bootstrap incremental per `Registry` generation:
+  1. skip `store.ids` for models with no default or stored-compute fields to settle;
+  2. cache the settled baseline per `(generation, uid-independent scope)` so unchanged generations do not re-scan rows on every RPC;
+  3. when a generation change backfills defaults or recomputes stored computes, fetch affected rows in batched multi-row reads rather than one `store.get` per row, and limit the scan to the models/fields added or changed by that generation;
+  4. keep `Env` undo semantics and generation pinning intact so rollback and in-flight old-generation `Env` instances still work.
+- **Constraints**: invariants 2 (generation isolation), 3 (rank-order settlement), 4 (fail and roll back), and 9 (no `Store`-level transaction boundary) must hold; dynamic `add_model`/`add_field`/`meta_reload` backfill must not be skipped; `MemoryStore` and `JdbcStore` must remain semantically equivalent.
+- **Acceptance**: `./run-tests.sh` passes including `ComputeConstraintTest`, `DynamicSchemaTest`, `ComputeDependencyTest` and `ConnectionPoolTest`; add a regression proving default backfill and stored-compute settlement after a dynamic field publish; rerun `scripts/bench_vs_odoo.py --targets jodoo-mem,jodoo-jdbc,odoo19` and record a material reduction of the fixed JdbcStore per-RPC cost in `docs/BENCHMARK.md`.
 
 ### R1 Immutable / Copy-on-Write Rows (P0)
 
@@ -50,28 +64,28 @@ The architecture itself is not the bottleneck: a 1-layer method call takes **44 
 
 ### R2 Precomputed Write-Time Tables (P0)
 
-- **Problem**: `validateRequired` traverses every field of the model (`Env.java:486-494`); `queueTriggers` executes `store.ids(pe.child())` as a full-table scan for each `_inherits` proxy edge (`Env.java:511-522`); `flush` selects the minimum-rank key from `todo` on each round (`Env.java:555-593`); `unlinkCascade` scans all models × fields for incoming references (`Env.java:313-339`).
+- **Problem**: `validateRequired` traverses every field of the model; `queueTriggers` executes `store.ids(pe.child())` as a full-table scan for each `_inherits` proxy edge; `flush` selects the minimum-rank key from `todo` on each round; `unlinkCascade` scans all models × fields for incoming references (`src/jodoo/core/orm/Env.java`).
 - **Recommendation**: add tables during `Registry.compose` — `requiredFieldsByModel`, `proxyChildrenByParent` (turning child-table full scans into reverse lookups keyed by `(delegate, m2o)`), `incomingReferencesByModel`, and `orderedRanks`; `Env` queries these tables directly instead of re-deriving them on every write.
 - **Constraints**: precomputed tables must be published immutably with their generation, consistent with `AGENTS.md` §3 invariants 2 and 3; a modest increase in `compose` cost (O(declarations)) is acceptable to reduce hot-path cost.
 - **Acceptance**: `ComputeConstraintTest`, `InheritanceTest`, `OrmTest` ondelete and compute-propagation cases all pass; add a case verifying that precomputed tables take effect in the new generation after dynamically adding fields or delegation.
 
 ### R3 Lightweight Field Indexes (P1)
 
-- **Problem**: `Env.search` fetches `store.ids(model)` and evaluates `Query.match` row by row (`Env.java:347-352`), rebuilding `effectiveDomain` and recursively parsing prefix domains for each row (`Query.java:55-57`, `Domain.java:13-58`).
+- **Problem**: `Env.search` fetches `store.ids(model)` and evaluates `Query.match` row by row, rebuilding `effectiveDomain` and recursively parsing prefix domains for each row (`src/jodoo/core/orm/Env.java`, `src/jodoo/core/orm/Query.java`, `src/jodoo/core/Domain.java`).
 - **Recommendation**: maintain inverted/sorted indexes keyed by `(model, field)` at the `Registry` or `Store` layer covering equality, comparison, and `active` filtering; hoist `effectiveDomain` normalization out of the loop; perform index updates within the same `Env` undo log as row writes so failures roll back.
 - **Constraints**: indexes must not define their own transaction boundaries outside `Env` (`AGENTS.md` §3 invariant 9); `MemoryStore` and `JdbcStore` must remain semantically equivalent.
 - **Acceptance**: `ExprDomainTest`, `OrmTest`, `RpcBddTest` all pass; add equivalence tests showing that complex domains (prefix `& | !`, dot paths, like) produce identical results with and without indexes.
 
 ### R4 JDBC Query Pushdown (P1)
 
-- **Problem**: `JdbcStore` stores `(model, id, data)` in a generic table and executes per-row `SELECT data ...` (`JdbcStore.java:46-49`), so `search` can only fetch all primary keys and deserialize row by row.
+- **Problem**: `JdbcStore` stores `(model, id, data)` in a generic table and executes per-row `SELECT data ...` (`src/jodoo/core/runtime/JdbcStore.java` `get`/`ids`), so `search` can only fetch all primary keys and deserialize row by row. This is distinct from the fixed per-RPC `Env.bootstrap` cost addressed by R13, which should be resolved first so pushdown gains are measurable.
 - **Recommendation**: generate SQL `WHERE`/`ORDER BY` for safely pushable domain leaves and `order` clauses (via JSON extraction or column projection), keeping in-`Env` `Expr` evaluation as a fallback path; for cross-process concurrency, add database-level upsert/sequence support to replace the current same-JVM `synchronized` approach.
-- **Constraints**: no per-model DDL (`AGENTS.md` §3 invariant 1); pushed-down results must match `Query.match` row-by-row evaluation exactly, especially `active_test`, `=?`, dot-path any-match, and null semantics.
-- **Acceptance**: `ConnectionPoolTest` and `FakeJdbc` integration cases all pass; add an equivalence test comparing pushdown against in-memory evaluation.
+- **Constraints**: no per-model DDL (`AGENTS.md` §3 invariant 1); pushed-down results must match `Query.match` row-by-row evaluation exactly, especially `active_test`, `=?`, dot-path any-match, and null semantics; all generated SQL must remain parameterized, consistent with `features/sql_injection.feature` and the `PoolConfig.validationQuery` read-only probe whitelist.
+- **Acceptance**: `ConnectionPoolTest`, `FakeJdbc` integration cases and `SqlInjectionBddTest` all pass; add an equivalence test comparing pushdown against in-memory evaluation.
 
 ### R5 Declaration Merging and Incremental Composition (P2)
 
-- **Problem**: `RegistryManager.publish` appends each new `ModelDef` to `dynamicDefs` and recomposes in full (`RegistryManager.java:93-102`); `compose` time grows approximately linearly with the number of online changes, and old-generation metadata survives as long as in-flight `Env` instances hold it.
+- **Problem**: `RegistryManager.publish` appends each new `ModelDef` to `dynamicDefs` and recomposes in full (`src/jodoo/core/RegistryManager.java` `publish`/`setModuleDefs`); `compose` time grows approximately linearly with the number of online changes, and old-generation metadata survives as long as in-flight `Env` instances hold it.
 - **Recommendation**: normalize and merge incremental declarations for the same `(module, name)` (field and method layers still preserve append semantics, see `ARCHITECTURE.md` §2.2), or implement incremental `compose` restricted to affected models; establish an observable lifetime boundary for old-generation metadata.
 - **Constraints**: `AGENTS.md` §3 invariant 2 (generation isolation) and invariant 11 (`sync`/`reload` idempotence) must not degrade; method layers must never be silently deleted or reordered.
 - **Acceptance**: `EvolutionTest`, `MetaModelTest`, `MetaRpcTest` all pass; add a regression assertion that `compose` time does not grow linearly with the number N of consecutive dynamic publishes.
@@ -80,38 +94,35 @@ The architecture itself is not the bottleneck: a 1-layer method call takes **44 
 
 ## 3. Semantic Gap Recommendations (P1–P2)
 
-All gaps below are explicitly documented in `AGENTS.md` §5. The recommended sequence is "close the boundaries of already-declared contracts first, then introduce new security/transaction semantics".
+Remaining gaps below are explicitly documented in `AGENTS.md` §5. R6 and R9 are closed and retained here as completed baselines. The recommended sequence is "close the boundaries of already-declared contracts first, then introduce new security/transaction semantics".
 
-### R6 Cross-Model Dot-Path Dependency Triggering (P1)
+### R6 Cross-Model Dot-Path Dependency Triggering (Closed)
 
-- **Current state**: parent field changes do not yet trigger child model computations; current triggers cover same-model root relation changes, o2m reverse propagation, and `_inherits` proxy-field related propagation (`AGENTS.md` §5 item 3).
-- **Recommendation**: parse `x.y.z` cross-model dependency edges in `Registry.buildTriggersAndRank`, propagate along `m2o`/`o2m` relations to associated records' computed fields on write, and settle via rank topology; detect newly introduced dependency cycles.
-- **Acceptance**: add scenarios to `features/` and Java cases covering "modifying a parent model field converges child model related/compute fields after `flush`" and cyclic dependency rejection; `ComputeConstraintTest` all pass.
+- **Implemented state**: `Registry.addCrossTriggers` and `addRankEdges` parse multi-hop `m2o` dotted `depends` paths such as `partner_id.name`, register reverse `m2o` cross-triggers and rank edges, and reject dependency cycles during `Registry.compose`; onchange evaluation of dotted paths is also covered.
+- **Evidence**: `features/orm.feature` ("Computed fields follow dotted dependencies across related models"), `features/webclient.feature` (onchange dotted paths), `ComputeDependencyTest.java`, `ComputeConstraintTest.java`.
 
 ### R7 Symmetric `MANY2MANY` Inverse Synchronization (P2)
 
-- **Current state**: `MANY2MANY` is stored as an in-row id list and does not automatically maintain an inverse field (`AGENTS.md` §5 item 7).
+- **Current state**: `MANY2MANY` is stored as an in-row id list and does not automatically maintain an inverse field (`AGENTS.md` §5 (`MANY2MANY` inverse bullet)).
 - **Recommendation**: specify `relation` / `column1` / `column2` / `inverse` semantics on `FieldDef`, or introduce a relation table maintained symmetrically on both sides by `Env` together with `ondelete`; decide at the same time whether `m2m` fields remain directly readable from `Store` rows.
 - **Trade-off**: a relation table is closer to Odoo and easier to index, but changes the "DDL-free generic per-row map" storage convention; in-row symmetric synchronization is a smaller change but cannot support large-scale relation queries. Define the boundary before implementing.
 - **Acceptance**: add scenarios to `features/orm.feature` covering additions/deletions on both sides, `unlink` with `SET_NULL`/`CASCADE`, idempotence, and transaction rollback.
 
-### R8 Module Uninstall Data Cleanup Semantics (P2)
+### R8 Module Uninstall Data Cleanup Semantics (P2, Partially Addressed)
 
-- **Current state**: module uninstall deletes only records created by its `data`, not user-created records of that module's models, and does not propagate `ondelete` (`AGENTS.md` §5 item 8).
+- **Current state**: `ModuleManager.uninstall` now deletes both `data`-created rows and user-created rows of models owned by the module (`ownedModels`, `AGENTS.md` §3 invariant 28) inside the uninstall operation, with reverse-dependency protection and rollback. `ondelete` propagation of external references to those deleted records is still not performed (`AGENTS.md` §5 (module uninstall bullet)).
 - **Recommendation**: decide and document the trade-off — to approach Odoo, `ModuleManager.uninstall` should atomically perform "model record cleanup → `ondelete` propagation → declaration uninstall → `ir.model*` projection" within a single `Registry` generation, preserving reverse-dependency protection and whole-operation rollback on failure (`AGENTS.md` §3 invariant 10).
 - **Constraints**: a failed uninstall must leave no partially cleaned data or changed `generation`; `ir.module*` catalog state must be asserted consistent.
-- **Acceptance**: extend `features/modules.feature` and `ModulesBddTest` to cover uninstalls with user data and relation references, both successful and rolled back mid-way.
+- **Acceptance**: extend `features/modules.feature` and `ModulesBddTest` to cover uninstalls with user data and external relation references (`RESTRICT`, `CASCADE`, `SET_NULL`), both successful and rolled back mid-way.
 
-### R9 ACL and Record Rules Boundary Design (P2, Requires a New Invariant)
+### R9 ACL and Record Rules Boundary Design (Closed)
 
-- **Current state**: no ACL / record rules (`AGENTS.md` §5 item 6).
-- **Recommendation**: define the design boundary before implementation — declaration and combination rules for `ir.model.access` / `ir.rule`, integration with `res.groups` transitive closure (`GroupService`), `sudo`/`with_user` context, and a unified interception point across `Env.search`/`read`/`create`/`write`/`unlink`. Because permission semantics are involved, add a 16th core invariant and corresponding `.feature` specification first; do not silently bolt filtering onto the existing `Env`.
-- **Risk**: permission semantic errors have higher consequence than performance issues; do not ship until the specification and test matrix (allow, deny, combined rule domains, group inheritance, bypass paths) are complete.
-- **Acceptance**: add `features/access_rights.feature` + `AccessRightsBddTest` covering normal, boundary, denial, and rollback paths, and verify no read/write entry point bypasses `Env`.
+- **Implemented state**: `AGENTS.md` §3 invariant 22 defines the three-layer access control boundary; `AclService` enforces default-deny `ir.model.access` model rights, `FieldDef.groups` / `ir.model.fields.groups` visibility, and `ir.rule` `domain_force` record rules (global AND, group OR) through an internal root `Env`, with `uid == 1` / `Env.sudo()` bypass sharing transaction state and `AccessError` reporting uid, mode, model and granting groups. `RpcServer` attaches `AclService` automatically when `resModels=true`, and `Env.withUser`/`withAcl` expose the identity view.
+- **Evidence**: `features/access_control.feature`, `features/webclient.feature` ("Web endpoints enforce ACL, field groups and record rules consistently", "My Profile requires an explicit matching uid and rejects privileged fields"), `AccessControlBddTest.java`, `AclServiceTest.java`, `WebClientBddTest.java`, `WebClientProtocolTest.java`.
 
 ### R10 Coordination Between `Env` Undo Log and JDBC Transactions (P2)
 
-- **Current state**: the `Env` undo log is the transaction boundary rather than a database transaction; `JdbcStore` guarantees atomicity within one JVM via `synchronized`, while cross-process concurrency requires database-level upsert/sequence (`AGENTS.md` §5 item 5).
+- **Current state**: the `Env` undo log is the transaction boundary rather than a database transaction; `JdbcStore` guarantees atomicity within one JVM via `synchronized`, while cross-process concurrency requires database-level upsert/sequence (`AGENTS.md` §5 (`JdbcStore`/`Env` transaction bullet)).
 - **Recommendation**: define a consistency protocol between the two layers — inside `Env.inTransaction`, borrow a single connection and bind `create/write/unlink` to that connection's database transaction; on exception, roll back the database first and then run the undo log in reverse; eliminate cross-process write conflicts with database sequences and unique constraints.
 - **Constraints**: `AGENTS.md` §3 invariants 4 and 9 must both hold; connection borrow/return semantics and fatal SQLState recycling must not break the transaction boundary.
 - **Acceptance**: extend `ConnectionPoolTest` and explicit-transaction cases in `OrmTest` to "two concurrent sessions writing + exception rollback" and "connection invalidation recovery".
@@ -126,14 +137,11 @@ All gaps below are explicitly documented in `AGENTS.md` §5. The recommended seq
 - **Recommendation**: migrate incrementally in the order `meta → orm → expr → runtime → http`, removing one reverse import at a time via SPI or unidirectional interfaces, and run a full regression after each migration; retain the admission rules "no mutable global state", "mirrored test packages", and "one `*Test.java` per subsystem".
 - **Acceptance**: after each migration, `./run-tests.sh` passes and no reverse cross-package imports remain; update `AGENTS.md` §2 and §6.1 class maps.
 
-### R12 Repeatable Performance Baseline and Complete Mechanism Document Set (P3)
+### R12 Repeatable In-Repo Performance Regression Cases (P3, Partially Addressed)
 
-- **Current state**: the microbenchmarks in `docs/ARCHITECTURE.md` §3.2 were one-off temporary code and are not in the repository; `docs/README.md` §3 still lists four mechanism documents to be written: `ORM-SEMANTICS.md`, `META-MODEL.md`, `MODULE-LIFECYCLE.md`, `IR-AND-RES.md`.
-- **Recommendation**:
-  1. Add zero-dependency, repeatable performance-regression cases under `test/` (fixed model size and iteration count, recording only magnitudes and relative changes, never writing `src/`, `main`, or production baseline commitments) to validate the gains from R1–R5;
-  2. Write the four mechanism documents in the dependency order of `docs/README.md` §3, grounding each in actual paths/line numbers under `src/jodoo/core/` and the corresponding `features/*.feature` and `*BddTest`;
-  3. Register each completed document in `docs/README.md` §2 and remove it from §3.
-- **Acceptance**: `./run-tests.sh` passes; documents contain no conflicts with `AGENTS.md` §3 invariants or §5 boundaries.
+- **Current state**: all 14 mechanism documents under `docs/` are written and registered in `docs/README.md` §2 (§3 is empty). `scripts/bench_vs_odoo.py` + `docs/BENCHMARK.md` provide a repeatable live-server comparison against Odoo 19 with recorded results and raw JSON output, but the microbenchmarks in `docs/ARCHITECTURE.md` §3.2 were one-off temporary code and are not in the repository.
+- **Recommendation**: add zero-dependency, repeatable performance-regression cases under `test/` (fixed model size and iteration count, recording only magnitudes and relative changes, never writing `src/`, `main`, or production baseline commitments) to validate the gains from R13 and R1–R5, and keep `docs/BENCHMARK.md` updated on each measured change.
+- **Acceptance**: `./run-tests.sh` passes; regression cases run deterministically on the native JDK test runner; documents contain no conflicts with `AGENTS.md` §3 invariants or §5 boundaries.
 
 ---
 
@@ -145,7 +153,7 @@ The following directions conflict with the project's positioning or existing inv
 2. **Serializing Java method bodies into the `ir.model*` meta-model**: violates invariant 11; compute rules should continue through the `Expr` DSL, and business methods are injected as in-process `Method` functions.
 3. **Writing business models such as sales/purchase/inventory into `src/jodoo/core/`**: violates invariant 6; `sale.order` in `Fixtures` is a test fixture only.
 4. **Bypassing `Env` to write `Store` directly or skipping the undo log for performance**: violates invariants 4, 6, and 9; indexes and query pushdown must remain consistent within the `Env` transaction boundary.
-5. **Adding implicit permission filtering to `Env` before defining security invariants**: would invalidate the semantic baseline of the existing 300 test cases and make it hard to prove that no bypass path exists.
+5. **Adding implicit permission filtering to `Env` outside `AclService` and invariant 22**: would invalidate the semantic baseline of the existing 633 Java / 96 JS test cases and make it hard to prove that no bypass path exists.
 
 ---
 
@@ -153,10 +161,10 @@ The following directions conflict with the project's positioning or existing inv
 
 | Stage | Content | Exit Criteria |
 | :--- | :--- | :--- |
-| Stage A (P0) | R1, R2 | Read/write path magnitudes reduced; all existing 386 cases pass plus new concurrency and precomputation-consistency cases |
-| Stage B (P1) | R3, R4, R6, R12 (performance baseline part) | Domain-evaluation equivalence comparisons pass; cross-model dependency triggering scenarios included in `features/` and verified |
-| Stage C (P2) | R5, R7, R8, R9, R10, R11 | Each item starts with a `.feature` specification and invariant (e.g., R9), then follows the TDD red→green→refactor loop; package migration has no cycles and passes full regression |
-| Stage D (P3) | R12 (mechanism document set part) | `docs/README.md` §3 stays empty and §2 registers the complete mechanism document set (including `docs/CONCURRENCY-AND-SCALING.md`); repeatable performance-regression cases remain |
+| Stage A (P0) | R13, R1, R2 | `Env.bootstrap` store-call count and JdbcStore per-RPC latency materially reduced in `docs/BENCHMARK.md`; read/write path magnitudes reduced; all existing 633 Java / 96 JS cases pass plus new concurrency, backfill and precomputation-consistency cases |
+| Stage B (P1) | R3, R4, R12 (in-repo regression part) | Domain-evaluation and SQL-pushdown equivalence comparisons pass, including `SqlInjectionBddTest`; repeatable performance-regression cases record relative gains |
+| Stage C (P2) | R5, R7, R8, R10, R11 | Each item starts with a `.feature` specification and invariant where needed, then follows the TDD red→green→refactor loop; package migration has no cycles and passes full regression |
+| Stage D (P3) | R12 (completion) | `docs/README.md` §3 stays empty and §2 registers the complete mechanism document set; repeatable performance-regression cases and `docs/BENCHMARK.md` remain current |
 
 **Unified gates** (following `AGENTS.md` §4.1):
 
@@ -171,10 +179,13 @@ The following directions conflict with the project's positioning or existing inv
 
 | Topic | Source |
 | :--- | :--- |
-| Invariants and semantic boundaries | `AGENTS.md` §3 (15 items), §5 (known semantic boundaries), §6.1 (target package structure) |
+| Invariants and semantic boundaries | `AGENTS.md` §3 (28 items), §5 (known semantic boundaries), §6.1 (target package structure) |
 | Performance measurements and hotspot attribution | `docs/ARCHITECTURE.md` §3 (complexity, microbenchmarks, hotspots, optimization route) |
+| Live-server Odoo 19 comparison and `Env.bootstrap` JDBC bottleneck | `docs/BENCHMARK.md` §2–§4, `scripts/bench_vs_odoo.py` |
 | Read/write/query hotspot sources | `src/jodoo/core/MemoryStore.java`, `src/jodoo/core/runtime/JdbcStore.java`, `src/jodoo/core/orm/Env.java`, `src/jodoo/core/orm/Query.java`, `src/jodoo/core/Domain.java` |
-| Generations and declaration accumulation | `src/jodoo/core/Registry.java`, `src/jodoo/core/RegistryManager.java` |
-| Transactions and connection pooling | `src/jodoo/core/orm/Env.java`, `src/jodoo/core/runtime/ConnectionPool.java` |
+| Generations, declaration accumulation and cross-model triggers | `src/jodoo/core/Registry.java`, `src/jodoo/core/RegistryManager.java`, `test/jodoo/core/test/ComputeDependencyTest.java` |
+| Transactions, connection pooling and SQL injection boundary | `src/jodoo/core/orm/Env.java`, `src/jodoo/core/runtime/ConnectionPool.java`, `src/jodoo/core/runtime/PoolConfig.java`, `features/sql_injection.feature`, `test/jodoo/core/bdd/SqlInjectionBddTest.java` |
 | Modules and catalog synchronization | `src/jodoo/core/module/ModuleManager.java`, `src/jodoo/core/ir/IrModuleService.java` |
+| Three-layer access control | `AGENTS.md` §3 invariant 22, `src/jodoo/core/ir/AclService.java`, `features/access_control.feature`, `test/jodoo/core/bdd/AccessControlBddTest.java`, `test/jodoo/core/ir/AclServiceTest.java` |
+| Webclient, OWCS identity surfaces and security hardening | `addons/web/`, `src/jodoo/core/web/`, `features/webclient.feature`, `test/jodoo/core/bdd/WebClientBddTest.java`, `test/js/` |
 | Verification entry point | `./run-tests.sh`, `features/*.feature`, `test/jodoo/core/bdd/*BddTest.java` |
