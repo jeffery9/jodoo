@@ -41,6 +41,8 @@ public final class TestSuite {
             jodoo.core.module.ModuleManagerTest.class,
             jodoo.core.meta.MetaModelTest.class,
             jodoo.core.meta.MetaRpcTest.class,
+            jodoo.core.meta.DeclarativeModelDefCodecTest.class,
+            jodoo.core.runtime.RegistrySyncTest.class,
             jodoo.core.http.ConcurrencyTest.class,
             jodoo.core.runtime.WorkerPoolTest.class,
             jodoo.core.config.ConfigTest.class,

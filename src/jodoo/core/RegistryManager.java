@@ -8,8 +8,10 @@ import jodoo.core.worker.WorkerDefs;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 /**
  * Online model evolution. Each change composes a new immutable Registry
@@ -24,17 +26,41 @@ public final class RegistryManager {
     private List<ModelDef> dynamicDefs = new ArrayList<>();
     private List<ModelDef> moduleDefs = new ArrayList<>();
     private final AtomicReference<Registry> current;
+    private final List<Consumer<Registry>> generationListeners = new CopyOnWriteArrayList<>();
 
     public RegistryManager(List<ModelDef> base) {
         this.baseDefs = List.copyOf(base);
         this.current = new AtomicReference<>(Registry.compose(1L, allDefs(moduleDefs, dynamicDefs)));
     }
 
-    /** Creates a manager with the worker queue and ir.cron definitions. */
-    public static RegistryManager withWorkerModels(List<ModelDef> base) {
-        List<ModelDef> all = new ArrayList<>(WorkerDefs.defs());
-        all.addAll(base);
-        return new RegistryManager(all);
+    /**
+     * Registers a listener invoked after every local generation publication.
+     * Listeners must not publish new generations on this manager (use
+     * {@link #applySynced} for remote synchronization instead).
+     */
+    public RegistryManager onGeneration(Consumer<Registry> listener) {
+        if (listener == null) throw new IllegalArgumentException("listener is required");
+        generationListeners.add(listener);
+        return this;
+    }
+
+    private void notifyGeneration(Registry next) {
+        for (Consumer<Registry> listener : generationListeners) listener.accept(next);
+    }
+
+    /**
+     * Applies a remote declarative snapshot at an exact generation without firing
+     * local generation listeners (used by cross-worker registry synchronization).
+     * A stale remote generation is ignored so local generation never moves backwards.
+     */
+    public synchronized Registry applySynced(long generation, List<ModelDef> declarativeDefs) {
+        if (generation < current.get().generation) return current.get();
+        List<ModelDef> candidate = List.copyOf(declarativeDefs);
+        Registry next = Registry.compose(generation, allDefs(candidate, List.of()));
+        moduleDefs = candidate;
+        dynamicDefs.clear();
+        current.set(next);
+        return next;
     }
 
     /** Creates a manager whose base defs include the ir.model meta-model family. */
@@ -59,6 +85,13 @@ public final class RegistryManager {
         all.addAll(IrDefs.defs());
         all.addAll(IrModuleDefs.defs());
         all.addAll(ResDefs.defs());
+        all.addAll(base);
+        return new RegistryManager(all);
+    }
+
+    /** Creates a manager with the worker queue and ir.cron definitions. */
+    public static RegistryManager withWorkerModels(List<ModelDef> base) {
+        List<ModelDef> all = new ArrayList<>(WorkerDefs.defs());
         all.addAll(base);
         return new RegistryManager(all);
     }
@@ -88,6 +121,7 @@ public final class RegistryManager {
                 allDefs(candidate, dynamicDefs));
         moduleDefs = candidate;
         current.set(next);
+        notifyGeneration(next);
         return next;
     }
 
@@ -95,6 +129,7 @@ public final class RegistryManager {
     public synchronized Registry rollback(Registry previous, List<ModelDef> previousModuleDefs) {
         moduleDefs = List.copyOf(previousModuleDefs);
         current.set(previous);
+        notifyGeneration(previous);
         return previous;
     }
 
@@ -106,6 +141,7 @@ public final class RegistryManager {
         dynamicDefs.clear();
         dynamicDefs.addAll(candidate);
         current.set(next);
+        notifyGeneration(next);
         return next;
     }
 
@@ -203,6 +239,7 @@ public final class RegistryManager {
                 allDefs(moduleDefs, candidate));
         dynamicDefs = candidate;
         current.set(next);
+        notifyGeneration(next);
         return next;
     }
 
@@ -214,6 +251,7 @@ public final class RegistryManager {
         moduleDefs = candidate;
         dynamicDefs.clear();
         current.set(next);
+        notifyGeneration(next);
         return next;
     }
 
@@ -224,6 +262,7 @@ public final class RegistryManager {
         moduleDefs = new ArrayList<>(defs.subList(base, defs.size()));
         dynamicDefs.clear();
         current.set(previous);
+        notifyGeneration(previous);
         return previous;
     }
 }

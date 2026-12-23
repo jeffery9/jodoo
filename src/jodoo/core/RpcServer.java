@@ -13,6 +13,7 @@ import jodoo.core.orm.Env;
 import jodoo.core.orm.Query;
 import jodoo.core.orm.XmlIds;
 import jodoo.core.res.ResAdmin;
+import jodoo.core.runtime.RegistrySync;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -36,6 +37,7 @@ public final class RpcServer {
     private final ModuleMetaAdmin moduleMetaAdmin;
     private final IrAdmin irAdmin;
     private final ResAdmin resAdmin;
+    private final RegistrySync registrySync;
     private HttpServer server;
 
     public RpcServer(RegistryManager manager, Store store) {
@@ -60,12 +62,20 @@ public final class RpcServer {
     /** Enables the Odoo base res.* family in addition to meta and IR infrastructure. */
     public RpcServer(RegistryManager manager, Store store, ModuleManager modules,
                      boolean metaModels, boolean irModels, boolean resModels) {
+        this(manager, store, modules, metaModels, irModels, resModels, null);
+    }
+
+    /** Like the full-infrastructure constructor, with an optional cross-worker registry sync. */
+    public RpcServer(RegistryManager manager, Store store, ModuleManager modules,
+                     boolean metaModels, boolean irModels, boolean resModels,
+                     RegistrySync registrySync) {
         if (irModels && !metaModels)
             throw new IllegalArgumentException("IR models require meta models");
         if (resModels && !irModels)
             throw new IllegalArgumentException("res models require IR models");
         this.manager = manager;
         this.store = store;
+        this.registrySync = registrySync;
         if (irModels)
             for (String name : IrModuleDefs.names())
                 if (manager.current().model(name) == null)
@@ -219,6 +229,10 @@ public final class RpcServer {
         try {
             Map<String, Object> req = Json.object(body);
             String action = str(req.get("action"));
+            if (registrySync != null) {
+                Map<String, Object> syncResult = registrySync.handle(action, req);
+                if (syncResult != null) return new Reply(200, Json.stringify(syncResult));
+            }
             Map<String, Object> moduleResult = moduleAdmin.handle(action, req);
             if (moduleResult != null) return new Reply(200, Json.stringify(moduleResult));
             if (moduleMetaAdmin != null) {

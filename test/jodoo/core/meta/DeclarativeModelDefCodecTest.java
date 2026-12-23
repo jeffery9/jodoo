@@ -1,0 +1,78 @@
+package jodoo.core.meta;
+
+import jodoo.core.FieldDef;
+import jodoo.core.FieldType;
+import jodoo.core.Json;
+import jodoo.core.ModelDef;
+import jodoo.core.orm.OnDelete;
+import jodoo.core.test.Test;
+
+import java.util.List;
+import java.util.Map;
+
+import static jodoo.core.test.Assert.*;
+
+/** Full declarative round-trip and method-layer omission for the registry journal codec. */
+public class DeclarativeModelDefCodecTest {
+    @Test("A full declarative ModelDef round-trips all field, constraint and inheritance attributes")
+    public void fullRoundTrip() {
+        ModelDef def = ModelDef.define("dyn_mod", "sync.demo")
+                .inherit("base.mixin")
+                .recName("name")
+                .recNamesSearch("name", "code")
+                .abstractModel(false)
+                .delegate("res.partner", "partner_id")
+                .field(FieldDef.of("name", FieldType.CHAR).label("Display Name")
+                        .required(true).readonly(true).defaultValue("unnamed").build())
+                .field(FieldDef.of("state", FieldType.SELECTION)
+                        .selection("draft", "done").defaultValue("draft").build())
+                .field(FieldDef.of("partner_id", FieldType.MANY2ONE).comodel("res.partner")
+                        .inverse("demo_ids").ondelete(OnDelete.RESTRICT).build())
+                .field(FieldDef.of("total", FieldType.FLOAT)
+                        .compute("amount * qty", "amount", "qty").store(true).build())
+                .constraint(List.of("name"), "check_name")
+                .method("ping", (c, a) -> "pong")
+                .build();
+        String json = DeclarativeModelDefCodec.encode(List.of(def));
+        List<ModelDef> decoded = DeclarativeModelDefCodec.decode(json);
+        eq(decoded.size(), 1);
+        ModelDef d = decoded.get(0);
+        eq(d.module, "dyn_mod");
+        eq(d.name, "sync.demo");
+        eq(d.inherit, List.of("base.mixin"));
+        eq(d.recName, "name");
+        eq(d.recNamesSearch, List.of("name", "code"));
+        eq(d.abstractModel, false);
+        eq(d.delegates, Map.of("res.partner", "partner_id"));
+        eq(d.fields.size(), 4);
+        eq(d.fields.get(0).label, "Display Name");
+        isTrue(d.fields.get(0).required);
+        isTrue(d.fields.get(0).readonly);
+        eq(d.fields.get(0).defaultValue, "unnamed");
+        eq(d.fields.get(1).type, FieldType.SELECTION);
+        eq(d.fields.get(1).selection, List.of("draft", "done"));
+        eq(d.fields.get(2).comodel, "res.partner");
+        eq(d.fields.get(2).inverse, "demo_ids");
+        eq(d.fields.get(2).ondelete, OnDelete.RESTRICT);
+        eq(d.fields.get(3).compute, "amount * qty");
+        eq(d.fields.get(3).depends, List.of("amount", "qty"));
+        eq(d.constraints.size(), 1);
+        eq(d.constraints.get(0).fields(), List.of("name"));
+        eq(d.constraints.get(0).method(), "check_name");
+        isTrue(d.methods.isEmpty());
+    }
+
+    @Test("Invalid payloads are rejected with descriptive errors")
+    public void invalidPayloads() {
+        Throwable badRoot = throwsOf(IllegalArgumentException.class,
+                () -> DeclarativeModelDefCodec.decode("{}"));
+        isTrue(badRoot.getMessage().contains("JSON array"), badRoot.getMessage());
+        Throwable badFields = throwsOf(IllegalArgumentException.class,
+                () -> DeclarativeModelDefCodec.decode("[{\"name\":\"x.demo\"}]"));
+        isTrue(badFields.getMessage().contains("fields list"), badFields.getMessage());
+        Throwable badType = throwsOf(IllegalArgumentException.class,
+                () -> DeclarativeModelDefCodec.decode(Json.stringify(List.of(Map.of(
+                        "name", "x.demo", "fields", List.of(Map.of("name", "f", "type", "NOPE")))))));
+        notNull(badType);
+    }
+}

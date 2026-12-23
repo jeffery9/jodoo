@@ -30,15 +30,23 @@ import java.util.Map;
 public final class WorkerSupervisor implements AutoCloseable {
     private final JodooServer http;
     private final WorkerControl cron;
+    private final RegistrySync registrySync;
     private final List<WorkerRole> roles = new ArrayList<>();
 
     public WorkerSupervisor(JodooConfig config, RegistryManager manager, Store store) {
-        this(config, manager, store, new RpcServer(manager, store));
+        this(config, manager, store, new RpcServer(manager, store), null);
     }
 
     public WorkerSupervisor(JodooConfig config, RegistryManager manager, Store store, RpcServer rpc) {
+        this(config, manager, store, rpc, null);
+    }
+
+    /** Supervises both worker roles plus an optional cross-worker registry sync service. */
+    public WorkerSupervisor(JodooConfig config, RegistryManager manager, Store store,
+                            RpcServer rpc, RegistrySync registrySync) {
         if (config == null || manager == null || store == null || rpc == null)
             throw new IllegalArgumentException("config, manager, store and rpc are required");
+        this.registrySync = registrySync;
         this.cron = config.worker().enabled() ? new WorkerPool(manager, store, config.worker()) : null;
         this.http = config.server().httpEnabled()
                 ? (cron == null ? new JodooServer(rpc, config.server())
@@ -50,21 +58,24 @@ public final class WorkerSupervisor implements AutoCloseable {
 
     public JodooServer http() { return http; }
     public WorkerControl cron() { return cron; }
+    public RegistrySync registrySync() { return registrySync; }
     public List<WorkerRole> roles() { return List.copyOf(roles); }
     public boolean hasRole(String kind) {
         return roles.stream().anyMatch(r -> r.kind().equals(kind));
     }
 
-    /** Starts all enabled roles. */
+    /** Starts registry sync (if present), then all enabled roles. */
     public void start() throws IOException {
+        if (registrySync != null) registrySync.start();
         if (http != null) http.start();
         if (cron != null && http == null) cron.start();
     }
 
-    /** Drains HTTP first, then the cron role when not owned by HTTP. */
+    /** Drains HTTP first, then the cron role when not owned by HTTP, then stops sync polling. */
     public void stop() {
         if (http != null) http.stop();
         if (cron != null && http == null) cron.stop();
+        if (registrySync != null) registrySync.stop();
     }
 
     public Map<String, Object> stats() {
@@ -75,6 +86,7 @@ public final class WorkerSupervisor implements AutoCloseable {
             out.put(role.kind(), role.stats());
         }
         out.put("roles", kinds);
+        if (registrySync != null) out.put("registrySync", registrySync.stats());
         return out;
     }
 
