@@ -12,17 +12,19 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
 
 /** Pure-JDK in-memory JDBC driver used to test {@link ConnectionPool} and {@link JdbcStore}. */
-final class FakeJdbc {
+public final class FakeJdbc {
     static final String PREFIX = "jdbc:jodoo-fake:";
     private static final Map<String, Database> DBS = new ConcurrentHashMap<>();
 
@@ -31,24 +33,47 @@ final class FakeJdbc {
         catch (SQLException e) { throw new ExceptionInInitializerError(e); }
     }
 
-    static Database db(String url) {
+    public static String url(String name) { return PREFIX + name; }
+
+    public static Database db(String url) {
         return DBS.computeIfAbsent(url.substring(PREFIX.length()), k -> new Database());
     }
 
-    static void resetAll() { DBS.clear(); }
+    public static void resetAll() { DBS.clear(); }
 
-    static final class Database {
+    /** Records exact SQL text and bound parameters so tests can assert parameterization. */
+    public static final class SqlCall {
+        final String sql;
+        final List<Object> params;
+
+        SqlCall(String sql, Object[] params) {
+            this.sql = sql;
+            this.params = java.util.Collections.unmodifiableList(
+                    Arrays.asList(Arrays.copyOf(params, params.length)));
+        }
+
+        public String sql() { return sql; }
+        public List<Object> params() { return params; }
+        public boolean binds(Object value) { return params.contains(value); }
+    }
+
+    public static final class Database {
         final Map<String, Map<Integer, String>> records = new ConcurrentHashMap<>();
         final Map<String, AtomicInteger> seq = new ConcurrentHashMap<>();
+        final List<SqlCall> calls = new CopyOnWriteArrayList<>();
         final AtomicInteger created = new AtomicInteger();
         final AtomicInteger closed = new AtomicInteger();
         final AtomicInteger active = new AtomicInteger();
         volatile boolean valid = true;
         volatile String fatalMessage;
 
+        public List<SqlCall> calls() { return calls; }
+        public Map<String, Map<Integer, String>> records() { return records; }
+
         void reset() {
             records.clear();
             seq.clear();
+            calls.clear();
             created.set(0);
             closed.set(0);
             active.set(0);
@@ -106,15 +131,18 @@ final class FakeJdbc {
                 case "execute":
                     ensure(db, closed);
                     invalidValidation(db, (String) args[0]);
+                    db.calls.add(new SqlCall((String) args[0], new Object[0]));
                     run(db, (String) args[0], new Object[0]);
                     return false;
                 case "executeUpdate":
                     ensure(db, closed);
                     invalidValidation(db, (String) args[0]);
+                    db.calls.add(new SqlCall((String) args[0], new Object[0]));
                     return run(db, (String) args[0], new Object[0]);
                 case "executeQuery":
                     ensure(db, closed);
                     String sql = (String) args[0];
+                    db.calls.add(new SqlCall(sql, new Object[0]));
                     if (sql.equals("SELECT 1")) return result(List.of("1"));
                     return result(List.of());
                 case "close": return null;
@@ -136,9 +164,11 @@ final class FakeJdbc {
                 case "executeUpdate":
                 case "execute":
                     ensure(db, closed);
+                    db.calls.add(new SqlCall(sql, params));
                     return run(db, sql, params);
                 case "executeQuery":
                     ensure(db, closed);
+                    db.calls.add(new SqlCall(sql, params));
                     return result(query(db, sql, params));
                 case "close": return null;
                 case "isClosed": return closed.get();

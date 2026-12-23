@@ -32,6 +32,7 @@ public final class TestSuite {
             jodoo.core.bdd.WebClientBddTest.class,
             jodoo.core.bdd.AddonsBddTest.class,
             jodoo.core.bdd.ServerActionBddTest.class,
+            jodoo.core.bdd.SqlInjectionBddTest.class,
             MetadataTest.class,
             ValuesJsonTest.class,
             ExprDomainTest.class,

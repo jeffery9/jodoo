@@ -34,6 +34,8 @@ Comparison baseline: in Odoo Python, during registry loading the `MetaModel` met
 | Record storage | `Store` / `MemoryStore` / `JdbcStore` | `src/jodoo/core/MemoryStore.java:9-44`; `src/jodoo/core/runtime/JdbcStore.java` |
 | Execution context | `Env` | `src/jodoo/core/orm/Env.java:27-35` |
 
+**SQL injection boundary**: `JdbcStore` uses fixed `PreparedStatement` templates with bound parameters for model names, ids and JSON row values; domain expressions from HTTP/JSON-RPC are evaluated in Java by `Domain`/`Query` and never reach SQL. `PgRegistrySignal` binds `pg_notify(?, ?)` and restricts `LISTEN` channels to `[a-z_][a-z0-9_]{0,62}`. `PoolConfig.validationQuery` accepts only a single read-only numeric `SELECT` probe (`SELECT <number> [FROM <identifier>]`), rejecting stacked statements, comments and DML/DDL. Regression coverage lives in `features/sql_injection.feature` and `test/jodoo/core/bdd/SqlInjectionBddTest.java`.
+
 ### 1.2 Composition Flow
 
 `Registry.compose` completes the following stages once per generation change (`Registry.java:73-89`):

@@ -41,6 +41,10 @@ public final class PoolConfig {
             throw new IllegalArgumentException("timeouts must be non-negative");
         if (validationTimeoutSec < 1)
             throw new IllegalArgumentException("validationTimeoutSec must be >= 1");
+        if (validationQuery != null && !validationQuery.isBlank()
+                && !validationQuery.matches("(?i)^SELECT\\s+[0-9]+(?:\\s+FROM\\s+[A-Z0-9_]+)?\\s*$"))
+            throw new IllegalArgumentException(
+                    "validationQuery must be a single read-only SELECT probe");
         if (maxLifetimeMs > 0 && idleTimeoutMs > maxLifetimeMs)
             throw new IllegalArgumentException("idleTimeoutMs must not exceed maxLifetimeMs");
     }
