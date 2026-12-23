@@ -267,6 +267,12 @@ Feature: Web application module and complete webclient protocol
     And the response embeds a JSON hydration payload without inline JavaScript
     And restricted fields are excluded from the rendered rows and the hydration payload
 
+  Scenario: Server rendering excludes restricted fields for unprivileged callers
+    Given a full res-enabled runtime with the installed web application
+    When I request GET /web with a model deep link as a restricted user
+    Then readable records appear in the rendered first screen
+    And restricted fields are omitted from the rendered rows and the hydration payload
+
   Scenario: The server compiles view arch into semantic JSON IR ahead of the client
     Given a full res-enabled runtime with the installed web application
     And a list view and an act_window action for res.partner exist

@@ -21,14 +21,21 @@ addons/web/
 ├── data/
 │   └── web_views.xml      # Initialization data: menu, act_window, view
 └── static/
-    ├── index.html         # Tabbed shell with CSP and opaque background
-    ├── app.css            # Self-contained stylesheet
-    └── app.js             # Dependency-free browser client
+    ├── index.html         # CSP shell with progressive surfaces and hydration block
+    ├── app.css            # Self-contained responsive design system (light/dark)
+    ├── app.js             # Dependency-free browser client with hydration
+    ├── sdk/               # 14 framework-free semantic modules
+    └── wasm/
+        └── domain.wasm    # Build-time WebAssembly MVP domain kernel
 
 src/jodoo/core/web/
 ├── WebBackend.java        # Backend bridge: addon identifiers and asset access
 ├── WebApp.java            # Browser routes, shell and launcher endpoints
-└── WebClientProtocol.java # Session, action and dataset endpoints
+├── WebClientProtocol.java # Session, action and dataset endpoints
+├── SsrRenderer.java       # ACL-filtered first-screen HTML + JSON hydration payload
+└── wasm/
+    ├── WasmAssembler.java         # Pure JDK WebAssembly MVP binary assembler
+    └── WasmKernelGenerator.java   # Deterministic domain kernel generator
 ```
 
 `addons/web/manifest.toml` declares `name = "web"`, `application = true`,
@@ -65,15 +72,16 @@ tests, local startup, and the container image.
 
 | Route | Method | Handler | Purpose |
 | :--- | :--- | :--- | :--- |
-| `/web`, `/web/` | GET/HEAD | `WebApp` | HTML shell (`text/html; charset=utf-8`) from `addons/web/static/index.html` |
+| `/web`, `/web/` | GET/HEAD | `WebApp` + `SsrRenderer` | Server-rendered first screen (`text/html; charset=utf-8`) from `addons/web/static/index.html` with ACL-filtered launcher/menus/records and an inert `application/json` hydration payload |
 | `/web/app.css`, `/web/app.js` | GET/HEAD | `WebApp` | Addon static assets |
+| `/web/wasm/domain.wasm` | GET/HEAD | `WebApp` | Build-time WebAssembly MVP domain kernel (`application/wasm`) |
 | `/web/apps`, `/web/bootstrap` | GET/HEAD | `WebApp` | Installed applications, menu tree and addon asset list |
-| `/web/view` | GET/HEAD | `WebApp` | View descriptor and visible fields for a model |
+| `/web/view` | GET/HEAD | `WebApp` | View descriptor with server-compiled semantic `ir` and visible fields for a model |
 | `/web/session` | GET/HEAD, POST | `WebClientProtocol` | Identity, generation, version, user/company, `set_uid` |
 | `/web/action/load` | GET/HEAD | `WebClientProtocol` | Action descriptor and views, server actions marked executable |
 | `/web/action/run` | POST | `WebClientProtocol` | Executes `ir.actions.server` through compiled Java handlers and returns `{"result": ..., "generation": ...}` |
 | `/web/dataset/search_read` | GET/HEAD | `WebClientProtocol` | Domain, fields, sort, limit, offset, `generation` |
-| `/web/dataset/load_views` | GET/HEAD | `WebClientProtocol` | View descriptors, fields, filters, groupby, `generation` |
+| `/web/dataset/load_views` | GET/HEAD | `WebClientProtocol` | View descriptors with server-compiled semantic `ir`, fields, filters, groupby, `generation` |
 | `/web/dataset/read_group` | GET/HEAD | `WebClientProtocol` | Grouped aggregate rows and `generation` |
 | `/web/dataset/call_kw` | POST | `WebClientProtocol` | `create`/`write`/`unlink`/`read`/`search`/`search_count`/`search_read`/`read_group`/`name_get`/`fields_get`/`load_menus`/`get_action`/`get_view`/`get_views` and `env.invoke` |
 | `/web/addons/<addon>/<path>` | GET/HEAD | `WebApp` + `AddonPackage` | Installed addon `static/` and `icons/icon.png` assets |
@@ -175,19 +183,21 @@ addons/web/static/
 └── sdk/                       # Framework-free semantic layers (window.jodooSDK)
     ├── bus.js                 # EventBus: closed notification channel
     ├── expr.js                # Expression: Python-like tokenizer, AST, evaluator
-    ├── domain.js              # Domain: parse / toRPC / parseString / evaluate
+    ├── domain.js              # Domain: parse / toRPC / parseString / evaluate (WASM-aware)
+    ├── wasm.js                # WasmDomain: WebAssembly kernel loader with JS fallback
     ├── modifiers.js           # Modifier: compile + evaluate attrs/states/invisible/readonly/required
-    ├── arch.js                # ArchCompiler: XML arch -> cached semantic JSON IR, searchSpec + layout
+    ├── arch.js                # ArchCompiler: server IR hydration / XML fallback, searchSpec + layout
     ├── rpc.js                 # RPCClient + runAction + list query helper + typed errors
     ├── session.js             # SessionManager: uid, context, generation
     ├── orm.js                 # RecordProxy + DisplayNames (batch name_get cache)
     ├── action.js              # ActionManager: action stack, server action execution, dispatcher
     ├── registry.js            # Registry: safe-key component / field / renderer registries
     ├── search.js              # SearchManager: search view domains, groupby, hash state
+    ├── shell.js               # ServiceContainer, ShellRegistry, CommandPalette, Drawer, Theme, Skeleton, EmptyState
     └── loader.js              # ModuleLoader + Odoo-style define / require / patch / unpatch
 ```
 
-`WebApp.sdkAsset` serves `/web/sdk/<name>.js` from a strict twelve-file whitelist
+`WebApp.sdkAsset` serves `/web/sdk/<name>.js` from a strict fourteen-file whitelist
 under `addons/web/static/sdk/`, returning `application/javascript; charset=utf-8`
 or 404 for unknown modules. `index.html` loads the SDK scripts with `defer` in
 dependency order before `/web/app.js`; `window.jodooSDK` is the only channel
@@ -198,8 +208,13 @@ and state (`rpc`, `session`, `orm`, `action`, `registry`) consume the core;
 all of them while exposing `window.jodoo` and `window.jodooComponents` unchanged
 for addon components such as `todo.board`.
 
-`ArchCompiler.compile` converts each view `<arch>` into a semantic JSON IR once
-and caches it, so renderers never parse XML directly. `ArchCompiler.buttons`,
+`ViewIrCompiler` compiles each combined view `<arch>` into a semantic JSON IR on
+the server once per distinct arch string (bounded cache) and `ViewService.getView`
+attaches it as `ir` to every view descriptor returned by `/web/view` and
+`/web/dataset/load_views`. `ArchCompiler.compile(xml, ir)` prefers that AOT IR
+via `fromIr` / `hydrate` (compiling modifiers and directive metadata without
+`DOMParser`), falling back to client XML compilation only when `ir` is absent.
+`ArchCompiler.buttons`,
 `ArchCompiler.fields`, `ArchCompiler.searchSpec` and `ArchCompiler.layout` read
 object buttons, field order, search view filters/groupbys and grouped form
 layout from the IR, and `Modifier.evaluate` applies record-aware `invisible` /
@@ -213,15 +228,15 @@ onchange hooks and `save()` delegation to `RPCClient.callKw`, while
 `run-js-tests.sh` executes `test/js/*.test.js` with Node's built-in `node:test`
 and `node:assert` (no third-party packages) as the second stage of the unified
 `./run-tests.sh` gate. The suite loads the SDK against a minimal DOM/XML reader
-and covers expression/domain/modifier evaluation, arch IR and layout, RPC
-client, session, record proxy, display names, action manager, module loader and
-patching, search view semantics, and browser asset contracts.
+and covers expression/domain/modifier evaluation, server IR hydration and arch
+layout, RPC client, session, record proxy, display names, action manager, module
+loader and patching, search view semantics, shell services, the WebAssembly
+kernel, and browser asset contracts.
 
-**Boundaries**: IR compilation happens on first client consumption of the view
-descriptor rather than ahead of time on the server; QWeb directives are limited
-to `t-if`, `t-foreach` and `t-as`; there is no Vue/OWL runtime, WebSocket bus,
-or server-side `onchange` RPC pipeline; modifier evaluation and `RecordProxy`
-onchange hooks are client-side only.
+**Boundaries**: QWeb directives are limited to `t-if`, `t-foreach` and `t-as`;
+there is no Vue/OWL runtime, WebSocket bus, or server-side `onchange` RPC
+pipeline; modifier evaluation and `RecordProxy` onchange hooks are client-side
+only.
 
 ## 8. Odoo-style `define` and `patch`
 
@@ -258,6 +273,8 @@ the semantic SDK, with no build step and no dynamic code generation:
 | `web.bus`, `web.rpc`, `web.session`, `web.actions` | SDK singletons |
 | `web.registry` | `sdk.registry` (`field`, `renderer`, `action`) |
 | `web.fields`, `web.renderers` | Field widget and view renderer registries |
+| `web.shell` | `{ services, shell, theme, palette, drawer }` |
+| `web.wasm` | `sdk.wasmDomain` WebAssembly kernel wrapper |
 | `web.core` | `{ bus, client, session, actions, registry }` |
 
 Field widgets and view renderers are plain objects with methods (`html`,
@@ -283,3 +300,49 @@ ready before the first addon script executes. Because the strict CSP forbids
 on compile-time rebinding) is **not** used: patches use the explicit
 `this._super` protocol, matching the ordered function-layer chain of the Java
 ORM and avoiding any runtime code generation.
+
+## 9. Modern Shell, SSR/Hydration and WebAssembly Kernel
+
+The reference `odoo-client-sdk` contributes the compiler/runtime split, progressive shell
+surfaces, DI service bus, smart-proxy/stateful-view separation, and a responsive modern
+design system. `jodoo` reimplements those ideas under pure JDK 17 + zero third-party
+dependencies and adds server rendering and a semantic WebAssembly kernel that the reference
+project does not have.
+
+**Progressive shell surfaces and DI**: `sdk/shell.js` provides `ServiceContainer` (lazy
+singleton or transient factories with dependency injection), `ShellRegistry` (ordered
+contributions to `navbar`, `sidebar`, `controlPanel`, `searchPanel`, `workspace`,
+`commandPalette`, `drawer`, and `statusBar`), `CommandPalette` (ranked command search with
+keyboard navigation and no dynamic evaluation), `Drawer`, `Theme` (light/dark persisted in
+local storage), `Skeleton`, and `EmptyState`. `app.js` registers the core services
+(`bus`, `rpc`, `session`, `actions`, `search`, `displayNames`, `theme`, `commandPalette`,
+`drawer`, `wasmDomain`), binds Ctrl+K to the palette, Escape to close overlays, and uses
+skeletons and empty states in the workspace. `app.css` defines CSS variables for both
+themes, focus-visible outlines, responsive off-canvas sidebar, overlay/palette/drawer,
+skeleton shimmer with `prefers-reduced-motion`, and ARIA-compatible status regions. The
+CSP shell has no inline `<style>` or inline `<script>`.
+
+**SSR and hydration**: `SsrRenderer` renders the `/web` first screen on the server: app
+launcher cards, menu tree, crumb, status, and (when `?model=` is present) an ACL-filtered
+record table with view descriptors and AOT IR. Model and field access rules are evaluated
+through the caller's `Env`; system IR descriptors are read as root and business records are
+read with the caller's ACL. Dynamic strings are HTML-escaped, and the hydration payload is
+embedded in an inert `<script type="application/json" id="jodoo-hydration">` block whose
+JSON escapes `<`, `>`, `&`, U+2028 and U+2029 so no `</script>` breakout is possible.
+`app.js` reads the payload, hydrates state without redundant `/web/session` and
+`/web/bootstrap` calls, and reuses the SSR DOM through delegated `#apps` / `#nav` handlers
+and `bindHydratedDom`. If SSR fails (for example on an access error), the payload records
+`error` and the client falls back to the normal bootstrap path.
+
+**WebAssembly kernel**: `WasmAssembler` and `WasmKernelGenerator` in
+`src/jodoo/core/web/wasm/` build a 700-byte WebAssembly MVP binary purely with JDK 17 at
+build time (`host/WasmBuild.java`, run by `run-tests.sh` and `run-server.sh`). The checked-in
+`addons/web/static/wasm/domain.wasm` is byte-identical to the generator output and exports
+`memory`, `eval_leaf`, `combine` and `prefix_eval`. `prefix_eval` evaluates Odoo flat prefix
+domains over integer-encoded record fields in linear memory with a bounded 32-frame explicit
+stack, returning `1` (true), `0` (false) or `-1` (malformed input). `/web/wasm/domain.wasm`
+serves it as `application/wasm`. `sdk/wasm.js` validates and instantiates the binary
+asynchronously; `sdk.Domain.evaluate` prefers the kernel for numeric/boolean prefix domains
+and falls back to the pure JavaScript evaluator for unsupported operators, strings, missing
+fields, or environments without WebAssembly. No WebAssembly compilation or code generation
+happens in the browser or at request time.
