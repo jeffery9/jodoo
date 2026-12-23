@@ -1,0 +1,140 @@
+# jodoo IR Infrastructure and Odoo Base `res.*`
+
+> This is an **internal technical document** of jodoo explaining the `ir.ui.view` / `ir.ui.menu` / `ir.actions*` infrastructure and the Odoo base `res.*` family, including derived fields and service-coordinated synchronization. All descriptions correspond to the current implementation in `src/jodoo/core/` and are consistent with `AGENTS.md` §3 core invariants (especially 13 and 14) and §5 known semantic boundaries.
+>
+> **Path convention**: all source, specification, and script paths are relative to the repository root `jodoo/` (the directory containing `run-tests.sh`).
+
+## 0. Scope and Opt-In Entry Points
+
+Two opt-in infrastructure families sit on top of the core and meta-model:
+
+- **IR infrastructure** (`jodoo.core.ir`): `RegistryManager.withIrModels(base)` injects `MetaModelDefs.defs()`, `IrDefs.defs()`, and `IrModuleDefs.defs()` into `baseDefs` (`src/jodoo/core/RegistryManager.java:40-46`).
+- **Odoo base `res.*`** (`jodoo.core.res`): `RegistryManager.withResModels(base)` injects meta, IR, `ir.module*`, and `ResDefs.defs()` (`RegistryManager.java:49-56`).
+
+`RpcServer` enforces `metaModels → irModels → resModels` and instantiates `IrAdmin` and `ResAdmin` when enabled (`src/jodoo/core/RpcServer.java:59-71`). Both families are declared as `base` `ModelDef` contributions and are therefore protected by meta-model `state=base` and survive `meta_reload` (`AGENTS.md` §3 invariants 13–15).
+
+---
+
+## 1. IR Declarative Models and Validation
+
+`IrDefs` (`src/jodoo/core/ir/IrDefs.java:15-60`) declares 11 models: `ir.ui.view`, `ir.ui.menu`, `ir.actions.actions`, `ir.actions.act_window`, `ir.actions.act_window.view`, `ir.actions.act_window_close`, `ir.actions.act_url`, `ir.actions.client`, `ir.actions.server`, `ir.actions.report`, and `ir.actions.todo`.
+
+- `VIEW_TYPES` (`IrDefs.java:28-30`): `list`, `tree` (legacy alias of `list`), `form`, `graph`, `pivot`, `calendar`, `kanban`, `search`, `qweb`.
+- `TARGETS` (`IrDefs.java:31`): `current`, `new`, `fullscreen`, `main`.
+- `ACTION_MODELS` (`IrDefs.java:32-34`): the six executable action descriptor models (excluding `ir.actions.actions` and `ir.actions.todo`).
+- Action subtypes use prototype inheritance with separate storage; `ir.ui.menu.action` and `ir.actions.todo.action` use `FieldType.REFERENCE` (`model,id`) rather than a shared `ir.actions.actions` sequence (`AGENTS.md` §5).
+
+`IrAdmin` (`src/jodoo/core/ir/IrAdmin.java:14-129`) is the validation and HTTP adapter. `validateCreate` / `validateWrite` dispatch semantic checks before `Env.create`/`Env.write`: `ViewService.checkInheritance` for `ir.ui.view`, `MenuService.checkParent` for `ir.ui.menu`, `ActionService.validateActWindow` for `ir.actions.act_window`, and `ActionService.validateActWindowView` for `ir.actions.act_window.view` (`IrAdmin.java:29-75`). `IrAdmin.handleRpc` routes those plus `get_view`, `combined_arch`, `load_menus`, `get_action`, `get_views`, and `get_bindings` (`IrAdmin.java:77-105`); `IrAdmin.handle` serves `/admin get_ir_models`, `get_view`, `load_menus`, `get_action`, and `get_bindings` (`IrAdmin.java:107-129`).
+
+---
+
+## 2. `ir.ui.view` Semantics
+
+`ViewService` (`src/jodoo/core/ir/ViewService.java:42-387`) implements view selection, arch validation, and xpath inheritance using only JDK DOM/XPath APIs.
+
+### 2.1 Default View Selection
+
+`defaultView(env, model, viewType)` (`ViewService.java:45-63`) returns the lowest-priority active `primary` view for `(model, type)`, breaking ties by name and id; returns `0` when none exists. `getView(env, model, viewType, viewId)` resolves `viewId == null || viewId == 0` through `defaultView`, rejects missing defaults, and returns a descriptor with `id`, `name`, `type`, `model`, `priority`, `mode`, `arch` (combined), and optional `xmlid` (`ViewService.java:108-125`).
+
+### 2.2 Combined Arch
+
+`combinedArch(env, viewId)` (`ViewService.java:65-106`):
+
+1. Follows `inherit_id` from `viewId` to the root via `chainToRoot` (rejecting cycles), then parses the root `arch`.
+2. Collects all active `extension` views transitively inheriting from the root, computes each one's inheritance depth, and sorts by **depth (root-level specs first) → priority → name → id** (`ViewService.java:73-100`).
+3. Applies each extension's top-level specs with `applySpecs` (`ViewService.java:227-234`).
+4. If `viewId != rootId` and the view's `mode` is `primary`, applies the primary view's own specs last (`ViewService.java:102-104`); serializes the resulting DOM without an XML declaration (`ViewService.java:366-377`).
+
+`applySpec` (`ViewService.java:236-273`) supports five `position` values (default `inside`): `inside`, `after`, `before`, `replace`, and `attributes` (`<attribute name="...">` sets `value` or text content, or removes the attribute when blank, `ViewService.java:275-288`). Locators come from `expr` or `name` (expanded to `.//*[@name='...']`, `ViewService.java:320-326`). A missing locator or invalid xpath raises `IllegalArgumentException`.
+
+### 2.3 Validation and XML Safety
+
+`validateArch` (`ViewService.java:127-151`) requires extension arch to contain xpath/position specs with valid xpath compilation, and primary arch to have an allowed root tag for its `viewType` (`allowedRoots`, `ViewService.java:213-225`), no duplicate `id` attributes, and no `xpath` tags. `checkInheritance` (`ViewService.java:153-184`) rejects inheritance cycles, invalid `mode` values (only `primary` / `extension`), and invalid arch. `parseArch` (`ViewService.java:347-364`) disables DOCTYPE declarations, external general/parameter entities, XInclude, and entity expansion, and treats SAX parse errors as exceptions.
+
+---
+
+## 3. `ir.ui.menu` Semantics
+
+`MenuService` (`src/jodoo/core/ir/MenuService.java:19-121`):
+
+- `completeName(env, menuId)` reads the computed `complete_name` field (`MenuService.java:22-26`); `action(env, menuId)` parses the `REFERENCE` action via `Values.parseReference` (`MenuService.java:28-32`).
+- `checkParent(env, parentId, selfId)` walks the `parent_id` chain and rejects cycles (`MenuService.java:34-47`). `IrDefs` declares `parent_id` with `ondelete="restrict"` and a `complete_name` compute expression.
+- `loadMenus(env)` (`MenuService.java:49-92`) filters active menus, sorts by `(sequence, id)`, builds a parent→children map, assigns `app_id` from each root menu (`assignApp`, `MenuService.java:94-98`), drops nodes orphaned by an inactive ancestor, and returns `{root: "root", menus: {...}}`. Each node carries `id`, `name`, `parent_id`, `app_id`, `action_model`, `action_id`, `xmlid` (when `ir.model.data` is registered), `web_icon`, and `children` (`MenuService.java:100-114`).
+
+---
+
+## 4. `ir.actions*` Semantics
+
+`ActionService` (`src/jodoo/core/ir/ActionService.java:21-189`):
+
+- `views(env, actWindowId)` (`ActionService.java:24-56`) implements Odoo `act_window._compute_views`: first takes `ir.actions.act_window.view` bindings ordered by `(sequence, id)`; then inserts `view_id`'s type at the front if that mode is still missing; finally appends `[null, mode]` for remaining `view_mode` entries.
+- `descriptor(env, actionModel, actionId)` (`ActionService.java:58-89`) builds the webclient action descriptor: `id`, `type`, `name`, `binding_model_id`, `binding_type`, optional `xmlid`, common fields (`target`, `context`, `domain`, `help`, `path`, `usage`), and subtype-specific fields (`views` for `act_window`; `url`; `tag`/`params`/`res_model`; `state`/`code`/`value`/`model_name`; report fields). `resolve(env, xmlid)` resolves an external ID through `XmlIds.ref` and delegates to `descriptor` (`ActionService.java:91-95`).
+- `bindings(env, resModel, bindingType)` (`ActionService.java:97-115`) resolves `resModel` to its `ir.model` id and returns descriptors of all action subtypes (except `act_window_close`) whose `binding_model_id` matches, optionally filtered by `binding_type`, sorted by name.
+- `validateActWindow` (`ActionService.java:117-133`) requires a non-blank `view_mode` with no duplicates, blanks, or unsupported types, and a concrete `res_model` when present. `validateActWindowView` (`ActionService.java:135-147`) enforces unique `(act_window_id, view_mode)`.
+
+---
+
+## 5. Odoo Base `res.*` Declarations
+
+`ResDefs` (`src/jodoo/core/res/ResDefs.java:17-103`) declares 29 concrete model names in `names()` (including `res.*` and `change.password.*` wizard models) plus three `ModelDef.mixin` declarations: `format.address.mixin`, `format.vat.label.mixin`, and `res.users.apikeys.show` (`ResDefs.java:69-103,107-117`). `res.partner` inherits the two format mixins and sets `recName("complete_name")` with `_rec_names_search` over `complete_name`, `email`, `ref`, `vat`, `company_registry` (`ResDefs.java:121-125`). `res.users` delegates `res.partner` via `_inherits` with proxy fields (`name`, `email`, `phone`, etc.).
+
+Declarative constraints declared in `ResDefs` and enforced by `Env.flush` include: `res.partner` contact requires `name` (`PartnerService.checkName`, `ResDefs.java:19-24`), parent-chain cycle detection (`PartnerService.checkParent`, `ResDefs.java:27-37`), `res.company` parent cycle (`CompanyService.checkParent`, `CompanyService.java:22-31`), `res.users` case-insensitive unique `login` (`UserService.checkLogin`, `UserService.java:14-26`), `company_id ∈ company_ids` (`UserService.checkCompany`, `UserService.java:29-35`), and `res.groups.implied_ids` cycle detection (`GroupService.checkImplied`, `GroupService.java:19-24`).
+
+---
+
+## 6. Service-Coordinated Derived Fields
+
+Derived fields in `res.*` are **not** computed by `Expr` alone; `ResAdmin` coordinates Java services after `Env.create`/`Env.write` (`src/jodoo/core/res/ResAdmin.java:30-101`).
+
+| Service | Derived Fields / Synchronization | Key Implementation |
+| :--- | :--- | :--- |
+| `PartnerService` | `company_type` ↔ `is_company`, `commercial_partner_id` (topmost company in parent chain), `contact_address` (from `res.country.address_format`), `complete_name`, VAT label | `syncCompanyType` (`PartnerService.java:87-97`); `syncDerived` refreshes partners and descendants (`PartnerService.java:99-130`); `commercialPartner` (`39-51`), `displayAddress` (`53-77`), `vatLabel` (`79-85`) |
+| `CompanyService` | `parent_path` (materialized `id/` path), `root_id`, `bank_ids`, bidirectional address mirroring with `partner_id` across 12 `MIRRORED` fields | `sync` (`CompanyService.java:60-88`), `syncFromPartner` (`90-108`), `parentPath` (`46-53`), `root` (`33-44`) |
+| `GroupService` | `implied_by_ids`, `all_implied_ids`, `all_implied_by_ids`, user `all_group_ids`, `share` (membership in `base.group_user`), `has_group` | `sync` (`GroupService.java:52-74`), `allImplied` / `allImpliedBy` / `impliedBy` (`26-50`), `hasGroup` (`76-92`) |
+| `UserService` | Defaults `company_ids` from `company_id` on create; delegates `sync` and `has_group` to `GroupService` | `prepareCreate` (`UserService.java:52-57`), `sync` (`37-40`), `hasGroup` (`42-50`) |
+| `ResAdmin.syncBankNumber` | `sanitized_acc_number` (strips whitespace/dots/hyphens, uppercases) | `ResAdmin.java:103-108` |
+
+`ResAdmin.validateAndCreate` (`ResAdmin.java:31-73`) auto-creates a `res.partner` when `res.company` has no `partner_id`, prepares `res.users` defaults, and triggers the relevant sync. `validateAndWrite` (`ResAdmin.java:75-101`) applies the same synchronization after updates.
+
+**Important boundary**: direct `Env.create` / `Env.write` bypasses `ResAdmin` and therefore triggers only declarative `Env` constraints, not derived-field synchronization (`AGENTS.md` §5).
+
+---
+
+## 7. HTTP Adapter Surface
+
+| Adapter | `/jsonrpc` semantic methods | `/admin` actions |
+| :--- | :--- | :--- |
+| `IrAdmin` | `create`/`write`/`unlink` with validation, `get_view`, `combined_arch`, `load_menus`, `get_action`, `get_views`, `get_bindings` (`IrAdmin.java:78-105`) | `get_ir_models`, `get_view`, `load_menus`, `get_action`, `get_bindings` (`IrAdmin.java:108-129`) |
+| `ResAdmin` | `create`/`write`/`unlink` with derived sync, `get_commercial_partner`, `display_address`, `get_vat_label`, `get_root`, `implied_groups`, `implying_groups`, `has_group`, `sync_groups` (`ResAdmin.java:111-141`) | `get_res_models`, `sync_groups`, `has_group` (`ResAdmin.java:144-161`) |
+
+`RpcServer` also exposes the generic ORM methods (`search_read`, `read`, `create`, `write`, `unlink`, etc.), which do not pass through `IrAdmin`/`ResAdmin` validation hooks (`src/jodoo/core/RpcServer.java:106-140`).
+
+---
+
+## 8. Invariant Mapping and Known Boundaries
+
+| `AGENTS.md` §3 Invariant | Corresponding Mechanism Here |
+| :--- | :--- |
+| 13. IR view and action consistency | §2–§4: deterministic `combinedArch` ordering, `loadMenus` app tree, `_compute_views` precedence, `view_mode` uniqueness, `base` protection |
+| 14. Odoo base res consistency | §5–§6: `_inherits` proxy fields, `login` uniqueness, company mirroring, partner hierarchy, `GroupService` closures, `share` |
+| 11. Meta-model isomorphism | §0: IR and `res.*` live in `baseDefs` under `state=base`; Java method layers survive `meta_reload` |
+
+Boundaries retained from `AGENTS.md` §5: view inheritance supports only five xpath positions with no `arch_fs`, translation, or frontend postprocess; `ir.ui.menu` has no `res.groups` visibility filtering or `web_icon_data`; `ir.actions.server` stores `state`/`code`/`model_id` without executing Python; `res.*` has no ACL/record rules, password hashing, currency conversion, or language translation; derived-field refresh requires `ResAdmin` coordination rather than direct `Env` writes.
+
+---
+
+## 9. Code Index and Verification
+
+| Topic | Key Files |
+| :--- | :--- |
+| IR declarations and services | `src/jodoo/core/ir/IrDefs.java`, `ViewService.java`, `MenuService.java`, `ActionService.java`, `IrAdmin.java` |
+| res declarations and services | `src/jodoo/core/res/ResDefs.java`, `PartnerService.java`, `CompanyService.java`, `GroupService.java`, `UserService.java`, `ResAdmin.java` |
+| HTTP dispatch | `src/jodoo/core/RpcServer.java` |
+| Behavioral verification | `test/jodoo/core/ir/IrModelTest.java`; `test/jodoo/core/res/ResModelTest.java`; `test/jodoo/core/bdd/IrUiViewBddTest.java`, `IrUiMenuBddTest.java`, `IrActionsBddTest.java`, `ResPartnerBddTest.java`, `ResCompanyBddTest.java`, `ResUsersGroupsBddTest.java`, `ResMiscBddTest.java`; `features/ir_ui_view.feature`, `features/ir_ui_menu.feature`, `features/ir_actions.feature`, `features/res_*.feature` |
+
+Verification entry point (required to pass after any production code change):
+
+```bash
+cd /Users/jeffery/Downloads/rust-odoo/jodoo
+./run-tests.sh
+```
