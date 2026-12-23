@@ -17,7 +17,7 @@ responses with `Reply.bytes()` and `contentType` so PNG icons pass through witho
 
 ## Semantic SDK (`addons/web/static/sdk/`)
 
-`index.html` loads all 11 modules with `defer` in dependency order, then `/web/app.js`:
+`index.html` loads all 12 modules with `defer` in dependency order, then `/web/app.js`:
 
 | Module | Export |
 | :--- | :--- |
@@ -25,18 +25,38 @@ responses with `Reply.bytes()` and `contentType` so PNG icons pass through witho
 | `expr.js` | `Expression` tokenizer/AST/evaluator, `pyTruthy`, `pyEquals` |
 | `domain.js` | `Domain.parse`, `toRPC`, `parseString`, `evaluate` |
 | `modifiers.js` | `Modifier.compile` / `evaluate` (`invisible`, `readonly`, `required`, `attrs`, `states`) |
-| `arch.js` | `ArchCompiler.compile` (XML arch to cached semantic JSON IR), `buttons`, `fields`, `walk` |
-| `rpc.js` | `RPCClient`, `JodooError`, `AccessError`, `ValidationError` |
+| `arch.js` | `ArchCompiler.compile` (XML arch to cached semantic JSON IR), `buttons`, `fields`, `searchSpec`, `layout`, `walk` |
+| `rpc.js` | `RPCClient`, `RPCClient.list`, `JodooError`, `AccessError`, `ValidationError` |
 | `session.js` | `SessionManager` (uid, context, generation) |
-| `orm.js` | `RecordProxy` (dirty tracking, onchange hooks, `save`) |
+| `orm.js` | `RecordProxy` (dirty tracking, onchange hooks, `save`), `DisplayNames` (batch `name_get` cache) |
 | `action.js` | `ActionManager` (action stack, handler admission, dispatcher) |
 | `registry.js` | `Registry.category(...)` with safe keys (`field`, `renderer`, `action`) |
+| `search.js` | `SearchManager` (search view filters, separator groups, text domain, groupby, URL hash state) |
 | `loader.js` | `ModuleLoader` + Odoo-style `define` / `require` / `patch` / `unpatch` |
 
-`WebApp.sdkAsset` serves `/web/sdk/<name>.js` from a strict eleven-file whitelist. CSP is
+`WebApp.sdkAsset` serves `/web/sdk/<name>.js` from a strict twelve-file whitelist. CSP is
 `default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'`:
 no external URLs, no `eval(`, and no `new Function`. `window.jodooSDK` is the SDK channel;
 `window.jodoo` and `window.jodooComponents` remain the addon component contracts.
+
+## Shell Semantics and Verification
+
+- `window.jodoo.search` is a `SearchManager` bound to the compiled `<search>` IR. Filter
+  domains are Odoo flat prefix arrays, OR-ed within a `<separator>` group and AND-ed across
+  groups; default filters (`default="1"`), `uid` substitution, `<field filter_domain>` text
+  templates, groupby, second groupby and numeric aggregates (`sum:<field>`, `avg:<field>`)
+  are supported. The shell serializes this state into the URL hash and restores it on
+  `hashchange`.
+- `window.jodoo.names` is a `DisplayNames` cache over ACL-enforced `name_get` calls;
+  `format(model, value, meta)` renders selection labels, boolean text, and relational names.
+- Form views render `<group>` sections from `ArchCompiler.layout` with reactive
+  `invisible`/`readonly`/`required` modifiers, required-field checks, Ctrl+S/Escape, and
+  many2one selectors. `renderToken` discards stale async responses, and dataset GET
+  responses report `generation` so registry replacements are detected.
+- Dataset GET endpoints accept `views`, `fields`, `groupby` and `aggregates` as
+  comma-separated strings or JSON arrays.
+- `run-js-tests.sh` runs `test/js/*.test.js` with Node's built-in `node:test` (no third-party
+  packages) as the second stage of `./run-tests.sh`.
 
 ## Odoo-style `define` and `patch`
 

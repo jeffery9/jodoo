@@ -72,9 +72,9 @@ tests, local startup, and the container image.
 | `/web/session` | GET/HEAD, POST | `WebClientProtocol` | Identity, generation, version, user/company, `set_uid` |
 | `/web/action/load` | GET/HEAD | `WebClientProtocol` | Action descriptor and views, server actions marked executable |
 | `/web/action/run` | POST | `WebClientProtocol` | Executes `ir.actions.server` through compiled Java handlers and returns `{"result": ..., "generation": ...}` |
-| `/web/dataset/search_read` | GET/HEAD | `WebClientProtocol` | Domain, fields, sort, limit, offset |
-| `/web/dataset/load_views` | GET/HEAD | `WebClientProtocol` | View descriptors, fields, filters, groupby |
-| `/web/dataset/read_group` | GET/HEAD | `WebClientProtocol` | Grouped aggregate rows |
+| `/web/dataset/search_read` | GET/HEAD | `WebClientProtocol` | Domain, fields, sort, limit, offset, `generation` |
+| `/web/dataset/load_views` | GET/HEAD | `WebClientProtocol` | View descriptors, fields, filters, groupby, `generation` |
+| `/web/dataset/read_group` | GET/HEAD | `WebClientProtocol` | Grouped aggregate rows and `generation` |
 | `/web/dataset/call_kw` | POST | `WebClientProtocol` | `create`/`write`/`unlink`/`read`/`search`/`search_count`/`search_read`/`read_group`/`name_get`/`fields_get`/`load_menus`/`get_action`/`get_view`/`get_views` and `env.invoke` |
 | `/web/addons/<addon>/<path>` | GET/HEAD | `WebApp` + `AddonPackage` | Installed addon `static/` and `icons/icon.png` assets |
 
@@ -84,7 +84,11 @@ delegates the protocol routes to `WebClientProtocol`.
 
 Unknown routes return 404; unsupported methods return 405; malformed parameters
 or denied access return 400 or 403. All dynamic JSON data is derived from the
-current `Registry` generation through `Env` with the caller's uid.
+current `Registry` generation through `Env` with the caller's uid. The dataset
+GET endpoints accept `views`, `fields`, `groupby` and `aggregates` either as
+comma-separated strings or as JSON arrays so the browser SDK can send arrays
+without manual encoding, and report `generation` so the shell detects registry
+replacements.
 
 ## 4. Browser Client
 
@@ -92,8 +96,21 @@ current `Registry` generation through `Env` with the caller's uid.
 script-src 'self'; img-src 'self' data:; connect-src 'self'`, an opaque white
 background, and the `tabs`, `notifications`, `view-switcher`, `search-bar`,
 `nav`, and `content` regions. `static/app.js` implements application launch,
-menu navigation, tab management, notifications, search/filter/group controls,
-and list, form, search, kanban, graph, pivot, calendar, and dashboard views.
+menu navigation, tab management, notifications, and list, form, search, kanban,
+graph, pivot, calendar, and dashboard views. `SearchManager` evaluates search
+view filters (Odoo flat prefix domains, `<separator>` groups OR-ed within a
+group and AND-ed across groups, `default="1"`, `<field filter_domain>` text
+templates, `uid` substitution and filter contexts), groupby and numeric
+aggregates; the shell serializes that state into the URL hash for deep links
+and browser history, guards asynchronous renderers with `renderToken`, and
+refreshes its status when a response reports a newer `generation`.
+`ArchCompiler.layout` renders form `<group>` sections from arch IR with
+reactive `invisible`/`readonly`/`required` modifiers on field changes and
+buttons, required-field validation, Ctrl+S/Escape shortcuts, and many2one
+selectors populated from ACL-enforced `name_get` searches. `DisplayNames`
+batches `name_get` calls and caches relational labels for list, kanban, graph
+and pivot views; list grouping uses `read_group` with expandable group rows,
+and calendar renders the displayed month rather than a fixed date.
 All dynamic values pass through `escapeHtml` before DOM insertion; the graph
 view uses an inline SVG with an opaque white `<rect>` background.
 
@@ -160,40 +177,51 @@ addons/web/static/
     ├── expr.js                # Expression: Python-like tokenizer, AST, evaluator
     ├── domain.js              # Domain: parse / toRPC / parseString / evaluate
     ├── modifiers.js           # Modifier: compile + evaluate attrs/states/invisible/readonly/required
-    ├── arch.js                # ArchCompiler: XML arch -> cached semantic JSON IR
-    ├── rpc.js                 # RPCClient + runAction + JodooError / AccessError / ValidationError
+    ├── arch.js                # ArchCompiler: XML arch -> cached semantic JSON IR, searchSpec + layout
+    ├── rpc.js                 # RPCClient + runAction + list query helper + typed errors
     ├── session.js             # SessionManager: uid, context, generation
-    ├── orm.js                 # RecordProxy: dirty tracking, onchange hooks, save/read
+    ├── orm.js                 # RecordProxy + DisplayNames (batch name_get cache)
     ├── action.js              # ActionManager: action stack, server action execution, dispatcher
     ├── registry.js            # Registry: safe-key component / field / renderer registries
+    ├── search.js              # SearchManager: search view domains, groupby, hash state
     └── loader.js              # ModuleLoader + Odoo-style define / require / patch / unpatch
 ```
 
-`WebApp.sdkAsset` serves `/web/sdk/<name>.js` from a strict eleven-file whitelist
+`WebApp.sdkAsset` serves `/web/sdk/<name>.js` from a strict twelve-file whitelist
 under `addons/web/static/sdk/`, returning `application/javascript; charset=utf-8`
 or 404 for unknown modules. `index.html` loads the SDK scripts with `defer` in
 dependency order before `/web/app.js`; `window.jodooSDK` is the only channel
 between SDK and app. Dependency direction is one way: the semantic core
-(`bus`, `expr`, `domain`, `modifiers`, `arch`) has no RPC dependency; transport
+(`bus`, `expr`, `domain`, `modifiers`, `arch`, `search`) has no RPC dependency; transport
 and state (`rpc`, `session`, `orm`, `action`, `registry`) consume the core;
 `loader.js` provides the Odoo-style module/patch layer; and `app.js` consumes
 all of them while exposing `window.jodoo` and `window.jodooComponents` unchanged
 for addon components such as `todo.board`.
 
 `ArchCompiler.compile` converts each view `<arch>` into a semantic JSON IR once
-and caches it, so renderers never parse XML directly. `ArchCompiler.buttons` and
-`ArchCompiler.fields` read object buttons and field order from the IR, and
-`Modifier.evaluate` applies record-aware `invisible` / `readonly` / `required`
-modifiers before rendering. View renderers (`list`, `form`, `search`, `kanban`,
-`graph`, `pivot`, `calendar`, `dashboard`) and field widgets are registered in
-`sdk.registry.renderer` and `sdk.registry.field`; form edits go through
-`RecordProxy` with dirty tracking, onchange hooks and `save()` delegation to
-`RPCClient.callKw`.
+and caches it, so renderers never parse XML directly. `ArchCompiler.buttons`,
+`ArchCompiler.fields`, `ArchCompiler.searchSpec` and `ArchCompiler.layout` read
+object buttons, field order, search view filters/groupbys and grouped form
+layout from the IR, and `Modifier.evaluate` applies record-aware `invisible` /
+`readonly` / `required` modifiers before rendering and on every field change.
+View renderers (`list`, `form`, `search`, `kanban`, `graph`, `pivot`, `calendar`,
+`dashboard`) and field widgets are registered in `sdk.registry.renderer` and
+`sdk.registry.field`; form edits go through `RecordProxy` with dirty tracking,
+onchange hooks and `save()` delegation to `RPCClient.callKw`, while
+`DisplayNames` resolves relational labels through `name_get`.
+
+`run-js-tests.sh` executes `test/js/*.test.js` with Node's built-in `node:test`
+and `node:assert` (no third-party packages) as the second stage of the unified
+`./run-tests.sh` gate. The suite loads the SDK against a minimal DOM/XML reader
+and covers expression/domain/modifier evaluation, arch IR and layout, RPC
+client, session, record proxy, display names, action manager, module loader and
+patching, search view semantics, and browser asset contracts.
 
 **Boundaries**: IR compilation happens on first client consumption of the view
 descriptor rather than ahead of time on the server; QWeb directives are limited
 to `t-if`, `t-foreach` and `t-as`; there is no Vue/OWL runtime, WebSocket bus,
-or server-side `onchange` RPC pipeline. Server actions remain non-executable.
+or server-side `onchange` RPC pipeline; modifier evaluation and `RecordProxy`
+onchange hooks are client-side only.
 
 ## 8. Odoo-style `define` and `patch`
 
