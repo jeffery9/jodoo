@@ -6,7 +6,7 @@
 
 ```bash
 cd /Users/jeffery/Downloads/rust-odoo/jodoo
-./run-tests.sh                                   # 编译 src + test，运行全套 113 用例
+./run-tests.sh                                   # 编译 src + test，运行全套 127 用例
 ./run-tests.sh --filter ExprDomainTest --stack   # 按类名/方法名过滤，打印完整异常堆栈
 ./run-tests.sh --list                            # 列出全部用例
 ./run-tests.sh --quiet --json out-test/report.json
@@ -26,8 +26,8 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 
 | 路径 | 职责 |
 | :--- | :--- |
-| `src/jodoo/core/` | 17 个阶段 0 基线类平铺；`src/jodoo/core/meta/`、`src/jodoo/core/runtime/` 为阶段 1 增量分包（共 4 个新类）；目标子包与依赖方向见 §6.1 |
-| `test/jodoo/core/test/` | 零依赖 JUnit 风格框架（`Test`/`Before`/`After`/`Assert`/`TestRunner`/`Fixtures`/`TestSuite`）与 10 个测试类；`test/jodoo/core/runtime/` 为首个镜像分包测试 |
+| `src/jodoo/core/` | 17 个阶段 0 基线类平铺；`src/jodoo/core/meta/`、`src/jodoo/core/runtime/` 为阶段 1/2 增量分包（共 11 个新类，生产类合计 28 个）；目标子包与依赖方向见 §6.1 |
+| `test/jodoo/core/test/` | 零依赖 JUnit 风格框架（`Test`/`Before`/`After`/`Assert`/`TestRunner`/`Fixtures`/`TestSuite`）与 10 个测试类；`test/jodoo/core/runtime/` 为镜像分包测试（含纯 JDK 内存 JDBC 驱动桩 `FakeJdbc`） |
 | `run-tests.sh` | 一键编译与测试入口 |
 | `out/`、`out-test/` | 编译产物与 JSON 报告 `out-test/report.json`，不纳入手工编辑 |
 
@@ -42,6 +42,7 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 | 编解码与端点 | `Json`、`RpcServer` | 纯 JDK JSON 编解码；`/jsonrpc`（search_read/search/search_count/read_group/name_get/name_search/browse/read/create/write/unlink/fields_get/invoke，支持 `kwargs` 的 order/offset/limit/active_test/groupby/aggregates）、`/admin`（add_model 支持 inherit/inherits/abstract/rec_name、add_mixin/apply_mixin、add_field/add_fields/set_compute/add_constraint/add_inherits/get_models/get_fields）、`/health`；自省输出 `abstract`/`mixins`/`rec_name`/`inherit`/`inherits`/`proxy`/`related`/`ondelete`/`store` |
 | ORM 元数据（`jodoo.core.meta`） | `OnDelete` | `RESTRICT` / `SET_NULL` / `CASCADE`，Odoo 默认 m2o/m2m 为 `SET_NULL`、o2m 为 `CASCADE` |
 | ORM 层（`jodoo.core.runtime`） | `Query`、`RecordSet`、`ReadGroup` | `Query` 实现 active_test、order（含点路径）、offset/limit；`RecordSet` 为不可变 `(env, model, ids)`，支持 browse/exists/ensureOne/filtered/filteredDomain/sorted/mapped/集合运算/name_get/name_search/search/readGroup/invoke；`ReadGroup` 实现 groupby 与 sum/avg/min/max/count 聚合 |
+| 连接池与 JDBC 存储（`jodoo.core.runtime`） | `PoolConfig`、`PoolStats`、`PoolEntry`、`PooledConnection`、`ConnectionValidator`、`ConnectionPool`、`JdbcStore` | `ConnectionPool` 为纯 `java.sql` 连接池：`minIdle`/`maxSize`、公平等待与借用超时、idleTimeout/maxLifetime 驱逐（含后台 evictor）、`isValid`/`validationQuery` 校验、致命 SQLState 回收、生命周期指标；`PooledConnection` 以动态代理将 `close()` 转为归还；`JdbcStore` 以 `(model,id)+JSON 文本` 表实现无 DDL 的 `Store`，序列与显式 id 同步 |
 
 ## 3. 核心不变量
 
@@ -53,8 +54,9 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 6. **模块边界**：core 不硬编码业务模型，业务模块不绕过 `Env` 直写 `Store`；Java 包依赖单向无环（见 §6）。
 7. **抽象模型边界**：mixin 仅贡献元数据（字段/方法层/约束/`_inherits` 链接），不持有记录、不作为 comodel 或委托目标；抽象性不随 `_inherit` 传递给具体子类。
 8. **引用完整性与事务**：`unlink` 先按 o2m 的 `ondelete` 处理子记录，再处理外部 m2o/m2m 引用；`RESTRICT` 抛异常后整个 `Env` undo 日志回滚；`inTransaction` 提供显式原子边界。
+9. **连接生命周期**：借出的 JDBC 连接是代理，其 `close()` 只归还池而不关闭物理连接；物理连接仅在驱逐、校验失败或池关闭时销毁；`Store` 实现不绕过 `Env` 自行定义事务边界。
 
-## 4. 测试规划（11 个子系统，113 用例）
+## 4. 测试规划（12 个子系统，127 用例）
 
 | 测试类 | 覆盖边界 |
 | :--- | :--- |
@@ -68,6 +70,7 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 | `InheritanceTest` | `_inherit` 扩展/原型/多父混入/多级链与环检测；`_inherits` 代理读写、自动建父、多委托与链式委托、related 计算传播、动态 addInherits |
 | `MixinTest` | AbstractModel 不可实例化、原型/扩展继承 mixin、mixin 计算依赖宿主字段、多 mixin 顺序与 super 链、嵌套 mixin、mixin 携带 `_inherits`、非法引用拒绝、动态 addMixin/applyMixin 与回填 |
 | `OrmTest`（`jodoo.core.runtime`） | RecordSet 基本操作与集合运算、Query active_test/order/offset/limit、like 通配符与 `=?`、read_group 聚合、ondelete 级联/置空/拒绝、m2m 关系、非存储计算字段、name_get/name_search、显式事务回滚 |
+| `ConnectionPoolTest`（`jodoo.core.runtime`） | 配置校验、DriverManager 借还复用、maxSize 与超时、并发借用、idleTimeout/maxLifetime/后台驱逐、validationQuery、致命 SQLState 回收、优雅关闭、统计快照、创建失败恢复、JdbcStore 与 Env 集成及跨池持久化（基于纯 JDK `FakeJdbc`） |
 | `RpcServerTest` | `/jsonrpc` 全方法（含 kwargs 与 ORM 查询 API）、`/admin` 全动作（含 inherit/inherits/abstract/mixin）、`/health`、错误 400 与 server 存活 |
 
 编写新测试时：使用 `@Test` 标注用例、`@Before`/`@After` 做隔离与清理、公共模型集统一放 `Fixtures`（**唯一 fixture 源**），通过 `Assert` 断言；不要用 `System.exit`。
@@ -79,7 +82,8 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 - 跨模型点路径依赖（如 `parent_id.name`）的**父字段变更尚未触发子模型计算**；当前触发覆盖同模型根关系变化、o2m 反向传播，以及 `_inherits` 代理字段的 related 传播。
 - mixin 的 `_inherit` 父链可被乱序声明（由 `byTarget` 统一解析），但具体原型继承仍要求父模型及其扩展先于子模型登记；`RegistryManager` 尚无删除模型/字段或撤销 `_inherits` 的 API。
 - mixin 的 `abstract` 只由定义声明决定，`Model.mixins()` 返回完整抽象祖先链；mixin 上的计算表达式与约束在具体宿主模型的字段上下文中解析，抽象模型本身不计算 rank/trigger。
-- 内存存储、无 ACL/记录规则、无 Python 转译器；计算规则使用内置 `Expr` DSL 而非编译 Java/Python 源码。
+- 存储可选 `MemoryStore` 或 `JdbcStore`（经 `ConnectionPool` 借用标准 JDBC 连接，表结构为通用 `(model,id,data)` 与序列，无需按模型 DDL）；`JdbcStore` 在同 JVM 内以 `synchronized` 保证 put/nextId 原子性，跨进程并发需数据库级 upsert/序列；`Env` 的 undo 日志仍是事务边界，而非数据库事务。
+- 无 ACL/记录规则、无 Python 转译器；计算规则使用内置 `Expr` DSL 而非编译 Java/Python 源码。
 - `MANY2MANY` 以记录内 id 列表存储，不自动维护反向 `inverse` 字段（关系表对称同步待实现）；`ondelete` 在删除时传播，不由数据库外键执行。
 
 ## 6. 模块化要求
@@ -88,13 +92,13 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 
 ### 6.1 Java 代码组织的模块化
 
-**目标包结构**：当前 `src/jodoo/core/` 平铺于单一包，视为阶段 0 基线；**新增生产类必须先落到目标子包**，存量类按 `meta → expr → runtime → http` 顺序增量迁移，每次迁移后全量回归。阶段 1 已落地 `jodoo.core.meta.OnDelete` 与 `jodoo.core.runtime.{Query,RecordSet,ReadGroup}`；由于根包 `Env` 尚未迁移，当前与 `runtime` 存在过渡期双向引用，须在 `Env` 迁入 `runtime`、`Expr/Domain/Values` 迁入 `expr` 后按下方依赖方向解除。
+**目标包结构**：当前 `src/jodoo/core/` 平铺于单一包，视为阶段 0 基线；**新增生产类必须先落到目标子包**，存量类按 `meta → expr → runtime → http` 顺序增量迁移，每次迁移后全量回归。阶段 1 落地 `jodoo.core.meta.OnDelete` 与 `jodoo.core.runtime.{Query,RecordSet,ReadGroup}`，阶段 2 落地 `jodoo.core.runtime.{PoolConfig,PoolStats,PoolEntry,PooledConnection,ConnectionValidator,ConnectionPool,JdbcStore}`；由于根包 `Env` 尚未迁移，当前与 `runtime` 存在过渡期双向引用，须在 `Env` 迁入 `runtime`、`Expr/Domain/Values` 迁入 `expr` 后按下方依赖方向解除。
 
 | 目标包 | 职责 | 归属类 |
 | :--- | :--- | :--- |
 | `jodoo.core.meta` | 元数据声明、继承解析、代际发布 | `FieldType`、`FieldDef`、`ModelDef`、`Model`、`Constraint`、`Method`、`Registry`、`RegistryManager` |
 | `jodoo.core.expr` | 表达式与查询求值 | `Expr`、`Domain`、`Values` |
-| `jodoo.core.runtime` | 事务执行、方法链、存储适配 | `Env`、`Call`、`Store`、`MemoryStore` |
+| `jodoo.core.runtime` | 事务执行、方法链、存储适配、连接池 | `Env`、`Call`、`Store`、`MemoryStore`、`PoolConfig`、`PoolStats`、`PoolEntry`、`PooledConnection`、`ConnectionValidator`、`ConnectionPool`、`JdbcStore` |
 | `jodoo.core.http` | JSON 编解码与传输适配 | `Json`、`RpcServer` |
 
 **依赖方向（单向，禁止包间环）**：

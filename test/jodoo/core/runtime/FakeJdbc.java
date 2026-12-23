@@ -1,0 +1,238 @@
+package jodoo.core.runtime;
+
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.sql.Connection;
+import java.sql.Driver;
+import java.sql.DriverManager;
+import java.sql.DriverPropertyInfo;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.logging.Logger;
+
+/** Pure-JDK in-memory JDBC driver used to test {@link ConnectionPool} and {@link JdbcStore}. */
+final class FakeJdbc {
+    static final String PREFIX = "jdbc:jodoo-fake:";
+    private static final Map<String, Database> DBS = new ConcurrentHashMap<>();
+
+    static {
+        try { DriverManager.registerDriver(new Driver()); }
+        catch (SQLException e) { throw new ExceptionInInitializerError(e); }
+    }
+
+    static Database db(String url) {
+        return DBS.computeIfAbsent(url.substring(PREFIX.length()), k -> new Database());
+    }
+
+    static void resetAll() { DBS.clear(); }
+
+    static final class Database {
+        final Map<String, Map<Integer, String>> records = new ConcurrentHashMap<>();
+        final Map<String, AtomicInteger> seq = new ConcurrentHashMap<>();
+        final AtomicInteger created = new AtomicInteger();
+        final AtomicInteger closed = new AtomicInteger();
+        final AtomicInteger active = new AtomicInteger();
+        volatile boolean valid = true;
+        volatile String fatalMessage;
+
+        void reset() {
+            records.clear();
+            seq.clear();
+            created.set(0);
+            closed.set(0);
+            active.set(0);
+            valid = true;
+            fatalMessage = null;
+        }
+    }
+
+    public static final class Driver implements java.sql.Driver {
+        @Override public Connection connect(String url, Properties info) throws SQLException {
+            if (!acceptsURL(url)) return null;
+            Database db = db(url);
+            db.created.incrementAndGet();
+            db.active.incrementAndGet();
+            return connection(db);
+        }
+        @Override public boolean acceptsURL(String url) { return url != null && url.startsWith(PREFIX); }
+        @Override public DriverPropertyInfo[] getPropertyInfo(String url, Properties info) {
+            return new DriverPropertyInfo[0];
+        }
+        @Override public int getMajorVersion() { return 1; }
+        @Override public int getMinorVersion() { return 0; }
+        @Override public boolean jdbcCompliant() { return false; }
+        @Override public Logger getParentLogger() { return Logger.getGlobal(); }
+    }
+
+    private static Connection connection(Database db) {
+        AtomicBoolean isClosed = new AtomicBoolean();
+        return proxy(Connection.class, (p, m, args) -> {
+            String name = m.getName();
+            switch (name) {
+                case "close":
+                    if (isClosed.compareAndSet(false, true)) {
+                        db.closed.incrementAndGet();
+                        db.active.decrementAndGet();
+                    }
+                    return null;
+                case "isClosed": return isClosed.get();
+                case "isValid": return db.valid && !isClosed.get();
+                case "unwrap": return m.getReturnType().cast(p);
+                case "isWrapperFor": return false;
+                case "prepareStatement":
+                    ensure(db, isClosed);
+                    return prepared(db, (String) args[0], isClosed);
+                case "createStatement": return statement(db, isClosed);
+                case "toString": return "FakeConnection[" + db.created.get() + "]";
+                default: return stub(m);
+            }
+        });
+    }
+
+    private static Statement statement(Database db, AtomicBoolean closed) {
+        return proxy(Statement.class, (p, m, args) -> {
+            switch (m.getName()) {
+                case "execute":
+                    ensure(db, closed);
+                    invalidValidation(db, (String) args[0]);
+                    run(db, (String) args[0], new Object[0]);
+                    return false;
+                case "executeUpdate":
+                    ensure(db, closed);
+                    invalidValidation(db, (String) args[0]);
+                    return run(db, (String) args[0], new Object[0]);
+                case "executeQuery":
+                    ensure(db, closed);
+                    String sql = (String) args[0];
+                    if (sql.equals("SELECT 1")) return result(List.of("1"));
+                    return result(List.of());
+                case "close": return null;
+                case "isClosed": return closed.get();
+                default: return stub(m);
+            }
+        });
+    }
+
+    private static PreparedStatement prepared(Database db, String sql, AtomicBoolean closed) {
+        Object[] params = new Object[8];
+        return proxy(PreparedStatement.class, (p, m, args) -> {
+            switch (m.getName()) {
+                case "setString":
+                case "setInt":
+                case "setObject":
+                    params[(Integer) args[0] - 1] = args[1];
+                    return null;
+                case "executeUpdate":
+                case "execute":
+                    ensure(db, closed);
+                    return run(db, sql, params);
+                case "executeQuery":
+                    ensure(db, closed);
+                    return result(query(db, sql, params));
+                case "close": return null;
+                case "isClosed": return closed.get();
+                default: return stub(m);
+            }
+        });
+    }
+
+    private static void ensure(Database db, AtomicBoolean closed) throws SQLException {
+        if (closed.get()) throw new SQLException("connection is closed", "08003");
+        if (db.fatalMessage != null) throw new SQLException(db.fatalMessage, "08006");
+    }
+
+    private static void invalidValidation(Database db, String sql) throws SQLException {
+        if (sql.equals("SELECT 1") && !db.valid)
+            throw new SQLException("validation query failed", "08006");
+    }
+
+    private static List<String> query(Database db, String sql, Object[] params) throws SQLException {
+        invalidValidation(db, sql);
+        if (sql.startsWith("SELECT data FROM jodoo_record")) {
+            String data = db.records.getOrDefault(str(params[0]), new LinkedHashMap<>()).get(num(params[1]));
+            return data == null ? List.of() : List.of(data);
+        }
+        if (sql.startsWith("SELECT last_id FROM jodoo_seq")) {
+            AtomicInteger v = db.seq.get(str(params[0]));
+            return v == null ? List.of() : List.of(String.valueOf(v.get()));
+        }
+        if (sql.startsWith("SELECT id FROM jodoo_record")) {
+            Map<Integer, String> table = db.records.get(str(params[0]));
+            List<String> out = new ArrayList<>();
+            if (table != null) for (int id : table.keySet()) out.add(String.valueOf(id));
+            return out;
+        }
+        if (sql.equals("SELECT 1")) return List.of("1");
+        throw new SQLException("unsupported query: " + sql);
+    }
+
+    private static int run(Database db, String sql, Object[] params) throws SQLException {
+        if (sql.startsWith("CREATE TABLE")) return 0;
+        if (sql.startsWith("UPDATE jodoo_record SET data=?")) {
+            Map<Integer, String> table = db.records.get(str(params[1]));
+            if (table == null || !table.containsKey(num(params[2]))) return 0;
+            table.put(num(params[2]), str(params[0]));
+            return 1;
+        }
+        if (sql.startsWith("INSERT INTO jodoo_record")) {
+            db.records.computeIfAbsent(str(params[0]), k -> new LinkedHashMap<>())
+                    .put(num(params[1]), str(params[2]));
+            return 1;
+        }
+        if (sql.startsWith("INSERT INTO jodoo_seq")) {
+            db.seq.put(str(params[0]), new AtomicInteger(num(params[1])));
+            return 1;
+        }
+        if (sql.startsWith("UPDATE jodoo_seq SET last_id=?")) {
+            AtomicInteger v = db.seq.get(str(params[1]));
+            if (v == null) return 0;
+            v.set(num(params[0]));
+            return 1;
+        }
+        if (sql.startsWith("DELETE FROM jodoo_record")) {
+            Map<Integer, String> table = db.records.get(str(params[0]));
+            return table == null || table.remove(num(params[1])) == null ? 0 : 1;
+        }
+        if (sql.equals("SELECT 1")) return 0;
+        throw new SQLException("unsupported statement: " + sql);
+    }
+
+    private static String str(Object o) { return o == null ? null : String.valueOf(o); }
+    private static int num(Object o) { return o instanceof Number n ? n.intValue() : Integer.parseInt(String.valueOf(o)); }
+
+    private static ResultSet result(List<String> column1) {
+        int[] idx = {-1};
+        return proxy(ResultSet.class, (p, m, args) -> {
+            switch (m.getName()) {
+                case "next": return ++idx[0] < column1.size();
+                case "getString": return idx[0] < 0 || idx[0] >= column1.size() ? null : column1.get(idx[0]);
+                case "getInt": return idx[0] < 0 || idx[0] >= column1.size() ? 0 : Integer.parseInt(column1.get(idx[0]));
+                case "close": return null;
+                default: return stub(m);
+            }
+        });
+    }
+
+    private static <T> T proxy(Class<T> iface, InvocationHandler handler) {
+        return iface.cast(Proxy.newProxyInstance(iface.getClassLoader(), new Class<?>[]{iface}, handler));
+    }
+
+    private static Object stub(Method m) {
+        Class<?> r = m.getReturnType();
+        if (r == boolean.class) return false;
+        if (r == int.class) return 0;
+        if (r == long.class) return 0L;
+        return null;
+    }
+}

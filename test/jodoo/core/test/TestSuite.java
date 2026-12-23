@@ -17,6 +17,7 @@ public final class TestSuite {
             InheritanceTest.class,
             MixinTest.class,
             jodoo.core.runtime.OrmTest.class,
+            jodoo.core.runtime.ConnectionPoolTest.class,
             RpcServerTest.class
     );
 }

@@ -1,0 +1,171 @@
+package jodoo.core.runtime;
+
+import jodoo.core.Json;
+import jodoo.core.Store;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * JDBC-backed {@link Store} for dynamic models without DDL per model.
+ * Each record is stored as a JSON text row keyed by (model, id), so any
+ * JDBC database with VARCHAR/TEXT support can host arbitrary runtime models.
+ * All writes go through {@link ConnectionPool}; {@code Env} undo logs remain
+ * the transaction boundary, so rollback replays inverse store operations.
+ */
+public final class JdbcStore implements Store {
+    private final ConnectionPool pool;
+
+    public JdbcStore(ConnectionPool pool) {
+        this.pool = java.util.Objects.requireNonNull(pool, "pool");
+        initSchema();
+    }
+
+    public ConnectionPool pool() { return pool; }
+
+    private void initSchema() {
+        try (Connection c = pool.borrow(); Statement st = c.createStatement()) {
+            st.execute("CREATE TABLE IF NOT EXISTS jodoo_record ("
+                    + "model VARCHAR(255) NOT NULL, id INTEGER NOT NULL, "
+                    + "data TEXT NOT NULL, PRIMARY KEY (model, id))");
+            st.execute("CREATE TABLE IF NOT EXISTS jodoo_seq ("
+                    + "model VARCHAR(255) NOT NULL PRIMARY KEY, last_id INTEGER NOT NULL)");
+        } catch (SQLException e) {
+            throw new IllegalStateException("failed to initialize jodoo schema", e);
+        }
+    }
+
+    @Override
+    public synchronized Map<String, Object> get(String model, int id) {
+        try (Connection c = pool.borrow();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT data FROM jodoo_record WHERE model=? AND id=?")) {
+            ps.setString(1, model);
+            ps.setInt(2, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) return null;
+                return new LinkedHashMap<>(Json.object(rs.getString(1)));
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("get " + model + "#" + id, e);
+        }
+    }
+
+    @Override
+    public synchronized void put(String model, int id, Map<String, Object> row) {
+        String json = Json.stringify(row);
+        try (Connection c = pool.borrow()) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE jodoo_record SET data=? WHERE model=? AND id=?")) {
+                ps.setString(1, json);
+                ps.setString(2, model);
+                ps.setInt(3, id);
+                if (ps.executeUpdate() > 0) return;
+            }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "INSERT INTO jodoo_record (model, id, data) VALUES (?, ?, ?)")) {
+                ps.setString(1, model);
+                ps.setInt(2, id);
+                ps.setString(3, json);
+                ps.executeUpdate();
+            }
+            advanceSequence(c, model, id);
+        } catch (SQLException e) {
+            throw new IllegalStateException("put " + model + "#" + id, e);
+        }
+    }
+
+    /** Mirrors MemoryStore.put by keeping the sequence above any explicit id. */
+    private void advanceSequence(Connection c, String model, int id) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT last_id FROM jodoo_seq WHERE model=?")) {
+            ps.setString(1, model);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    try (PreparedStatement ins = c.prepareStatement(
+                            "INSERT INTO jodoo_seq (model, last_id) VALUES (?, ?)")) {
+                        ins.setString(1, model);
+                        ins.setInt(2, id);
+                        ins.executeUpdate();
+                    }
+                } else if (rs.getInt(1) < id) {
+                    try (PreparedStatement upd = c.prepareStatement(
+                            "UPDATE jodoo_seq SET last_id=? WHERE model=?")) {
+                        upd.setInt(1, id);
+                        upd.setString(2, model);
+                        upd.executeUpdate();
+                    }
+                }
+            }
+        }
+    }
+
+    @Override
+    public synchronized int nextId(String model) {
+        try (Connection c = pool.borrow()) {
+            int last;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT last_id FROM jodoo_seq WHERE model=?")) {
+                ps.setString(1, model);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        try (PreparedStatement ins = c.prepareStatement(
+                                "INSERT INTO jodoo_seq (model, last_id) VALUES (?, ?)")) {
+                            ins.setString(1, model);
+                            ins.setInt(2, 1);
+                            ins.executeUpdate();
+                        }
+                        return 1;
+                    }
+                    last = rs.getInt(1);
+                }
+            }
+            int next = last + 1;
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE jodoo_seq SET last_id=? WHERE model=?")) {
+                ps.setInt(1, next);
+                ps.setString(2, model);
+                ps.executeUpdate();
+            }
+            return next;
+        } catch (SQLException e) {
+            throw new IllegalStateException("nextId " + model, e);
+        }
+    }
+
+    @Override
+    public synchronized List<Integer> ids(String model) {
+        List<Integer> out = new ArrayList<>();
+        try (Connection c = pool.borrow();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT id FROM jodoo_record WHERE model=? ORDER BY id")) {
+            ps.setString(1, model);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) out.add(rs.getInt(1));
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("ids " + model, e);
+        }
+        return out;
+    }
+
+    @Override
+    public synchronized void delete(String model, int id) {
+        try (Connection c = pool.borrow();
+             PreparedStatement ps = c.prepareStatement(
+                     "DELETE FROM jodoo_record WHERE model=? AND id=?")) {
+            ps.setString(1, model);
+            ps.setInt(2, id);
+            ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("delete " + model + "#" + id, e);
+        }
+    }
+}
