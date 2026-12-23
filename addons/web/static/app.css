@@ -34,6 +34,13 @@ button{cursor:pointer}
 .search-bar input{min-width:180px}
 .chip{border:1px solid var(--border);border-radius:999px;background:var(--panel);padding:4px 10px;font-size:12px;color:var(--muted)}
 .chip:hover{border-color:var(--accent);color:var(--accent-ink)}
+.chip.active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.is-hidden{display:none}
+.form-group{margin-bottom:14px}
+.group-label{margin:0 0 10px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.card-meta{font-size:11px;color:var(--muted);margin-top:3px}
+.group-row{background:var(--panel);font-weight:600}
+.inner-table td:first-child{padding-left:28px}
 .view-switcher{display:flex;gap:4px;margin-bottom:12px;border-bottom:1px solid var(--border)}
 .view-switcher button{border:0;border-bottom:2px solid transparent;background:transparent;color:var(--muted);padding:6px 12px;text-transform:capitalize}
 .view-switcher button.active{color:var(--accent-ink);border-bottom-color:var(--accent);font-weight:600}
