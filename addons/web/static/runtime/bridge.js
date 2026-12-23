@@ -1,0 +1,100 @@
+(function () {
+  "use strict";
+  const runtime = window.jodooRuntime = window.jodooRuntime || {};
+  const sdk = window.jodooSDK;
+
+  const REGISTRY_BY_KIND = {
+    field: () => runtime.widgetRegistry,
+    fields: () => runtime.widgetRegistry,
+    view: () => runtime.viewRegistry,
+    views: () => runtime.viewRegistry,
+    renderer: () => runtime.rendererRegistry,
+    renderers: () => runtime.rendererRegistry,
+    action: () => runtime.actionRegistry,
+    actions: () => runtime.actionRegistry,
+    view_widget: () => runtime.viewWidgetRegistry,
+    viewWidget: () => runtime.viewWidgetRegistry,
+    error_handler: () => runtime.errorHandlerRegistry,
+    errorHandler: () => runtime.errorHandlerRegistry,
+    formatter: () => runtime.formatterRegistry,
+    formatters: () => runtime.formatterRegistry
+  };
+
+  function dispatchRegister(kind, name, value, options) {
+    if (typeof name !== "string" || !name || value === undefined || value === null) return false;
+    if (kind === "shell" || kind === "shell_surface" || kind === "surface")
+      return runtime.registerShellSurface(name, value, options);
+    const registry = REGISTRY_BY_KIND[kind] && REGISTRY_BY_KIND[kind]();
+    if (!registry) return false;
+    registry.add(name, value, options);
+    return true;
+  }
+
+  /** Installs the addon extension bridge on window.jodooBridge with queued-call flush. */
+  function installAddonBridge(target, services) {
+    const host = target || window;
+    const svc = services || {};
+    const bus = svc.bus || new sdk.EventBus();
+    const actions = svc.actions || null;
+    const client = svc.client || null;
+    const existing = host.jodooBridge || {};
+
+    const api = {
+      version: "1.0.0.0.0",
+      _ready: true,
+      get runtime() { return runtime; },
+      register: dispatchRegister,
+      registerField: (name, value, options) => dispatchRegister("field", name, value, options),
+      registerView: (name, value, options) => dispatchRegister("view", name, value, options),
+      registerRenderer: (name, value, options) => dispatchRegister("renderer", name, value, options),
+      registerAction: (name, value, options) => dispatchRegister("action", name, value, options),
+      registerViewWidget: (name, value, options) => dispatchRegister("view_widget", name, value, options),
+      registerErrorHandler: (name, value, options) => dispatchRegister("error_handler", name, value, options),
+      registerFormatter: (name, value, options) => dispatchRegister("formatter", name, value, options),
+      registerShellSurface: (id, entry, options) => runtime.registerShellSurface(id, entry, options),
+      shell: {
+        surfaces: runtime.SHELL_SURFACES,
+        coreSurfaces: runtime.CORE_SHELL_SURFACES,
+        registry: runtime.shellSurfaceRegistry,
+        register: runtime.registerShellSurface,
+        has: runtime.isShellSurfaceImplemented,
+        missingCore: runtime.missingCoreShellSurfaces
+      },
+      onBusEvent: (name, handler) => bus.on(name, handler),
+      emitBusEvent: (name, payload) => bus.emit(name, payload),
+      action: {
+        doAction: (action) => actions ? actions.doAction(action) : Promise.resolve(null),
+        loadAction: (params) => actions ? actions.loadAction(params) : Promise.resolve(null),
+        registerActionHandler: (type, handler) => actions ? actions.registerActionHandler(type, handler) : null,
+        unregisterActionHandler: (type) => actions ? actions.handlers.delete(type) : false,
+        doActionButton(params) {
+          const p = params || {};
+          if (!client || !p.model || !p.method)
+            return Promise.reject(new Error("doActionButton requires model and method"));
+          return client.callKw(p.model, p.method, [p.active_ids || [], p.args || []],
+            { context: p.context || {} });
+        },
+        get currentAction() { return actions ? actions.currentAction : null; },
+        get breadcrumbs() { return actions ? actions.breadcrumbs : []; }
+      }
+    };
+    const bridge = Object.assign({}, existing, api);
+    const queue = Array.isArray(existing._queue) ? existing._queue : [];
+    for (const entry of queue) {
+      try {
+        if (entry && entry.kind === "register" && Array.isArray(entry.args))
+          dispatchRegister.apply(null, entry.args);
+        else if (entry && entry.kind === "bus" && Array.isArray(entry.args)
+            && typeof entry.args[1] === "function")
+          bus.on(entry.args[0], entry.args[1]);
+      } catch (e) { /* a malformed queued extension must never block startup */ }
+    }
+    bridge._queue = [];
+    host.jodooBridge = bridge;
+    if (host.odoo && typeof host.odoo === "object") host.odoo.webclient = bridge;
+    return bridge;
+  }
+
+  runtime.installAddonBridge = installAddonBridge;
+  runtime.dispatchRegister = dispatchRegister;
+})();

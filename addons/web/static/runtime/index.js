@@ -1,0 +1,14 @@
+(function () {
+  "use strict";
+  const runtime = window.jodooRuntime;
+  const sdk = window.jodooSDK;
+  if (!runtime || !sdk) throw new Error("jodoo runtime requires the semantic SDK");
+
+  /** Convenience factory creating a ViewBuilder bound to the shell service container. */
+  runtime.createViewBuilder = function createViewBuilder(env) {
+    return new runtime.ViewBuilder(env);
+  };
+
+  if (typeof sdk.define === "function")
+    sdk.define("web.runtime", [], () => runtime);
+})();

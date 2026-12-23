@@ -56,6 +56,11 @@ public final class WebApp {
             "rpc.js", "session.js", "orm.js", "onchange.js", "action.js", "registry.js",
             "search.js", "shell.js", "wasm.js", "loader.js");
 
+    private static final Set<String> RUNTIME_MODULES = Set.of(
+            "component.js", "registry.js", "widgets.js", "view.js", "shell.js", "menu.js",
+            "search-view.js", "list-view.js", "form-view.js", "kanban-view.js",
+            "chart-view.js", "bridge.js", "index.js");
+
     final RegistryManager manager;
     private final Store store;
     private final ModuleManager modules;
@@ -109,7 +114,9 @@ public final class WebApp {
                  "/web/dataset/read_group"
                     -> protocol.handle(method, path, query, body);
             default -> path != null && path.startsWith("/web/sdk/")
-                    ? sdkAsset(method, path) : addonAsset(method, path);
+                    ? sdkAsset(method, path)
+                    : path != null && path.startsWith("/web/runtime/")
+                        ? runtimeAsset(method, path) : addonAsset(method, path);
         };
     }
 
@@ -120,6 +127,16 @@ public final class WebApp {
             return json(404, Map.of("error", "unknown sdk module"));
         return readOnly(method, () -> new Response(200, JS,
                 AddonPackage.text(WebBackend.NAME, "static/sdk/" + file)));
+    }
+
+    /** Serves framework-free runtime component and view modules from a strict whitelist. */
+    private Response runtimeAsset(String method, String path) {
+        String file = path.substring("/web/runtime/".length());
+        if (!RUNTIME_MODULES.contains(file)
+                || !AddonPackage.exists(WebBackend.NAME, "static/runtime/" + file))
+            return json(404, Map.of("error", "unknown runtime module"));
+        return readOnly(method, () -> new Response(200, JS,
+                AddonPackage.text(WebBackend.NAME, "static/runtime/" + file)));
     }
 
     /** Serves static assets belonging to installed addon packages under {@code addons/}. */

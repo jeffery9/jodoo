@@ -1,14 +1,16 @@
 (function () {
   "use strict";
   const sdk = window.jodooSDK;
+  const runtime = window.jodooRuntime;
   if (!sdk) throw new Error("jodoo semantic SDK is not loaded");
+  if (!runtime) throw new Error("jodoo runtime is not loaded");
 
   const params = new URLSearchParams(window.location.search);
-  let initialUid = Number(params.get("uid")) || Number(localStorage.getItem("jodoo_uid")) || 1;
+  const initialUid = Number(params.get("uid")) || Number(localStorage.getItem("jodoo_uid")) || 1;
   const $ = (id) => document.getElementById(id);
-  const escapeHtml = (v) => String(v == null ? "" : v)
-    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  const escapeHtml = runtime.escapeHtml;
+
+  /* --- Shell-level semantic services (no view rendering lives here) --- */
   const bus = new sdk.EventBus();
   const client = new sdk.RPCClient({ uid: initialUid });
   const session = new sdk.SessionManager(client, bus);
@@ -37,6 +39,8 @@
   shell.register("controlPanel", "search", (ctx) => ctx.model ? "search:" + ctx.model : "");
   shell.register("workspace", "content", (ctx) => ctx.viewType || "apps");
   shell.register("statusBar", "generation", (ctx) => "generation:" + (ctx.generation || 0));
+  const bridge = runtime.installAddonBridge(window, { bus, actions, client });
+
   const state = {
     session: {}, menus: {}, apps: [], generation: 0,
     activeApp: null, tabs: [], activeTab: null, action: null,
@@ -46,6 +50,15 @@
     search: search, names: names, renderToken: 0, expandedGroups: new Set(),
     calendarMonth: null
   };
+
+  let menuTree = new runtime.MenuTree({});
+  const viewBuilder = runtime.createViewBuilder(services);
+  const formBuilder = new runtime.ViewBuilder(services);
+  const searchView = new runtime.SearchView({
+    env: services, state, search, names, client, session,
+    notify: (m, l) => notify(m, l), renderActiveView: () => renderActiveView()
+  }, services);
+  searchView.mount($("search-bar"));
 
   /** SDK contracts for addon components and browser shell. */
   const components = Object.create(null);
@@ -60,8 +73,12 @@
     get(tag) { return components[tag] || null; }
   };
 
+  const notifications = [];
   function notify(message, level) {
-    bus.emit("notify", { message: String(message), level: level || "info" });
+    const entry = { message: String(message), level: level || "info", at: Date.now() };
+    notifications.push(entry);
+    if (notifications.length > 50) notifications.shift();
+    bus.emit("notify", entry);
   }
   bus.on("notify", (entry) => {
     const box = $("notifications");
@@ -71,13 +88,27 @@
     item.textContent = entry.message;
     box.appendChild(item);
     setTimeout(() => item.remove(), 4000);
+    const badge = $("notification-count");
+    if (badge) badge.textContent = String(notifications.length);
   });
   function fail(e) { notify(e && e.message ? e.message : e, "error"); }
   bus.on("onchange:warning", (w) => {
     notify(w && (w.message || w.title) ? (w.message || w.title) : "Warning", "warn");
   });
+  bus.on("download", (file) => {
+    if (typeof Blob === "function" && typeof URL !== "undefined" && URL.createObjectURL) {
+      const url = URL.createObjectURL(new Blob([file.content], { type: file.mime }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = file.filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    notify("Exported " + file.filename, "ok");
+  });
 
-  /** Thin compatibility facade over the SDK RPC client. */
   function noteGeneration(gen) {
     if (!gen) return;
     if (session.generation && Number(gen) !== Number(session.generation)) {
@@ -120,10 +151,22 @@
   };
   function controller(method, path, body) { return client.controller(method, path, body); }
 
+  function viewContext() {
+    return {
+      model: state.model, env: services, state, fields: state.fields, views: state.views,
+      ir: state.ir, irByType: state.ir, domain: state.domain, viewType: state.viewType,
+      search, names, client, dataset, actions, session, notify, fail,
+      openForm, openAction: loadAction, renderActiveView, notifications
+    };
+  }
+
   window.jodoo = {
     escapeHtml, notify, api, post, rpc, dataset, controller,
-    openForm, refreshRecords, renderActiveView,
-    sdk, bus, actions, session, client, search, names, onchangeManager, registry: sdk.registry,
+    openForm, refreshRecords: (token) => viewBuilder.current()
+      ? viewBuilder.current().refreshRecords(token) : Promise.resolve(null),
+    renderActiveView,
+    sdk, runtime, bridge, viewBuilder, formBuilder,
+    bus, actions, session, client, search, names, onchangeManager, registry: sdk.registry,
     services, shell, theme, palette, drawer, wasmDomain,
     define: sdk.define, require: sdk.require, patch: sdk.patch, unpatch: sdk.unpatch,
     get state() { return state; }
@@ -138,88 +181,12 @@
   sdk.define("web.onchange", [], () => onchangeManager);
   sdk.define("web.actions", [], () => actions);
   sdk.define("web.registry", [], () => sdk.registry);
-  sdk.define("web.fields", [], () => sdk.registry.field);
-  sdk.define("web.renderers", [], () => sdk.registry.renderer);
+  sdk.define("web.fields", [], () => runtime.widgets);
+  sdk.define("web.renderers", [], () => runtime.viewRegistry);
   sdk.define("web.core", [], () => ({ bus, client, session, actions, registry: sdk.registry }));
   sdk.define("web.app", [], () => window.jodoo);
 
-  /* --- Field widget registry (dumb presentation, smart record proxy) --- */
-  const fieldRegistry = sdk.registry.field;
-  fieldRegistry.add("boolean", {
-    html(name, meta, value, ro) {
-      const checked = value === true || value === "true" || value === 1;
-      return '<input type="checkbox" name="' + escapeHtml(name) + '"' + (checked ? " checked" : "") + ro + ">";
-    },
-    read(el) { return el.checked; }
-  });
-  fieldRegistry.add("text", {
-    html(name, meta, value, ro) {
-      return '<textarea name="' + escapeHtml(name) + '"' + ro + ">" + escapeHtml(value) + "</textarea>";
-    },
-    read(el) { return el.value; }
-  });
-  fieldRegistry.add("html", {
-    html: (name, meta, value, ro) => fieldRegistry.get("text").html(name, meta, value, ro),
-    read: (el) => el.value
-  });
-  fieldRegistry.add("selection", {
-    html(name, meta, value, ro) {
-      const options = (meta.selection || []).map((s) =>
-        '<option value="' + escapeHtml(s[0]) + '"' + (String(value) === String(s[0]) ? " selected" : "") + ">"
-        + escapeHtml(s[1] || s[0]) + "</option>").join("");
-      return '<select name="' + escapeHtml(name) + '"' + ro + ">" + options + "</select>";
-    },
-    read(el) { return el.value; }
-  });
-  fieldRegistry.add("integer", {
-    html(name, meta, value, ro, req) {
-      return '<input type="number" step="1" name="' + escapeHtml(name) + '" value="'
-        + escapeHtml(value) + '"' + ro + req + ">";
-    },
-    read(el) { return el.value === "" ? null : Number(el.value); }
-  });
-  fieldRegistry.add("float", {
-    html(name, meta, value, ro, req) {
-      return '<input type="number" step="any" name="' + escapeHtml(name) + '" value="'
-        + escapeHtml(value) + '"' + ro + req + ">";
-    },
-    read(el) { return el.value === "" ? null : Number(el.value); }
-  });
-  fieldRegistry.add("date", {
-    html(name, meta, value, ro, req) {
-      return '<input type="date" name="' + escapeHtml(name) + '" value="'
-        + escapeHtml(String(value == null ? "" : value).slice(0, 10)) + '"' + ro + req + ">";
-    },
-    read(el) { return el.value; }
-  });
-  fieldRegistry.add("datetime", {
-    html(name, meta, value, ro, req) {
-      return '<input type="datetime-local" name="' + escapeHtml(name) + '" value="'
-        + escapeHtml(String(value == null ? "" : value).slice(0, 16)) + '"' + ro + req + ">";
-    },
-    read(el) { return el.value; }
-  });
-  fieldRegistry.add("char", {
-    html(name, meta, value, ro, req) {
-      return '<input type="text" name="' + escapeHtml(name) + '" value="'
-        + escapeHtml(value) + '"' + ro + req + ">";
-    },
-    read(el) { return el.value; }
-  });
-
-  function controlHtml(name, meta, value, readonly, required) {
-    const widget = fieldRegistry.get(meta.type) || fieldRegistry.get("char");
-    const ro = readonly || meta.readonly ? " disabled" : "";
-    const req = required || meta.required ? " required" : "";
-    return widget.html(name, meta, value == null ? "" : value, ro, req);
-  }
-  function readControl(el, meta) {
-    if (meta.type === "many2one") return el.value === "" ? null : Number(el.value);
-    const widget = fieldRegistry.get(meta.type) || fieldRegistry.get("char");
-    return widget.read(el);
-  }
-
-  /* --- Shell rendering --- */
+  /* --- Shell chrome --- */
   function renderApps() {
     const grid = $("apps");
     grid.innerHTML = state.apps.map((a, i) =>
@@ -254,9 +221,8 @@
       + '<span class="close" data-close="' + i + '">x</span></button>').join("");
     bar.querySelectorAll("button[data-tab]").forEach((el) => {
       el.addEventListener("click", (e) => {
-        if (e.target.dataset.close !== undefined) {
-          closeTab(Number(e.target.dataset.close));
-        } else {
+        if (e.target.dataset.close !== undefined) closeTab(Number(e.target.dataset.close));
+        else {
           state.activeTab = Number(el.dataset.tab);
           renderTabs();
           state.tabs[state.activeTab].render();
@@ -269,8 +235,10 @@
     state.tabs.splice(index, 1);
     state.activeTab = state.tabs.length ? Math.min(index, state.tabs.length - 1) : null;
     renderTabs();
-    if (state.activeTab == null) $("content").innerHTML = "";
-    else state.tabs[state.activeTab].render();
+    if (state.activeTab == null) {
+      viewBuilder.destroy();
+      $("content").innerHTML = "";
+    } else state.tabs[state.activeTab].render();
   }
   function openTab(title, renderer) {
     const index = state.tabs.length;
@@ -309,6 +277,7 @@
     const p = new URLSearchParams();
     if (state.action) p.set("action", state.action);
     if (state.model) p.set("model", state.model);
+    if (state.activeApp && state.activeApp.menuId) p.set("menu_id", String(state.activeApp.menuId));
     if (state.viewType) p.set("view", state.viewType);
     const s = search.serialize();
     if (s.text) p.set("text", s.text);
@@ -324,82 +293,9 @@
   function readHash() {
     return Object.fromEntries(new URLSearchParams((location.hash || "").replace(/^#/, "")));
   }
-  function aggregateOptions() {
-    const out = [{ value: "__count", label: "Count" }];
-    for (const [name, meta] of Object.entries(state.fields)) {
-      if (meta.type === "integer" || meta.type === "float")
-        for (const op of ["sum", "avg"])
-          out.push({ value: op + ":" + name, label: (meta.string || name) + " (" + op + ")" });
-    }
-    return out;
-  }
-  function aggregateSpec() {
-    const a = search.aggregate;
-    const index = a.indexOf(":");
-    return index < 0 ? [] : [a.slice(index + 1) + ":" + a.slice(0, index)];
-  }
-  function aggregateValue(row) {
-    const a = search.aggregate;
-    const index = a.indexOf(":");
-    return index < 0 ? row.__count : row[a.slice(index + 1) + ":" + a.slice(0, index)];
-  }
-
-  function renderSearchBar() {
-    const bar = $("search-bar");
-    const filters = search.spec.filters;
-    const groupbys = search.spec.groupbys;
-    const active = search.activeFilters;
-    bar.innerHTML = '<input id="search-input" placeholder="Search..." value="'
-      + escapeHtml(search.text) + '">' +
-      '<button type="button" id="search-apply">Search</button>' +
-      filters.map((f) =>
-        '<button type="button" class="chip' + (active.includes(f.name) ? " active" : "") + '"'
-        + ' data-filter="' + escapeHtml(f.name) + '">' + escapeHtml(f.string) + "</button>").join("") +
-      (active.length || search.text ? '<button type="button" id="clear-search">Clear</button>' : "") +
-      '<select id="group-by"><option value="">Group by</option>' +
-      groupbys.map((g) =>
-        '<option value="' + escapeHtml(g.name) + '"' + (search.groupby === g.name ? " selected" : "") + ">"
-        + escapeHtml(g.string) + "</option>").join("") + '</select>' +
-      '<select id="group-by2"><option value="">Then by</option>' +
-      groupbys.map((g) =>
-        '<option value="' + escapeHtml(g.name) + '"' + (search.groupby2 === g.name ? " selected" : "") + ">"
-        + escapeHtml(g.string) + "</option>").join("") + '</select>' +
-      '<select id="view-aggregate">' + aggregateOptions().map((o) =>
-        '<option value="' + escapeHtml(o.value) + '"' + (search.aggregate === o.value ? " selected" : "") + ">"
-        + escapeHtml(o.label) + "</option>").join("") + '</select>' +
-      '<select id="page-size">' + [20, 50, 100].map((n) =>
-        '<option value="' + n + '"' + (search.limit === n ? " selected" : "") + ">" + n + "</option>")
-        .join("") + "</select>";
-    const apply = () => { search.setText($("search-input").value); renderActiveView(); };
-    $("search-apply").addEventListener("click", apply);
-    $("search-input").addEventListener("keydown", (e) => { if (e.key === "Enter") apply(); });
-    bar.querySelectorAll("button[data-filter]").forEach((el) => {
-      el.addEventListener("click", () => {
-        search.toggleFilter(el.dataset.filter);
-        renderSearchBar();
-        renderActiveView();
-      });
-    });
-    const clear = $("clear-search");
-    if (clear) clear.addEventListener("click", () => {
-      search.reset(); renderSearchBar(); renderActiveView();
-    });
-    $("group-by").addEventListener("change", (e) => {
-      search.setGroupBy(e.target.value); renderSearchBar(); renderActiveView();
-    });
-    $("group-by2").addEventListener("change", (e) => {
-      search.setGroupBy2(e.target.value); renderSearchBar(); renderActiveView();
-    });
-    $("view-aggregate").addEventListener("change", (e) => {
-      search.setAggregate(e.target.value); renderActiveView();
-    });
-    $("page-size").addEventListener("change", (e) => {
-      search.setLimit(Number(e.target.value)); renderActiveView();
-    });
-  }
 
   /* --- Action and workspace orchestration --- */
-  actions.setDispatcher((act, index) => {
+  actions.setDispatcher((act) => {
     if (!act) { closeTab(state.tabs.length - 1); return; }
     switch (act.type) {
       case "ir.actions.act_window":
@@ -434,30 +330,26 @@
     $("apps").hidden = true;
     $("crumb").textContent = app.name;
     renderNav();
-    const menuId = app.menuId;
-    const menus = state.menus;
-    const root = (menus.root && menus.root.children) || [];
-    for (const id of root) {
-      const m = menus[id];
-      if (!m || String(m.id) !== String(menuId)) continue;
-      if (m.action_model && m.action_id) { openMenu(m); break; }
-      for (const cid of m.children || []) {
-        const child = menus[cid];
-        if (child && child.action_model && child.action_id) { openMenu(child); break; }
-      }
-    }
+    const parsed = menuTree.apps.find((a) => String(a.id) === String(app.menuId)
+      || a.name === app.name);
+    const item = menuTree.firstActionableItem(parsed);
+    if (item && item.action) openMenuAction(item.action, item.name);
+  }
+  function openMenuAction(action, label) {
+    if (!action || !action.action_model || !action.action_id) return;
+    if (label) $("crumb").textContent = label;
+    state.action = null;
+    client.request("/web/action/load", {
+      action_model: action.action_model, action_id: action.action_id, uid: session.uid
+    }).then((act) => actions.doAction(act)).catch(fail);
   }
   function openMenu(menu) {
     if (!menu || !menu.action_model || !menu.action_id) return;
-    $("crumb").textContent = menu.name;
-    state.action = null;
-    client.request("/web/action/load", {
-      action_model: menu.action_model, action_id: menu.action_id, uid: session.uid
-    }).then((act) => actions.doAction(act)).catch(fail);
+    openMenuAction({ action_model: menu.action_model, action_id: menu.action_id }, menu.name);
   }
-  function loadAction(xmlid) {
+  function loadAction(xmlid, ids) {
     state.action = xmlid;
-    actions.loadAction({ xmlid: xmlid, uid: session.uid })
+    actions.loadAction({ xmlid: xmlid, uid: session.uid, active_ids: ids || [] })
       .then((act) => actions.doAction(act)).catch(fail);
   }
   function openView(model, modes, domain, options) {
@@ -491,513 +383,29 @@
         : (opt.resId ? "form" : (keys.includes("list") ? "list" : keys[0]));
       $("crumb").textContent = model;
       renderViewSwitcher();
-      renderSearchBar();
+      searchView.render();
       if (opt.resId) openForm(model, opt.resId);
       else renderActiveView();
     }).catch(fail);
   }
-  function renderActiveView() {
+  function renderActiveView(renderSearch) {
     if (!state.model) return;
     const token = ++state.renderToken;
     syncSearchState();
     encodeHash();
-    const renderer = sdk.registry.renderer.get(state.viewType) || sdk.registry.renderer.get("list");
-    if (typeof renderer === "function") renderer(state, token);
-    else renderer.render(state, token);
+    const mode = runtime.viewRegistry.find(state.viewType) ? state.viewType : "list";
+    const view = viewBuilder.mount(mode, viewContext(), $("content"));
+    view.renderToken = token;
+    if (renderSearch !== false) searchView.render();
   }
-  function fieldLabel(name) {
-    const meta = state.fields[name] || {};
-    return meta.string || name;
-  }
-  function visibleFieldNames() {
-    return Object.keys(state.fields).filter((k) => k !== "id");
-  }
-  function irFieldNames(viewType) {
-    const ir = state.ir[viewType];
-    if (!ir) return null;
-    const names = sdk.ArchCompiler.fields(ir).filter((n) => n !== "id" && state.fields[n]);
-    return names.length ? Array.from(new Set(names)) : null;
-  }
-  function modifierEnv(record) {
-    return { uid: session.uid, active_id: record ? record.id : null, model: state.model };
-  }
-  function visibleButtons(viewType, record) {
-    const buttons = sdk.ArchCompiler.buttons(state.ir[viewType], viewType);
-    return buttons.filter((b) => !b.modifiers
-      || !sdk.Modifier.evaluate(b.modifiers, record || {}, modifierEnv(record || null)).invisible);
-  }
-  function buttonHtml(btn, id) {
-    const ids = id === undefined ? null : (id == null ? "[]" : "[" + Number(id) + "]");
-    return '<button type="button" class="object-button ' + escapeHtml(btn.cls) + '"'
-      + ' data-object-button="' + escapeHtml(btn.name) + '"'
-      + (ids === null ? "" : ' data-ids="' + escapeHtml(ids) + '"')
-      + ">" + escapeHtml(btn.string) + "</button>";
-  }
-  function selectedIds(container) {
-    return Array.from(container.querySelectorAll("input[data-id]:checked"))
-      .map((el) => Number(el.dataset.id));
-  }
-  function bindObjectButtons(container, closeModal, batchIds) {
-    container.querySelectorAll("button[data-object-button]").forEach((el) => {
-      el.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const ids = el.hasAttribute("data-ids")
-          ? JSON.parse(el.dataset.ids || "[]") : (batchIds || []);
-        const name = el.dataset.objectButton;
-        dataset.callKw(state.model, name, [ids], { context: search.context }).then(() => {
-          if (closeModal) closeModal.hidden = true;
-          notify(name + " executed", "ok");
-          renderActiveView();
-        }).catch(fail);
-      });
-    });
-  }
-  function activeDomain() {
-    return sdk.Domain.toRPC(sdk.Domain.parse(state.domain || []));
-  }
-  function refreshRecords(token) {
-    const cols = irFieldNames(state.viewType) || visibleFieldNames().slice(0, 8);
-    return dataset.searchRead(state.model, activeDomain(), cols,
-      state.order, state.limit, state.offset).then((data) => {
-      if (token !== undefined && token !== state.renderToken) return null;
-      state.records = data.records || [];
-      state.total = data.total || 0;
-      const relational = new Map();
-      for (const [name, meta] of Object.entries(state.fields)) {
-        if (meta.type !== "many2one" || !meta.comodel) continue;
-        for (const row of state.records) {
-          const id = Number(row[name]);
-          if (!Number.isSafeInteger(id) || id <= 0) continue;
-          if (!relational.has(meta.comodel)) relational.set(meta.comodel, []);
-          relational.get(meta.comodel).push(id);
-        }
-      }
-      const jobs = [];
-      for (const [model, ids] of relational.entries())
-        jobs.push(names.load(model, ids).catch(() => null));
-      return Promise.all(jobs).then(() => token === undefined || token === state.renderToken ? data : null);
-    });
-  }
-
-  /* --- View renderers registered in the framework-free renderer registry --- */
-  const rendererRegistry = sdk.registry.renderer;
-  const addRenderer = (name, render) => rendererRegistry.add(name, { render });
-  addRenderer("list", (s, token) => {
-    const groups = search.groupby ? [search.groupby].concat(search.groupby2 ? [search.groupby2] : []) : [];
-    if (groups.length) {
-      dataset.readGroup(s.model, groups, activeDomain(), aggregateSpec()).then((d) => {
-        if (token !== state.renderToken) return;
-        const rows = d.groups || [];
-        const head = groups.map((g) => "<th>" + escapeHtml(fieldLabel(g)) + "</th>").join("");
-        const label = search.aggregate === "__count" ? "Count" : search.aggregate;
-        let html = '<div class="toolbar"><button type="button" class="primary" id="new-record">New</button>'
-          + '<span class="pager">' + rows.length + " group(s)</span>"
-          + '<button type="button" id="clear-groups">Ungroup</button></div>'
-          + "<table><thead><tr>" + head + "<th>" + escapeHtml(label) + "</th><th></th></tr></thead><tbody>";
-        for (const r of rows) {
-          const key = groups.map((g) => names.format(s.model, r[g], state.fields[g])).join(" / ");
-          const expanded = state.expandedGroups.has(key);
-          html += '<tr class="group-row">' + groups.map((g) =>
-            "<td>" + escapeHtml(names.format(s.model, r[g], state.fields[g])) + "</td>").join("")
-            + "<td>" + escapeHtml(aggregateValue(r)) + "</td>"
-            + '<td><button type="button" data-expand="' + escapeHtml(key) + '">'
-            + (expanded ? "Hide" : "Show") + "</button></td></tr>";
-          if (expanded)
-            html += '<tr class="group-items" data-domain="' + escapeHtml(JSON.stringify(r.__domain || []))
-              + '"><td colspan="' + (groups.length + 2) + '">Loading...</td></tr>';
-        }
-        html += "</tbody></table>";
-        $("content").innerHTML = html;
-        $("new-record").addEventListener("click", () => openForm(s.model, null));
-        $("clear-groups").addEventListener("click", () => {
-          search.setGroupBy(null); search.setGroupBy2(null); renderActiveView();
-        });
-        $("content").querySelectorAll("button[data-expand]").forEach((el) => {
-          el.addEventListener("click", () => {
-            const key = el.dataset.expand;
-            if (state.expandedGroups.has(key)) state.expandedGroups.delete(key);
-            else state.expandedGroups.add(key);
-            renderActiveView();
-          });
-        });
-        $("content").querySelectorAll("tr.group-items").forEach((el) => {
-          const domain = JSON.parse(el.dataset.domain || "[]");
-          dataset.searchRead(s.model, domain,
-            irFieldNames("list") || visibleFieldNames().slice(0, 8), "", 50, 0).then((data) => {
-            if (token !== state.renderToken) return;
-            el.innerHTML = '<td colspan="' + (groups.length + 2) + '"><table class="inner-table"><tbody>'
-              + (data.records || []).map((rec) => "<tr><td>" + escapeHtml(rec.name || "#" + rec.id)
-                + '</td><td><button type="button" data-edit="' + escapeHtml(rec.id) + '">Edit</button></td></tr>').join("")
-              + "</tbody></table></td>";
-            el.querySelectorAll("button[data-edit]").forEach((b) =>
-              b.addEventListener("click", () => openForm(s.model, Number(b.dataset.edit))));
-          }).catch(fail);
-        });
-      }).catch(fail);
-      return;
-    }
-    refreshRecords(token).then((data) => {
-      if (!data) return;
-      const cols = irFieldNames("list") || visibleFieldNames().slice(0, 8);
-      const arrow = (c) => s.order === c ? " ▲"
-        : s.order === c + " desc" ? " ▼" : "";
-      const head = cols.map((c) =>
-        '<th data-sort="' + escapeHtml(c) + '">' + escapeHtml(fieldLabel(c)) + arrow(c) + "</th>").join("");
-      const body = s.records.length ? s.records.map((r) => "<tr>" +
-        '<td><input type="checkbox" data-id="' + escapeHtml(r.id) + '"></td>' +
-        cols.map((c) => "<td>" + escapeHtml(names.format(s.model, r[c], state.fields[c])) + "</td>").join("") +
-        '<td><button type="button" data-detail="' + escapeHtml(r.id) + '">Details</button>'
-        + '<button type="button" data-edit="' + escapeHtml(r.id) + '">Edit</button>'
-        + visibleButtons("list", r).map((b) => buttonHtml(b, r.id)).join("") + "</td></tr>").join("")
-        : '<tr><td colspan="' + (cols.length + 2) + '">'
-          + sdk.Shell.EmptyState.html("No records", "Adjust search filters or create a new record.")
-          + "</td></tr>";
-      const from = s.total ? s.offset + 1 : 0;
-      const to = s.offset + s.records.length;
-      $("content").innerHTML = '<div class="toolbar">' +
-        '<button type="button" class="primary" id="new-record">New</button>' +
-        visibleButtons("list", null).map((b) => buttonHtml(b, undefined)).join("") +
-        '<button type="button" id="delete-selected">Delete Selected</button>' +
-        '<span class="pager">' + from + "-" + to + " / " + s.total + "</span>" +
-        '<button type="button" id="page-prev">Prev</button>' +
-        '<button type="button" id="page-next">Next</button></div>' +
-        "<table><thead><tr><th><input type=\"checkbox\" id=\"select-all\"></th>" +
-        head + "<th></th></tr></thead><tbody>" + body + "</tbody></table>";
-      bindObjectButtons($("content"), null, selectedIds($("content")));
-      $("content").querySelectorAll("button[data-detail]").forEach((el) => {
-        el.addEventListener("click", () => {
-          const rec = s.records.find((r) => String(r.id) === el.dataset.detail);
-          if (!rec) return;
-          const rows = cols.map((c) => "<p><strong>" + escapeHtml(fieldLabel(c)) + ":</strong> "
-            + escapeHtml(names.format(s.model, rec[c], state.fields[c])) + "</p>").join("");
-          drawer.open(rec.name || "#" + rec.id, rows);
-        });
-      });
-      $("new-record").addEventListener("click", () => openForm(s.model, null));
-      $("select-all").addEventListener("change", (e) => {
-        $("content").querySelectorAll("input[data-id]").forEach((el) => { el.checked = e.target.checked; });
-      });
-      $("delete-selected").addEventListener("click", () => {
-        const ids = selectedIds($("content"));
-        if (!ids.length) return notify("No records selected", "warn");
-        dataset.callKw(s.model, "unlink", [ids], {}).then(() => {
-          notify("Deleted " + ids.length + " record(s)", "ok");
-          renderActiveView();
-        }).catch(fail);
-      });
-      $("page-prev").addEventListener("click", () => {
-        search.setOffset(Math.max(0, s.offset - s.limit)); renderActiveView();
-      });
-      $("page-next").addEventListener("click", () => {
-        if (s.offset + s.limit < s.total) search.setOffset(s.offset + s.limit);
-        renderActiveView();
-      });
-      $("content").querySelectorAll("th[data-sort]").forEach((el) => {
-        el.addEventListener("click", () => {
-          const c = el.dataset.sort;
-          search.setOrder(s.order === c ? c + " desc" : (s.order === c + " desc" ? "" : c));
-          renderActiveView();
-        });
-      });
-      $("content").querySelectorAll("button[data-edit]").forEach((el) => {
-        el.addEventListener("click", () => openForm(s.model, Number(el.dataset.edit)));
-      });
-    }).catch(fail);
-  });
-
-  function formControl(spec, meta, value, readonly, required) {
-    const ro = readonly ? " disabled" : "";
-    const req = required ? " required" : "";
-    const placeholder = spec.placeholder
-      ? ' placeholder="' + escapeHtml(spec.placeholder) + '"' : "";
-    if (meta.type === "many2one")
-      return '<select name="' + escapeHtml(spec.name) + '" data-relational="'
-        + escapeHtml(meta.comodel || "") + '"' + ro + req + '><option value="">None</option></select>';
-    return controlHtml(spec.name, meta, value, ro, req).replace("<input", "<input" + placeholder);
-  }
-  function formFieldHtml(spec, record, id) {
-    const meta = state.fields[spec.name] || {};
-    const mods = sdk.Modifier.evaluate(spec.modifiers, record, modifierEnv(record));
-    const readonly = mods.readonly || spec.readonly || (meta.readonly && !id);
-    const required = mods.required || spec.required;
-    const invisible = mods.invisible || spec.invisible;
-    return '<div class="field' + (invisible ? " is-hidden" : "") + '" data-field-wrap="'
-      + escapeHtml(spec.name) + '"><label>' + escapeHtml(spec.string || fieldLabel(spec.name))
-      + (required ? " *" : "") + "</label>"
-      + formControl(spec, meta, record.get(spec.name), readonly, required) + "</div>";
-  }
-  function refreshFormModifiers(modal, record, layout) {
-    for (const spec of layout.fields) {
-      const wrap = modal.querySelector('[data-field-wrap="' + spec.name + '"]');
-      if (!wrap) continue;
-      const meta = state.fields[spec.name] || {};
-      const mods = sdk.Modifier.evaluate(spec.modifiers, record, modifierEnv(record));
-      wrap.classList.toggle("is-hidden", !!(mods.invisible || spec.invisible));
-      const el = wrap.querySelector("[name]");
-      if (el) {
-        el.disabled = !!(mods.readonly || spec.readonly || (meta.readonly && !record.id));
-        el.required = !!(mods.required || spec.required) && !el.disabled;
-      }
-    }
-    const bar = modal.querySelector(".actions");
-    if (bar) {
-      bar.querySelectorAll("button[data-object-button]").forEach((b) => b.remove());
-      const anchor = bar.firstChild;
-      for (const b of visibleButtons("form", record)) {
-        const holder = document.createElement("div");
-        holder.innerHTML = buttonHtml(b, record.id);
-        bar.insertBefore(holder.firstChild, anchor);
-      }
-      bindObjectButtons(bar, modal);
-    }
-  }
-  function syncFormControls(modal, record) {
-    modal.querySelectorAll("[name]").forEach((el) => {
-      const value = record.get(el.name);
-      if (el.type === "checkbox") el.checked = value === true || value === "true" || value === 1;
-      else if (el.tagName === "SELECT" || el.tagName === "INPUT" || el.tagName === "TEXTAREA")
-        el.value = value == null ? "" : String(value);
-    });
-  }
-  function loadRelationalOptions(modal, record, clientRef) {
-    return Array.from(modal.querySelectorAll("select[data-relational]")).map((el) => {
-      const comodel = el.dataset.relational;
-      if (!comodel) return Promise.resolve();
-      return dataset.searchRead(comodel, [], [], "", 100, 0).then((d) => {
-        const rows = d.records || [];
-        const current = record.get(el.name);
-        const option = (v, label) => '<option value="' + escapeHtml(v) + '"'
-          + (String(current) === String(v) ? " selected" : "") + ">" + escapeHtml(label) + "</option>";
-        el.innerHTML = '<option value="">None</option>' + rows.map((r) =>
-          option(r.id, r.display_name || r.name || "#" + r.id)).join("")
-          + (current && !rows.some((r) => String(r.id) === String(current))
-            ? option(current, "#" + current) : "");
-      }).catch(() => null);
-    });
-  }
-
   function openForm(model, id) {
-    const layout = sdk.ArchCompiler.layout(state.ir.form, "form");
-    const fields = layout.fields.length ? layout.fields.map((f) => f.name) : visibleFieldNames();
-    const before = id
-      ? dataset.searchRead(model, [["id", "=", id]], fields, "", 1, 0)
-          .then((d) => (d.records || [])[0] || {})
-      : Promise.resolve({});
-    before.then((row) => {
-      const record = new sdk.RecordProxy(model, row, client);
-      const form = layout.groups.map((group) =>
-        '<div class="form-group">' + (group.label
-          ? '<h4 class="group-label">' + escapeHtml(group.label) + "</h4>" : "")
-        + group.fields.map((spec) => formFieldHtml(spec, record, id)).join("") + "</div>").join("");
-      const modal = $("modal");
-      modal.innerHTML = '<div class="panel"><h3>' + (id ? "Edit " : "New ")
-        + escapeHtml(model) + "</h3>" + form + '<div class="actions">' +
-        (id ? '<button type="button" id="delete-record">Delete</button>' : "") +
-        '<button type="button" id="cancel-record">Cancel</button>' +
-        '<button type="button" class="primary" id="save-record">Save</button></div></div>';
-      modal.hidden = false;
-      bindObjectButtons(modal, modal);
-      refreshFormModifiers(modal, record, layout);
-      const onchangeSpec = Object.create(null);
-      for (const f of layout.fields) if (f.onChange) onchangeSpec[f.name] = f.onChange;
-      onchangeManager.setSpec(onchangeSpec);
-      record.registerOnchange(layout.fields.map((f) => f.name), (rec, field) => {
-        refreshFormModifiers(modal, record, layout);
-        return onchangeManager.run(rec, field, onchangeSpec).then((result) => {
-          if (!result) return null;
-          syncFormControls(modal, record);
-          refreshFormModifiers(modal, record, layout);
-          return result;
-        }).catch(fail);
-      });
-      modal.querySelectorAll("[name]").forEach((el) => {
-        const event = el.type === "checkbox" || el.tagName === "SELECT" ? "change" : "input";
-        el.addEventListener(event, () => record.set(el.name, readControl(el, state.fields[el.name] || {})));
-      });
-      Promise.all(loadRelationalOptions(modal, record, client))
-        .then(() => refreshFormModifiers(modal, record, layout));
-      const cancel = () => { modal.hidden = true; };
-      $("cancel-record").addEventListener("click", cancel);
-      modal.onkeydown = (e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key === "s") { e.preventDefault(); $("save-record").click(); }
-        else if (e.key === "Escape") cancel();
-      };
-      const save = () => {
-        modal.querySelectorAll("[name]").forEach((el) =>
-          record.set(el.name, readControl(el, state.fields[el.name] || {})));
-        for (const spec of layout.fields) {
-          const wrap = modal.querySelector('[data-field-wrap="' + spec.name + '"]');
-          if (!wrap || wrap.classList.contains("is-hidden")) continue;
-          const el = wrap.querySelector("[name]");
-          const v = record.get(spec.name);
-          if (el && el.required && !el.disabled && (v === null || v === undefined || v === "" || v === false))
-            return notify((spec.string || fieldLabel(spec.name)) + " is required", "warn");
-        }
-        record.save(session.context()).then(() => {
-          modal.hidden = true;
-          notify(id ? "Saved" : "Created", "ok");
-          renderActiveView();
-        }).catch(fail);
-      };
-      $("save-record").addEventListener("click", save);
-      if (id) $("delete-record").addEventListener("click", () => {
-        dataset.callKw(model, "unlink", [[id]], {}).then(() => {
-          modal.hidden = true;
-          notify("Deleted", "ok");
-          renderActiveView();
-        }).catch(fail);
-      });
-    }).catch(fail);
+    const modal = $("modal");
+    modal.hidden = false;
+    const ctx = viewContext();
+    ctx.model = model;
+    ctx.resId = id;
+    formBuilder.mount("form", ctx, modal);
   }
-
-  addRenderer("form", (s, token) => {
-    dataset.searchRead(s.model, activeDomain(), visibleFieldNames(), "", 1, 0)
-      .then((d) => {
-        if (token !== state.renderToken) return;
-        openForm(s.model, (d.records || [])[0] ? d.records[0].id : null);
-      })
-      .catch(fail);
-  });
-
-  function kanbanGroups() {
-    const candidates = Object.keys(state.fields).filter((c) => {
-      const t = state.fields[c].type;
-      return t === "selection" || t === "many2one" || t === "boolean";
-    });
-    return search.groupby || candidates[0] || "id";
-  }
-  function groupLabel(model, field, value) {
-    return value == null || value === "" ? "None" : names.format(model, value, state.fields[field]);
-  }
-  function chartGroups() {
-    const primary = search.groupby || kanbanGroups();
-    return [primary].concat(search.groupby2 && search.groupby2 !== primary ? [search.groupby2] : []);
-  }
-  addRenderer("kanban", (s, token) => {
-    refreshRecords(token).then((data) => {
-      if (!data) return;
-      const group = kanbanGroups();
-      const buckets = new Map();
-      for (const r of s.records) {
-        const key = groupLabel(s.model, group, r[group]);
-        if (!buckets.has(key)) buckets.set(key, []);
-        buckets.get(key).push(r);
-      }
-      let html = '<div class="kanban">';
-      for (const [key, rows] of buckets.entries()) {
-        html += '<div class="kanban-col"><h4>' + escapeHtml(key) + "</h4>";
-        for (const r of rows) {
-          const rec = new sdk.RecordProxy(s.model, r, client);
-          const cardFields = irFieldNames("kanban") || [];
-          html += '<div class="kanban-card" data-id="' + escapeHtml(r.id) + '"><strong>'
-            + escapeHtml(rec.get("display_name") || "#" + r.id) + "</strong>"
-            + cardFields.filter((f) => f !== "id" && f !== "name").map((f) =>
-              '<div class="card-meta">' + escapeHtml(fieldLabel(f)) + ": "
-              + escapeHtml(names.format(s.model, r[f], state.fields[f])) + "</div>").join("")
-            + '<div class="card-actions">' + visibleButtons("kanban", rec)
-              .map((b) => buttonHtml(b, r.id)).join("") + "</div></div>";
-        }
-        html += "</div>";
-      }
-      html += "</div>";
-      $("content").innerHTML = html;
-      bindObjectButtons($("content"));
-      $("content").querySelectorAll(".kanban-card").forEach((el) => {
-        el.addEventListener("click", () => openForm(s.model, Number(el.dataset.id)));
-      });
-    }).catch(fail);
-  });
-
-  addRenderer("graph", (s, token) => {
-    const groups = chartGroups();
-    dataset.readGroup(s.model, groups, activeDomain(), aggregateSpec()).then((d) => {
-      if (token !== state.renderToken) return;
-      const rows = d.groups || [];
-      const max = Math.max(1, ...rows.map((r) => Number(aggregateValue(r)) || 0));
-      const label = search.aggregate === "__count" ? "Count" : search.aggregate;
-      let svg = '<svg viewBox="0 0 640 260" class="chart" role="img" aria-label="Bar chart">';
-      svg += '<rect x="0" y="0" width="640" height="260" fill="#FFFFFF"/>';
-      const width = rows.length ? Math.floor(560 / rows.length) : 560;
-      rows.forEach((r, i) => {
-        const value = Number(aggregateValue(r)) || 0;
-        const h = Math.round((value / max) * 180);
-        const key = groups.map((g) => groupLabel(s.model, g, r[g])).join(" / ");
-        svg += '<rect x="' + (40 + i * width + 6) + '" y="' + (210 - h)
-          + '" width="' + Math.max(8, width - 12) + '" height="' + h + '" fill="#2563EB"/>';
-        svg += '<text x="' + (40 + i * width + 8) + '" y="235" font-size="11">'
-          + escapeHtml(key.slice(0, 12)) + "</text>";
-      });
-      svg += "</svg>";
-      $("content").innerHTML = "<h3>Graph by " + escapeHtml(groups.map((g) => fieldLabel(g)).join(" / "))
-        + " (" + escapeHtml(label) + ")</h3>" + svg;
-    }).catch(fail);
-  });
-
-  addRenderer("pivot", (s, token) => {
-    const groups = chartGroups();
-    dataset.readGroup(s.model, groups, activeDomain(), aggregateSpec()).then((d) => {
-      if (token !== state.renderToken) return;
-      const rows = d.groups || [];
-      const label = search.aggregate === "__count" ? "Count" : search.aggregate;
-      const body = rows.map((r) => "<tr>" + groups.map((g) =>
-        "<td>" + escapeHtml(groupLabel(s.model, g, r[g])) + "</td>").join("")
-        + "<td>" + escapeHtml(aggregateValue(r)) + "</td></tr>").join("");
-      $("content").innerHTML = "<h3>Pivot by " + escapeHtml(groups.map((g) => fieldLabel(g)).join(" / "))
-        + '</h3><table><thead><tr>' + groups.map((g) =>
-          "<th>" + escapeHtml(fieldLabel(g)) + "</th>").join("")
-        + "<th>" + escapeHtml(label) + "</th></tr></thead><tbody>" + body + "</tbody></table>";
-    }).catch(fail);
-  });
-
-  addRenderer("calendar", (s, token) => {
-    const dateField = Object.keys(state.fields).find((c) => {
-      const t = state.fields[c].type; return t === "date" || t === "datetime";
-    });
-    if (!dateField) return notify("No date field for calendar view", "warn");
-    refreshRecords(token).then((data) => {
-      if (!data) return;
-      const month = state.calendarMonth || new Date();
-      const year = month.getFullYear(), mo = month.getMonth();
-      const byDay = new Map();
-      for (const r of s.records) {
-        const day = String(r[dateField] || "").slice(0, 10);
-        if (!day) continue;
-        if (!byDay.has(day)) byDay.set(day, []);
-        byDay.get(day).push(r.name || "#" + r.id);
-      }
-      const pad = (n) => (n < 10 ? "0" : "") + n;
-      const prefix = year + "-" + pad(mo + 1) + "-";
-      const days = new Date(year, mo + 1, 0).getDate();
-      let html = '<div class="toolbar"><button type="button" id="cal-prev">Prev</button>'
-        + '<span class="pager">' + year + "-" + pad(mo + 1) + "</span>"
-        + '<button type="button" id="cal-next">Next</button></div><div class="calendar">';
-      for (let d = 1; d <= days; d++) {
-        const key = prefix + pad(d);
-        html += '<div class="day"><span>' + d + "</span>" +
-          (byDay.get(key) || []).map((n) => "<p>" + escapeHtml(n) + "</p>").join("") +
-          "</div>";
-      }
-      html += "</div>";
-      $("content").innerHTML = "<h3>Calendar (" + escapeHtml(dateField) + ")</h3>" + html;
-      $("cal-prev").addEventListener("click", () => {
-        state.calendarMonth = new Date(year, mo - 1, 1); renderActiveView();
-      });
-      $("cal-next").addEventListener("click", () => {
-        state.calendarMonth = new Date(year, mo + 1, 1); renderActiveView();
-      });
-    }).catch(fail);
-  });
-
-  addRenderer("dashboard", (s, token) => {
-    dataset.searchRead(s.model, activeDomain(), visibleFieldNames().slice(0, 4), "", 5, 0).then((d) => {
-      if (token !== state.renderToken) return;
-      $("content").innerHTML = '<div class="apps">' +
-        '<div class="card"><h3>' + escapeHtml(s.model) + "</h3><p>" +
-        escapeHtml(d.total) + " records</p></div>" +
-        (d.records || []).map((r) => '<div class="card"><h3>' +
-          escapeHtml(r.name || "#" + r.id) + "</h3></div>").join("") + "</div>";
-    }).catch(fail);
-  });
 
   /** Loads CSS and JS assets declared by installed addons in install order. */
   function loadAssets(assets) {
@@ -1021,6 +429,14 @@
 
   function applyHash() {
     const h = readHash();
+    if (h.menu_id && !h.model) {
+      const entry = menuTree.findMenuItemById(h.menu_id);
+      if (entry && entry.item.action) {
+        state.activeApp = entry.app;
+        openMenuAction(entry.item.action, entry.item.name);
+        return true;
+      }
+    }
     if (!h.model) return false;
     state.action = h.action || null;
     openTab(h.action || h.model, () => openView(h.model,
@@ -1062,12 +478,27 @@
         state.order = state.order === col ? col + " desc" : col;
         renderActiveView();
       }));
-    bindObjectButtons(root, null, selectedIds(root));
+    bindHydratedObjectButtons(root);
+  }
+
+  function bindHydratedObjectButtons(root) {
+    root.querySelectorAll("button[data-object-button]").forEach((el) => {
+      el.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const ids = el.hasAttribute("data-ids") ? JSON.parse(el.dataset.ids || "[]") : [];
+        dataset.callKw(state.model, el.dataset.objectButton, [ids],
+          { context: search.context }).then(() => {
+          notify(el.dataset.objectButton + " executed", "ok");
+          renderActiveView();
+        }).catch(fail);
+      });
+    });
   }
 
   function hydrate(payload) {
     state.session = payload.session || { uid: payload.uid, generation: payload.generation };
     state.menus = payload.menus || {};
+    menuTree = new runtime.MenuTree(state.menus);
     state.apps = payload.apps || [];
     state.generation = Number(payload.generation) || 0;
     session.generation = state.generation;
@@ -1101,6 +532,8 @@
     $("uid").value = String(session.uid);
     search.uid = session.uid;
     wasmDomain.load("/web/wasm/domain.wasm");
+    const missing = runtime.missingCoreShellSurfaces();
+    if (missing.length) notify("Falling back on missing shell surfaces: " + missing.join(", "), "warn");
     const payload = hydrated ? null : readHydration();
     if (payload) {
       hydrated = true;
@@ -1113,6 +546,7 @@
     ]).then(([sess, bootData]) => {
       state.session = sess;
       state.menus = bootData.menus || {};
+      menuTree = new runtime.MenuTree(state.menus);
       state.apps = bootData.apps || [];
       state.generation = bootData.generation || sess.generation || 0;
       session.generation = state.generation;
@@ -1141,6 +575,8 @@
       keywords: ["home", "apps"], run: showApps });
     palette.register({ id: "shell:theme", title: "Toggle color theme", category: "Settings",
       keywords: ["dark", "light"], run: () => theme.toggle() });
+    palette.register({ id: "shell:notifications", title: "Notification center", category: "Shell",
+      keywords: ["messages", "history"], run: showNotifications });
     for (const app of state.apps)
       palette.register({ id: "app:" + app.name, title: app.name, category: "Applications",
         keywords: [app.summary || "", app.category || ""], run: () => selectApp(app) });
@@ -1151,6 +587,13 @@
       palette.register({ id: "menu:" + id, title: menu.name, category: "Menus",
         keywords: [menu.name], run: () => openMenu(menu) });
     }
+  }
+  function showNotifications() {
+    const body = notifications.length
+      ? notifications.slice().reverse().map((n) =>
+          '<div class="toast ' + escapeHtml(n.level) + '">' + escapeHtml(n.message) + "</div>").join("")
+      : sdk.Shell.EmptyState.html("No notifications", "Recent messages appear here.");
+    drawer.open("Notification center", body);
   }
 
   $("apps-toggle").addEventListener("click", () => {
@@ -1167,6 +610,7 @@
   });
   $("command-open").addEventListener("click", () => palette.open());
   $("theme-toggle").addEventListener("click", () => theme.toggle());
+  $("notification-open").addEventListener("click", showNotifications);
   $("command-palette").addEventListener("click", (e) => {
     if (e.target === $("command-palette")) return palette.close();
     const item = e.target.closest("[data-command]");
@@ -1186,6 +630,16 @@
       showApps();
       boot();
     }).catch(fail);
+  });
+  let searchTimer = null;
+  document.addEventListener("input", (e) => {
+    if (!e.target || e.target.id !== "search-input") return;
+    if (searchTimer) clearTimeout(searchTimer);
+    const text = e.target.value;
+    searchTimer = setTimeout(() => {
+      search.setText(text);
+      renderActiveView(false);
+    }, 300);
   });
   window.addEventListener("hashchange", applyHash);
   document.addEventListener("keydown", (e) => {
