@@ -13,6 +13,7 @@ public final class TestSuite {
             StoreCrudTest.class,
             ComputeConstraintTest.class,
             EvolutionTest.class,
+            DynamicSchemaTest.class,
             RpcServerTest.class
     );
 }

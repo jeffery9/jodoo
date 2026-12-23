@@ -103,16 +103,26 @@ public final class RpcServer {
         try {
             Map<String, Object> req = Json.object(body(ex));
             String action = str(req.get("action"));
+            if ("get_models".equals(action)) {
+                respond(ex, 200, Json.stringify(introspectModels()));
+                return;
+            }
+            if ("get_fields".equals(action)) {
+                String name = str(req.get("model"));
+                Model m = manager.current().model(name);
+                if (m == null) throw new IllegalArgumentException("unknown model " + name);
+                Map<String, Object> out = new LinkedHashMap<>();
+                out.put("generation", manager.generation());
+                out.put("model", name);
+                out.put("fields", fieldMeta(m));
+                respond(ex, 200, Json.stringify(out));
+                return;
+            }
             Registry reg = switch (action) {
-                case "add_model" -> {
-                    ModelDef.Builder b = ModelDef.define("dyn", str(req.get("model")));
-                    for (Object o : asList(req, "fields")) {
-                        Map<String, Object> f = asMap(o);
-                        b.field(fieldFromMap(f));
-                    }
-                    yield manager.addModel(b.build());
-                }
-                case "add_field" -> manager.addField(str(req.get("model")), fieldFromMap(asMap(req.get("field"))));
+                case "add_model" -> manager.addModel(str(req.get("model")), fieldSpecs(req));
+                case "add_field" -> manager.addField(str(req.get("model")),
+                        fieldFromMap(asMap(req.get("field"))));
+                case "add_fields" -> manager.addFields(str(req.get("model")), fieldSpecs(req));
                 case "set_compute" -> manager.setCompute(str(req.get("model")), str(req.get("field")),
                         str(req.get("expr")), strings(req.get("depends")).toArray(String[]::new));
                 case "add_constraint" -> manager.addConstraint(str(req.get("model")),
@@ -125,11 +135,54 @@ public final class RpcServer {
         }
     }
 
+    private Map<String, Object> introspectModels() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("generation", manager.generation());
+        Map<String, Object> models = new LinkedHashMap<>();
+        for (Model m : manager.current().models.values()) {
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("modules", m.mods);
+            entry.put("fields", fieldMeta(m));
+            entry.put("methods", m.methodNames());
+            models.put(m.name, entry);
+        }
+        out.put("models", models);
+        return out;
+    }
+
+    private Map<String, Object> fieldMeta(Model m) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (FieldDef f : m.fields.values()) {
+            Map<String, Object> meta = new LinkedHashMap<>();
+            meta.put("type", f.type.name().toLowerCase(java.util.Locale.ROOT));
+            meta.put("string", f.label);
+            meta.put("required", f.required);
+            meta.put("readonly", f.readonly);
+            meta.put("compute", f.compute != null);
+            meta.put("store", f.store);
+            meta.put("proxy", m.isProxyField(f.name));
+            if (f.defaultValue != null) meta.put("default", f.defaultValue);
+            if (f.comodel != null) meta.put("comodel", f.comodel);
+            if (f.inverse != null) meta.put("inverse", f.inverse);
+            if (!f.selection.isEmpty()) meta.put("selection", f.selection);
+            out.put(f.name, meta);
+        }
+        return out;
+    }
+
+    private List<FieldDef> fieldSpecs(Map<String, Object> req) {
+        List<FieldDef> out = new ArrayList<>();
+        for (Object o : asList(req, "fields")) out.add(fieldFromMap(asMap(o)));
+        return out;
+    }
+
     private FieldDef fieldFromMap(Map<String, Object> f) {
         FieldType t = FieldType.parse(str(f.get("type")));
         FieldDef.Builder b = FieldDef.of(str(f.get("name")), t);
         if (f.containsKey("label")) b.label(str(f.get("label")));
         if (f.containsKey("required")) b.required(Boolean.TRUE.equals(f.get("required")));
+        if (f.containsKey("readonly")) b.readonly(Boolean.TRUE.equals(f.get("readonly")));
+        if (f.containsKey("store")) b.store(Boolean.TRUE.equals(f.get("store")));
         if (f.containsKey("comodel")) b.comodel(str(f.get("comodel")));
         if (f.containsKey("inverse")) b.inverse(str(f.get("inverse")));
         if (f.containsKey("default")) b.defaultValue(f.get("default"));

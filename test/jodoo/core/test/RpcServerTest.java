@@ -210,4 +210,38 @@ public class RpcServerTest {
         isTrue(String.valueOf(Json.object(r.body()).get("error")).contains("unknown admin action"));
         eq(Json.object(get("/health").body()).get("generation"), 1);
     }
+
+    @Test("admin add_fields, get_fields and get_models expose dynamic schema")
+    public void adminAddFieldsAndIntrospection() throws Exception {
+        HttpResponse<String> add = post("/admin", "{\"action\":\"add_fields\",\"model\":\"res.partner\","
+                + "\"fields\":[{\"name\":\"x_tag\",\"type\":\"char\"},"
+                + "{\"name\":\"x_rank\",\"type\":\"integer\",\"default\":1}]}");
+        eq(add.statusCode(), 200);
+        eq(Json.object(add.body()).get("generation"), 2);
+
+        HttpResponse<String> fields = post("/admin", "{\"action\":\"get_fields\",\"model\":\"res.partner\"}");
+        eq(fields.statusCode(), 200);
+        Map<?, ?> f = (Map<?, ?>) Json.object(fields.body()).get("fields");
+        eq(((Map<?, ?>) f.get("x_rank")).get("type"), "integer");
+        eq(((Map<?, ?>) f.get("x_rank")).get("default"), 1);
+        eq(((Map<?, ?>) f.get("email")).get("proxy"), false);
+
+        HttpResponse<String> models = post("/admin", "{\"action\":\"get_models\"}");
+        eq(models.statusCode(), 200);
+        Map<?, ?> all = (Map<?, ?>) Json.object(models.body()).get("models");
+        eq(all.size(), 4);
+        Map<?, ?> users = (Map<?, ?>) all.get("res.users");
+        Map<?, ?> usersFields = (Map<?, ?>) users.get("fields");
+        eq(((Map<?, ?>) usersFields.get("email")).get("proxy"), true);
+        isFalse(((List<?>) users.get("methods")).contains("action_confirm"));
+
+        HttpResponse<String> bad = post("/admin", "{\"action\":\"add_field\",\"model\":\"ghost\","
+                + "\"field\":{\"name\":\"x_v\",\"type\":\"char\"}}");
+        eq(bad.statusCode(), 400);
+        isTrue(String.valueOf(Json.object(bad.body()).get("error")).contains("unknown model"));
+        HttpResponse<String> dup = post("/admin", "{\"action\":\"add_model\",\"model\":\"res.partner\"}");
+        eq(dup.statusCode(), 400);
+        isTrue(String.valueOf(Json.object(dup.body()).get("error")).contains("already exists"));
+        eq(Json.object(get("/health").body()).get("generation"), 2);
+    }
 }

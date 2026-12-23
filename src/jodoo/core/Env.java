@@ -61,15 +61,29 @@ public final class Env {
         this.uid = uid;
     }
 
-    /** Creates an Env and enqueues recompute of all computed fields, as after a registry reload. */
+    /**
+     * Creates an Env after a registry reload: backfills missing field defaults on
+     * existing rows (Odoo ir.model.fields semantics) and recomputes all computed fields.
+     */
     public static Env bootstrap(Registry reg, Store store) throws Exception {
         Env e = new Env(reg, store);
         e.begin();
         for (Model m : reg.models.values()) {
+            List<Integer> ids = store.ids(m.name);
+            if (ids.isEmpty()) continue;
             for (FieldDef f : m.fields.values()) {
+                if (m.proxyFields.containsKey(f.name)) continue;
+                if (f.defaultValue != null) {
+                    for (int id : ids) {
+                        Map<String, Object> row = store.get(m.name, id);
+                        if (row != null && !row.containsKey(f.name)) {
+                            row.put(f.name, Values.coerce(f, f.defaultValue));
+                            e.put(m.name, id, row);
+                        }
+                    }
+                }
                 if (f.compute != null) {
-                    List<Integer> ids = store.ids(m.name);
-                    if (!ids.isEmpty()) e.todo.computeIfAbsent(
+                    e.todo.computeIfAbsent(
                             new Registry.FieldKey(m.name, f.name), k -> new LinkedHashSet<>()).addAll(ids);
                 }
             }
@@ -114,7 +128,8 @@ public final class Env {
             row.put("id", store.nextId(model));
             for (FieldDef f : reg.model(model).fields.values()) {
                 if (reg.model(model).proxyFields.containsKey(f.name)) continue;
-                if (f.defaultValue != null && !vals.containsKey(f.name)) row.put(f.name, f.defaultValue);
+                if (f.defaultValue != null && !vals.containsKey(f.name))
+                    row.put(f.name, Values.coerce(f, f.defaultValue));
             }
             for (Map.Entry<String, Object> e : vals.entrySet()) {
                 if (e.getKey().equals("id")) continue;

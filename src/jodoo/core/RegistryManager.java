@@ -2,6 +2,7 @@ package jodoo.core;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -10,6 +11,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * switch continue on their pinned generation.
  */
 public final class RegistryManager {
+    private static final Pattern MODEL_NAME =
+            Pattern.compile("[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)*");
+
     private final List<ModelDef> defs;
     private final AtomicReference<Registry> current;
 
@@ -31,24 +35,61 @@ public final class RegistryManager {
         return next;
     }
 
-    public synchronized Registry addModel(ModelDef def) { return publish(def); }
-
-    public Registry addField(String model, FieldDef field) {
-        return publish(ModelDef.define("dyn", "").inherit(model).field(field).build());
+    private void requireAbsentModel(String name) {
+        if (name == null || !MODEL_NAME.matcher(name).matches())
+            throw new IllegalArgumentException("invalid model name: " + name);
+        if (current().models.containsKey(name))
+            throw new IllegalArgumentException("model already exists: " + name);
     }
 
-    public Registry setCompute(String model, String field, String expr, String... depends) {
+    private void requireModel(String model) {
+        if (current().model(model) == null)
+            throw new IllegalArgumentException("unknown model " + model);
+    }
+
+    /** Creates a brand-new model at runtime; duplicate or malformed names are rejected. */
+    public synchronized Registry addModel(ModelDef def) {
+        requireAbsentModel(def.target());
+        return publish(def);
+    }
+
+    /** Creates a model from a name and a list of fields in one generation. */
+    public synchronized Registry addModel(String name, List<FieldDef> fields) {
+        requireAbsentModel(name);
+        ModelDef.Builder b = ModelDef.define("dyn", name);
+        for (FieldDef f : fields) b.field(f);
+        return publish(b.build());
+    }
+
+    /** Adds one field to an existing model. */
+    public Registry addField(String model, FieldDef field) {
+        return addFields(model, List.of(field));
+    }
+
+    /** Adds several fields to an existing model in a single atomic generation. */
+    public synchronized Registry addFields(String model, List<FieldDef> fields) {
+        requireModel(model);
+        if (fields == null || fields.isEmpty()) return current();
+        ModelDef.Builder b = ModelDef.define("dyn", "").inherit(model);
+        for (FieldDef f : fields) b.field(f);
+        return publish(b.build());
+    }
+
+    public synchronized Registry setCompute(String model, String field, String expr, String... depends) {
+        requireModel(model);
         FieldDef prev = current().model(model).fields.get(field);
         if (prev == null) throw new IllegalArgumentException("unknown field " + model + "." + field);
         FieldDef f = FieldDef.of(field, prev.type).compute(expr, depends).build();
         return publish(ModelDef.define("dyn", "").inherit(model).field(f).build());
     }
 
-    public Registry addMethod(String model, String name, Method fn) {
+    public synchronized Registry addMethod(String model, String name, Method fn) {
+        requireModel(model);
         return publish(ModelDef.define("dyn", "").inherit(model).method(name, fn).build());
     }
 
-    public Registry addConstraint(String model, List<String> fields, String method) {
+    public synchronized Registry addConstraint(String model, List<String> fields, String method) {
+        requireModel(model);
         return publish(ModelDef.define("dyn", "").inherit(model)
                 .constraint(fields, method).build());
     }

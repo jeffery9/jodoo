@@ -26,6 +26,7 @@ public final class Model {
         return out;
     }
     public List<Constraint> constraints() { return List.copyOf(constraints); }
+    public List<String> methodNames() { return List.copyOf(methods.keySet()); }
     public boolean isProxyField(String field) { return proxyFields.containsKey(field); }
 
     static final class Layer {
