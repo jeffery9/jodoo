@@ -7,7 +7,20 @@ public final class TestSuite {
     private TestSuite() {}
 
     public static final List<Class<?>> CLASSES = List.of(
-            BddScenarioTest.class,
+            jodoo.core.bdd.DynamicSchemaBddTest.class,
+            jodoo.core.bdd.InheritanceBddTest.class,
+            jodoo.core.bdd.OrmBddTest.class,
+            jodoo.core.bdd.MetaModelBddTest.class,
+            jodoo.core.bdd.XmlidBddTest.class,
+            jodoo.core.bdd.ModulesBddTest.class,
+            jodoo.core.bdd.RpcBddTest.class,
+            jodoo.core.bdd.IrUiViewBddTest.class,
+            jodoo.core.bdd.IrUiMenuBddTest.class,
+            jodoo.core.bdd.IrActionsBddTest.class,
+            jodoo.core.bdd.ResPartnerBddTest.class,
+            jodoo.core.bdd.ResCompanyBddTest.class,
+            jodoo.core.bdd.ResUsersGroupsBddTest.class,
+            jodoo.core.bdd.ResMiscBddTest.class,
             MetadataTest.class,
             ValuesJsonTest.class,
             ExprDomainTest.class,
