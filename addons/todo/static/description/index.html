@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>待办任务看板 · To-Do Task Board</title>
+<style>
+  :root { --ink:#1f2937; --muted:#5b6472; --line:#e3e8ef; --bg:#f6f8fb; --accent:#2f6fed; --soft:#eef4ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:32px 20px; background:var(--bg); color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    line-height:1.65; }
+  .wrap { max-width:920px; margin:0 auto; }
+  header { background:#fff; border:1px solid var(--line); border-radius:14px; padding:28px 32px; margin-bottom:18px; }
+  .eyebrow { color:var(--accent); font-size:12px; letter-spacing:.12em; text-transform:uppercase; font-weight:600; }
+  h1 { margin:8px 0 4px; font-size:27px; }
+  .en { color:var(--muted); font-size:15px; font-weight:500; margin:0 0 12px; }
+  .lead { font-size:16px; margin:0; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:14px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:20px 22px; }
+  .card h2 { margin:0 0 4px; font-size:17px; }
+  .card .sub { color:var(--muted); font-size:12px; margin:0 0 12px; }
+  .card ul { margin:0; padding-left:18px; }
+  .card li { margin:6px 0; }
+  .band { margin-top:18px; background:var(--soft); border:1px solid #d6e4ff; border-radius:12px; padding:18px 22px; }
+  .band h2 { margin:0 0 8px; font-size:16px; }
+  .band p { margin:4px 0; }
+  footer { margin-top:18px; color:var(--muted); font-size:13px; text-align:center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">Productivity · 效率管理</div>
+    <h1>待办任务看板</h1>
+    <p class="en">To-Do Task Board</p>
+    <p class="lead">一句话定位：把个人待办与团队项目集中到一块清晰看板上，让每一项工作都有状态、有优先级、有归属。</p>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h2>客户痛点</h2>
+      <p class="sub">Challenges</p>
+      <ul>
+        <li>任务散落在便签、聊天与表格中，难以确认下一步该做什么。</li>
+        <li>项目与日常待办脱节，负责人看不到整体进度。</li>
+        <li>紧急事项与常规事项混在一起，截止日期容易被遗漏。</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>核心能力</h2>
+      <p class="sub">Capabilities</p>
+      <ul>
+        <li>按状态分列的任务看板，直观呈现待办、进行中、已完成与已取消。</li>
+        <li>任务与项目关联，支持优先级、截止日期、星标标记与说明。</li>
+        <li>搜索、筛选与快速新建、编辑、归档，日常维护无需复杂操作。</li>
+        <li>按项目汇总任务状态，便于例会和进度回顾。</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>工作方式</h2>
+      <p class="sub">How it works</p>
+      <ul>
+        <li>安装后从主菜单进入任务看板，直接创建任务并归入项目。</li>
+        <li>在看板中拖拽或点击状态流转，标记重点任务并设定优先级。</li>
+        <li>通过筛选快速定位临期或高优先级事项，完成后归档保持列表清爽。</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>适用场景</h2>
+      <p class="sub">Use cases</p>
+      <ul>
+        <li>个人每日待办与习惯性清单管理。</li>
+        <li>小型团队的项目推进、版本准备与上线核对。</li>
+        <li>跨角色的任务分派与周度进度回顾。</li>
+      </ul>
+    </section>
+  </div>
+
+  <section class="band">
+    <h2>安全与信任边界 · Security &amp; Trust</h2>
+    <p>访问权限由部署环境的账户与权限体系统一管理，用户仅能查看和操作获授权的任务与项目。</p>
+    <p>本应用仅在部署环境内部运行，不向外部服务发送任务内容，也不依赖外部网络资源。</p>
+  </section>
+
+  <section class="band">
+    <h2>兼容版本与支持 · Compatibility &amp; Support</h2>
+    <p>兼容版本：适用于 jodoo 1.x 环境。Compatible with jodoo 1.x.</p>
+    <p>厂商支持方式：由 jodoo 团队提供使用文档、升级说明与问题反馈支持。Documentation, upgrade notes and issue support are provided by the jodoo team.</p>
+  </section>
+
+  <footer>待办任务看板 · To-Do Task Board — 让工作有序推进</footer>
+</div>
+</body>
+</html>

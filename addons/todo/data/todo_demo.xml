@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+  <record id="demo_project_launch" model="todo.project">
+    <field name="name">Product Launch</field>
+    <field name="description">Demo project for the To-Do board</field>
+    <field name="color">3</field>
+  </record>
+  <record id="demo_task_prepare_notes" model="todo.task">
+    <field name="name">Prepare release notes</field>
+    <field name="description">Draft the customer-facing release notes</field>
+    <field name="state">todo</field>
+    <field name="priority">high</field>
+    <field name="project_id" ref="demo_project_launch"/>
+  </record>
+  <record id="demo_task_review_checklist" model="todo.task">
+    <field name="name">Review launch checklist</field>
+    <field name="state">in_progress</field>
+    <field name="priority">normal</field>
+    <field name="project_id" ref="demo_project_launch"/>
+  </record>
+</odoo>

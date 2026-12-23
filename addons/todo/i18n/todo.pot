@@ -1,0 +1,36 @@
+# Translation template for the todo addon.
+msgid ""
+msgstr ""
+"Project-Id-Version: todo 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: \n"
+
+#. module: todo
+#: model:ir.ui.menu,name:todo.menu_todo
+msgid "To-Do"
+msgstr ""
+
+#. module: todo
+#: model:ir.ui.menu,name:todo.menu_todo_board
+msgid "Task Board"
+msgstr ""
+
+#. module: todo
+#: model:ir.ui.menu,name:todo.menu_todo_task
+msgid "All Tasks"
+msgstr ""
+
+#. module: todo
+#: model:ir.ui.menu,name:todo.menu_todo_project
+msgid "Projects"
+msgstr ""
+
+#. module: todo
+#: model:ir.ui.view,name:todo.view_task_form
+msgid "Tasks Form"
+msgstr ""
+
+#. module: todo
+#: model:ir.actions.act_window,name:todo.action_todo_task
+msgid "Tasks"
+msgstr ""

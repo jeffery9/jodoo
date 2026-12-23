@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+  <record id="view_task_list" model="ir.ui.view">
+    <field name="name">Tasks List</field>
+    <field name="model">todo.task</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="state"/><field name="priority"/><field name="due_date"/><field name="project_id"/><field name="is_starred"/><button type="object" name="action_start" string="Start"/><button type="object" name="action_done" string="Complete"/><button type="object" name="action_mark_high" string="Mark High"/></list></field>
+  </record>
+  <record id="view_task_form" model="ir.ui.view">
+    <field name="name">Tasks Form</field>
+    <field name="model">todo.task</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><field name="name"/><field name="description"/><field name="state"/><field name="priority"/><field name="due_date"/><field name="is_starred"/><field name="project_id"/><button type="object" name="action_start" string="Start" class="btn-primary"/><button type="object" name="action_done" string="Complete"/><button type="object" name="action_mark_high" string="Mark High"/><button type="object" name="action_archive" string="Archive"/></form></field>
+  </record>
+  <record id="view_task_search" model="ir.ui.view">
+    <field name="name">Tasks Search</field>
+    <field name="model">todo.task</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="state"/><field name="priority"/><field name="project_id"/></search></field>
+  </record>
+  <record id="view_task_kanban" model="ir.ui.view">
+    <field name="name">Tasks Kanban</field>
+    <field name="model">todo.task</field>
+    <field name="type">kanban</field>
+    <field name="mode">primary</field>
+    <field name="arch"><kanban><field name="name"/><field name="state"/><field name="priority"/><button type="object" name="action_toggle_star" string="Star"/><button type="object" name="action_done" string="Complete"/></kanban></field>
+  </record>
+  <record id="view_project_list" model="ir.ui.view">
+    <field name="name">Projects List</field>
+    <field name="model">todo.project</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="color"/><field name="active"/></list></field>
+  </record>
+  <record id="view_project_form" model="ir.ui.view">
+    <field name="name">Projects Form</field>
+    <field name="model">todo.project</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><field name="name"/><field name="description"/><field name="color"/><field name="active"/><button type="object" name="action_archive_tasks" string="Archive Tasks"/></form></field>
+  </record>
+
+  <record id="action_todo_board" model="ir.actions.client">
+    <field name="name">Task Board</field>
+    <field name="tag">todo.board</field>
+    <field name="res_model">todo.task</field>
+  </record>
+  <record id="action_todo_task" model="ir.actions.act_window">
+    <field name="name">Tasks</field>
+    <field name="res_model">todo.task</field>
+    <field name="view_mode">kanban,list,form,search</field>
+  </record>
+  <record id="action_todo_project" model="ir.actions.act_window">
+    <field name="name">Projects</field>
+    <field name="res_model">todo.project</field>
+    <field name="view_mode">list,form</field>
+  </record>
+
+  <record id="menu_todo" model="ir.ui.menu">
+    <field name="name">To-Do</field>
+    <field name="web_icon">lucide:check-square</field>
+    <field name="sequence">20</field>
+  </record>
+  <record id="menu_todo_board" model="ir.ui.menu">
+    <field name="name">Task Board</field>
+    <field name="parent_id" ref=".menu_todo"/>
+    <field name="sequence">10</field>
+    <field name="action" ref=".action_todo_board"/>
+  </record>
+  <record id="menu_todo_task" model="ir.ui.menu">
+    <field name="name">All Tasks</field>
+    <field name="parent_id" ref=".menu_todo"/>
+    <field name="sequence">20</field>
+    <field name="action" ref=".action_todo_task"/>
+  </record>
+  <record id="menu_todo_project" model="ir.ui.menu">
+    <field name="name">Projects</field>
+    <field name="parent_id" ref=".menu_todo"/>
+    <field name="sequence">30</field>
+    <field name="action" ref=".action_todo_project"/>
+  </record>
+</odoo>
