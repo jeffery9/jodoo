@@ -5,6 +5,10 @@
   const widgets = runtime.widgetRegistry;
 
   function register(name, widget, options) { widgets.add(name, widget, options); return runtime; }
+  function actionAttr(options) {
+    return options && options.action
+      ? ' data-action="' + escapeHtml(options.action) + '"' : "";
+  }
   function get(meta) {
     const type = meta && meta.type ? meta.type : "char";
     return widgets.find(type) || widgets.get("char");
@@ -30,75 +34,79 @@
   }
 
   register("char", {
-    html(name, meta, value, ro, req, placeholder) {
-      return '<input type="text" name="' + escapeHtml(name) + '" value="'
-        + escapeHtml(value) + '"' + ro + req + placeholder + ">";
+    html(name, meta, value, ro, req, placeholder, options) {
+      return '<input type="text" name="' + escapeHtml(name) + '"' + actionAttr(options)
+        + ' value="' + escapeHtml(value) + '"' + ro + req + placeholder + ">";
     },
     read(el) { return el.value; }
   });
   register("text", {
-    html(name, meta, value, ro, req, placeholder) {
-      return '<textarea name="' + escapeHtml(name) + '"' + ro + req + placeholder + ">"
-        + escapeHtml(value) + "</textarea>";
+    html(name, meta, value, ro, req, placeholder, options) {
+      return '<textarea name="' + escapeHtml(name) + '"' + actionAttr(options)
+        + ro + req + placeholder + ">" + escapeHtml(value) + "</textarea>";
     },
     read(el) { return el.value; }
   });
   register("html", {
-    html(name, meta, value, ro, req, placeholder) {
-      return widgets.get("text").html(name, meta, value, ro, req, placeholder);
+    html(name, meta, value, ro, req, placeholder, options) {
+      return widgets.get("text").html(name, meta, value, ro, req, placeholder, options);
     },
     read(el) { return el.value; }
   });
   register("boolean", {
-    html(name, meta, value, ro) {
+    html(name, meta, value, ro, req, placeholder, options) {
       const checked = value === true || value === "true" || value === 1;
-      return '<input type="checkbox" name="' + escapeHtml(name) + '"'
+      return '<input type="checkbox" name="' + escapeHtml(name) + '"' + actionAttr(options)
         + (checked ? " checked" : "") + ro + ">";
     },
     read(el) { return el.checked; }
   });
   register("selection", {
-    html(name, meta, value, ro, req) {
-      const options = (meta.selection || []).map((s) =>
+    html(name, meta, value, ro, req, placeholder, options) {
+      const entries = (meta.selection || []).map((s) =>
         '<option value="' + escapeHtml(s[0]) + '"'
         + (String(value) === String(s[0]) ? " selected" : "") + ">"
         + escapeHtml(s[1] || s[0]) + "</option>").join("");
-      return '<select name="' + escapeHtml(name) + '"' + ro + req + ">" + options + "</select>";
+      return '<select name="' + escapeHtml(name) + '"' + actionAttr(options)
+        + ro + req + ">" + entries + "</select>";
     },
     read(el) { return el.value; }
   });
   register("integer", {
-    html(name, meta, value, ro, req) {
-      return '<input type="number" step="1" name="' + escapeHtml(name) + '" value="'
-        + escapeHtml(value) + '"' + ro + req + ">";
+    html(name, meta, value, ro, req, placeholder, options) {
+      return '<input type="number" step="1" name="' + escapeHtml(name) + '"'
+        + actionAttr(options) + ' value="' + escapeHtml(value) + '"' + ro + req + ">";
     },
     read(el) { return el.value === "" ? null : Number(el.value); }
   });
   register("float", {
-    html(name, meta, value, ro, req) {
-      return '<input type="number" step="any" name="' + escapeHtml(name) + '" value="'
-        + escapeHtml(value) + '"' + ro + req + ">";
+    html(name, meta, value, ro, req, placeholder, options) {
+      return '<input type="number" step="any" name="' + escapeHtml(name) + '"'
+        + actionAttr(options) + ' value="' + escapeHtml(value) + '"' + ro + req + ">";
     },
     read(el) { return el.value === "" ? null : Number(el.value); }
   });
   register("date", {
-    html(name, meta, value, ro, req) {
-      return '<input type="date" name="' + escapeHtml(name) + '" value="'
-        + escapeHtml(String(value == null ? "" : value).slice(0, 10)) + '"' + ro + req + ">";
+    html(name, meta, value, ro, req, placeholder, options) {
+      return '<input type="date" name="' + escapeHtml(name) + '"' + actionAttr(options)
+        + ' value="' + escapeHtml(String(value == null ? "" : value).slice(0, 10)) + '"'
+        + ro + req + ">";
     },
     read(el) { return el.value; }
   });
   register("datetime", {
-    html(name, meta, value, ro, req) {
-      return '<input type="datetime-local" name="' + escapeHtml(name) + '" value="'
+    html(name, meta, value, ro, req, placeholder, options) {
+      return '<input type="datetime-local" name="' + escapeHtml(name) + '"'
+        + actionAttr(options) + ' value="'
         + escapeHtml(String(value == null ? "" : value).slice(0, 16)) + '"' + ro + req + ">";
     },
     read(el) { return el.value; }
   });
   register("many2one", {
-    html(name, meta, value, ro, req) {
-      return '<select name="' + escapeHtml(name) + '" data-relational="'
-        + escapeHtml(meta.comodel || "") + '"' + ro + req + "><option value=\"\">None</option></select>";
+    html(name, meta, value, ro, req, placeholder, options) {
+      return '<select name="' + escapeHtml(name) + '"' + actionAttr(options)
+        + ' data-relational="' + escapeHtml(meta.comodel || "") + '"' + ro
+        + req + '><option value="">None</option></select>';
     },
     read(el) { return el.value === "" ? null : Number(el.value); }
   });

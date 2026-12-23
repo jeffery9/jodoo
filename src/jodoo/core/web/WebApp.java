@@ -79,9 +79,9 @@ public final class WebApp {
             "search.js", "shell.js", "wasm.js", "loader.js");
 
     private static final Set<String> RUNTIME_MODULES = Set.of(
-            "component.js", "registry.js", "widgets.js", "view.js", "shell.js", "menu.js",
-            "search-view.js", "list-view.js", "form-view.js", "kanban-view.js",
-            "chart-view.js", "bridge.js", "index.js");
+            "component.js", "registry.js", "store.js", "widgets.js", "view.js", "shell.js",
+            "menu.js", "chrome.js", "search-view.js", "list-view.js", "form-view.js",
+            "kanban-view.js", "chart-view.js", "bridge.js", "index.js");
 
     final RegistryManager manager;
     private final Store store;

@@ -9,8 +9,9 @@
   }
 
   /**
-   * Framework-free component base: props, local state, declarative HTML template,
-   * delegated data-action events and bus subscription cleanup on unmount.
+   * Framework-free composable component base: props, local state, child
+   * components, declarative event delegation, region-wise DOM patching and
+   * bus subscription cleanup on unmount.
    */
   class Component {
     constructor(props, env) {
@@ -20,7 +21,11 @@
       this.el = null;
       this.mounted = false;
       this.subscriptions = [];
+      this.children = [];
+      this.delegates = [];
+      this.delegateUnbinds = [];
       this.events = ["click", "change", "input", "keydown"];
+      this._listener = null;
     }
 
     static get viewType() { return ""; }
@@ -41,6 +46,20 @@
     }
     notify(message, level) { this.emit("notify", { message: String(message), level: level || "info" }); }
 
+    /** Adds a child component; slots map to [data-slot="name"] hosts in html(). */
+    add(child, slot) {
+      if (!child || typeof child.mount !== "function")
+        throw new Error("invalid child component");
+      this.children.push({ child: child, slot: slot || "" });
+      return child;
+    }
+
+    /** Registers a delegated handler once at mount, independent of render cycles. */
+    delegate(type, selector, handler) {
+      this.delegates.push({ type: type, selector: selector, handler: handler });
+      return this;
+    }
+
     setState(patch) {
       Object.assign(this.state, patch || {});
       if (this.mounted) this.render();
@@ -49,30 +68,91 @@
 
     html() { return ""; }
 
+    /** Patches only changed [data-region] blocks; never clobbers [data-slot] hosts. */
+    patchHtml(markup) {
+      if (!this.el || markup === null || markup === undefined) return this;
+      const html = String(markup);
+      if (this.el.innerHTML === html) return this;
+      const hasRegions = typeof this.el.querySelector === "function"
+        && this.el.querySelector("[data-region]");
+      const nextHasRegions = /data-region=/.test(html);
+      if (!hasRegions && !nextHasRegions) {
+        this.el.innerHTML = html;
+        return this;
+      }
+      if (!hasRegions) {
+        this.el.innerHTML = html;
+        return this;
+      }
+      const template = document.createElement("div");
+      template.innerHTML = html;
+      const nextRegions = template.querySelectorAll("[data-region]");
+      if (!nextRegions.length) {
+        this.el.innerHTML = html;
+        return this;
+      }
+      for (const next of nextRegions) {
+        const key = next.getAttribute("data-region");
+        const current = this.el.querySelector('[data-region="' + key + '"]');
+        if (!current) continue;
+        if (current.innerHTML !== next.innerHTML) current.innerHTML = next.innerHTML;
+        for (const attr of Array.from(next.attributes))
+          if (attr.name !== "data-region" && current.getAttribute(attr.name) !== attr.value)
+            current.setAttribute(attr.name, attr.value);
+      }
+      return this;
+    }
+
     render() {
       if (!this.el) return this;
-      this.el.innerHTML = this.html();
+      this.patchHtml(this.html());
       return this;
     }
 
     mount(container) {
       if (!container) throw new Error("mount container is required");
       if (this.mounted) return this;
-      this.el = document.createElement("div");
-      this.el.className = "jodoo-view jodoo-view-" + (this.constructor.viewType || "component");
-      container.appendChild(this.el);
+      const wrapper = document.createElement("div");
+      wrapper.className = "jodoo-view jodoo-view-" + (this.constructor.viewType || "component");
+      container.appendChild(wrapper);
+      return this.mountInto(wrapper);
+    }
+
+    /** Mounts directly into an existing shell region without adding a wrapper. */
+    mountInto(container) {
+      if (!container) throw new Error("mount container is required");
+      if (this.mounted) return this;
+      this.el = container;
       this.mounted = true;
       this.bindEvents();
+      this.bindDelegates();
       this.onMounted();
       this.render();
+      this.mountChildren();
+      return this;
+    }
+
+    mountChildren() {
+      if (!this.el) return this;
+      for (const entry of this.children) {
+        const host = entry.slot ? this.el.querySelector('[data-slot="' + entry.slot + '"]') : this.el;
+        if (host) entry.child.mountInto(host);
+      }
+      return this;
+    }
+
+    unmountChildren() {
+      for (const entry of this.children) entry.child.unmount();
       return this;
     }
 
     unmount() {
       if (!this.mounted) return this;
+      this.unmountChildren();
       this.onWillUnmount();
       for (const off of this.subscriptions) off();
       this.subscriptions = [];
+      this.unbindEvents();
       if (this.el && this.el.parentNode) this.el.parentNode.removeChild(this.el);
       this.el = null;
       this.mounted = false;
@@ -85,14 +165,39 @@
     bindEvents() {
       const root = this.el;
       if (!root) return;
-      const listener = (event) => {
+      this._listener = (event) => {
         const target = event.target && event.target.closest
           ? event.target.closest("[data-action]") : null;
         if (!target || !root.contains(target)) return;
         if (typeof this.onAction === "function") this.onAction(target.dataset.action, event, target);
         else if (typeof this[target.dataset.action] === "function") this[target.dataset.action](event, target);
       };
-      for (const type of this.events) root.addEventListener(type, listener);
+      for (const type of this.events) root.addEventListener(type, this._listener);
+    }
+
+    bindDelegates() {
+      const root = this.el;
+      if (!root) return;
+      for (const entry of this.delegates) {
+        const listener = (event) => {
+          const target = event.target && event.target.closest
+            ? event.target.closest(entry.selector) : null;
+          if (!target || !root.contains(target)) return;
+          entry.handler(event, target);
+        };
+        root.addEventListener(entry.type, listener);
+        this.delegateUnbinds.push(() => root.removeEventListener(entry.type, listener));
+      }
+    }
+
+    unbindEvents() {
+      const root = this.el;
+      if (root && this._listener) {
+        for (const type of this.events) root.removeEventListener(type, this._listener);
+        this._listener = null;
+      }
+      for (const off of this.delegateUnbinds) off();
+      this.delegateUnbinds = [];
     }
   }
 

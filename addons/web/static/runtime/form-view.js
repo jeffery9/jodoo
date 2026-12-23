@@ -75,8 +75,7 @@
         + escapeHtml(spec.name) + '"><label>' + escapeHtml(spec.string || this.fieldLabel(spec.name))
         + (required ? " *" : "") + "</label>"
         + runtime.widgets.html(spec.name, meta, this.record.get(spec.name), readonly, required,
-          { placeholder: spec.placeholder })
-            .replace(/<(input|select|textarea)\b/, '<$1 data-action="field-change"')
+          { placeholder: spec.placeholder, action: "field-change" })
         + "</div>";
     }
 
@@ -84,7 +83,6 @@
       const onchange = this.service("onchange");
       const spec = Object.create(null);
       for (const f of this.layout.fields) if (f.onChange) spec[f.name] = f.onChange;
-      onchange.setSpec(spec);
       this.record.registerOnchange(this.layout.fields.map((f) => f.name), (rec, field) => {
         if (!this.mounted) return Promise.resolve(null);
         this.refreshModifiers();
@@ -129,7 +127,6 @@
         holder.innerHTML = this.buttonHtml(b, this.record.id);
         bar.insertBefore(holder.firstChild, anchor);
       }
-      this.bindObjectButtons(bar, this.el.parentNode);
     }
 
     loadRelationalOptions() {

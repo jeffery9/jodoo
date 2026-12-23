@@ -17,9 +17,11 @@
   const actions = new sdk.ActionManager(client);
   const search = new sdk.SearchManager(bus, { uid: initialUid });
   const names = new sdk.DisplayNames(client);
-  const onchangeManager = new sdk.OnchangeManager(client, { bus });
+  const gate = new runtime.AsyncGate();
+  const onchangeManager = new sdk.OnchangeManager(client, { bus, gate });
   const wasmDomain = sdk.wasmDomain;
   const services = sdk.services;
+  services.register("gate", () => gate);
   const shell = sdk.shell;
   const theme = new sdk.Shell.Theme();
   theme.init();
@@ -41,25 +43,54 @@
   shell.register("statusBar", "generation", (ctx) => "generation:" + (ctx.generation || 0));
   const bridge = runtime.installAddonBridge(window, { bus, actions, client });
 
-  const state = {
+  const shellStore = new runtime.Store();
+  const state = shellStore.data;
+  Object.assign(state, {
     session: {}, menus: {}, apps: [], generation: 0,
     activeApp: null, tabs: [], activeTab: null, action: null, actionName: null,
     model: null, fields: {}, views: {}, ir: {}, viewType: "list",
     domain: [], filters: [], groupby: [], order: "", limit: 20, offset: 0,
-    records: [], total: 0, groupbyField: null,
-    search: search, names: names, renderToken: 0, expandedGroups: new Set(),
-    calendarMonth: null
-  };
+    groupbyField: null, search: search, names: names
+  });
+  /** Per-view store: only the active view's records and UI state live here. */
+  const viewStore = new runtime.ViewStore();
+  for (const key of ["records", "total", "expandedGroups", "calendarMonth"])
+    Object.defineProperty(state, key, {
+      enumerable: true,
+      get: () => viewStore.data[key],
+      set: (value) => { viewStore.data[key] = value; }
+    });
 
   const shellOutlets = runtime.installShellOutlets(services, { state });
   let menuTree = new runtime.MenuTree({});
-  const viewBuilder = runtime.createViewBuilder(services);
-  const formBuilder = new runtime.ViewBuilder(services);
+  const viewBuilder = runtime.createViewBuilder(services, gate);
+  const formBuilder = new runtime.ViewBuilder(services, gate);
   const searchView = new runtime.SearchView({
     env: services, state, search, names, client, session,
     notify: (m, l) => notify(m, l), renderActiveView: () => renderActiveView()
   }, services);
   searchView.mount($("search-bar"));
+
+  /** Composable shell chrome: child components own their own DOM regions. */
+  const chrome = new runtime.ShellChrome({
+    store: shellStore,
+    onSelectApp: (app) => selectApp(app),
+    onOpenMenu: (menu) => openMenu(menu),
+    onActivateTab: (kind, index) => {
+      if (kind === "close") return closeTab(index);
+      state.activeTab = index;
+      chrome.refresh();
+      state.tabs[state.activeTab].render();
+    },
+    onSwitchView: (mode) => {
+      state.viewType = mode;
+      chrome.refresh();
+      renderActiveView();
+    }
+  }, services);
+  chrome.mount({
+    apps: $("apps"), nav: $("nav"), tabs: $("tabs"), viewSwitcher: $("view-switcher")
+  });
 
   /** SDK contracts for addon components and browser shell. */
   const components = Object.create(null);
@@ -162,7 +193,8 @@
 
   function viewContext() {
     return {
-      model: state.model, env: services, state, fields: state.fields, views: state.views,
+      model: state.model, env: services, state: viewStore.data, store: viewStore, gate,
+      fields: state.fields, views: state.views,
       ir: state.ir, irByType: state.ir, domain: state.domain, viewType: state.viewType,
       search, names, client, dataset, actions, session, notify, fail,
       openForm, openAction: loadAction, renderActiveView, notifications
@@ -175,6 +207,7 @@
       ? viewBuilder.current().refreshRecords(token) : Promise.resolve(null),
     renderActiveView,
     sdk, runtime, bridge, viewBuilder, formBuilder,
+    gate, shellStore, viewStore, chrome,
     bus, actions, session, client, search, names, onchangeManager, registry: sdk.registry,
     services, shell, shellOutlets, theme, palette, drawer, wasmDomain,
     define: sdk.define, require: sdk.require, patch: sdk.patch, unpatch: sdk.unpatch,
@@ -195,55 +228,12 @@
   sdk.define("web.core", [], () => ({ bus, client, session, actions, registry: sdk.registry }));
   sdk.define("web.app", [], () => window.jodoo);
 
-  /* --- Shell chrome --- */
-  function renderApps() {
-    const grid = $("apps");
-    grid.innerHTML = state.apps.map((a, i) =>
-      '<div class="card" data-app="' + i + '"><h3>' + escapeHtml(a.name)
-      + '</h3><p>' + escapeHtml(a.summary || a.category || "") + "</p></div>").join("");
-  }
-  function renderNav() {
-    const nav = $("nav");
-    const root = state.menus.root;
-    const ids = (root && root.children) || [];
-    const items = ids.map((id) => state.menus[id]).filter(Boolean);
-    const chosen = state.activeApp
-      ? items.find((m) => String(m.id) === String(state.activeApp.menuId)) : null;
-    const list = chosen ? [chosen] : items;
-    let html = '<div class="group">' + escapeHtml(chosen ? chosen.name : "Applications") + "</div>";
-    for (const m of list) {
-      html += '<button type="button" data-menu="' + escapeHtml(m.id) + '">'
-        + escapeHtml(m.name) + "</button>";
-      for (const cid of m.children || []) {
-        const c = state.menus[cid];
-        if (c) html += '<button type="button" data-menu="' + escapeHtml(c.id)
-          + '" class="sub">' + escapeHtml(c.name) + "</button>";
-      }
-    }
-    nav.innerHTML = html;
-  }
-  function renderTabs() {
-    const bar = $("tabs");
-    bar.innerHTML = state.tabs.map((t, i) =>
-      '<button type="button" class="tab' + (state.activeTab === i ? " active" : "")
-      + '" data-tab="' + i + '">' + escapeHtml(t.title)
-      + '<span class="close" data-close="' + i + '">x</span></button>').join("");
-    bar.querySelectorAll("button[data-tab]").forEach((el) => {
-      el.addEventListener("click", (e) => {
-        if (e.target.dataset.close !== undefined) closeTab(Number(e.target.dataset.close));
-        else {
-          state.activeTab = Number(el.dataset.tab);
-          renderTabs();
-          state.tabs[state.activeTab].render();
-        }
-      });
-    });
-  }
+  /* --- Shell chrome composition --- */
   function closeTab(index) {
     if (index < 0 || index >= state.tabs.length) return;
     state.tabs.splice(index, 1);
     state.activeTab = state.tabs.length ? Math.min(index, state.tabs.length - 1) : null;
-    renderTabs();
+    chrome.refresh();
     if (state.activeTab == null) {
       viewBuilder.destroy();
       $("content").innerHTML = "";
@@ -253,23 +243,9 @@
     const index = state.tabs.length;
     state.tabs.push({ title: title, render: renderer });
     state.activeTab = index;
-    renderTabs();
+    chrome.refresh();
     renderer();
     return index;
-  }
-  function renderViewSwitcher() {
-    const bar = $("view-switcher");
-    const modes = Object.keys(state.views);
-    bar.innerHTML = modes.map((m) =>
-      '<button type="button" class="' + (state.viewType === m ? "active" : "")
-      + '" data-view="' + escapeHtml(m) + '">' + escapeHtml(m) + "</button>").join("");
-    bar.querySelectorAll("button[data-view]").forEach((el) => {
-      el.addEventListener("click", () => {
-        state.viewType = el.dataset.view;
-        renderViewSwitcher();
-        renderActiveView();
-      });
-    });
   }
   function syncSearchState() {
     state.domain = search.domain;
@@ -347,7 +323,7 @@
     state.activeApp = app;
     $("apps").hidden = true;
     $("crumb").textContent = app.name;
-    renderNav();
+    chrome.refresh();
     const parsed = menuTree.apps.find((a) => String(a.id) === String(app.menuId)
       || a.name === app.name);
     const item = menuTree.firstActionableItem(parsed);
@@ -374,12 +350,12 @@
     const opt = options || {};
     state.model = model;
     state.domain = domain || [];
-    state.expandedGroups.clear();
-    const token = ++state.renderToken;
+    viewStore.patch({ records: [], total: 0, expandedGroups: new Set(), calendarMonth: null });
+    const token = gate.next("view");
     $("content").innerHTML = sdk.Shell.Skeleton.html(4);
     const requested = String(modes || "list,form,search").split(",").map((m) => m.trim()).filter(Boolean);
     dataset.loadViews(model, requested).then((data) => {
-      if (token !== state.renderToken) return;
+      if (!gate.isCurrent("view", token)) return;
       const rawViews = data.views || {};
       state.views = Object.create(null);
       for (const [mode, desc] of Object.entries(rawViews))
@@ -400,27 +376,26 @@
         ? opt.hash.view
         : (opt.resId ? "form" : (keys.includes("list") ? "list" : keys[0]));
       $("crumb").textContent = state.actionName || model;
-      renderViewSwitcher();
+      chrome.refresh();
       searchView.render();
       if (opt.resId) openForm(model, opt.resId);
       else renderActiveView();
     }).catch(fail);
   }
   function renderActiveView(renderSearch) {
-    if (!state.model) return;
-    const token = ++state.renderToken;
+    if (!state.model) return null;
     syncSearchState();
     encodeHash();
     const surface = runtime.resolveViewSurface(state.viewType);
     if (!surface) {
       renderFallback(runtime.viewSurfaceId(state.viewType), "unimplemented-view-type");
       if (renderSearch !== false) searchView.render();
-      return;
+      return null;
     }
     const view = viewBuilder.mount(surface.viewType, viewContext(), $("content"));
-    view.renderToken = token;
     $("content").dataset.shellActive = "native";
     if (renderSearch !== false) searchView.render();
+    return view;
   }
   function openForm(model, id) {
     const modal = $("modal");
@@ -483,10 +458,11 @@
     if (!root || root.dataset.ssr !== "1") return;
     root.querySelectorAll("button[data-detail]").forEach((el) => {
       el.addEventListener("click", () => {
-        const rec = state.records.find((r) => String(r.id) === el.dataset.detail);
+        const records = viewStore.get("records");
+        const rec = records.find((r) => String(r.id) === el.dataset.detail);
         if (!rec) return;
         const cols = Object.keys(state.fields).filter((k) => k !== "id"
-          && state.records.some((r) => r[k] !== undefined));
+          && records.some((r) => r[k] !== undefined));
         const rows = cols.map((k) => "<p><strong>" + escapeHtml(state.fields[k].string || k)
           + ":</strong> " + escapeHtml(rec[k] == null ? "" : String(rec[k])) + "</p>").join("");
         drawer.open(rec.name || "#" + rec.id, rows);
@@ -531,8 +507,7 @@
       state.model = payload.model;
       state.viewType = payload.viewType || "list";
       state.fields = payload.fields || {};
-      state.records = payload.records || [];
-      state.total = Number(payload.total) || 0;
+      viewStore.patch({ records: payload.records || [], total: Number(payload.total) || 0 });
       state.views = payload.views || {};
       state.ir = Object.create(null);
       for (const mode of Object.keys(state.views)) {
@@ -545,8 +520,7 @@
       $("crumb").textContent = state.model;
     }
     return loadAssets(payload.assets || []).then(() => {
-      renderTabs();
-      if (payload.model) renderViewSwitcher();
+      chrome.refresh();
       registerShellCommands();
       bindHydratedDom();
       const hash = readHash();
@@ -590,9 +564,7 @@
       session.generation = state.generation;
       $("status").textContent = "UID " + session.uid + " / generation " + state.generation;
       return loadAssets(bootData.assets).then(() => {
-        renderApps();
-        renderNav();
-        renderTabs();
+        chrome.refresh();
         registerShellCommands();
         bus.emit("shell:ready", state);
         applyHash();
@@ -606,7 +578,7 @@
     state.actionName = null;
     $("apps").hidden = false;
     $("crumb").textContent = "Applications";
-    renderNav();
+    chrome.refresh();
     history.replaceState(null, "", location.pathname + location.search);
   }
   function registerShellCommands() {
@@ -667,14 +639,6 @@
   bind("apps-toggle", "click", () => {
     $("sidebar").classList.toggle("open");
     showApps();
-  });
-  bind("apps", "click", (e) => {
-    const card = e.target.closest(".card[data-app]");
-    if (card) selectApp(state.apps[Number(card.dataset.app)]);
-  });
-  bind("nav", "click", (e) => {
-    const btn = e.target.closest("button[data-menu]");
-    if (btn) openMenu(state.menus[btn.dataset.menu]);
   });
   bind("command-open", "click", () => palette.open());
   bind("theme-toggle", "click", () => theme.toggle());

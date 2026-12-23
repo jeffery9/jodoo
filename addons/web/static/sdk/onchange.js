@@ -8,6 +8,7 @@
       const opt = options || {};
       this.client = client;
       this.bus = opt.bus || null;
+      this.gate = opt.gate || null;
       this.maxDepth = opt.maxDepth || 3;
       this.spec = {};
       this.seq = 0;
@@ -18,7 +19,8 @@
 
     /** Calls the dataset onchange endpoint; resolves to null when a newer call superseded it. */
     trigger(model, values, fieldName, fieldOnchange) {
-      const seq = ++this.seq;
+      const seq = this.gate && typeof this.gate.next === "function"
+        ? this.gate.next("onchange") : ++this.seq;
       const payload = {
         model: model,
         values: values && typeof values === "object" ? values : {},
@@ -28,7 +30,9 @@
         uid: this.client && this.client.uid ? this.client.uid : 1
       };
       return this.client.request("/web/dataset/onchange", payload, "POST").then((data) => {
-        if (seq !== this.seq) return null;
+        const stale = this.gate && typeof this.gate.isCurrent === "function"
+          ? !this.gate.isCurrent("onchange", seq) : seq !== this.seq;
+        if (stale) return null;
         const result = data && data.result ? data.result : data;
         return {
           value: result && result.value && typeof result.value === "object" ? result.value : {},

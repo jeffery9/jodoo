@@ -13,6 +13,8 @@
     }
 
     get model() { return this.props.model; }
+    get store() { return this.props.store || this.props.state; }
+    get gate() { return this.props.gate || null; }
     get fields() { return this.props.fields || {}; }
     get ir() { return this.props.ir || {}; }
     get search() { return this.props.search; }
@@ -102,18 +104,26 @@
     refreshActiveView() {
       if (typeof this.props.renderActiveView === "function") this.props.renderActiveView();
     }
+    isCurrentToken(token) {
+      if (token === undefined) return true;
+      if (this.gate && typeof this.gate.isCurrent === "function")
+        return this.gate.isCurrent("view", token) && token === this.renderToken;
+      return token === this.renderToken;
+    }
+
     refreshRecords(token) {
       const cols = this.irFieldNames(this.viewType) || this.visibleFieldNames().slice(0, 8);
       return this.dataset.searchRead(this.model, this.activeDomain(), cols,
         this.search ? this.search.order : "", this.search ? this.search.limit : 20,
         this.search ? this.search.offset : 0).then((data) => {
-        if (token !== undefined && token !== this.renderToken) return null;
-        this.props.state.records = data.records || [];
-        this.props.state.total = data.total || 0;
+        if (!this.isCurrentToken(token)) return null;
+        const store = this.store;
+        const records = data.records || [];
+        writeStore(store, { records: records, total: data.total || 0 });
         const relational = new Map();
         for (const [name, meta] of Object.entries(this.fields)) {
           if (meta.type !== "many2one" || !meta.comodel) continue;
-          for (const row of this.props.state.records) {
+          for (const row of records) {
             const id = Number(row[name]);
             if (!Number.isSafeInteger(id) || id <= 0) continue;
             if (!relational.has(meta.comodel)) relational.set(meta.comodel, []);
@@ -123,8 +133,7 @@
         const jobs = [];
         for (const [model, ids] of relational.entries())
           jobs.push(this.names.load(model, ids).catch(() => null));
-        return Promise.all(jobs).then(() =>
-          token === undefined || token === this.renderToken ? data : null);
+        return Promise.all(jobs).then(() => this.isCurrentToken(token) ? data : null);
       });
     }
     formatValue(field, value) {
@@ -132,10 +141,19 @@
     }
   }
 
+  function writeStore(store, patch) {
+    if (store && typeof store.patch === "function") return store.patch(patch);
+    return Object.assign(store || {}, patch);
+  }
+
   /** Builds and mounts view components from the semantic view registry. */
   class ViewBuilder {
-    constructor(env) {
+    constructor(env, gate) {
       this.env = env;
+      let serviceGate = null;
+      if (env && typeof env.has === "function" && env.has("gate"))
+        serviceGate = env.get("gate");
+      this.gate = gate || serviceGate || null;
       this.currentView = null;
       this.token = 0;
     }
@@ -144,18 +162,37 @@
       return this;
     }
     available() { return runtime.viewRegistry.keys(); }
-    isCurrent(token) { return token === this.token && this.currentView !== null; }
+    isCurrent(token) {
+      if (this.gate && typeof this.gate.isCurrent === "function")
+        return token === this.token && this.gate.isCurrent("view", token);
+      return token === this.token && this.currentView !== null;
+    }
+    nextToken() {
+      this.token = this.gate && typeof this.gate.next === "function"
+        ? this.gate.next("view") : this.token + 1;
+      return this.token;
+    }
     build(type, context) {
       const Ctor = runtime.viewRegistry.find(type);
       if (typeof Ctor !== "function") throw new Error("unknown view type: " + type);
       const props = Object.assign({}, context || {}, {
-        env: this.env, viewType: type, builder: this
+        env: this.env, viewType: type, builder: this, gate: this.gate
       });
+      const incoming = props.state || {};
+      props.store = props.store || (incoming instanceof runtime.ViewStore
+        ? incoming
+        : new runtime.ViewStore({
+          records: incoming.records || [],
+          total: incoming.total || 0,
+          expandedGroups: incoming.expandedGroups || new Set(),
+          calendarMonth: incoming.calendarMonth || null
+        }));
+      props.state = props.store.data || props.store;
       return new Ctor(props, this.env);
     }
     mount(type, context, container) {
       this.destroy();
-      const token = ++this.token;
+      const token = this.nextToken();
       const instance = this.build(type, context);
       instance.renderToken = token;
       this.currentView = instance;
@@ -167,11 +204,12 @@
         this.currentView.unmount();
         this.currentView = null;
       }
-      this.token++;
+      this.nextToken();
     }
     current() { return this.currentView; }
   }
 
   runtime.ViewComponent = ViewComponent;
   runtime.ViewBuilder = ViewBuilder;
+  runtime.writeStore = writeStore;
 })();
