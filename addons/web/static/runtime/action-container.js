@@ -108,7 +108,7 @@
           props.enrichSearchSpec(data.fields || {});
         if (opt.hash) search.restore(opt.hash);
         else search.reset();
-        const keys = Object.keys(stateViews);
+        const keys = runtime.switchableViewModes(stateViews);
         const viewType = opt.hash && opt.hash.view && keys.includes(opt.hash.view)
           ? opt.hash.view
           : (opt.resId ? "form" : (keys.includes("list") ? "list" : keys[0]));
@@ -134,8 +134,12 @@
     switchView(viewType) {
       const store = this.props.store;
       const views = (store && store.get("views")) || {};
-      if (!views[viewType]) {
-        if (this.props.notify) this.props.notify("unknown view type: " + viewType, "warn");
+      if (!runtime.isSwitchableView(viewType) || !views[viewType]) {
+        if (this.props.notify) {
+          this.props.notify(runtime.isSwitchableView(viewType)
+            ? "unknown view type: " + viewType
+            : String(viewType) + " view is not switchable", "warn");
+        }
         return null;
       }
       if (store) store.set("viewType", viewType);

@@ -1322,6 +1322,25 @@ public class WebClientBddTest {
                 "browser records must re-read backend-computed values after saving");
     }
 
+    @Test("Given a full res-enabled runtime; when the browser switches views; then the search view is excluded from view switching while still driving the control panel")
+    public void viewSwitchingExcludesSearchView() throws Exception {
+        String shell = get("/web/runtime/shell.js", null).body();
+        isTrue(shell.contains("NON_SWITCHABLE_VIEW_TYPES") && shell.contains("\"search\""),
+                "shell must declare search as a non-switchable view type");
+        isTrue(shell.contains("function isSwitchableView") && shell.contains("function switchableViewModes"),
+                "shell must expose switchable view helpers");
+        String chrome = get("/web/runtime/chrome.js", null).body();
+        isTrue(chrome.contains("switchableViewModes("),
+                "ViewSwitcher must render only switchable main view types");
+        String container = get("/web/runtime/action-container.js", null).body();
+        isTrue(container.contains("isSwitchableView(viewType)")
+                && container.contains("switchableViewModes(stateViews)"),
+                "ActionContainer must reject switching to search and never select it as the initial view");
+        String suite = Files.readString(Path.of("test/js/app-runtime.test.js"));
+        isTrue(suite.contains("view switching excludes the search view"),
+                "missing executable view-switching contract");
+    }
+
     private static void irFieldNames(Map<String, Object> node, List<String> out) {
         @SuppressWarnings("unchecked")
         Map<String, Object> attrs = (Map<String, Object>) node.get("attrs");

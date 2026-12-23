@@ -69,6 +69,15 @@
     }
   }
 
+  /** Search views configure the control panel; they are not switchable main views. */
+  const NON_SWITCHABLE_VIEW_TYPES = new Set(["search"]);
+  function isSwitchableView(viewType) {
+    return !NON_SWITCHABLE_VIEW_TYPES.has(String(viewType || ""));
+  }
+  function switchableViewModes(views) {
+    return Object.keys(views || {}).filter((mode) => isSwitchableView(mode));
+  }
+
   /** View and client-action surface resolution; null means hand over to the core shell. */
   function viewSurfaceId(viewType) {
     const key = String(viewType || "") === "tree" ? "list" : String(viewType || "");
@@ -312,6 +321,8 @@
   registerCoreShellSurfaces();
   runtime.resolveSurface = resolveSurface;
   runtime.renderSurface = renderSurface;
+  runtime.isSwitchableView = isSwitchableView;
+  runtime.switchableViewModes = switchableViewModes;
   runtime.viewSurfaceId = viewSurfaceId;
   runtime.actionSurfaceId = actionSurfaceId;
   runtime.resolveViewSurface = resolveViewSurface;

@@ -596,7 +596,7 @@
       setAppDrawer(false);
       $("apps").hidden = true;
       state.model = payload.model;
-      state.viewType = payload.viewType || "list";
+      state.viewType = runtime.isSwitchableView(payload.viewType) ? payload.viewType : "list";
       state.fields = payload.fields || {};
       viewStore.patch({ records: payload.records || [], total: Number(payload.total) || 0 });
       state.views = payload.views || {};

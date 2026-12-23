@@ -411,3 +411,10 @@ Feature: Web application module and complete webclient protocol
     Then search_read and call_kw read return the backend-computed values
     And writing a dependency refreshes the computed values returned to the frontend
     And browser forms re-read backend-computed values after saving
+
+  Scenario: View switching excludes the search view
+    Given a full res-enabled runtime with the installed web application
+    When the browser switches between loaded views of a model
+    Then the view switcher offers only switchable main view types without search
+    And attempting to switch to the search view is rejected
+    And the search view still configures the control panel filters and group-bys

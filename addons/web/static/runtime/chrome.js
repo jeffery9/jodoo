@@ -93,7 +93,7 @@
 
     html() {
       const store = this.props.store;
-      const modes = Object.keys(store.get("views") || {});
+      const modes = runtime.switchableViewModes(store.get("views"));
       const active = store.get("viewType");
       return '<div data-region="view-switcher">' + modes.map((m) =>
         '<button type="button" data-action="switch-view" class="' + (active === m ? "active" : "")

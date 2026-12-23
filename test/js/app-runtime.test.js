@@ -348,3 +348,21 @@ test("My Profile menu opens and saves the current user's profile", async () => {
   assert.equal(h.calls.some((c) => c.route === "/web/dataset/onchange"), false,
     "profile form must not invoke model onchange RPCs");
 });
+
+test("view switching excludes the search view", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  await h.settle();
+  const modes = Array.from(h.byId("view-switcher").querySelectorAll("[data-view]"))
+    .map((el) => el.dataset.view);
+  assert.equal(modes.includes("search"), false, "search must not be a switchable main view");
+  assert.ok(modes.includes("list") && modes.includes("form"));
+  assert.ok(h.byId("search-bar").querySelectorAll('[data-action="filter"]').length > 0,
+    "search view must still configure control panel filters");
+  const before = h.app.state.viewType;
+  h.app.actionContainer.switchView("search");
+  await h.settle();
+  assert.equal(h.app.state.viewType, before, "switching to search must be rejected");
+  assert.equal(h.app.viewBuilder.current() && h.app.viewBuilder.current().viewType, before);
+});
