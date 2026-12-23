@@ -31,6 +31,7 @@ public final class IrModuleService {
         record Entry(String name, String version, String summary, String shortDesc,
                      String description, String author, String license, String category,
                      boolean application, boolean autoInstall, boolean installed,
+                     boolean installable, int sequence, String icon,
                      List<String> depends, List<String> excludes) {}
     }
 
@@ -114,6 +115,8 @@ public final class IrModuleService {
                     ? "LGPL-3" : e.license());
             vals.put("application", e.application());
             vals.put("auto_install", e.autoInstall());
+            vals.put("sequence", e.sequence());
+            vals.put("icon", e.icon() == null ? "" : e.icon());
             vals.put("installed_version", e.version());
             vals.put("latest_version", e.installed() ? e.version() : null);
             List<String> catPath = categoryPath(e.category());
@@ -122,7 +125,8 @@ public final class IrModuleService {
             Integer id = moduleIds.get(e.name());
             if (id == null) {
                 vals.put("name", e.name());
-                vals.put("state", e.installed() ? "installed" : "uninstalled");
+                vals.put("state", !e.installable() ? "uninstallable"
+                        : e.installed() ? "installed" : "uninstalled");
                 id = env.create(IrModuleDefs.IR_MODULE_MODULE, vals);
                 moduleIds.put(e.name(), id);
             } else {
@@ -273,7 +277,8 @@ public final class IrModuleService {
     private static boolean pendingMatches(String current, boolean installed) {
         return "to install".equals(current) && !installed
                 || "to remove".equals(current) && installed
-                || "to upgrade".equals(current) && installed;
+                || "to upgrade".equals(current) && installed
+                || "uninstallable".equals(current) && !installed;
     }
 
     private static void writeIfChanged(Env env, String model, int id, Map<String, Object> vals)

@@ -45,6 +45,10 @@ public final class ModelDef {
     public static Builder define(String name) { return new Builder("base", name); }
     public static Builder define(String module, String name) { return new Builder(module, name); }
     public static Builder extend(String target) { return new Builder("base", "").inherit(target); }
+    /** Attributes a pure extension to a specific module (used by addon code layers). */
+    public static Builder extendFor(String module, String target) {
+        return new Builder(module, "").inherit(target);
+    }
     /** Declares an Odoo AbstractModel (mixin) that cannot hold records. */
     public static Builder mixin(String name) { return mixin("base", name); }
     public static Builder mixin(String module, String name) {

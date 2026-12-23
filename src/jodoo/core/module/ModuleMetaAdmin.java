@@ -43,6 +43,7 @@ public final class ModuleMetaAdmin implements IrModuleService.Catalog {
             out.add(new Entry(info.name(), info.version(), m.summary, m.shortDesc,
                     m.description, m.author, m.license, m.category, m.application,
                     m.autoInstall, info.state() == ModuleState.INSTALLED,
+                    info.installable(), info.sequence(), info.icon(),
                     m.depends, m.excludes));
         }
         return out;

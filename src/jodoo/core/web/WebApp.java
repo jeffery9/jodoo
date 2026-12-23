@@ -1,0 +1,322 @@
+package jodoo.core.web;
+
+import jodoo.core.Json;
+import jodoo.core.RegistryManager;
+import jodoo.core.Store;
+import jodoo.core.ir.AclDefs;
+import jodoo.core.ir.IrDefs;
+import jodoo.core.ir.IrModuleDefs;
+import jodoo.core.ir.MenuService;
+import jodoo.core.ir.ViewService;
+import jodoo.core.meta.ModelIntrospector;
+import jodoo.core.module.AddonPackage;
+import jodoo.core.module.ModuleManager;
+import jodoo.core.module.ModuleManifest;
+import jodoo.core.module.ModuleState;
+import jodoo.core.orm.AccessControl;
+import jodoo.core.orm.AccessError;
+import jodoo.core.orm.Env;
+import jodoo.core.orm.XmlIds;
+
+import java.io.UnsupportedEncodingException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Backend web layer serving the Odoo-style {@code web} addon and installed addon assets.
+ *
+ * <p>Every JSON response is derived from the current immutable {@code Registry}
+ * generation and evaluated through {@link Env} with the caller's uid, so the
+ * model, field and record access rules apply identically to the web app and to
+ * JSON-RPC. Static assets are pure JDK text with no external references.</p>
+ */
+public final class WebApp {
+    public record Response(int status, String contentType, String body, byte[] raw) {
+        public Response(int status, String contentType, String body) {
+            this(status, contentType, body, null);
+        }
+
+        /** Exact response bytes; binary addon assets bypass UTF-8 decoding. */
+        public byte[] bytes() {
+            return raw != null ? raw : body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        }
+    }
+
+    private static final String HTML = "text/html; charset=utf-8";
+    private static final String CSS = "text/css; charset=utf-8";
+    private static final String JS = "application/javascript; charset=utf-8";
+    private static final String JSON_TYPE = "application/json; charset=utf-8";
+    private static final Set<String> SDK_MODULES = Set.of(
+            "bus.js", "expr.js", "domain.js", "modifiers.js", "arch.js",
+            "rpc.js", "session.js", "orm.js", "action.js", "registry.js", "loader.js");
+
+    private final RegistryManager manager;
+    private final Store store;
+    private final ModuleManager modules;
+    private final AccessControl acl;
+    private final WebClientProtocol protocol;
+
+    public WebApp(RegistryManager manager, Store store, ModuleManager modules, AccessControl acl) {
+        if (manager == null || store == null || modules == null)
+            throw new IllegalArgumentException("manager, store and modules are required");
+        this.manager = manager;
+        this.store = store;
+        this.modules = modules;
+        this.acl = acl;
+        this.protocol = new WebClientProtocol(manager, store, modules, acl);
+    }
+
+    public WebApp(RegistryManager manager, Store store, ModuleManager modules) {
+        this(manager, store, modules,
+                manager.current().model(AclDefs.IR_MODEL_ACCESS) != null
+                        ? new jodoo.core.ir.AclService() : null);
+    }
+
+    /** Handles a web-app route; returns 404 for unknown paths and 405 for non-read methods. */
+    public Response handle(String method, String path, String query) {
+        return handle(method, path, query, null);
+    }
+
+    /** Handles a web-app route with an optional POST body for dataset and session calls. */
+    public Response handle(String method, String path, String query, String body) {
+        if (!"GET".equalsIgnoreCase(method) && !"HEAD".equalsIgnoreCase(method)
+                && !"POST".equalsIgnoreCase(method))
+            return json(405, Map.of("error", "method not allowed"));
+        try {
+            if (modules.info(WebBackend.NAME).state() != ModuleState.INSTALLED)
+                return json(404, Map.of("error", "web module is not installed"));
+        } catch (IllegalArgumentException notRegistered) {
+            return json(404, Map.of("error", "web module is not installed"));
+        }
+        return switch (path == null ? "" : path) {
+            case "/web", "/web/" -> readOnly(method, () -> new Response(200, HTML, WebBackend.html()));
+            case "/web/app.css" -> readOnly(method, () -> new Response(200, CSS, WebBackend.css()));
+            case "/web/app.js" -> readOnly(method, () -> new Response(200, JS, WebBackend.js()));
+            case "/web/apps" -> readOnly(method, () -> json(200, apps(env(uid(query)))));
+            case "/web/bootstrap" -> readOnly(method, () -> json(200, bootstrap(env(uid(query)))));
+            case "/web/view" -> readOnly(method, () -> view(query));
+            case "/web/session", "/web/action/load", "/web/dataset/search_read",
+                 "/web/dataset/call_kw", "/web/dataset/load_views", "/web/dataset/read_group"
+                    -> protocol.handle(method, path, query, body);
+            default -> path != null && path.startsWith("/web/sdk/")
+                    ? sdkAsset(method, path) : addonAsset(method, path);
+        };
+    }
+
+    /** Serves the layered semantic SDK modules of the web addon from a strict whitelist. */
+    private Response sdkAsset(String method, String path) {
+        String file = path.substring("/web/sdk/".length());
+        if (!SDK_MODULES.contains(file) || !AddonPackage.exists(WebBackend.NAME, "static/sdk/" + file))
+            return json(404, Map.of("error", "unknown sdk module"));
+        return readOnly(method, () -> new Response(200, JS,
+                AddonPackage.text(WebBackend.NAME, "static/sdk/" + file)));
+    }
+
+    /** Serves static assets belonging to installed addon packages under {@code addons/}. */
+    private Response addonAsset(String method, String path) {
+        if (path == null || !path.startsWith("/web/addons/"))
+            return json(404, Map.of("error", "unknown route"));
+        String rest = path.substring("/web/addons/".length());
+        int slash = rest.indexOf('/');
+        if (slash <= 0) return json(404, Map.of("error", "unknown route"));
+        String addon = rest.substring(0, slash);
+        String relative = rest.substring(slash + 1);
+        if (!relative.startsWith("static/") && !relative.equals("icons/icon.png"))
+            return json(404, Map.of("error", "unknown route"));
+        try {
+            if (modules.info(addon).state() != ModuleState.INSTALLED
+                    || !AddonPackage.exists(addon, relative))
+                return json(404, Map.of("error", "unknown addon asset"));
+        } catch (IllegalArgumentException e) {
+            return json(404, Map.of("error", "unknown addon asset"));
+        }
+        String contentType = relative.endsWith(".css") ? CSS
+                : relative.endsWith(".js") ? JS
+                : relative.endsWith(".html") ? HTML
+                : relative.endsWith(".png") ? "image/png"
+                : "application/octet-stream; charset=utf-8";
+        return readOnly(method, () -> relative.endsWith(".png")
+                ? new Response(200, contentType, "", AddonPackage.bytes(addon, relative))
+                : new Response(200, contentType, AddonPackage.text(addon, relative)));
+    }
+
+    private static Response readOnly(String method, Handler action) {
+        return "GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method)
+                ? safe(action) : json(405, Map.of("error", "method not allowed"));
+    }
+
+    @FunctionalInterface
+    private interface Handler { Response get() throws Exception; }
+
+    private static Response safe(Handler action) {
+        try {
+            return action.get();
+        } catch (AccessError e) {
+            return json(403, Map.of("error", e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return json(400, Map.of("error", e.getMessage()));
+        } catch (Exception e) {
+            return json(400, Map.of("error", String.valueOf(e.getMessage())));
+        }
+    }
+
+    private Env env(int uid) throws Exception {
+        return Env.bootstrap(manager.current(), store, uid, acl);
+    }
+
+    private Map<String, Object> apps(Env env) throws Exception {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("uid", env.uid);
+        out.put("generation", manager.generation());
+        Set<String> visibleNames = null;
+        if (env.reg.model(IrModuleDefs.IR_MODULE_MODULE) != null) {
+            visibleNames = new java.util.LinkedHashSet<>();
+            for (Map<String, Object> row : env.searchRead(IrModuleDefs.IR_MODULE_MODULE,
+                    List.of(), List.of("name")))
+                visibleNames.add(String.valueOf(row.get("name")));
+        }
+        Map<String, Object> menus = env.reg.model(IrDefs.IR_UI_MENU) != null
+                ? MenuService.loadMenus(env) : null;
+        List<Object> list = new ArrayList<>();
+        for (ModuleInfoLike info : moduleEntries()) {
+            ModuleManifest m = info.manifest();
+            if (!m.application || !info.installed()) continue;
+            if (visibleNames != null && !visibleNames.contains(m.name)) continue;
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("name", m.name);
+            entry.put("summary", m.summary);
+            entry.put("shortDesc", m.shortDesc);
+            entry.put("category", m.category);
+            entry.put("icon", AddonPackage.exists(m.name, "icons/icon.png")
+                    ? "/web/addons/" + m.name + "/icons/icon.png"
+                    : m.category.toLowerCase().replace(' ', '-'));
+            entry.put("author", m.author);
+            entry.put("license", m.license);
+            entry.put("version", m.version);
+            entry.put("menuId", launcherMenuId(env, menus, m.name));
+            list.add(entry);
+        }
+        out.put("apps", list);
+        return out;
+    }
+
+    /** Immutable snapshot of one installed module entry from the catalog. */
+    private record ModuleInfoLike(ModuleManifest manifest, boolean installed) {}
+
+    private List<ModuleInfoLike> moduleEntries() {
+        List<ModuleInfoLike> out = new ArrayList<>();
+        for (var info : modules.modules())
+            out.add(new ModuleInfoLike(modules.manifest(info.name()),
+                    info.state() == ModuleState.INSTALLED));
+        return out;
+    }
+
+    private Object launcherMenuId(Env env, Map<String, Object> menus, String appName) throws Exception {
+        if (env.reg.model(XmlIds.MODEL) != null) {
+            var ref = XmlIds.find(env, WebBackend.XMLID_MENU);
+            if (ref != null && WebBackend.NAME.equals(appName)) return ref.resId();
+        }
+        if (menus == null) return null;
+        @SuppressWarnings("unchecked")
+        Map<String, Object> all = (Map<String, Object>) menus.get("menus");
+        if (all == null) return null;
+        @SuppressWarnings("unchecked")
+        Map<String, Object> root = (Map<String, Object>) all.get("root");
+        if (root == null) return null;
+        @SuppressWarnings("unchecked")
+        List<Object> children = (List<Object>) root.get("children");
+        if (children == null || children.isEmpty()) return null;
+        for (Object cid : children) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> node = (Map<String, Object>) all.get(String.valueOf(cid));
+            if (node != null && appName.equalsIgnoreCase(String.valueOf(node.get("name"))))
+                return node.get("id");
+        }
+        return children.get(0);
+    }
+
+    private Map<String, Object> bootstrap(Env env) throws Exception {
+        Map<String, Object> out = apps(env);
+        out.put("menus", env.reg.model(IrDefs.IR_UI_MENU) != null ? MenuService.loadMenus(env) : Map.of());
+        out.put("assets", AddonPackage.assetsForInstalled(modules));
+        return out;
+    }
+
+    private Response view(String query) throws Exception {
+        Map<String, String> q = parseQuery(query);
+        String model = q.get("model");
+        if (model == null || model.isBlank() || manager.current().model(model) == null)
+            throw new IllegalArgumentException("unknown model: " + model);
+        String viewType = q.get("view_type");
+        if (viewType == null || !IrDefs.VIEW_TYPES.contains(viewType))
+            throw new IllegalArgumentException("unknown view type: " + viewType);
+        Integer viewId = null;
+        if (q.containsKey("view_id") && !q.get("view_id").isBlank())
+            viewId = Integer.parseInt(q.get("view_id"));
+        Env env = env(uid(query));
+        if (acl != null && env.uid != Env.SUPERUSER_ID)
+            acl.checkModel(env, model, "read");
+        // System view descriptors are read as root; the caller's model/field/record
+        // permissions are enforced explicitly above and on the returned field map.
+        Env root = env(Env.SUPERUSER_ID);
+        Map<String, Object> descriptor;
+        if (root.reg.model(IrDefs.IR_UI_VIEW) != null) {
+            try {
+                descriptor = ViewService.getView(root, model, viewType, viewId);
+            } catch (IllegalArgumentException noView) {
+                descriptor = Map.of("model", model, "type", viewType, "arch", "");
+            }
+        } else {
+            descriptor = Map.of("model", model, "type", viewType, "arch", "");
+        }
+        Map<String, Object> all = ModelIntrospector.fieldsGet(env.reg, model);
+        Map<String, Object> fields = new LinkedHashMap<>();
+        Set<String> visible = acl != null && env.uid != Env.SUPERUSER_ID
+                ? acl.visibleFields(env, model) : all.keySet();
+        for (String key : all.keySet()) if (visible.contains(key)) fields.put(key, all.get(key));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("uid", env.uid);
+        out.put("generation", manager.generation());
+        out.put("view", descriptor);
+        out.put("fields", fields);
+        return json(200, out);
+    }
+
+    private static int uid(String query) {
+        String raw = parseQuery(query).get("uid");
+        if (raw == null || raw.isBlank()) return Env.SUPERUSER_ID;
+        try {
+            int v = Integer.parseInt(raw);
+            return v > 0 ? v : Env.SUPERUSER_ID;
+        } catch (NumberFormatException e) {
+            return Env.SUPERUSER_ID;
+        }
+    }
+
+    private static Map<String, String> parseQuery(String query) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (query == null || query.isBlank()) return out;
+        for (String part : query.split("&")) {
+            int eq = part.indexOf('=');
+            String k = eq < 0 ? part : part.substring(0, eq);
+            String v = eq < 0 ? "" : part.substring(eq + 1);
+            if (k.isEmpty()) continue;
+            try {
+                out.put(URLDecoder.decode(k, StandardCharsets.UTF_8.name()),
+                        URLDecoder.decode(v, StandardCharsets.UTF_8.name()));
+            } catch (UnsupportedEncodingException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        return out;
+    }
+
+    private static Response json(int status, Object value) {
+        return new Response(status, JSON_TYPE, Json.stringify(value));
+    }
+}

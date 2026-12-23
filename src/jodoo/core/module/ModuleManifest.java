@@ -18,6 +18,14 @@ public final class ModuleManifest {
     public static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]*");
     public static final Pattern VERSION = Pattern.compile("[0-9]+(?:\\.[0-9]+)*");
 
+    /** Reference to an xmlid in initialization data, resolved by {@link ModuleManager} at install. */
+    public record XmlRef(String xmlId) {
+        public XmlRef {
+            if (xmlId == null || xmlId.isBlank())
+                throw new IllegalArgumentException("xmlid reference cannot be blank");
+        }
+    }
+
     /** One initialization data row; xmlId is Odoo's {@code <record id="...">}. */
     public record DataRow(String xmlId, String model, Map<String, Object> values, boolean noupdate) {
         public DataRow(String model, Map<String, Object> values) {
@@ -38,11 +46,17 @@ public final class ModuleManifest {
     public final String license;
     public final String category;
     public final boolean application;
+    public final boolean installable;
+    public final int sequence;
+    public final String icon;
     public final List<String> depends;
     public final List<String> excludes;
     public final boolean autoInstall;
     public final List<ModelDef> models;
     public final List<DataRow> data;
+    public final List<DataRow> demo;
+    public final List<ModuleHook> hooks;
+    public final List<String> codeClasses;
 
     private ModuleManifest(Builder b) {
         this.name = b.name;
@@ -54,11 +68,17 @@ public final class ModuleManifest {
         this.license = b.license;
         this.category = b.category;
         this.application = b.application;
+        this.installable = b.installable;
+        this.sequence = b.sequence;
+        this.icon = b.icon;
         this.depends = List.copyOf(b.depends);
         this.excludes = List.copyOf(b.excludes);
         this.autoInstall = b.autoInstall;
         this.models = List.copyOf(b.models);
         this.data = List.copyOf(b.data);
+        this.demo = List.copyOf(b.demo);
+        this.hooks = List.copyOf(b.hooks);
+        this.codeClasses = List.copyOf(b.codeClasses);
     }
 
     public static Builder builder(String name) { return new Builder(name); }
@@ -74,8 +94,10 @@ public final class ModuleManifest {
         for (ModelDef d : models) tagged.add(d.withModule(name));
         return builder(name).version(version).summary(summary).shortDesc(shortDesc)
                 .description(description).author(author).license(license).category(category)
-                .application(application).depends(depends).excludes(excludes)
-                .autoInstall(autoInstall).models(tagged).data(data).build();
+                .application(application).installable(installable).sequence(sequence).icon(icon)
+                .depends(depends).excludes(excludes)
+                .autoInstall(autoInstall).models(tagged).data(data).demo(demo).hooks(hooks)
+                .codeClasses(codeClasses).build();
     }
 
     public void validate() {
@@ -116,11 +138,17 @@ public final class ModuleManifest {
         private String license = "LGPL-3";
         private String category = "";
         private boolean application;
+        private boolean installable = true;
+        private int sequence = 100;
+        private String icon = "";
         private final Set<String> depends = new LinkedHashSet<>();
         private final List<String> excludes = new ArrayList<>();
         private boolean autoInstall;
         private final List<ModelDef> models = new ArrayList<>();
         private final List<DataRow> data = new ArrayList<>();
+        private final List<DataRow> demo = new ArrayList<>();
+        private final List<ModuleHook> hooks = new ArrayList<>();
+        private final List<String> codeClasses = new ArrayList<>();
 
         private Builder(String name) { this.name = name; }
 
@@ -132,6 +160,9 @@ public final class ModuleManifest {
         public Builder license(String v) { license = v == null ? "LGPL-3" : v; return this; }
         public Builder category(String v) { category = v == null ? "" : v; return this; }
         public Builder application(boolean v) { application = v; return this; }
+        public Builder installable(boolean v) { installable = v; return this; }
+        public Builder sequence(int v) { sequence = v; return this; }
+        public Builder icon(String v) { icon = v == null ? "" : v; return this; }
         public Builder depends(String... names) { depends.addAll(List.of(names)); return this; }
         public Builder depends(List<String> names) { depends.addAll(names); return this; }
         public Builder excludes(String... names) { excludes.addAll(List.of(names)); return this; }
@@ -152,6 +183,9 @@ public final class ModuleManifest {
             return this;
         }
         public Builder data(List<DataRow> rows) { data.addAll(rows); return this; }
+        public Builder demo(List<DataRow> rows) { demo.addAll(rows); return this; }
+        public Builder hooks(List<ModuleHook> list) { hooks.addAll(list); return this; }
+        public Builder codeClasses(List<String> list) { codeClasses.addAll(list); return this; }
 
         public ModuleManifest build() {
             ModuleManifest m = new ModuleManifest(this);

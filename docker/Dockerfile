@@ -9,8 +9,17 @@
 FROM eclipse-temurin:17-jdk AS builder
 WORKDIR /build
 COPY src/ ./src/
+COPY addons/ ./addons/
 COPY host/ ./host/
 RUN javac -d /build/out $(find src -name '*.java') \
+    && (cd src && find . -type f ! -name '*.java' | while IFS= read -r f; do \
+         mkdir -p "/build/out/$(dirname "$f")"; cp "$f" "/build/out/$f"; \
+       done) \
+    && (cd addons && find . -type f | while IFS= read -r f; do \
+         mkdir -p "/build/out/addons/$(dirname "$f")"; cp "$f" "/build/out/addons/$f"; \
+       done) \
+    && (ADDON_JAVA=$(find addons -name '*.java' -type f); \
+        if [ -n "$ADDON_JAVA" ]; then javac -d /build/out -cp /build/out $ADDON_JAVA; fi) \
     && javac -d /build/out -cp /build/out host/*.java
 
 FROM eclipse-temurin:17-jre

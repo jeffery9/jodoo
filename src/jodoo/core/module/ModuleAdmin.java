@@ -75,6 +75,9 @@ public final class ModuleAdmin {
             e.put("state", i.state().name().toLowerCase(Locale.ROOT));
             e.put("depends", i.depends());
             e.put("auto_install", i.autoInstall());
+            e.put("installable", i.installable());
+            e.put("sequence", i.sequence());
+            e.put("icon", i.icon());
             e.put("models", i.modelCount());
             e.put("data", i.dataCount());
             infos.add(e);

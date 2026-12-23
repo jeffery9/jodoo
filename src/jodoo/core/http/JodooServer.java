@@ -102,6 +102,8 @@ public final class JodooServer implements WorkerRole {
             http.createContext("/health", this::accept);
             http.createContext("/health/live", this::accept);
             http.createContext("/health/ready", this::accept);
+            http.createContext("/web", this::accept);
+            http.createContext("/", this::accept);
             if (worker != null) worker.start();
             http.start();
             port = http.getAddress().getPort();
@@ -203,6 +205,29 @@ public final class JodooServer implements WorkerRole {
             }
             try {
                 String path = ex.getRequestURI().getPath();
+                if (path.startsWith("/web")) {
+                    String body = "POST".equalsIgnoreCase(ex.getRequestMethod())
+                            ? readBody(ex, responded) : null;
+                    if (body == null && !responded.get()) {
+                        // GET/HEAD or an already-rejected oversized POST body.
+                        reply(ex, responded, rpc.handleWeb(
+                                ex.getRequestMethod(), path, ex.getRequestURI().getRawQuery(), null));
+                    } else if (body != null) {
+                        reply(ex, responded, rpc.handleWeb(
+                                ex.getRequestMethod(), path, ex.getRequestURI().getRawQuery(), body));
+                    }
+                    return;
+                }
+                if (!path.startsWith("/jsonrpc") && !path.startsWith("/admin")
+                        && !path.startsWith("/health")) {
+                    String body = "POST".equalsIgnoreCase(ex.getRequestMethod())
+                            ? readBody(ex, responded) : null;
+                    if (!responded.get()) {
+                        reply(ex, responded, rpc.handleController(
+                                ex.getRequestMethod(), path, ex.getRequestURI().getRawQuery(), body));
+                    }
+                    return;
+                }
                 if ("GET".equalsIgnoreCase(ex.getRequestMethod()) || "HEAD".equalsIgnoreCase(ex.getRequestMethod())) {
                     RpcServer.Reply reply = health(path);
                     reply(ex, responded, reply);
@@ -348,7 +373,7 @@ public final class JodooServer implements WorkerRole {
             throws IOException {
         if (!responded.compareAndSet(false, true)) return;
         if (reply.status() < 400) completed.incrementAndGet();
-        send(ex, reply.status(), reply.json());
+        send(ex, reply.status(), reply.bytes(), reply.contentType());
     }
 
     private static void error(HttpExchange ex, AtomicBoolean responded, int code, String message)
@@ -362,8 +387,18 @@ public final class JodooServer implements WorkerRole {
     }
 
     private static void send(HttpExchange ex, int code, String json) throws IOException {
-        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
-        ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        send(ex, code, json, null);
+    }
+
+    private static void send(HttpExchange ex, int code, String json, String contentType)
+            throws IOException {
+        send(ex, code, json.getBytes(StandardCharsets.UTF_8), contentType);
+    }
+
+    private static void send(HttpExchange ex, int code, byte[] bytes, String contentType)
+            throws IOException {
+        ex.getResponseHeaders().set("Content-Type",
+                contentType == null ? "application/json; charset=utf-8" : contentType);
         if (code == 503) ex.getResponseHeaders().set("Connection", "close");
         try {
             ex.sendResponseHeaders(code, bytes.length);

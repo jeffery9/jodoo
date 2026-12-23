@@ -1,0 +1,549 @@
+package jodoo.core.web;
+
+import jodoo.core.CrudMethods;
+import jodoo.core.Json;
+import jodoo.core.RegistryManager;
+import jodoo.core.Store;
+import jodoo.core.Values;
+import jodoo.core.ir.ActionService;
+import jodoo.core.ir.IrDefs;
+import jodoo.core.ir.MenuService;
+import jodoo.core.ir.ViewService;
+import jodoo.core.meta.ModelIntrospector;
+import jodoo.core.module.ModuleManager;
+import jodoo.core.orm.AccessControl;
+import jodoo.core.orm.AccessError;
+import jodoo.core.orm.Env;
+import jodoo.core.orm.Query;
+import jodoo.core.res.ResDefs;
+
+import java.io.UnsupportedEncodingException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Odoo-style webclient endpoints: session, action loading and dataset services.
+ *
+ * <p>All endpoints evaluate through {@link Env} with the caller's uid and the
+ * attached {@link AccessControl}, so model ACLs, field groups and record rules
+ * are enforced identically to JSON-RPC. Read-only IR descriptors are read via
+ * an internal root environment and then filtered by the caller's permissions.</p>
+ */
+public final class WebClientProtocol {
+    public static final String VERSION = "1.0";
+
+    private final RegistryManager manager;
+    private final Store store;
+    private final ModuleManager modules;
+    private final AccessControl acl;
+
+    public WebClientProtocol(RegistryManager manager, Store store, ModuleManager modules,
+                             AccessControl acl) {
+        if (manager == null || store == null || modules == null)
+            throw new IllegalArgumentException("manager, store and modules are required");
+        this.manager = manager;
+        this.store = store;
+        this.modules = modules;
+        this.acl = acl;
+    }
+
+    public WebApp.Response handle(String method, String path, String query, String body) {
+        return switch (path == null ? "" : path) {
+            case "/web/session" -> "POST".equalsIgnoreCase(method)
+                    ? safe(() -> sessionPost(body)) : safe(() -> sessionGet(query));
+            case "/web/action/load" -> readOnly(method, () -> actionLoad(query));
+            case "/web/dataset/search_read" -> readOnly(method, () -> searchRead(query));
+            case "/web/dataset/call_kw" -> "POST".equalsIgnoreCase(method)
+                    ? safe(() -> callKw(body)) : methodNotAllowed();
+            case "/web/dataset/load_views" -> readOnly(method, () -> loadViews(query));
+            case "/web/dataset/read_group" -> readOnly(method, () -> readGroup(query));
+            default -> json(404, Map.of("error", "unknown route"));
+        };
+    }
+
+    private static WebApp.Response readOnly(String method, Handler handler) {
+        return "GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method)
+                ? safe(handler) : methodNotAllowed();
+    }
+
+    private static WebApp.Response methodNotAllowed() {
+        return json(405, Map.of("error", "method not allowed"));
+    }
+
+    @FunctionalInterface
+    private interface Handler { WebApp.Response get() throws Exception; }
+
+    private static WebApp.Response safe(Handler action) {
+        try {
+            return action.get();
+        } catch (AccessError e) {
+            return json(403, Map.of("error", e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return json(400, Map.of("error", e.getMessage()));
+        } catch (Exception e) {
+            return json(400, Map.of("error", e.getClass().getSimpleName() + ": " + e.getMessage()));
+        }
+    }
+
+    private Env env(int uid) throws Exception {
+        return Env.bootstrap(manager.current(), store, uid, acl);
+    }
+
+    private static Env root(RegistryManager mgr, Store store) throws Exception {
+        return Env.bootstrap(mgr.current(), store);
+    }
+
+    // ---------- session ----------
+
+    private WebApp.Response sessionGet(String query) throws Exception {
+        return json(200, session(uid(query)));
+    }
+
+    private WebApp.Response sessionPost(String body) throws Exception {
+        Map<String, Object> req = Json.object(body);
+        String action = String.valueOf(req.getOrDefault("action", ""));
+        if ("get_session".equals(action)) return json(200, session(uidOf(req.get("uid"))));
+        if (!"set_uid".equals(action))
+            throw new IllegalArgumentException("unsupported session action: " + action);
+        Object rawUid = req.get("uid");
+        if (rawUid instanceof Number n && n.intValue() <= 0)
+            throw new IllegalArgumentException("uid must be positive");
+        int uid = uidOf(req.get("uid"));
+        return json(200, session(uid));
+    }
+
+    private Map<String, Object> session(int uid) throws Exception {
+        Env root = root(manager, store);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("uid", uid);
+        out.put("generation", manager.generation());
+        out.put("version", VERSION);
+        out.put("db", "jodoo");
+        out.put("models", manager.current().models.size());
+        out.put("activeApp", WebBackend.NAME);
+        Map<String, Object> user = new LinkedHashMap<>();
+        user.put("id", uid);
+        Map<String, Object> company = new LinkedHashMap<>();
+        if (root.reg.model(ResDefs.RES_USERS) != null) {
+            for (Map<String, Object> row : root.searchRead(ResDefs.RES_USERS,
+                    List.of(List.of("id", "=", uid)), List.of("name", "login", "company_id"))) {
+                user.put("name", row.get("name"));
+                user.put("login", row.get("login"));
+                if (row.get("company_id") != null) {
+                    int cid = (int) Values.num(row.get("company_id"));
+                    user.put("company_id", cid);
+                    if (root.reg.model(ResDefs.RES_COMPANY) != null) {
+                        Map<String, Object> c = new LinkedHashMap<>();
+                        c.put("name", root.read(ResDefs.RES_COMPANY, cid, "name"));
+                        c.put("currency_id", root.read(ResDefs.RES_COMPANY, cid, "currency_id"));
+                        company.put("id", cid);
+                        company.put("name", c.get("name"));
+                        company.put("currency_id", c.get("currency_id"));
+                    }
+                }
+                break;
+            }
+        }
+        out.put("user", user);
+        out.put("company", company);
+        return out;
+    }
+
+    // ---------- action ----------
+
+    private WebApp.Response actionLoad(String query) throws Exception {
+        Map<String, String> q = parseQuery(query);
+        Env root = root(manager, store);
+        Map<String, Object> descriptor;
+        if (q.containsKey("xmlid") && !q.get("xmlid").isBlank()) {
+            descriptor = ActionService.resolve(root, q.get("xmlid"));
+        } else {
+            String actionModel = q.get("action_model");
+            String rawId = q.get("action_id");
+            if (actionModel == null || !IrDefs.ACTION_MODELS.contains(actionModel))
+                throw new IllegalArgumentException("unknown action model: " + actionModel);
+            if (rawId == null || rawId.isBlank())
+                throw new IllegalArgumentException("action_id is required");
+            descriptor = ActionService.descriptor(root, actionModel, Integer.parseInt(rawId));
+        }
+        Map<String, Object> out = new LinkedHashMap<>(descriptor);
+        out.put("executable", !IrDefs.IR_ACTIONS_SERVER.equals(descriptor.get("type"))
+                && !IrDefs.IR_ACTIONS_SERVER.equals(q.get("action_model")));
+        if (IrDefs.IR_ACTIONS_ACT_WINDOW_CLOSE.equals(descriptor.get("type")))
+            out.put("close", true);
+        return json(200, out);
+    }
+
+    // ---------- dataset ----------
+
+    private WebApp.Response searchRead(String query) throws Exception {
+        Map<String, String> q = parseQuery(query);
+        String model = requireModel(q.get("model"));
+        Env env = env(uid(q));
+        checkModelRead(env, model);
+        List<Object> domain = parseDomain(q.get("domain"));
+        Query base = Query.of().domain(domain);
+        if (q.containsKey("sort")) base = base.order(q.get("sort"));
+        Map<String, Object> countKw = new LinkedHashMap<>();
+        if (base.activeTest != null) countKw.put("active_test", base.activeTest);
+        Object totalOver = CrudMethods.invoke(env, model, "search_count", List.of(), domain, countKw);
+        int total = totalOver == CrudMethods.PASSTHROUGH
+                ? env.searchCount(model, base) : ((Number) totalOver).intValue();
+        Query paged = base;
+        if (q.containsKey("offset")) paged = paged.offset(nonNegative(q.get("offset"), "offset"));
+        if (q.containsKey("limit")) paged = paged.limit(nonNegative(q.get("limit"), "limit"));
+        Set<String> visible = visibleFields(env, model);
+        List<String> cols = columns(q.get("fields"), visible);
+        Map<String, Object> kw = queryKw(paged);
+        Object over = CrudMethods.invoke(env, model, "search_read", List.of(), domain, cols, kw);
+        List<Map<String, Object>> records;
+        if (over != CrudMethods.PASSTHROUGH) {
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> overridden = (List<Map<String, Object>>) over;
+            records = overridden;
+        } else {
+            records = new ArrayList<>();
+            for (int id : env.search(model, paged)) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", id);
+                for (String f : cols) row.put(f, env.read(model, id, f));
+                records.add(row);
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("records", records);
+        out.put("length", records.size());
+        out.put("total", total);
+        out.put("fields", filterFields(ModelIntrospector.fieldsGet(env.reg, model), visible));
+        return json(200, out);
+    }
+
+    private WebApp.Response callKw(String body) {
+        Map<String, Object> req = Json.object(body);
+        String model = String.valueOf(req.get("model") == null ? "" : req.get("model"));
+        String method = String.valueOf(req.get("method") == null ? "" : req.get("method"));
+        if (model.isBlank() || method.isBlank())
+            throw new IllegalArgumentException("model and method are required");
+        if (manager.current().model(model) == null)
+            throw new IllegalArgumentException("unknown model: " + model);
+        List<?> args = req.get("args") instanceof List<?> l ? l : List.of();
+        Map<String, Object> kwargs = req.get("kwargs") instanceof Map<?, ?> m
+                ? Json.object(Json.stringify(m)) : Map.of();
+        int uid = uidOf(req.get("uid"));
+        try {
+            Env env = env(uid);
+            Object result = dispatch(env, model, method, args, kwargs);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("result", result);
+            out.put("generation", manager.generation());
+            return json(200, out);
+        } catch (AccessError e) {
+            return json(403, Map.of("error", e.getMessage()));
+        } catch (Exception e) {
+            return json(400, Map.of("error", e.getClass().getSimpleName() + ": " + e.getMessage()));
+        }
+    }
+
+    private Object dispatch(Env env, String model, String method, List<?> args,
+                            Map<String, Object> kw) throws Exception {
+        return switch (method) {
+            case "create" -> {
+                Object over = CrudMethods.invoke(env, model, method, List.of(), map(args, 0));
+                yield over == CrudMethods.PASSTHROUGH ? env.create(model, map(args, 0)) : over;
+            }
+            case "write" -> {
+                List<Integer> ids = ints(args, 0);
+                Object over = CrudMethods.invoke(env, model, method, ids, ids, map(args, 1));
+                if (over == CrudMethods.PASSTHROUGH) env.write(model, ids, map(args, 1));
+                yield true;
+            }
+            case "unlink" -> {
+                List<Integer> ids = ints(args, 0);
+                Object over = CrudMethods.invoke(env, model, method, ids, ids);
+                if (over == CrudMethods.PASSTHROUGH) env.unlink(model, ids);
+                yield true;
+            }
+            case "read" -> {
+                List<Integer> ids = ints(args, 0);
+                List<String> fields = strings(args.size() > 1 ? args.get(1) : kw.get("fields"));
+                Object over = CrudMethods.invoke(env, model, method, ids, ids, fields);
+                if (over != CrudMethods.PASSTHROUGH) yield over;
+                List<Map<String, Object>> rows = new ArrayList<>();
+                for (int id : ids) {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("id", id);
+                    for (String f : fields)
+                        if (!f.equals("id")) row.put(f, env.read(model, id, f));
+                    rows.add(row);
+                }
+                yield rows;
+            }
+            case "search" -> {
+                Query q = queryOf(kw, args);
+                Object over = CrudMethods.invoke(env, model, method, List.of(), q.domain, kw);
+                yield over == CrudMethods.PASSTHROUGH ? env.search(model, q) : over;
+            }
+            case "search_count" -> {
+                Query q = queryOf(kw, args);
+                Object over = CrudMethods.invoke(env, model, method, List.of(), q.domain, kw);
+                yield over == CrudMethods.PASSTHROUGH ? env.searchCount(model, q) : over;
+            }
+            case "search_read" -> {
+                Query q = queryOf(kw, args);
+                List<String> fields = kw.containsKey("fields") ? strings(kw.get("fields"))
+                        : (args.size() > 1 ? strings(args.get(1)) : List.of());
+                Object over = CrudMethods.invoke(env, model, method, List.of(), q.domain, fields, kw);
+                yield over == CrudMethods.PASSTHROUGH ? env.searchRead(model, q, fields) : over;
+            }
+            case "read_group" -> {
+                Query q = queryOf(kw, args);
+                List<String> groupBy = kw.containsKey("groupby") ? strings(kw.get("groupby"))
+                        : (args.size() > 1 ? strings(args.get(1)) : List.of());
+                List<String> aggregates = kw.containsKey("aggregates") ? strings(kw.get("aggregates"))
+                        : (args.size() > 2 ? strings(args.get(2)) : List.of());
+                Object over = CrudMethods.invoke(env, model, method, List.of(),
+                        groupBy, aggregates, q.domain, kw);
+                yield over == CrudMethods.PASSTHROUGH
+                        ? env.readGroup(model, q, groupBy, aggregates) : over;
+            }
+            case "name_get" -> {
+                List<Integer> ids = ints(args, 0);
+                Object over = CrudMethods.invoke(env, model, method, ids, ids);
+                yield over == CrudMethods.PASSTHROUGH ? env.nameGet(model, ids) : over;
+            }
+            case "fields_get" -> visibleFields(env, model);
+            case "load_menus" -> MenuService.loadMenus(env);
+            case "get_action" -> args.size() >= 2 && args.get(0) instanceof String s
+                    && args.get(1) instanceof Number n
+                    ? ActionService.descriptor(env, s, n.intValue())
+                    : ActionService.resolve(env, String.valueOf(args.isEmpty() ? "" : args.get(0)));
+            case "get_view" -> ViewService.getView(env, model,
+                    args.size() > 1 ? String.valueOf(args.get(1)) : "form",
+                    args.size() > 2 && args.get(2) instanceof Number n ? n.intValue() : null);
+            case "get_views" -> ActionService.views(env, ints(args, 0).get(0));
+            default -> env.invoke(model, ints(args, 0), method,
+                    args.size() > 1 ? args.subList(1, args.size()).toArray() : new Object[0]);
+        };
+    }
+
+    private WebApp.Response loadViews(String query) throws Exception {
+        Map<String, String> q = parseQuery(query);
+        String model = requireModel(q.get("model"));
+        Env env = env(uid(q));
+        checkModelRead(env, model);
+        Env root = root(manager, store);
+        Set<String> visible = visibleFields(env, model);
+        Map<String, Object> views = new LinkedHashMap<>();
+        for (String type : csv(q.getOrDefault("views", "list,form,search"))) {
+            if (!IrDefs.VIEW_TYPES.contains(type))
+                throw new IllegalArgumentException("unknown view type: " + type);
+            try {
+                views.put(type, root.reg.model(IrDefs.IR_UI_VIEW) != null
+                        ? ViewService.getView(root, model, type, null)
+                        : Map.of("model", model, "type", type, "arch", ""));
+            } catch (IllegalArgumentException noView) {
+                views.put(type, Map.of("model", model, "type", type, "arch", ""));
+            }
+        }
+        Map<String, Object> fields = filterFields(ModelIntrospector.fieldsGet(env.reg, model), visible);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("views", views);
+        out.put("fields", fields);
+        out.put("filters", defaultFilters(fields));
+        out.put("groupby", defaultGroupBy(fields));
+        return json(200, out);
+    }
+
+    private WebApp.Response readGroup(String query) throws Exception {
+        Map<String, String> q = parseQuery(query);
+        String model = requireModel(q.get("model"));
+        List<String> groupBy = csv(q.get("groupby"));
+        if (groupBy.isEmpty()) throw new IllegalArgumentException("groupby is required");
+        Env env = env(uid(q));
+        checkModelRead(env, model);
+        List<String> aggregates = csv(q.get("aggregates"));
+        List<Map<String, Object>> groups = env.readGroup(model,
+                Query.of().domain(parseDomain(q.get("domain"))), groupBy,
+                aggregates);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("groups", groups);
+        out.put("fields", filterFields(ModelIntrospector.fieldsGet(env.reg, model),
+                visibleFields(env, model)));
+        return json(200, out);
+    }
+
+    // ---------- helpers ----------
+
+    private String requireModel(String model) {
+        if (model == null || manager.current().model(model) == null)
+            throw new IllegalArgumentException("unknown model: " + model);
+        return model;
+    }
+
+    private void checkModelRead(Env env, String model) {
+        if (acl != null && env.uid != Env.SUPERUSER_ID)
+            acl.checkModel(env, model, "read");
+    }
+
+    private Set<String> visibleFields(Env env, String model) {
+        return acl != null && env.uid != Env.SUPERUSER_ID
+                ? acl.visibleFields(env, model) : ModelIntrospector.fieldsGet(env.reg, model).keySet();
+    }
+
+    private static Map<String, Object> filterFields(Map<String, Object> all, Set<String> visible) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> e : all.entrySet())
+            if (visible.contains(e.getKey())) out.put(e.getKey(), e.getValue());
+        return out;
+    }
+
+    private static List<String> columns(String raw, Set<String> visible) {
+        List<String> out = new ArrayList<>();
+        if (raw == null || raw.isBlank()) {
+            out.addAll(visible);
+        } else {
+            for (String f : csv(raw)) if (visible.contains(f)) out.add(f);
+        }
+        return out;
+    }
+
+    private static List<Object> parseDomain(String raw) {
+        if (raw == null || raw.isBlank()) return List.of();
+        Object parsed = Json.parse(raw);
+        if (!(parsed instanceof List<?> l))
+            throw new IllegalArgumentException("domain must be a JSON array");
+        @SuppressWarnings("unchecked")
+        List<Object> out = (List<Object>) l;
+        return out;
+    }
+
+    private static Map<String, Object> map(List<?> args, int index) {
+        if (args.size() <= index || !(args.get(index) instanceof Map<?, ?> m))
+            throw new IllegalArgumentException("argument " + index + " must be an object");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> out = (Map<String, Object>) m;
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Integer> ints(List<?> args, int index) {
+        if (args.size() <= index || !(args.get(index) instanceof List<?> l))
+            throw new IllegalArgumentException("argument " + index + " must be a list");
+        List<Integer> out = new ArrayList<>();
+        for (Object o : l) if (o instanceof Number n) out.add(n.intValue());
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Object> list(Object o) {
+        if (o instanceof List<?> l) return (List<Object>) l;
+        Object parsed = Json.parse(Json.stringify(o));
+        if (parsed instanceof List<?> l) return (List<Object>) l;
+        throw new IllegalArgumentException("domain must be a list");
+    }
+
+    private static List<String> strings(Object o) {
+        if (!(o instanceof List<?> l)) return List.of();
+        List<String> out = new ArrayList<>();
+        for (Object x : l) out.add(String.valueOf(x));
+        return out;
+    }
+
+    private static Map<String, Object> queryKw(Query q) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (q.order != null) out.put("order", q.order);
+        if (q.offset != null) out.put("offset", q.offset);
+        if (q.limit != null) out.put("limit", q.limit);
+        if (q.activeTest != null) out.put("active_test", q.activeTest);
+        return out;
+    }
+
+    private static Query queryOf(Map<String, Object> kw, List<?> args) {
+        Query q = Query.of();
+        if (kw.containsKey("domain")) q = q.domain(list(kw.get("domain")));
+        else if (!args.isEmpty() && args.get(0) instanceof List<?>) q = q.domain(list(args.get(0)));
+        if (kw.containsKey("order")) q = q.order(String.valueOf(kw.get("order")));
+        if (kw.containsKey("limit") && kw.get("limit") instanceof Number n) q = q.limit(n.intValue());
+        if (kw.containsKey("offset") && kw.get("offset") instanceof Number n) q = q.offset(n.intValue());
+        return q;
+    }
+
+    private static List<Object> defaultFilters(Map<String, Object> fields) {
+        List<Object> out = new ArrayList<>();
+        for (String name : List.of("active", "company_id", "type", "state")) {
+            if (fields.containsKey(name)) out.add(Map.of("name", name, "type", "filter"));
+        }
+        return out;
+    }
+
+    private static List<Map<String, Object>> defaultGroupBy(Map<String, Object> fields) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map.Entry<String, Object> e : fields.entrySet()) {
+            Map<?, ?> meta = e.getValue() instanceof Map<?, ?> m ? m : Map.of();
+            String type = String.valueOf(meta.get("type"));
+            if (Set.of("many2one", "selection", "boolean", "date", "datetime").contains(type)) {
+                Object label = meta.get("string");
+                out.add(Map.of("name", e.getKey(), "string",
+                        label == null ? e.getKey() : String.valueOf(label)));
+                if (out.size() >= 8) break;
+            }
+        }
+        return out;
+    }
+
+    private static int nonNegative(String raw, String name) {
+        int v = Integer.parseInt(raw);
+        if (v < 0) throw new IllegalArgumentException(name + " must not be negative");
+        return v;
+    }
+
+    private static List<String> csv(String raw) {
+        List<String> out = new ArrayList<>();
+        if (raw == null || raw.isBlank()) return out;
+        for (String part : raw.split(",")) {
+            String p = part.trim();
+            if (!p.isEmpty()) out.add(p);
+        }
+        return out;
+    }
+
+    private static int uid(String query) { return uid(parseQuery(query)); }
+    private static int uid(Map<String, ?> q) { return uidOf(q.get("uid")); }
+    private static int uidOf(Object o) {
+        if (o instanceof Number n && n.intValue() > 0) return n.intValue();
+        if (o instanceof String s) {
+            try {
+                int v = Integer.parseInt(s.trim());
+                if (v > 0) return v;
+            } catch (NumberFormatException ignored) { }
+        }
+        return Env.SUPERUSER_ID;
+    }
+
+    private static Map<String, String> parseQuery(String query) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (query == null || query.isBlank()) return out;
+        for (String part : query.split("&")) {
+            int eq = part.indexOf('=');
+            String k = eq < 0 ? part : part.substring(0, eq);
+            String v = eq < 0 ? "" : part.substring(eq + 1);
+            if (k.isEmpty()) continue;
+            try {
+                out.put(URLDecoder.decode(k, StandardCharsets.UTF_8.name()),
+                        URLDecoder.decode(v, StandardCharsets.UTF_8.name()));
+            } catch (UnsupportedEncodingException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        return out;
+    }
+
+    private static WebApp.Response json(int status, Object value) {
+        return new WebApp.Response(status, "application/json; charset=utf-8", Json.stringify(value));
+    }
+}

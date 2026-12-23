@@ -8,6 +8,7 @@ import jodoo.core.ir.IrAdmin;
 import jodoo.core.ir.IrModuleDefs;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.ModelIntrospector;
+import jodoo.core.module.AddonRouter;
 import jodoo.core.module.ModuleAdmin;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.module.ModuleMetaAdmin;
@@ -17,6 +18,7 @@ import jodoo.core.orm.Query;
 import jodoo.core.orm.XmlIds;
 import jodoo.core.res.ResAdmin;
 import jodoo.core.runtime.RegistrySync;
+import jodoo.core.web.WebApp;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -31,8 +33,20 @@ import java.util.Set;
 
 /** Minimal Odoo-style JSON-RPC + online model administration over pure JDK HTTP. */
 public final class RpcServer {
-    /** Transport-independent HTTP reply produced by the JSON-RPC, admin and health handlers. */
-    public record Reply(int status, String json) {}
+    /** Transport-independent HTTP reply produced by the JSON-RPC, admin, health and web handlers. */
+    public record Reply(int status, String json, String contentType, byte[] raw) {
+        public Reply(int status, String json, String contentType) {
+            this(status, json, contentType, null);
+        }
+
+        public Reply(int status, String json) {
+            this(status, json, "application/json; charset=utf-8");
+        }
+
+        public byte[] bytes() {
+            return raw != null ? raw : json.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        }
+    }
 
     private final RegistryManager manager;
     private final Store store;
@@ -43,6 +57,8 @@ public final class RpcServer {
     private final ResAdmin resAdmin;
     private final RegistrySync registrySync;
     private final AccessControl acl;
+    private final WebApp webApp;
+    private final AddonRouter addonRouter;
     private HttpServer server;
 
     public RpcServer(RegistryManager manager, Store store) {
@@ -81,6 +97,13 @@ public final class RpcServer {
     public RpcServer(RegistryManager manager, Store store, ModuleManager modules,
                      boolean metaModels, boolean irModels, boolean resModels,
                      RegistrySync registrySync, AccessControl acl) {
+        this(manager, store, modules, metaModels, irModels, resModels, registrySync, acl, null);
+    }
+
+    /** Full-infrastructure constructor with an optional web application and access-control override. */
+    public RpcServer(RegistryManager manager, Store store, ModuleManager modules,
+                     boolean metaModels, boolean irModels, boolean resModels,
+                     RegistrySync registrySync, AccessControl acl, WebApp webApp) {
         if (irModels && !metaModels)
             throw new IllegalArgumentException("IR models require meta models");
         if (resModels && !irModels)
@@ -88,6 +111,7 @@ public final class RpcServer {
         this.manager = manager;
         this.store = store;
         this.registrySync = registrySync;
+        this.webApp = webApp;
         if (irModels)
             for (String name : IrModuleDefs.names())
                 if (manager.current().model(name) == null)
@@ -100,6 +124,7 @@ public final class RpcServer {
         this.acl = acl != null ? acl
                 : (resModels && manager.current().model(AclDefs.IR_MODEL_ACCESS) != null
                     ? new AclService() : null);
+        this.addonRouter = new AddonRouter(manager, store, modules, this.acl);
     }
 
     public int start(int port) throws IOException {
@@ -107,11 +132,38 @@ public final class RpcServer {
         server.createContext("/jsonrpc", ex -> respond(ex, handleJsonRpc(body(ex))));
         server.createContext("/admin", ex -> respond(ex, handleAdmin(body(ex))));
         server.createContext("/health", ex -> respond(ex, handleHealth()));
+        server.createContext("/web", ex -> respond(ex, handleWeb(
+                ex.getRequestMethod(), ex.getRequestURI().getPath(),
+                ex.getRequestURI().getRawQuery(), body(ex))));
+        server.createContext("/", ex -> respond(ex, handleController(
+                ex.getRequestMethod(), ex.getRequestURI().getPath(),
+                ex.getRequestURI().getRawQuery(), body(ex))));
         server.start();
         return server.getAddress().getPort();
     }
 
     public void stop() { if (server != null) server.stop(0); }
+
+    /** Serves the web application shell, assets and metadata endpoints. */
+    public Reply handleWeb(String method, String path, String query) {
+        return handleWeb(method, path, query, null);
+    }
+
+    /** Serves the web application shell, assets and protocol endpoints with an optional body. */
+    public Reply handleWeb(String method, String path, String query, String body) {
+        if (webApp == null)
+            return new Reply(404, Json.stringify(Map.of("error", "web application not installed")));
+        WebApp.Response r = webApp.handle(method, path, query, body);
+        return new Reply(r.status(), r.body(), r.contentType(), r.raw());
+    }
+
+    /** Dispatches addon controller routes; returns 404 when no installed addon matches. */
+    public Reply handleController(String method, String path, String query, String body) {
+        AddonRouter.Result result = addonRouter.dispatch(method, path, query, body);
+        if (result == null)
+            return new Reply(404, Json.stringify(Map.of("error", "unknown route")));
+        return new Reply(result.status(), result.body(), result.contentType());
+    }
 
     public Reply handleHealth() {
         Map<String, Object> out = new LinkedHashMap<>();
@@ -193,26 +245,59 @@ public final class RpcServer {
     private Object dispatch(Env env, String model, String method, List<?> args,
                             Map<String, Object> kw) throws Exception {
         return switch (method) {
-            case "search_read" -> env.searchRead(model, queryOf(kw, args),
-                    kw.containsKey("fields") ? strings(kw.get("fields"))
-                            : (args.size() > 1 ? strings(args.get(1)) : List.of()));
-            case "search" -> env.search(model, queryOf(kw, args));
-            case "search_count" -> env.searchCount(model, queryOf(kw, args));
-            case "read_group" -> env.readGroup(model, queryOf(kw, args),
-                    kw.containsKey("groupby") ? strings(kw.get("groupby"))
-                            : (args.size() > 1 ? strings(args.get(1)) : List.of()),
-                    kw.containsKey("aggregates") ? strings(kw.get("aggregates"))
-                            : (args.size() > 2 ? strings(args.get(2)) : List.of()));
-            case "name_get" -> env.nameGet(model, ints(args.get(0)));
-            case "name_search" -> env.nameSearch(model, str(args.get(0)), asList(args, 1),
-                    args.size() > 2 ? ((Number) args.get(2)).intValue() : 0);
+            case "search_read" -> {
+                Query q = queryOf(kw, args);
+                List<String> fields = kw.containsKey("fields") ? strings(kw.get("fields"))
+                        : (args.size() > 1 ? strings(args.get(1)) : List.of());
+                Object over = CrudMethods.invoke(env, model, method, List.of(), q.domain, fields, kw);
+                yield over == CrudMethods.PASSTHROUGH ? env.searchRead(model, q, fields) : over;
+            }
+            case "search" -> {
+                Query q = queryOf(kw, args);
+                Object over = CrudMethods.invoke(env, model, method, List.of(), q.domain, kw);
+                yield over == CrudMethods.PASSTHROUGH ? env.search(model, q) : over;
+            }
+            case "search_count" -> {
+                Query q = queryOf(kw, args);
+                Object over = CrudMethods.invoke(env, model, method, List.of(), q.domain, kw);
+                yield over == CrudMethods.PASSTHROUGH ? env.searchCount(model, q) : over;
+            }
+            case "read_group" -> {
+                Query q = queryOf(kw, args);
+                List<String> groupBy = kw.containsKey("groupby") ? strings(kw.get("groupby"))
+                        : (args.size() > 1 ? strings(args.get(1)) : List.of());
+                List<String> aggregates = kw.containsKey("aggregates") ? strings(kw.get("aggregates"))
+                        : (args.size() > 2 ? strings(args.get(2)) : List.of());
+                Object over = CrudMethods.invoke(env, model, method, List.of(),
+                        groupBy, aggregates, q.domain, kw);
+                yield over == CrudMethods.PASSTHROUGH
+                        ? env.readGroup(model, q, groupBy, aggregates) : over;
+            }
+            case "name_get" -> {
+                List<Integer> ids = ints(args.get(0));
+                Object over = CrudMethods.invoke(env, model, method, ids, ids);
+                yield over == CrudMethods.PASSTHROUGH ? env.nameGet(model, ids) : over;
+            }
+            case "name_search" -> {
+                Object over = CrudMethods.invoke(env, model, method, List.of(),
+                        str(args.get(0)), asList(args, 1),
+                        args.size() > 2 ? ((Number) args.get(2)).intValue() : 0);
+                yield over == CrudMethods.PASSTHROUGH
+                        ? env.nameSearch(model, str(args.get(0)), asList(args, 1),
+                                args.size() > 2 ? ((Number) args.get(2)).intValue() : 0) : over;
+            }
             case "browse" -> ints(args.get(0));
             case "read" -> {
+                List<Integer> ids = ints(args.get(0));
+                List<String> fields = args.size() > 1 ? strings(args.get(1))
+                        : env.reg.model(model).fieldOrder();
+                Object over = CrudMethods.invoke(env, model, method, ids, ids, fields);
+                if (over != CrudMethods.PASSTHROUGH) yield over;
                 List<Map<String, Object>> rows = new ArrayList<>();
-                for (int id : ints(args.get(0))) {
+                for (int id : ids) {
                     Map<String, Object> row = new LinkedHashMap<>();
                     row.put("id", id);
-                    for (String f : args.size() > 1 ? strings(args.get(1)) : env.reg.model(model).fieldOrder())
+                    for (String f : fields)
                         if (!f.equals("id")) row.put(f, env.read(model, id, f));
                     rows.add(row);
                 }
@@ -229,17 +314,25 @@ public final class RpcServer {
             case "register_xmlid" -> XmlIds.register(env, str(args.get(0)), str(args.get(1)),
                     ((Number) args.get(2)).intValue(), args.size() > 3 && Values.bool(args.get(3))).toMap();
             case "unlink_xmlid" -> XmlIds.unlink(env, str(args.get(0)));
-            case "create" -> XmlIds.MODEL.equals(model)
-                    ? createXmlId(env, asMap(args.get(0)))
-                    : env.create(model, asMap(args.get(0)));
+            case "create" -> {
+                if (XmlIds.MODEL.equals(model)) yield createXmlId(env, asMap(args.get(0)));
+                Object over = CrudMethods.invoke(env, model, method, List.of(), asMap(args.get(0)));
+                yield over == CrudMethods.PASSTHROUGH ? env.create(model, asMap(args.get(0))) : over;
+            }
             case "write" -> {
                 if (XmlIds.MODEL.equals(model))
                     XmlIds.validateWrite(env, ints(args.get(0)), asMap(args.get(1)));
-                env.write(model, ints(args.get(0)), asMap(args.get(1)));
+                List<Integer> ids = ints(args.get(0));
+                Object over = XmlIds.MODEL.equals(model) ? CrudMethods.PASSTHROUGH
+                        : CrudMethods.invoke(env, model, method, ids, ids, asMap(args.get(1)));
+                if (over == CrudMethods.PASSTHROUGH)
+                    env.write(model, ids, asMap(args.get(1)));
                 yield true;
             }
             case "unlink" -> {
-                env.unlink(model, ints(args.get(0)));
+                List<Integer> ids = ints(args.get(0));
+                Object over = CrudMethods.invoke(env, model, method, ids, ids);
+                if (over == CrudMethods.PASSTHROUGH) env.unlink(model, ids);
                 yield true;
             }
             case "fields_get" -> {
@@ -369,12 +462,17 @@ public final class RpcServer {
     }
 
     private static void respond(HttpExchange ex, Reply reply) throws IOException {
-        respond(ex, reply.status(), reply.json());
+        respond(ex, reply.status(), reply.json(), reply.contentType());
     }
 
     private static void respond(HttpExchange ex, int code, String json) throws IOException {
+        respond(ex, code, json, "application/json; charset=utf-8");
+    }
+
+    private static void respond(HttpExchange ex, int code, String json, String contentType)
+            throws IOException {
         byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
-        ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        ex.getResponseHeaders().set("Content-Type", contentType);
         ex.sendResponseHeaders(code, bytes.length);
         try (OutputStream os = ex.getResponseBody()) { os.write(bytes); }
     }

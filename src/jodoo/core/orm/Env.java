@@ -2,6 +2,7 @@ package jodoo.core.orm;
 
 import jodoo.core.Call;
 import jodoo.core.Constraint;
+import jodoo.core.CrudMethods;
 import jodoo.core.Domain;
 import jodoo.core.Expr;
 import jodoo.core.FieldDef;
@@ -531,8 +532,11 @@ public final class Env {
 
     public Object invoke(String model, Collection<Integer> ids, String method, Object... args) throws Exception {
         requireConcrete(model);
-        checkModel(model, "read");
-        checkRecords(model, ids, "read");
+        // CRUD overrides delegate their permission checks to the base ORM layer.
+        if (!CrudMethods.isBase(method)) {
+            checkModel(model, "read");
+            checkRecords(model, ids, "read");
+        }
         return reg.model(model).invoke(this, List.copyOf(ids), method, args);
     }
 

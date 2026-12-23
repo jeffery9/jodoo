@@ -26,8 +26,11 @@ public final class Call {
 
     public Object invokeSuper(Object... args) throws Exception {
         List<Model.Layer> chain = model.methods.get(method);
-        if (depth <= 0 || chain == null || depth - 1 >= chain.size())
-            throw new IllegalStateException(model.name + "." + method + ": no super layer");
-        return chain.get(depth - 1).fn.invoke(new Call(env, model, ids, method, depth - 1), args);
+        if (depth > 0 && chain != null && depth - 1 < chain.size())
+            return chain.get(depth - 1).fn.invoke(new Call(env, model, ids, method, depth - 1), args);
+        // Odoo-style super() from the bottom addon layer falls through to the base ORM layer.
+        if (depth == 0 && CrudMethods.isBase(method) && chain != null && !chain.isEmpty())
+            return CrudMethods.invokeBase(env, model.name, ids, method, args);
+        throw new IllegalStateException(model.name + "." + method + ": no super layer");
     }
 }

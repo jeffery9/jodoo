@@ -6,6 +6,8 @@ import jodoo.core.RpcServer;
 import jodoo.core.Store;
 import jodoo.core.config.JodooConfig;
 import jodoo.core.config.RegistrySyncConfig;
+import jodoo.core.ir.AclService;
+import jodoo.core.module.AddonPackage;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.runtime.ConnectionPool;
 import jodoo.core.runtime.JdbcStore;
@@ -14,6 +16,8 @@ import jodoo.core.runtime.PollRegistrySignal;
 import jodoo.core.runtime.RegistrySignal;
 import jodoo.core.runtime.RegistrySync;
 import jodoo.core.runtime.WorkerSupervisor;
+import jodoo.core.web.WebApp;
+import jodoo.core.web.WebBackend;
 import jodoo.core.worker.WorkerDefs;
 
 import java.io.IOException;
@@ -142,7 +146,12 @@ public final class JodooServerMain {
         RegistrySync sync = config.registry().enabled()
                 ? new RegistrySync(manager, store, config.registry(), signal) : null;
         ModuleManager modules = new ModuleManager(manager, store);
-        RpcServer rpc = new RpcServer(manager, store, modules, true, true, true, sync);
+        WebBackend.installAuto(modules);
+        AddonPackage.registerAll(modules);
+        modules.restore(store);
+        AclService acl = new AclService();
+        WebApp webApp = new WebApp(manager, store, modules, acl);
+        RpcServer rpc = new RpcServer(manager, store, modules, true, true, true, sync, acl, webApp);
         WorkerSupervisor supervisor = new WorkerSupervisor(config, manager, store, rpc, sync);
         Runtime.getRuntime().addShutdownHook(new Thread(supervisor::stop, "jodoo-shutdown"));
 
@@ -162,7 +171,7 @@ public final class JodooServerMain {
         if (supervisor.http() != null) {
             System.out.println("  http: http://" + config.server().host() + ":"
                     + supervisor.http().port()
-                    + " (/jsonrpc, /admin, /health, /health/live, /health/ready)");
+                    + " (/web, /jsonrpc, /admin, /health, /health/live, /health/ready)");
         }
         System.out.println("  Press Ctrl+C or send SIGTERM to drain and stop.");
         System.out.flush();

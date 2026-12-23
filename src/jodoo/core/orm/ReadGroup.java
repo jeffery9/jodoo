@@ -74,7 +74,7 @@ public final class ReadGroup {
         List<Object> out = new ArrayList<>();
         for (int i = 0; i < groups.size(); i++) {
             if (!out.isEmpty()) out.add("&");
-            out.add(List.of(groups.get(i), "=", key.get(i)));
+            out.add(java.util.Arrays.asList(groups.get(i), "=", key.get(i)));
         }
         return out;
     }

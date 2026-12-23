@@ -48,6 +48,10 @@ public final class ModuleSpec {
         for (Map.Entry<String, Object> e : asMap(spec.get("inherits")).entrySet())
             b.inherits(e.getKey(), str(e.getValue()));
         for (Object o : list(spec, "fields")) b.field(FieldDef.fromMap(asMap(o)));
+        for (Object o : list(spec, "methods")) {
+            AddonMethod method = AddonMethod.fromMap(asMap(o));
+            b.method(method.name(), method);
+        }
         for (Object o : list(spec, "constraints")) {
             Map<String, Object> c = asMap(o);
             b.constraint(strings(c.get("fields")), str(c.get("method")));
