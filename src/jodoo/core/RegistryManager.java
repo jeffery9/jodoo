@@ -4,6 +4,7 @@ import jodoo.core.ir.IrDefs;
 import jodoo.core.ir.IrModuleDefs;
 import jodoo.core.meta.MetaModelDefs;
 import jodoo.core.res.ResDefs;
+import jodoo.core.worker.WorkerDefs;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -27,6 +28,13 @@ public final class RegistryManager {
     public RegistryManager(List<ModelDef> base) {
         this.baseDefs = List.copyOf(base);
         this.current = new AtomicReference<>(Registry.compose(1L, allDefs(moduleDefs, dynamicDefs)));
+    }
+
+    /** Creates a manager with the worker queue and ir.cron definitions. */
+    public static RegistryManager withWorkerModels(List<ModelDef> base) {
+        List<ModelDef> all = new ArrayList<>(WorkerDefs.defs());
+        all.addAll(base);
+        return new RegistryManager(all);
     }
 
     /** Creates a manager whose base defs include the ir.model meta-model family. */

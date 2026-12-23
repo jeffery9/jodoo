@@ -1,44 +1,55 @@
 package jodoo.core;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
+/**
+ * Lock-free in-memory {@link Store} built on per-model {@link ConcurrentHashMap} tables
+ * and copy-on-write rows. Reads never block each other or writers; {@code get} returns a
+ * mutable defensive copy so that {@code Env} may stage and undo row changes without
+ * mutating the published snapshot.
+ *
+ * <p>Atomicity is per-store-operation, not per cross-row {@code Env} transaction;
+ * worker state transitions are serialized separately by {@code JobQueue}.</p>
+ */
 public final class MemoryStore implements Store {
-    private final Map<String, Map<Integer, Map<String, Object>>> data = new HashMap<>();
-    private final Map<String, Integer> seq = new HashMap<>();
+    private final ConcurrentHashMap<String, ConcurrentHashMap<Integer, Map<String, Object>>> data =
+            new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, AtomicInteger> seq = new ConcurrentHashMap<>();
 
     @Override
-    public synchronized Map<String, Object> get(String model, int id) {
-        Map<Integer, Map<String, Object>> table = data.get(model);
+    public Map<String, Object> get(String model, int id) {
+        ConcurrentHashMap<Integer, Map<String, Object>> table = data.get(model);
         if (table == null) return null;
         Map<String, Object> rec = table.get(id);
         return rec == null ? null : new LinkedHashMap<>(rec);
     }
 
     @Override
-    public synchronized void put(String model, int id, Map<String, Object> row) {
-        data.computeIfAbsent(model, k -> new LinkedHashMap<>())
+    public void put(String model, int id, Map<String, Object> row) {
+        data.computeIfAbsent(model, k -> new ConcurrentHashMap<>())
                 .put(id, new LinkedHashMap<>(row));
-        seq.merge(model, id, Math::max);
+        seq.computeIfAbsent(model, k -> new AtomicInteger()).accumulateAndGet(id, Math::max);
     }
 
     @Override
-    public synchronized int nextId(String model) {
-        return seq.merge(model, 1, Integer::sum);
+    public int nextId(String model) {
+        return seq.computeIfAbsent(model, k -> new AtomicInteger()).incrementAndGet();
     }
 
     @Override
-    public synchronized List<Integer> ids(String model) {
-        Map<Integer, Map<String, Object>> table = data.get(model);
+    public List<Integer> ids(String model) {
+        ConcurrentHashMap<Integer, Map<String, Object>> table = data.get(model);
         return table == null ? List.of() : new ArrayList<>(table.keySet());
     }
 
     @Override
-    public synchronized void delete(String model, int id) {
-        Map<Integer, Map<String, Object>> table = data.get(model);
+    public void delete(String model, int id) {
+        ConcurrentHashMap<Integer, Map<String, Object>> table = data.get(model);
         if (table != null) table.remove(id);
     }
 }

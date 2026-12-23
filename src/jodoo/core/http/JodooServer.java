@@ -1,0 +1,375 @@
+package jodoo.core.http;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import jodoo.core.Json;
+import jodoo.core.RpcServer;
+import jodoo.core.runtime.WorkerRole;
+import jodoo.core.worker.WorkerAdmin;
+import jodoo.core.worker.WorkerControl;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Bounded HTTP server around {@link RpcServer}: admission permits, body limits,
+ * request timeout, request IDs, readiness probes and graceful draining.
+ * No {@code main} entry point is shipped; the host starts and stops the server.
+ */
+public final class JodooServer implements WorkerRole {
+    public enum State { NEW, RUNNING, DRAINING, STOPPED }
+
+    private final RpcServer rpc;
+    private final ServerConfig config;
+    private final WorkerControl worker;
+    private final WorkerAdmin workerAdmin;
+    private final Semaphore connections;
+    private final Semaphore requests;
+    private final ExecutorService acceptPool;
+    private final ExecutorService dispatchPool;
+    private final AtomicReference<State> state = new AtomicReference<>(State.NEW);
+    private final AtomicBoolean draining = new AtomicBoolean(false);
+    private final AtomicInteger activeRequests = new AtomicInteger();
+    private final AtomicLong sequence = new AtomicLong();
+    private final AtomicLong completed = new AtomicLong();
+    private final AtomicLong failed = new AtomicLong();
+    private final AtomicLong rejected = new AtomicLong();
+    private final AtomicLong timedOut = new AtomicLong();
+    private final Object drainLock = new Object();
+    private HttpServer http;
+    private int port;
+
+    public JodooServer(RpcServer rpc) { this(rpc, ServerConfig.defaults(), null); }
+    public JodooServer(RpcServer rpc, ServerConfig config) { this(rpc, config, null); }
+
+    /** Attaches a worker or worker pool whose lifecycle is started and drained with the server. */
+    public JodooServer(RpcServer rpc, ServerConfig config, WorkerControl worker) {
+        if (rpc == null || config == null) throw new IllegalArgumentException("rpc and config are required");
+        this.rpc = rpc;
+        this.config = config;
+        this.worker = worker;
+        this.workerAdmin = worker == null ? null : new WorkerAdmin(worker);
+        this.connections = new Semaphore(config.maxConnections(), true);
+        this.requests = new Semaphore(config.maxRequests(), true);
+        ThreadFactory factory = namedThreads("jodoo-http");
+        this.acceptPool = new ThreadPoolExecutor(config.workers(), config.workers(), 0L,
+                TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(config.maxRequests() * 4),
+                factory, new ThreadPoolExecutor.AbortPolicy());
+        this.dispatchPool = new ThreadPoolExecutor(config.maxRequests(), config.maxRequests(), 0L,
+                TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(config.maxRequests() * 2),
+                namedThreads("jodoo-dispatch"), new ThreadPoolExecutor.AbortPolicy());
+    }
+
+    private static ThreadFactory namedThreads(String prefix) {
+        AtomicInteger index = new AtomicInteger();
+        return r -> {
+            Thread t = new Thread(r, prefix + "-" + index.incrementAndGet());
+            t.setDaemon(true);
+            return t;
+        };
+    }
+
+    /** Starts listening and returns the bound port (ephemeral when configured with port 0). */
+    public synchronized int start() throws IOException {
+        if (state.get() != State.NEW) throw new IllegalStateException("server already started: " + state.get());
+        try {
+            http = HttpServer.create(new InetSocketAddress(config.host(), config.port()),
+                    config.maxConnections());
+            http.createContext("/jsonrpc", this::accept);
+            http.createContext("/admin", this::accept);
+            http.createContext("/health", this::accept);
+            http.createContext("/health/live", this::accept);
+            http.createContext("/health/ready", this::accept);
+            if (worker != null) worker.start();
+            http.start();
+            port = http.getAddress().getPort();
+            state.set(State.RUNNING);
+            return port;
+        } catch (IOException | RuntimeException e) {
+            http = null;
+            if (worker != null) worker.stop();
+            state.set(State.STOPPED);
+            throw e;
+        }
+    }
+
+    @Override public String kind() { return WorkerRole.HTTP; }
+    public int port() { return port; }
+    public State state() { return state.get(); }
+    public ServerConfig config() { return config; }
+
+    /** Stops accepting new requests, drains in-flight requests, then stops the attached worker. */
+    public void stop() {
+        State prev = state.getAndUpdate(s -> s == State.RUNNING ? State.DRAINING : s);
+        if (prev != State.RUNNING) {
+            if (prev == State.NEW) state.set(State.STOPPED);
+            return;
+        }
+        draining.set(true);
+        acceptPool.shutdown();
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(config.drainTimeoutMillis());
+        synchronized (drainLock) {
+            while (activeRequests.get() > 0) {
+                long remaining = deadline - System.nanoTime();
+                if (remaining <= 0) break;
+                try { drainLock.wait(Math.max(1L, TimeUnit.NANOSECONDS.toMillis(remaining))); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+            }
+        }
+        if (http != null) http.stop(0);
+        acceptPool.shutdownNow();
+        dispatchPool.shutdownNow();
+        if (worker != null) worker.stop();
+        state.set(State.STOPPED);
+    }
+
+    public Map<String, Object> stats() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("kind", kind());
+        out.put("state", state.get());
+        out.put("port", port);
+        out.put("generation", Json.object(rpc.handleHealth().json()).get("generation"));
+        out.put("activeRequests", activeRequests.get());
+        out.put("availableConnections", connections.availablePermits());
+        out.put("availableRequests", requests.availablePermits());
+        out.put("maxConnections", config.maxConnections());
+        out.put("maxRequests", config.maxRequests());
+        out.put("acceptThreads", config.workers());
+        out.put("dispatchThreads", config.maxRequests());
+        out.put("directDispatch", config.directDispatch());
+        out.put("completed", completed.get());
+        out.put("failed", failed.get());
+        out.put("rejected", rejected.get());
+        out.put("timedOut", timedOut.get());
+        if (worker != null) out.put("worker", worker.stats());
+        return out;
+    }
+
+    private void accept(HttpExchange ex) throws IOException {
+        if (state.get() != State.RUNNING || !connections.tryAcquire()) {
+            rejected.incrementAndGet();
+            error(ex, 503, "server unavailable or connection limit reached");
+            return;
+        }
+        try {
+            acceptPool.execute(() -> {
+                try { serve(ex); }
+                finally { connections.release(); }
+            });
+        } catch (RejectedExecutionException e) {
+            connections.release();
+            rejected.incrementAndGet();
+            error(ex, 503, "accept queue full");
+        }
+    }
+
+    private void serve(HttpExchange ex) {
+        String requestId = "req-" + sequence.incrementAndGet();
+        ex.getResponseHeaders().set("X-Request-Id", requestId);
+        activeRequests.incrementAndGet();
+        AtomicBoolean responded = new AtomicBoolean(false);
+        try {
+            if (draining.get() || state.get() != State.RUNNING) {
+                rejected.incrementAndGet();
+                error(ex, responded, 503, "server draining");
+                return;
+            }
+            if (!requests.tryAcquire(config.permitWaitMillis(), TimeUnit.MILLISECONDS)) {
+                rejected.incrementAndGet();
+                error(ex, responded, 503, "request permit timeout");
+                return;
+            }
+            try {
+                String path = ex.getRequestURI().getPath();
+                if ("GET".equalsIgnoreCase(ex.getRequestMethod()) || "HEAD".equalsIgnoreCase(ex.getRequestMethod())) {
+                    RpcServer.Reply reply = health(path);
+                    reply(ex, responded, reply);
+                    return;
+                }
+                if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+                    error(ex, responded, 405, "method not allowed");
+                    return;
+                }
+                String body = switch (path) {
+                    case "/jsonrpc", "/admin" -> readBody(ex, responded);
+                    default -> null;
+                };
+                if (body == null) {
+                    if (!responded.get()) error(ex, responded, 404, "unknown route");
+                    return;
+                }
+                Callable<RpcServer.Reply> task = switch (path) {
+                    case "/jsonrpc" -> () -> rpc.handleJsonRpc(body);
+                    case "/admin" -> () -> admin(body);
+                    default -> throw new IllegalStateException("unreachable");
+                };
+                if (config.directDispatch()) {
+                    // High-throughput mode: execute on the accept worker with no Future/get handoff.
+                    // Soft request cancellation is disabled; admission permits still bound concurrency.
+                    try {
+                        reply(ex, responded, task.call());
+                    } catch (Exception e) {
+                        failed.incrementAndGet();
+                        error(ex, responded, 400, String.valueOf(e.getMessage()));
+                    }
+                } else {
+                    Future<RpcServer.Reply> future = dispatchPool.submit(task);
+                    try {
+                        RpcServer.Reply reply = future.get(config.requestTimeoutMillis(), TimeUnit.MILLISECONDS);
+                        reply(ex, responded, reply);
+                    } catch (TimeoutException e) {
+                        future.cancel(true);
+                        timedOut.incrementAndGet();
+                        error(ex, responded, 504, "request timeout");
+                    } catch (ExecutionException e) {
+                        failed.incrementAndGet();
+                        error(ex, responded, 400, String.valueOf(e.getCause().getMessage()));
+                    }
+                }
+            } catch (RejectedExecutionException e) {
+                rejected.incrementAndGet();
+                error(ex, responded, 503, "dispatch capacity reached");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                failed.incrementAndGet();
+                error(ex, responded, 503, "request interrupted");
+            } finally {
+                requests.release();
+            }
+        } catch (Exception e) {
+            failed.incrementAndGet();
+            try { error(ex, responded, 400, String.valueOf(e.getMessage())); }
+            catch (IOException ignored) { }
+        } finally {
+            activeRequests.decrementAndGet();
+            synchronized (drainLock) { drainLock.notifyAll(); }
+        }
+    }
+
+    private RpcServer.Reply health(String path) {
+        return switch (path) {
+            case "/health" -> {
+                Map<String, Object> out = Json.object(rpc.handleHealth().json());
+                out.put("state", state.get());
+                out.put("activeRequests", activeRequests.get());
+                if (worker != null) out.put("worker", worker.stats());
+                yield new RpcServer.Reply(200, Json.stringify(out));
+            }
+            case "/health/live" -> state.get() == State.STOPPED
+                    ? new RpcServer.Reply(503, "{\"status\":\"stopped\"}")
+                    : new RpcServer.Reply(200, "{\"status\":\"alive\"}");
+            case "/health/ready" -> state.get() == State.RUNNING
+                    ? new RpcServer.Reply(200, "{\"status\":\"ready\"}")
+                    : new RpcServer.Reply(503, "{\"status\":\"draining\"}");
+            default -> new RpcServer.Reply(404, "{\"error\":\"unknown route\"}");
+        };
+    }
+
+    private RpcServer.Reply admin(String body) {
+        Map<String, Object> req = null;
+        try { req = Json.object(body); }
+        catch (Exception ignored) { }
+        if (req != null && "worker_roles".equals(req.get("action"))) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            java.util.List<String> kinds = new java.util.ArrayList<>(java.util.List.of(WorkerRole.HTTP));
+            out.put(WorkerRole.HTTP, stats());
+            if (worker != null) {
+                kinds.add(worker.kind());
+                out.put(worker.kind(), worker.stats());
+            }
+            out.put("roles", kinds);
+            return new RpcServer.Reply(200, Json.stringify(out));
+        }
+        if (workerAdmin != null && req != null) {
+            try {
+                String action = req.get("action") == null ? "" : String.valueOf(req.get("action"));
+                if (workerAdmin.supports(action))
+                    return new RpcServer.Reply(200, Json.stringify(workerAdmin.handle(action, req)));
+            } catch (Exception e) {
+                return new RpcServer.Reply(400, Json.stringify(Map.of("error", String.valueOf(e.getMessage()))));
+            }
+        }
+        return rpc.handleAdmin(body);
+    }
+
+    private String readBody(HttpExchange ex, AtomicBoolean responded) throws IOException {
+        String declared = ex.getRequestHeaders().getFirst("Content-Length");
+        if (declared != null) {
+            try {
+                if (Long.parseLong(declared) > config.maxBodyBytes()) {
+                    error(ex, responded, 413, "request body too large");
+                    return null;
+                }
+            } catch (NumberFormatException e) {
+                error(ex, responded, 400, "invalid Content-Length");
+                return null;
+            }
+        }
+        try (InputStream is = ex.getRequestBody()) {
+            byte[] buf = new byte[8192];
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            int total = 0;
+            int n;
+            while ((n = is.read(buf)) >= 0) {
+                total += n;
+                if (total > config.maxBodyBytes()) {
+                    error(ex, responded, 413, "request body too large");
+                    return null;
+                }
+                bytes.write(buf, 0, n);
+            }
+            return bytes.toString(StandardCharsets.UTF_8);
+        }
+    }
+
+    private void reply(HttpExchange ex, AtomicBoolean responded, RpcServer.Reply reply)
+            throws IOException {
+        if (!responded.compareAndSet(false, true)) return;
+        if (reply.status() < 400) completed.incrementAndGet();
+        send(ex, reply.status(), reply.json());
+    }
+
+    private static void error(HttpExchange ex, AtomicBoolean responded, int code, String message)
+            throws IOException {
+        if (!responded.compareAndSet(false, true)) return;
+        send(ex, code, Json.stringify(Map.of("error", message)));
+    }
+
+    private static void error(HttpExchange ex, int code, String message) throws IOException {
+        send(ex, code, Json.stringify(Map.of("error", message)));
+    }
+
+    private static void send(HttpExchange ex, int code, String json) throws IOException {
+        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        if (code == 503) ex.getResponseHeaders().set("Connection", "close");
+        try {
+            ex.sendResponseHeaders(code, bytes.length);
+            try (OutputStream os = ex.getResponseBody()) { os.write(bytes); }
+        } catch (IOException ignored) {
+            // The client may have closed the connection before the response was written.
+        }
+    }
+}

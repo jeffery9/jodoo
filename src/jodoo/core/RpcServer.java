@@ -26,6 +26,9 @@ import java.util.Map;
 
 /** Minimal Odoo-style JSON-RPC + online model administration over pure JDK HTTP. */
 public final class RpcServer {
+    /** Transport-independent HTTP reply produced by the JSON-RPC, admin and health handlers. */
+    public record Reply(int status, String json) {}
+
     private final RegistryManager manager;
     private final Store store;
     private final ModuleAdmin moduleAdmin;
@@ -76,25 +79,25 @@ public final class RpcServer {
 
     public int start(int port) throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
-        server.createContext("/jsonrpc", this::handleRpc);
-        server.createContext("/admin", this::handleAdmin);
-        server.createContext("/health", this::handleHealth);
+        server.createContext("/jsonrpc", ex -> respond(ex, handleJsonRpc(body(ex))));
+        server.createContext("/admin", ex -> respond(ex, handleAdmin(body(ex))));
+        server.createContext("/health", ex -> respond(ex, handleHealth()));
         server.start();
         return server.getAddress().getPort();
     }
 
     public void stop() { if (server != null) server.stop(0); }
 
-    private void handleHealth(HttpExchange ex) throws IOException {
+    public Reply handleHealth() {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("generation", manager.generation());
         out.put("models", manager.current().models.size());
-        respond(ex, 200, Json.stringify(out));
+        return new Reply(200, Json.stringify(out));
     }
 
-    private void handleRpc(HttpExchange ex) throws IOException {
+    public Reply handleJsonRpc(String body) {
         try {
-            Map<String, Object> req = Json.object(body(ex));
+            Map<String, Object> req = Json.object(body);
             Map<String, Object> params = asMap(req.get("params"));
             String model = str(params.get("model"));
             String method = str(params.get("method"));
@@ -110,8 +113,7 @@ public final class RpcServer {
                     out.put("jsonrpc", "2.0");
                     out.put("result", outcome.result());
                     out.put("generation", outcome.generation());
-                    respond(ex, 200, Json.stringify(out));
-                    return;
+                    return new Reply(200, Json.stringify(out));
                 }
             }
             if (irAdmin != null) {
@@ -121,8 +123,7 @@ public final class RpcServer {
                     out.put("jsonrpc", "2.0");
                     out.put("result", outcome.result());
                     out.put("generation", env.reg.generation);
-                    respond(ex, 200, Json.stringify(out));
-                    return;
+                    return new Reply(200, Json.stringify(out));
                 }
             }
             if (moduleMetaAdmin != null) {
@@ -132,8 +133,7 @@ public final class RpcServer {
                     out.put("jsonrpc", "2.0");
                     out.put("result", outcome.result());
                     out.put("generation", manager.generation());
-                    respond(ex, 200, Json.stringify(out));
-                    return;
+                    return new Reply(200, Json.stringify(out));
                 }
             }
             if (resAdmin != null) {
@@ -143,8 +143,7 @@ public final class RpcServer {
                     out.put("jsonrpc", "2.0");
                     out.put("result", outcome.result());
                     out.put("generation", env.reg.generation);
-                    respond(ex, 200, Json.stringify(out));
-                    return;
+                    return new Reply(200, Json.stringify(out));
                 }
             }
             Object result = dispatch(env, model, method, args, kw);
@@ -152,9 +151,9 @@ public final class RpcServer {
             out.put("jsonrpc", "2.0");
             out.put("result", result);
             out.put("generation", env.reg.generation);
-            respond(ex, 200, Json.stringify(out));
+            return new Reply(200, Json.stringify(out));
         } catch (Exception e) {
-            respond(ex, 400, Json.stringify(Map.of("error", String.valueOf(e.getMessage()))));
+            return new Reply(400, Json.stringify(Map.of("error", String.valueOf(e.getMessage()))));
         }
     }
 
@@ -216,47 +215,30 @@ public final class RpcServer {
         };
     }
 
-    private void handleAdmin(HttpExchange ex) throws IOException {
+    public Reply handleAdmin(String body) {
         try {
-            Map<String, Object> req = Json.object(body(ex));
+            Map<String, Object> req = Json.object(body);
             String action = str(req.get("action"));
             Map<String, Object> moduleResult = moduleAdmin.handle(action, req);
-            if (moduleResult != null) {
-                respond(ex, 200, Json.stringify(moduleResult));
-                return;
-            }
+            if (moduleResult != null) return new Reply(200, Json.stringify(moduleResult));
             if (moduleMetaAdmin != null) {
                 Map<String, Object> metaResult = moduleMetaAdmin.handle(action, req);
-                if (metaResult != null) {
-                    respond(ex, 200, Json.stringify(metaResult));
-                    return;
-                }
+                if (metaResult != null) return new Reply(200, Json.stringify(metaResult));
             }
             if (metaAdmin != null) {
                 Map<String, Object> metaResult = metaAdmin.handle(action, req);
-                if (metaResult != null) {
-                    respond(ex, 200, Json.stringify(metaResult));
-                    return;
-                }
+                if (metaResult != null) return new Reply(200, Json.stringify(metaResult));
             }
             if (irAdmin != null) {
                 Map<String, Object> irResult = irAdmin.handle(action, req);
-                if (irResult != null) {
-                    respond(ex, 200, Json.stringify(irResult));
-                    return;
-                }
+                if (irResult != null) return new Reply(200, Json.stringify(irResult));
             }
             if (resAdmin != null) {
                 Map<String, Object> resResult = resAdmin.handle(action, req);
-                if (resResult != null) {
-                    respond(ex, 200, Json.stringify(resResult));
-                    return;
-                }
+                if (resResult != null) return new Reply(200, Json.stringify(resResult));
             }
-            if ("get_models".equals(action)) {
-                respond(ex, 200, Json.stringify(ModelIntrospector.models(manager)));
-                return;
-            }
+            if ("get_models".equals(action))
+                return new Reply(200, Json.stringify(ModelIntrospector.models(manager)));
             if ("get_fields".equals(action)) {
                 String name = str(req.get("model"));
                 Model m = manager.current().model(name);
@@ -267,8 +249,7 @@ public final class RpcServer {
                 out.put("abstract", m.abstractModel);
                 out.put("mixins", m.mixins());
                 out.put("fields", ModelIntrospector.fieldMeta(m));
-                respond(ex, 200, Json.stringify(out));
-                return;
+                return new Reply(200, Json.stringify(out));
             }
             Registry reg = switch (action) {
                 case "add_model" -> {
@@ -297,9 +278,10 @@ public final class RpcServer {
                         str(req.get("delegate")), str(req.get("link")));
                 default -> throw new IllegalArgumentException("unknown admin action: " + action);
             };
-            respond(ex, 200, Json.stringify(Map.of("generation", reg.generation, "models", reg.models.size())));
+            return new Reply(200, Json.stringify(Map.of(
+                    "generation", reg.generation, "models", reg.models.size())));
         } catch (Exception e) {
-            respond(ex, 400, Json.stringify(Map.of("error", String.valueOf(e.getMessage()))));
+            return new Reply(400, Json.stringify(Map.of("error", String.valueOf(e.getMessage()))));
         }
     }
 
@@ -339,6 +321,10 @@ public final class RpcServer {
 
     private FieldDef fieldFromMap(Map<String, Object> f) {
         return FieldDef.fromMap(f);
+    }
+
+    private static void respond(HttpExchange ex, Reply reply) throws IOException {
+        respond(ex, reply.status(), reply.json());
     }
 
     private static void respond(HttpExchange ex, int code, String json) throws IOException {
