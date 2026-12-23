@@ -65,6 +65,8 @@ public final class WebClientProtocol {
             case "/web/action/load" -> readOnly(method, () -> actionLoad(query));
             case "/web/action/run" -> "POST".equalsIgnoreCase(method)
                     ? safe(() -> actionRun(body)) : methodNotAllowed();
+            case "/web/action/load_breadcrumbs" -> "POST".equalsIgnoreCase(method)
+                    ? safe(() -> actionLoadBreadcrumbs(body)) : methodNotAllowed();
             case "/web/dataset/search_read" -> readOnly(method, () -> searchRead(query));
             case "/web/dataset/call_kw" -> "POST".equalsIgnoreCase(method)
                     ? safe(() -> callKw(body)) : methodNotAllowed();
@@ -240,22 +242,176 @@ public final class WebClientProtocol {
         Map<String, String> q = parseQuery(query);
         Env root = root(manager, store);
         Map<String, Object> descriptor;
+        String rawActionId = q.get("action_id");
         if (q.containsKey("xmlid") && !q.get("xmlid").isBlank()) {
             descriptor = ActionService.resolve(root, q.get("xmlid"));
+        } else if (rawActionId != null && !rawActionId.isBlank()) {
+            descriptor = resolveActionRef(root, rawActionId, q.get("action_model"));
         } else {
-            String actionModel = q.get("action_model");
-            String rawId = q.get("action_id");
-            if (actionModel == null || !IrDefs.ACTION_MODELS.contains(actionModel))
-                throw new IllegalArgumentException("unknown action model: " + actionModel);
-            if (rawId == null || rawId.isBlank())
-                throw new IllegalArgumentException("action_id is required");
-            descriptor = ActionService.descriptor(root, actionModel, Integer.parseInt(rawId));
+            throw new IllegalArgumentException("action_id is required");
         }
         Map<String, Object> out = new LinkedHashMap<>(descriptor);
         out.put("executable", true);
         if (IrDefs.IR_ACTIONS_ACT_WINDOW_CLOSE.equals(descriptor.get("type")))
             out.put("close", true);
         return json(200, out);
+    }
+
+    /** OWCS §13.2 action_load_result: numeric id, dotted xmlid or action path. */
+    private Map<String, Object> resolveActionRef(Env root, String ref, String preferredModel) {
+        if (preferredModel != null && !preferredModel.isBlank()) {
+            if (!IrDefs.ACTION_MODELS.contains(preferredModel))
+                throw new IllegalArgumentException("unknown action model: " + preferredModel);
+            return ActionService.descriptor(root, preferredModel, parseIntId(ref, preferredModel));
+        }
+        if (ref.matches("\\d+") || ref.matches("-\\d+")) {
+            int id = parseIntId(ref, "action");
+            if (root.reg.model(IrDefs.IR_ACTIONS_ACTIONS) != null) {
+                Map<String, Object> base = root.store.get(IrDefs.IR_ACTIONS_ACTIONS, id);
+                if (base != null) {
+                    String type = String.valueOf(base.get("type"));
+                    if (IrDefs.ACTION_MODELS.contains(type))
+                        return ActionService.descriptor(root, type, id);
+                }
+            }
+            for (String model : IrDefs.ACTION_MODELS)
+                if (root.store.get(model, id) != null)
+                    return ActionService.descriptor(root, model, id);
+            throw new IllegalArgumentException("missing action: " + ref);
+        }
+        if (ref.contains(",")) {
+            String[] parsed = Values.parseReference(ref);
+            if (!IrDefs.ACTION_MODELS.contains(parsed[0]))
+                throw new IllegalArgumentException("unknown action model: " + parsed[0]);
+            return ActionService.descriptor(root, parsed[0], Integer.parseInt(parsed[1]));
+        }
+        if (ref.contains(".")) return ActionService.resolve(root, ref);
+        for (String model : IrDefs.ACTION_MODELS) {
+            if (root.reg.model(model) == null || !root.reg.model(model).fields.containsKey("path")) continue;
+            for (Map<String, Object> row : root.searchRead(model,
+                    List.of(List.of("path", "=", ref)), List.of("id", "type")))
+                return ActionService.descriptor(root, model, ((Number) row.get("id")).intValue());
+        }
+        throw new IllegalArgumentException("missing action: " + ref);
+    }
+
+    private Map<String, Object> resolveActionRef(Env root, String ref) {
+        return resolveActionRef(root, ref, null);
+    }
+
+    private static int parseIntId(Object raw, String label) {
+        try {
+            if (raw instanceof Number n) return n.intValue();
+            return Integer.parseInt(String.valueOf(raw).trim());
+        } catch (RuntimeException bad) {
+            throw new IllegalArgumentException("invalid " + label + " id: " + raw);
+        }
+    }
+
+    /** OWCS §13.2 action_breadcrumbs_result: one display_name or error entry per controller. */
+    private WebApp.Response actionLoadBreadcrumbs(String body) throws Exception {
+        Map<String, Object> req = Json.object(body);
+        Object raw = req.get("actions");
+        if (!(raw instanceof List<?> list))
+            throw new IllegalArgumentException("actions must be a list");
+        Env root = root(manager, store);
+        Env caller = env(uidOf(req.get("uid")));
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (int idx = 0; idx < list.size(); idx++) {
+            Map<String, Object> desc = list.get(idx) instanceof Map<?, ?> m
+                    ? Json.object(Json.stringify(m)) : Map.of();
+            Object actionRef = desc.get("action");
+            Object model = desc.get("model");
+            Object resId = desc.get("resId");
+            if (actionRef == null && model == null)
+                throw new IllegalArgumentException("Actions should have either an action (id or path) or a model");
+            if (actionRef == null && resId == null)
+                throw new IllegalArgumentException("Actions with a model should also have a resId");
+            try {
+                String display;
+                if (actionRef != null) {
+                    Map<String, Object> act = actionRef instanceof Map<?, ?> m
+                            ? Json.object(Json.stringify(m))
+                            : resolveActionRef(root, String.valueOf(actionRef));
+                    String type = actionType(act);
+                    if (IrDefs.IR_ACTIONS_SERVER.equals(type)) {
+                        if (act.get("path") == null || String.valueOf(act.get("path")).isBlank())
+                            throw new IllegalArgumentException("A server action must have a path to be restored");
+                        Object result = ServerActionService.execute(caller, parseIntId(act.get("id"), "action"),
+                                Map.of());
+                        act = result instanceof Map<?, ?> m
+                                ? Json.object(Json.stringify(m))
+                                : Map.of("type", IrDefs.IR_ACTIONS_ACT_WINDOW_CLOSE);
+                        type = actionType(act);
+                    }
+                    String name = actionDisplayName(act);
+                    if (IrDefs.IR_ACTIONS_CLIENT.equals(type) && idx + 1 < list.size()) {
+                        Object next = list.get(idx + 1) instanceof Map<?, ?> m ? m.get("action") : null;
+                        if (next != null && String.valueOf(actionRef).equals(String.valueOf(next)))
+                            throw new IllegalArgumentException("Client actions don't have multi-record views");
+                    }
+                    if ("new".equals(String.valueOf(resId))) display = "New";
+                    else if (resId != null && act.get("res_model") instanceof String rm && !rm.isBlank())
+                        display = breadcrumbRecordName(caller, rm, resId);
+                    else if (resId != null) display = name;
+                    else {
+                        String targetModel = act.get("res_model") instanceof String rm ? rm : null;
+                        if (targetModel != null && !IrDefs.IR_ACTIONS_CLIENT.equals(type)) {
+                            checkModelRead(caller, targetModel);
+                            display = hasMultiRecordView(root, act, targetModel) ? name : null;
+                        } else display = name;
+                    }
+                } else {
+                    String targetModel = String.valueOf(model);
+                    display = "new".equals(String.valueOf(resId))
+                            ? "New" : breadcrumbRecordName(caller, targetModel, resId);
+                }
+                Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("display_name", display);
+                out.add(entry);
+            } catch (Exception e) {
+                out.add(Map.of("error", e.getMessage() == null ? "unknown action" : e.getMessage()));
+            }
+        }
+        return json(200, Map.of("result", out));
+    }
+
+    private static String actionType(Map<String, Object> act) {
+        return act.get("type") == null ? "" : String.valueOf(act.get("type"));
+    }
+
+    private static String actionDisplayName(Map<String, Object> act) {
+        for (String key : List.of("display_name", "name")) {
+            Object value = act.get(key);
+            if (value != null && !String.valueOf(value).isBlank()) return String.valueOf(value);
+        }
+        return null;
+    }
+
+    private String breadcrumbRecordName(Env env, String model, Object resId) {
+        if (env.reg.model(model) == null) throw new IllegalArgumentException("unknown model: " + model);
+        int id = parseIntId(resId, "record");
+        if (env.store.get(model, id) == null)
+            throw new IllegalArgumentException("missing record " + model + "," + id);
+        List<Map<String, Object>> got = env.nameGet(model, List.of(id));
+        return got.isEmpty() ? model + "," + id : String.valueOf(got.get(0).get("name"));
+    }
+
+    private boolean hasMultiRecordView(Env root, Map<String, Object> act, String model) {
+        if (act.get("views") instanceof List<?> views)
+            for (Object v : views)
+                if (v instanceof List<?> pair && pair.size() > 1) {
+                    String mode = String.valueOf(pair.get(1));
+                    if (!"form".equals(mode) && !"search".equals(mode)) return true;
+                }
+            else return false;
+        for (String type : List.of("list", "kanban", "graph", "pivot", "calendar")) {
+            try {
+                Map<String, Object> view = ViewService.getView(root, model, type, null);
+                if (view.get("arch") instanceof String arch && !arch.isBlank()) return true;
+            } catch (IllegalArgumentException noView) { /* try next multi-record view type */ }
+        }
+        return false;
     }
 
     /** Executes an ir.actions.server row through compiled Java business code. */

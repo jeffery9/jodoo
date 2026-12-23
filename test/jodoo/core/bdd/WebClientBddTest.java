@@ -23,6 +23,7 @@ import jodoo.core.http.JodooServer;
 import jodoo.core.http.ServerConfig;
 import jodoo.core.ir.AclDefs;
 import jodoo.core.ir.AclService;
+import jodoo.core.ir.IrAdmin;
 import jodoo.core.ir.IrDefs;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.module.AddonPackage;
@@ -1402,6 +1403,60 @@ public class WebClientBddTest {
         for (String token : List.of("WCR-VIEW-001", "WCR-VIEW-002", "WCR-VIEW-003",
                 "WCR-VIEW-004", "WCR-VIEW-005", "WCR-VIEW-006", "§13.1"))
             isTrue(spec.contains(token), "missing executable OWCS view contract: " + token);
+    }
+
+    @Test("Given a full res-enabled runtime; when I request action endpoints and action runtime modules; then the OWCS action system and action data contracts are implemented")
+    public void owcsActionSystemAndDataContracts() throws Exception {
+        String actionJs = get("/web/sdk/action.js", null).body();
+        for (String token : List.of("BUILTIN_ACTION_TYPES", "lastRequestId",
+                "unknown action type", "setUncommittedChangesCheck",
+                "category(\"actions\")", "category(\"actionHandlers\")",
+                "forwardActionContext", "ir.actions.act_window_close"))
+            isTrue(actionJs.contains(token), "missing OWCS action identity: " + token);
+        String spec = Files.readString(Path.of("test/js/action-spec.test.js"));
+        for (String token : List.of("WCR-ACTION-001", "WCR-ACTION-002", "WCR-ACTION-003",
+                "WCR-ACTION-004", "WCR-ACTION-005", "WCR-ACTION-006", "§13.2"))
+            isTrue(spec.contains(token), "missing executable OWCS action contract: " + token);
+
+        partnerFixtures();
+        XmlIds.register(root, "todo.action_todo_task", IrDefs.IR_ACTIONS_ACT_WINDOW, partnerAction, false);
+        root.write(IrDefs.IR_ACTIONS_ACT_WINDOW, List.of(partnerAction), Map.of("path", "todo_task_act"));
+        int clientAction = IrAdmin.validateAndCreate(root, IrDefs.IR_ACTIONS_CLIENT,
+                Map.of("name", "Board", "tag", "todo.board"));
+        int serverAction = IrAdmin.validateAndCreate(root, IrDefs.IR_ACTIONS_SERVER,
+                Map.of("name", "Handler", "state", "code", "code", "todo.archive_done",
+                        "model_name", ResDefs.RES_PARTNER,
+                        "model_id", BddSupport.modelId(root, ResDefs.RES_PARTNER)));
+
+        WebApp.Response byXmlid = get("/web/action/load", "action_id=todo.action_todo_task&uid=1");
+        eq(byXmlid.status(), 200);
+        eq(json(byXmlid).get("type"), "ir.actions.act_window");
+        eq(get("/web/action/load", "action_id=todo_task_act&uid=1").status(), 200);
+        eq(get("/web/action/load", "action_id=" + partnerAction + "&uid=1").status(), 200);
+        eq(get("/web/action/load", "action_id=todo.missing.action&uid=1").status(), 400);
+
+        String breadcrumbs = Json.stringify(Map.of("uid", 1, "actions", List.of(
+                Map.of("action", "todo.action_todo_task"),
+                Map.of("model", ResDefs.RES_PARTNER, "resId", "new"),
+                Map.of("model", ResDefs.RES_PARTNER, "resId", partnerA),
+                Map.of("action", IrDefs.IR_ACTIONS_CLIENT + "," + clientAction),
+                Map.of("action", IrDefs.IR_ACTIONS_CLIENT + "," + clientAction),
+                Map.of("action", IrDefs.IR_ACTIONS_SERVER + "," + serverAction),
+                Map.of("action", "todo.missing.action"))));
+        WebApp.Response crumbs = post("/web/action/load_breadcrumbs", breadcrumbs);
+        eq(crumbs.status(), 200);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> entries = (List<Map<String, Object>>) json(crumbs).get("result");
+        eq(entries.size(), 7);
+        eq(entries.get(0).get("display_name"), "Partners");
+        eq(entries.get(1).get("display_name"), "New");
+        eq(entries.get(2).get("display_name"), "Alpha");
+        isTrue(entries.get(3).get("error") != null, "consecutive repeated client actions must error");
+        eq(entries.get(4).get("display_name"), "Board");
+        isTrue(entries.get(5).get("error") != null, "server action without path must error");
+        isTrue(entries.get(6).get("error") != null, "missing action must return an error entry");
+        eq(post("/web/action/load_breadcrumbs", Json.stringify(Map.of("uid", 1, "actions", List.of(
+                Map.of("model", ResDefs.RES_PARTNER))))).status(), 400);
     }
 
     private static void irFieldNames(Map<String, Object> node, List<String> out) {

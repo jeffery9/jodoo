@@ -427,3 +427,12 @@ Feature: Web application module and complete webclient protocol
     And willStart loads the view and prop changes reload only on arch, type or resModel
     And descriptor props hooks and Controller components drive the fixed WithSearch layer
     And view_info and load_views expose the normative view and field metadata contracts
+
+  Scenario: The webclient fully implements the OWCS action system and action data contracts
+    Given a full res-enabled runtime with the installed web application
+    When I request the action endpoints and action runtime modules
+    Then the action runtime adopts only the last concurrent doAction request
+    And unknown action types throw while all six built-in types dispatch to their executors
+    And act_window navigation checks uncommitted changes before proceeding
+    And client actions resolve by tag through the actions registry and extensions through actionHandlersRegistry
+    And action load, run and breadcrumbs endpoints follow the normative action data contracts

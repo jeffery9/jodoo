@@ -11,16 +11,16 @@
   const escapeHtml = runtime.escapeHtml;
 
   /* --- Shell-level semantic services (no view rendering lives here) --- */
+  const services = sdk.services;
   const bus = new sdk.EventBus();
   const client = new sdk.RPCClient({ uid: initialUid });
   const session = new sdk.SessionManager(client, bus);
-  const actions = new sdk.ActionManager(client);
+  const actions = new sdk.ActionManager(client, { services: services, name: "jodoo" });
   const search = new sdk.SearchManager(bus, { uid: initialUid });
   const names = new sdk.DisplayNames(client);
   const gate = new runtime.AsyncGate();
   const onchangeManager = new sdk.OnchangeManager(client, { bus, gate });
   const wasmDomain = sdk.wasmDomain;
-  const services = sdk.services;
   services.register("gate", () => gate);
   const shell = sdk.shell;
   const theme = new sdk.Shell.Theme();
@@ -149,6 +149,7 @@
         throw new Error("invalid client component: " + tag);
       if (tag.startsWith("__")) throw new Error("invalid client component tag");
       components[tag] = component;
+      sdk.registry.category("actions").add(tag, component, { force: true });
       return this;
     },
     get(tag) { return components[tag] || null; }
@@ -378,7 +379,12 @@
     $("content").dataset.shellActive = "fallback";
     return runtime.handoffToFallback({ surface, reason });
   }
-  actions.setDispatcher((act) => {
+  actions.setUncommittedChangesCheck(() => {
+    for (const built of [formBuilder.current(), viewBuilder.current()])
+      if (built && built.record && built.record.isDirty) return false;
+    return true;
+  });
+  actions.setDispatcher((act, index, ctx) => {
     if (!act) { closeTab(state.tabs.length - 1); return; }
     switch (act.type) {
       case "ir.actions.act_window":
@@ -393,7 +399,9 @@
         notify("URL action: " + (act.url || ""), "info");
         break;
       case "ir.actions.client": {
-        const comp = components[act.tag]
+        const comp = (ctx && ctx.component)
+          || sdk.registry.category("actions").get(act.tag)
+          || components[act.tag]
           || (runtime.resolveClientActionSurface(act.tag) || {}).component;
         if (comp && typeof comp.mount === "function")
           openTab(act.name || act.tag, () => comp.mount($("content"), act, window.jodoo));
