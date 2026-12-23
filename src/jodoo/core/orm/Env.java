@@ -468,7 +468,7 @@ public final class Env {
             checkFields(model, groupBy == null ? List.of() : groupBy, "read");
             List<Integer> allowed = search(model, Query.of());
             List<Object> guard = new ArrayList<>();
-            guard.add("&");
+            if (!q.domain.isEmpty()) guard.add("&");
             guard.addAll(q.domain);
             guard.add(List.of("id", "in", allowed));
             q = q.domain(guard);

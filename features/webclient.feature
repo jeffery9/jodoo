@@ -489,3 +489,36 @@ Feature: Web application module and complete webclient protocol
     And discarding or saving returns to the underlying list view
     And target=new dialogs such as My Profile still open in the modal dialog
     And the stylesheet uses Odoo Community Edition brand purple without Enterprise teal accents
+
+  Scenario: The web shell protects success, static and error responses with security headers
+    Given a full res-enabled runtime with the installed web application
+    When I request the shell, static assets, API routes and rejected responses
+    Then the shell carries a strict content security policy, nosniff and no-store headers
+    And static assets carry nosniff and no-cache headers while API responses carry nosniff and no-store
+    And 400, 403, 404 and 405 responses also carry nosniff and no-store headers
+
+  Scenario: Static asset routes enforce a strict whitelist and reject path traversal
+    Given a full res-enabled runtime with the installed web application
+    When I request whitelisted SDK and runtime modules beside traversal and unknown addon paths
+    Then whitelisted modules are served with nosniff while escaped or parent-directory paths return 404
+    And unknown module names and uninstalled addon assets return 404 without exposing package files
+
+  Scenario: Server-side rendering escapes hostile strings and keeps hydration JSON inert
+    Given a full res-enabled runtime with the installed web application
+    When I render the shell for menus, records and errors containing HTML and script closing payloads
+    Then dynamic markup and attribute values are HTML-escaped in the first-screen DOM
+    And the hydration payload escapes angle brackets, ampersands and Unicode line separators
+    And no inline script or external asset can be injected through untrusted names
+
+  Scenario: Web endpoints enforce ACL, field groups and record rules consistently
+    Given a restricted user with model ACL, field groups and a record rule on a document model
+    When I request views, datasets, onchange and server actions through the web endpoints
+    Then denied model and field access returns 403 or hides restricted fields on every endpoint
+    And record rules filter search_read, read_group and load_views results for the caller
+
+  Scenario: My Profile requires an explicit matching uid and rejects privileged fields
+    Given a full res-enabled runtime with the installed web application
+    When I post profile updates with missing, mismatched or privileged uid and field values
+    Then missing or mismatched uid is rejected with 400 without modifying any user
+    And privileged fields such as login, password and group_ids are rejected
+    And an explicit matching uid updates only the allowed profile fields

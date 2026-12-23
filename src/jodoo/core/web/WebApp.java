@@ -73,6 +73,11 @@ public final class WebApp {
             "X-Content-Type-Options", "nosniff",
             "Cache-Control", "no-store",
             SHELL_HEADER, SHELL_VALUE);
+    /** Error responses keep CSP, nosniff and no-store so hostile bodies are never cached or sniffed. */
+    private static final Map<String, String> ERROR_HEADERS = Map.of(
+            "Content-Security-Policy", CSP,
+            "X-Content-Type-Options", "nosniff",
+            "Cache-Control", "no-store");
     private static final Set<String> SDK_MODULES = Set.of(
             "bus.js", "expr.js", "domain.js", "modifiers.js", "arch.js",
             "rpc.js", "session.js", "orm.js", "onchange.js", "action.js", "registry.js",
@@ -115,12 +120,12 @@ public final class WebApp {
     public Response handle(String method, String path, String query, String body) {
         if (!"GET".equalsIgnoreCase(method) && !"HEAD".equalsIgnoreCase(method)
                 && !"POST".equalsIgnoreCase(method))
-            return json(405, Map.of("error", "method not allowed"));
+            return withHeaders(json(405, Map.of("error", "method not allowed")), path);
         try {
             if (modules.info(WebBackend.NAME).state() != ModuleState.INSTALLED)
-                return json(404, Map.of("error", "web module is not installed"));
+                return withHeaders(json(404, Map.of("error", "web module is not installed")), path);
         } catch (IllegalArgumentException notRegistered) {
-            return json(404, Map.of("error", "web module is not installed"));
+            return withHeaders(json(404, Map.of("error", "web module is not installed")), path);
         }
         Response response = switch (path == null ? "" : path) {
             case "/web", "/web/" -> readOnly(method, () -> new Response(200, HTML, SsrRenderer.render(this, query)));
@@ -147,7 +152,9 @@ public final class WebApp {
 
     /** Applies shell, static asset and API headers consistently across all web routes. */
     private static Response withHeaders(Response response, String path) {
-        if (response.status() >= 400) return response;
+        if (response.status() >= 400)
+            return new Response(response.status(), response.contentType(), response.body(),
+                    response.raw(), ERROR_HEADERS);
         String p = path == null ? "" : path;
         Map<String, String> headers = ("/web".equals(p) || "/web/".equals(p))
                 ? SHELL_HEADERS

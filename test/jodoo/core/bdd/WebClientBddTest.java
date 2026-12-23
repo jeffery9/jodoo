@@ -1688,6 +1688,186 @@ public class WebClientBddTest {
         isTrue(Json.stringify(json(rows)).contains("x.meta.note"));
     }
 
+    @Test("Given a full res-enabled runtime with the installed web application; when I request the shell, static assets, API routes and rejected responses; then the shell carries a strict content security policy, nosniff and no-store headers, static assets carry nosniff and no-cache headers while API responses carry nosniff and no-store, and 400, 403, 404 and 405 responses also carry nosniff and no-store headers")
+    public void securityHeadersAcrossResponses() {
+        installWeb();
+        WebApp.Response shell = get("/web", null);
+        eq(shell.status(), 200);
+        String csp = shell.headers().get("Content-Security-Policy");
+        isTrue(csp != null && csp.contains("default-src 'self'") && csp.contains("script-src 'self'")
+                && csp.contains("style-src 'self'") && csp.contains("connect-src 'self'")
+                && csp.contains("frame-ancestors 'self'"), "strict CSP required: " + csp);
+        isTrue(!csp.contains("unsafe-inline") && !csp.contains("unsafe-eval"),
+                "CSP must not relax inline script or eval");
+        eq(shell.headers().get("X-Content-Type-Options"), "nosniff");
+        eq(shell.headers().get("Cache-Control"), "no-store");
+        eq(shell.headers().get(WebApp.SHELL_HEADER), WebApp.SHELL_VALUE);
+        WebApp.Response asset = get("/web/sdk/bus.js", null);
+        eq(asset.status(), 200);
+        eq(asset.headers().get("X-Content-Type-Options"), "nosniff");
+        eq(asset.headers().get("Cache-Control"), "no-cache");
+        WebApp.Response api = get("/web/session", null);
+        eq(api.status(), 200);
+        eq(api.headers().get("X-Content-Type-Options"), "nosniff");
+        eq(api.headers().get("Cache-Control"), "no-store");
+        List<WebApp.Response> errors = List.of(
+                get("/web/view", null),
+                get("/web/view", "model=" + DOC + "&view_type=list&uid=42"),
+                get("/web/nope", null),
+                post("/web", "{}"));
+        eq(errors.get(0).status(), 400);
+        eq(errors.get(1).status(), 403);
+        eq(errors.get(2).status(), 404);
+        eq(errors.get(3).status(), 405);
+        for (WebApp.Response error : errors) {
+            eq(error.headers().get("X-Content-Type-Options"), "nosniff");
+            eq(error.headers().get("Cache-Control"), "no-store");
+        }
+        modules.uninstall(WebBackend.NAME);
+        WebApp.Response uninstalled = call("GET", "/web");
+        eq(uninstalled.status(), 404);
+        isTrue(uninstalled.headers().get("Content-Security-Policy").contains("default-src 'self'"));
+        eq(uninstalled.headers().get("X-Content-Type-Options"), "nosniff");
+        eq(uninstalled.headers().get("Cache-Control"), "no-store");
+    }
+
+    @Test("Given a full res-enabled runtime with the installed web application; when I request whitelisted SDK and runtime modules beside traversal and unknown addon paths; then whitelisted modules are served with nosniff while escaped or parent-directory paths return 404, and unknown module names and uninstalled addon assets return 404 without exposing package files")
+    public void staticAssetWhitelistAndTraversal() {
+        installWeb();
+        for (String path : List.of("/web/sdk/bus.js", "/web/runtime/component.js",
+                "/web/app.css", "/web/app.js", "/web/wasm/domain.wasm",
+                "/web/addons/web/static/app.css")) {
+            WebApp.Response r = get(path, null);
+            eq("expected whitelisted asset: " + path, r.status(), 200);
+            eq(r.headers().get("X-Content-Type-Options"), "nosniff");
+        }
+        for (String path : List.of(
+                "/web/sdk/../../src/jodoo/core/web/WebApp.java",
+                "/web/sdk/%2e%2e/%2e%2e/src/jodoo/core/web/WebApp.java",
+                "/web/runtime/../app.js",
+                "/web/runtime/nope.js",
+                "/web/sdk/nope.js",
+                "/web/addons/web/../../src/jodoo/core/web/WebApp.java",
+                "/web/addons/web/static/../manifest.toml",
+                "/web/addons/todo/static/src/js/todo.js",
+                "/web/addons/../../src/jodoo/core/web/WebApp.java")) {
+            WebApp.Response r = get(path, null);
+            eq("traversal or non-whitelisted asset must be rejected: " + path, r.status(), 404);
+            isTrue(!r.body().contains("class WebApp"), "source file leaked via " + path);
+        }
+    }
+
+    @Test("Given a full res-enabled runtime with the installed web application; when I render the shell for menus, records and errors containing HTML and script closing payloads; then dynamic markup and attribute values are HTML-escaped in the first-screen DOM, the hydration payload escapes angle brackets, ampersands and Unicode line separators, and no inline script or external asset can be injected through untrusted names")
+    public void ssrEscapesHostileStrings() throws Exception {
+        installWeb();
+        String payload = "</script><img src=x onerror=alert(1)>&";
+        Env env = new Env(mgr.current(), store);
+        env.create(IrDefs.IR_UI_MENU, Map.of("name", payload));
+        env.create(DOC, Map.of("name", payload, "amount", 1));
+        WebApp.Response ssr = get("/web", "model=" + DOC);
+        eq(ssr.status(), 200);
+        String html = ssr.body();
+        isTrue(!html.contains(payload), "hostile payload must not appear verbatim in SSR HTML");
+        isTrue(!html.contains("<img src=x onerror=alert(1)>"), "no injected img element");
+        isTrue(html.contains("&lt;/script&gt;&lt;img"), "dynamic names must be HTML-escaped");
+        int start = html.indexOf("<script type=\"application/json\" id=\"jodoo-hydration\">");
+        isTrue(start >= 0, "hydration payload must be present");
+        String openTag = "<script type=\"application/json\" id=\"jodoo-hydration\">";
+        int end = html.indexOf("</script>", start + openTag.length());
+        isTrue(end > start, "hydration payload must be closed");
+        String hydration = html.substring(start + openTag.length(), end);
+        isTrue(!hydration.contains("<") && !hydration.contains(">") && !hydration.contains("&"),
+                "hydration JSON must escape angle brackets and ampersands");
+        isTrue(!hydration.contains("\u2028") && !hydration.contains("\u2029"),
+                "hydration JSON must escape Unicode line separators");
+        java.util.regex.Matcher scripts = java.util.regex.Pattern
+                .compile("<script\\b([^>]*)>").matcher(html);
+        while (scripts.find()) {
+            String attrs = scripts.group(1);
+            isTrue(attrs.contains("src=") || attrs.contains("type=\"application/json\""),
+                    "unexpected inline script tag: " + attrs);
+        }
+    }
+
+    @Test("Given a restricted user with model ACL, field groups and a record rule on a document model; when I request views, datasets, onchange and server actions through the web endpoints; then denied model and field access returns 403 or hides restricted fields on every endpoint, and record rules filter search_read, read_group and load_views results for the caller")
+    public void webEndpointsEnforceAclConsistently() throws Exception {
+        int modelId = BddSupport.modelId(root, DOC);
+        root.create(AclDefs.IR_MODEL_ACCESS, Map.of("name", "doc read only", "model_id", modelId,
+                "perm_read", true));
+        root.create(AclDefs.IR_RULE, Map.of("name", "doc high only", "model_id", modelId,
+                "domain_force", "[['amount','>=',10]]", "perm_read", true));
+        int low = root.create(DOC, Map.of("name", "low", "amount", 3, "secret", "s3"));
+        int high = root.create(DOC, Map.of("name", "high", "amount", 20, "secret", "s20"));
+        int action = jodoo.core.ir.IrAdmin.validateAndCreate(root, IrDefs.IR_ACTIONS_SERVER,
+                Map.of("name", "Restricted Action", "state", "code", "code", "result = 1",
+                        "model_id", modelId));
+
+        WebApp.Response view = get("/web/view", "model=" + DOC + "&view_type=list&uid=42");
+        eq(view.status(), 200);
+        isNull(((Map<?, ?>) json(view).get("fields")).get("secret"));
+        WebApp.Response read = get("/web/dataset/search_read",
+                "model=" + DOC + "&fields=name,amount,secret&uid=42");
+        eq(read.status(), 200);
+        List<?> rows = (List<?>) json(read).get("records");
+        eq(rows.size(), 1);
+        eq(((Map<?, ?>) rows.get(0)).get("name"), "high");
+        isNull(((Map<?, ?>) rows.get(0)).get("secret"));
+        isNull(((Map<?, ?>) json(read).get("fields")).get("secret"));
+        WebApp.Response grouped = get("/web/dataset/read_group",
+                "model=" + DOC + "&groupby=name&uid=42");
+        eq("read_group: " + grouped.body(), grouped.status(), 200);
+        List<?> groups = (List<?>) json(grouped).get("groups");
+        eq(groups.size(), 1);
+        WebApp.Response views = get("/web/dataset/load_views",
+                "model=" + DOC + "&views=list,form&uid=42");
+        eq(views.status(), 200);
+        isNull(((Map<?, ?>) json(views).get("fields")).get("secret"));
+        isNull(((Map<?, ?>) ((Map<?, ?>) json(views).get("models")).get(DOC)).get("secret"));
+        WebApp.Response changed = post("/web/dataset/onchange",
+                Json.stringify(Map.of("model", DOC, "uid", 42,
+                        "values", Map.of("amount", 200), "field_name", "amount",
+                        "field_onchange", Map.of("name", "1", "secret", "1"))));
+        eq(changed.status(), 200);
+        Map<?, ?> onchangeValue = (Map<?, ?>) ((Map<?, ?>) json(changed).get("result")).get("value");
+        eq(onchangeValue.get("name"), "Large");
+        isNull(onchangeValue.get("secret"));
+        WebApp.Response deniedWrite = post("/web/dataset/call_kw",
+                Json.stringify(Map.of("model", DOC, "method", "write", "uid", 42,
+                        "args", List.of(List.of(high), Map.of("name", "pwned")),
+                        "kwargs", Map.of())));
+        eq(deniedWrite.status(), 403);
+        WebApp.Response deniedAction = post("/web/action/run",
+                Json.stringify(Map.of("uid", 42, "action_id", action, "context", Map.of())));
+        eq(deniedAction.status(), 403);
+        eq(root.read(DOC, low, "name"), "low");
+        eq(root.read(DOC, high, "name"), "high");
+    }
+
+    @Test("Given a full res-enabled runtime with the installed web application; when I post profile updates with missing, mismatched or privileged uid and field values; then missing or mismatched uid is rejected with 400 without modifying any user, and privileged fields such as login, password and group_ids are rejected, and an explicit matching uid updates only the allowed profile fields")
+    public void profileUidAndFieldGuards() throws Exception {
+        int alice = ResAdmin.validateAndCreate(root, ResDefs.RES_USERS, Map.of(
+                "login", "alice", "name", "Alice", "email", "alice@acme.test",
+                "company_id", company, "company_ids", List.of(company)));
+        int bob = ResAdmin.validateAndCreate(root, ResDefs.RES_USERS, Map.of(
+                "login", "bob", "name", "Bob", "email", "bob@acme.test",
+                "company_id", company, "company_ids", List.of(company)));
+        eq(post("/web/profile", "{\"values\":{\"name\":\"Hacked\"}}").status(), 400);
+        eq(post("/web/profile", "{\"uid\":0,\"values\":{\"name\":\"Hacked\"}}").status(), 400);
+        eq(app.handle("POST", "/web/profile", "uid=" + alice,
+                "{\"uid\":" + bob + ",\"values\":{\"name\":\"Hacked\"}}").status(), 400);
+        for (String field : List.of("login", "password", "group_ids"))
+            eq("privileged profile field must be rejected: " + field,
+                    post("/web/profile",
+                            "{\"uid\":" + alice + ",\"values\":{\"" + field + "\":\"x\"}}").status(), 400);
+        eq(root.read(ResDefs.RES_USERS, alice, "name"), "Alice");
+        eq(root.read(ResDefs.RES_USERS, bob, "name"), "Bob");
+        WebApp.Response ok = post("/web/profile",
+                "{\"uid\":" + alice + ",\"values\":{\"name\":\"Alice Updated\"}}");
+        eq(ok.status(), 200);
+        eq(root.read(ResDefs.RES_USERS, alice, "name"), "Alice Updated");
+        eq(root.read(ResDefs.RES_USERS, bob, "name"), "Bob");
+    }
+
     private static void irFieldNames(Map<String, Object> node, List<String> out) {
         @SuppressWarnings("unchecked")
         Map<String, Object> attrs = (Map<String, Object>) node.get("attrs");

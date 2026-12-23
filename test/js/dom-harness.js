@@ -144,7 +144,8 @@ class Element {
       + (this.children.length ? "" : this._text.replace(/&/g, "&amp;").replace(/</g, "&lt;"));
   }
   get outerHTML() {
-    if (this.localName === "#text") return this._text;
+    if (this.localName === "#text")
+      return this._text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
     return "<" + this.localName + serializeAttributes(this.attributes) + ">"
       + this.innerHTML + (VOID_TAGS.has(this.localName) ? "" : "</" + this.localName + ">");
   }

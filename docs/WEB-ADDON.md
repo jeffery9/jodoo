@@ -155,6 +155,18 @@ and `ActionManager.doAction` dispatches any returned `ir.actions.*` descriptor.
 There is no Python execution, scripting engine, or runtime code generation, and
 no filestore serving or binary attachment download route in the web addon.
 
+Defense-in-depth guards are enforced consistently on every route and error:
+`WebApp.handle` applies CSP, `nosniff` and `no-store` to 4xx responses as well
+as successes; SDK, runtime and addon asset paths are resolved only through
+strict whitelists and `AddonPackage` path guards; `SsrRenderer` HTML-escapes
+dynamic names/values and emits an inert JSON hydration block with `<`, `>`,
+`&` and Unicode line separators escaped; `/web/profile` requires an explicit
+positive uid matching the session uid and only allows the profile field
+allowlist; `runtime.fallbackNoticeHtml` renders only same-origin relative
+handoff links. Security regression scenarios live in
+`features/webclient.feature` and `test/js/app-contract.test.js` /
+`test/js/app-runtime.test.js`.
+
 ## 6. Why `WebApp` Remains in Backend Web
 
 `WebApp.java` (`src/jodoo/core/web/WebApp.java`) is the unified `/web/*` entry

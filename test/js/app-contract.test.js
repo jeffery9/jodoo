@@ -2,6 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { readAsset, SDK_ORDER, RUNTIME_ORDER } = require("./helpers");
+const { createHarness } = require("./dom-harness");
 
 test("Shell loads layered SDK, runtime and app in dependency order with strict CSP", () => {
   const html = readAsset("addons/web/static/index.html");
@@ -103,4 +104,32 @@ test("Browser assets stay self-contained without external URLs or dynamic code e
     assert.ok(!js.includes("eval(") && !js.includes("new Function"),
       "dynamic code evaluation in " + file);
   }
+});
+
+test("Strict CSP forbids inline execution and untrusted origins", () => {
+  const html = readAsset("addons/web/static/index.html");
+  const meta = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/);
+  assert.ok(meta, "shell must declare a CSP meta tag");
+  const csp = meta[1];
+  for (const directive of ["default-src 'self'", "script-src 'self'",
+    "style-src 'self'", "connect-src 'self'"])
+    assert.ok(csp.includes(directive), "missing CSP directive: " + directive);
+  assert.ok(!csp.includes("unsafe-inline") && !csp.includes("unsafe-eval"));
+  assert.ok(!csp.includes("*") && !csp.includes("http:") && !csp.includes("https:"));
+});
+
+test("escapeHtml neutralises markup payloads and fallback links reject dangerous protocols", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const payload = "</script><img src=x onerror=alert(1)>&\"'";
+  const escaped = runtime.escapeHtml(payload);
+  assert.ok(!escaped.includes("<") && !escaped.includes(">"));
+  assert.ok(escaped.includes("&lt;/script&gt;") && escaped.includes("&quot;")
+    && escaped.includes("&#39;") && escaped.includes("&amp;"));
+  const notice = runtime.fallbackNoticeHtml("chrome.navbar", payload, "javascript:alert(1)");
+  assert.ok(notice.includes("&lt;script&gt;") || notice.includes("&lt;/script&gt;"));
+  assert.ok(!notice.includes("javascript:"), "fallback link must reject javascript: URLs");
+  assert.ok(!notice.includes("<img"), "fallback reason must be escaped text");
+  const safeNotice = runtime.fallbackNoticeHtml("chrome.navbar", "missing", "/web");
+  assert.ok(safeNotice.includes('href="/web"'), "relative fallback handoff links stay allowed");
 });

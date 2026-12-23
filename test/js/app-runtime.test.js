@@ -485,3 +485,38 @@ test("control panel create/edit and save/discard follow the form mode and favori
   assert.deepEqual(Array.from(h.app.search.activeFilters), ["todo"]);
   assert.ok(panel().querySelector('[data-action="favorite-remove"]'));
 });
+
+test("Hostile menu, record and notification strings render as escaped text only", async () => {
+  const payload = "</script><img src=x onerror=alert(1)>";
+  const backend = mockBackend({
+    "/web/bootstrap": {
+      menus: {
+        root: { children: [1] },
+        1: { id: 1, name: payload, action_model: "ir.actions.act_window", action_id: 10, children: [] }
+      },
+      apps: [{ name: payload, summary: payload, menuId: 1 }],
+      assets: [],
+      generation: 3
+    },
+    "/web/dataset/search_read": {
+      records: [{ id: 1, name: payload, state: "todo" }],
+      total: 1,
+      generation: 3
+    }
+  });
+  const h = createHarness({ handlers: backend });
+  await h.settle();
+  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  await h.settle();
+  h.app.notify(payload, "warn");
+  await h.settle();
+  for (const region of ["nav", "content", "notifications", "apps"]) {
+    const el = h.byId(region);
+    assert.equal(el.querySelectorAll("img").length, 0,
+      region + " must not inject elements from untrusted text");
+    assert.equal(el.querySelectorAll("script").length, 0,
+      region + " must not inject script elements from untrusted text");
+    assert.ok(el.textContent.includes(payload),
+      region + " must render hostile text literally, not as markup");
+  }
+});

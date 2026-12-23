@@ -73,4 +73,15 @@ public class WebClientProtocolTest {
         eq(a.handle("GET", "/web/dataset/call_kw", null, null).status(), 405);
         eq(a.handle("POST", "/web/dataset/search_read", null, "{}").status(), 405);
     }
+
+    @Test("The profile endpoint requires an explicit uid matching the session uid")
+    public void profileUidGuard() throws Exception {
+        WebApp a = app();
+        eq(a.handle("POST", "/web/profile", null,
+                "{\"values\":{\"name\":\"Anon\"}}").status(), 400);
+        eq(a.handle("POST", "/web/profile", "uid=1",
+                "{\"uid\":2,\"values\":{\"name\":\"Other\"}}").status(), 400);
+        eq(a.handle("POST", "/web/profile", "uid=bad",
+                "{\"uid\":1,\"values\":{\"name\":\"Self\"}}").status(), 400);
+    }
 }

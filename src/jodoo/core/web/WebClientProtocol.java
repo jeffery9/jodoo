@@ -66,7 +66,7 @@ public final class WebClientProtocol {
             case "/web/session" -> "POST".equalsIgnoreCase(method)
                     ? safe(() -> sessionPost(body)) : safe(() -> sessionGet(query));
             case "/web/profile" -> "POST".equalsIgnoreCase(method)
-                    ? safe(() -> profilePost(body)) : readOnly(method, () -> profileGet(query));
+                    ? safe(() -> profilePost(query, body)) : readOnly(method, () -> profileGet(query));
             case "/web/action/load" -> readOnly(method, () -> actionLoad(query));
             case "/web/action/run" -> "POST".equalsIgnoreCase(method)
                     ? safe(() -> actionRun(body)) : methodNotAllowed();
@@ -205,9 +205,23 @@ public final class WebClientProtocol {
         return json(200, profilePayload(root(manager, store), uidOf(uid(query))));
     }
 
-    private WebApp.Response profilePost(String body) throws Exception {
+    private WebApp.Response profilePost(String query, String body) throws Exception {
         Map<String, Object> req = Json.object(body);
-        int uid = uidOf(req.get("uid"));
+        Object rawUid = req.get("uid");
+        if (!(rawUid instanceof Number n) || n.intValue() <= 0)
+            throw new IllegalArgumentException("profile uid must be a positive number");
+        int uid = n.intValue();
+        Map<String, String> q = parseQuery(query);
+        if (q.containsKey("uid") && !q.get("uid").isBlank()) {
+            int sessionUid;
+            try {
+                sessionUid = Integer.parseInt(q.get("uid").trim());
+            } catch (NumberFormatException bad) {
+                throw new IllegalArgumentException("invalid session uid: " + q.get("uid"));
+            }
+            if (sessionUid != uid)
+                throw new IllegalArgumentException("profile uid must match the session uid");
+        }
         Map<String, Object> values = req.get("values") instanceof Map<?, ?> m
                 ? Json.object(Json.stringify(m)) : Map.of();
         for (String key : values.keySet())

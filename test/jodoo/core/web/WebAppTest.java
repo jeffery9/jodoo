@@ -71,4 +71,13 @@ public class WebAppTest {
         eq(r.status(), 200);
         isTrue(r.body().contains("\"uid\":1"));
     }
+
+    @Test("Hydration JSON escapes script closers, ampersands and Unicode line separators")
+    public void safeJsonEscapesInertHydrationPayload() {
+        String raw = "{\"name\":\"</script><img onerror=1>&\u2028\u2029\"}";
+        String safe = SsrRenderer.safeJson(raw);
+        isTrue(!safe.contains("<") && !safe.contains(">") && !safe.contains("&"));
+        isTrue(!safe.contains("\u2028") && !safe.contains("\u2029"));
+        isTrue(safe.contains("\\u003c") && safe.contains("\\u0026"));
+    }
 }

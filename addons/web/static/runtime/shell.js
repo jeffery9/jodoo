@@ -167,12 +167,21 @@
     assign(url);
     return { navigated: true, url, reason: "navigated" };
   }
+  /** Only same-origin relative paths and fragments may be rendered into a handoff link. */
+  function safeHref(url) {
+    if (typeof url !== "string" || !url.trim()) return null;
+    const trimmed = url.trim();
+    if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) || trimmed.startsWith("//")
+      || trimmed.startsWith("\\")) return null;
+    return trimmed;
+  }
   function fallbackNoticeHtml(surface, reason, url) {
+    const href = safeHref(url);
     return '<div class="o_shell_fallback" data-surface-fallback="' + escapeHtml(surface)
       + '" data-fallback-reason="' + escapeHtml(reason || "unimplemented-shell-surface")
       + '" role="status"><strong>Handing over to the jodoo core Web Client</strong>'
       + '<p>The shell does not implement "' + escapeHtml(surface) + '" yet.</p>'
-      + (url ? '<a class="o_shell_fallback_link" href="' + escapeHtml(url)
+      + (href ? '<a class="o_shell_fallback_link" href="' + escapeHtml(href)
         + '">Open in the core shell</a>' : "") + "</div>";
   }
 
