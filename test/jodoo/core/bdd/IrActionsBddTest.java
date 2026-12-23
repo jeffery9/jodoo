@@ -85,7 +85,8 @@ public class IrActionsBddTest {
         int client = IrAdmin.validateAndCreate(e, IrDefs.IR_ACTIONS_CLIENT,
                 Map.of("name", "Home", "tag", "web.home"));
         int server = IrAdmin.validateAndCreate(e, IrDefs.IR_ACTIONS_SERVER,
-                Map.of("name", "Archive", "model_id", meta));
+                Map.of("name", "Archive", "model_id", meta, "state", "code",
+                        "code", "partner.archive"));
         int report = IrAdmin.validateAndCreate(e, IrDefs.IR_ACTIONS_REPORT,
                 Map.of("name", "PDF", "model", "res.partner", "report_name", "base.partner"));
         eq(ActionService.descriptor(e, IrDefs.IR_ACTIONS_ACT_URL, url).get("url"), "/web/login");

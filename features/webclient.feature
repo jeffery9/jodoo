@@ -110,11 +110,11 @@ Feature: Web application module and complete webclient protocol
     Then the response contains the action descriptor and its views
     And the descriptor targets res.partner
 
-  Scenario: The action endpoint marks server code actions as non-executable
+  Scenario: The action endpoint marks server code actions as executable
     Given a full res-enabled runtime with the installed web application
-    And a server action with Python code exists
+    And a server action with a compiled handler exists
     When I request GET /web/action/load for that server action
-    Then the response marks the action as non-executable
+    Then the response marks the action as executable
 
   Scenario: Dataset search_read supports domain, fields, sorting and paging
     Given a full res-enabled runtime with the installed web application

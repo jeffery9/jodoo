@@ -540,10 +540,12 @@ public class AddonsBddTest {
     public void codeClassesLoadedAndAttributed() {
         installTodo();
         List<AddonCode> code = AddonPackage.code("todo");
-        eq(code.size(), 2);
+        eq(code.size(), 3);
         isTrue(code.stream().allMatch(c -> "todo".equals(c.addon())));
         eq(AddonPackage.codeModels("todo").size(), 2);
         eq(AddonPackage.codeMethods("todo").size(), 16);
+        eq(AddonPackage.codeServerActions("todo").size(), 1);
+        isTrue(mgr.current().serverActions.containsKey("todo.archive_done"));
         for (String name : List.of("action_done", "action_postpone", "action_escalate_overdue")) {
             isTrue(mgr.current().defs().stream()
                     .anyMatch(d -> "todo".equals(d.module) && "todo.task".equals(d.target())
@@ -869,7 +871,8 @@ public class AddonsBddTest {
         ModuleManifest manifest = AddonPackage.manifest("todo");
         isTrue(manifest.hooks.isEmpty(), "compiled hooks must stay unresolved until activation");
         eq(manifest.codeClasses, List.of("jodoo.addons.todo.models.TodoModels",
-                "jodoo.addons.todo.controllers.TodoControllers"));
+                "jodoo.addons.todo.controllers.TodoControllers",
+                "jodoo.addons.todo.actions.TodoServerActions"));
         isTrue(modules.installed().stream().noneMatch("todo"::equals));
         isTrue(mgr.current().model("todo.task") == null);
         isTrue(router.routes().stream().noneMatch(c -> "todo".equals(c.addon)));
@@ -886,7 +889,8 @@ public class AddonsBddTest {
         installTodo();
         for (String path : List.of("manifest.toml", "README.rst", "DESCRIPTION.rst",
                 "icons/icon.png", "models/TodoModels.java", "controllers/TodoControllers.java",
-                "views/todo_views.xml", "data/todo_demo.xml",
+                "actions/TodoServerActions.java",
+                "views/todo_views.xml", "data/todo_demo.xml", "data/todo_server_actions.xml",
                 "security/ir.model.access.csv", "security/todo_security.xml",
                 "i18n/todo.pot", "static/description/index.html",
                 "static/src/js/todo_board.js", "static/src/css/todo_board.css"))
@@ -894,9 +898,11 @@ public class AddonsBddTest {
         List<String> classes = AddonPackage.code("todo").stream()
                 .map(c -> c.getClass().getName()).toList();
         eq(classes, List.of("jodoo.addons.todo.models.TodoModels",
-                "jodoo.addons.todo.controllers.TodoControllers"));
+                "jodoo.addons.todo.controllers.TodoControllers",
+                "jodoo.addons.todo.actions.TodoServerActions"));
         eq(AddonPackage.manifest("todo").models.size(), 0);
         eq(AddonPackage.codeModels("todo").size(), 2);
+        eq(AddonPackage.codeServerActions("todo").size(), 1);
     }
 
     @Test("Given a runtime with the todo addon installed; when I inspect the todo XML data sources; then views, actions and menus are loaded from views/todo_views.xml and demo records are kept separately in data/todo_demo.xml without affecting installed data")

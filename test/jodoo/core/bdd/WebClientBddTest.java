@@ -333,17 +333,18 @@ public class WebClientBddTest {
         notNull(out.get("views"));
     }
 
-    @Test("Given a server action; when I request /web/action/load; then it is marked non-executable")
-    public void serverActionNotExecutable() throws Exception {
-        root.create(IrDefs.IR_ACTIONS_SERVER, Map.of("name", "Python", "state", "code",
-                "code", "print('hello')", "model_name", ResDefs.RES_PARTNER,
+    @Test("Given a server action; when I request /web/action/load; then it is marked executable")
+    public void serverActionExecutable() throws Exception {
+        root.create(IrDefs.IR_ACTIONS_SERVER, Map.of("name", "Handler", "state", "code",
+                "code", "todo.archive_done", "model_name", ResDefs.RES_PARTNER,
                 "model_id", BddSupport.modelId(root, ResDefs.RES_PARTNER)));
         int id = root.searchRead(IrDefs.IR_ACTIONS_SERVER, List.of(), List.of("id")).get(0)
                 .get("id") instanceof Number n ? n.intValue() : 0;
         WebApp.Response r = get("/web/action/load",
                 "action_model=" + IrDefs.IR_ACTIONS_SERVER + "&action_id=" + id);
         eq(r.status(), 200);
-        eq(json(r).get("executable"), false);
+        eq(json(r).get("executable"), true);
+        eq(json(r).get("code"), "todo.archive_done");
     }
 
     @Test("Given three partners; when I request /web/dataset/search_read; then domain, order and paging apply")
