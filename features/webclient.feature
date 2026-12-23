@@ -250,6 +250,35 @@ Feature: Web application module and complete webclient protocol
     Then the onchange manager calls the dataset endpoint, applies field diffs silently and surfaces warnings
     And form field edits trigger onchange and update dependent controls
 
+  Scenario: The runtime layer owns components, registries, field widgets and view construction
+    Given a full res-enabled runtime with the installed web application
+    When I request the shell and runtime modules from GET /web
+    Then the shell loads sdk modules before runtime modules and app.js last
+    And the runtime provides a component base, ordered registries, field widgets and a view builder
+    And the runtime registers search, list, form, kanban, graph, pivot, calendar and dashboard views
+    And unknown runtime module paths are rejected while declared modules are served
+
+  Scenario: The runtime parses hierarchical menus and gates progressive shell surfaces
+    Given a full res-enabled runtime with the installed web application
+    When I request the shell and runtime modules from GET /web
+    Then the shell loads shell.js, menu.js and bridge.js before index.js and app.js
+    And the runtime parses flat menu maps into apps, subsections and actionable items
+    And the runtime tracks core shell surfaces with a progressive takeover gate and outlet fallback
+
+  Scenario: The addon bridge installs with queued registration flush and action handler dispatch
+    Given a full res-enabled runtime with the installed web application
+    When I request GET /web/runtime/bridge.js and run the executable runtime suite
+    Then the bridge exposes window.jodooBridge with field, view, renderer, action and formatter registration
+    And queued addon registrations flush on bridge installation without blocking startup
+    And the bridge delegates bus events, action handlers and doActionButton calls
+
+  Scenario: The shell debounces search and exposes CSV export and notification history
+    Given the webclient source tree and the unified verification script
+    When I run the executable browser application harness
+    Then the shell debounces search input before refreshing the active view
+    And the list view exports a UTF-8 CSV through the download event with the model filename
+    And the notification center lists recent messages in a drawer
+
   Scenario: The browser application executes from the real shell markup without runtime errors
     Given the webclient source tree and the unified verification script
     When I run the executable browser application harness

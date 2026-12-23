@@ -5,6 +5,8 @@ const ROOT = path.resolve(__dirname, "../..");
 const SDK_DIR = path.join(ROOT, "addons/web/static/sdk");
 const SDK_ORDER = ["bus", "expr", "domain", "wasm", "modifiers", "arch", "rpc",
   "session", "orm", "onchange", "action", "registry", "search", "shell", "loader"];
+const RUNTIME_ORDER = ["component", "registry", "widgets", "view", "shell", "menu",
+  "search-view", "list-view", "form-view", "kanban-view", "chart-view", "bridge", "index"];
 
 function decodeEntities(text) {
   return String(text).replace(/&(lt|gt|amp|quot|apos|#39);/g, (_, e) => ({
@@ -112,4 +114,5 @@ function readAsset(relative) {
   return require("node:fs").readFileSync(path.join(ROOT, relative), "utf8");
 }
 
-module.exports = { ROOT, SDK_DIR, SDK_ORDER, loadSdk, readAsset, MiniDOMParser };
+module.exports = { ROOT, SDK_DIR, SDK_ORDER, RUNTIME_ORDER, loadSdk, readAsset,
+  MiniDOMParser };

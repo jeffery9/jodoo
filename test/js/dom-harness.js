@@ -8,6 +8,8 @@ const ROOT = path.resolve(__dirname, "../..");
 const STATIC = path.join(ROOT, "addons/web/static");
 const SDK_ORDER = ["bus", "expr", "domain", "wasm", "modifiers", "arch", "rpc",
   "session", "orm", "onchange", "action", "registry", "search", "shell", "loader"];
+const RUNTIME_ORDER = ["component", "registry", "widgets", "view", "shell", "menu",
+  "search-view", "list-view", "form-view", "kanban-view", "chart-view", "bridge", "index"];
 const VOID_TAGS = new Set(["meta", "link", "input", "br", "img", "hr", "source", "area", "base", "col"]);
 const AUTO_CLOSE = {
   p: new Set(["p", "div", "table", "h3", "h4"]),
@@ -179,6 +181,14 @@ class Element {
     return node;
   }
   remove() { if (this.parentNode) this.parentNode.removeChild(this); }
+  contains(node) {
+    let current = node;
+    while (current) {
+      if (current === this) return true;
+      current = current.parentNode;
+    }
+    return false;
+  }
 
   addEventListener(type, fn) {
     if (!this.listeners[type]) this.listeners[type] = [];
@@ -240,11 +250,11 @@ class Element {
 function matchesSimple(el, token) {
   if (!token) return true;
   if (token === "*") return true;
-  const re = /^([a-z0-9-]*)?((?:[#.][\w-]+)|(?:\[[^\]]+\]))*$/i;
+  const re = /^([a-z0-9-]*)?(?:(?:[#.][\w-]+)|(?:\[[^\]]+\]))*$/i;
   const m = re.exec(token);
   if (!m) return false;
   if (m[1] && el.localName !== m[1].toLowerCase()) return false;
-  const rest = m[2] || "";
+  const rest = token.slice((m[1] || "").length);
   const parts = rest.match(/[#.][\w-]+|\[[^\]]+\]/g) || [];
   for (const part of parts) {
     if (part[0] === "#") { if (el.id !== part.slice(1)) return false; }
@@ -456,6 +466,10 @@ function createHarness(options) {
     vm.runInContext(fs.readFileSync(path.join(STATIC, "sdk", name + ".js"), "utf8"),
       sandbox, { filename: name + ".js" });
   }
+  for (const name of RUNTIME_ORDER) {
+    vm.runInContext(fs.readFileSync(path.join(STATIC, "runtime", name + ".js"), "utf8"),
+      sandbox, { filename: "runtime/" + name + ".js" });
+  }
   if (!opt.deferApp)
     vm.runInContext(fs.readFileSync(path.join(STATIC, "app.js"), "utf8"), sandbox, { filename: "app.js" });
   return {
@@ -477,5 +491,5 @@ function createHarness(options) {
   };
 }
 
-module.exports = { ROOT, STATIC, SDK_ORDER, Element, Document, parseHtmlFragment,
-  parseIndexHtml, createHarness };
+module.exports = { ROOT, STATIC, SDK_ORDER, RUNTIME_ORDER, Element, Document,
+  parseHtmlFragment, parseIndexHtml, createHarness };

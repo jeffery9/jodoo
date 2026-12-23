@@ -613,6 +613,8 @@ public class WebClientBddTest {
         String arch = get("/web/sdk/arch.js", null).body();
         String orm = get("/web/sdk/orm.js", null).body();
         String app = get("/web/app.js", null).body();
+        String searchView = get("/web/runtime/search-view.js", null).body();
+        String formView = get("/web/runtime/form-view.js", null).body();
         for (String token : List.of("activeFilterSpecs", "separator", "defaultFilter",
                 "parseDomain", "textDomain", "get context"))
             isTrue(search.contains(token), "missing search semantics: " + token);
@@ -620,9 +622,13 @@ public class WebClientBddTest {
             isTrue(arch.contains(token), "missing arch semantics: " + token);
         for (String token : List.of("DisplayNames", "name_get", "format", "clear"))
             isTrue(orm.contains(token), "missing display-name semantics: " + token);
-        for (String token : List.of("renderSearchBar", "refreshFormModifiers", "ArchCompiler.layout",
-                "loadRelationalOptions", "names.load", "formFieldHtml"))
-            isTrue(app.contains(token), "missing client capability: " + token);
+        for (String token : List.of("renderActiveView", "searchView.render", "viewBuilder", "formBuilder"))
+            isTrue(app.contains(token), "missing shell capability: " + token);
+        for (String token : List.of("aggregateOptions", "data-action=\"filter\"", "setGroupBy2"))
+            isTrue(searchView.contains(token), "missing runtime search panel capability: " + token);
+        for (String token : List.of("refreshModifiers", "ArchCompiler.layout",
+                "loadRelationalOptions", "fieldHtml", "onchange.run"))
+            isTrue(formView.contains(token), "missing runtime form component capability: " + token);
     }
 
     @Test("Given an installed web application; when I request the client script; then view state is hashed and async renders are guarded")
@@ -635,12 +641,15 @@ public class WebClientBddTest {
 
     @Test("Given an installed web application; when I request the client script; then grouped views, aggregates and month-based calendar are implemented")
     public void groupedViewsAggregatesAndCalendar() {
-        String app = get("/web/app.js", null).body();
+        String view = get("/web/runtime/view.js", null).body();
+        String list = get("/web/runtime/list-view.js", null).body();
+        String chart = get("/web/runtime/chart-view.js", null).body();
         for (String token : List.of("readGroup", "expandedGroups", "aggregateSpec",
-                "aggregateValue", "aggregateOptions", "chartGroups", "state.calendarMonth",
-                "getFullYear", "getMonth"))
-            isTrue(app.contains(token), "missing view capability: " + token);
-        isTrue(!app.contains("2026-01"), "calendar must not rely on a fixed month");
+                "aggregateValue", "aggregateOptions", "exportCsv"))
+            isTrue(list.contains(token) || view.contains(token), "missing list view capability: " + token);
+        for (String token : List.of("chartGroups", "state.calendarMonth", "getFullYear", "getMonth"))
+            isTrue(chart.contains(token), "missing chart view capability: " + token);
+        isTrue(!chart.contains("2026-01"), "calendar must not rely on a fixed month");
     }
 
     @Test("Given the webclient source tree and the unified verification script; when I inspect the JavaScript suite; then semantic SDK behavior is executable")
@@ -696,11 +705,101 @@ public class WebClientBddTest {
         for (String token : List.of("/web/dataset/onchange", "setSilent", "warning", "stale"))
             isTrue(sdk.contains(token), "missing onchange SDK capability: " + token);
         String app = WebBackend.js();
-        for (String token : List.of("onchangeManager", "onchange:warning", "setSpec("))
-            isTrue(app.contains(token), "missing runtime onchange integration: " + token);
+        String form = Files.readString(Path.of("addons/web/static/runtime/form-view.js"));
+        for (String token : List.of("onchangeManager", "onchange:warning"))
+            isTrue(app.contains(token), "missing shell onchange integration: " + token);
+        for (String token : List.of("onchange.run", "setSpec("))
+            isTrue(form.contains(token), "missing runtime form onchange integration: " + token);
         isTrue(runtime.contains("form edits trigger onchange"),
                 "missing executable runtime onchange test");
         isTrue(suite.contains("OnchangeManager"), "missing executable onchange SDK test");
+    }
+
+    @Test("Given a full res-enabled runtime; when I request the shell and runtime modules from GET /web; then the runtime owns components, registries and view construction")
+    public void runtimeLayerOwnsComponentsAndViews() {
+        String html = get("/web", null).body();
+        int sdk = html.indexOf("/web/sdk/bus.js");
+        int runtime = html.indexOf("/web/runtime/component.js");
+        int runtimeEnd = html.indexOf("/web/runtime/index.js");
+        int app = html.indexOf("/web/app.js");
+        isTrue(sdk > 0 && runtime > sdk && runtimeEnd > runtime && app > runtimeEnd,
+                "shell must load sdk, then runtime, then app.js");
+        String component = get("/web/runtime/component.js", null).body();
+        String registry = get("/web/runtime/registry.js", null).body();
+        String widgets = get("/web/runtime/widgets.js", null).body();
+        String view = get("/web/runtime/view.js", null).body();
+        for (String token : List.of("class Component", "setState", "mount(", "unmount()", "data-action"))
+            isTrue(component.contains(token), "missing component capability: " + token);
+        for (String token : List.of("class RuntimeRegistry", "getEntries", "componentRegistry",
+                "viewRegistry", "widgetRegistry"))
+            isTrue(registry.contains(token), "missing runtime registry capability: " + token);
+        for (String token : List.of("register(", "many2one", "selection", "format("))
+            isTrue(widgets.contains(token), "missing field widget capability: " + token);
+        for (String token : List.of("class ViewComponent", "class ViewBuilder", "build(", "mount("))
+            isTrue(view.contains(token), "missing view builder capability: " + token);
+        for (String type : List.of("search-view", "list-view", "form-view",
+                "kanban-view", "chart-view"))
+            eq(get("/web/runtime/" + type + ".js", null).status(), 200);
+        eq(get("/web/runtime/unknown.js", null).status(), 404);
+        eq(get("/web/sdk/unknown.js", null).status(), 404);
+    }
+
+    @Test("Given a full res-enabled runtime; when I request the shell and runtime modules from GET /web; then hierarchical menus and progressive shell surfaces are available")
+    public void hierarchicalMenusAndProgressiveShellSurfaces() throws Exception {
+        String html = get("/web", null).body();
+        int shell = html.indexOf("/web/runtime/shell.js");
+        int menu = html.indexOf("/web/runtime/menu.js");
+        int bridge = html.indexOf("/web/runtime/bridge.js");
+        int index = html.indexOf("/web/runtime/index.js");
+        int app = html.indexOf("/web/app.js");
+        isTrue(shell > 0 && menu > shell && bridge > menu && index > bridge && app > index,
+                "shell must load shell.js, menu.js and bridge.js before index.js and app.js");
+        String shellJs = get("/web/runtime/shell.js", null).body();
+        String menuJs = get("/web/runtime/menu.js", null).body();
+        for (String token : List.of("SHELL_SURFACES", "CORE_SHELL_SURFACES",
+                "missingCoreShellSurfaces", "registerShellSurface", "renderSurface", "ShellOutlet"))
+            isTrue(shellJs.contains(token), "missing progressive shell surface capability: " + token);
+        for (String token : List.of("class MenuTree", "firstActionableItem",
+                "findMenuItemById", "findMenuEntryByActionId", "actionIdOf"))
+            isTrue(menuJs.contains(token), "missing hierarchical menu capability: " + token);
+        String appJs = WebBackend.js();
+        for (String token : List.of("new runtime.MenuTree(", "missingCoreShellSurfaces()", "menu_id"))
+            isTrue(appJs.contains(token), "missing shell integration: " + token);
+        String suite = Files.readString(Path.of("test/js/runtime.test.js"));
+        isTrue(suite.contains("MenuTree parses hierarchical menus")
+                && suite.contains("Shell surfaces use progressive takeover gate"),
+                "missing executable menu and shell surface tests");
+    }
+
+    @Test("Given a full res-enabled runtime; when I request GET /web/runtime/bridge.js and run the executable runtime suite; then addon extensions flush queued registrations and dispatch actions")
+    public void addonBridgeFlushesQueuedRegistrations() throws Exception {
+        String bridge = get("/web/runtime/bridge.js", null).body();
+        for (String token : List.of("installAddonBridge", "_queue", "registerField",
+                "registerView", "registerRenderer", "registerAction", "registerFormatter",
+                "registerShellSurface", "registerActionHandler", "doActionButton",
+                "odoo.webclient", "onBusEvent", "emitBusEvent"))
+            isTrue(bridge.contains(token), "missing addon bridge capability: " + token);
+        String app = WebBackend.js();
+        isTrue(app.contains("runtime.installAddonBridge(window"),
+                "shell must install the addon bridge");
+        String suite = Files.readString(Path.of("test/js/runtime.test.js"));
+        isTrue(suite.contains("addon bridge flushes queued registrations")
+                && suite.contains("Application installs the bridge"),
+                "missing executable addon bridge test");
+    }
+
+    @Test("Given the webclient source tree and the unified verification script; when I run the executable browser application harness; then debounced search, CSV export and notification history work")
+    public void debouncedSearchCsvExportAndNotificationHistory() throws Exception {
+        String app = WebBackend.js();
+        for (String token : List.of("searchTimer", "setTimeout", "showNotifications", "notifications",
+                "notification-open", "download"))
+            isTrue(app.contains(token), "missing shell search or notification capability: " + token);
+        String list = Files.readString(Path.of("addons/web/static/runtime/list-view.js"));
+        for (String token : List.of("export-csv", "exportCsv", "this.model + \".csv\"", "\\uFEFF"))
+            isTrue(list.contains(token), "missing list CSV export capability: " + token);
+        String suite = Files.readString(Path.of("test/js/runtime.test.js"));
+        isTrue(suite.contains("Application installs the bridge, exports CSV and renders notification center"),
+                "missing executable CSV export and notification center test");
     }
 
     @Test("Given the webclient source tree and the unified verification script; when I run the executable browser application harness; then boot, navigation, form save and hydration work")
