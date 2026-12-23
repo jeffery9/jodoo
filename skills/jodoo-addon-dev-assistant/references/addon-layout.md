@@ -1,0 +1,86 @@
+# Addon Physical Layout and Discovery
+
+## Standard Directory Structure
+
+`addons/todo` is the reference implementation. An addon mirrors the Odoo layout with compiled
+Java in place of Python:
+
+```text
+addons/<name>/
+├── manifest.toml                     # Odoo-style __manifest__.py equivalent (required)
+├── README.rst                        # Package layout and installation notes
+├── DESCRIPTION.rst                   # Application description
+├── icons/icon.png                    # Application icon (binary, served verbatim)
+├── models/<Name>Models.java          # AddonCode: models(), methods(), hooks
+├── controllers/<Name>Controllers.java # AddonCode: controllers()
+├── views/<name>_views.xml            # Views, actions, menus
+├── data/<name>_demo.xml              # Demo records (loaded only on installDemo)
+├── security/ir.model.access.csv      # Access declarations (parsed/validated)
+├── security/<name>_security.xml      # Record rule declarations (parsed/validated)
+├── i18n/<name>.pot                   # Translation template (discovered)
+└── static/
+    ├── description/index.html        # Customer-facing description page
+    └── src/{css,js}/                 # Declared browser assets
+```
+
+Never add `.py` files. Declarative `models/*.json` and `controllers/*.json` are a frozen
+compatibility path; prefer Java under `models/` and `controllers/`.
+
+## `manifest.toml` Contract
+
+`AddonPackage.manifest` (`src/jodoo/core/module/AddonPackage.java`) parses a flat TOML subset
+(string, boolean, and string-list values). `name` and `version` are required, and `name` must
+equal the directory name.
+
+| Key | Default | Purpose |
+| :--- | :--- | :--- |
+| `name`, `version` | required | Module identity and version |
+| `summary`, `short_desc`, `description`, `author`, `license`, `category` | empty / `LGPL-3` | Catalog metadata projected into `ir.module.module` |
+| `application` | `false` | Show as an application in `/web/apps` |
+| `installable` | `true` | Set `false` to exclude from installation |
+| `sequence` | `100` | Install tie-breaker alongside dependency depth |
+| `icon` | empty | Path to PNG, typically `icons/icon.png` |
+| `auto_install` | `false` | Install on a fresh store unless explicitly disabled |
+| `depends`, `excludes` | `[]` | Dependency topology and mutual exclusion |
+| `code` | `[]` | Fully-qualified compiled `AddonCode` class names |
+| `models`, `controllers` | `[]` | Legacy JSON declaration paths (compatibility only) |
+| `data`, `demo` | `[]` | XML initialization data and on-demand demo data |
+| `assets.css`, `assets.js` | `[]` | Browser assets served to installed addons |
+
+`data` XML uses `<record id="..." model="...">` with `<field name="...">` values; an unprefixed
+`id` is attributed to the current addon, and `ref="module.xmlid"` resolves through `XmlIds`.
+`security/ir.model.access.csv` is parsed with UTF-8 BOM stripped; `security/*.xml` and `i18n/`
+are discovered and validated but do not implicitly write ACL rows or record rules.
+
+## Discovery, Activation and Persistence
+
+1. `AddonPackage.discover()` scans `/addons/` on the classpath (with `/addons/index.txt` fallback).
+2. `AddonPackage.manifest(name)` records `code` names in `ModuleManifest.codeClasses` **without**
+   calling `Class.forName` or instantiating anything.
+3. `AddonPackage.registerAll(modules)` registers all discovered manifests; `host/JodooServerMain`
+   then calls `modules.restore(store)`.
+4. `ModuleManager.restore(store)` reads `ir.module.module` states: persisted `installed` modules
+   are installed, persisted non-installed names are excluded from `auto_install`, and a fresh
+   store installs all `auto_install` modules.
+5. `ModuleManager.hooksFor`, `defsFor`, and `ownedModels` resolve `AddonPackage.code(name)` only
+   for modules in the active install order, so disabled addon classes are never loaded.
+6. `ModuleGraph.order` computes topological install order with `(sequence, name)` tie-breaking;
+   `install`, `enable`, `uninstall`/`disable`, and `upgrade` each publish one atomic `Registry`
+   generation and notify `/admin` and `ir.module*` listeners.
+
+A new addon that should be opt-in sets `auto_install = false` (or omits the key). Activate it
+via `POST /admin {"action":"enable_module","module":"<name>"}`, `ir.module.module.button_immediate_install`,
+or `ModuleManager.install(...)`. Uninstalling removes the module's data rows, method layers,
+controller routes, and owned-model rows.
+
+## Build and Asset Serving
+
+`run-tests.sh`, `run-server.sh`, and `docker/Dockerfile` compile `src/`, copy non-Java resources
+into `out/`, clean stale `out/addons`, compile every `addons/**/*.java` against `out/`, and copy
+all addon files to `out/addons/`. A newly added Java class is therefore on the classpath before
+`Class.forName` runs.
+
+`WebApp` serves `/web/addons/<addon>/<path>` only for installed addons, restricted to declared
+`static/` files and `icons/icon.png`, with path-traversal guards and binary `byte[]` passthrough.
+`/web/bootstrap` returns `assets` in module install order; `app.js` loads CSS links and appends
+JS `<script>` tags sequentially after boot.
