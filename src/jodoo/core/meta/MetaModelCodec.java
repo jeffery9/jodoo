@@ -50,6 +50,7 @@ public final class MetaModelCodec {
         row.put("depends", String.join(",", f.depends));
         row.put("selection", String.join(",", f.selection));
         row.put("default_value", f.defaultValue == null ? null : Json.stringify(f.defaultValue));
+        row.put("groups", String.join(",", f.groups));
         return row;
     }
 
@@ -111,6 +112,8 @@ public final class MetaModelCodec {
         String compute = str(row.get("compute"));
         if (compute != null && !compute.isEmpty())
             b.compute(compute, parseList(row.get("depends")).toArray(String[]::new));
+        List<String> groups = parseList(row.get("groups"));
+        if (!groups.isEmpty()) b.groups(groups.toArray(String[]::new));
         return b.build();
     }
 

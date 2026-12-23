@@ -2,6 +2,7 @@ package jodoo.core.orm;
 
 import jodoo.core.Call;
 import jodoo.core.Constraint;
+import jodoo.core.Domain;
 import jodoo.core.Expr;
 import jodoo.core.FieldDef;
 import jodoo.core.FieldType;
@@ -25,18 +26,29 @@ import java.util.Set;
  * dependency triggers and constraints; flush() settles computes in rank order.
  */
 public final class Env {
+    /** Odoo SUPERUSER_ID: bypasses all model, field and record access controls. */
+    public static final int SUPERUSER_ID = 1;
+
     public final Registry reg;
     public final Store store;
     public final int uid;
+    /** Optional access control hook; null means no ACL enforcement (root/internal). */
+    public final AccessControl acl;
 
-    private final Map<Registry.FieldKey, Set<Integer>> todo = new LinkedHashMap<>();
-    private final Map<String, Set<Integer>> checks = new LinkedHashMap<>();
-    private final Map<Registry.FieldKey, Expr.Node> compiled = new HashMap<>();
-    private final List<Runnable> undo = new ArrayList<>();
+    /** Shared transaction and compute state across withUser/withAcl/sudo views. */
+    private static final class State {
+        final Map<Registry.FieldKey, Set<Integer>> todo = new LinkedHashMap<>();
+        final Map<String, Set<Integer>> checks = new LinkedHashMap<>();
+        final Map<Registry.FieldKey, Expr.Node> compiled = new HashMap<>();
+        final List<Runnable> undo = new ArrayList<>();
+        int txDepth = 0;
+    }
+
+    private final State state;
 
     private void put(String model, int id, Map<String, Object> row) {
         Map<String, Object> old = store.get(model, id);
-        undo.add(() -> {
+        state.undo.add(() -> {
             if (old == null) store.delete(model, id);
             else store.put(model, id, old);
         });
@@ -45,30 +57,61 @@ public final class Env {
 
     private void delete(String model, int id) {
         Map<String, Object> old = store.get(model, id);
-        undo.add(() -> {
+        state.undo.add(() -> {
             if (old != null) store.put(model, id, old);
         });
         store.delete(model, id);
     }
 
-    private int txDepth = 0;
-
-    private void begin() { if (txDepth++ == 0) undo.clear(); }
-    private void commit() { if (--txDepth == 0) undo.clear(); }
-    private void abort() { if (--txDepth == 0) rollback(); }
+    private void begin() { if (state.txDepth++ == 0) state.undo.clear(); }
+    private void commit() { if (--state.txDepth == 0) state.undo.clear(); }
+    private void abort() { if (--state.txDepth == 0) rollback(); }
 
     private void rollback() {
-        for (int i = undo.size() - 1; i >= 0; i--) undo.get(i).run();
-        undo.clear();
-        todo.clear();
-        checks.clear();
+        for (int i = state.undo.size() - 1; i >= 0; i--) state.undo.get(i).run();
+        state.undo.clear();
+        state.todo.clear();
+        state.checks.clear();
     }
 
-    public Env(Registry reg, Store store) { this(reg, store, 1); }
-    public Env(Registry reg, Store store, int uid) {
+    public Env(Registry reg, Store store) { this(reg, store, SUPERUSER_ID, null); }
+    public Env(Registry reg, Store store, int uid) { this(reg, store, uid, null); }
+    public Env(Registry reg, Store store, int uid, AccessControl acl) {
+        this(reg, store, uid, acl, new State());
+    }
+    private Env(Registry reg, Store store, int uid, AccessControl acl, State state) {
         this.reg = reg;
         this.store = store;
         this.uid = uid;
+        this.acl = acl;
+        this.state = state;
+    }
+
+    /** Returns a view of this environment running as another user, sharing the transaction state. */
+    public Env withUser(int uid) { return new Env(reg, store, uid, acl, state); }
+    /** Returns a view of this environment with access control attached or replaced. */
+    public Env withAcl(AccessControl acl) { return new Env(reg, store, uid, acl, state); }
+    /** Returns a superuser view bypassing all ACLs while sharing the transaction state (Odoo sudo()). */
+    public Env sudo() { return new Env(reg, store, SUPERUSER_ID, null, state); }
+
+    private boolean enforced() { return acl != null && uid != SUPERUSER_ID; }
+    private void checkModel(String model, String mode) {
+        if (enforced()) acl.checkModel(this, model, mode);
+    }
+    private void checkFields(String model, Collection<String> fields, String mode) {
+        if (enforced()) acl.checkFields(this, model, fields, mode);
+    }
+    private void checkRecords(String model, Collection<Integer> ids, String mode) {
+        if (enforced()) acl.checkRecords(this, model, ids, mode);
+    }
+    private void checkCreate(String model, int id) {
+        if (enforced()) acl.checkCreate(this, model, id);
+    }
+    private void checkDomainFields(String model, List<Object> domain) {
+        if (enforced()) acl.checkDomainFields(this, model, domain);
+    }
+    private List<Object> ruleDomain(String model, String mode) {
+        return enforced() ? acl.ruleDomain(this, model, mode) : List.of();
     }
 
     /**
@@ -76,6 +119,11 @@ public final class Env {
      * existing rows (Odoo ir.model.fields semantics) and recomputes all computed fields.
      */
     public static Env bootstrap(Registry reg, Store store) throws Exception {
+        return bootstrap(reg, store, SUPERUSER_ID, null);
+    }
+
+    /** Bootstraps defaults/computes as root, then returns a view with the requested identity and ACL. */
+    public static Env bootstrap(Registry reg, Store store, int uid, AccessControl acl) throws Exception {
         Env e = new Env(reg, store);
         e.begin();
         for (Model m : reg.models.values()) {
@@ -94,14 +142,14 @@ public final class Env {
                     }
                 }
                 if (f.compute != null && f.store) {
-                    e.todo.computeIfAbsent(
+                    e.state.todo.computeIfAbsent(
                             new Registry.FieldKey(m.name, f.name), k -> new LinkedHashSet<>()).addAll(ids);
                 }
             }
         }
         e.flush();
         e.commit();
-        return e;
+        return uid == SUPERUSER_ID && acl == null ? e : e.withUser(uid).withAcl(acl);
     }
 
     public Object readRaw(String model, int id, String field) {
@@ -112,16 +160,19 @@ public final class Env {
     public Object read(String model, int id, String field) {
         Model m = reg.model(model);
         if (m == null || m.abstractModel) return null;
+        checkModel(model, "read");
+        checkFields(model, List.of(field), "read");
+        checkRecords(model, List.of(id), "read");
         String[] proxy = m.proxyOf(field);
         if (proxy != null) {
             Object link = readRaw(model, id, proxy[1]);
             List<Integer> ids = Values.idsOf(link);
-            return ids.isEmpty() ? null : read(proxy[0], ids.get(0), field);
+            return ids.isEmpty() ? null : sudo().read(proxy[0], ids.get(0), field);
         }
         if (!field.equals("id") && !m.fields.containsKey(field)) return null;
         FieldDef f = m.fields.get(field);
         if (f != null && f.compute != null && !f.store) {
-            Expr.Node node = compiled.computeIfAbsent(new Registry.FieldKey(model, field),
+            Expr.Node node = state.compiled.computeIfAbsent(new Registry.FieldKey(model, field),
                     k -> Expr.parse(f.compute));
             return Values.coerce(f, node.eval(this, model, id));
         }
@@ -129,8 +180,9 @@ public final class Env {
         if (raw == null && f != null && f.inverse != null && f.comodel != null
                 && (f.type == FieldType.ONE2MANY || f.type == FieldType.MANY2MANY)) {
             List<Integer> out = new ArrayList<>();
+            Env internal = sudo();
             for (int cid : store.ids(f.comodel)) {
-                if (Values.idsOf(read(f.comodel, cid, f.inverse)).contains(id)) out.add(cid);
+                if (Values.idsOf(internal.read(f.comodel, cid, f.inverse)).contains(id)) out.add(cid);
             }
             return out;
         }
@@ -171,7 +223,9 @@ public final class Env {
     }
 
     public int create(String model, Map<String, Object> vals) throws Exception {
-        requireConcrete(model);
+        Model target = requireConcrete(model);
+        checkModel(model, "create");
+        checkFields(model, localFieldNames(target, vals.keySet()), "create");
         begin();
         try {
             Split split = splitDelegated(model, vals);
@@ -204,6 +258,7 @@ public final class Env {
             validateRequired(model, row);
             int id = (Integer) row.get("id");
             put(model, id, row);
+            checkCreate(model, id);
             Set<String> changed = new HashSet<>(row.keySet());
             changed.addAll(split.proxyFields);
             queueTriggers(model, changed, List.of(id));
@@ -214,7 +269,10 @@ public final class Env {
     }
 
     public void write(String model, Collection<Integer> ids, Map<String, Object> vals) throws Exception {
-        requireConcrete(model);
+        Model modelDef = requireConcrete(model);
+        checkModel(model, "write");
+        checkFields(model, localFieldNames(modelDef, vals.keySet()), "write");
+        checkRecords(model, ids, "write");
         begin();
         try {
             List<Integer> target = List.copyOf(ids);
@@ -277,6 +335,8 @@ public final class Env {
     /** Unlinks records with Odoo ondelete propagation: cascade / set null / restrict. */
     public void unlink(String model, Collection<Integer> ids) {
         requireConcrete(model);
+        checkModel(model, "unlink");
+        checkRecords(model, ids, "unlink");
         begin();
         try {
             Set<String> visited = new HashSet<>();
@@ -347,16 +407,28 @@ public final class Env {
     public List<Integer> search(String model, Query query) {
         Query q = query == null ? Query.of() : query;
         requireConcrete(model);
+        checkModel(model, "read");
+        checkDomainFields(model, q.domain);
+        List<Object> rule = ruleDomain(model, "read");
+        Env evalEnv = sudo();
         List<Integer> matched = new ArrayList<>();
-        for (int id : store.ids(model)) if (q.match(this, model, id)) matched.add(id);
-        return q.select(this, model, matched);
+        for (int id : store.ids(model))
+            if (q.match(evalEnv, model, id) && (rule.isEmpty() || Domain.match(evalEnv, model, id, rule)))
+                matched.add(id);
+        return q.select(evalEnv, model, matched);
     }
 
     public int searchCount(String model, Query query) {
         Query q = query == null ? Query.of() : query;
         requireConcrete(model);
+        checkModel(model, "read");
+        checkDomainFields(model, q.domain);
+        List<Object> rule = ruleDomain(model, "read");
+        Env evalEnv = sudo();
         int count = 0;
-        for (int id : store.ids(model)) if (q.match(this, model, id)) count++;
+        for (int id : store.ids(model))
+            if (q.match(evalEnv, model, id) && (rule.isEmpty() || Domain.match(evalEnv, model, id, rule)))
+                count++;
         return count;
     }
 
@@ -366,12 +438,17 @@ public final class Env {
 
     public List<Map<String, Object>> searchRead(String model, Query query, List<String> fields) {
         Model m = requireConcrete(model);
+        checkModel(model, "read");
         List<String> cols = fields == null || fields.isEmpty() ? m.fieldOrder() : fields;
+        Set<String> visible = enforced() ? acl.visibleFields(this, model) : null;
+        List<String> allowedCols = new ArrayList<>();
+        allowedCols.add("id");
+        for (String f : cols) if (visible == null || visible.contains(f)) allowedCols.add(f);
         List<Map<String, Object>> out = new ArrayList<>();
         for (int id : search(model, query)) {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", id);
-            for (String f : cols) if (!f.equals("id")) row.put(f, read(model, id, f));
+            for (String f : allowedCols) if (!f.equals("id")) row.put(f, read(model, id, f));
             out.add(row);
         }
         return out;
@@ -380,12 +457,26 @@ public final class Env {
     public List<Map<String, Object>> readGroup(String model, Query query,
                                                List<String> groupBy, List<String> aggregates) {
         requireConcrete(model);
-        return ReadGroup.execute(this, model, query == null ? Query.of() : query, groupBy, aggregates);
+        checkModel(model, "read");
+        Query q = query == null ? Query.of() : query;
+        if (enforced()) {
+            checkDomainFields(model, q.domain);
+            checkFields(model, groupBy == null ? List.of() : groupBy, "read");
+            List<Integer> allowed = search(model, Query.of());
+            List<Object> guard = new ArrayList<>();
+            guard.add("&");
+            guard.addAll(q.domain);
+            guard.add(List.of("id", "in", allowed));
+            q = q.domain(guard);
+        }
+        return ReadGroup.execute(sudo(), model, q, groupBy, aggregates);
     }
 
     /** Odoo name_get: [{id, name}] using the model's _rec_name. */
     public List<Map<String, Object>> nameGet(String model, Collection<Integer> ids) {
         Model m = requireConcrete(model);
+        checkModel(model, "read");
+        checkRecords(model, ids, "read");
         List<Map<String, Object>> out = new ArrayList<>();
         for (int id : ids) {
             String rec = m.recName;
@@ -439,7 +530,17 @@ public final class Env {
     }
 
     public Object invoke(String model, Collection<Integer> ids, String method, Object... args) throws Exception {
-        return requireConcrete(model).invoke(this, List.copyOf(ids), method, args);
+        requireConcrete(model);
+        checkModel(model, "read");
+        checkRecords(model, ids, "read");
+        return reg.model(model).invoke(this, List.copyOf(ids), method, args);
+    }
+
+    /** Proxy fields (_inherits) are validated on their delegate model during create/write. */
+    private static Set<String> localFieldNames(Model m, Collection<String> names) {
+        Set<String> out = new LinkedHashSet<>();
+        for (String name : names) if (m.proxyOf(name) == null) out.add(name);
+        return out;
     }
 
     private Model requireModel(String model) {
@@ -495,15 +596,15 @@ public final class Env {
 
     private void queueTriggers(String model, Set<String> changed, List<Integer> ids) {
         for (String field : changed) {
-            checks.computeIfAbsent(model + "." + field, k -> new LinkedHashSet<>()).addAll(ids);
+            state.checks.computeIfAbsent(model + "." + field, k -> new LinkedHashSet<>()).addAll(ids);
             for (Registry.ComputedSpec spec : reg.triggersFor(model, field)) {
                 for (String path : spec.depends()) {
                     if (!path.split("\\.")[0].equals(field)) continue;
                     List<Integer> affected = resolveTargets(model, ids, path);
                     if (affected.isEmpty()) continue;
-                    todo.computeIfAbsent(new Registry.FieldKey(spec.model(), spec.field()),
+                    state.todo.computeIfAbsent(new Registry.FieldKey(spec.model(), spec.field()),
                             k -> new LinkedHashSet<>()).addAll(affected);
-                    checks.computeIfAbsent(spec.model() + "." + spec.field(),
+                    state.checks.computeIfAbsent(spec.model() + "." + spec.field(),
                             k -> new LinkedHashSet<>()).addAll(affected);
                 }
             }
@@ -516,8 +617,8 @@ public final class Env {
                 }
                 if (children.isEmpty()) continue;
                 Registry.FieldKey key = new Registry.FieldKey(pe.spec().model(), pe.spec().field());
-                todo.computeIfAbsent(key, k -> new LinkedHashSet<>()).addAll(children);
-                checks.computeIfAbsent(pe.spec().model() + "." + pe.spec().field(),
+                state.todo.computeIfAbsent(key, k -> new LinkedHashSet<>()).addAll(children);
+                state.checks.computeIfAbsent(pe.spec().model() + "." + pe.spec().field(),
                         k -> new LinkedHashSet<>()).addAll(children);
             }
         }
@@ -527,8 +628,8 @@ public final class Env {
             for (int id : ids) parents.addAll(Values.idsOf(read(model, id, rt.inverseField())));
             if (parents.isEmpty()) continue;
             Registry.FieldKey key = new Registry.FieldKey(rt.spec().model(), rt.spec().field());
-            todo.computeIfAbsent(key, k -> new LinkedHashSet<>()).addAll(parents);
-            checks.computeIfAbsent(rt.spec().model() + "." + rt.spec().field(),
+            state.todo.computeIfAbsent(key, k -> new LinkedHashSet<>()).addAll(parents);
+            state.checks.computeIfAbsent(rt.spec().model() + "." + rt.spec().field(),
                     k -> new LinkedHashSet<>()).addAll(parents);
         }
     }
@@ -555,20 +656,20 @@ public final class Env {
     public void flush() throws Exception {
         Set<String> processedConstraints = new HashSet<>();
         int guard = 0;
-        while (!todo.isEmpty() || !checks.isEmpty()) {
+        while (!state.todo.isEmpty() || !state.checks.isEmpty()) {
             if (++guard > 100000) throw new IllegalStateException("flush did not converge");
-            if (!todo.isEmpty()) {
-                Registry.FieldKey key = todo.keySet().stream()
+            if (!state.todo.isEmpty()) {
+                Registry.FieldKey key = state.todo.keySet().stream()
                         .min((a, b) -> {
                             int c = Integer.compare(reg.rankOf(a.model(), a.field()),
                                     reg.rankOf(b.model(), b.field()));
                             return c != 0 ? c : (a.model() + "." + a.field())
                                     .compareTo(b.model() + "." + b.field());
                         }).orElseThrow();
-                Set<Integer> batch = todo.remove(key);
+                Set<Integer> batch = state.todo.remove(key);
                 FieldDef f = requireField(key.model(), key.field());
                 if (!f.store) continue; // non-stored computed fields are evaluated on read
-                Expr.Node node = compiled.computeIfAbsent(key, k -> Expr.parse(f.compute));
+                Expr.Node node = state.compiled.computeIfAbsent(key, k -> Expr.parse(f.compute));
                 for (int id : batch) {
                     Object value = Values.coerce(f, node.eval(this, key.model(), id));
                     Map<String, Object> row = store.get(key.model(), id);
@@ -578,15 +679,15 @@ public final class Env {
                     queueTriggers(key.model(), Set.of(key.field()), List.of(id));
                 }
             } else {
-                String key = checks.keySet().iterator().next();
-                Set<Integer> ids = checks.remove(key);
+                String key = state.checks.keySet().iterator().next();
+                Set<Integer> ids = state.checks.remove(key);
                 String ck = key + ":" + ids.hashCode();
                 if (!processedConstraints.add(ck)) continue;
                 int dot = key.lastIndexOf('.');
                 String modelName = key.substring(0, dot), field = key.substring(dot + 1);
                 for (Constraint c : requireModel(modelName).constraints()) {
                     if (!c.fields().contains(field)) continue;
-                    invoke(modelName, ids, c.method());
+                    sudo().invoke(modelName, ids, c.method());
                 }
             }
         }

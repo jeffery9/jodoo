@@ -3,6 +3,7 @@ package jodoo.core;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import jodoo.core.ir.IrAdmin;
+import jodoo.core.orm.AccessControl;
 import jodoo.core.ir.IrModuleDefs;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.ModelIntrospector;
@@ -24,6 +25,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Minimal Odoo-style JSON-RPC + online model administration over pure JDK HTTP. */
 public final class RpcServer {
@@ -38,6 +40,7 @@ public final class RpcServer {
     private final IrAdmin irAdmin;
     private final ResAdmin resAdmin;
     private final RegistrySync registrySync;
+    private final AccessControl acl;
     private HttpServer server;
 
     public RpcServer(RegistryManager manager, Store store) {
@@ -69,6 +72,13 @@ public final class RpcServer {
     public RpcServer(RegistryManager manager, Store store, ModuleManager modules,
                      boolean metaModels, boolean irModels, boolean resModels,
                      RegistrySync registrySync) {
+        this(manager, store, modules, metaModels, irModels, resModels, registrySync, null);
+    }
+
+    /** Full-infrastructure constructor with an optional access-control override. */
+    public RpcServer(RegistryManager manager, Store store, ModuleManager modules,
+                     boolean metaModels, boolean irModels, boolean resModels,
+                     RegistrySync registrySync, AccessControl acl) {
         if (irModels && !metaModels)
             throw new IllegalArgumentException("IR models require meta models");
         if (resModels && !irModels)
@@ -76,6 +86,7 @@ public final class RpcServer {
         this.manager = manager;
         this.store = store;
         this.registrySync = registrySync;
+        this.acl = acl;
         if (irModels)
             for (String name : IrModuleDefs.names())
                 if (manager.current().model(name) == null)
@@ -112,7 +123,7 @@ public final class RpcServer {
             String model = str(params.get("model"));
             String method = str(params.get("method"));
             List<?> args = params.get("args") instanceof List<?> l ? l : List.of();
-            Env env = Env.bootstrap(manager.current(), store);
+            Env env = Env.bootstrap(manager.current(), store, callerUid(params), acl);
             Map<String, Object> kw = new LinkedHashMap<>(asMap(params.get("kwargs")));
             if (!args.isEmpty() && args.get(args.size() - 1) instanceof Map<?, ?> m)
                 kw.putAll(asMap(m));
@@ -167,6 +178,14 @@ public final class RpcServer {
         }
     }
 
+    /** Odoo-style caller identity from params.context.uid (or params.uid), defaulting to superuser. */
+    private static int callerUid(Map<String, Object> params) {
+        Object ctx = params.get("context");
+        if (ctx instanceof Map<?, ?> m && m.get("uid") instanceof Number n) return n.intValue();
+        if (params.get("uid") instanceof Number n) return n.intValue();
+        return Env.SUPERUSER_ID;
+    }
+
     private Object dispatch(Env env, String model, String method, List<?> args,
                             Map<String, Object> kw) throws Exception {
         return switch (method) {
@@ -219,7 +238,15 @@ public final class RpcServer {
                 env.unlink(model, ints(args.get(0)));
                 yield true;
             }
-            case "fields_get" -> ModelIntrospector.fieldsGet(env.reg, model);
+            case "fields_get" -> {
+                Map<String, Object> all = ModelIntrospector.fieldsGet(env.reg, model);
+                if (acl == null || env.uid == Env.SUPERUSER_ID) yield all;
+                Set<String> visible = acl.visibleFields(env, model);
+                Map<String, Object> out = new LinkedHashMap<>();
+                for (Map.Entry<String, Object> e : all.entrySet())
+                    if (visible.contains(e.getKey())) out.put(e.getKey(), e.getValue());
+                yield out;
+            }
             default -> env.invoke(model, ints(args.get(0)), method,
                     args.size() > 1 ? args.subList(1, args.size()).toArray() : new Object[0]);
         };

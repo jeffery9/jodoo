@@ -78,6 +78,7 @@ public final class MetaModelDefs {
                 .field(FieldDef.of("depends", FieldType.TEXT).build())
                 .field(FieldDef.of("selection", FieldType.TEXT).build())
                 .field(FieldDef.of("default_value", FieldType.CHAR).build())
+                .field(FieldDef.of("groups", FieldType.TEXT).build())
                 .build());
         out.add(ModelDef.define("base", IR_MODEL_CONSTRAINT)
                 .field(FieldDef.of("model_id", FieldType.MANY2ONE)

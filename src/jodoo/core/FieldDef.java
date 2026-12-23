@@ -21,6 +21,8 @@ public final class FieldDef {
     public final List<String> depends;
     public final boolean store;
     public final OnDelete ondelete;
+    /** Odoo field-level groups attribute: group xmlids (or ids) permitted to access this field. */
+    public final List<String> groups;
 
     private FieldDef(Builder b) {
         this.name = b.name;
@@ -36,6 +38,7 @@ public final class FieldDef {
         this.depends = List.copyOf(b.depends);
         this.store = b.store;
         this.ondelete = b.ondelete != null ? b.ondelete : OnDelete.defaultFor(type.name());
+        this.groups = List.copyOf(b.groups);
     }
 
     public static Builder of(String name, FieldType type) { return new Builder(name, type); }
@@ -56,14 +59,23 @@ public final class FieldDef {
         if (f.containsKey("selection")) b.selection(strs(f.get("selection")).toArray(String[]::new));
         if (f.containsKey("compute"))
             b.compute(str(f.get("compute")), strs(f.get("depends")).toArray(String[]::new));
+        if (f.containsKey("groups")) b.groups(strs(f.get("groups")).toArray(String[]::new));
         return b.build();
     }
 
     private static String str(Object o) { return o == null ? null : String.valueOf(o); }
     private static List<String> strs(Object o) {
-        if (!(o instanceof List<?> l)) return List.of();
+        if (o instanceof List<?> l) {
+            List<String> out = new ArrayList<>();
+            for (Object x : l) out.add(String.valueOf(x).trim());
+            return out;
+        }
+        if (o == null) return List.of();
         List<String> out = new ArrayList<>();
-        for (Object x : l) out.add(String.valueOf(x));
+        for (String part : String.valueOf(o).split(",")) {
+            String p = part.trim();
+            if (!p.isEmpty()) out.add(p);
+        }
         return out;
     }
 
@@ -81,6 +93,7 @@ public final class FieldDef {
         private final List<String> depends = new ArrayList<>();
         private boolean store = true;
         private OnDelete ondelete;
+        private final List<String> groups = new ArrayList<>();
 
         private Builder(String name, FieldType type) {
             if (name == null || !name.matches("[a-z][a-z0-9_]*"))
@@ -105,6 +118,11 @@ public final class FieldDef {
         public Builder store(boolean v) { store = v; return this; }
         public Builder ondelete(OnDelete v) { ondelete = v; return this; }
         public Builder ondelete(String v) { ondelete = OnDelete.parse(v); return this; }
+        /** Restricts field access to the listed group xmlids (comma-separated entries are split). */
+        public Builder groups(String... v) {
+            for (String s : v) groups.addAll(strs(s));
+            return this;
+        }
         public FieldDef build() { return new FieldDef(this); }
     }
 }
