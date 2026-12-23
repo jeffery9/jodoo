@@ -4,6 +4,34 @@
   const MODIFIER_KEYS = new Set(sdk.Modifier.MODIFIER_ATTRIBUTE_KEYS);
   const cache = new Map();
 
+  /** Hydrates a semantic IR node with compiled modifiers and directive metadata. */
+  function hydrate(ir) {
+    if (!ir || typeof ir !== "object") return null;
+    if (ir.type === "text") return { type: "text", text: String(ir.text || "") };
+    const attrs = Object.create(null);
+    for (const key of Object.keys(ir.attrs || {})) attrs[key] = String(ir.attrs[key]);
+    const node = { tag: String(ir.tag || "").toLowerCase(), attrs: attrs };
+    const spec = {};
+    for (const key of Object.keys(attrs)) if (MODIFIER_KEYS.has(key)) spec[key] = attrs[key];
+    if (Object.keys(spec).length) node.modifiers = sdk.Modifier.compile(spec);
+    if (attrs["t-foreach"] !== undefined) {
+      node.type = "foreach";
+      node.expr = attrs["t-foreach"];
+      if (attrs["t-as"]) node.as = attrs["t-as"];
+      if (attrs["t-if"] !== undefined) node.ifExpr = attrs["t-if"];
+    } else if (attrs["t-if"] !== undefined) {
+      node.type = "if";
+      node.expr = attrs["t-if"];
+    }
+    const children = [];
+    for (const child of ir.children || []) {
+      const hydrated = hydrate(child);
+      if (hydrated) children.push(hydrated);
+    }
+    if (children.length) node.children = children;
+    return node;
+  }
+
   function transform(element) {
     const attrs = Object.create(null);
     for (const attr of Array.from(element.attributes || [])) attrs[attr.name] = attr.value;
@@ -41,15 +69,26 @@
 
   /** Compiles Odoo view XML into a flat semantic JSON IR; renderers never parse XML. */
   const ArchCompiler = {
-    compile(xml) {
+    /** Prefers server-compiled semantic IR; falls back to client XML parsing. */
+    compile(xml, ir) {
+      if (ir && typeof ir === "object") return this.fromIr(ir);
       if (!xml || typeof xml !== "string" || !xml.trim()) return null;
       if (cache.has(xml)) return cache.get(xml);
       const doc = new DOMParser().parseFromString(xml, "application/xml");
       const root = doc.documentElement;
       if (!root || doc.getElementsByTagName("parsererror").length) return null;
-      const ir = transform(root);
-      cache.set(xml, ir);
-      return ir;
+      const compiled = transform(root);
+      if (cache.size >= 512) cache.clear();
+      cache.set(xml, compiled);
+      return compiled;
+    },
+    fromIr(ir) {
+      if (!ir || typeof ir !== "object") return null;
+      if (cache.has(ir)) return cache.get(ir);
+      const compiled = hydrate(ir);
+      if (cache.size >= 512) cache.clear();
+      cache.set(ir, compiled);
+      return compiled;
     },
     cached: cache,
     buttons(ir, viewType) {

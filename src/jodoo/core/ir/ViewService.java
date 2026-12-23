@@ -118,7 +118,9 @@ public final class ViewService {
         out.put("model", row.get("model"));
         out.put("priority", row.get("priority"));
         out.put("mode", row.get("mode"));
-        out.put("arch", combinedArch(env, id));
+        String arch = combinedArch(env, id);
+        out.put("arch", arch);
+        out.put("ir", ViewIrCompiler.compile(arch));
         if (env.reg.model(XmlIds.MODEL) != null)
             out.put("xmlid", XmlIds.externalId(env, IrDefs.IR_UI_VIEW, id));
         return out;
@@ -344,7 +346,7 @@ public final class ViewService {
         }
     }
 
-    private static Document parseArch(String arch) {
+    static Document parseArch(String arch) {
         try {
             DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
             f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);

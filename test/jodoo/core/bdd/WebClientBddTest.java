@@ -642,6 +642,93 @@ public class WebClientBddTest {
         }
     }
 
+    @Test("Given a full res-enabled runtime; when I request view descriptors; then each descriptor carries server-compiled semantic IR")
+    public void serverCompiledSemanticIr() throws Exception {
+        partnerFixtures();
+        BddSupport.irView(root, "Partner Form", ResDefs.RES_PARTNER, "form",
+                "<form><group string=\"Identity\"><field name=\"name\" required=\"1\"/>"
+                        + "<field name=\"company_id\" invisible=\"1\"/></group></form>");
+        BddSupport.irView(root, "Partner Search", ResDefs.RES_PARTNER, "search",
+                "<search><filter name=\"all\" string=\"All\" domain=\"[]\"/>"
+                        + "<groupby name=\"company_id\"/></search>");
+        Map<String, Object> loaded = Json.object(get("/web/dataset/load_views",
+                "model=" + ResDefs.RES_PARTNER + "&views=list,form,search").body());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> views = (Map<String, Object>) loaded.get("views");
+        eq(views.size(), 3);
+        for (Map.Entry<String, Object> e : views.entrySet()) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> desc = (Map<String, Object>) e.getValue();
+            @SuppressWarnings("unchecked")
+            Map<String, Object> ir = (Map<String, Object>) desc.get("ir");
+            isTrue(ir != null, "missing AOT IR for " + e.getKey());
+            eq(ir.get("tag"), e.getKey());
+            isTrue(ir.get("attrs") instanceof Map<?, ?>, "IR must carry attributes");
+            isTrue(ir.get("children") instanceof List<?>, "IR must carry ordered children");
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> formIr = (Map<String, Object>) ((Map<String, Object>) views.get("form")).get("ir");
+        List<String> formFields = new ArrayList<>();
+        irFieldNames(formIr, formFields);
+        eq(formFields.size(), 2);
+        eq(formFields.get(0), "name");
+        eq(formFields.get(1), "company_id");
+        Map<String, Object> formAttrs = new LinkedHashMap<>();
+        irFieldAttrs(formIr, "company_id", formAttrs);
+        eq(formAttrs.get("invisible"), "1");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> searchIr = (Map<String, Object>) ((Map<String, Object>) views.get("search")).get("ir");
+        List<String> searchTags = new ArrayList<>();
+        irTags(searchIr, searchTags);
+        isTrue(searchTags.contains("filter") && searchTags.contains("groupby"),
+                "search IR must preserve filter and groupby nodes");
+        Map<String, Object> single = Json.object(get("/web/view",
+                "model=" + ResDefs.RES_PARTNER + "&view_type=form").body());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> viewIr = (Map<String, Object>) ((Map<String, Object>) single.get("view")).get("ir");
+        eq(viewIr.get("tag"), "form");
+        String arch = get("/web/sdk/arch.js", null).body();
+        String app = get("/web/app.js", null).body();
+        for (String token : List.of("fromIr", "hydrate", "Modifier.compile"))
+            isTrue(arch.contains(token), "missing SDK IR consumption: " + token);
+        isTrue(app.replaceAll("\\s+", " ")
+                        .contains("ArchCompiler.compile(descriptor && descriptor.arch, descriptor && descriptor.ir)"),
+                "client must prefer server-compiled IR");
+    }
+
+    private static void irFieldNames(Map<String, Object> node, List<String> out) {
+        @SuppressWarnings("unchecked")
+        Map<String, Object> attrs = (Map<String, Object>) node.get("attrs");
+        if (attrs != null && "field".equals(node.get("tag")) && attrs.get("name") != null)
+            out.add(String.valueOf(attrs.get("name")));
+        @SuppressWarnings("unchecked")
+        List<Object> children = (List<Object>) node.get("children");
+        if (children != null)
+            for (Object child : children)
+                if (child instanceof Map<?, ?> m) irFieldNames((Map<String, Object>) m, out);
+    }
+
+    private static void irFieldAttrs(Map<String, Object> node, String name, Map<String, Object> out) {
+        @SuppressWarnings("unchecked")
+        Map<String, Object> attrs = (Map<String, Object>) node.get("attrs");
+        if (attrs != null && "field".equals(node.get("tag")) && name.equals(attrs.get("name")))
+            out.putAll(attrs);
+        @SuppressWarnings("unchecked")
+        List<Object> children = (List<Object>) node.get("children");
+        if (children != null)
+            for (Object child : children)
+                if (child instanceof Map<?, ?> m) irFieldAttrs((Map<String, Object>) m, name, out);
+    }
+
+    private static void irTags(Map<String, Object> node, List<String> out) {
+        if (node.get("tag") != null) out.add(String.valueOf(node.get("tag")));
+        @SuppressWarnings("unchecked")
+        List<Object> children = (List<Object>) node.get("children");
+        if (children != null)
+            for (Object child : children)
+                if (child instanceof Map<?, ?> m) irTags((Map<String, Object>) m, out);
+    }
+
     private static String url(String raw) {
         try {
             return java.net.URLEncoder.encode(raw, java.nio.charset.StandardCharsets.UTF_8.name());

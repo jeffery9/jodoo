@@ -50,6 +50,29 @@ test("ArchCompiler.layout extracts grouped field structure and field metadata fr
   assert.equal(layout.fields.length, 4);
 });
 
+test("ArchCompiler consumes server-compiled semantic IR without XML parsing", () => {
+  const sdk = loadSdk();
+  const ir = {
+    tag: "form", attrs: {}, children: [
+      { tag: "group", attrs: { string: "Identity" }, children: [
+        { tag: "field", attrs: { name: "name", required: "1" } },
+        { tag: "field", attrs: { name: "state", invisible: "1" } },
+        { type: "text", text: "notes" }
+      ] }
+    ]
+  };
+  const compiled = sdk.ArchCompiler.fromIr(ir);
+  assert.equal(compiled.tag, "form");
+  assert.equal(sdk.ArchCompiler.cached.get(ir), compiled);
+  assert.deepEqual(sdk.ArchCompiler.fields(compiled), ["name", "state"]);
+  const layout = sdk.ArchCompiler.layout(compiled, "form");
+  assert.equal(layout.groups[0].label, "Identity");
+  assert.equal(layout.groups[0].fields[0].required, true);
+  assert.equal(layout.groups[0].fields[1].modifiers.invisible, true);
+  assert.equal(sdk.ArchCompiler.compile("<form><broken>", ir), compiled);
+  assert.equal(sdk.ArchCompiler.compile("<form><broken>"), null);
+});
+
 test("ArchCompiler.layout returns ordered field columns for list and kanban IR", () => {
   const sdk = loadSdk();
   const ir = sdk.ArchCompiler.compile("<list><field name=\"name\"/><field name=\"state\"/><button type=\"object\" name=\"act\"/></list>");

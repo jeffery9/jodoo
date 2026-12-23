@@ -237,3 +237,11 @@ Feature: Web application module and complete webclient protocol
     When I inspect the JavaScript test entry point and suite
     Then the verification script runs the JavaScript suite after the Java suite
     And the suite covers domain, modifier, arch layout, search manager, display names, action manager, module loader and application contracts
+
+  Scenario: The server compiles view arch into semantic JSON IR ahead of the client
+    Given a full res-enabled runtime with the installed web application
+    And a list view and an act_window action for res.partner exist
+    When I request /web/dataset/load_views and /web/view for res.partner
+    Then each view descriptor carries a server-compiled semantic IR tree
+    And the IR preserves field names, attributes, modifiers and child order
+    And the SDK consumes server IR without parsing XML when the IR is present

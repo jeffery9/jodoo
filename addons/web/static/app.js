@@ -455,7 +455,8 @@
       state.ir = Object.create(null);
       for (const mode of Object.keys(state.views)) {
         const descriptor = state.views[mode];
-        const compiled = sdk.ArchCompiler.compile(descriptor && descriptor.arch);
+        const compiled = sdk.ArchCompiler.compile(descriptor && descriptor.arch,
+          descriptor && descriptor.ir);
         if (compiled) state.ir[mode] = compiled;
       }
       search.setSearchIR(state.ir.search || null);
