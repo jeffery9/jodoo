@@ -6,7 +6,7 @@
 
 | Path | Nature | Responsibility |
 | :--- | :--- | :--- |
-| `AGENTS.md` | Operating contract | Project positioning, production class map, 22 core invariants, test plan, BDD/TDD loop, modularization boundaries |
+| `AGENTS.md` | Operating contract | Project positioning, production class map, 27 core invariants, test plan, BDD/TDD loop, modularization boundaries |
 | `docs/` | Technical documentation set | In-depth explanations of implemented mechanisms, semantic comparison with Odoo, performance magnitudes, and optimization routes |
 | `features/*.feature` | Pure behavioral specifications | Observable behavior in Gherkin; neither parsed nor executed |
 | `src/jodoo/core/` | Implementation | Pure JDK 17, zero-dependency runtime |
@@ -29,6 +29,8 @@ Relationship between the documentation set, code, and specifications: **document
 | [CONCURRENCY-AND-SCALING.md](./CONCURRENCY-AND-SCALING.md) | Two worker roles (`http` and `cron`), `WorkerSupervisor`, multi-instance `WorkerPool`, lock-free `MemoryStore`, direct-dispatch high-throughput mode, and measured RPS | Written |
 | [REGISTRY-SYNC.md](./REGISTRY-SYNC.md) | Cross-VM registry generation synchronization: declarative codec, `jodoo.registry_log` journal, `RegistrySignal` / `PgRegistrySignal` PostgreSQL wakeup, `RegistrySync` publish/catch-up/conflict protocol, `/admin` actions, and `--store-dir` / `--jdbc-url` host deployment | Written |
 | [ACCESS-CONTROL.md](./ACCESS-CONTROL.md) | Three-layer access control: `ir.model.access` model rights, `FieldDef.groups` / `ir.model.fields.groups` field visibility, `ir.rule` record rules with global AND / group OR combination, `AccessControl` SPI, `Env.sudo()`, and JSON-RPC caller identity | Written |
+| [WEB-ADDON.md](./WEB-ADDON.md) | Physical split between the Odoo-style `web` addon (`addons/web/`) and the backend web layer (`src/jodoo/core/web/`), classpath resource loading, `ModuleManager` lifecycle, route ownership and `WebApp` boundary, layered semantic SDK and browser app, Odoo-style `define`/`patch` module loader, webclient protocol, tabbed shell, and ACL/security boundaries | Written |
+| [TODO-ADDON.md](./TODO-ADDON.md) | External `addons/` discovery, `addons/todo` declarative models and model methods, addon CRUD overrides and view object buttons, compiled Java addon business logic (`AddonCode`), typed XML data with `ref`, controller routes, `assets.css`/`assets.js` serving, `window.jodooComponents` registry, and the `todo.board` JavaScript component | Written |
 
 ## 3. Planned Documents (Not Yet Written)
 
@@ -48,13 +50,15 @@ None. All mechanism documents originally planned here are now written and regist
 10. **Construction convention**: `docs/ARCHITECTURE.md` §6 (immutable builder pattern: two families, lifecycle, `toBuilder` copy-with, validation boundaries) → `docs/CONFIGURATION.md` §4 (builder delegation) → `src/jodoo/core/worker/WorkerConfig.java`, `src/jodoo/core/ModelDef.java`.
 11. **Multi-VM registry sync**: `docs/REGISTRY-SYNC.md` §1 (Odoo DB signaling comparison) → §2 (codec, journal, signal bus, coordinator) → §3 (protocol properties and conflicts) → §4 (PostgreSQL `--jdbc-url` + `pg_notify` and `--store-dir` deployment), alongside `features/registry_sync.feature`, `RegistrySyncBddTest.java`, `RegistrySyncTest.java`, and `PgRegistrySignalTest.java`.
 12. **Access control**: `docs/ACCESS-CONTROL.md` §1 (SPI and `Env` identity views) → §2–§4 (model, field and record layers) → §5 (JSON-RPC caller uid) → §6 (boundaries), alongside `features/access_control.feature`, `AccessControlBddTest.java`, and `AclServiceTest.java`.
+13. **Web addon and webclient**: `docs/WEB-ADDON.md` §1 (package layout) → §2 (lifecycle and classpath resources) → §3–§4 (routes, protocol and browser client) → §5 (ACL and security boundaries) → §6 (`WebApp` boundary and retention) → §7 (semantic SDK and layered browser app) → §8 (Odoo-style `define`/`patch` loader), alongside `features/webclient.feature`, `WebClientBddTest.java`, `WebAppTest.java`, and `WebClientProtocolTest.java`.
+14. **External addons, controllers and the todo board**: `docs/TODO-ADDON.md` §1 (Odoo physical layout) → §2 (Java-defined models and typed XML data) → §3 (model method layers) → §4 (compiled Java business logic) → §5 (controller endpoints) → §6 (assets, icon and description page) → §7 (CRUD overrides and view buttons) → §8 (security, translations and build), alongside `features/addons.feature`, `AddonsBddTest.java`, `AddonPackageTest.java`, `AddonExtensionsTest.java`, `AddonCodeTest.java`, and `addons/todo/`.
 
 ## 5. Authoring Conventions
 
 1. **Evidence standard**: mechanism descriptions must correspond to the actual implementation in `src/jodoo/core/` and cite file paths and line numbers; performance numbers must state the environment, model scale, and "one-off microbenchmark" qualification, never presenting a single measurement as a production commitment.
 2. **Path convention**: source, specification, and script paths inside documents are relative to the repository root `jodoo/` (the directory containing `run-tests.sh`); do not add a `../` prefix because the document resides in `docs/`.
 3. **Terminology consistency**: use the glossary in `AGENTS.md` and `ARCHITECTURE.md` §0 (`ModelDef`, `Model`, `Registry`, `Env`, `Layer`, `Method`, `Call`, `Store`); explicitly distinguish "Odoo Python" from "jodoo" when comparing with Odoo.
-4. **Invariants first**: documents must not conflict with the 22 core invariants in `AGENTS.md` §3; known boundaries in §5 must be reported faithfully, and unimplemented capabilities must never be written as verified.
+4. **Invariants first**: documents must not conflict with the 27 core invariants in `AGENTS.md` §3; known boundaries in §5 must be reported faithfully, and unimplemented capabilities must never be written as verified.
 5. **Position identification**: describe source state only as "consistent with the current implementation" plus file paths/line numbers; do not record HEAD commit hashes; historical traces are not rewritten in bulk when documents are updated.
 6. **Verification gate**: after any production code change, run `./run-tests.sh` and require all tests to pass; new behavior must first be written as scenarios in `features/*.feature`, then implemented as Java test cases through the TDD loop and registered in `TestSuite.CLASSES`.
 

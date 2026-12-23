@@ -1,0 +1,252 @@
+# Web Addon and Backend Web
+
+The web layer is split into two physically separate parts:
+
+1. **Web addon** — `addons/web/`, an Odoo-style addon package with its own
+   `manifest.toml`, launcher XML data and browser assets.
+2. **Backend web** — `src/jodoo/core/web/`, the core HTTP/webclient layer that
+   serves the shell, metadata endpoints and dataset protocol.
+
+No HTML, CSS, JavaScript or XML is embedded in Java source literals, and the
+core HTTP layer does not hardcode a browser entry point. Both parts share the
+same classpath `AddonPackage` convention as external addons such as `todo`; the
+backend web layer reads the web addon's assets through `AddonPackage` rather
+than owning its own resource directory.
+
+## 1. Package Layout
+
+```
+addons/web/
+├── manifest.toml          # Odoo-style __manifest__.py equivalent
+├── data/
+│   └── web_views.xml      # Initialization data: menu, act_window, view
+└── static/
+    ├── index.html         # Tabbed shell with CSP and opaque background
+    ├── app.css            # Self-contained stylesheet
+    └── app.js             # Dependency-free browser client
+
+src/jodoo/core/web/
+├── WebBackend.java        # Backend bridge: addon identifiers and asset access
+├── WebApp.java            # Browser routes, shell and launcher endpoints
+└── WebClientProtocol.java # Session, action and dataset endpoints
+```
+
+`addons/web/manifest.toml` declares `name = "web"`, `application = true`,
+`auto_install = true`, and `data = ["data/web_views.xml"]`.
+`data/web_views.xml` uses Odoo-style `<record model="..." id="..."><field name="...">`
+rows; the `<arch>` field carries view XML inside the data file, not inside Java
+source. `AddonPackage.parseXmlData` enables secure processing, disables DOCTYPE
+and external entities, and reads only direct `<field>` children of each
+`<record>` so nested `<field>` elements inside `<arch>` are not mistaken for
+record fields.
+
+## 2. Lifecycle and Resource Loading
+
+`web` is discovered by `AddonPackage.discover()` alongside every other addon
+under `addons/`. `WebBackend.installAuto(modules)` is a convenience helper that
+registers only the `web` manifest when absent and calls `modules.installAuto()`;
+host startup uses `AddonPackage.registerAll(modules)` followed by
+`modules.restore(store)` so all addons are discovered while persisted enablement
+is preserved. Installation
+writes the XML data through `Env`, registers xmlids (`web.menu_web`,
+`web.action_apps`, `web.view_module_list`), and publishes one atomic
+`Registry` generation. Uninstall removes the launcher data and xmlids;
+`WebApp.handle` then returns `404 {"error": "web module is not installed"}`
+for every web route, because the routes belong to the installed `web` addon.
+
+`WebBackend.html()`, `css()` and `js()` delegate to
+`AddonPackage.text("web", ...)` which resolves `/addons/web/...` on the
+classpath. `run-tests.sh`, `run-server.sh`, and `docker/Dockerfile` copy every
+non-`.java` file under `src/` and every file under `addons/` into the classpath
+output directory at its relative path, so the same package layout works from
+tests, local startup, and the container image.
+
+## 3. Routes and Protocol
+
+| Route | Method | Handler | Purpose |
+| :--- | :--- | :--- | :--- |
+| `/web`, `/web/` | GET/HEAD | `WebApp` | HTML shell (`text/html; charset=utf-8`) from `addons/web/static/index.html` |
+| `/web/app.css`, `/web/app.js` | GET/HEAD | `WebApp` | Addon static assets |
+| `/web/apps`, `/web/bootstrap` | GET/HEAD | `WebApp` | Installed applications, menu tree and addon asset list |
+| `/web/view` | GET/HEAD | `WebApp` | View descriptor and visible fields for a model |
+| `/web/session` | GET/HEAD, POST | `WebClientProtocol` | Identity, generation, version, user/company, `set_uid` |
+| `/web/action/load` | GET/HEAD | `WebClientProtocol` | `act_window` descriptor and views, server actions marked non-executable |
+| `/web/dataset/search_read` | GET/HEAD | `WebClientProtocol` | Domain, fields, sort, limit, offset |
+| `/web/dataset/load_views` | GET/HEAD | `WebClientProtocol` | View descriptors, fields, filters, groupby |
+| `/web/dataset/read_group` | GET/HEAD | `WebClientProtocol` | Grouped aggregate rows |
+| `/web/dataset/call_kw` | POST | `WebClientProtocol` | `create`/`write`/`unlink`/`read`/`search`/`search_count`/`search_read`/`read_group`/`name_get`/`fields_get`/`load_menus`/`get_action`/`get_view`/`get_views` and `env.invoke` |
+| `/web/addons/<addon>/<path>` | GET/HEAD | `WebApp` + `AddonPackage` | Installed addon `static/` and `icons/icon.png` assets |
+
+`WebApp.handle` is the single entry point for every `/web/*` route: it performs
+the `web` installation gate, serves shell and asset responses itself, and
+delegates the protocol routes to `WebClientProtocol`.
+
+Unknown routes return 404; unsupported methods return 405; malformed parameters
+or denied access return 400 or 403. All dynamic JSON data is derived from the
+current `Registry` generation through `Env` with the caller's uid.
+
+## 4. Browser Client
+
+`addons/web/static/index.html` declares CSP `default-src 'self'; style-src 'self';
+script-src 'self'; img-src 'self' data:; connect-src 'self'`, an opaque white
+background, and the `tabs`, `notifications`, `view-switcher`, `search-bar`,
+`nav`, and `content` regions. `static/app.js` implements application launch,
+menu navigation, tab management, notifications, search/filter/group controls,
+and list, form, search, kanban, graph, pivot, calendar, and dashboard views.
+All dynamic values pass through `escapeHtml` before DOM insertion; the graph
+view uses an inline SVG with an opaque white `<rect>` background.
+
+`static/app.css` uses only local CSS custom properties and system fonts; no
+external URL or third-party library appears in any asset.
+
+## 5. Access-Control and Security Boundaries
+
+The web routes use the same three-layer `AccessControl` as JSON-RPC: model
+rights, `FieldDef.groups` field visibility, and `ir.rule` record domains.
+`/web/view` checks the caller's model read right, reads system view descriptors
+through a root `Env`, and filters the returned field map to the caller's visible
+fields. Dataset endpoints evaluate with the caller's `Env`.
+
+The webclient has no HTTP authentication, TLS, or server-side session cookie:
+the uid is taken from the query/body or the `/web/session` `set_uid` action, so
+the host must authenticate requests before exposing `/web`. `ir.actions.server`
+code is reported as non-executable and is never run as Python. There is no
+filestore serving or binary attachment download route in the web addon.
+
+## 6. Why `WebApp` Remains in Backend Web
+
+`WebApp.java` (`src/jodoo/core/web/WebApp.java`) is the unified `/web/*` entry
+point, not a redundant wrapper. It owns four responsibilities that no other
+component currently performs:
+
+| Responsibility | Implementation | Why another component cannot absorb it |
+| :--- | :--- | :--- |
+| `web` installation gate | `handle()` checks `WebBackend.NAME` state and returns `404 {"error": "web module is not installed"}` for every web route | `RpcServer` is a pure dispatcher and must not know addon lifecycle |
+| Shell and binary assets | `/web`, `/web/app.css`, `/web/app.js`, `/web/addons/<addon>/<path>`; `Response.raw` carries `byte[]` so PNG icons bypass UTF-8 decoding | `WebClientProtocol` is JSON-only; `AddonRouter.Result` carries only a `String` body and cannot return icons |
+| Launcher and metadata endpoints | `/web/apps`, `/web/bootstrap`, `/web/view`, including ACL field filtering and `XmlIds` menu lookup | Depends on `MenuService`, `ViewService`, `ModelIntrospector` and `XmlIds`, unrelated to the dataset protocol |
+| Protocol delegation | Forwards `/web/session`, `/web/action/load` and `/web/dataset/*` to `WebClientProtocol` | Keeps the protocol handler free of HTTP resources and installation gates |
+
+Its coupling to the `web` addon is limited to three points: the `WebBackend.NAME`
+gate, the `WebBackend.html()`/`css()`/`js()` shell reads, and the
+`WebBackend.XMLID_MENU` special case in `launcherMenuId`. The rest of the class
+is generic backend web logic, so it belongs in `src/jodoo/core/web/` rather than
+in `addons/web/`.
+
+Two optional evolutions are **not implemented**: moving `/web`, `/web/apps`,
+`/web/bootstrap` and `/web/view` into compiled `AddonController` handlers in
+`addons/web` (which first requires `AddonRouter` to support binary responses and
+`/web` prefix routes, leaving `WebApp` as a thin delegate); or merging the small
+`WebBackend` bridge into `WebApp` to reduce `src/jodoo/core/web/` to two classes.
+
+## 7. Semantic SDK and Layered Browser App
+
+The browser client follows the compiler/runtime split of the reference
+`odoo-client-sdk` (`packages/sdk` + `apps/web-client`), reimplemented in plain
+browser JavaScript with zero third-party libraries and no dynamic evaluation
+(`eval` / `new Function` are absent, so the strict CSP `script-src 'self'` holds).
+
+```
+addons/web/static/
+├── index.html                 # Loads SDK modules in dependency order, then app.js
+├── app.css                    # Self-contained stylesheet
+├── app.js                     # Shell, workspace, view renderers, field widgets, boot
+└── sdk/                       # Framework-free semantic layers (window.jodooSDK)
+    ├── bus.js                 # EventBus: closed notification channel
+    ├── expr.js                # Expression: Python-like tokenizer, AST, evaluator
+    ├── domain.js              # Domain: parse / toRPC / parseString / evaluate
+    ├── modifiers.js           # Modifier: compile + evaluate attrs/states/invisible/readonly/required
+    ├── arch.js                # ArchCompiler: XML arch -> cached semantic JSON IR
+    ├── rpc.js                 # RPCClient + JodooError / AccessError / ValidationError
+    ├── session.js             # SessionManager: uid, context, generation
+    ├── orm.js                 # RecordProxy: dirty tracking, onchange hooks, save/read
+    ├── action.js              # ActionManager: action stack, handler admission, dispatcher
+    ├── registry.js            # Registry: safe-key component / field / renderer registries
+    └── loader.js              # ModuleLoader + Odoo-style define / require / patch / unpatch
+```
+
+`WebApp.sdkAsset` serves `/web/sdk/<name>.js` from a strict eleven-file whitelist
+under `addons/web/static/sdk/`, returning `application/javascript; charset=utf-8`
+or 404 for unknown modules. `index.html` loads the SDK scripts with `defer` in
+dependency order before `/web/app.js`; `window.jodooSDK` is the only channel
+between SDK and app. Dependency direction is one way: the semantic core
+(`bus`, `expr`, `domain`, `modifiers`, `arch`) has no RPC dependency; transport
+and state (`rpc`, `session`, `orm`, `action`, `registry`) consume the core;
+`loader.js` provides the Odoo-style module/patch layer; and `app.js` consumes
+all of them while exposing `window.jodoo` and `window.jodooComponents` unchanged
+for addon components such as `todo.board`.
+
+`ArchCompiler.compile` converts each view `<arch>` into a semantic JSON IR once
+and caches it, so renderers never parse XML directly. `ArchCompiler.buttons` and
+`ArchCompiler.fields` read object buttons and field order from the IR, and
+`Modifier.evaluate` applies record-aware `invisible` / `readonly` / `required`
+modifiers before rendering. View renderers (`list`, `form`, `search`, `kanban`,
+`graph`, `pivot`, `calendar`, `dashboard`) and field widgets are registered in
+`sdk.registry.renderer` and `sdk.registry.field`; form edits go through
+`RecordProxy` with dirty tracking, onchange hooks and `save()` delegation to
+`RPCClient.callKw`.
+
+**Boundaries**: IR compilation happens on first client consumption of the view
+descriptor rather than ahead of time on the server; QWeb directives are limited
+to `t-if`, `t-foreach` and `t-as`; there is no Vue/OWL runtime, WebSocket bus,
+or server-side `onchange` RPC pipeline. Server actions remain non-executable.
+
+## 8. Odoo-style `define` and `patch`
+
+`addons/web/static/sdk/loader.js` adds the Odoo module/patch contract on top of
+the semantic SDK, with no build step and no dynamic code generation:
+
+- `odoo.define(name, deps?, factory)` registers a named module. `deps` defaults
+  to `[]`; `factory(require)` receives the loader when `deps` is empty and the
+  factory declares one argument, otherwise `factory(...deps)` receives resolved
+  dependencies. Dependencies are resolved on first `require` in topological
+  order; cycles raise `circular dependency`, unknown modules raise
+  `unknown module`, duplicate definitions raise `module already defined`, and
+  names containing `__` or `prototype`/`constructor`/`__proto__` are rejected.
+- `odoo.require(name)` and `odoo.requireAll(names)` resolve registered modules.
+- `odoo.patch(target, patchObj)` applies an ordered patch to an object or
+  prototype (for example `web.fields.get("char")` or a renderer object). When
+  both the existing and incoming values are functions, the patched function
+  delegates to the previous layer via `this._super(...args)`; nested calls
+  restore the prior `_super` binding in `finally`. Non-function keys are added
+  or replaced. The return value is an `unpatchAll()` callback;
+  `odoo.unpatch(target, key)` reverts the most recent layer for one key. Patch
+  history is a per-target LIFO stack of property descriptors, so layered
+  patches revert cleanly. `__proto__`, `prototype`, `constructor`, `__*` keys
+  and non-extensible targets are rejected.
+- `window.odoo` is always installed; `window.define` and `window.require` are
+  installed only when absent, so a host AMD loader is not overwritten. The same
+  functions are exported on `window.jodooSDK` and `window.jodoo`.
+
+`app.js` registers the core web modules before loading addon assets:
+
+| Module | Export |
+| :--- | :--- |
+| `web.app` | `window.jodoo` facade |
+| `web.bus`, `web.rpc`, `web.session`, `web.actions` | SDK singletons |
+| `web.registry` | `sdk.registry` (`field`, `renderer`, `action`) |
+| `web.fields`, `web.renderers` | Field widget and view renderer registries |
+| `web.core` | `{ bus, client, session, actions, registry }` |
+
+Field widgets and view renderers are plain objects with methods (`html`,
+`read`, `render`), so addon scripts can extend them without replacing the
+registry entry:
+
+```js
+odoo.define("todo.field_patch", ["web.fields"], function (fields) {
+  const char = fields.get("char");
+  odoo.patch(char, {
+    html(name, meta, value, ro) {
+      const out = this._super(name, meta, value, ro);
+      return out + ' data-todo="1"';
+    }
+  });
+});
+```
+
+Addon JS assets declared in `manifest.toml` are appended by `loadAssets` after
+`/web/bootstrap` in module install order, so `odoo.define` / `odoo.patch` are
+ready before the first addon script executes. Because the strict CSP forbids
+`eval` and `new Function`, Odoo 18's `super.method()` syntax sugar (which relies
+on compile-time rebinding) is **not** used: patches use the explicit
+`this._super` protocol, matching the ordered function-layer chain of the Java
+ORM and avoiding any runtime code generation.
