@@ -68,9 +68,44 @@ Two opt-in infrastructure families sit on top of the core and meta-model:
 `ActionService` (`src/jodoo/core/ir/ActionService.java:21-189`):
 
 - `views(env, actWindowId)` (`ActionService.java:24-56`) implements Odoo `act_window._compute_views`: first takes `ir.actions.act_window.view` bindings ordered by `(sequence, id)`; then inserts `view_id`'s type at the front if that mode is still missing; finally appends `[null, mode]` for remaining `view_mode` entries.
-- `descriptor(env, actionModel, actionId)` (`ActionService.java:58-89`) builds the webclient action descriptor: `id`, `type`, `name`, `binding_model_id`, `binding_type`, optional `xmlid`, common fields (`target`, `context`, `domain`, `help`, `path`, `usage`), and subtype-specific fields (`views` for `act_window`; `url`; `tag`/`params`/`res_model`; `state`/`code`/`value`/`model_name`; report fields). `resolve(env, xmlid)` resolves an external ID through `XmlIds.ref` and delegates to `descriptor` (`ActionService.java:91-95`).
+- `descriptor(env, actionModel, actionId)` (`ActionService.java:58-89`) builds the webclient action descriptor: `id`, `type`, `name`, `binding_model_id`, `binding_type`, optional `xmlid`, common fields (`target`, `context`, `domain`, `help`, `path`, `usage`), and subtype-specific fields (`views` for `act_window`; `url`; `tag`/`params`/`res_model`; `state`/`code`/`method`/`value`/`model_name`; report fields). `resolve(env, xmlid)` resolves an external ID through `XmlIds.ref` and delegates to `descriptor` (`ActionService.java:91-95`).
 - `bindings(env, resModel, bindingType)` (`ActionService.java:97-115`) resolves `resModel` to its `ir.model` id and returns descriptors of all action subtypes (except `act_window_close`) whose `binding_model_id` matches, optionally filtered by `binding_type`, sorted by name.
 - `validateActWindow` (`ActionService.java:117-133`) requires a non-blank `view_mode` with no duplicates, blanks, or unsupported types, and a concrete `res_model` when present. `validateActWindowView` (`ActionService.java:135-147`) enforces unique `(act_window_id, view_mode)`.
+
+### Server Action Execution
+
+`ServerActionService` (`src/jodoo/core/ir/ServerActionService.java`) executes and validates `ir.actions.server` rows without Python or runtime compilation. The `run` method layer on `ir.actions.server` delegates to `execute(env, actionId, context)`, so JSON-RPC `{"model":"ir.actions.server","method":"run","args":[[id], context]}` and `/web/action/run` share the same semantics.
+
+| `state` | Payload | Execution |
+| :--- | :--- | :--- |
+| `code` | `code` | An authored **code block** interpreted by `ServerActionCode`, or a dotted handler name resolving to a compiled Java `ServerActionHandler` published by an installed addon through `AddonCode.serverActions()` on the caller's pinned generation |
+| `object` | `method` | Invokes the named method on `active_model` (or `model_name`) through `Env.invoke`, reaching compiled Java method layers and declarative `AddonMethod` chains |
+| `formula` | `value` | Evaluates the pure-Java `Expr` language against each active record |
+| `multi` | `child_ids` | Runs child actions ordered by `(sequence, id)`, short-circuiting when a child returns an `ir.actions.*` descriptor; execution tracks a path set to reject cycles |
+| `email` | — | Storable for Odoo data compatibility, rejected at execution with `state email is not supported` |
+
+#### Code Block Language
+
+`ServerActionCode` (`src/jodoo/core/ir/ServerActionCode.java`) is a pure-JDK interpreter for
+Odoo-style Python-shaped code blocks written directly in `ir.actions.server.code`. It parses
+indentation-delimited statements (`if`/`elif`/`else`, `for`, `return`, `pass`, assignments,
+expression statements), literals (`True`/`False`/`None`, strings, numbers, lists, dicts with
+bracket-aware line continuation), operators (`or`, `and`, `not`, `in`, comparisons, arithmetic),
+and member/index/call chains. No Python interpreter, Java compilation, dynamic class
+generation, or reflection into host classes is involved.
+
+Bindings available in a code block: `env` (`EnvApi`: `model(name)`, `ref(xmlid)`, `log(value)`,
+`uid`), `model` (`ModelApi`: `create`, `search`, `browse`, `search_read`, `read_group`, `count`,
+`invoke`), `records` (`RecordSetApi`: `ids`, `write`, `unlink`, `read`, `ensure_one`, `mapped`,
+`action`, iterable as single `RecordApi` values), `record` (`RecordApi`: `id`, field access,
+`write`, `unlink`, `action`), `uid`, `user`, `context`, `action`, `active_model`, `active_ids`,
+`active_id`, and functions `log`, `today`, `str`, `int`, `float`, `len`, `sum`, `abs`.
+Field assignment (`record.state = 'done'`) writes through `Env`; returning an `ir.actions.*`
+dict hands an action descriptor back to the webclient. Execution is bounded by 10,000 steps
+and 1,000 iterations per loop, and validation checks syntax plus declared variable bindings
+before create/write.
+
+`validate` is wired into `IrAdmin.validateAndCreate` / `validateAndWrite`: it requires a non-blank `code` for `code`, a non-blank `method` for `object`, a parseable `value` for `formula`, non-empty `child_ids` for `multi`, and rejects cyclic child chains on write. Handlers are immutable entries of `Registry.serverActions`, composed by `RegistryManager.setModuleDefs(defs, handlers)` and restored by `rollback` from the previous generation; `AddonPackage.serverActionHandlers` merges `ServerActionSpec` entries from installed addons only, so uninstalling an addon withdraws its handlers at the next generation. Every execution uses the caller's `Env`, enforcing model, field and record access rules and generation isolation. `ServerActionContext` carries `env`, `actionId`, the raw action row, `activeModel`, `activeIds`, and arbitrary caller context values.
 
 ---
 
@@ -141,7 +176,7 @@ Derived fields in `res.*` are **not** computed by `Expr` alone; `ResAdmin` coord
 | 21. ir.attachment consistency | §5: content-derived checksum/size/mimetype/index, restricted-mimetype downgrade, self-reference rollback, resource linkage, access tokens, deduplication, `company_id` extension |
 | 11. Meta-model isomorphism | §0: IR and `res.*` live in `baseDefs` under `state=base`; Java method layers survive `meta_reload` |
 
-Boundaries retained from `AGENTS.md` §5: view inheritance supports only five xpath positions with no `arch_fs`, translation, or frontend postprocess; `ir.ui.menu` has no `res.groups` visibility filtering or `web_icon_data`; `ir.actions.server` stores `state`/`code`/`model_id` without executing Python; `res.*` has no ACL/record rules, password hashing, currency conversion, or language translation; derived-field refresh requires `ResAdmin` coordination rather than direct `Env` writes. `ir.attachment` stores content as a Base64 string in `datas`/`db_datas` with no filestore, SHA-1 collision GC, image postprocessing, `ir.http` streaming, or ACL/serving-group enforcement; `res_name` and content-derived fields require `AttachmentService` coordination rather than direct `Env` writes.
+Boundaries retained from `AGENTS.md` §5: view inheritance supports only five xpath positions with no `arch_fs`, translation, or frontend postprocess; `ir.ui.menu` has no `res.groups` visibility filtering or `web_icon_data`; `ir.actions.server` executes compiled Java handlers, model method layers, safe `Expr` formulas and child chains without Python, scripting engines, or runtime code generation; `res.*` has no ACL/record rules, password hashing, currency conversion, or language translation; derived-field refresh requires `ResAdmin` coordination rather than direct `Env` writes. `ir.attachment` stores content as a Base64 string in `datas`/`db_datas` with no filestore, SHA-1 collision GC, image postprocessing, `ir.http` streaming, or ACL/serving-group enforcement; `res_name` and content-derived fields require `AttachmentService` coordination rather than direct `Env` writes.
 
 ---
 
@@ -149,10 +184,10 @@ Boundaries retained from `AGENTS.md` §5: view inheritance supports only five xp
 
 | Topic | Key Files |
 | :--- | :--- |
-| IR declarations and services | `src/jodoo/core/ir/IrDefs.java`, `ViewService.java`, `MenuService.java`, `ActionService.java`, `AttachmentService.java`, `IrAdmin.java` |
+| IR declarations and services | `src/jodoo/core/ir/IrDefs.java`, `ViewService.java`, `MenuService.java`, `ActionService.java`, `ServerActionService.java`, `ServerActionCode.java`, `ServerActionContext.java`, `ServerActionHandler.java`, `AttachmentService.java`, `IrAdmin.java` |
 | res declarations and services | `src/jodoo/core/res/ResDefs.java`, `PartnerService.java`, `CompanyService.java`, `GroupService.java`, `UserService.java`, `ResAdmin.java` |
 | HTTP dispatch | `src/jodoo/core/RpcServer.java` |
-| Behavioral verification | `test/jodoo/core/ir/IrModelTest.java`, `IrAttachmentTest.java`; `test/jodoo/core/res/ResModelTest.java`; `test/jodoo/core/bdd/IrUiViewBddTest.java`, `IrUiMenuBddTest.java`, `IrActionsBddTest.java`, `IrAttachmentBddTest.java`, `ResPartnerBddTest.java`, `ResCompanyBddTest.java`, `ResUsersGroupsBddTest.java`, `ResMiscBddTest.java`; `features/ir_ui_view.feature`, `features/ir_ui_menu.feature`, `features/ir_actions.feature`, `features/ir_attachment.feature`, `features/res_*.feature` |
+| Behavioral verification | `test/jodoo/core/ir/IrModelTest.java`, `IrAttachmentTest.java`; `test/jodoo/core/res/ResModelTest.java`; `test/jodoo/core/bdd/IrUiViewBddTest.java`, `IrUiMenuBddTest.java`, `IrActionsBddTest.java`, `IrAttachmentBddTest.java`, `ResPartnerBddTest.java`, `ResCompanyBddTest.java`, `ResUsersGroupsBddTest.java`, `ResMiscBddTest.java`; `features/ir_ui_view.feature`, `features/ir_ui_menu.feature`, `features/ir_actions.feature`, `features/server_action.feature`, `ServerActionBddTest.java`, `features/ir_attachment.feature`, `features/res_*.feature` |
 
 Verification entry point (required to pass after any production code change):
 

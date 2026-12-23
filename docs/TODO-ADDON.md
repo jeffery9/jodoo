@@ -22,9 +22,12 @@ addons/
     │   └── TodoModels.java               # Models, fields and method layers
     ├── controllers/
     │   └── TodoControllers.java          # HTTP controller routes
+    ├── actions/
+    │   └── TodoServerActions.java        # Compiled ir.actions.server handlers
     ├── views/
     │   └── todo_views.xml                # Views, actions and menus
     ├── data/
+    │   ├── todo_server_actions.xml       # ir.actions.server records
     │   └── todo_demo.xml                 # Demo records (not auto-loaded)
     ├── security/
     │   ├── ir.model.access.csv           # Model access declarations
@@ -136,18 +139,19 @@ with `[["project_id", "in", ids]]` and writes `active=false` to the matches.
 
 ## 4. Java Business Logic
 
-An addon ships real Java code under `models/` and `controllers/` and declares
-its entry classes in `manifest.toml`:
+An addon ships real Java code under `models/`, `controllers/` and `actions/`
+and declares its entry classes in `manifest.toml`:
 
 ```toml
 code = ["jodoo.addons.todo.models.TodoModels",
-        "jodoo.addons.todo.controllers.TodoControllers"]
+        "jodoo.addons.todo.controllers.TodoControllers",
+        "jodoo.addons.todo.actions.TodoServerActions"]
 ```
 
 Each class implements `jodoo.core.module.AddonCode` and exposes a public
 no-argument constructor. `AddonPackage` loads the compiled class from the
 classpath (cached per class name), verifies that `addon()` matches the manifest
-name, and contributes three faces:
+name, and contributes four faces:
 
 - `models()` — `List<AddonCode.ModelSpec(name, recName, fields)>` model
   definitions published through `ModuleManager.defsFor`.
@@ -159,6 +163,9 @@ name, and contributes three faces:
 - `controllers()` — `List<AddonController>` built with
   `AddonController.code(...)` and a Java `Handler`, registered in declaration
   order.
+- `serverActions()` — `List<ServerActionSpec(name, handler)>` compiled Java
+  handlers for `ir.actions.server` rows, published in `Registry.serverActions`
+  for the installed generation and withdrawn on uninstall.
 
 Handlers receive `(Env env, AddonController.Request request)`, where `Request`
 carries `addon`, `route`, `httpMethod`, `path`, `query`, `body`, and `uid`.
@@ -183,7 +190,21 @@ No source compilation, class generation, Python interpreter, or third-party
 scripting engine happens at runtime: addon Java sources are compiled by the
 build alongside the core, and installation only wires the already-compiled
 classes into the Registry and router. Uninstalling the addon removes its model
-definitions, method layers and routes on the next Registry generation.
+definitions, method layers, server action handlers and routes on the next
+Registry generation.
+
+`TodoServerActions.serverActions()` exports `todo.archive_done`, a
+`ServerActionHandler` that archives active `todo.task` records already in the
+`done` state and returns the archived count. `data/todo_server_actions.xml`
+declares four bound `ir.actions.server` records on `todo.model_todo_task`:
+`server_action_archive_done` (`state=code`, `code=todo.archive_done`),
+`server_action_archive_done_code` (`state=code`, inline `for`/`if` code block that
+archives done tasks and returns the active count),
+`server_action_mark_high` (`state=object`, `method=action_mark_high`), and
+`server_action_escalate_overdue` (`state=object`,
+`method=action_escalate_overdue`). Executing any of them via
+`/web/action/run`, JSON-RPC `ir.actions.server.run`, or `ServerActionService`
+uses the caller's `Env`, so ACLs and record rules apply to the business code.
 
 ## 5. Controller Endpoints
 
@@ -349,10 +370,11 @@ The JavaScript component runner is a lightweight tag registry rather than
 Odoo's QWeb/OWL asset pipeline: components are plain browser scripts that mount
 into the content container and use the `jodoo` dataset and controller APIs.
 There is no server-side JavaScript execution, no Python `ir.actions.server`
-execution, no TLS or session-cookie authentication (controller `auth='user'`
+execution (server actions run authored code blocks, compiled Java handlers,
+model methods or safe `Expr` formulas), no TLS or session-cookie authentication (controller `auth='user'`
 relies on the `uid` supplied by the caller, as in the rest of the JSON-RPC
 surface), no runtime translation loading from `i18n/`, and no addon hot-reload
 without restarting the process or upgrading the module through `ModuleManager`.
 Only `static/` files and `icons/icon.png` of installed addons are served;
-`manifest.toml`, `data/`, `views/`, `security/`, `i18n/`, `models/`, and
-`controllers/` are not exposed as static files.
+`manifest.toml`, `data/`, `views/`, `security/`, `i18n/`, `models/`,
+`controllers/`, and `actions/` are not exposed as static files.

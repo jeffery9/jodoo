@@ -70,7 +70,8 @@ tests, local startup, and the container image.
 | `/web/apps`, `/web/bootstrap` | GET/HEAD | `WebApp` | Installed applications, menu tree and addon asset list |
 | `/web/view` | GET/HEAD | `WebApp` | View descriptor and visible fields for a model |
 | `/web/session` | GET/HEAD, POST | `WebClientProtocol` | Identity, generation, version, user/company, `set_uid` |
-| `/web/action/load` | GET/HEAD | `WebClientProtocol` | `act_window` descriptor and views, server actions marked non-executable |
+| `/web/action/load` | GET/HEAD | `WebClientProtocol` | Action descriptor and views, server actions marked executable |
+| `/web/action/run` | POST | `WebClientProtocol` | Executes `ir.actions.server` through compiled Java handlers and returns `{"result": ..., "generation": ...}` |
 | `/web/dataset/search_read` | GET/HEAD | `WebClientProtocol` | Domain, fields, sort, limit, offset |
 | `/web/dataset/load_views` | GET/HEAD | `WebClientProtocol` | View descriptors, fields, filters, groupby |
 | `/web/dataset/read_group` | GET/HEAD | `WebClientProtocol` | Grouped aggregate rows |
@@ -110,8 +111,12 @@ fields. Dataset endpoints evaluate with the caller's `Env`.
 The webclient has no HTTP authentication, TLS, or server-side session cookie:
 the uid is taken from the query/body or the `/web/session` `set_uid` action, so
 the host must authenticate requests before exposing `/web`. `ir.actions.server`
-code is reported as non-executable and is never run as Python. There is no
-filestore serving or binary attachment download route in the web addon.
+rows are executable through `ServerActionService`: `/web/action/run` runs an
+authored code block (`ServerActionCode`), compiled Java handler, model method,
+formula or child chain on the caller's `Env`,
+and `ActionManager.doAction` dispatches any returned `ir.actions.*` descriptor.
+There is no Python execution, scripting engine, or runtime code generation, and
+no filestore serving or binary attachment download route in the web addon.
 
 ## 6. Why `WebApp` Remains in Backend Web
 
@@ -156,10 +161,10 @@ addons/web/static/
     ├── domain.js              # Domain: parse / toRPC / parseString / evaluate
     ├── modifiers.js           # Modifier: compile + evaluate attrs/states/invisible/readonly/required
     ├── arch.js                # ArchCompiler: XML arch -> cached semantic JSON IR
-    ├── rpc.js                 # RPCClient + JodooError / AccessError / ValidationError
+    ├── rpc.js                 # RPCClient + runAction + JodooError / AccessError / ValidationError
     ├── session.js             # SessionManager: uid, context, generation
     ├── orm.js                 # RecordProxy: dirty tracking, onchange hooks, save/read
-    ├── action.js              # ActionManager: action stack, handler admission, dispatcher
+    ├── action.js              # ActionManager: action stack, server action execution, dispatcher
     ├── registry.js            # Registry: safe-key component / field / renderer registries
     └── loader.js              # ModuleLoader + Odoo-style define / require / patch / unpatch
 ```
