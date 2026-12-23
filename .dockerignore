@@ -1,0 +1,11 @@
+.git
+.gitignore
+.DS_Store
+out
+out-test
+docker
+docs
+features
+test
+*.md
+jodoo.properties

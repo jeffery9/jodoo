@@ -1,0 +1,105 @@
+# jodoo deployment topologies
+#
+# Standalone (file-backed Store, no external services):
+#   docker compose up -d
+#
+# Multi-node with PostgreSQL (JdbcStore + pg_notify registry generation sync):
+#   docker compose --profile cluster up -d db jodoo-node-a jodoo-node-b
+#
+# Optional: mount a UTF-8 properties file at /opt/jodoo/jodoo.properties and pass
+#   --config /opt/jodoo/jodoo.properties in command; JODOO_* env vars still override it.
+# See docs/CONFIGURATION.md and docs/REGISTRY-SYNC.md for all 29 config keys.
+
+name: jodoo
+
+x-jodoo-common: &jodoo-common
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile
+  image: jodoo:local
+  restart: unless-stopped
+  # Allow the JVM shutdown hook to drain HTTP requests and cron jobs (10s each).
+  stop_grace_period: 25s
+  environment: &jodoo-env
+    JODOO_SERVER_HOST: 0.0.0.0
+    JODOO_SERVER_PORT: "8069"
+    JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=75.0"
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8069/health/ready"]
+    interval: 10s
+    timeout: 3s
+    retries: 5
+    start_period: 15s
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+services:
+  # Single-process deployment: durable FileStore on a named volume.
+  jodoo:
+    <<: *jodoo-common
+    command: ["--store-dir", "/opt/jodoo/data"]
+    ports:
+      - "${JODOO_HTTP_PORT:-8069}:8069"
+    volumes:
+      - jodoo-data:/opt/jodoo/data
+
+  # Shared Store and registry journal for the cluster profile.
+  # JdbcStore creates jodoo_record / jodoo_seq automatically on startup.
+  db:
+    profiles: ["cluster"]
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: jodoo
+      POSTGRES_USER: jodoo
+      POSTGRES_PASSWORD: ${JODOO_DB_PASSWORD:-jodoo}
+    volumes:
+      - jodoo-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jodoo -d jodoo"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Two independent JVMs sharing one PostgreSQL Store. A registry generation
+  # published by either node is observed by the other via LISTEN/NOTIFY, with
+  # journal polling as fallback.
+  jodoo-node-a:
+    <<: *jodoo-common
+    profiles: ["cluster"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *jodoo-env
+      JODOO_REGISTRY_NODEID: vm-a
+      JODOO_REGISTRY_SYNCENABLED: "true"
+      JODOO_REGISTRY_NOTIFYMODE: "pg_notify"
+      JODOO_JDBC_URL: "jdbc:postgresql://db:5432/jodoo"
+      JODOO_JDBC_USER: jodoo
+      JODOO_JDBC_PASSWORD: ${JODOO_DB_PASSWORD:-jodoo}
+    ports:
+      - "${JODOO_HTTP_PORT:-8069}:8069"
+
+  jodoo-node-b:
+    <<: *jodoo-common
+    profiles: ["cluster"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *jodoo-env
+      JODOO_REGISTRY_NODEID: vm-b
+      JODOO_REGISTRY_SYNCENABLED: "true"
+      JODOO_REGISTRY_NOTIFYMODE: "pg_notify"
+      JODOO_JDBC_URL: "jdbc:postgresql://db:5432/jodoo"
+      JODOO_JDBC_USER: jodoo
+      JODOO_JDBC_PASSWORD: ${JODOO_DB_PASSWORD:-jodoo}
+    ports:
+      - "${JODOO_HTTP_PORT_B:-8070}:8069"
+
+volumes:
+  jodoo-data:
+  jodoo-pgdata:
