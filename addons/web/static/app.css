@@ -30,20 +30,27 @@ button{cursor:pointer}
 .brand{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border:0;border-radius:var(--radius);background:transparent;color:#FFFFFF;padding:0}
 .brand:hover{background:rgba(255,255,255,.14)}
 .o_app_switcher_dots{display:block;width:16px;height:16px;background-image:radial-gradient(circle,#FFFFFF 1.7px,transparent 2px);background-size:6px 6px;background-position:0 0}
-.crumb{font-size:15px;font-weight:700;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#FFFFFF}
+.crumb{display:none;font-size:15px;font-weight:700;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#FFFFFF}
 .status{font-size:11px;color:rgba(255,255,255,.78)}
 .uid-label{font-size:11px;color:rgba(255,255,255,.85);display:inline-flex;align-items:center;gap:4px}
 .uid-label input{width:52px;padding:2px 5px;border:1px solid rgba(255,255,255,.4);border-radius:3px;background:rgba(255,255,255,.12);color:#FFFFFF;font-size:12px}
 .uid-label input option{color:var(--ink)}
-.command-trigger,.theme-toggle{border:1px solid rgba(255,255,255,.28);border-radius:var(--radius);background:rgba(255,255,255,.1);color:#FFFFFF;padding:4px 10px;font-size:12px}
+.command-trigger,#notification-open{margin-left:auto}
+.command-trigger,.theme-toggle{border:1px solid rgba(255,255,255,.22);border-radius:var(--radius);background:rgba(255,255,255,.08);color:#FFFFFF;padding:4px 8px;font-size:0;line-height:1;min-width:28px;height:28px}
+.command-trigger::before{content:"\2315";font-size:14px}
+#notification-open::before{content:"\2709";font-size:14px}
+#theme-toggle::before{content:"\263D";font-size:14px}
 .command-trigger:hover,.theme-toggle:hover{background:rgba(255,255,255,.2)}
 #notification-count{display:inline-block;min-width:16px;padding:0 4px;border-radius:9px;background:var(--odoo-gold);color:#3B2A06;font-size:10px;font-weight:700;text-align:center;margin-left:3px}
+.uid-label{font-size:0;gap:0}
+.uid-label input{width:40px;font-size:12px}
 .o_systray{display:inline-flex;align-items:center;gap:6px}
 .o_systray_item{display:inline-flex;align-items:center}
 .o_user_menu_items{display:flex;flex-direction:column}
 
-/* Action tabs strip */
-.tabs{display:flex;align-items:stretch;gap:2px;min-height:32px;padding:0 10px;border-bottom:1px solid var(--border);background:var(--surface-alt);overflow-x:auto}
+/* Action tabs strip (hidden for a single action, like Odoo's breadcrumb history) */
+.tabs{display:flex;align-items:stretch;gap:2px;min-height:28px;padding:0 10px;border-bottom:1px solid var(--border);background:var(--surface-alt);overflow-x:auto}
+.tabs:has(.tab:only-child){display:none}
 .tabs:empty{display:none}
 .tab{display:inline-flex;align-items:center;gap:8px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--muted);padding:5px 12px;font-size:12px;white-space:nowrap}
 .tab:hover{color:var(--ink)}
@@ -84,16 +91,17 @@ button{cursor:pointer}
 .o_menu_section_dropdown{display:none;position:absolute;top:100%;left:0;z-index:30;min-width:190px;flex-direction:column;gap:2px;padding:6px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-lg)}
 .o_menu_section_item:hover>.o_menu_section_dropdown,.o_menu_section_item:focus-within>.o_menu_section_dropdown{display:flex}
 .o_menu_section_link.sub{height:auto;width:100%;min-height:32px;padding:6px 10px;border:0;border-radius:3px;text-align:left;color:var(--ink);font-size:13px;font-weight:400}
+.o_menu_section_link.has-dropdown::after{content:" \25BE";font-size:10px;opacity:.85}
+.o_menu_section_item.open>.o_menu_section_dropdown{display:flex}
 .o_menu_section_link.sub:hover,.o_menu_section_link.sub:focus-visible{background:var(--accent-soft);color:var(--accent)}
 
-/* Control panel: breadcrumb, search facets, filters and view switcher */
+/* Control panel: breadcrumb, buttons, pager, search facets and view switcher */
 .o_action_container{display:flex;flex-direction:column;min-width:0}
-.search-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 18px;border-bottom:1px solid var(--border);background:var(--surface)}
-.o_control_panel_main{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:32px}
-.o_control_panel_left{display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-width:0}
+.search-bar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 12px;padding:10px 18px 8px;border-bottom:1px solid var(--border);background:var(--surface)}
+.o_control_panel_main{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:32px}
+.o_control_panel_left{display:flex;flex-wrap:wrap;align-items:center;gap:12px;min-width:0}
 .o_control_panel_right{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-left:auto}
-.o_control_panel_breadcrumb{flex:1;min-width:140px;display:flex;align-items:center;gap:6px;font-size:15px;font-weight:700;color:var(--ink)}
-.o_control_panel_breadcrumb::before{content:"/";color:var(--muted);font-weight:400}
+.o_control_panel_breadcrumb{flex:0 1 auto;min-width:0;display:flex;align-items:center;gap:6px;font-size:16px;font-weight:700;color:var(--ink)}
 .o_control_panel_buttons{display:inline-flex;align-items:center;gap:6px}
 .o_control_panel_button{padding:5px 11px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--ink);font-size:12px;font-weight:700}
 .o_control_panel_button:hover:not(:disabled){border-color:var(--odoo-purple);color:var(--accent)}
@@ -111,8 +119,10 @@ button{cursor:pointer}
 .o_pager_button{border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--ink);padding:2px 8px;font-size:15px;line-height:1.2}
 .o_pager_button:hover:not(:disabled){border-color:var(--odoo-purple);color:var(--accent)}
 .o_pager_button:disabled{opacity:.45;cursor:default}
-.o_control_panel_secondary{width:100%;margin-top:8px}
-.o_searchview{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%}
+.o_control_panel_secondary{grid-column:1;min-width:0;margin-top:8px}
+.o_searchview{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%}
+.o_search_options{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
+.o_search_options select{padding:4px 6px;font-size:12px;height:28px}
 .o_searchview_input{flex:0 1 240px}
 .search-bar input,.search-bar select{padding:5px 9px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);font-size:13px;height:30px}
 .search-bar input:focus,.search-bar select:focus{border-color:var(--odoo-teal);outline:none}
@@ -155,13 +165,15 @@ button{cursor:pointer}
 .o_menu_item_icon{display:inline-flex;align-items:center;justify-content:center;width:16px;color:var(--muted);font-size:13px}
 .o_menu_item_label{flex:1}
 .is-hidden{display:none}
-.view-switcher{display:flex;align-items:center;gap:2px;padding:0 18px;border-bottom:1px solid var(--border);background:var(--surface)}
-.view-switcher button{border:0;border-bottom:2px solid transparent;background:transparent;color:var(--muted);padding:8px 14px;font-size:12px;text-transform:lowercase}
-.view-switcher button:hover{color:var(--ink)}
-.view-switcher button.active{color:var(--accent);border-bottom-color:var(--accent);font-weight:700}
+.view-switcher,.o_view_switcher_buttons{display:flex;align-items:center;gap:2px}
+.view-switcher{grid-column:2;align-self:end;padding:8px 0 0}
+.view-switcher button{position:relative;display:inline-flex;align-items:center;justify-content:center;width:32px;height:30px;border:1px solid transparent;border-bottom:2px solid transparent;border-radius:3px;background:transparent;color:var(--muted);font-size:16px;padding:0}
+.view-switcher button:hover{color:var(--ink);background:var(--surface-alt)}
+.view-switcher button.active{color:var(--odoo-purple);border-bottom-color:var(--odoo-purple);background:var(--odoo-purple-soft);font-weight:700}
+.o_view_switcher_label{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* Content sheet and Odoo buttons */
-.content{background:var(--surface);margin:12px 18px;border:1px solid var(--border);border-radius:var(--radius);padding:16px;min-height:240px;overflow-x:auto}
+.content{background:var(--bg);margin:0;border:0;padding:0 18px 18px;min-height:240px;overflow-x:auto}
 .content h3{margin:0 0 12px;font-size:16px}
 .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:12px}
 button.btn-primary,.toolbar button.primary,.modal button.primary{background:var(--odoo-purple);border:1px solid var(--odoo-purple);color:#FFFFFF;border-radius:var(--radius);padding:6px 13px;font-size:13px;font-weight:700}
@@ -178,15 +190,19 @@ td .object-button,.card-actions .object-button{margin:3px 3px 0 0}
 .card-actions{display:flex;flex-wrap:wrap;gap:2px;margin-top:6px}
 
 /* Odoo list view */
-.o_list_view{width:100%}
+.o_list_view{width:100%;background:var(--surface);border-left:1px solid var(--border);border-right:1px solid var(--border)}
 .o_list_table{width:100%;border-collapse:collapse;font-size:13px}
 .o_list_table th,.o_list_table td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--border)}
-.o_list_table thead th{background:var(--surface-alt);font-weight:700;color:var(--ink);border-top:1px solid var(--border);white-space:nowrap}
+.o_list_table thead th{background:var(--surface-alt);font-weight:700;color:var(--ink);border-top:0;white-space:nowrap}
 .o_list_table tbody tr:hover{background:var(--surface-alt)}
+.o_list_table tbody tr.selected,.o_list_table tbody tr.selected:hover{background:var(--odoo-purple-soft)}
 .o_list_table th[data-sort]{cursor:pointer;user-select:none}
 .o_list_table th[data-sort]:hover{color:var(--odoo-teal)}
 .o_list_record_selector,.o_list_record_selector input{width:20px}
-.o_list_record_actions{white-space:nowrap;text-align:right}
+.o_list_record_actions{white-space:nowrap;text-align:right;opacity:0;transition:opacity .12s}
+.o_data_row:hover .o_list_record_actions,.o_data_row:focus-within .o_list_record_actions{opacity:1}
+.o_group_toggle{border:0;background:transparent;color:var(--muted);padding:2px 6px;font-size:12px}
+.o_list_count{text-align:right;font-weight:700}
 .o_list_record_actions button{padding:3px 8px;font-size:12px;white-space:nowrap}
 .o_list_table th[data-sort]:first-of-type,.o_list_table td:nth-child(2){min-width:150px}
 .o_data_row:hover .o_list_record_actions button{border-color:var(--odoo-purple)}

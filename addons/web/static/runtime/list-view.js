@@ -15,16 +15,21 @@
       });
     }
 
-    /** Select -> Act: record actions stay disabled until a selection exists. */
+    render() {
+      super.render();
+      this.syncToolbar();
+      return this;
+    }
+
+    /** Select -> Act: highlight selected rows and publish the selection to the shell. */
     syncToolbar() {
       if (!this.el) return;
-      const toolbar = this.el.querySelector(".o_list_buttons");
-      if (!toolbar) return;
       const ids = this.selectedIds(this.el);
-      const disabled = ids.length === 0;
-      toolbar.querySelectorAll('[data-action="delete-selected"], [data-action="export-csv"],'
-        + ' button[data-object-button]').forEach((el) => { el.disabled = disabled; });
-      const all = toolbar.querySelector('input[data-action="select-all"]');
+      const selected = new Set(ids);
+      this.el.querySelectorAll("tr.o_data_row").forEach((row) => {
+        row.classList.toggle("selected", selected.has(Number(row.dataset.id)));
+      });
+      const all = this.el.querySelector('input[data-action="select-all"]');
       if (all) {
         const rows = this.el.querySelectorAll("input[data-id]");
         all.checked = rows.length > 0 && ids.length === rows.length;
@@ -68,19 +73,18 @@
       const head = groups.map((g) => "<th>" + escapeHtml(this.fieldLabel(g)) + "</th>").join("");
       const label = this.search.aggregate === "__count" ? "Count" : this.search.aggregate;
       const expanded = this.props.state.expandedGroups;
-      let html = '<div class="o_list_view"><div class="toolbar o_list_buttons">'
-        + '<button type="button" class="primary" data-action="new">New</button>'
-        + '<span class="pager">' + this.state.groups.length + " group(s)</span>"
-        + '<button type="button" data-action="ungroup">Ungroup</button></div>'
-        + '<table class="o_list_table"><thead><tr>' + head + "<th>" + escapeHtml(label) + "</th><th></th></tr></thead><tbody>";
+      let html = '<div class="o_list_view"><table class="o_list_table"><thead><tr>'
+        + head + "<th>" + escapeHtml(label) + "</th><th></th></tr></thead><tbody>";
       for (const r of this.state.groups) {
         const key = groups.map((g) => this.formatValue(g, r[g])).join(" / ");
         const open = expanded.has(key);
-        html += '<tr class="group-row o_group_row">' + groups.map((g) =>
+        html += '<tr class="group-row o_group_row" data-action="expand" data-key="'
+          + escapeHtml(key) + '">' + groups.map((g) =>
           "<td>" + escapeHtml(this.formatValue(g, r[g])) + "</td>").join("")
-          + "<td>" + escapeHtml(this.aggregateValue(r)) + "</td>"
-          + '<td><button type="button" data-action="expand" data-key="'
-          + escapeHtml(key) + '">' + (open ? "Hide" : "Show") + "</button></td></tr>";
+          + '<td class="o_list_count">' + escapeHtml(this.aggregateValue(r)) + "</td>"
+          + '<td><button type="button" class="o_group_toggle" data-action="expand" data-key="'
+          + escapeHtml(key) + '" aria-label="' + (open ? "Collapse" : "Expand") + '">'
+          + (open ? "\u25BE" : "\u25B8") + "</button></td></tr>";
         if (open)
           html += '<tr class="group-items" data-key="' + escapeHtml(key)
             + '" data-domain="' + escapeHtml(JSON.stringify(r.__domain || []))
@@ -102,29 +106,18 @@
       const body = records.length ? records.map((r) =>
         '<tr class="o_data_row" data-action="edit" data-id="' + escapeHtml(r.id) + '">'
         + '<td class="o_list_record_selector"><input type="checkbox" data-action="select-row" data-id="'
-        + escapeHtml(r.id) + '"></td>' +
+        + escapeHtml(r.id) + '" aria-label="Select record ' + escapeHtml(r.id) + '"></td>' +
         cols.map((c) => "<td>" + escapeHtml(this.formatValue(c, r[c])) + "</td>").join("") +
         '<td class="o_list_record_actions">'
-        + '<button type="button" data-action="detail" data-id="' + escapeHtml(r.id) + '">Details</button>'
-        + '<button type="button" data-action="edit" data-id="' + escapeHtml(r.id) + '">Edit</button>'
         + this.visibleButtons("list", r).map((b) => this.buttonHtml(b, r.id)).join("") + "</td></tr>").join("")
         : '<tr><td colspan="' + (cols.length + 2) + '">'
           + window.jodooSDK.Shell.EmptyState.html("No records",
             "Adjust search filters or create a new record.") + "</td></tr>";
-      const from = this.props.state.total ? this.search.offset + 1 : 0;
-      const to = this.search.offset + records.length;
-      return '<div class="o_list_view"><div class="toolbar o_list_buttons">' +
-        '<button type="button" class="primary" data-action="new">New</button>' +
-        this.visibleButtons("list", null).map((b) => this.buttonHtml(b, undefined)
-          .replace("<button ", '<button disabled ')).join("") +
-        '<button type="button" data-action="delete-selected" disabled>Delete Selected</button>' +
-        '<button type="button" data-action="export-csv" disabled>Export CSV</button>' +
-        '<span class="pager">' + from + "-" + to + " / " + this.props.state.total + "</span>" +
-        '<button type="button" data-action="page-prev">Prev</button>' +
-        '<button type="button" data-action="page-next">Next</button></div>' +
-        '<table class="o_list_table"><thead><tr><th class="o_list_record_selector">'
-        + '<input type="checkbox" data-action="select-all" id="select-all"></th>' +
-        head + '<th class="o_list_record_actions"></th></tr></thead><tbody>' + body + "</tbody></table></div>";
+      return '<div class="o_list_view"><table class="o_list_table"><thead><tr>'
+        + '<th class="o_list_record_selector"><input type="checkbox" data-action="select-all"'
+        + ' id="select-all" aria-label="Select all records"></th>'
+        + head + '<th class="o_list_record_actions"></th></tr></thead><tbody>'
+        + body + "</tbody></table></div>";
     }
 
     onAction(action, event, target) {
@@ -193,6 +186,7 @@
         }
         case "select-all":
           this.el.querySelectorAll("input[data-id]").forEach((el) => { el.checked = target.checked; });
+          this.syncToolbar();
           break;
         default:
           break;
@@ -211,10 +205,10 @@
           const cols = this.irFieldNames("list") || this.visibleFieldNames().slice(0, 8);
           el.innerHTML = '<td colspan="' + (groups.length + 2)
             + '"><table class="o_list_table inner-table"><tbody>'
-            + (data.records || []).map((rec) => '<tr class="o_data_row">' + cols.map((c) =>
+            + (data.records || []).map((rec) => '<tr class="o_data_row" data-action="edit" data-id="'
+              + escapeHtml(rec.id) + '">' + cols.map((c) =>
               "<td>" + escapeHtml(this.formatValue(c, rec[c])) + "</td>").join("")
-              + '<td class="o_list_record_actions"><button type="button" data-action="edit" data-id="'
-              + escapeHtml(rec.id) + '">Edit</button></td></tr>').join("")
+              + '<td class="o_list_record_actions"></td></tr>').join("")
             + "</tbody></table></td>";
         }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
       });

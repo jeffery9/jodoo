@@ -82,8 +82,14 @@
     onFormClose: () => {
       $("modal").hidden = true;
       if (controlPanel) controlPanel.update({ mode: "read" });
-    }
+    },
+    setNavbarTitle: () => syncNavbarTitle()
   };
+  /** Odoo navbar shows the active application; the action title lives in the control panel. */
+  function syncNavbarTitle() {
+    const app = state.activeApp;
+    $("crumb").textContent = (app && (app.name || app.summary)) || "Web";
+  }
   const ui = new runtime.ShellUi(uiConfig);
   const notify = (m, l) => ui.notify(m, l);
   const fail = (e) => ui.fail(e);
@@ -103,17 +109,22 @@
   const chrome = new runtime.ShellChrome({
     store: shellStore,
     onSelectApp: (app) => ui.selectApp(app),
-    onOpenMenu: (menu) => ui.openMenu(menu),
+    onOpenMenu: (menu) => {
+      if (menu) {
+        const root = (menu.app_id || menu.menuId) && state.menus[String(menu.app_id || menu.menuId)];
+        if (root) state.activeApp = root;
+      }
+      ui.openMenu(menu);
+      syncNavbarTitle();
+    },
     onActivateTab: (kind, index) => {
       if (kind === "close") return closeTab(index);
       state.activeTab = index;
       ui.setAppDrawer(false);
       chrome.refresh();
       const tab = state.tabs[state.activeTab];
-      if (tab) {
-        $("crumb").textContent = tab.title;
-        actionContainer.setAction(state.action, tab.title);
-      }
+      if (tab) actionContainer.setAction(state.action, tab.title);
+      syncNavbarTitle();
       state.tabs[state.activeTab].render();
     },
     onSwitchView: (mode) => actionContainer.switchView(mode)
@@ -177,6 +188,9 @@
     renderActiveView: () => ui.renderActiveView()
   }, services);
   controlPanel.mount($("search-bar"));
+  // Odoo places the view switcher at the right end of the control panel row.
+  const viewSwitcherHost = $("view-switcher");
+  if (viewSwitcherHost) $("search-bar").appendChild(viewSwitcherHost);
   const cog = controlPanel.cog;
   uiConfig.controlPanel = controlPanel;
 
@@ -189,7 +203,7 @@
     viewContext: () => viewContext(),
     syncSearchState: () => syncSearchState(),
     encodeHash: () => encodeHash(),
-    setBreadcrumb: (text) => { $("crumb").textContent = text; },
+    setBreadcrumb: () => syncNavbarTitle(),
     openForm: (model, id) => ui.openForm(model, id),
     enrichSearchSpec: (fields) => runtime.enrichSearchSpec(search, fields),
     fallback: (surface, reason) => renderFallback(surface, reason),
@@ -327,15 +341,15 @@
     chrome.refresh();
     if (state.activeTab == null) {
       actionContainer.close();
-      $("crumb").textContent = "Applications";
+      state.activeApp = null;
       ui.setFormMode("read");
       ui.setAppDrawer(true);
     } else {
       const tab = state.tabs[state.activeTab];
-      $("crumb").textContent = tab.title;
       actionContainer.setAction(state.action, tab.title);
       tab.render();
     }
+    syncNavbarTitle();
   }
   function openTab(title, renderer) {
     const index = state.tabs.length;
@@ -462,8 +476,16 @@
     }
     if (!h.model) return false;
     state.action = h.action || null;
-    openTab(h.action || h.model, () => ui.openView(h.model,
-      "list,form,search,kanban,graph,pivot,calendar", [], { hash: h }));
+    const open = (title) => {
+      state.actionName = title;
+      openTab(title, () => ui.openView(h.model,
+        "list,form,search,kanban,graph,pivot,calendar", [], { hash: h }));
+    };
+    if (h.action) {
+      actions.loadAction({ xmlid: h.action, uid: session.uid })
+        .then((act) => open((act && act.name) || h.model))
+        .catch(() => open(h.model));
+    } else open(h.model);
     return true;
   }
 
@@ -505,7 +527,7 @@
       }
       if (state.ir.search) search.setSearchIR(state.ir.search);
       runtime.enrichSearchSpec(search, state.fields);
-      $("crumb").textContent = state.model;
+      syncNavbarTitle();
       actionContainer.setAction(null, state.model);
       controlPanel.update({ model: state.model, mode: "read", title: state.model,
         total: Number(payload.total) || 0 });
@@ -557,6 +579,7 @@
       return loadAssets(bootData.assets).then(() => {
         ui.setAppDrawer(true);
         $("apps").hidden = false;
+        syncNavbarTitle();
         chrome.refresh();
         ui.registerShellCommands();
         bus.emit("shell:ready", state);

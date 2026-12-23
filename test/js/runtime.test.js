@@ -176,12 +176,13 @@ test("Application installs the bridge, exports CSV and renders notification cent
   await h.settle();
   const downloads = [];
   h.app.bus.on("download", (file) => downloads.push(file));
-  const exportButton = h.byId("content").querySelector('[data-action="export-csv"]');
-  assert.equal(exportButton.disabled, true, "export requires a selection first");
+  assert.equal(h.html("search-bar").includes('data-item="export"'), false,
+    "cog Export requires a selection first");
   const checkbox = h.byId("content").querySelector('input[data-id="1"]');
   checkbox.checked = true;
   checkbox.fireChange();
-  assert.equal(exportButton.disabled, false, "export enables after selecting a record");
+  const exportButton = h.byId("search-bar").querySelector('[data-item="export"]');
+  assert.ok(exportButton, "cog Export enables after selecting a record");
   exportButton.click();
   assert.equal(downloads.length, 1);
   assert.equal(downloads[0].filename, "todo.task.csv");

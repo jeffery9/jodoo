@@ -1330,8 +1330,33 @@ public class WebClientBddTest {
         String runtimeSuite = Files.readString(Path.of("test/js/app-runtime.test.js"));
         isTrue(composition.contains("no record action may be offered before selection"),
                 "composition suite must lock empty-selection cog behavior");
-        isTrue(runtimeSuite.contains("select-then-act gates toolbar"),
-                "runtime suite must lock select-then-act toolbar behavior");
+        isTrue(runtimeSuite.contains("select-then-act gates control panel edit and cog"),
+                "runtime suite must lock select-then-act control panel behavior");
+    }
+
+    @Test("Given the webclient source tree; when I inspect the shell chrome and list layout; then they follow Odoo's control panel and full-width sheet UX")
+    public void odooChromeAndListLayoutAlignment() throws Exception {
+        String chrome = get("/web/runtime/chrome.js", null).body();
+        for (String token : List.of("toggle-menu", "aria-expanded", "VIEW_ICONS",
+                "o_view_switcher_button", "o_view_switcher_label"))
+            isTrue(chrome.contains(token), "missing Odoo chrome alignment: " + token);
+        String app = WebBackend.js();
+        for (String token : List.of("syncNavbarTitle()", "appendChild(viewSwitcherHost)",
+                "loadAction({ xmlid: h.action"))
+            isTrue(app.contains(token), "missing Odoo navbar or view switcher wiring: " + token);
+        String list = get("/web/runtime/list-view.js", null).body();
+        for (String token : List.of("classList.toggle(\"selected\"", "o_data_row", "o_list_view"))
+            isTrue(list.contains(token), "missing Odoo list selection styling: " + token);
+        isTrue(list.contains("o_list_buttons") == false,
+                "list view must not duplicate the control panel toolbar");
+        String search = get("/web/runtime/search-view.js", null).body();
+        isTrue(search.contains("o_search_options") && !search.contains("id=\"search-apply\""),
+                "search bar must rely on live search without a redundant Search button");
+        String css = get("/web/app.css", null).body();
+        for (String token : List.of(".search-bar{display:grid", ".view-switcher{grid-column:2",
+                ".o_menu_section_item.open>.o_menu_section_dropdown{display:flex}",
+                ".o_list_record_actions{white-space:nowrap;text-align:right;opacity:0"))
+            isTrue(css.contains(token), "missing Odoo layout style: " + token);
     }
 
     @Test("Given the webclient source tree; when I run the computed field metadata and onchange contracts; then compute flags, dependencies and read-only form controls are exposed")

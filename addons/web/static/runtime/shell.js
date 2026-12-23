@@ -537,10 +537,10 @@
       const cfg = this.cfg;
       if (!action || !action.action_model || !action.action_id) return;
       if (label) {
-        this.$("crumb").textContent = label;
         cfg.state.actionName = label;
         cfg.actionContainer.setAction(null, label);
       }
+      if (typeof cfg.setNavbarTitle === "function") cfg.setNavbarTitle();
       cfg.state.action = null;
       cfg.client.request("/web/action/load", {
         action_model: action.action_model, action_id: action.action_id, uid: cfg.session.uid

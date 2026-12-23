@@ -41,14 +41,19 @@
       const list = chosen ? [chosen] : items;
       let html = '<section class="o_menu_section"><div class="o_menu_section_entries">';
       for (const m of list) {
-        html += '<div class="o_menu_section_item">'
-          + '<button type="button" class="o_menu_section_link" data-action="open-menu" data-menu="'
-          + escapeHtml(m.id) + '">' + escapeHtml(m.name) + "</button>";
         const subs = (m.children || []).map((cid) => menus[cid]).filter(Boolean);
+        const cls = "o_menu_section_link" + (subs.length ? " has-dropdown" : "");
+        html += '<div class="o_menu_section_item">'
+          + '<button type="button" class="' + cls + '"'
+          + ' data-action="' + (subs.length ? "toggle-menu" : "open-menu")
+          + '" data-menu="' + escapeHtml(m.id) + '"'
+          + (subs.length ? ' aria-haspopup="true" aria-expanded="false"' : "")
+          + '>' + escapeHtml(m.name) + "</button>";
         if (subs.length) {
-          html += '<div class="o_menu_section_dropdown">';
+          html += '<div class="o_menu_section_dropdown" role="menu">';
           for (const c of subs)
-            html += '<button type="button" class="o_menu_section_link sub" data-action="open-menu" data-menu="'
+            html += '<button type="button" role="menuitem" class="o_menu_section_link sub"'
+              + ' data-action="open-menu" data-menu="'
               + escapeHtml(c.id) + '">' + escapeHtml(c.name) + "</button>";
           html += "</div>";
         }
@@ -58,10 +63,44 @@
       return '<div data-region="nav">' + html + "</div>";
     }
 
+    onMounted() {
+      this._outside = (event) => {
+        if (!this.el || !event.target || this.el.contains(event.target)) return;
+        this.el.querySelectorAll(".o_menu_section_item.open").forEach((el) => {
+          el.classList.remove("open");
+          const link = el.querySelector(".o_menu_section_link");
+          if (link) link.setAttribute("aria-expanded", "false");
+        });
+      };
+      document.addEventListener("click", this._outside);
+    }
+
+    onWillUnmount() {
+      if (this._outside) document.removeEventListener("click", this._outside);
+      this._outside = null;
+    }
+
     onAction(action, event, target) {
-      if (action !== "open-menu") return;
+      if (action === "toggle-menu") {
+        const item = target.closest ? target.closest(".o_menu_section_item") : null;
+        if (item && this.el) {
+          const wasOpen = item.classList.contains("open");
+          this.el.querySelectorAll(".o_menu_section_item.open").forEach((el) => {
+            el.classList.remove("open");
+            const link = el.querySelector(".o_menu_section_link");
+            if (link) link.setAttribute("aria-expanded", "false");
+          });
+          if (!wasOpen) {
+            item.classList.add("open");
+            target.setAttribute("aria-expanded", "true");
+          }
+        }
+      }
+      if (action !== "open-menu" && action !== "toggle-menu") return;
       const menu = (this.props.store.get("menus") || {})[target.dataset.menu];
       if (menu && this.props.onOpenMenu) this.props.onOpenMenu(menu);
+      if (action === "open-menu" && this.el)
+        this.el.querySelectorAll(".o_menu_section_item.open").forEach((el) => el.classList.remove("open"));
     }
   }
 
@@ -90,7 +129,11 @@
     }
   }
 
-  /** View type switcher rendered from the shell store's loaded view descriptors. */
+  /** Icon view switcher matching Odoo's control-panel view buttons. */
+  const VIEW_ICONS = {
+    list: "\u2630", form: "\u25A4", kanban: "\u25A6", graph: "\u25B7",
+    pivot: "\u25A9", calendar: "\u25A3", dashboard: "\u25A0"
+  };
   class ViewSwitcher extends runtime.Component {
     static get viewType() { return "chrome-view-switcher"; }
 
@@ -98,9 +141,13 @@
       const store = this.props.store;
       const modes = runtime.switchableViewModes(store.get("views"));
       const active = store.get("viewType");
-      return '<div data-region="view-switcher">' + modes.map((m) =>
-        '<button type="button" data-action="switch-view" class="' + (active === m ? "active" : "")
-        + '" data-view="' + escapeHtml(m) + '">' + escapeHtml(m) + "</button>").join("") + "</div>";
+      return '<div data-region="view-switcher" class="o_view_switcher_buttons">' + modes.map((m) =>
+        '<button type="button" data-action="switch-view" class="o_view_switcher_button'
+        + (active === m ? " active" : "") + '" data-view="' + escapeHtml(m)
+        + '" title="' + escapeHtml(m[0].toUpperCase() + m.slice(1)) + '" aria-label="'
+        + escapeHtml(m) + '" aria-pressed="' + (active === m ? "true" : "false") + '">'
+        + '<span aria-hidden="true">' + (VIEW_ICONS[m] || "\u25A1") + "</span>"
+        + '<span class="o_view_switcher_label">' + escapeHtml(m) + "</span></button>").join("") + "</div>";
     }
 
     onAction(action, event, target) {

@@ -103,15 +103,18 @@
         '<div class="form-group o_form_group">' + (group.label
           ? '<h4 class="group-label">' + escapeHtml(group.label) + "</h4>" : "")
         + group.fields.map((spec) => this.fieldHtml(spec)).join("") + "</div>").join("");
+      const singular = String(this.model).split(".").pop().replace(/_/g, " ");
+      const title = (this.id && (this.record.get("name") || this.record.get("display_name")))
+        || ("New " + singular.charAt(0).toUpperCase() + singular.slice(1));
       return '<div class="panel o_form_view">'
-        + '<div class="o_dialog_header"><h3>' + (this.id ? "Edit " : "New ")
-        + escapeHtml(this.model) + '</h3><button type="button" class="o_dialog_close"'
+        + '<div class="o_dialog_header"><h3>' + escapeHtml(title)
+        + '</h3><button type="button" class="o_dialog_close"'
         + ' data-action="cancel" aria-label="Close">×</button></div>'
         + '<div class="o_dialog_body">' + this.statusbarHtml()
-        + '<div class="o_form_sheet">' + form + '</div></div>'
+        + '<div class="o_form_sheet o_form_sheet_bg">' + form + '</div></div>'
         + '<div class="actions o_form_actions">' +
         (this.id ? '<button type="button" data-action="delete">Delete</button>' : "") +
-        '<button type="button" data-action="cancel">Cancel</button>' +
+        '<button type="button" data-action="cancel">Discard</button>' +
         '<button type="button" class="primary" data-action="save">Save</button></div></div>';
     }
 

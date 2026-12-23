@@ -113,6 +113,40 @@ test("ShellChrome child components render and drive core shell regions from the 
   assert.equal(h.app.viewBuilder.current(), null);
 });
 
+test("MenuNav opens dropdowns on click and ViewSwitcher renders Odoo icon buttons", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const store = new runtime.Store({
+    menus: {
+      root: { children: ["3"] },
+      "3": { id: "3", name: "To-Do", children: ["5"] },
+      "5": { id: "5", name: "All Tasks",
+        action: { action_model: "ir.actions.act_window", action_id: 3 } }
+    },
+    activeApp: null, views: { list: {}, form: {} }, viewType: "list"
+  });
+  const opened = [];
+  const nav = new runtime.MenuNav({ store: store, onOpenMenu: (m) => opened.push(m.name) }, {});
+  nav.mount(h.byId("content"));
+  const toggle = h.byId("content").querySelector('button[data-action="toggle-menu"]');
+  assert.ok(toggle, "parent app menu must toggle its dropdown on click");
+  toggle.click();
+  assert.equal(toggle.closest(".o_menu_section_item").classList.contains("open"), true);
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.deepEqual(opened, ["To-Do"]);
+  h.byId("content").querySelector('button[data-action="open-menu"]').click();
+  assert.deepEqual(opened, ["To-Do", "All Tasks"]);
+  assert.equal(toggle.closest(".o_menu_section_item").classList.contains("open"), false);
+
+  const switches = [];
+  const switcher = new runtime.ViewSwitcher({ store: store, onSwitchView: (m) => switches.push(m) }, {});
+  switcher.mount(h.byId("content"));
+  assert.match(h.html("content"), /o_view_switcher_button active/);
+  assert.match(h.html("content"), /aria-label="list"/);
+  h.byId("content").querySelector('[data-view="form"]').click();
+  assert.deepEqual(switches, ["form"]);
+});
+
 test("ViewBuilder isolates per-view records and shares one async gate with onchange", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();

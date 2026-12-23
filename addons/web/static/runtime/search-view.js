@@ -66,7 +66,6 @@
         '<input id="search-input" class="o_searchview_input" data-action="apply" placeholder="Search..." value="'
         + escapeHtml(search.text) + '">' +
         '<span class="o_searchview_facets">' + facets + '</span>' +
-        '<button type="button" id="search-apply" data-action="apply">Search</button>' +
         '<details class="o_dropdown o_filters_menu"><summary>Filters</summary><div class="o_dropdown_menu">'
         + filterItems + '</div></details>' +
         '<details class="o_dropdown o_group_by_menu"><summary>Group By</summary><div class="o_dropdown_menu">'
@@ -78,6 +77,7 @@
         + ' placeholder="Favorite name" aria-label="Favorite name">'
         + '<button type="button" class="chip" data-action="favorite-save">Save current search</button>'
         + '</div></div></details>' +
+        '<span class="o_search_options">' +
         '<select id="view-aggregate" data-action="aggregate" aria-label="Aggregate">'
         + this.aggregateOptions().map((o) =>
           '<option value="' + escapeHtml(o.value) + '"' + (search.aggregate === o.value ? " selected" : "") + ">"
@@ -88,7 +88,7 @@
           .join("") + "</select>" +
         (active.length || search.text || search.groupby
           ? '<button type="button" id="clear-search" data-action="clear">Clear</button>' : "") +
-        '</div>';
+        '</span></div>';
     }
 
     menuValue(target) {

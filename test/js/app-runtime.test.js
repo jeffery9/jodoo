@@ -34,7 +34,7 @@ test("app opens a form and saves edited values through dataset call_kw", async (
   await h.settle();
   h.byId("nav").querySelector('button[data-menu="1"]').click();
   await h.settle();
-  h.byId("content").querySelector('button[data-action="edit"][data-id="1"]').click();
+  h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
   await h.settle();
   assert.equal(h.byId("modal").hidden, false);
   const nameInput = h.byId("modal").querySelector('[name="name"]');
@@ -54,7 +54,7 @@ test("form edits trigger onchange and update dependent controls without recursio
   await h.settle();
   h.byId("nav").querySelector('button[data-menu="1"]').click();
   await h.settle();
-  h.byId("content").querySelector('button[data-action="edit"][data-id="1"]').click();
+  h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
   await h.settle();
   const nameInput = h.byId("modal").querySelector('[name="name"]');
   nameInput.value = "Renamed";
@@ -110,7 +110,7 @@ test("app applies field defaults when opening a new record form", async () => {
   await h.settle();
   h.byId("nav").querySelector('button[data-menu="1"]').click();
   await h.settle();
-  h.byId("content").querySelector('[data-action="new"]').click();
+  h.byId("search-bar").querySelector('[data-action="cp-create"]').click();
   await h.settle();
   assert.equal(h.byId("modal").querySelector('[name="state"]').value, "done");
 });
@@ -143,6 +143,13 @@ test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets 
   h.byId("nav").querySelector('button[data-menu="1"]').click();
   await h.settle();
   assert.equal(doc.querySelector(".o_web_client.o_app_drawer_open"), null);
+  assert.equal(h.byId("crumb").textContent, "Web",
+    "navbar must show the active application, not the action title");
+  assert.equal(h.byId("search-bar").contains(h.byId("view-switcher")), true,
+    "view switcher must live inside the control panel");
+  assert.match(h.html("view-switcher"), /o_view_switcher_button active/);
+  assert.equal(h.html("search-bar").includes('id="search-apply"'), false,
+    "live search must not render a redundant Search button");
   assert.match(h.html("search-bar"), /data-action="cp-create"/);
   assert.match(h.html("search-bar"), /data-action="cp-edit"/);
   assert.match(h.html("search-bar"), /o_favorites_menu/);
@@ -154,13 +161,14 @@ test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets 
   assert.match(h.html("content"), /o_list_record_selector/);
   assert.match(h.html("content"), /o_list_record_actions/);
 
-  h.byId("content").querySelector('button[data-action="edit"][data-id="1"]').click();
+  h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
   await h.settle();
   assert.match(h.html("modal"), /o_dialog_header/);
   assert.match(h.html("modal"), /o_dialog_body/);
   assert.match(h.html("modal"), /o_form_view/);
   assert.match(h.html("modal"), /o_form_statusbar/);
   assert.match(h.html("modal"), /o_statusbar_pill/);
+  assert.match(h.html("modal"), />Discard<\/button>/);
   h.byId("modal").querySelector('.o_statusbar_pill[data-value="done"]').click();
   await h.settle();
   assert.equal(h.byId("modal").querySelector('[name="state"]').value, "done");
@@ -238,19 +246,18 @@ test("app routes actions through the action container, control panel and cog men
   assert.equal(h.html("content").includes("o_list_view"), false);
 });
 
-test("select-then-act gates toolbar, control panel edit and cog on the selection", async () => {
+test("select-then-act gates control panel edit and cog without a duplicate list toolbar", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();
   h.byId("nav").querySelector('button[data-menu="1"]').click();
   await h.settle();
   const content = h.byId("content");
-  const toolbar = content.querySelector(".o_list_buttons");
-  const allDisabled = () => Array.from(toolbar.querySelectorAll(
-    '[data-action="delete-selected"], [data-action="export-csv"], button[data-object-button]'))
-    .every((el) => el.disabled);
+  assert.equal(content.querySelector(".o_list_buttons"), null,
+    "record actions live in the control panel, not a second list toolbar");
+  assert.equal(content.querySelectorAll(".o_pager").length, 0,
+    "paging is owned by the control panel");
   const editDisabled = () => h.byId("search-bar")
     .querySelector('[data-action="cp-edit"]').disabled;
-  assert.equal(allDisabled(), true, "record actions stay disabled before selection");
   assert.equal(editDisabled(), true, "Edit requires one selected record");
   assert.equal(h.html("search-bar").includes('data-item="print"'), false);
   assert.equal(h.html("search-bar").includes('data-item="export"'), false);
@@ -258,8 +265,8 @@ test("select-then-act gates toolbar, control panel edit and cog on the selection
   const first = content.querySelector('input[data-id="1"]');
   first.checked = true;
   first.fireChange();
-  assert.equal(allDisabled(), false, "record actions enable after selecting a row");
   assert.equal(editDisabled(), false);
+  assert.equal(content.querySelector('tr[data-id="1"]').classList.contains("selected"), true);
   assert.match(h.html("search-bar"), /data-item="print"/);
   assert.match(h.html("search-bar"), /data-item="export"/);
 
@@ -273,7 +280,7 @@ test("select-then-act gates toolbar, control panel edit and cog on the selection
   first.fireChange();
   const downloads = [];
   h.app.bus.on("download", (file) => downloads.push(file));
-  toolbar.querySelector('[data-action="export-csv"]').click();
+  h.byId("search-bar").querySelector('[data-item="export"]').click();
   assert.equal(downloads.length, 1);
   assert.match(downloads[0].content, /"Task B"/);
   assert.equal(downloads[0].content.includes('"Task A"'), false,
@@ -300,7 +307,7 @@ test("computed fields are read-only and react to onchange", async () => {
   await h.settle();
   h.byId("nav").querySelector('button[data-menu="1"]').click();
   await h.settle();
-  h.byId("content").querySelector('button[data-action="edit"][data-id="1"]').click();
+  h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
   await h.settle();
   const computed = h.byId("modal").querySelector('[name="summary"]');
   assert.ok(computed, "computed field must be rendered in the form");
@@ -339,7 +346,7 @@ test("form save displays backend-computed values returned by search_read", async
   await h.settle();
   h.byId("nav").querySelector('button[data-menu="1"]').click();
   await h.settle();
-  h.byId("content").querySelector('button[data-action="edit"][data-id="1"]').click();
+  h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
   await h.settle();
   const input = h.byId("modal").querySelector('[name="name"]');
   input.value = "Saved";
@@ -354,7 +361,7 @@ test("form save displays backend-computed values returned by search_read", async
   const computedReads = h.calls.filter((c) => c.route === "/web/dataset/search_read"
     && String(c.params.fields || "") === "summary");
   assert.equal(computedReads.length, 1, "save must read backend-computed values back");
-  h.byId("content").querySelector('button[data-action="edit"][data-id="1"]').click();
+  h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
   await h.settle();
   assert.equal(h.byId("modal").querySelector('[name="summary"]').value, "Saved (server)",
     "form must display the backend-computed value");

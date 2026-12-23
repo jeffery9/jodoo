@@ -464,3 +464,12 @@ Feature: Web application module and complete webclient protocol
     And selecting a row emits selection-change and enables Edit, the toolbar and the cog record actions
     And selecting multiple rows runs record methods, CSV export and bound actions over active_ids
     And model-bound context actions and Create remain available as explicit exceptions
+
+  Scenario: The webclient aligns its shell chrome and list layout with Odoo UX
+    Given a full res-enabled runtime with the installed web application
+    When I open a model action and inspect the control panel and content sheet
+    Then the navbar breadcrumb shows the active application while the control panel shows the action title
+    And the view switcher renders icon buttons inside the control panel bottom row
+    And application menus open their dropdown on click as well as hover
+    And the list view has no duplicate toolbar or pager and highlights selected rows
+    And the search bar relies on live search without a redundant Search button

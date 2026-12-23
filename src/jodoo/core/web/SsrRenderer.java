@@ -91,7 +91,7 @@ public final class SsrRenderer {
                 payload.put("records", records);
                 payload.put("total", total);
                 payload.put("views", mergedViews(root, model));
-                html = inject(html, "crumb", escape(model));
+                html = inject(html, "crumb", "Web");
                 html = inject(html, "status", escape("UID " + uid + " / generation " + app.manager.generation()));
                 html = inject(html, "apps", renderApps(payload.get("apps"), true));
                 html = inject(html, "nav", renderNav(payload.get("menus"), true));
