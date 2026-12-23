@@ -36,7 +36,12 @@ import java.util.Set;
  * JSON-RPC. Static assets are pure JDK text with no external references.</p>
  */
 public final class WebApp {
-    public record Response(int status, String contentType, String body, byte[] raw) {
+    public record Response(int status, String contentType, String body, byte[] raw,
+                           Map<String, String> headers) {
+        public Response(int status, String contentType, String body, byte[] raw) {
+            this(status, contentType, body, raw, Map.of());
+        }
+
         public Response(int status, String contentType, String body) {
             this(status, contentType, body, null);
         }
@@ -51,6 +56,23 @@ public final class WebApp {
     private static final String CSS = "text/css; charset=utf-8";
     private static final String JS = "application/javascript; charset=utf-8";
     private static final String JSON_TYPE = "application/json; charset=utf-8";
+    /** Progressive shell response header matching apps/web-client nativeFallback. */
+    public static final String SHELL_HEADER = "X-WebClient-Shell";
+    public static final String SHELL_VALUE = "jodoo";
+    private static final String CSP = "default-src 'self'; style-src 'self'; script-src 'self'; "
+            + "img-src 'self' data:; connect-src 'self'; frame-ancestors 'self'";
+    private static final Map<String, String> SHELL_HEADERS = Map.of(
+            "Content-Security-Policy", CSP,
+            SHELL_HEADER, SHELL_VALUE,
+            "X-Content-Type-Options", "nosniff",
+            "Cache-Control", "no-store");
+    private static final Map<String, String> STATIC_HEADERS = Map.of(
+            "X-Content-Type-Options", "nosniff",
+            "Cache-Control", "no-cache");
+    private static final Map<String, String> API_HEADERS = Map.of(
+            "X-Content-Type-Options", "nosniff",
+            "Cache-Control", "no-store",
+            SHELL_HEADER, SHELL_VALUE);
     private static final Set<String> SDK_MODULES = Set.of(
             "bus.js", "expr.js", "domain.js", "modifiers.js", "arch.js",
             "rpc.js", "session.js", "orm.js", "onchange.js", "action.js", "registry.js",
@@ -99,7 +121,7 @@ public final class WebApp {
         } catch (IllegalArgumentException notRegistered) {
             return json(404, Map.of("error", "web module is not installed"));
         }
-        return switch (path == null ? "" : path) {
+        Response response = switch (path == null ? "" : path) {
             case "/web", "/web/" -> readOnly(method, () -> new Response(200, HTML, SsrRenderer.render(this, query)));
             case "/web/app.css" -> readOnly(method, () -> new Response(200, CSS, WebBackend.css()));
             case "/web/app.js" -> readOnly(method, () -> new Response(200, JS, WebBackend.js()));
@@ -118,6 +140,21 @@ public final class WebApp {
                     : path != null && path.startsWith("/web/runtime/")
                         ? runtimeAsset(method, path) : addonAsset(method, path);
         };
+        return withHeaders(response, path);
+    }
+
+    /** Applies shell, static asset and API headers consistently across all web routes. */
+    private static Response withHeaders(Response response, String path) {
+        if (response.status() >= 400) return response;
+        String p = path == null ? "" : path;
+        Map<String, String> headers = ("/web".equals(p) || "/web/".equals(p))
+                ? SHELL_HEADERS
+                : p.startsWith("/web/sdk/") || p.startsWith("/web/runtime/")
+                    || p.equals("/web/app.js") || p.equals("/web/app.css")
+                    || p.equals("/web/wasm/domain.wasm") || p.startsWith("/web/addons/")
+                        ? STATIC_HEADERS : API_HEADERS;
+        return new Response(response.status(), response.contentType(), response.body(),
+                response.raw(), headers);
     }
 
     /** Serves the layered semantic SDK modules of the web addon from a strict whitelist. */

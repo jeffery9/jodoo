@@ -373,7 +373,7 @@ public final class JodooServer implements WorkerRole {
             throws IOException {
         if (!responded.compareAndSet(false, true)) return;
         if (reply.status() < 400) completed.incrementAndGet();
-        send(ex, reply.status(), reply.bytes(), reply.contentType());
+        send(ex, reply.status(), reply.bytes(), reply.contentType(), reply.headers());
     }
 
     private static void error(HttpExchange ex, AtomicBoolean responded, int code, String message)
@@ -397,8 +397,18 @@ public final class JodooServer implements WorkerRole {
 
     private static void send(HttpExchange ex, int code, byte[] bytes, String contentType)
             throws IOException {
+        send(ex, code, bytes, contentType, Map.of());
+    }
+
+    private static void send(HttpExchange ex, int code, byte[] bytes, String contentType,
+                             Map<String, String> headers)
+            throws IOException {
         ex.getResponseHeaders().set("Content-Type",
                 contentType == null ? "application/json; charset=utf-8" : contentType);
+        if (headers != null)
+            for (Map.Entry<String, String> header : headers.entrySet())
+                if (header.getKey() != null && header.getValue() != null)
+                    ex.getResponseHeaders().set(header.getKey(), header.getValue());
         if (code == 503) ex.getResponseHeaders().set("Connection", "close");
         try {
             ex.sendResponseHeaders(code, bytes.length);

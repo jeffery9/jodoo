@@ -57,8 +57,14 @@
         coreSurfaces: runtime.CORE_SHELL_SURFACES,
         registry: runtime.shellSurfaceRegistry,
         register: runtime.registerShellSurface,
+        remove: runtime.removeShellSurface,
+        resolve: runtime.resolveSurface,
         has: runtime.isShellSurfaceImplemented,
-        missingCore: runtime.missingCoreShellSurfaces
+        missingCore: runtime.missingCoreShellSurfaces,
+        resolveViewSurface: runtime.resolveViewSurface,
+        resolveClientActionSurface: runtime.resolveClientActionSurface,
+        fallbackToNative: (request) => runtime.handoffToFallback(request),
+        buildFallbackUrl: (request) => runtime.buildFallbackUrl(request)
       },
       onBusEvent: (name, handler) => bus.on(name, handler),
       emitBusEvent: (name, payload) => bus.emit(name, payload),

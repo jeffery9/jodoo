@@ -43,7 +43,7 @@
 
   const state = {
     session: {}, menus: {}, apps: [], generation: 0,
-    activeApp: null, tabs: [], activeTab: null, action: null,
+    activeApp: null, tabs: [], activeTab: null, action: null, actionName: null,
     model: null, fields: {}, views: {}, ir: {}, viewType: "list",
     domain: [], filters: [], groupby: [], order: "", limit: 20, offset: 0,
     records: [], total: 0, groupbyField: null,
@@ -51,6 +51,7 @@
     calendarMonth: null
   };
 
+  const shellOutlets = runtime.installShellOutlets(services, { state });
   let menuTree = new runtime.MenuTree({});
   const viewBuilder = runtime.createViewBuilder(services);
   const formBuilder = new runtime.ViewBuilder(services);
@@ -73,12 +74,11 @@
     get(tag) { return components[tag] || null; }
   };
 
-  const notifications = [];
+  const notifications = new runtime.NotificationCenter(50);
   function notify(message, level) {
-    const entry = { message: String(message), level: level || "info", at: Date.now() };
-    notifications.push(entry);
-    if (notifications.length > 50) notifications.shift();
+    const entry = notifications.push(message, level);
     bus.emit("notify", entry);
+    return entry;
   }
   bus.on("notify", (entry) => {
     const box = $("notifications");
@@ -89,7 +89,7 @@
     box.appendChild(item);
     setTimeout(() => item.remove(), 4000);
     const badge = $("notification-count");
-    if (badge) badge.textContent = String(notifications.length);
+    if (badge) badge.textContent = String(notifications.unreadCount);
   });
   function fail(e) { notify(e && e.message ? e.message : e, "error"); }
   bus.on("onchange:warning", (w) => {
@@ -109,6 +109,15 @@
     notify("Exported " + file.filename, "ok");
   });
 
+  function applySessionInfo(sess) {
+    const info = runtime.extractSessionState(sess);
+    state.session = sess || {};
+    state.sessionInfo = info;
+    session.name = info.name || session.name;
+    session.companyId = info.companyId;
+    session.userContext = info.userContext;
+    return info;
+  }
   function noteGeneration(gen) {
     if (!gen) return;
     if (session.generation && Number(gen) !== Number(session.generation)) {
@@ -167,7 +176,7 @@
     renderActiveView,
     sdk, runtime, bridge, viewBuilder, formBuilder,
     bus, actions, session, client, search, names, onchangeManager, registry: sdk.registry,
-    services, shell, theme, palette, drawer, wasmDomain,
+    services, shell, shellOutlets, theme, palette, drawer, wasmDomain,
     define: sdk.define, require: sdk.require, patch: sdk.patch, unpatch: sdk.unpatch,
     get state() { return state; }
   };
@@ -295,11 +304,18 @@
   }
 
   /* --- Action and workspace orchestration --- */
+  function renderFallback(surface, reason) {
+    const url = runtime.buildFallbackUrl({ surface, reason });
+    $("content").innerHTML = runtime.fallbackNoticeHtml(surface, reason, url);
+    $("content").dataset.shellActive = "fallback";
+    return runtime.handoffToFallback({ surface, reason });
+  }
   actions.setDispatcher((act) => {
     if (!act) { closeTab(state.tabs.length - 1); return; }
     switch (act.type) {
       case "ir.actions.act_window":
         state.action = act.xmlid || (act.id ? String(act.id) : null);
+        state.actionName = act.name || act.res_model;
         openTab(act.name || act.res_model,
           () => openView(act.res_model, act.view_mode || "list,form,search",
             typeof act.domain === "string" ? sdk.Domain.parseString(act.domain) : (act.domain || []),
@@ -309,9 +325,11 @@
         notify("URL action: " + (act.url || ""), "info");
         break;
       case "ir.actions.client": {
-        const comp = components[act.tag];
-        if (comp) openTab(act.name || act.tag, () => comp.mount($("content"), act, window.jodoo));
-        else notify("Client action: " + (act.tag || act.name || ""), "info");
+        const comp = components[act.tag]
+          || (runtime.resolveClientActionSurface(act.tag) || {}).component;
+        if (comp && typeof comp.mount === "function")
+          openTab(act.name || act.tag, () => comp.mount($("content"), act, window.jodoo));
+        else renderFallback(runtime.actionSurfaceId(act.tag), "unimplemented-client-action");
         break;
       }
       case "ir.actions.server":
@@ -321,7 +339,7 @@
         notify("Report: " + (act.report_name || act.name || ""), "info");
         break;
       default:
-        notify("Unsupported action: " + act.type, "warn");
+        renderFallback(runtime.actionSurfaceId(act.type), "unimplemented-action-type");
     }
   });
 
@@ -337,7 +355,7 @@
   }
   function openMenuAction(action, label) {
     if (!action || !action.action_model || !action.action_id) return;
-    if (label) $("crumb").textContent = label;
+    if (label) { $("crumb").textContent = label; state.actionName = label; }
     state.action = null;
     client.request("/web/action/load", {
       action_model: action.action_model, action_id: action.action_id, uid: session.uid
@@ -381,7 +399,7 @@
       state.viewType = opt.hash && opt.hash.view && keys.includes(opt.hash.view)
         ? opt.hash.view
         : (opt.resId ? "form" : (keys.includes("list") ? "list" : keys[0]));
-      $("crumb").textContent = model;
+      $("crumb").textContent = state.actionName || model;
       renderViewSwitcher();
       searchView.render();
       if (opt.resId) openForm(model, opt.resId);
@@ -393,9 +411,15 @@
     const token = ++state.renderToken;
     syncSearchState();
     encodeHash();
-    const mode = runtime.viewRegistry.find(state.viewType) ? state.viewType : "list";
-    const view = viewBuilder.mount(mode, viewContext(), $("content"));
+    const surface = runtime.resolveViewSurface(state.viewType);
+    if (!surface) {
+      renderFallback(runtime.viewSurfaceId(state.viewType), "unimplemented-view-type");
+      if (renderSearch !== false) searchView.render();
+      return;
+    }
+    const view = viewBuilder.mount(surface.viewType, viewContext(), $("content"));
     view.renderToken = token;
+    $("content").dataset.shellActive = "native";
     if (renderSearch !== false) searchView.render();
   }
   function openForm(model, id) {
@@ -496,7 +520,7 @@
   }
 
   function hydrate(payload) {
-    state.session = payload.session || { uid: payload.uid, generation: payload.generation };
+    applySessionInfo(payload.session || { uid: payload.uid, generation: payload.generation });
     state.menus = payload.menus || {};
     menuTree = new runtime.MenuTree(state.menus);
     state.apps = payload.apps || [];
@@ -522,18 +546,32 @@
     }
     return loadAssets(payload.assets || []).then(() => {
       renderTabs();
+      if (payload.model) renderViewSwitcher();
       registerShellCommands();
       bindHydratedDom();
+      const hash = readHash();
+      if (payload.model && ["text", "filters", "groupby", "groupby2", "order", "offset", "limit", "aggregate"]
+          .some((key) => hash[key] !== undefined)) {
+        search.restore(hash);
+        syncSearchState();
+        renderActiveView(false);
+      } else if (!payload.model) {
+        applyHash();
+      }
       bus.emit("shell:ready", state);
     });
   }
 
   function boot() {
+    const missing = runtime.missingCoreShellSurfaces();
+    if (missing.length) {
+      const result = renderFallback(missing.join(", "), "missing-core-shell-surfaces");
+      notify("Falling back on missing shell surfaces: " + missing.join(", "), "warn");
+      return result;
+    }
     $("uid").value = String(session.uid);
     search.uid = session.uid;
     wasmDomain.load("/web/wasm/domain.wasm");
-    const missing = runtime.missingCoreShellSurfaces();
-    if (missing.length) notify("Falling back on missing shell surfaces: " + missing.join(", "), "warn");
     const payload = hydrated ? null : readHydration();
     if (payload) {
       hydrated = true;
@@ -544,7 +582,7 @@
       client.request("/web/session", { uid: session.uid }),
       client.request("/web/bootstrap", { uid: session.uid })
     ]).then(([sess, bootData]) => {
-      state.session = sess;
+      applySessionInfo(sess);
       state.menus = bootData.menus || {};
       menuTree = new runtime.MenuTree(state.menus);
       state.apps = bootData.apps || [];
@@ -565,6 +603,7 @@
   function showApps() {
     state.activeApp = null;
     state.action = null;
+    state.actionName = null;
     $("apps").hidden = false;
     $("crumb").textContent = "Applications";
     renderNav();
@@ -588,42 +627,71 @@
         keywords: [menu.name], run: () => openMenu(menu) });
     }
   }
-  function showNotifications() {
-    const body = notifications.length
-      ? notifications.slice().reverse().map((n) =>
-          '<div class="toast ' + escapeHtml(n.level) + '">' + escapeHtml(n.message) + "</div>").join("")
-      : sdk.Shell.EmptyState.html("No notifications", "Recent messages appear here.");
-    drawer.open("Notification center", body);
+  function updateNotificationBadge() {
+    const badge = $("notification-count");
+    if (badge) badge.textContent = String(notifications.unreadCount);
   }
+  function showNotifications() {
+    const entries = notifications.entries();
+    const body = '<div class="o_notification_actions">'
+      + '<button type="button" data-action="mark-read">Mark all as read</button>'
+      + '<button type="button" data-action="clear-notifications">Clear all</button>'
+      + "</div>"
+      + (entries.length
+        ? entries.slice().reverse().map((n) =>
+          '<div class="toast ' + escapeHtml(n.level) + '" data-notification-id="' + n.id + '">'
+          + (n.read ? "" : '<span class="unread-dot" aria-label="unread"></span>')
+          + escapeHtml(n.message) + (n.time ? '<time>' + escapeHtml(n.time) + "</time>" : "")
+          + "</div>").join("")
+        : sdk.Shell.EmptyState.html("No notifications", "Recent messages appear here."));
+    drawer.open("Notification center (" + notifications.unreadCount + " unread)", body);
+  }
+  $("drawer").addEventListener("click", (e) => {
+    const target = e.target && e.target.closest ? e.target.closest("[data-action]") : null;
+    if (!target) return;
+    if (target.dataset.action === "mark-read") {
+      notifications.markAllAsRead();
+      updateNotificationBadge();
+      showNotifications();
+    } else if (target.dataset.action === "clear-notifications") {
+      notifications.clearAll();
+      updateNotificationBadge();
+      showNotifications();
+    }
+  });
 
-  $("apps-toggle").addEventListener("click", () => {
+  function bind(id, type, handler) {
+    const el = $(id);
+    if (el) el.addEventListener(type, handler);
+  }
+  bind("apps-toggle", "click", () => {
     $("sidebar").classList.toggle("open");
     showApps();
   });
-  $("apps").addEventListener("click", (e) => {
+  bind("apps", "click", (e) => {
     const card = e.target.closest(".card[data-app]");
     if (card) selectApp(state.apps[Number(card.dataset.app)]);
   });
-  $("nav").addEventListener("click", (e) => {
+  bind("nav", "click", (e) => {
     const btn = e.target.closest("button[data-menu]");
     if (btn) openMenu(state.menus[btn.dataset.menu]);
   });
-  $("command-open").addEventListener("click", () => palette.open());
-  $("theme-toggle").addEventListener("click", () => theme.toggle());
-  $("notification-open").addEventListener("click", showNotifications);
-  $("command-palette").addEventListener("click", (e) => {
+  bind("command-open", "click", () => palette.open());
+  bind("theme-toggle", "click", () => theme.toggle());
+  bind("notification-open", "click", showNotifications);
+  bind("command-palette", "click", (e) => {
     if (e.target === $("command-palette")) return palette.close();
     const item = e.target.closest("[data-command]");
     if (item) palette.execute(item.dataset.command);
   });
-  $("command-palette").addEventListener("input", (e) => {
+  bind("command-palette", "input", (e) => {
     if (e.target.classList.contains("palette-input")) palette.search(e.target.value);
   });
-  $("drawer").addEventListener("click", (e) => {
+  bind("drawer", "click", (e) => {
     if (e.target === $("drawer") || e.target.classList.contains("drawer-close"))
       drawer.close();
   });
-  $("uid").addEventListener("change", (e) => {
+  bind("uid", "change", (e) => {
     session.setUid(e.target.value).then(() => {
       search.uid = session.uid;
       names.clear();

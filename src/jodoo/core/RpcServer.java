@@ -34,7 +34,12 @@ import java.util.Set;
 /** Minimal Odoo-style JSON-RPC + online model administration over pure JDK HTTP. */
 public final class RpcServer {
     /** Transport-independent HTTP reply produced by the JSON-RPC, admin, health and web handlers. */
-    public record Reply(int status, String json, String contentType, byte[] raw) {
+    public record Reply(int status, String json, String contentType, byte[] raw,
+                        Map<String, String> headers) {
+        public Reply(int status, String json, String contentType, byte[] raw) {
+            this(status, json, contentType, raw, Map.of());
+        }
+
         public Reply(int status, String json, String contentType) {
             this(status, json, contentType, null);
         }
@@ -154,7 +159,7 @@ public final class RpcServer {
         if (webApp == null)
             return new Reply(404, Json.stringify(Map.of("error", "web application not installed")));
         WebApp.Response r = webApp.handle(method, path, query, body);
-        return new Reply(r.status(), r.body(), r.contentType(), r.raw());
+        return new Reply(r.status(), r.body(), r.contentType(), r.raw(), r.headers());
     }
 
     /** Dispatches addon controller routes; returns 404 when no installed addon matches. */

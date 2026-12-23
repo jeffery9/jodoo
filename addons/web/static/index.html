@@ -8,11 +8,11 @@
 <link rel="stylesheet" href="/web/app.css">
 </head>
 <body>
-<header class="topbar">
+<header class="topbar" data-shell-surface="chrome.navbar">
   <button id="apps-toggle" type="button" class="brand" title="Applications (Ctrl+K)">jodoo</button>
   <button id="command-open" type="button" class="command-trigger" aria-label="Open command palette">Quick search (Ctrl+K)</button>
   <span id="crumb" class="crumb">Applications</span>
-  <span id="status" class="status" role="status" aria-live="polite"></span>
+  <span id="status" class="status" role="status" aria-live="polite" data-shell-surface="chrome.status_bar"></span>
   <button id="notification-open" type="button" class="theme-toggle" aria-label="Open notification center">Alerts <span id="notification-count">0</span></button>
   <button id="theme-toggle" type="button" class="theme-toggle" aria-label="Toggle color theme">Theme</button>
   <label class="uid-label">UID <input id="uid" type="number" min="1" value="1"></label>
@@ -23,15 +23,15 @@
     <nav id="nav" aria-label="Application menus"></nav>
   </aside>
   <section class="workspace">
-    <div id="apps" class="apps" aria-label="Applications"></div>
-    <div id="search-bar" class="search-bar" role="search"></div>
+    <div id="apps" class="apps" aria-label="Applications" data-shell-surface="chrome.app_switcher"></div>
+    <div id="search-bar" class="search-bar" role="search" data-shell-surface="chrome.control_panel"></div>
     <div id="view-switcher" class="view-switcher" aria-label="View types"></div>
-    <div id="content" class="content" aria-live="polite"></div>
+    <div id="content" class="content" aria-live="polite" data-shell-surface="chrome.workspace"></div>
   </section>
 </main>
-<div id="modal" class="modal" hidden role="dialog" aria-modal="true"></div>
-<div id="command-palette" class="palette" hidden role="dialog" aria-modal="true" aria-label="Command palette"></div>
-<div id="drawer" class="drawer" hidden role="dialog" aria-modal="true" aria-label="Details"></div>
+<div id="modal" class="modal" hidden role="dialog" aria-modal="true" data-shell-surface="chrome.dialogs"></div>
+<div id="command-palette" class="palette" hidden role="dialog" aria-modal="true" aria-label="Command palette" data-shell-surface="chrome.command_palette"></div>
+<div id="drawer" class="drawer" hidden role="dialog" aria-modal="true" aria-label="Details" data-shell-surface="chrome.drawer"></div>
 <div id="notifications" class="notifications" aria-live="polite"></div>
 <script src="/web/sdk/bus.js" defer></script>
 <script src="/web/sdk/expr.js" defer></script>
