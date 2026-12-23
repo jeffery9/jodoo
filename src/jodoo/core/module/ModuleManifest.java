@@ -135,7 +135,7 @@ public final class ModuleManifest {
         private String shortDesc = "";
         private String description = "";
         private String author = "";
-        private String license = "LGPL-3";
+        private String license = "AGPL-3";
         private String category = "";
         private boolean application;
         private boolean installable = true;
@@ -157,7 +157,7 @@ public final class ModuleManifest {
         public Builder shortDesc(String v) { shortDesc = v == null ? "" : v; return this; }
         public Builder description(String v) { description = v == null ? "" : v; return this; }
         public Builder author(String v) { author = v == null ? "" : v; return this; }
-        public Builder license(String v) { license = v == null ? "LGPL-3" : v; return this; }
+        public Builder license(String v) { license = v == null ? "AGPL-3" : v; return this; }
         public Builder category(String v) { category = v == null ? "" : v; return this; }
         public Builder application(boolean v) { application = v; return this; }
         public Builder installable(boolean v) { installable = v; return this; }

@@ -35,7 +35,7 @@ equal the directory name.
 | Key | Default | Purpose |
 | :--- | :--- | :--- |
 | `name`, `version` | required | Module identity and version |
-| `summary`, `short_desc`, `description`, `author`, `license`, `category` | empty / `LGPL-3` | Catalog metadata projected into `ir.module.module` |
+| `summary`, `short_desc`, `description`, `author`, `license`, `category` | empty / `AGPL-3` | Catalog metadata projected into `ir.module.module` |
 | `application` | `false` | Show as an application in `/web/apps` |
 | `installable` | `true` | Set `false` to exclude from installation |
 | `sequence` | `100` | Install tie-breaker alongside dependency depth |

@@ -118,3 +118,10 @@ Startup settings can be loaded from a UTF-8 `.properties` file via `JodooConfig.
 ## 5. Boundaries and Next Steps
 
 Known semantic boundaries (no Python translator, no HTTP authentication/TLS/session cookie, method bodies cannot be defined by the meta-model or JSON, limited scope of cross-model dot-path dependency triggering, etc.) are listed in full in [AGENTS.md §5](./AGENTS.md); performance measurements and the optimization route are in [docs/ARCHITECTURE.md §3](./docs/ARCHITECTURE.md). Documentation set construction and the planned mechanism documents are in [docs/README.md](./docs/README.md); prioritized evolution recommendations are in [docs/ROADMAP.md](./docs/ROADMAP.md).
+
+## 6. License
+
+jodoo and its bundled addons (`addons/base`, `addons/todo`, `addons/web`) are licensed under the
+GNU Affero General Public License, version 3 (AGPL-3.0); see [LICENSE](./LICENSE) for the full text.
+New addons scaffolded by `skills/jodoo-addon-dev-assistant` inherit `AGPL-3` by default.
+

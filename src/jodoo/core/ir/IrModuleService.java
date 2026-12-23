@@ -112,7 +112,7 @@ public final class IrModuleService {
             vals.put("description", e.description());
             vals.put("author", e.author());
             vals.put("license", e.license() == null || e.license().isBlank()
-                    ? "LGPL-3" : e.license());
+                    ? "AGPL-3" : e.license());
             vals.put("application", e.application());
             vals.put("auto_install", e.autoInstall());
             vals.put("sequence", e.sequence());

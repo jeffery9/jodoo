@@ -184,7 +184,7 @@ public class ModulesBddTest {
         notNull(todo);
         eq(todo.get("icon"), "/web/addons/todo/icons/icon.png");
         eq(todo.get("author"), "jodoo");
-        eq(todo.get("license"), "LGPL-3");
+        eq(todo.get("license"), "AGPL-3");
         eq(todo.get("version"), "1.0");
     }
 

@@ -240,13 +240,26 @@ public class IrModuleTest {
         Assert.throwsOf(IllegalArgumentException.class, () -> ModuleManifest.builder("a")
                 .excludes("b", "b").build());
         ModuleManifest m = ModuleManifest.builder("a").summary("A")
-                .shortDesc("Module A").author("Acme").license("LGPL-3")
+                .shortDesc("Module A").author("Acme").license("AGPL-3")
                 .application(true).excludes("b", "c").build();
         Assert.eq(m.excludes, List.of("b", "c"));
         Assert.eq(m.shortDesc, "Module A");
         Assert.eq(m.author, "Acme");
-        Assert.eq(m.license, "LGPL-3");
+        Assert.eq(m.license, "AGPL-3");
         Assert.eq(m.application, true);
         Assert.eq(m.attributed().excludes, List.of("b", "c"));
+    }
+
+    @Test("default module license is AGPL-3 across manifests, addon packages and ir.module.module")
+    public void defaultLicenseIsAgpl() throws Exception {
+        Assert.eq("AGPL-3", ModuleManifest.builder("agpl_probe").build().license);
+        Assert.eq("AGPL-3", ModuleManifest.builder("agpl_probe").license(null).build().license);
+        Assert.eq("AGPL-3", env.reg.model(IrModuleDefs.IR_MODULE_MODULE)
+                .fields.get("license").defaultValue);
+        modules.register(manifest("agpl_probe"));
+        Assert.eq("AGPL-3", env.read(IrModuleDefs.IR_MODULE_MODULE,
+                row(IrModuleDefs.IR_MODULE_MODULE, "agpl_probe"), "license"));
+        for (String addon : List.of("base", "todo", "web"))
+            Assert.eq("AGPL-3", jodoo.core.module.AddonPackage.manifest(addon).license);
     }
 }

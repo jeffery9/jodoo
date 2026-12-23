@@ -190,7 +190,7 @@ public final class AddonPackage {
                 .shortDesc(kv.getOrDefault("short_desc", ""))
                 .description(kv.getOrDefault("description", ""))
                 .author(kv.getOrDefault("author", ""))
-                .license(kv.getOrDefault("license", "LGPL-3"))
+                .license(kv.getOrDefault("license", "AGPL-3"))
                 .category(kv.getOrDefault("category", ""))
                 .application(Boolean.parseBoolean(kv.getOrDefault("application", "false")))
                 .installable(!"false".equalsIgnoreCase(kv.getOrDefault("installable", "true")))
