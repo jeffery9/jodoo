@@ -137,8 +137,10 @@
       const m = meta || {};
       if (value === null || value === undefined || value === "") return "";
       if (m.type === "selection") {
-        const found = (m.selection || []).find((s) => String(s[0]) === String(value));
-        return found ? String(found[1] || found[0]) : String(value);
+        const options = (m.selection || []).map((s) =>
+          Array.isArray(s) ? [s[0], s[1] || s[0]] : [s, s]);
+        const found = options.find(([code]) => String(code) === String(value));
+        return found ? String(found[1]) : String(value);
       }
       if (m.type === "boolean") return value === true || value === "true" || value === 1 ? "Yes" : "No";
       if (m.type === "many2one") {

@@ -236,6 +236,48 @@ public class WebClientBddTest {
         notNull(out.get("apps"));
     }
 
+    @Test("Given installed applications with menu xmlids; when I request GET /web/bootstrap; then each launcher references its own root menu")
+    @SuppressWarnings("unchecked")
+    public void launcherMenuIdsFollowXmlIds() throws Exception {
+        AddonPackage.installAuto(modules);
+        WebApp.Response r = app.handle("GET", "/web/bootstrap", "uid=1");
+        eq(r.status(), 200);
+        Map<String, Object> out = json(r);
+        Env current = Env.bootstrap(mgr.current(), store);
+        Map<String, Object> byName = new LinkedHashMap<>();
+        for (Object entry : (List<?>) out.get("apps")) {
+            Map<?, ?> a = (Map<?, ?>) entry;
+            byName.put(String.valueOf(a.get("name")), a.get("menuId"));
+        }
+        Object webId = byName.get(WebBackend.NAME);
+        Object todoId = byName.get("todo");
+        eq(String.valueOf(webId), String.valueOf(XmlIds.refId(current, "web.menu_web")));
+        eq(String.valueOf(todoId), String.valueOf(XmlIds.refId(current, "todo.menu_todo")));
+        isTrue(!webId.equals(todoId), "each application launcher must reference its own root menu");
+        Map<String, Object> menus = (Map<String, Object>) out.get("menus");
+        Map<String, Object> all = (Map<String, Object>) menus.get("menus");
+        Map<?, ?> todoMenu = (Map<?, ?>) all.get(String.valueOf(todoId));
+        eq(todoMenu.get("name"), "To-Do");
+    }
+
+    @Test("Given an installed todo addon; when I request /web/dataset/load_views for its form; then field metadata carries selections, defaults and comodels")
+    @SuppressWarnings("unchecked")
+    public void webFieldMetadataDrivesBrowserWidgets() {
+        AddonPackage.installAuto(modules);
+        WebApp.Response r = get("/web/dataset/load_views",
+                "model=todo.task&views=form,list,search&uid=1");
+        eq(r.status(), 200);
+        Map<String, Object> fields = (Map<String, Object>) json(r).get("fields");
+        Map<?, ?> state = (Map<?, ?>) fields.get("state");
+        notNull(state);
+        isTrue(state.get("selection") instanceof List<?> values && values.size() == 4,
+                "selection field must expose its allowed values: " + state);
+        eq(state.get("default"), "todo");
+        Map<?, ?> project = (Map<?, ?>) fields.get("project_id");
+        notNull(project);
+        eq(project.get("comodel"), "todo.project");
+    }
+
     @Test("Given an installed web application; when I request GET /web/view for ir.module.module; then a list view is returned")
     public void viewDescriptor() {
         installWeb();
@@ -929,6 +971,7 @@ public class WebClientBddTest {
                 "id=\"apps\"", "Alpha", "Beta", "Gamma"))
             isTrue(html.contains(token), "missing SSR markup: " + token);
         isTrue(!html.contains("<script>"), "SSR must not contain inline JavaScript");
+        isTrue(html.contains("data-menu=\""), "SSR must render server menus in the navigation");
         int start = html.indexOf("<script type=\"application/json\" id=\"jodoo-hydration\">");
         int end = html.indexOf("</script>", start);
         isTrue(start > 0 && end > start, "missing hydration payload block");

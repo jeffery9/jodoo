@@ -21,7 +21,7 @@
       const before = this.id
         ? this.dataset.searchRead(this.model, [["id", "=", this.id]], fields, "", 1, 0)
             .then((d) => (d.records || [])[0] || {})
-        : Promise.resolve({});
+        : Promise.resolve(this.defaultValues(fields));
       before.then((row) => {
         this.record = new sdk.RecordProxy(this.model, row, this.client);
         this.layout = sdk.ArchCompiler.layout(this.props.irByType.form, "form");
@@ -50,6 +50,15 @@
       const layout = sdk.ArchCompiler.layout(this.props.irByType.form, "form");
       const names = layout.fields.length ? layout.fields.map((f) => f.name) : this.visibleFieldNames();
       return names;
+    }
+
+    defaultValues(fields) {
+      const row = Object.create(null);
+      for (const name of fields) {
+        const meta = this.fields[name] || {};
+        if (meta.default !== undefined && meta.default !== null) row[name] = meta.default;
+      }
+      return row;
     }
 
     html() {

@@ -77,6 +77,14 @@ test("Field widgets render and read typed controls", () => {
   const widgets = h.sandbox.jodooRuntime.widgets;
   assert.equal(widgets.format(true, { type: "boolean" }), "Yes");
   assert.equal(widgets.format("done", { type: "selection", selection: [["todo", "Todo"], ["done", "Done"]] }), "Done");
+  const flat = { type: "selection", selection: ["todo", "in_progress", "done"] };
+  assert.equal(widgets.format("in_progress", flat), "in_progress");
+  const select = widgets.html("state", flat, "done", false, false);
+  assert.match(select, /<option value="todo">todo<\/option>/);
+  assert.match(select, /<option value="done" selected>done<\/option>/);
+  assert.match(widgets.html("state", flat, null, false, false),
+    /<option value="todo" selected>todo<\/option>/,
+    "selection widget must preselect a valid option when no value is supplied");
   const char = widgets.html("name", { type: "char" }, "A", false, true, { placeholder: "Name" });
   assert.match(char, /placeholder="Name"/);
   assert.match(char, /required/);
@@ -104,6 +112,33 @@ test("MenuTree parses hierarchical menus and resolves app and action targets", (
   assert.deepEqual(JSON.parse(JSON.stringify(first.action)), { action_model: "ir.actions.act_window", action_id: 10 });
   assert.equal(tree.findMenuItemById(4).item.action.action_id, 11);
   assert.equal(tree.findMenuEntryByActionId(10).item.name, "Tasks");
+});
+
+test("MenuTree normalizes Odoo load_menus envelopes for shell navigation", async () => {
+  const menus = {
+    root: "root",
+    menus: {
+      root: { id: "root", name: "root", children: ["2"] },
+      2: { id: "2", name: "To-Do", parent_id: 0, children: ["4", "5"] },
+      4: { id: "4", name: "All Tasks", parent_id: 2,
+        action_model: "ir.actions.act_window", action_id: 2, children: [] }
+    }
+  };
+  const h = createHarness({ handlers: mockBackend({
+    "/web/bootstrap": {
+      menus: menus,
+      apps: [{ name: "To-Do", summary: "Tasks", menuId: 2 }],
+      assets: [], generation: 3
+    }
+  }) });
+  await h.settle();
+  assert.deepEqual(JSON.parse(JSON.stringify(h.app.state.menus.root)), menus.menus.root);
+  assert.match(h.html("nav"), /button\[data-menu="2"\]|data-menu="2"/);
+  assert.match(h.html("nav"), /data-menu="4"/);
+  h.byId("nav").querySelector('button[data-menu="4"]').click();
+  await h.settle();
+  assert.equal(h.app.state.model, "todo.task");
+  assert.match(h.html("content"), /Task A/);
 });
 
 test("Shell surfaces use progressive takeover gate and addon bridge flushes queued registrations", () => {

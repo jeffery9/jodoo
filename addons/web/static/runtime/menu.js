@@ -5,8 +5,15 @@
   /** Parses Odoo's flat menu map into hierarchical apps, sections and actionable items. */
   class MenuTree {
     constructor(menus) {
-      this.raw = menus || {};
+      this.raw = MenuTree.normalize(menus) || {};
       this.apps = this.parse();
+    }
+
+    /** Normalizes Odoo's load_menus envelope { root: "root", menus: {...} } into a flat map. */
+    static normalize(menus) {
+      const raw = menus || {};
+      return raw.menus && typeof raw.menus === "object" && typeof raw.root === "string"
+        ? raw.menus : raw;
     }
 
     static actionIdOf(raw) {

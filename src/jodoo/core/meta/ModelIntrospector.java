@@ -71,6 +71,12 @@ public final class ModelIntrospector {
             meta.put("store", f.store);
             meta.put("ondelete", f.ondelete == null ? null : f.ondelete.name());
             meta.put("proxy", m.isProxyField(f.name));
+            if (m.proxyOf(f.name) != null)
+                meta.put("related", m.proxyOf(f.name)[1] + "." + m.proxyOf(f.name)[2]);
+            if (f.defaultValue != null) meta.put("default", f.defaultValue);
+            if (f.comodel != null) meta.put("comodel", f.comodel);
+            if (f.inverse != null) meta.put("inverse", f.inverse);
+            if (!f.selection.isEmpty()) meta.put("selection", f.selection);
             out.put(f.name, meta);
         }
         return out;

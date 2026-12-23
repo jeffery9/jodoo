@@ -165,6 +165,8 @@ public final class SsrRenderer {
     @SuppressWarnings("unchecked")
     private static String renderNav(Object raw, boolean ssr) {
         Map<String, Object> menus = raw instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
+        if (menus.get("root") instanceof String && menus.get("menus") instanceof Map<?, ?> nested)
+            menus = (Map<String, Object>) nested;
         Map<String, Object> root = menus.get("root") instanceof Map<?, ?> r
                 ? (Map<String, Object>) r : Map.of();
         List<Object> children = root.get("children") instanceof List<?> l ? (List<Object>) l : List.of();

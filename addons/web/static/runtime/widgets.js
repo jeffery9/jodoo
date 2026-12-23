@@ -22,13 +22,18 @@
     return get(meta).html(name, meta, value == null ? "" : value, ro, req, placeholder, options);
   }
   function read(el, meta) { return get(meta).read(el, meta); }
+  /** Accepts both [code, label] pairs and the server's flat selection string lists. */
+  function selectionOptions(meta) {
+    return (meta && Array.isArray(meta.selection) ? meta.selection : []).map((s) =>
+      Array.isArray(s) ? [s[0], s[1] || s[0]] : [s, s]);
+  }
   function format(value, meta) {
     if (value === null || value === undefined || value === "") return "";
     const m = meta || {};
     if (m.type === "boolean") return value === true || value === "true" || value === 1 ? "Yes" : "No";
-    if (m.type === "selection" && Array.isArray(m.selection)) {
-      for (const option of m.selection)
-        if (String(option[0]) === String(value)) return String(option[1] || option[0]);
+    if (m.type === "selection") {
+      for (const [code, label] of selectionOptions(m))
+        if (String(code) === String(value)) return String(label);
     }
     return String(value);
   }
@@ -63,14 +68,21 @@
   });
   register("selection", {
     html(name, meta, value, ro, req, placeholder, options) {
-      const entries = (meta.selection || []).map((s) =>
-        '<option value="' + escapeHtml(s[0]) + '"'
-        + (String(value) === String(s[0]) ? " selected" : "") + ">"
-        + escapeHtml(s[1] || s[0]) + "</option>").join("");
+      const pairs = selectionOptions(meta);
+      const matched = pairs.some(([code]) => String(value) === String(code));
+      const entries = pairs.map(([code, label], i) =>
+        '<option value="' + escapeHtml(code) + '"'
+        + (matched ? (String(value) === String(code) ? " selected" : "")
+          : (i === 0 ? " selected" : "")) + ">"
+        + escapeHtml(label) + "</option>").join("");
       return '<select name="' + escapeHtml(name) + '"' + actionAttr(options)
         + ro + req + ">" + entries + "</select>";
     },
-    read(el) { return el.value; }
+    read(el) {
+      if (el.value === "" && el.options && el.options.length && el.selectedIndex < 0)
+        return el.options[0].value;
+      return el.value;
+    }
   });
   register("integer", {
     html(name, meta, value, ro, req, placeholder, options) {

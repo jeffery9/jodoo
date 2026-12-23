@@ -392,6 +392,7 @@
       if (renderSearch !== false) searchView.render();
       return null;
     }
+    $("content").innerHTML = "";
     const view = viewBuilder.mount(surface.viewType, viewContext(), $("content"));
     $("content").dataset.shellActive = "native";
     if (renderSearch !== false) searchView.render();
@@ -495,10 +496,13 @@
     });
   }
 
+  function setMenus(raw) {
+    state.menus = runtime.MenuTree.normalize(raw);
+    menuTree = new runtime.MenuTree(state.menus);
+  }
   function hydrate(payload) {
     applySessionInfo(payload.session || { uid: payload.uid, generation: payload.generation });
-    state.menus = payload.menus || {};
-    menuTree = new runtime.MenuTree(state.menus);
+    setMenus(payload.menus);
     state.apps = payload.apps || [];
     state.generation = Number(payload.generation) || 0;
     session.generation = state.generation;
@@ -557,8 +561,7 @@
       client.request("/web/bootstrap", { uid: session.uid })
     ]).then(([sess, bootData]) => {
       applySessionInfo(sess);
-      state.menus = bootData.menus || {};
-      menuTree = new runtime.MenuTree(state.menus);
+      setMenus(bootData.menus);
       state.apps = bootData.apps || [];
       state.generation = bootData.generation || sess.generation || 0;
       session.generation = state.generation;

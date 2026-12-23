@@ -279,6 +279,8 @@ public final class WebApp {
         if (env.reg.model(XmlIds.MODEL) != null) {
             var ref = XmlIds.find(env, WebBackend.XMLID_MENU);
             if (ref != null && WebBackend.NAME.equals(appName)) return ref.resId();
+            var appMenu = XmlIds.find(env, appName + ".menu_" + appName);
+            if (appMenu != null) return appMenu.resId();
         }
         if (menus == null) return null;
         @SuppressWarnings("unchecked")

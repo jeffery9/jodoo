@@ -354,3 +354,18 @@ Feature: Web application module and complete webclient protocol
     Then the runtime provides composable stores, a per-view store and one scoped async generation gate
     And shell chrome regions are child components with declarative delegates and region-wise updates
     And view records stay isolated per view while onchange and view loads share the generation gate
+
+  Scenario: The browser shell normalizes Odoo load_menus envelopes for navigation
+    Given a full res-enabled runtime with the installed web application
+    When I request GET /web and /web/bootstrap with menus from MenuService.loadMenus
+    Then each application launcher references its own root menu xmlid
+    And server-rendered navigation includes the app and submenu buttons
+    And the browser shell parses the normalized flat menu map into navigable menus
+
+  Scenario: View descriptors expose selection and relation metadata for editable browser forms
+    Given a full res-enabled runtime with the installed web and todo addons
+    When I request /web/dataset/load_views for the todo task form
+    Then selection fields carry their allowed values and defaults
+    And browser widgets render flat or paired selection options without truncating codes
+    And new record forms preselect valid option defaults
+    And relation fields carry their comodel for browser widgets

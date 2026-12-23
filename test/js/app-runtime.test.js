@@ -23,6 +23,7 @@ test("app opens a menu action, loads views and renders list records", async () =
   assert.equal(h.app.state.model, "todo.task");
   assert.match(h.html("content"), /Task A/);
   assert.match(h.html("content"), /Task B/);
+  assert.equal(h.html("content").includes("skeleton"), false, "loading skeleton must be replaced by the view");
   assert.match(h.html("view-switcher"), /data-view="list"/);
   assert.match(h.html("search-bar"), /data-filter="todo"/);
   assert.equal(h.calls.some((c) => c.route === "/web/dataset/load_views"), true);
@@ -95,4 +96,21 @@ test("app hydrates from the SSR payload without bootstrap RPC", async () => {
   h.byId("content").querySelector('button[data-detail="1"]').click();
   assert.equal(h.byId("drawer").hidden, false);
   assert.match(h.html("drawer"), /Task A/);
+});
+
+test("app applies field defaults when opening a new record form", async () => {
+  const backend = mockBackend();
+  backend["/web/dataset/load_views"] = Object.assign({}, backend["/web/dataset/load_views"], {
+    fields: {
+      name: { type: "char", string: "Name", required: true },
+      state: { type: "selection", string: "Status", selection: ["todo", "done"], default: "done" }
+    }
+  });
+  const h = createHarness({ handlers: backend });
+  await h.settle();
+  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  await h.settle();
+  h.byId("content").querySelector('[data-action="new"]').click();
+  await h.settle();
+  assert.equal(h.byId("modal").querySelector('[name="state"]').value, "done");
 });

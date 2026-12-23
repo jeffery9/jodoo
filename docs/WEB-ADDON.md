@@ -375,6 +375,15 @@ JSON escapes `<`, `>`, `&`, U+2028 and U+2029 so no `</script>` breakout is poss
 and `bindHydratedDom`. If SSR fails (for example on an access error), the payload records
 `error` and the client falls back to the normal bootstrap path.
 
+**Browser-verified menu and field contracts**: `MenuService.loadMenus` returns Odoo's
+`{root: "root", menus: {...}}` envelope; `SsrRenderer.renderNav` unwraps it and
+`MenuTree.normalize` flattens it during hydration and bootstrap so both server-rendered
+navigation and `MenuNav` render actionable menus. `/web/apps` resolves each launcher's
+`menuId` through the `<module>.menu_<module>` xmlid before falling back to name matching.
+`ModelIntrospector.fieldsGet` exposes `selection`, `default`, `comodel`, `inverse`, and
+`related` so browser widgets render complete options and new forms preselect field defaults;
+`runtime/widgets.js` accepts both flat selection value lists and `[code, label]` pairs.
+
 **`apps/web-client` absorption**: `runtime/shell.js` defines
 `SHELL_SURFACES` and `CORE_SHELL_SURFACES`, an ordered `shellSurfaceRegistry`
 with core surfaces declared as `native` before the bridge flushes queued addon
