@@ -122,7 +122,7 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 
 **准入规则**：
 
-1. 单一职责：一个生产类只归属一个包；文件超过约 300 行或承担两个以上职责时，先拆协作者再加功能。
+1. 单一职责：一个生产类只归属一个包；承担两个以上职责时，先拆协作者再加功能。
 2. 包边界：`meta` 不持有 `Store`；`http` 所有写入经 `Env`；`Expr.Node` 只通过 `Env.read` 取值，不触碰存储实现。
 3. 无可变全局状态：禁止 `public static` 可变字段；代际状态仅由 `RegistryManager` 的 `AtomicReference<Registry>` 持有。
 4. 测试镜像分包：`test/jodoo/core/<subsystem>/` 与生产子包一一对应，一子系统一 `*Test.java`，`Fixtures` 仍为唯一 fixture 源；`run-tests.sh` 编译 `src` 下全部 `.java`，分包后无需修改入口。
