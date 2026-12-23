@@ -16,9 +16,12 @@ import java.util.Set;
  *
  * Odoo inheritance semantics:
  * <ul>
- *   <li>_inherit extension: name empty/equal to parent -> extend target in place</li>
- *   <li>_inherit prototype/mixin: new name + parent list -> copy fields, method
- *       layers, constraints and _inherits links from parents before own contribution</li>
+ *   <li>_inherit extension: name empty/equal to parent -> extend target in place;
+ *       additional parents are mixins merged into the target in declaration order</li>
+ *   <li>_inherit prototype: new name + parent list -> copy fields, method layers,
+ *       constraints and _inherits links from parents before own contribution</li>
+ *   <li>mixin (AbstractModel): abstractModel flag -> no table/records, contributes
+ *       metadata to inheriting concrete models; abstractness is never inherited</li>
  *   <li>_inherits delegation: parent fields appear as proxy fields linked through
  *       a local many2one; writes delegate to the parent record</li>
  * </ul>
@@ -41,14 +44,18 @@ public final class Registry {
                             String delegate, String sourceField, ComputedSpec spec) {}
 
     private record LayerContribution(String module, String name, Method fn) {}
-    private record Effective(String target, Map<String, FieldDef> fields,
-                             List<LayerContribution> methods, List<Constraint> constraints,
-                             Map<String, String> delegates, List<String> mods,
-                             List<String> inherit) {
-        static Effective empty(String target) {
-            return new Effective(target, new LinkedHashMap<>(), new ArrayList<>(), new ArrayList<>(),
-                    new LinkedHashMap<>(), new ArrayList<>(), new ArrayList<>());
-        }
+    /** Accumulated metadata for one composed contribution (never carries parent abstractness). */
+    private static final class Effective {
+        final String target;
+        final Map<String, FieldDef> fields = new LinkedHashMap<>();
+        final List<LayerContribution> methods = new ArrayList<>();
+        final List<Constraint> constraints = new ArrayList<>();
+        final Map<String, String> delegates = new LinkedHashMap<>();
+        final List<String> mods = new ArrayList<>();
+        final List<String> inherit = new ArrayList<>();
+        boolean abstractModel;
+
+        Effective(String target) { this.target = target; }
     }
 
     private Registry(long generation, List<ModelDef> defs) {
@@ -70,7 +77,7 @@ public final class Registry {
         List<Effective> contributions = new ArrayList<>();
         for (ModelDef d : defs) {
             contributions.add(d.isExtension()
-                    ? contribution(d)
+                    ? resolveExtension(d, byTarget, cache, visiting)
                     : resolvePrototype(d, byTarget, cache, visiting));
         }
         for (Effective e : contributions) apply(e);
@@ -84,25 +91,26 @@ public final class Registry {
     }
 
     private Effective contribution(ModelDef d) {
-        Effective e = Effective.empty(d.target());
+        Effective e = new Effective(d.target());
         for (FieldDef f : d.fields) e.fields.put(f.name, f);
         for (Map.Entry<String, Method> m : d.methods.entrySet())
             e.methods.add(new LayerContribution(d.module, m.getKey(), m.getValue()));
         e.constraints.addAll(d.constraints);
         e.delegates.putAll(d.delegates);
         e.mods.add(d.module);
+        e.abstractModel = d.abstractModel;
         if (!d.isExtension()) e.inherit.addAll(d.inherit);
         return e;
     }
 
-    /** Resolve one prototype/mixin definition against all parents, recursively. */
+    /** Resolve one prototype definition against all parents, recursively. */
     private Effective resolvePrototype(ModelDef d, Map<String, List<ModelDef>> byTarget,
                                        Map<String, Effective> cache, Set<String> visiting) {
         String key = d.target();
         if (cache.containsKey(key)) return cache.get(key);
         if (!visiting.add(key)) throw new IllegalStateException("cyclic _inherit: " + key);
         try {
-            Effective acc = Effective.empty(key);
+            Effective acc = new Effective(key);
             for (String parent : d.inherit) {
                 if (parent.equals(key)) continue;
                 Effective pe = resolveParent(parent, byTarget, cache, visiting);
@@ -111,7 +119,30 @@ public final class Registry {
                 addAllUnique(acc.inherit, List.of(parent));
             }
             merge(acc, contribution(d));
+            acc.abstractModel = d.abstractModel; // abstractness is declared, never inherited
             cache.put(key, acc);
+            return acc;
+        } finally {
+            visiting.remove(key);
+        }
+    }
+
+    /** Resolve an in-place extension that may also mix in additional abstract models. */
+    private Effective resolveExtension(ModelDef d, Map<String, List<ModelDef>> byTarget,
+                                       Map<String, Effective> cache, Set<String> visiting) {
+        String key = d.target();
+        if (!visiting.add(key)) throw new IllegalStateException("cyclic _inherit: " + key);
+        try {
+            Effective acc = new Effective(key);
+            for (String parent : d.inherit) {
+                if (parent.equals(key)) continue;
+                Effective pe = resolveParent(parent, byTarget, cache, visiting);
+                merge(acc, pe);
+                addAllUnique(acc.inherit, pe.inherit);
+                addAllUnique(acc.inherit, List.of(parent));
+            }
+            merge(acc, contribution(d));
+            acc.abstractModel = d.abstractModel;
             return acc;
         } finally {
             visiting.remove(key);
@@ -123,10 +154,10 @@ public final class Registry {
         List<ModelDef> list = byTarget.get(parent);
         if (list == null || list.isEmpty())
             throw new IllegalArgumentException("unknown _inherit target " + parent);
-        Effective acc = Effective.empty(parent);
+        Effective acc = new Effective(parent);
         for (ModelDef pd : list) {
             Effective part = pd.isExtension()
-                    ? contribution(pd)
+                    ? resolveExtension(pd, byTarget, cache, visiting)
                     : resolvePrototype(pd, byTarget, cache, visiting);
             merge(acc, part);
         }
@@ -153,6 +184,7 @@ public final class Registry {
 
     private void apply(Effective e) {
         Model m = ensureModel(e.target);
+        m.abstractModel |= e.abstractModel;
         addAllUnique(m.mods, e.mods);
         addAllUnique(m.inherit, e.inherit);
         for (FieldDef f : e.fields.values()) {
@@ -188,8 +220,10 @@ public final class Registry {
     /** _inherits: expose delegate fields as proxy fields on the child model. */
     private void expandDelegation() {
         Map<String, String> edges = new HashMap<>();
-        for (Model m : models.values())
+        for (Model m : models.values()) {
+            if (m.abstractModel) continue; // abstract models have no records or delegation links
             for (String delegate : m.inherits.keySet()) edges.put(m.name, delegate);
+        }
         for (String start : edges.keySet()) {
             Set<String> seen = new HashSet<>();
             String cur = start;
@@ -199,11 +233,15 @@ public final class Registry {
             }
         }
         for (Model m : models.values()) {
+            if (m.abstractModel) continue;
             for (Map.Entry<String, String> e : m.inherits.entrySet()) {
                 String delegateName = e.getKey();
                 String m2o = e.getValue();
                 Model delegate = models.get(delegateName);
                 if (delegate == null) throw new IllegalArgumentException("unknown delegate " + delegateName);
+                if (delegate.abstractModel)
+                    throw new IllegalArgumentException("abstract model cannot be a delegation target: "
+                            + delegateName);
                 FieldDef link = m.fields.get(m2o);
                 if (link == null || link.type != FieldType.MANY2ONE || !delegateName.equals(link.comodel))
                     throw new IllegalArgumentException("invalid delegation link " + m.name + "." + m2o);
@@ -220,8 +258,10 @@ public final class Registry {
     }
 
     private void buildTriggersAndRank() {
+        // Mixin computes are resolved in each concrete inheritor, where all fields exist.
         Map<FieldKey, Set<FieldKey>> graph = new HashMap<>();
         for (Model m : models.values()) {
+            if (m.abstractModel) continue;
             for (FieldDef f : m.fields.values()) {
                 if (f.compute == null || f.depends.isEmpty()) continue;
                 for (String path : f.depends) {
@@ -241,6 +281,7 @@ public final class Registry {
         // _inherits proxy fields are related fields: parent field -> child proxy,
         // and parent field changes propagate to child computes depending on the proxy.
         for (Model m : models.values()) {
+            if (m.abstractModel) continue;
             for (String[] proxy : m.proxyFields.values()) {
                 String delegate = proxy[0], m2o = proxy[1], source = proxy[2];
                 String edgeKey = delegate + "." + source;
@@ -312,14 +353,23 @@ public final class Registry {
 
     private void validate() {
         for (Model m : models.values()) {
-            for (String parent : m.inherit)
+            for (String parent : m.inherit) {
                 if (!models.containsKey(parent))
                     throw new IllegalArgumentException("unknown _inherit target " + parent + " on " + m.name);
+                if (models.get(parent).abstractModel) m.mixins.add(parent);
+            }
             for (FieldDef f : m.fields.values()) {
                 if (f.type == FieldType.SELECTION && f.selection.isEmpty())
                     throw new IllegalArgumentException("selection needs values: " + m.name + "." + f.name);
-                if (f.type.isRelational() && f.comodel != null && !models.containsKey(f.comodel))
-                    throw new IllegalArgumentException("unknown comodel " + f.comodel + " on " + m.name + "." + f.name);
+                if (f.type.isRelational() && f.comodel != null) {
+                    Model comodel = models.get(f.comodel);
+                    if (comodel == null)
+                        throw new IllegalArgumentException("unknown comodel " + f.comodel
+                                + " on " + m.name + "." + f.name);
+                    if (comodel.abstractModel)
+                        throw new IllegalArgumentException("abstract model cannot be used as comodel: "
+                                + f.comodel + " on " + m.name + "." + f.name);
+                }
             }
         }
     }

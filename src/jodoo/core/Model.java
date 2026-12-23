@@ -12,6 +12,8 @@ public final class Model {
     public final List<String> mods = new ArrayList<>();
     public final List<String> inherit = new ArrayList<>();           // Odoo _inherit parent chain
     public final Map<String, String> inherits = new LinkedHashMap<>(); // Odoo _inherits: delegate -> m2o
+    public boolean abstractModel;                                     // Odoo AbstractModel (mixin)
+    final List<String> mixins = new ArrayList<>();                   // abstract parents in inherit chain
     final Map<String, List<Layer>> methods = new LinkedHashMap<>();
     final List<Constraint> constraints = new ArrayList<>();
     final Map<String, String[]> proxyFields = new LinkedHashMap<>(); // field -> {delegate, m2o, sourceField}
@@ -21,6 +23,8 @@ public final class Model {
     public List<String> fieldOrder() { return List.copyOf(fields.keySet()); }
     public List<String> inheritChain() { return List.copyOf(inherit); }
     public Map<String, String> delegates() { return Map.copyOf(inherits); }
+    public boolean isMixin() { return abstractModel; }
+    public List<String> mixins() { return List.copyOf(mixins); }
     public List<String> methodChain(String method) {
         List<Layer> layers = methods.get(method);
         if (layers == null) return List.of();

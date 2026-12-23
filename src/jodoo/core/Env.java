@@ -69,6 +69,7 @@ public final class Env {
         Env e = new Env(reg, store);
         e.begin();
         for (Model m : reg.models.values()) {
+            if (m.abstractModel) continue; // abstract models have no records
             List<Integer> ids = store.ids(m.name);
             if (ids.isEmpty()) continue;
             for (FieldDef f : m.fields.values()) {
@@ -100,13 +101,14 @@ public final class Env {
 
     public Object read(String model, int id, String field) {
         Model m = reg.model(model);
-        if (m == null) return null;
+        if (m == null || m.abstractModel) return null;
         String[] proxy = m.proxyFields.get(field);
         if (proxy != null) {
             Object link = readRaw(model, id, proxy[1]);
             List<Integer> ids = Values.idsOf(link);
             return ids.isEmpty() ? null : read(proxy[0], ids.get(0), field);
         }
+        if (!field.equals("id") && !m.fields.containsKey(field)) return null;
         Object raw = readRaw(model, id, field);
         FieldDef f = m.fields.get(field);
         if (raw == null && f != null && f.inverse != null && f.comodel != null
@@ -154,7 +156,7 @@ public final class Env {
     }
 
     public int create(String model, Map<String, Object> vals) throws Exception {
-        requireModel(model);
+        requireConcrete(model);
         begin();
         try {
             Split split = splitDelegated(model, vals);
@@ -197,7 +199,7 @@ public final class Env {
     }
 
     public void write(String model, Collection<Integer> ids, Map<String, Object> vals) throws Exception {
-        requireModel(model);
+        requireConcrete(model);
         begin();
         try {
             List<Integer> target = List.copyOf(ids);
@@ -245,7 +247,7 @@ public final class Env {
     }
 
     public void unlink(String model, Collection<Integer> ids) {
-        requireModel(model);
+        requireConcrete(model);
         begin();
         try {
             for (int id : ids) delete(model, id);
@@ -254,7 +256,7 @@ public final class Env {
     }
 
     public List<Integer> search(String model, List<Object> domain) {
-        requireModel(model);
+        requireConcrete(model);
         List<Integer> out = new ArrayList<>();
         for (int id : store.ids(model))
             if (Domain.match(this, model, id, domain)) out.add(id);
@@ -262,7 +264,7 @@ public final class Env {
     }
 
     public List<Map<String, Object>> searchRead(String model, List<Object> domain, List<String> fields) {
-        Model m = requireModel(model);
+        Model m = requireConcrete(model);
         List<String> cols = fields == null || fields.isEmpty() ? m.fieldOrder() : fields;
         List<Map<String, Object>> out = new ArrayList<>();
         for (int id : search(model, domain)) {
@@ -275,7 +277,7 @@ public final class Env {
     }
 
     public Object invoke(String model, Collection<Integer> ids, String method, Object... args) throws Exception {
-        Model m = requireModel(model);
+        Model m = requireConcrete(model);
         List<Model.Layer> chain = m.methods.get(method);
         if (chain == null || chain.isEmpty())
             throw new IllegalArgumentException(model + " has no method " + method);
@@ -286,6 +288,14 @@ public final class Env {
     private Model requireModel(String model) {
         Model m = reg.model(model);
         if (m == null) throw new IllegalArgumentException("unknown model " + model);
+        return m;
+    }
+
+    /** Abstract models (mixins) contribute metadata only and cannot hold records. */
+    private Model requireConcrete(String model) {
+        Model m = requireModel(model);
+        if (m.abstractModel)
+            throw new IllegalArgumentException("abstract model cannot hold records: " + model);
         return m;
     }
 

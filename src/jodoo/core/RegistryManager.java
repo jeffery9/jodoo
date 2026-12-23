@@ -61,6 +61,14 @@ public final class RegistryManager {
         return publish(b.build());
     }
 
+    /** Creates an abstract mixin (Odoo AbstractModel) at runtime. */
+    public synchronized Registry addMixin(String name, List<FieldDef> fields) {
+        requireAbsentModel(name);
+        ModelDef.Builder b = ModelDef.mixin("dyn", name);
+        for (FieldDef f : fields) b.field(f);
+        return publish(b.build());
+    }
+
     /** Adds one field to an existing model. */
     public Registry addField(String model, FieldDef field) {
         return addFields(model, List.of(field));
@@ -99,5 +107,17 @@ public final class RegistryManager {
         requireModel(model);
         return publish(ModelDef.define("dyn", "").inherit(model)
                 .inherits(delegate, m2oField).build());
+    }
+
+    /** Mixes one or more abstract models into an existing concrete model in one generation. */
+    public synchronized Registry applyMixin(String model, String... mixins) {
+        requireModel(model);
+        if (mixins == null || mixins.length == 0) return current();
+        for (String mixin : mixins) {
+            Model target = current().model(mixin);
+            if (target == null || !target.abstractModel)
+                throw new IllegalArgumentException("unknown mixin " + mixin);
+        }
+        return publish(ModelDef.define("dyn", "").inherit(model).inherit(mixins).build());
     }
 }

@@ -9,8 +9,11 @@ import java.util.Map;
  * One module's declarative contribution to a model, mirroring Odoo's
  * _name / _inherit / _inherits semantics:
  * <ul>
- *   <li>extension: name is empty or appears in inherit -> extend the target in place</li>
- *   <li>prototype / mixin: name is new and inherit lists parents -> compose a new model</li>
+ *   <li>extension: name is empty or appears in inherit -> extend the target in place;
+ *       additional inherit entries are mixins merged into the target</li>
+ *   <li>prototype: name is new and inherit lists parents -> compose a new model</li>
+ *   <li>mixin: abstractModel is true -> AbstractModel, no table/records, contributes
+ *       fields/methods/constraints to inheriting concrete models</li>
  *   <li>delegation: delegates maps a parent model to a local many2one link (_inherits)</li>
  * </ul>
  */
@@ -18,6 +21,7 @@ public final class ModelDef {
     public final String module;
     public final String name;   // "" = pure extension of inherit[0]
     public final List<String> inherit;
+    public final boolean abstractModel; // Odoo AbstractModel / mixin
     public final Map<String, String> delegates;
     public final List<FieldDef> fields;
     public final Map<String, Method> methods;
@@ -27,6 +31,7 @@ public final class ModelDef {
         this.module = b.module;
         this.name = b.name;
         this.inherit = List.copyOf(b.inherit);
+        this.abstractModel = b.abstractModel;
         this.delegates = Map.copyOf(b.delegates);
         this.fields = List.copyOf(b.fields);
         this.methods = Map.copyOf(b.methods);
@@ -36,6 +41,15 @@ public final class ModelDef {
     public static Builder define(String name) { return new Builder("base", name); }
     public static Builder define(String module, String name) { return new Builder(module, name); }
     public static Builder extend(String target) { return new Builder("base", "").inherit(target); }
+    /** Declares an Odoo AbstractModel (mixin) that cannot hold records. */
+    public static Builder mixin(String name) { return mixin("base", name); }
+    public static Builder mixin(String module, String name) {
+        return new Builder(module, name).abstractModel(true);
+    }
+    /** Extends an existing model in place and mixes in the listed abstract models. */
+    public static Builder extend(String target, String... mixins) {
+        return new Builder("base", "").inherit(target).inherit(mixins);
+    }
 
     /** Prototype inheritance: define a new model inheriting fields/methods from parents. */
     public static Builder inherit(String module, String name, String... parents) {
@@ -55,6 +69,7 @@ public final class ModelDef {
         private final String module;
         private final String name;
         private final List<String> inherit = new ArrayList<>();
+        private boolean abstractModel;
         private final Map<String, String> delegates = new LinkedHashMap<>();
         private final List<FieldDef> fields = new ArrayList<>();
         private final Map<String, Method> methods = new LinkedHashMap<>();
@@ -65,6 +80,8 @@ public final class ModelDef {
             this.name = name;
         }
         public Builder inherit(String... names) { inherit.addAll(List.of(names)); return this; }
+        public Builder abstractModel(boolean v) { abstractModel = v; return this; }
+        public Builder mixin() { return abstractModel(true); }
         public Builder delegate(String model, String m2oField) { delegates.put(model, m2oField); return this; }
         /** Odoo _inherits spelling; alias of delegate(model, m2oField). */
         public Builder inherits(String model, String m2oField) { return delegate(model, m2oField); }

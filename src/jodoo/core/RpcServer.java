@@ -121,6 +121,8 @@ public final class RpcServer {
                 Map<String, Object> out = new LinkedHashMap<>();
                 out.put("generation", manager.generation());
                 out.put("model", name);
+                out.put("abstract", m.abstractModel);
+                out.put("mixins", m.mixins());
                 out.put("fields", fieldMeta(m));
                 respond(ex, 200, Json.stringify(out));
                 return;
@@ -128,6 +130,8 @@ public final class RpcServer {
             Registry reg = switch (action) {
                 case "add_model" -> {
                     ModelDef.Builder b = ModelDef.define("dyn", str(req.get("model")));
+                    if (Boolean.TRUE.equals(req.get("abstract")) || Boolean.TRUE.equals(req.get("mixin")))
+                        b.abstractModel(true);
                     if (req.containsKey("inherit"))
                         b.inherit(strings(req.get("inherit")).toArray(String[]::new));
                     for (Map.Entry<String, Object> ie : asMap(req.get("inherits")).entrySet())
@@ -135,6 +139,9 @@ public final class RpcServer {
                     for (FieldDef f : fieldSpecs(req)) b.field(f);
                     yield manager.addModel(b.build());
                 }
+                case "add_mixin" -> manager.addMixin(str(req.get("model")), fieldSpecs(req));
+                case "apply_mixin" -> manager.applyMixin(str(req.get("model")),
+                        strings(req.get("mixins")).toArray(String[]::new));
                 case "add_field" -> manager.addField(str(req.get("model")),
                         fieldFromMap(asMap(req.get("field"))));
                 case "add_fields" -> manager.addFields(str(req.get("model")), fieldSpecs(req));
@@ -159,7 +166,9 @@ public final class RpcServer {
         for (Model m : manager.current().models.values()) {
             Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("modules", m.mods);
+            entry.put("abstract", m.abstractModel);
             entry.put("inherit", m.inheritChain());
+            entry.put("mixins", m.mixins());
             entry.put("inherits", m.delegates());
             entry.put("fields", fieldMeta(m));
             entry.put("methods", m.methodNames());

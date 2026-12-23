@@ -284,4 +284,50 @@ public class RpcServerTest {
         eq(((Map<?, ?>) ((List<?>) Json.object(read.body()).get("result")).get(0)).get("email"),
                 "so@acme.com");
     }
+
+    @Test("admin add_mixin / apply_mixin enforce AbstractModel and expose mixins introspection")
+    public void adminMixinLifecycle() throws Exception {
+        HttpResponse<String> mix = post("/admin", "{\"action\":\"add_mixin\",\"model\":\"mail.thread\","
+                + "\"fields\":[{\"name\":\"x_note\",\"type\":\"char\",\"default\":\"N/A\"}]}");
+        eq(mix.statusCode(), 200);
+        eq(Json.object(mix.body()).get("generation"), 2);
+        Map<?, ?> all = (Map<?, ?>) Json.object(post("/admin", "{\"action\":\"get_models\"}")
+                .body()).get("models");
+        eq(((Map<?, ?>) all.get("mail.thread")).get("abstract"), true);
+
+        HttpResponse<String> badCreate = post("/jsonrpc", "{\"jsonrpc\":\"2.0\",\"method\":\"call_kw\","
+                + "\"params\":{\"model\":\"mail.thread\",\"method\":\"create\","
+                + "\"args\":[{\"x_note\":\"X\"}]}}");
+        eq(badCreate.statusCode(), 400);
+        isTrue(String.valueOf(Json.object(badCreate.body()).get("error"))
+                .contains("abstract model cannot hold records"));
+
+        HttpResponse<String> apply = post("/admin", "{\"action\":\"apply_mixin\","
+                + "\"model\":\"sale.order\",\"mixins\":[\"mail.thread\"]}");
+        eq(apply.statusCode(), 200);
+        eq(Json.object(apply.body()).get("generation"), 3);
+        Map<?, ?> so = (Map<?, ?>) ((Map<?, ?>) Json.object(post("/admin",
+                "{\"action\":\"get_models\"}").body()).get("models")).get("sale.order");
+        eq(so.get("abstract"), false);
+        eq(so.get("mixins"), List.of("mail.thread"));
+        eq(((Map<?, ?>) ((Map<?, ?>) so.get("fields")).get("x_note")).get("default"), "N/A");
+
+        HttpResponse<String> read = post("/jsonrpc", "{\"jsonrpc\":\"2.0\",\"method\":\"call_kw\","
+                + "\"params\":{\"model\":\"sale.order\",\"method\":\"read\","
+                + "\"args\":[[" + orderId + "],[\"x_note\"]]}}");
+        eq(((Map<?, ?>) ((List<?>) Json.object(read.body()).get("result")).get(0)).get("x_note"),
+                "N/A");
+
+        HttpResponse<String> abstractModel = post("/admin", "{\"action\":\"add_model\","
+                + "\"model\":\"x.abstract\",\"abstract\":true,\"fields\":[]}");
+        eq(abstractModel.statusCode(), 200);
+        eq(Json.object(abstractModel.body()).get("generation"), 4);
+        eq(((Map<?, ?>) Json.object(post("/admin", "{\"action\":\"get_fields\","
+                + "\"model\":\"x.abstract\"}").body())).get("abstract"), true);
+
+        HttpResponse<String> badApply = post("/admin", "{\"action\":\"apply_mixin\","
+                + "\"model\":\"sale.order\",\"mixins\":[\"res.partner\"]}");
+        eq(badApply.statusCode(), 400);
+        eq(Json.object(get("/health").body()).get("generation"), 4);
+    }
 }
