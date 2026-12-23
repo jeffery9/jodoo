@@ -23,8 +23,9 @@ addons/web/
 └── static/
     ├── index.html         # CSP shell with progressive surfaces and hydration block
     ├── app.css            # Self-contained responsive design system (light/dark)
-    ├── app.js             # Dependency-free browser client with hydration
-    ├── sdk/               # 14 framework-free semantic modules
+    ├── app.js             # Thin shell assembly, services and hash routing
+    ├── sdk/               # 15 framework-free semantic modules
+    ├── runtime/           # 13 component, registry, widget, view and addon-bridge modules
     └── wasm/
         └── domain.wasm    # Build-time WebAssembly MVP domain kernel
 
@@ -74,6 +75,8 @@ tests, local startup, and the container image.
 | :--- | :--- | :--- | :--- |
 | `/web`, `/web/` | GET/HEAD | `WebApp` + `SsrRenderer` | Server-rendered first screen (`text/html; charset=utf-8`) from `addons/web/static/index.html` with ACL-filtered launcher/menus/records and an inert `application/json` hydration payload |
 | `/web/app.css`, `/web/app.js` | GET/HEAD | `WebApp` | Addon static assets |
+| `/web/sdk/<name>.js` | GET/HEAD | `WebApp` | Semantic SDK modules from a strict 15-file whitelist |
+| `/web/runtime/<name>.js` | GET/HEAD | `WebApp` | Runtime component/view modules from a strict 13-file whitelist |
 | `/web/wasm/domain.wasm` | GET/HEAD | `WebApp` | Build-time WebAssembly MVP domain kernel (`application/wasm`) |
 | `/web/apps`, `/web/bootstrap` | GET/HEAD | `WebApp` | Installed applications, menu tree and addon asset list |
 | `/web/view` | GET/HEAD | `WebApp` | View descriptor with server-compiled semantic `ir` and visible fields for a model |
@@ -83,6 +86,7 @@ tests, local startup, and the container image.
 | `/web/dataset/search_read` | GET/HEAD | `WebClientProtocol` | Domain, fields, sort, limit, offset, `generation` |
 | `/web/dataset/load_views` | GET/HEAD | `WebClientProtocol` | View descriptors with server-compiled semantic `ir`, fields, filters, groupby, `generation` |
 | `/web/dataset/read_group` | GET/HEAD | `WebClientProtocol` | Grouped aggregate rows and `generation` |
+| `/web/dataset/onchange` | POST | `WebClientProtocol` + `OnchangeService` | Model `onchange` method chains and computed-field diffs with ACL filtering and `generation` |
 | `/web/dataset/call_kw` | POST | `WebClientProtocol` | `create`/`write`/`unlink`/`read`/`search`/`search_count`/`search_read`/`read_group`/`name_get`/`fields_get`/`load_menus`/`get_action`/`get_view`/`get_views` and `env.invoke` |
 | `/web/addons/<addon>/<path>` | GET/HEAD | `WebApp` + `AddonPackage` | Installed addon `static/` and `icons/icon.png` assets |
 
@@ -103,9 +107,12 @@ replacements.
 `addons/web/static/index.html` declares CSP `default-src 'self'; style-src 'self';
 script-src 'self'; img-src 'self' data:; connect-src 'self'`, an opaque white
 background, and the `tabs`, `notifications`, `view-switcher`, `search-bar`,
-`nav`, and `content` regions. `static/app.js` implements application launch,
-menu navigation, tab management, notifications, and list, form, search, kanban,
-graph, pivot, calendar, and dashboard views. `SearchManager` evaluates search
+`nav`, and `content` regions. `static/app.js` is a thin shell assembly layer:
+it launches the application, registers DI services and shell surfaces, installs
+`window.jodooBridge`, constructs `MenuTree`, routes hash links (including
+`menu_id`), manages tabs, notifications, debounced search and CSV downloads, and
+mounts views through `runtime.ViewBuilder`. All view rendering lives in
+`static/runtime/`. `SearchManager` evaluates search
 view filters (Odoo flat prefix domains, `<separator>` groups OR-ed within a
 group and AND-ed across groups, `default="1"`, `<field filter_domain>` text
 templates, `uid` substitution and filter contexts), groupby and numeric
@@ -118,9 +125,14 @@ buttons, required-field validation, Ctrl+S/Escape shortcuts, and many2one
 selectors populated from ACL-enforced `name_get` searches. `DisplayNames`
 batches `name_get` calls and caches relational labels for list, kanban, graph
 and pivot views; list grouping uses `read_group` with expandable group rows,
-and calendar renders the displayed month rather than a fixed date.
-All dynamic values pass through `escapeHtml` before DOM insertion; the graph
-view uses an inline SVG with an opaque white `<rect>` background.
+and calendar renders the displayed month rather than a fixed date. Form edits
+call `/web/dataset/onchange` through `sdk.OnchangeManager`, apply field diffs
+silently via `RecordProxy.setSilent`, discard stale responses and surface
+warnings. `runtime.ListView` exports a UTF-8 BOM CSV through the `download`
+event using the model filename; the notification center renders recent messages
+in the drawer. All dynamic values pass through `escapeHtml` before DOM
+insertion; the graph view uses an inline SVG with an opaque white `<rect>`
+background.
 
 `static/app.css` uses only local CSS custom properties and system fonts; no
 external URL or third-party library appears in any asset.
@@ -168,45 +180,65 @@ Two optional evolutions are **not implemented**: moving `/web`, `/web/apps`,
 `/web` prefix routes, leaving `WebApp` as a thin delegate); or merging the small
 `WebBackend` bridge into `WebApp` to reduce `src/jodoo/core/web/` to two classes.
 
-## 7. Semantic SDK and Layered Browser App
+## 7. Semantic SDK, Runtime and Layered Browser App
 
-The browser client follows the compiler/runtime split of the reference
-`odoo-client-sdk` (`packages/sdk` + `apps/web-client`), reimplemented in plain
-browser JavaScript with zero third-party libraries and no dynamic evaluation
-(`eval` / `new Function` are absent, so the strict CSP `script-src 'self'` holds).
+The browser client follows the three-layer split of the reference
+`odoo-client-sdk` (`packages/sdk` + `runtime` + `apps/web-client`), reimplemented
+in plain browser JavaScript with zero third-party libraries and no dynamic
+evaluation (`eval` / `new Function` are absent, so the strict CSP
+`script-src 'self'` holds).
 
 ```
 addons/web/static/
-├── index.html                 # Loads SDK modules in dependency order, then app.js
+├── index.html                 # Loads SDK, then runtime, then app.js in dependency order
 ├── app.css                    # Self-contained stylesheet
-├── app.js                     # Shell, workspace, view renderers, field widgets, boot
-└── sdk/                       # Framework-free semantic layers (window.jodooSDK)
-    ├── bus.js                 # EventBus: closed notification channel
-    ├── expr.js                # Expression: Python-like tokenizer, AST, evaluator
-    ├── domain.js              # Domain: parse / toRPC / parseString / evaluate (WASM-aware)
-    ├── wasm.js                # WasmDomain: WebAssembly kernel loader with JS fallback
-    ├── modifiers.js           # Modifier: compile + evaluate attrs/states/invisible/readonly/required
-    ├── arch.js                # ArchCompiler: server IR hydration / XML fallback, searchSpec + layout
-    ├── rpc.js                 # RPCClient + runAction + list query helper + typed errors
-    ├── session.js             # SessionManager: uid, context, generation
-    ├── orm.js                 # RecordProxy + DisplayNames (batch name_get cache)
-    ├── action.js              # ActionManager: action stack, server action execution, dispatcher
-    ├── registry.js            # Registry: safe-key component / field / renderer registries
-    ├── search.js              # SearchManager: search view domains, groupby, hash state
-    ├── shell.js               # ServiceContainer, ShellRegistry, CommandPalette, Drawer, Theme, Skeleton, EmptyState
-    └── loader.js              # ModuleLoader + Odoo-style define / require / patch / unpatch
+├── app.js                     # Thin shell assembly, services, routing and hydration
+├── sdk/                       # Framework-free semantic layers (window.jodooSDK)
+│   ├── bus.js                 # EventBus: closed notification channel
+│   ├── expr.js                # Expression: Python-like tokenizer, AST, evaluator
+│   ├── domain.js              # Domain: parse / toRPC / parseString / evaluate (WASM-aware)
+│   ├── wasm.js                # WasmDomain: WebAssembly kernel loader with JS fallback
+│   ├── modifiers.js           # Modifier: compile + evaluate attrs/states/invisible/readonly/required
+│   ├── arch.js                # ArchCompiler: server IR hydration / XML fallback, searchSpec + layout
+│   ├── rpc.js                 # RPCClient + runAction + list query helper + typed errors
+│   ├── session.js             # SessionManager: uid, context, generation
+│   ├── orm.js                 # RecordProxy + DisplayNames (batch name_get cache, setSilent)
+│   ├── onchange.js            # OnchangeManager: dataset onchange, stale guard, recursion bound
+│   ├── action.js              # ActionManager: action stack, server action execution, dispatcher
+│   ├── registry.js            # Registry: safe-key component / field / renderer registries
+│   ├── search.js              # SearchManager: search view domains, groupby, hash state
+│   ├── shell.js               # ServiceContainer, ShellRegistry, CommandPalette, Drawer, Theme, Skeleton, EmptyState
+│   └── loader.js              # ModuleLoader + Odoo-style define / require / patch / unpatch
+├── runtime/                   # Components, registries, widgets, views and addon bridge (window.jodooRuntime)
+│   ├── component.js           # Component: props, state, mount/unmount, delegated data-action, bus cleanup
+│   ├── registry.js            # RuntimeRegistry: ordered registries (view, widget, action, formatter, ...)
+│   ├── widgets.js             # Field widgets: html / read / format / register / get
+│   ├── view.js                # ViewComponent + ViewBuilder: IR, domain, aggregates, modifiers, buttons
+│   ├── shell.js               # SHELL_SURFACES, CORE_SHELL_SURFACES, takeover gate, ShellOutlet
+│   ├── menu.js                # MenuTree: flat menu map -> apps, subsections and actionable items
+│   ├── search-view.js         # SearchView: filters, groupby, groupby2, aggregate, page size
+│   ├── list-view.js           # ListView: sort, paging, grouping, aggregates, CSV export, object buttons
+│   ├── form-view.js           # FormView: grouped layout, reactive modifiers, onchange, validation
+│   ├── kanban-view.js         # KanbanView: grouped cards and object buttons
+│   ├── chart-view.js          # GraphView, PivotView, CalendarView, DashboardView
+│   ├── bridge.js              # installAddonBridge: window.jodooBridge with _queue flush
+│   └── index.js               # createViewBuilder + sdk.define("web.runtime", ...)
+└── wasm/
+    └── domain.wasm            # Build-time WebAssembly MVP domain kernel
 ```
 
-`WebApp.sdkAsset` serves `/web/sdk/<name>.js` from a strict fourteen-file whitelist
-under `addons/web/static/sdk/`, returning `application/javascript; charset=utf-8`
-or 404 for unknown modules. `index.html` loads the SDK scripts with `defer` in
-dependency order before `/web/app.js`; `window.jodooSDK` is the only channel
-between SDK and app. Dependency direction is one way: the semantic core
-(`bus`, `expr`, `domain`, `modifiers`, `arch`, `search`) has no RPC dependency; transport
-and state (`rpc`, `session`, `orm`, `action`, `registry`) consume the core;
-`loader.js` provides the Odoo-style module/patch layer; and `app.js` consumes
-all of them while exposing `window.jodoo` and `window.jodooComponents` unchanged
-for addon components such as `todo.board`.
+`WebApp.sdkAsset` serves `/web/sdk/<name>.js` from a strict fifteen-file whitelist
+and `WebApp.runtimeAsset` serves `/web/runtime/<name>.js` from a strict
+thirteen-file whitelist, both returning `application/javascript; charset=utf-8`
+or 404 for unknown modules. `index.html` loads the SDK scripts with `defer`
+first, then runtime modules, then `/web/app.js`; `window.jodooSDK` and
+`window.jodooRuntime` are the only channels between layers. Dependency direction
+is one way: the semantic core (`bus`, `expr`, `domain`, `modifiers`, `arch`,
+`search`) has no RPC dependency; transport and state (`rpc`, `session`, `orm`,
+`onchange`, `action`, `registry`) consume the core; `loader.js` provides the
+Odoo-style module/patch layer; `runtime` builds components and views on top of
+the SDK; and `app.js` assembles the shell while exposing `window.jodoo` and
+`window.jodooComponents` unchanged for addon components such as `todo.board`.
 
 `ViewIrCompiler` compiles each combined view `<arch>` into a semantic JSON IR on
 the server once per distinct arch string (bounded cache) and `ViewService.getView`
@@ -219,24 +251,31 @@ via `fromIr` / `hydrate` (compiling modifiers and directive metadata without
 object buttons, field order, search view filters/groupbys and grouped form
 layout from the IR, and `Modifier.evaluate` applies record-aware `invisible` /
 `readonly` / `required` modifiers before rendering and on every field change.
-View renderers (`list`, `form`, `search`, `kanban`, `graph`, `pivot`, `calendar`,
-`dashboard`) and field widgets are registered in `sdk.registry.renderer` and
-`sdk.registry.field`; form edits go through `RecordProxy` with dirty tracking,
-onchange hooks and `save()` delegation to `RPCClient.callKw`, while
-`DisplayNames` resolves relational labels through `name_get`.
+`runtime.ViewBuilder` mounts `search`, `list`, `form`, `kanban`, `graph`,
+`pivot`, `calendar` and `dashboard` components with a `renderToken` guard;
+`runtime.widgets` supplies field widgets; `ViewComponent` centralizes domain,
+aggregates, object buttons and CSV export. Form edits go through `RecordProxy`
+with dirty tracking, `save()` delegation to `RPCClient.callKw`, and
+`OnchangeManager` calling `/web/dataset/onchange` for model method chains and
+computed-field diffs, while `DisplayNames` resolves relational labels through
+`name_get`.
 
 `run-js-tests.sh` executes `test/js/*.test.js` with Node's built-in `node:test`
 and `node:assert` (no third-party packages) as the second stage of the unified
-`./run-tests.sh` gate. The suite loads the SDK against a minimal DOM/XML reader
-and covers expression/domain/modifier evaluation, server IR hydration and arch
-layout, RPC client, session, record proxy, display names, action manager, module
-loader and patching, search view semantics, shell services, the WebAssembly
+`./run-tests.sh` gate. `test/js/dom-harness.js` parses the real `index.html`,
+loads the real SDK, runtime and `app.js` scripts in order inside a zero-dependency
+DOM/event/fetch sandbox, and executes the browser application end to end
+(boot, navigation, form save, onchange, hydration, CSV export and notifications).
+The suite covers expression/domain/modifier evaluation, server IR hydration and
+arch layout, RPC client, session, record proxy, display names, onchange,
+action manager, module loader and patching, search view semantics, shell
+services, runtime components/registries/widgets/MenuTree/bridge, WebAssembly
 kernel, and browser asset contracts.
 
 **Boundaries**: QWeb directives are limited to `t-if`, `t-foreach` and `t-as`;
-there is no Vue/OWL runtime, WebSocket bus, or server-side `onchange` RPC
-pipeline; modifier evaluation and `RecordProxy` onchange hooks are client-side
-only.
+there is no Vue/OWL runtime, WebSocket bus, or runtime source compilation.
+Modifier evaluation is client-side only; onchange evaluation is server-side
+through `OnchangeService` with three-layer ACL filtering.
 
 ## 8. Odoo-style `define` and `patch`
 
@@ -272,7 +311,9 @@ the semantic SDK, with no build step and no dynamic code generation:
 | `web.app` | `window.jodoo` facade |
 | `web.bus`, `web.rpc`, `web.session`, `web.actions` | SDK singletons |
 | `web.registry` | `sdk.registry` (`field`, `renderer`, `action`) |
-| `web.fields`, `web.renderers` | Field widget and view renderer registries |
+| `web.fields`, `web.renderers` | `runtime.widgets` and `runtime.viewRegistry` |
+| `web.onchange` | `sdk.OnchangeManager` |
+| `web.runtime` | `window.jodooRuntime` |
 | `web.shell` | `{ services, shell, theme, palette, drawer }` |
 | `web.wasm` | `sdk.wasmDomain` WebAssembly kernel wrapper |
 | `web.core` | `{ bus, client, session, actions, registry }` |
@@ -333,6 +374,20 @@ JSON escapes `<`, `>`, `&`, U+2028 and U+2029 so no `</script>` breakout is poss
 `/web/bootstrap` calls, and reuses the SSR DOM through delegated `#apps` / `#nav` handlers
 and `bindHydratedDom`. If SSR fails (for example on an access error), the payload records
 `error` and the client falls back to the normal bootstrap path.
+
+**`apps/web-client` absorption**: `runtime/shell.js` defines
+`SHELL_SURFACES` and `CORE_SHELL_SURFACES`, an ordered `shellSurfaceRegistry`,
+`missingCoreShellSurfaces()` as the progressive takeover gate, `renderSurface`
+and `ShellOutlet` for fallback rendering; `app.boot()` warns when a core surface
+is missing. `runtime/menu.js` provides `MenuTree`, which parses Odoo's flat menu
+map into apps, subsections, actionable items and action-id lookups; `app.js`
+uses it for `menu_id` hash deep links. `runtime/bridge.js` installs
+`window.jodooBridge` with `_queue` flush, field/view/renderer/action/formatter/
+shell-surface registration, bus event helpers, action handler registration and
+`doActionButton`, and mirrors the bridge on `window.odoo.webclient` when present.
+`app.js` debounces `#search-input` by 300 ms before updating `SearchManager` and
+refreshing the active view, emits `download` events for CSV export, and renders
+a notification history drawer.
 
 **WebAssembly kernel**: `WasmAssembler` and `WasmKernelGenerator` in
 `src/jodoo/core/web/wasm/` build a 700-byte WebAssembly MVP binary purely with JDK 17 at

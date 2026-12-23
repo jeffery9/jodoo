@@ -1,11 +1,11 @@
-# Web Addon, Backend Web and Browser SDK
+# Web Addon, Backend Web, SDK and Runtime
 
 ## Physical Split
 
 - `addons/web/` is an Odoo-style addon discovered by `AddonPackage.discover()`:
   `manifest.toml`, `data/web_views.xml`, `static/index.html`, `static/app.css`, `static/app.js`,
-  `static/sdk/*.js`, and `static/wasm/domain.wasm`. It is installed and uninstalled through
-  `ModuleManager`.
+  `static/sdk/*.js`, `static/runtime/*.js`, and `static/wasm/domain.wasm`. It is installed and
+  uninstalled through `ModuleManager`.
 - `src/jodoo/core/web/` is the backend web layer containing `WebBackend`, `WebApp`,
   `WebClientProtocol`, `SsrRenderer`, and the `web/wasm/` assembler/generator. It holds no
   static resources; `WebBackend` and `WebApp` read shell assets through `AddonPackage`.
@@ -18,7 +18,8 @@ responses with `Reply.bytes()` and `contentType` so PNG icons pass through witho
 
 ## Semantic SDK (`addons/web/static/sdk/`)
 
-`index.html` loads all 14 modules with `defer` in dependency order, then `/web/app.js`:
+`index.html` loads all 15 modules with `defer` in dependency order, then the 13 runtime modules,
+then `/web/app.js`:
 
 | Module | Export |
 | :--- | :--- |
@@ -30,17 +31,40 @@ responses with `Reply.bytes()` and `contentType` so PNG icons pass through witho
 | `arch.js` | `ArchCompiler.compile(xml, ir)` / `fromIr` (server IR hydration, XML fallback), `buttons`, `fields`, `searchSpec`, `layout`, `walk` |
 | `rpc.js` | `RPCClient`, `RPCClient.list`, `JodooError`, `AccessError`, `ValidationError` |
 | `session.js` | `SessionManager` (uid, context, generation) |
-| `orm.js` | `RecordProxy` (dirty tracking, onchange hooks, `save`), `DisplayNames` (batch `name_get` cache) |
+| `orm.js` | `RecordProxy` (dirty tracking, `setSilent`, onchange hooks, `save`), `DisplayNames` (batch `name_get` cache) |
+| `onchange.js` | `OnchangeManager`: `/web/dataset/onchange`, stale response discard, recursion bound, warning events |
 | `action.js` | `ActionManager` (action stack, handler admission, dispatcher) |
 | `registry.js` | `Registry.category(...)` with safe keys (`field`, `renderer`, `action`) |
 | `search.js` | `SearchManager` (search view filters, separator groups, text domain, groupby, URL hash state) |
 | `shell.js` | `ServiceContainer`, `ShellRegistry`, `CommandPalette`, `Drawer`, `Theme`, `Skeleton`, `EmptyState` |
 | `loader.js` | `ModuleLoader` + Odoo-style `define` / `require` / `patch` / `unpatch` |
 
-`WebApp.sdkAsset` serves `/web/sdk/<name>.js` from a strict fourteen-file whitelist. CSP is
-`default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'`:
-no external URLs, no `eval(`, and no `new Function`. `window.jodooSDK` is the SDK channel;
-`window.jodoo` and `window.jodooComponents` remain the addon component contracts.
+`WebApp.sdkAsset` serves `/web/sdk/<name>.js` from a strict fifteen-file whitelist and
+`WebApp.runtimeAsset` serves `/web/runtime/<name>.js` from a strict thirteen-file whitelist.
+CSP is `default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:;
+connect-src 'self'`: no external URLs, no `eval(`, and no `new Function`. `window.jodooSDK`
+is the semantic SDK channel, `window.jodooRuntime` owns components and views, and
+`window.jodoo` / `window.jodooComponents` remain the addon component contracts.
+
+## Runtime (`addons/web/static/runtime/`)
+
+| Module | Export |
+| :--- | :--- |
+| `component.js` | `Component`: props, state, `mount`/`unmount`, delegated `data-action`, bus cleanup |
+| `registry.js` | `RuntimeRegistry`: sequence-ordered registries for components, views, widgets, renderers, actions, formatters, error handlers and shell surfaces |
+| `widgets.js` | Field widgets: `html` / `read` / `format` / `register` / `get` |
+| `view.js` | `ViewComponent` + `ViewBuilder`: IR fields, domain, aggregates, modifiers, object buttons |
+| `shell.js` | `SHELL_SURFACES`, `CORE_SHELL_SURFACES`, `missingCoreShellSurfaces`, `ShellOutlet` |
+| `menu.js` | `MenuTree`: flat Odoo menu map -> apps, subsections, actionable items, action-id lookup |
+| `search-view.js`, `list-view.js`, `form-view.js`, `kanban-view.js`, `chart-view.js` | Concrete view components (`search`, `list`, `form`, `kanban`, `graph`, `pivot`, `calendar`, `dashboard`) |
+| `bridge.js` | `installAddonBridge`: `window.jodooBridge` with `_queue` flush, registration, bus and action APIs |
+| `index.js` | `createViewBuilder` + `sdk.define("web.runtime", ...)` |
+
+`app.js` is a thin shell assembly layer: it registers core services and shell surfaces,
+installs `window.jodooBridge`, builds `MenuTree`, routes `menu_id` hash links, debounces
+`#search-input`, manages tabs, notifications and CSV downloads, and mounts views through
+`runtime.ViewBuilder`. `test/js/dom-harness.js` executes the real `index.html`, SDK, runtime
+and `app.js` inside a zero-dependency DOM/event/fetch sandbox.
 
 ## Shell Semantics and Verification
 
@@ -56,6 +80,15 @@ no external URLs, no `eval(`, and no `new Function`. `window.jodooSDK` is the SD
   `invisible`/`readonly`/`required` modifiers, required-field checks, Ctrl+S/Escape, and
   many2one selectors. `renderToken` discards stale async responses, and dataset GET
   responses report `generation` so registry replacements are detected.
+- Form edits trigger `/web/dataset/onchange` through `sdk.OnchangeManager`; returned field
+  diffs are applied silently via `RecordProxy.setSilent`, stale responses are discarded and
+  warnings are surfaced as notifications.
+- `runtime.ListView` exports a UTF-8 BOM CSV through the `download` event with the model
+  filename; the notification center renders recent messages in the drawer.
+- `runtime.MenuTree` parses flat Odoo menus into apps, subsections and actionable items, and
+  `app.js` resolves `menu_id` hash deep links through it. `runtime/shell.js` tracks core shell
+  surfaces with a progressive takeover gate; `runtime/bridge.js` installs `window.jodooBridge`
+  with `_queue` flush and action/bus delegation.
 - Dataset GET endpoints accept `views`, `fields`, `groupby` and `aggregates` as
   comma-separated strings or JSON arrays.
 - `run-js-tests.sh` runs `test/js/*.test.js` with Node's built-in `node:test` (no third-party
@@ -103,10 +136,10 @@ absent; the same API is exposed on `window.jodooSDK` and `window.jodoo`.
   from a per-target LIFO descriptor stack. `__proto__`, `prototype`, `constructor`, `__*`, and
   non-extensible targets are rejected.
 - `app.js` defines core modules: `web.app`, `web.bus`, `web.rpc`, `web.session`,
-  `web.actions`, `web.registry`, `web.fields`, `web.renderers`, `web.shell`, `web.wasm`,
-  `web.core`. Field widgets and
-  the seven view renderers (`list`, `form`, `kanban`, `graph`, `pivot`, `calendar`, `dashboard`)
-  are objects with methods, allowing patching without replacing the registry entry.
+  `web.onchange`, `web.actions`, `web.registry`, `web.fields`, `web.renderers`, `web.runtime`,
+  `web.shell`, `web.wasm`, `web.core`. `web.fields` and `web.renderers` point to
+  `runtime.widgets` and `runtime.viewRegistry`; field widgets and view components are
+  extensible through ordered registries without replacing the registry entry.
 
 ```js
 odoo.define("my_addon.field_patch", ["web.fields"], function (fields) {

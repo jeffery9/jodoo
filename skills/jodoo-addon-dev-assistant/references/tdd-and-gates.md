@@ -8,8 +8,8 @@ with the same `@Test("Given ...; when ...; then ...")` description. Register new
 classes in `test/jodoo/core/test/TestSuite.java`. Mirror production subsystems under
 `test/jodoo/core/<subsystem>/` for unit tests.
 
-Current baseline: 25 `.feature` files, 25 `*BddTest` classes, 279 BDD `@Test` cases,
-100 production classes, **587 PASS / 0 FAIL** Java cases and **28 PASS / 0 FAIL** JavaScript
+Current baseline: 25 `.feature` files, 25 `*BddTest` classes, 286 BDD `@Test` cases,
+101 production classes, **594 PASS / 0 FAIL** Java cases and **41 PASS / 0 FAIL** JavaScript
 tests in `./run-tests.sh`. Recompute these counts with:
 
 ```bash
@@ -24,7 +24,8 @@ echo "js=$(grep -h '^test(' test/js/*.test.js | wc -l)"
 ```bash
 ./run-tests.sh                                   # Compile src, addons, tests; run all cases
 bash -n run-server.sh && bash -n run-tests.sh && bash -n run-js-tests.sh  # Shell syntax
-for f in addons/web/static/app.js addons/web/static/sdk/*.js addons/*/static/src/js/*.js; do
+for f in addons/web/static/app.js addons/web/static/sdk/*.js \
+         addons/web/static/runtime/*.js addons/*/static/src/js/*.js; do
   node --check "$f" || exit 1
 done
 bash skills/jodoo-addon-dev-assistant/scripts/verify_addon.sh addons/<name>
