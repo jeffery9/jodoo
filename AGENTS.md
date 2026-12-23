@@ -6,7 +6,7 @@ Project codename **jodoo** (formerly `odoo-core-jvm`), Java root package `jodoo.
 
 ```bash
 cd /Users/jeffery/Downloads/rust-odoo/jodoo
-./run-tests.sh                                   # Compile src, generate the WASM kernel, run all 594 Java cases and 41 JavaScript tests
+./run-tests.sh                                   # Compile src, generate the WASM kernel, run all 597 Java cases and 46 JavaScript tests
 ./run-tests.sh --filter ExprDomainTest --stack   # Filter by class/method name, print full stack traces
 ./run-tests.sh --list                            # List all test cases
 ./run-tests.sh --quiet --json out-test/report.json
@@ -90,7 +90,7 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 
 28. **Odoo module lifecycle alignment**: `ModuleManifest` carries `installable`, `sequence`, `icon`, `demo` rows and `ModuleHook` callbacks; `ModuleGraph.order` resolves dependencies topologically with a sequence/name tie-break, while `ModuleManager` enforces `installable` and `excludes`, runs `preInit`/`postInit`/`uninstall` hooks around data loading, skips `noupdate` rows on upgrade, loads demo data on demand via `installDemo`, and deletes records of models owned by a module on uninstall; `AddonPackage.manifest` reads these standard keys from `manifest.toml` and `AddonCode` inherits `ModuleHook`, so hooks are compiled Java callbacks with no Python execution; `ir.module.module` projects `uninstallable`/`sequence`/`icon` and `/web/apps` exposes the real icon URL, author, license and version; compiled `AddonCode` classes stay unresolved during discovery and are loaded only on install/upgrade/uninstall, while `ModuleManager.restore(store)` restores persisted `ir.module.module` states so on-demand enablement survives a restart and an explicitly disabled `auto_install` module is not re-enabled.
 
-## 4. Test Plan (33 Subsystems + 25 Gherkin Specifications, 594 Cases + 41 JavaScript Tests)
+## 4. Test Plan (33 Subsystems + 25 Gherkin Specifications, 597 Cases + 46 JavaScript Tests)
 
 | Test Class | Coverage Boundary |
 | :--- | :--- |

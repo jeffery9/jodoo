@@ -54,17 +54,21 @@ is the semantic SDK channel, `window.jodooRuntime` owns components and views, an
 | `registry.js` | `RuntimeRegistry`: sequence-ordered registries for components, views, widgets, renderers, actions, formatters, error handlers and shell surfaces |
 | `widgets.js` | Field widgets: `html` / `read` / `format` / `register` / `get` |
 | `view.js` | `ViewComponent` + `ViewBuilder`: IR fields, domain, aggregates, modifiers, object buttons |
-| `shell.js` | `SHELL_SURFACES`, `CORE_SHELL_SURFACES`, `missingCoreShellSurfaces`, `ShellOutlet` |
+| `shell.js` | `SHELL_SURFACES`, `CORE_SHELL_SURFACES`, `missingCoreShellSurfaces`, `ShellOutlet` / `installShellOutlets`, `resolveViewSurface` / `resolveClientActionSurface`, `buildFallbackUrl` / `handoffToFallback`, `NotificationCenter`, `extractSessionState` |
 | `menu.js` | `MenuTree`: flat Odoo menu map -> apps, subsections, actionable items, action-id lookup |
 | `search-view.js`, `list-view.js`, `form-view.js`, `kanban-view.js`, `chart-view.js` | Concrete view components (`search`, `list`, `form`, `kanban`, `graph`, `pivot`, `calendar`, `dashboard`) |
 | `bridge.js` | `installAddonBridge`: `window.jodooBridge` with `_queue` flush, registration, bus and action APIs |
 | `index.js` | `createViewBuilder` + `sdk.define("web.runtime", ...)` |
 
-`app.js` is a thin shell assembly layer: it registers core services and shell surfaces,
-installs `window.jodooBridge`, builds `MenuTree`, routes `menu_id` hash links, debounces
-`#search-input`, manages tabs, notifications and CSV downloads, and mounts views through
-`runtime.ViewBuilder`. `test/js/dom-harness.js` executes the real `index.html`, SDK, runtime
-and `app.js` inside a zero-dependency DOM/event/fetch sandbox.
+`app.js` is a thin shell assembly layer: it registers core services, mounts `ShellOutlet`
+on the `[data-shell-surface]` regions, installs `window.jodooBridge`, builds `MenuTree`,
+routes `menu_id` hash links, debounces `#search-input`, gates boot on
+`missingCoreShellSurfaces()`, falls back on unimplemented view/action surfaces, manages
+tabs, typed notifications and CSV downloads, and mounts views through `runtime.ViewBuilder`.
+`WebApp` emits `X-WebClient-Shell: jodoo`, HTTP CSP with `frame-ancestors 'self'`,
+`X-Content-Type-Options: nosniff`, and `Cache-Control` (`no-store` for shell/API,
+`no-cache` for static assets). `test/js/dom-harness.js` executes the real `index.html`,
+SDK, runtime and `app.js` inside a zero-dependency DOM/event/fetch sandbox.
 
 ## Shell Semantics and Verification
 

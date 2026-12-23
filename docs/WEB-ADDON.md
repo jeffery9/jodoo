@@ -376,18 +376,32 @@ and `bindHydratedDom`. If SSR fails (for example on an access error), the payloa
 `error` and the client falls back to the normal bootstrap path.
 
 **`apps/web-client` absorption**: `runtime/shell.js` defines
-`SHELL_SURFACES` and `CORE_SHELL_SURFACES`, an ordered `shellSurfaceRegistry`,
-`missingCoreShellSurfaces()` as the progressive takeover gate, `renderSurface`
-and `ShellOutlet` for fallback rendering; `app.boot()` warns when a core surface
-is missing. `runtime/menu.js` provides `MenuTree`, which parses Odoo's flat menu
-map into apps, subsections, actionable items and action-id lookups; `app.js`
-uses it for `menu_id` hash deep links. `runtime/bridge.js` installs
-`window.jodooBridge` with `_queue` flush, field/view/renderer/action/formatter/
-shell-surface registration, bus event helpers, action handler registration and
-`doActionButton`, and mirrors the bridge on `window.odoo.webclient` when present.
-`app.js` debounces `#search-input` by 300 ms before updating `SearchManager` and
-refreshing the active view, emits `download` events for CSV export, and renders
-a notification history drawer.
+`SHELL_SURFACES` and `CORE_SHELL_SURFACES`, an ordered `shellSurfaceRegistry`
+with core surfaces declared as `native` before the bridge flushes queued addon
+overrides, `missingCoreShellSurfaces()` as the progressive takeover gate, and
+`ShellOutlet` bound by `installShellOutlets` to the eight `[data-shell-surface]`
+regions of `index.html`. Native surfaces leave the existing DOM untouched, addon
+surfaces take over the region by sequence, and unimplemented surfaces render a
+`data-surface-fallback` notice with `data-fallback-reason` and a manual handoff
+link. `resolveViewSurface` (`tree` -> `list`) and `resolveClientActionSurface`
+drive view/action fallback notices; `buildFallbackUrl`, `isFallbackRequested` and
+`handoffToFallback` carry the `webclient=core` marker with a 5-second session
+loop guard. `app.boot()` blocks takeover entirely when a core surface is missing.
+`NotificationCenter` tracks typed unread entries with `markAllAsRead` / `clearAll`,
+and `extractSessionState` normalizes company, currencies, user context, CSRF token
+and `home_action_id` from `/web/session`. `WebApp` emits `X-WebClient-Shell: jodoo`,
+an HTTP `Content-Security-Policy` with `frame-ancestors 'self'`,
+`X-Content-Type-Options: nosniff`, `Cache-Control: no-store` for shell/API responses
+and `Cache-Control: no-cache` for static assets. `runtime/menu.js` provides
+`MenuTree`, which parses Odoo's flat menu map into apps, subsections, actionable
+items and action-id lookups; `app.js` uses it for `menu_id` hash deep links.
+`runtime/bridge.js` installs `window.jodooBridge` with `_queue` flush,
+field/view/renderer/action/formatter/shell-surface registration, bus event helpers,
+action handler registration, `doActionButton`, and shell surface/view/action
+resolution plus `fallbackToNative`, mirroring the bridge on `window.odoo.webclient`
+when present. `app.js` debounces `#search-input` by 300 ms before updating
+`SearchManager` and refreshing the active view, emits `download` events for CSV
+export, and renders a notification history drawer.
 
 **WebAssembly kernel**: `WasmAssembler` and `WasmKernelGenerator` in
 `src/jodoo/core/web/wasm/` build a 700-byte WebAssembly MVP binary purely with JDK 17 at
