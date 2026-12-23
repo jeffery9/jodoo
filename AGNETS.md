@@ -1,11 +1,11 @@
-# AGNETS.md — odoo-core-jvm Agent 指南
+# AGNETS.md — jodoo Agent 指南
 
-本目录是**纯 Java + JVM 的最小 Odoo core 原型**：JDK 17、零第三方依赖（仅 `java.*` 与 `com.sun.net.httpserver`），用于验证「不生成模型 Java 类、模型可在运行时动态演进」的可行性。
+项目代号 **jodoo**（原 `odoo-core-jvm`），Java 根包 `jodoo.core`。本目录是**纯 Java + JVM 的最小 Odoo core 原型**：JDK 17、零第三方依赖（仅 `java.*` 与 `com.sun.net.httpserver`），用于验证「不生成模型 Java 类、模型可在运行时动态演进」的可行性。
 
 ## 1. 唯一验证入口
 
 ```bash
-cd /Users/jeffery/Downloads/rust-odoo/odoo-core-jvm
+cd /Users/jeffery/Downloads/rust-odoo/jodoo
 ./run-tests.sh                                   # 编译 src + test，运行全套 65 用例
 ./run-tests.sh --filter ExprDomainTest --stack   # 按类名/方法名过滤，打印完整异常堆栈
 ./run-tests.sh --list                            # 列出全部用例
@@ -15,9 +15,9 @@ cd /Users/jeffery/Downloads/rust-odoo/odoo-core-jvm
 等价手工命令：
 
 ```bash
-javac -d out src/odoo/core/*.java
+javac -d out src/jodoo/core/*.java
 javac -d out-test -cp out $(find test -name '*.java')
-java -cp out:out-test odoo.core.test.TestRunner [options]
+java -cp out:out-test jodoo.core.test.TestRunner [options]
 ```
 
 **约束**：任何生产代码改动都必须运行 `./run-tests.sh` 并确认全绿；新增行为必须补对应单测并在 `TestSuite.CLASSES` 注册。生产 `src/` 下不放 `main` 演示或自检入口，验证职责统一由 `TestRunner` 承担。
@@ -26,8 +26,8 @@ java -cp out:out-test odoo.core.test.TestRunner [options]
 
 | 路径 | 职责 |
 | :--- | :--- |
-| `src/odoo/core/` | 17 个生产类，按元数据 / 运行时 / 表达式 / 存储 / 编解码 / HTTP 分层 |
-| `test/odoo/core/test/` | 零依赖 JUnit 风格框架（`Test`/`Before`/`After`/`Assert`/`TestRunner`/`Fixtures`/`TestSuite`）与 7 个测试类 |
+| `src/jodoo/core/` | 17 个生产类，按元数据 / 运行时 / 表达式 / 存储 / 编解码 / HTTP 分层 |
+| `test/jodoo/core/test/` | 零依赖 JUnit 风格框架（`Test`/`Before`/`After`/`Assert`/`TestRunner`/`Fixtures`/`TestSuite`）与 7 个测试类 |
 | `run-tests.sh` | 一键编译与测试入口 |
 | `out/`、`out-test/` | 编译产物与 JSON 报告 `out-test/report.json`，不纳入手工编辑 |
 

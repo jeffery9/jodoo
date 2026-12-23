@@ -1,0 +1,178 @@
+package jodoo.core.test;
+
+import jodoo.core.Domain;
+import jodoo.core.Env;
+import jodoo.core.Expr;
+import jodoo.core.Registry;
+
+import java.util.List;
+import java.util.Map;
+
+import static jodoo.core.test.Assert.*;
+
+/** Runtime expression language and Odoo-style prefix domain evaluator. */
+public class ExprDomainTest {
+    private Fixtures.Runtime rt;
+    private Env env;
+    private int acme, order, line1, line2;
+
+    @Before
+    public void setup() throws Exception {
+        rt = Fixtures.base();
+        env = rt.env();
+        acme = Fixtures.partner(env, "Acme");
+        order = Fixtures.order(env, "SO-1", acme);
+        line1 = env.create("sale.order.line",
+                Map.of("order_id", order, "product_name", "A", "qty", 2, "price", 5.0));
+        line2 = env.create("sale.order.line",
+                Map.of("order_id", order, "product_name", "B", "qty", 3, "price", 7.0));
+        flushQuietly();
+    }
+
+    private void flushQuietly() throws Exception {
+        // Existing Env already flushed on create; recompute for explicitness.
+        env.flush();
+    }
+
+    private Object eval(String src) {
+        return Expr.parse(src).eval(env, "sale.order", order);
+    }
+
+    private Object evalLine(String src) {
+        return Expr.parse(src).eval(env, "sale.order.line", line1);
+    }
+
+    @Test("literals preserve type and integer-valued numbers")
+    public void literals() {
+        eq(eval("42"), 42);
+        eq(eval("3.5"), 3.5);
+        eq(eval("'hello'"), "hello");
+        eq(eval("\"world\""), "world");
+        eq(eval("true"), Boolean.TRUE);
+        eq(eval("false"), Boolean.FALSE);
+        isNull(eval("null"));
+    }
+
+    @Test("arithmetic supports precedence, string concatenation and divide by zero")
+    public void arithmetic() {
+        numEq(eval("1 + 2 * 3"), 7);
+        numEq(eval("(1 + 2) * 3"), 9);
+        numEq(eval("10 - 3 - 2"), 5);
+        numEq(evalLine("-qty"), -2);
+        numEq(eval("10 / 4"), 2.5);
+        numEq(eval("10 / 0"), 0.0);
+        eq(eval("'SO-' + name"), "SO-SO-1");
+        numEq(evalLine("qty * price"), 10.0);
+    }
+
+    @Test("comparison and boolean operators follow precedence")
+    public void comparisonAndLogic() {
+        eq(eval("1 == 1"), true);
+        eq(eval("1 = 1"), true);
+        eq(eval("1 != 2"), true);
+        eq(eval("2 > 1"), true);
+        eq(eval("2 >= 2"), true);
+        eq(eval("1 < 2"), true);
+        eq(eval("1 <= 1"), true);
+        eq(eval("name == 'SO-1'"), true);
+        eq(eval("null == null"), true);
+        eq(eval("null != 1"), true);
+        eq(eval("null > 1"), false);
+        eq(eval("true and false or true"), true);
+        eq(eval("true || false && false"), true);
+        eq(eval("not false"), true);
+        eq(eval("not (1 == 1)"), false);
+    }
+
+    @Test("field paths reach related records and multi-valued relations")
+    public void fieldPaths() {
+        eq(eval("partner_id.name"), "Acme");
+        eq(eval("order_line_ids"), List.of(line1, line2));
+        eq(eval("state"), "draft");
+        isNull(eval("partner_id.ghost"));
+    }
+
+    @Test("built-in functions aggregate collections and branch")
+    public void functions() {
+        numEq(eval("sum(order_line_ids.subtotal)"), 31.0);
+        eq(eval("count(order_line_ids)"), 2);
+        eq(eval("len(order_line_ids)"), 2);
+        eq(eval("len(name)"), 4);
+        eq(eval("len(null)"), 0);
+        numEq(eval("abs(-5)"), 5);
+        numEq(eval("min(order_line_ids.qty)"), 2.0);
+        numEq(eval("max(order_line_ids.qty)"), 3.0);
+        numEq(eval("min(null)"), 0.0);
+        numEq(eval("max(null)"), 0.0);
+        eq(eval("if(state == 'draft', 'open', 'closed')"), "open");
+        eq(eval("if(state == 'done', 'open', 'closed')"), "closed");
+    }
+
+    @Test("syntax errors are reported deterministically")
+    public void syntaxErrors() {
+        throwsOf(IllegalArgumentException.class, () -> Expr.parse("(1 + 2"));
+        throwsOf(IllegalArgumentException.class, () -> eval("bogus(1)"));
+        throwsOf(IllegalArgumentException.class, () -> Expr.parse("* 3"));
+        throwsOf(IllegalArgumentException.class, () -> Expr.parse("1 2"));
+        throwsOf(IndexOutOfBoundsException.class, () -> eval("if(false, 1)"));
+    }
+
+    @Test("empty domain matches all records and leaf operators behave as specified")
+    public void domainLeaves() {
+        isTrue(Domain.match(env, "sale.order", order, null));
+        isTrue(Domain.match(env, "sale.order", order, List.of()));
+        isTrue(Domain.match(env, "sale.order", order, List.of(List.of("name", "=", "SO-1"))));
+        isTrue(Domain.match(env, "sale.order", order, List.of(List.of("name", "==", "SO-1"))));
+        isTrue(Domain.match(env, "sale.order", order, List.of(List.of("name", "!=", "SO-2"))));
+        isTrue(Domain.match(env, "sale.order", order, List.of(List.of("name", "<>", "SO-2"))));
+        isTrue(Domain.match(env, "sale.order", order, List.of(List.of("amount_total", ">", 30))));
+        isTrue(Domain.match(env, "sale.order", order, List.of(List.of("amount_total", ">=", 31))));
+        isTrue(Domain.match(env, "sale.order", order, List.of(List.of("amount_total", "<", 32))));
+        isTrue(Domain.match(env, "sale.order", order, List.of(List.of("amount_total", "<=", 31))));
+        isTrue(Domain.match(env, "sale.order", order, List.of(List.of("name", "in", List.of("SO-1", "SO-2")))));
+        isTrue(Domain.match(env, "sale.order", order, List.of(List.of("name", "not in", List.of("SO-2")))));
+        isTrue(Domain.match(env, "sale.order", order, List.of(List.of("name", "ilike", "so-"))));
+        isFalse(Domain.match(env, "sale.order", order, List.of(List.of("name", "not in", List.of("SO-1")))));
+    }
+
+    @Test("prefix & | ! compose nested expressions")
+    public void prefixOperators() {
+        isTrue(Domain.match(env, "sale.order", order, List.of("&",
+                List.of("state", "=", "draft"), List.of("amount_total", ">", 30))));
+        isFalse(Domain.match(env, "sale.order", order, List.of("&",
+                List.of("state", "=", "draft"), List.of("amount_total", ">", 100))));
+        isTrue(Domain.match(env, "sale.order", order, List.of("|",
+                List.of("state", "=", "done"), List.of("name", "=", "SO-1"))));
+        isTrue(Domain.match(env, "sale.order", order, List.of("!",
+                List.of("state", "=", "done"))));
+        isTrue(Domain.match(env, "sale.order", order, List.of("&", "|",
+                List.of("state", "=", "done"), List.of("state", "=", "draft"),
+                "!", List.of("name", "=", "SO-9"))));
+    }
+
+    @Test("dot-path domains use any-match over relational collections")
+    public void dotPathDomain() {
+        isTrue(Domain.match(env, "sale.order", order,
+                List.of(List.of("order_line_ids.product_name", "=", "B"))));
+        isTrue(Domain.match(env, "sale.order", order,
+                List.of(List.of("partner_id.name", "ilike", "acme"))));
+        isFalse(Domain.match(env, "sale.order", order,
+                List.of(List.of("order_line_ids.product_name", "=", "Z"))));
+    }
+
+    @Test("malformed domains and unsupported operators are rejected")
+    public void domainErrors() {
+        throwsOf(IllegalArgumentException.class, () -> Domain.match(env, "sale.order", order, List.of("&")));
+        throwsOf(IllegalArgumentException.class, () -> Domain.match(env, "sale.order", order, List.of("!")));
+        throwsOf(IllegalArgumentException.class,
+                () -> Domain.match(env, "sale.order", order, List.of(List.of("name", "="))));
+        throwsOf(IllegalArgumentException.class,
+                () -> Domain.match(env, "sale.order", order, List.of(List.of("name", "like", "SO"))));
+    }
+
+    @Test("computed aggregate rank is strictly above its dependency")
+    public void aggregateRank() {
+        Registry reg = rt.reg();
+        isTrue(reg.rankOf("sale.order", "amount_total") > reg.rankOf("sale.order.line", "subtotal"));
+    }
+}
