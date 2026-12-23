@@ -398,15 +398,30 @@ public final class Env {
         return out;
     }
 
-    /** Odoo name_search: ilike on _rec_name, constrained by an optional domain. */
+    /** Odoo name_search: ilike on _rec_names_search / _rec_name, constrained by an optional domain. */
     public List<Map<String, Object>> nameSearch(String model, String needle,
                                                 List<Object> domain, int limit) {
         Model m = requireConcrete(model);
-        String rec = m.recName;
+        List<String> searchFields = m.recNamesSearch.isEmpty()
+                ? List.of(m.recName) : m.recNamesSearch;
         List<Object> base = domain == null ? new ArrayList<>() : new ArrayList<>(domain);
-        if (needle != null && !needle.isBlank() && m.fields.containsKey(rec)) {
-            if (!base.isEmpty()) base.add(0, "&");
-            base.add(List.of(rec, "ilike", needle));
+        if (needle != null && !needle.isBlank()) {
+            List<List<Object>> leaves = new ArrayList<>();
+            for (String f : searchFields)
+                if (m.fields.containsKey(f)) leaves.add(List.of(f, "ilike", needle));
+            if (!leaves.isEmpty()) {
+                List<Object> any = new ArrayList<>();
+                for (int i = 1; i < leaves.size(); i++) any.add("|");
+                for (List<Object> leaf : leaves) any.add(leaf);
+                if (base.isEmpty()) base = any;
+                else {
+                    List<Object> combined = new ArrayList<>();
+                    combined.add("&");
+                    combined.addAll(base);
+                    combined.add(any.size() == 1 ? any.get(0) : any);
+                    base = combined;
+                }
+            }
         }
         Query q = Query.of().domain(base);
         if (limit > 0) q = q.limit(limit);

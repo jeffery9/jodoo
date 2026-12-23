@@ -24,7 +24,7 @@ public class MetadataTest {
         isFalse(FieldType.CHAR.isRelational());
         isFalse(FieldType.SELECTION.isRelational());
         throwsOf(IllegalArgumentException.class, () -> FieldType.parse(null));
-        throwsOf(IllegalArgumentException.class, () -> FieldType.parse("binary"));
+        throwsOf(IllegalArgumentException.class, () -> FieldType.parse("bogus_type"));
     }
 
     @Test("field names require lowercase snake_case and compute implies readonly")

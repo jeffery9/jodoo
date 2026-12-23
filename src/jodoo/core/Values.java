@@ -98,7 +98,8 @@ public final class Values {
             case INTEGER -> ((Number) v).intValue();
             case FLOAT -> ((Number) v).doubleValue();
             case BOOLEAN -> Values.bool(v);
-            case CHAR, TEXT, DATE, SELECTION -> v.toString();
+            case CHAR, TEXT, HTML, DATE, DATETIME, SELECTION, BINARY, IMAGE -> v.toString();
+            case JSON -> v;
             case MANY2ONE -> idsOf(v).stream().findFirst().orElse(null);
             case ONE2MANY, MANY2MANY -> idsOf(v);
             case REFERENCE -> {
@@ -113,7 +114,8 @@ public final class Values {
         return switch (t) {
             case INTEGER, FLOAT -> v instanceof Number;
             case BOOLEAN -> v instanceof Boolean;
-            case CHAR, TEXT, DATE, SELECTION -> v instanceof String;
+            case CHAR, TEXT, HTML, DATE, DATETIME, SELECTION, BINARY, IMAGE -> v instanceof String;
+            case JSON -> true;
             case MANY2ONE -> v instanceof Number || v instanceof Collection<?>;
             case ONE2MANY, MANY2MANY -> v instanceof Collection<?> || v instanceof Number;
             case REFERENCE -> v instanceof String

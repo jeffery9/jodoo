@@ -54,6 +54,7 @@ public final class Registry {
         final List<String> mods = new ArrayList<>();
         final List<String> inherit = new ArrayList<>();
         String recName;
+        final List<String> recNamesSearch = new ArrayList<>();
         boolean abstractModel;
 
         Effective(String target) { this.target = target; }
@@ -100,6 +101,7 @@ public final class Registry {
         e.delegates.putAll(d.delegates);
         e.mods.add(d.module);
         e.recName = d.recName;
+        e.recNamesSearch.addAll(d.recNamesSearch);
         e.abstractModel = d.abstractModel;
         if (!d.isExtension()) e.inherit.addAll(d.inherit);
         return e;
@@ -179,6 +181,7 @@ public final class Registry {
         addAllUnique(acc.mods, part.mods);
         addAllUnique(acc.inherit, part.inherit);
         if (part.recName != null) acc.recName = part.recName;
+        addAllUnique(acc.recNamesSearch, part.recNamesSearch);
     }
 
     private void addAllUnique(List<String> into, List<String> from) {
@@ -189,6 +192,7 @@ public final class Registry {
         Model m = ensureModel(e.target);
         m.abstractModel |= e.abstractModel;
         if (e.recName != null) m.recName = e.recName;
+        addAllUnique(m.recNamesSearch, e.recNamesSearch);
         addAllUnique(m.mods, e.mods);
         addAllUnique(m.inherit, e.inherit);
         for (FieldDef f : e.fields.values()) {

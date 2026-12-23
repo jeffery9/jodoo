@@ -22,6 +22,7 @@ public final class ModelDef {
     public final String name;   // "" = pure extension of inherit[0]
     public final List<String> inherit;
     public final String recName;       // Odoo _rec_name for name_get / name_search
+    public final List<String> recNamesSearch; // Odoo _rec_names_search additional search fields
     public final boolean abstractModel; // Odoo AbstractModel / mixin
     public final Map<String, String> delegates;
     public final List<FieldDef> fields;
@@ -33,6 +34,7 @@ public final class ModelDef {
         this.name = b.name;
         this.inherit = List.copyOf(b.inherit);
         this.recName = b.recName;
+        this.recNamesSearch = List.copyOf(b.recNamesSearch);
         this.abstractModel = b.abstractModel;
         this.delegates = Map.copyOf(b.delegates);
         this.fields = List.copyOf(b.fields);
@@ -72,6 +74,7 @@ public final class ModelDef {
         Builder b = new Builder(module, name);
         b.inherit.addAll(inherit);
         b.recName = recName;
+        b.recNamesSearch.addAll(recNamesSearch);
         b.abstractModel = abstractModel;
         b.delegates.putAll(delegates);
         b.fields.addAll(fields);
@@ -85,6 +88,7 @@ public final class ModelDef {
         Builder b = new Builder(module, name);
         b.inherit.addAll(inherit);
         b.recName = recName;
+        b.recNamesSearch.addAll(recNamesSearch);
         b.abstractModel = abstractModel;
         b.delegates.putAll(delegates);
         b.fields.addAll(fields);
@@ -98,6 +102,7 @@ public final class ModelDef {
         private final String name;
         private final List<String> inherit = new ArrayList<>();
         private String recName;
+        private final List<String> recNamesSearch = new ArrayList<>();
         private boolean abstractModel;
         private final Map<String, String> delegates = new LinkedHashMap<>();
         private final List<FieldDef> fields = new ArrayList<>();
@@ -112,6 +117,11 @@ public final class ModelDef {
         public Builder abstractModel(boolean v) { abstractModel = v; return this; }
         public Builder mixin() { return abstractModel(true); }
         public Builder recName(String v) { recName = v; return this; }
+        public Builder recNamesSearch(String... v) {
+            recNamesSearch.clear();
+            recNamesSearch.addAll(List.of(v));
+            return this;
+        }
         public Builder delegate(String model, String m2oField) { delegates.put(model, m2oField); return this; }
         /** Odoo _inherits spelling; alias of delegate(model, m2oField). */
         public Builder inherits(String model, String m2oField) { return delegate(model, m2oField); }
@@ -130,7 +140,7 @@ public final class ModelDef {
         public boolean isEmpty() {
             return fields.isEmpty() && methods.isEmpty() && constraints.isEmpty()
                     && delegates.isEmpty() && inherit.isEmpty()
-                    && recName == null && !abstractModel;
+                    && recName == null && recNamesSearch.isEmpty() && !abstractModel;
         }
 
         public ModelDef build() {

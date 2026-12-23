@@ -14,6 +14,7 @@ public final class Model {
     public final Map<String, String> inherits = new LinkedHashMap<>(); // Odoo _inherits: delegate -> m2o
     public boolean abstractModel;                                     // Odoo AbstractModel (mixin)
     public String recName = "name";                                   // Odoo _rec_name
+    public final List<String> recNamesSearch = new ArrayList<>();     // Odoo _rec_names_search
     final List<String> mixins = new ArrayList<>();                   // abstract parents in inherit chain
     final Map<String, List<Layer>> methods = new LinkedHashMap<>();
     final List<Constraint> constraints = new ArrayList<>();
