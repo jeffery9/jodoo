@@ -12,6 +12,7 @@
       if (this.controlPanel) this.add(this.controlPanel);
       this.hosts = {};
       this.action = null;
+      this.inlineForm = false;
       this.token = 0;
     }
 
@@ -82,6 +83,7 @@
       const dataset = props.dataset;
       const search = props.search;
       if (!store || !viewBuilder || !dataset || !search) return Promise.resolve(null);
+      if (this.inlineForm) this.closeForm(false);
       this.token = gate && typeof gate.next === "function" ? gate.next("view") : ++this.token;
       const token = this.token;
       if (props.viewStore)
@@ -146,15 +148,74 @@
         }
         return null;
       }
+      if (this.inlineForm) this.closeForm(false);
       if (store) store.set("viewType", viewType);
       if (this.props.chrome) this.props.chrome.refresh();
       return this.renderActiveView();
+    }
+
+    /** Odoo inline form sheet: replaces the workspace content, keeping the control panel. */
+    openForm(model, id) {
+      const props = this.props;
+      const content = this.hosts.content;
+      if (!content || !props.formBuilder) return null;
+      if (this.inlineForm) this.closeForm(false);
+      const store = props.store;
+      const ctx = typeof props.viewContext === "function" ? props.viewContext() : {};
+      ctx.model = model || (store && store.get("model"));
+      ctx.resId = id || null;
+      ctx.inline = true;
+      ctx.dialog = false;
+      ctx.onFormClose = () => this.closeForm(false);
+      ctx.onFormTitle = (title) => {
+        if (!this.inlineForm || !this.controlPanel || !title) return;
+        const action = store && store.get("actionName");
+        this.controlPanel.update({ title: action ? action + " / " + title : title });
+      };
+      content.classList.add("o_form_sheet_container");
+      if (props.viewBuilder) props.viewBuilder.destroy();
+      this.inlineForm = true;
+      if (store) {
+        store.set("formMode", "edit");
+        store.set("formResId", id || null);
+      }
+      if (this.controlPanel) this.controlPanel.update({
+        mode: "edit",
+        form: true,
+        title: (store && store.get("actionName")) || ctx.model || ""
+      });
+      return props.formBuilder.mount("form", ctx, content);
+    }
+
+    /** Leaves inline form mode without touching the modal dialog used by target=new actions. */
+    closeForm(rerender) {
+      if (!this.inlineForm) return null;
+      this.inlineForm = false;
+      if (this.props.formBuilder) this.props.formBuilder.destroy();
+      if (this.hosts.content) this.hosts.content.classList.remove("o_form_sheet_container");
+      const store = this.props.store;
+      if (store) {
+        store.set("formMode", "read");
+        store.set("formResId", null);
+      }
+      if (this.controlPanel) this.controlPanel.update({
+        mode: "read",
+        form: false,
+        title: (store && (store.get("actionName") || store.get("model"))) || ""
+      });
+      return rerender === false ? null : this.renderActiveView();
     }
 
     renderActiveView(renderSearch) {
       const props = this.props;
       const store = props.store;
       if (!store || !store.get("model")) return null;
+      if (this.inlineForm) {
+        if (this.controlPanel) this.controlPanel.update({ total: store.get("total") });
+        if (renderSearch !== false && props.searchView) props.searchView.render();
+        this.refreshCog();
+        return props.formBuilder ? props.formBuilder.current() : null;
+      }
       if (typeof props.syncSearchState === "function") props.syncSearchState();
       if (typeof props.encodeHash === "function") props.encodeHash();
       const viewType = store.get("viewType");
@@ -186,6 +247,7 @@
     }
 
     close() {
+      if (this.inlineForm) this.closeForm(false);
       if (this.props.viewStore)
         this.props.viewStore.patch({ records: [], total: 0, expandedGroups: new Set(), calendarMonth: null });
       if (this.props.viewBuilder) this.props.viewBuilder.destroy();

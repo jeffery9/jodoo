@@ -25,6 +25,7 @@ import jodoo.core.ir.AclDefs;
 import jodoo.core.ir.AclService;
 import jodoo.core.ir.IrAdmin;
 import jodoo.core.ir.IrDefs;
+import jodoo.core.ir.MenuService;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.module.AddonPackage;
 import jodoo.core.module.ModuleManager;
@@ -1158,7 +1159,7 @@ public class WebClientBddTest {
                 "runtime suite must exercise notifications and session metadata");
     }
 
-    @Test("Given the webclient source tree and the executable browser application harness; when I request GET /web and the stylesheet and boot the real shell; then the shell uses Odoo's purple brand palette, navbar, app drawer and menu sections")
+    @Test("Given the webclient source tree and the executable browser application harness; when I request GET /web and the stylesheet and boot the real shell; then the shell uses Odoo Community Edition's purple brand palette without Enterprise teal, navbar, app drawer and menu sections")
     public void odooConsistentShellAndViews() throws Exception {
         String shell = get("/web", null).body();
         for (String token : List.of("o_main_navbar", "o_app_switcher", "o_app_switcher_dots",
@@ -1180,6 +1181,8 @@ public class WebClientBddTest {
             isTrue(css.contains(token), "missing Odoo design token: " + token);
         isTrue(!css.contains("http://") && !css.contains("https://"),
                 "Odoo design system must stay self-contained");
+        isTrue(!css.contains("#017E84") && !css.contains("--odoo-teal"),
+                "Community Edition palette must not use Enterprise teal accents");
         Map<String, String> chrome = Map.of(
                 "chrome.js", "o_app_icon",
                 "search-view.js", "o_searchview_facets",
@@ -1352,11 +1355,20 @@ public class WebClientBddTest {
         String search = get("/web/runtime/search-view.js", null).body();
         isTrue(search.contains("o_search_options") && !search.contains("id=\"search-apply\""),
                 "search bar must rely on live search without a redundant Search button");
+        String actionContainer = get("/web/runtime/action-container.js", null).body();
+        String form = get("/web/runtime/form-view.js", null).body();
+        for (String token : List.of("o_form_sheet_container", "openForm(model, id)", "closeForm(rerender)"))
+            isTrue(actionContainer.contains(token), "missing inline form ownership: " + token);
+        for (String token : List.of("o_form_sheet_bg", "o_form_sheet_title", "o_form_editable", "onFormTitle"))
+            isTrue(form.contains(token), "missing Odoo inline form sheet: " + token);
         String css = get("/web/app.css", null).body();
         for (String token : List.of(".search-bar{display:grid", ".view-switcher{grid-column:2",
                 ".o_menu_section_item.open>.o_menu_section_dropdown{display:flex}",
-                ".o_list_record_actions{white-space:nowrap;text-align:right;opacity:0"))
+                ".o_list_record_actions{white-space:nowrap;text-align:right;opacity:0",
+                ".o_form_sheet_container{padding:0 0 24px;background:var(--bg)}"))
             isTrue(css.contains(token), "missing Odoo layout style: " + token);
+        isTrue(!css.contains("#017E84") && !css.contains("--odoo-teal"),
+                "Community Edition palette must not use Enterprise teal");
     }
 
     @Test("Given the webclient source tree; when I run the computed field metadata and onchange contracts; then compute flags, dependencies and read-only form controls are exposed")
@@ -1616,6 +1628,64 @@ public class WebClientBddTest {
         isTrue(entries.get(6).get("error") != null, "missing action must return an error entry");
         eq(post("/web/action/load_breadcrumbs", Json.stringify(Map.of("uid", 1, "actions", List.of(
                 Map.of("model", ResDefs.RES_PARTNER))))).status(), 400);
+    }
+
+    @Test("Given the base addon; when I install it and load menus; then meta models appear under their own root menu with views and actions")
+    @SuppressWarnings("unchecked")
+    public void baseMetaModelRootMenu() throws Exception {
+        modules.register(AddonPackage.manifest("base"));
+        modules.install("base");
+        isTrue(modules.installed().contains("base"));
+        Map<String, Object> all = (Map<String, Object>) MenuService.loadMenus(root).get("menus");
+        String rootId = null;
+        Map<String, Object> rootNode = null;
+        for (Object value : all.values()) {
+            Map<String, Object> node = (Map<String, Object>) value;
+            if ("Meta Models".equals(node.get("name")) && node.get("parent_id") == null) {
+                rootId = String.valueOf(node.get("id"));
+                rootNode = node;
+                break;
+            }
+        }
+        isTrue(rootId != null, "meta model root menu must exist");
+        eq(rootNode.get("web_icon"), "lucide:database");
+        eq(rootNode.get("xmlid"), "base.menu_meta_model");
+        List<String> expected = List.of("ir.model", "ir.model.fields",
+                "ir.model.constraint", "ir.model.data");
+        List<Object> children = (List<Object>) rootNode.get("children");
+        eq(children.size(), expected.size());
+        for (int i = 0; i < children.size(); i++) {
+            Map<String, Object> child = (Map<String, Object>) all.get(String.valueOf(children.get(i)));
+            eq(child.get("parent_id"), Integer.parseInt(rootId));
+            eq(child.get("action_model"), IrDefs.IR_ACTIONS_ACT_WINDOW);
+            WebApp.Response act = get("/web/action/load",
+                    "action_model=" + child.get("action_model")
+                            + "&action_id=" + child.get("action_id") + "&uid=1");
+            eq(act.status(), 200);
+            eq(json(act).get("res_model"), expected.get(i));
+        }
+        WebApp.Response view = get("/web/dataset/load_views", "model=ir.model&views=list,form,search&uid=1");
+        eq(view.status(), 200);
+        Map<String, Object> views = (Map<String, Object>) json(view).get("views");
+        isTrue(String.valueOf(((Map<?, ?>) views.get("list")).get("arch")).contains("<list"));
+        WebApp.Response rows = get("/web/dataset/search_read", "model=ir.model&uid=1");
+        eq(rows.status(), 200);
+        isTrue(((Number) json(rows).get("total")).intValue() > 0,
+                "meta model rows must be browsable through the web dataset");
+    }
+
+    @Test("Given a web dataset call to create a meta model; when I post through call_kw; then registry declarations evolve atomically")
+    public void webDatasetMetaModelMutation() {
+        String body = Json.stringify(Map.of("model", "ir.model", "method", "create",
+                "args", List.of(Map.of("name", "Meta Note", "model", "x.meta.note",
+                        "fields", List.of(Map.of("name", "title", "ttype", "char")))),
+                "kwargs", Map.of()));
+        WebApp.Response created = post("/web/dataset/call_kw", body);
+        eq(created.status(), 200);
+        notNull(mgr.current().model("x.meta.note"));
+        WebApp.Response rows = get("/web/dataset/search_read", "model=ir.model&uid=1");
+        eq(rows.status(), 200);
+        isTrue(Json.stringify(json(rows)).contains("x.meta.note"));
     }
 
     private static void irFieldNames(Map<String, Object> node, List<String> out) {

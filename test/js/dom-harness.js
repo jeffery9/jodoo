@@ -388,6 +388,12 @@ class Document {
     if (!this.listeners[type]) this.listeners[type] = [];
     this.listeners[type].push(fn);
   }
+  removeEventListener(type, fn) {
+    const list = this.listeners[type];
+    if (!list) return;
+    const index = list.indexOf(fn);
+    if (index >= 0) list.splice(index, 1);
+  }
   dispatch(type, extra) {
     const event = Object.assign({ type: type, target: this, currentTarget: this,
       bubbles: true, defaultPrevented: false,

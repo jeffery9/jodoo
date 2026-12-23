@@ -563,12 +563,15 @@
     }
 
     openForm(model, id) {
+      if (this.cfg.actionContainer && typeof this.cfg.actionContainer.openForm === "function")
+        return this.cfg.actionContainer.openForm(model, id);
       const modal = this.$("modal");
       modal.hidden = false;
       this.setFormMode("edit");
       const ctx = this.cfg.viewContext();
       ctx.model = model;
       ctx.resId = id;
+      ctx.dialog = true;
       this.cfg.formBuilder.mount("form", ctx, modal);
     }
 
@@ -596,6 +599,8 @@
         const ctx = cfg.viewContext();
         ctx.model = "res.users";
         ctx.resId = data.id || cfg.session.uid;
+        ctx.dialog = true;
+        ctx.inline = false;
         ctx.fields = data.fields || {};
         ctx.irByType = Object.assign({}, cfg.state.ir, { form: ir });
         ctx.dataset = Object.assign({}, cfg.dataset, {

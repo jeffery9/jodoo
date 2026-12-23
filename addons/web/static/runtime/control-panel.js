@@ -45,7 +45,7 @@
     pagerHtml() {
       const store = this.props.store;
       const search = this.props.search;
-      if (!search || !store) return "";
+      if (!search || !store || this.props.form) return "";
       const total = Number(store.get ? store.get("total") : 0) || 0;
       const limit = Number(search.limit) || 20;
       const offset = Number(search.offset) || 0;
@@ -73,13 +73,24 @@
         + (selected.length !== 1 ? " disabled" : "") + ">Edit</button>";
     }
 
+    breadcrumbHtml(title) {
+      const parts = String(title || "").split(" / ").filter(Boolean);
+      if (parts.length < 2)
+        return '<span class="o_breadcrumb_current">' + escapeHtml(title) + "</span>";
+      return parts.slice(0, -1).map((part) =>
+        '<span class="o_breadcrumb_link">' + escapeHtml(part) + "</span>"
+        + '<span class="o_breadcrumb_separator" aria-hidden="true">/</span>').join("")
+        + '<span class="o_breadcrumb_current">' + escapeHtml(parts[parts.length - 1])
+        + "</span>";
+    }
+
     html() {
       const title = this.props.title || this.props.actionName || this.props.model || "";
       const pager = this.pagerHtml();
       return '<div class="o_control_panel_main">'
         + '<div class="o_control_panel_left">'
         + '<div class="o_control_panel_breadcrumb" data-region="breadcrumb">'
-        + '<span class="o_breadcrumb_current">' + escapeHtml(title) + "</span></div>"
+        + this.breadcrumbHtml(title) + "</div>"
         + '<div class="o_control_panel_buttons" data-region="buttons">'
         + this.buttonsHtml() + "</div></div>"
         + '<div class="o_control_panel_right">'

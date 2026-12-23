@@ -36,14 +36,19 @@ test("app opens a form and saves edited values through dataset call_kw", async (
   await h.settle();
   h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
   await h.settle();
-  assert.equal(h.byId("modal").hidden, false);
-  const nameInput = h.byId("modal").querySelector('[name="name"]');
+  assert.equal(h.byId("modal").hidden, true, "standard forms render inline, not in a modal");
+  assert.equal(h.byId("content").classList.contains("o_form_sheet_container"), true);
+  assert.match(h.html("content"), /o_form_sheet_bg/);
+  assert.match(h.html("content"), /o_form_sheet/);
+  assert.match(h.html("search-bar"), /o_breadcrumb_link/);
+  const nameInput = h.byId("content").querySelector('[name="name"]');
   assert.equal(nameInput.value, "Task A");
   nameInput.value = "Task A updated";
   nameInput.fireInput();
-  h.byId("modal").querySelector('[data-action="save"]').click();
+  h.byId("content").querySelector('[data-action="save"]').click();
   await h.settle();
-  assert.equal(h.byId("modal").hidden, true);
+  assert.match(h.html("content"), /o_list_view/);
+  assert.equal(h.byId("content").classList.contains("o_form_sheet_container"), false);
   const writes = h.calls.filter((c) => c.route === "/web/dataset/call_kw" && c.body.method === "write");
   assert.equal(writes.length, 1);
   assert.equal(writes[0].body.args[1].name, "Task A updated");
@@ -56,14 +61,14 @@ test("form edits trigger onchange and update dependent controls without recursio
   await h.settle();
   h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
   await h.settle();
-  const nameInput = h.byId("modal").querySelector('[name="name"]');
+  const nameInput = h.byId("content").querySelector('[name="name"]');
   nameInput.value = "Renamed";
   nameInput.fireInput();
   await h.settle();
   const calls = h.calls.filter((c) => c.route === "/web/dataset/onchange");
   assert.equal(calls.length, 1);
   assert.equal(calls[0].body.field_name, "name");
-  assert.equal(h.byId("modal").querySelector('[name="state"]').value, "done");
+  assert.equal(h.byId("content").querySelector('[name="state"]').value, "done");
   assert.match(h.html("notifications"), /State updated/);
 });
 
@@ -112,7 +117,7 @@ test("app applies field defaults when opening a new record form", async () => {
   await h.settle();
   h.byId("search-bar").querySelector('[data-action="cp-create"]').click();
   await h.settle();
-  assert.equal(h.byId("modal").querySelector('[name="state"]').value, "done");
+  assert.equal(h.byId("content").querySelector('[name="state"]').value, "done");
 });
 
 test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets and view sheets", async () => {
@@ -163,16 +168,22 @@ test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets 
 
   h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
   await h.settle();
-  assert.match(h.html("modal"), /o_dialog_header/);
-  assert.match(h.html("modal"), /o_dialog_body/);
-  assert.match(h.html("modal"), /o_form_view/);
-  assert.match(h.html("modal"), /o_form_statusbar/);
-  assert.match(h.html("modal"), /o_statusbar_pill/);
-  assert.match(h.html("modal"), />Discard<\/button>/);
-  h.byId("modal").querySelector('.o_statusbar_pill[data-value="done"]').click();
+  assert.equal(h.byId("modal").hidden, true);
+  assert.equal(h.html("modal"), "");
+  assert.match(h.html("content"), /o_form_view o_form_editable/);
+  assert.match(h.html("content"), /o_form_sheet_bg/);
+  assert.match(h.html("content"), /o_form_sheet_title/);
+  assert.match(h.html("content"), /o_form_statusbar/);
+  assert.match(h.html("content"), /o_statusbar_pill/);
+  assert.match(h.html("content"), />Discard<\/button>/);
+  assert.equal(h.html("search-bar").includes("o_control_panel_pager_value"), false,
+    "pager is hidden while the inline form sheet is active");
+  h.byId("content").querySelector('.o_statusbar_pill[data-value="done"]').click();
   await h.settle();
-  assert.equal(h.byId("modal").querySelector('[name="state"]').value, "done");
-  h.byId("modal").querySelector('[data-action="cancel"]').click();
+  assert.equal(h.byId("content").querySelector('[name="state"]').value, "done");
+  h.byId("content").querySelector('[data-action="cancel"]').click();
+  await h.settle();
+  assert.match(h.html("content"), /o_list_view/);
 
   h.byId("view-switcher").querySelector('[data-view="kanban"]').click();
   await h.settle();
@@ -309,16 +320,16 @@ test("computed fields are read-only and react to onchange", async () => {
   await h.settle();
   h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
   await h.settle();
-  const computed = h.byId("modal").querySelector('[name="summary"]');
+  const computed = h.byId("content").querySelector('[name="summary"]');
   assert.ok(computed, "computed field must be rendered in the form");
   assert.equal(computed.disabled, true, "computed field must be read-only");
   assert.equal(computed.value, "Task A (computed)");
-  const name = h.byId("modal").querySelector('[name="name"]');
+  const name = h.byId("content").querySelector('[name="name"]');
   name.value = "Renamed";
   name.fireInput();
   await h.settle();
-  assert.equal(h.byId("modal").querySelector('[name="summary"]').value, "Renamed (computed)");
-  assert.equal(h.byId("modal").querySelector('[name="summary"]').disabled, true,
+  assert.equal(h.byId("content").querySelector('[name="summary"]').value, "Renamed (computed)");
+  assert.equal(h.byId("content").querySelector('[name="summary"]').disabled, true,
     "computed field must stay read-only after onchange");
 });
 
@@ -348,12 +359,12 @@ test("form save displays backend-computed values returned by search_read", async
   await h.settle();
   h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
   await h.settle();
-  const input = h.byId("modal").querySelector('[name="name"]');
+  const input = h.byId("content").querySelector('[name="name"]');
   input.value = "Saved";
   input.fireInput();
   await h.settle();
-  assert.equal(h.byId("modal").querySelector('[name="summary"]').value, "Stale Preview");
-  h.byId("modal").querySelector('[data-action="save"]').click();
+  assert.equal(h.byId("content").querySelector('[name="summary"]').value, "Stale Preview");
+  h.byId("content").querySelector('[data-action="save"]').click();
   await h.settle();
   const writes = h.calls.filter((c) => c.route === "/web/dataset/call_kw" && c.body.method === "write");
   assert.equal(writes.length, 1);
@@ -363,7 +374,7 @@ test("form save displays backend-computed values returned by search_read", async
   assert.equal(computedReads.length, 1, "save must read backend-computed values back");
   h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
   await h.settle();
-  assert.equal(h.byId("modal").querySelector('[name="summary"]').value, "Saved (server)",
+  assert.equal(h.byId("content").querySelector('[name="summary"]').value, "Saved (server)",
     "form must display the backend-computed value");
 });
 
@@ -423,6 +434,21 @@ test("view switching excludes the search view", async () => {
   assert.equal(h.app.viewBuilder.current() && h.app.viewBuilder.current().viewType, before);
 });
 
+test("navigating from an inline form sheet to another action clears inline form state", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  await h.settle();
+  h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
+  await h.settle();
+  assert.equal(h.app.actionContainer.inlineForm, true);
+  h.app.actionContainer.openView("todo.project", "list,form");
+  await h.settle();
+  assert.equal(h.app.actionContainer.inlineForm, false);
+  assert.equal(h.byId("content").classList.contains("o_form_sheet_container"), false);
+  assert.match(h.html("content"), /o_list_view/);
+});
+
 test("control panel create/edit and save/discard follow the form mode and favorites persist", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();
@@ -433,13 +459,14 @@ test("control panel create/edit and save/discard follow the form mode and favori
   assert.equal(panel().querySelector('[data-action="cp-discard"]'), null);
   panel().querySelector('[data-action="cp-create"]').click();
   await h.settle();
-  assert.equal(h.byId("modal").hidden, false);
+  assert.equal(h.byId("modal").hidden, true);
+  assert.match(h.html("content"), /o_form_sheet_bg/);
   assert.ok(panel().querySelector('[data-action="cp-save"]'));
   assert.ok(panel().querySelector('[data-action="cp-discard"]'));
   assert.equal(panel().querySelector('[data-action="cp-edit"]'), null);
   panel().querySelector('[data-action="cp-discard"]').click();
   await h.settle();
-  assert.equal(h.byId("modal").hidden, true);
+  assert.match(h.html("content"), /o_list_view/);
   assert.ok(panel().querySelector('[data-action="cp-create"]'));
   assert.ok(panel().querySelector('[data-action="cp-edit"]'));
 

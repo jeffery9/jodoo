@@ -386,10 +386,16 @@ CSV export and bound actions. Form and kanban object buttons already act on thei
 record. Layout follows Odoo's control panel ownership: the navbar shows the active
 application, the control panel owns breadcrumb, `Create`/`Edit`/`Save`/`Discard`, pager, cog,
 live search/facets and the icon view switcher; list rows expose arch object buttons on hover
-without a second toolbar or pager, and the content sheet is full width. `app.js` registers the core services
+without a second toolbar or pager, and the content sheet is full width. `ActionContainer.openForm`
+opens standard forms as Odoo inline form sheets inside `#content` (`o_form_sheet_bg` / `o_form_sheet`),
+with statusbar action buttons, control-panel `Save`/`Discard`, a two-segment breadcrumb and a hidden
+pager; saving or discarding returns to the underlying list view. Only `target=new` actions such as
+My Profile keep the `#modal` dialog. `app.js` routes `ir.model*` create/write/unlink through
+`MetaAdmin` so edits from the meta model menus evolve registry declarations atomically. `app.js` registers the core services
 (`bus`, `rpc`, `session`, `actions`, `search`, `displayNames`, `theme`, `commandPalette`,
 `drawer`, `wasmDomain`), composes `runtime.ShellUi`, and uses skeletons and empty states
-in the workspace. `app.css` defines CSS variables for both
+in the workspace. `app.css` uses Odoo Community Edition's single brand purple (`#714B67`) palette rather than
+Enterprise teal (`#017E84`), and defines CSS variables for both
 themes, focus-visible outlines, responsive navbar menus, overlay/palette/drawer,
 skeleton shimmer with `prefers-reduced-motion`, and ARIA-compatible status regions. The
 CSP shell has no inline `<style>` or inline `<script>`.

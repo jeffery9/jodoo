@@ -10,6 +10,8 @@ import jodoo.core.ir.IrDefs;
 import jodoo.core.ir.MenuService;
 import jodoo.core.ir.ServerActionService;
 import jodoo.core.ir.ViewService;
+import jodoo.core.meta.MetaAdmin;
+import jodoo.core.meta.MetaModelDefs;
 import jodoo.core.meta.ModelIntrospector;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.orm.AccessControl;
@@ -44,6 +46,7 @@ public final class WebClientProtocol {
     private final ModuleManager modules;
     private final AccessControl acl;
     private final OnchangeService onchange;
+    private final MetaAdmin metaAdmin;
 
     public WebClientProtocol(RegistryManager manager, Store store, ModuleManager modules,
                              AccessControl acl) {
@@ -54,6 +57,8 @@ public final class WebClientProtocol {
         this.modules = modules;
         this.acl = acl;
         this.onchange = new OnchangeService(manager, store, acl);
+        this.metaAdmin = manager.current().model(MetaModelDefs.IR_MODEL) == null
+                ? null : new MetaAdmin(manager, store);
     }
 
     public WebApp.Response handle(String method, String path, String query, String body) {
@@ -516,6 +521,23 @@ public final class WebClientProtocol {
         int uid = uidOf(req.get("uid"));
         try {
             Env env = env(uid);
+            if (metaAdmin != null && MetaModelDefs.isDeclarationModel(model)) {
+                String mode = switch (method) {
+                    case "create" -> "create";
+                    case "write" -> "write";
+                    case "unlink" -> "unlink";
+                    default -> "read";
+                };
+                if (acl != null && env.uid != Env.SUPERUSER_ID)
+                    acl.checkModel(env, model, mode);
+                MetaAdmin.RpcOutcome outcome = metaAdmin.handleRpc(env, model, method, args, kwargs);
+                if (outcome != MetaAdmin.PASSTHROUGH) {
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("result", outcome.result());
+                    out.put("generation", outcome.generation());
+                    return json(200, out);
+                }
+            }
             Object result = dispatch(env, model, method, args, kwargs);
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("result", result);

@@ -373,7 +373,7 @@ Feature: Web application module and complete webclient protocol
   Scenario: The browser shell presents Odoo-consistent navigation, control panel and view chrome
     Given the webclient source tree and the executable browser application harness
     When I request GET /web and the stylesheet and boot the real shell
-    Then the shell uses Odoo's purple brand palette, navbar, app drawer and menu sections
+    Then the shell uses Odoo Community Edition's purple brand palette without Enterprise teal, navbar, app drawer and menu sections
     And the control panel exposes search facets, filters, group-by menus and view switches
     And list, form and kanban views render Odoo-style sheets, statusbars and hover actions
 
@@ -473,3 +473,19 @@ Feature: Web application module and complete webclient protocol
     And application menus open their dropdown on click as well as hover
     And the list view has no duplicate toolbar or pager and highlights selected rows
     And the search bar relies on live search without a redundant Search button
+
+  Scenario: The base addon exposes meta models under their own root menu
+    Given the base addon installed beside the web application
+    When I load menus, window actions and views for the meta model family
+    Then the navbar shows a Meta Models root menu with Models, Fields, Constraints and External Identifiers
+    And each submenu loads an act_window for its ir.model* model with list and form views
+    And web dataset create, write and unlink on meta models evolve registry declarations atomically
+
+  Scenario: The webclient opens standard forms as Odoo inline form sheets with Community Edition colors
+    Given the webclient source tree and the executable browser application harness
+    When I open a record or create a new record in a model action
+    Then the form renders in the workspace as an o_form_sheet with statusbar actions instead of a modal dialog
+    And the control panel shows the record breadcrumb and Save and Discard while hiding the pager
+    And discarding or saving returns to the underlying list view
+    And target=new dialogs such as My Profile still open in the modal dialog
+    And the stylesheet uses Odoo Community Edition brand purple without Enterprise teal accents

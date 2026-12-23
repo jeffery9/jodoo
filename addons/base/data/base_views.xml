@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+  <!-- Meta model views: Odoo-style browse UI for ir.model* declarations. -->
+  <record id="view_ir_model_list" model="ir.ui.view">
+    <field name="name">Models List</field>
+    <field name="model">ir.model</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="model"/><field name="state"/><field name="rec_name"/><field name="abstract"/><field name="modules"/></list></field>
+  </record>
+  <record id="view_ir_model_form" model="ir.ui.view">
+    <field name="name">Models Form</field>
+    <field name="model">ir.model</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="model"/><field name="state"/><field name="rec_name"/><field name="abstract"/><field name="inherit"/><field name="inherits"/><field name="modules"/><field name="info"/></group></form></field>
+  </record>
+  <record id="view_ir_model_search" model="ir.ui.view">
+    <field name="name">Models Search</field>
+    <field name="model">ir.model</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="model"/><field name="state"/></search></field>
+  </record>
+  <record id="action_ir_model" model="ir.actions.act_window">
+    <field name="name">Models</field>
+    <field name="res_model">ir.model</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <record id="view_ir_model_fields_list" model="ir.ui.view">
+    <field name="name">Model Fields List</field>
+    <field name="model">ir.model.fields</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="model_id"/><field name="field_description"/><field name="ttype"/><field name="required"/><field name="readonly"/><field name="store"/><field name="compute"/><field name="depends"/></list></field>
+  </record>
+  <record id="view_ir_model_fields_form" model="ir.ui.view">
+    <field name="name">Model Fields Form</field>
+    <field name="model">ir.model.fields</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="model_id"/><field name="field_description"/><field name="ttype"/><field name="required"/><field name="readonly"/><field name="store"/><field name="ondelete"/><field name="comodel_id"/><field name="inverse"/><field name="compute"/><field name="depends"/><field name="selection"/><field name="default_value"/><field name="groups"/></group></form></field>
+  </record>
+  <record id="view_ir_model_fields_search" model="ir.ui.view">
+    <field name="name">Model Fields Search</field>
+    <field name="model">ir.model.fields</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="model_id"/><field name="ttype"/></search></field>
+  </record>
+  <record id="action_ir_model_fields" model="ir.actions.act_window">
+    <field name="name">Fields</field>
+    <field name="res_model">ir.model.fields</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <record id="view_ir_model_constraint_list" model="ir.ui.view">
+    <field name="name">Model Constraints List</field>
+    <field name="model">ir.model.constraint</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="model_id"/><field name="fields"/><field name="method"/></list></field>
+  </record>
+  <record id="view_ir_model_constraint_form" model="ir.ui.view">
+    <field name="name">Model Constraints Form</field>
+    <field name="model">ir.model.constraint</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="model_id"/><field name="fields"/><field name="method"/></group></form></field>
+  </record>
+  <record id="action_ir_model_constraint" model="ir.actions.act_window">
+    <field name="name">Constraints</field>
+    <field name="res_model">ir.model.constraint</field>
+    <field name="view_mode">list,form</field>
+  </record>
+
+  <record id="view_ir_model_data_list" model="ir.ui.view">
+    <field name="name">External Identifiers List</field>
+    <field name="model">ir.model.data</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="complete_name"/><field name="module"/><field name="name"/><field name="model"/><field name="res_id"/><field name="noupdate"/></list></field>
+  </record>
+  <record id="view_ir_model_data_form" model="ir.ui.view">
+    <field name="name">External Identifiers Form</field>
+    <field name="model">ir.model.data</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="module"/><field name="name"/><field name="model"/><field name="res_id"/><field name="noupdate"/><field name="date_init"/><field name="date_update"/></group></form></field>
+  </record>
+  <record id="view_ir_model_data_search" model="ir.ui.view">
+    <field name="name">External Identifiers Search</field>
+    <field name="model">ir.model.data</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="module"/><field name="name"/><field name="model"/></search></field>
+  </record>
+  <record id="action_ir_model_data" model="ir.actions.act_window">
+    <field name="name">External Identifiers</field>
+    <field name="res_model">ir.model.data</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- Meta model root menu in the Odoo navbar, beside Web and To-Do. -->
+  <record id="menu_meta_model" model="ir.ui.menu">
+    <field name="name">Meta Models</field>
+    <field name="web_icon">lucide:database</field>
+    <field name="sequence">30</field>
+  </record>
+  <record id="menu_ir_model" model="ir.ui.menu">
+    <field name="name">Models</field>
+    <field name="parent_id" ref=".menu_meta_model"/>
+    <field name="action" ref=".action_ir_model"/>
+    <field name="sequence">10</field>
+  </record>
+  <record id="menu_ir_model_fields" model="ir.ui.menu">
+    <field name="name">Fields</field>
+    <field name="parent_id" ref=".menu_meta_model"/>
+    <field name="action" ref=".action_ir_model_fields"/>
+    <field name="sequence">20</field>
+  </record>
+  <record id="menu_ir_model_constraint" model="ir.ui.menu">
+    <field name="name">Constraints</field>
+    <field name="parent_id" ref=".menu_meta_model"/>
+    <field name="action" ref=".action_ir_model_constraint"/>
+    <field name="sequence">30</field>
+  </record>
+  <record id="menu_ir_model_data" model="ir.ui.menu">
+    <field name="name">External Identifiers</field>
+    <field name="parent_id" ref=".menu_meta_model"/>
+    <field name="action" ref=".action_ir_model_data"/>
+    <field name="sequence">40</field>
+  </record>
+</odoo>

@@ -80,8 +80,12 @@
     },
     onHashChange: () => applyHash(),
     onFormClose: () => {
+      if (actionContainer && actionContainer.inlineForm) {
+        actionContainer.closeForm(false);
+        return;
+      }
       $("modal").hidden = true;
-      if (controlPanel) controlPanel.update({ mode: "read" });
+      if (controlPanel) controlPanel.update({ mode: "read", form: false });
     },
     setNavbarTitle: () => syncNavbarTitle()
   };
@@ -198,6 +202,7 @@
   actionContainer = new runtime.ActionContainer({
     store: shellStore, viewStore, gate, viewBuilder, search, names, client, dataset,
     actions, session, sdk, chrome, searchView, controlPanel,
+    formBuilder, viewContext: () => viewContext(),
     resolveViewSurface: runtime.resolveViewSurface,
     viewSurfaceId: runtime.viewSurfaceId,
     viewContext: () => viewContext(),

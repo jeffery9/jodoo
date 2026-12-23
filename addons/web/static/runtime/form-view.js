@@ -27,22 +27,26 @@
         this.layout = sdk.ArchCompiler.layout(this.props.irByType.form, "form");
         this.ready = true;
         this.render();
+        if (typeof this.props.onFormTitle === "function")
+          this.props.onFormTitle(this.formTitle());
         this.bindReactivity();
         this.loadRelationalOptions();
-        const modal = this.el.parentNode;
+        this._keyTarget = this.props.dialog
+          ? (this.el && this.el.parentNode) : document;
         this._keydown = (e) => {
           if ((e.ctrlKey || e.metaKey) && e.key === "s") {
             e.preventDefault();
             this.save();
           } else if (e.key === "Escape") this.close();
         };
-        if (modal) modal.addEventListener("keydown", this._keydown);
+        if (this._keyTarget) this._keyTarget.addEventListener("keydown", this._keydown);
       }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
     }
 
     onWillUnmount() {
-      const modal = this.el && this.el.parentNode;
-      if (modal && this._keydown) modal.removeEventListener("keydown", this._keydown);
+      if (this._keyTarget && this._keydown)
+        this._keyTarget.removeEventListener("keydown", this._keydown);
+      this._keyTarget = null;
       this._keydown = null;
     }
 
@@ -90,11 +94,23 @@
       }).join("");
     }
 
-    statusbarHtml() {
+    statusbarHtml(buttons) {
       const pills = this.statusbarPillsHtml();
-      if (!pills) return "";
+      if (!pills && !buttons) return "";
       return '<div class="o_form_statusbar"><div class="o_statusbar_status">' + pills
-        + '</div><div class="o_statusbar_buttons"></div></div>';
+        + '</div><div class="o_statusbar_buttons">' + (buttons || "") + "</div></div>";
+    }
+
+    formTitle() {
+      const singular = String(this.model).split(".").pop().replace(/_/g, " ");
+      return (this.id && (this.record.get("name") || this.record.get("display_name")))
+        || ("New " + singular.charAt(0).toUpperCase() + singular.slice(1));
+    }
+
+    formButtonsHtml() {
+      return (this.id ? '<button type="button" data-action="delete">Delete</button>' : "")
+        + '<button type="button" data-action="cancel">Discard</button>'
+        + '<button type="button" class="primary" data-action="save">Save</button>';
     }
 
     html() {
@@ -103,19 +119,23 @@
         '<div class="form-group o_form_group">' + (group.label
           ? '<h4 class="group-label">' + escapeHtml(group.label) + "</h4>" : "")
         + group.fields.map((spec) => this.fieldHtml(spec)).join("") + "</div>").join("");
-      const singular = String(this.model).split(".").pop().replace(/_/g, " ");
-      const title = (this.id && (this.record.get("name") || this.record.get("display_name")))
-        || ("New " + singular.charAt(0).toUpperCase() + singular.slice(1));
+      const title = this.formTitle();
+      const buttons = this.formButtonsHtml();
+      if (!this.props.dialog) {
+        // Odoo inline form sheet: statusbar actions, breadcrumb in the control panel.
+        return '<div class="o_form_view o_form_editable">'
+          + this.statusbarHtml(buttons)
+          + '<div class="o_form_sheet_bg"><div class="o_form_sheet">'
+          + '<div class="o_form_sheet_title"><h2>' + escapeHtml(title) + "</h2></div>"
+          + form + "</div></div></div>";
+      }
       return '<div class="panel o_form_view">'
         + '<div class="o_dialog_header"><h3>' + escapeHtml(title)
         + '</h3><button type="button" class="o_dialog_close"'
         + ' data-action="cancel" aria-label="Close">×</button></div>'
         + '<div class="o_dialog_body">' + this.statusbarHtml()
         + '<div class="o_form_sheet o_form_sheet_bg">' + form + '</div></div>'
-        + '<div class="actions o_form_actions">' +
-        (this.id ? '<button type="button" data-action="delete">Delete</button>' : "") +
-        '<button type="button" data-action="cancel">Discard</button>' +
-        '<button type="button" class="primary" data-action="save">Save</button></div></div>';
+        + '<div class="actions o_form_actions">' + buttons + "</div></div>";
     }
 
     fieldHtml(spec) {
@@ -174,7 +194,7 @@
           el.required = !!(mods.required || spec.required) && !el.disabled;
         }
       }
-      const bar = this.el.querySelector(".actions");
+      const bar = this.el.querySelector(this.props.dialog ? ".actions" : ".o_statusbar_buttons");
       if (!bar) return;
       bar.querySelectorAll("button[data-object-button]").forEach((b) => b.remove());
       const anchor = bar.firstChild;
@@ -214,8 +234,12 @@
         this.onAction("field-change", event,
           control || { name: field, value: value });
         const bar = this.el.querySelector(".o_form_statusbar");
-        if (bar) bar.innerHTML = '<div class="o_statusbar_status">' + this.statusbarPillsHtml()
-          + '</div><div class="o_statusbar_buttons"></div>';
+        if (bar) {
+          bar.innerHTML = '<div class="o_statusbar_status">' + this.statusbarPillsHtml()
+            + '</div><div class="o_statusbar_buttons">'
+            + (this.props.dialog ? "" : this.formButtonsHtml()) + "</div>";
+          this.refreshModifiers();
+        }
         return;
       }
       if (action === "field-change") {
@@ -229,12 +253,13 @@
         this.dataset.callKw(this.model, "unlink", [[this.id]], {}).then(() => {
           this.close();
           this.notify("Deleted", "ok");
-          this.refreshActiveView();
+          if (this.props.dialog) this.refreshActiveView();
         }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
         return;
       }
       if (action === "object-button") {
-        this.invokeObjectButton(target, [this.record.id], this.el.parentNode);
+        this.invokeObjectButton(target, [this.record.id],
+          this.props.dialog ? this.el.parentNode : null);
       }
     }
 
@@ -257,12 +282,16 @@
         this.syncControls();
         this.close();
         this.notify(this.id ? "Saved" : "Created", "ok");
-        this.refreshActiveView();
+        if (this.props.dialog) this.refreshActiveView();
       }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
     }
 
     close() {
-      if (this.props.onFormClose) this.props.onFormClose();
+      if (this.props.onFormClose) {
+        this.props.onFormClose();
+        if (!this.props.dialog) this.refreshActiveView();
+        return;
+      }
       if (this.props.builder) this.props.builder.destroy();
       else this.unmount();
       const modal = document.getElementById("modal");
