@@ -476,32 +476,29 @@ public final class Env {
             }
         }
         // Incoming m2o/m2m references: references held by other records toward this record.
-        for (Model other : reg.models.values()) {
-            if (other.abstractModel) continue;
-            for (FieldDef f : other.fields.values()) {
-                if ((f.type != FieldType.MANY2ONE && f.type != FieldType.MANY2MANY)
-                        || !model.equals(f.comodel)) continue;
-                OnDelete action = f.ondelete != null ? f.ondelete : OnDelete.SET_NULL;
-                List<Integer> otherIds = store.ids(other.name);
-                prefetch(other.name, otherIds);
-                for (int oid : otherIds) {
-                    Map<String, Object> row = state.cached(other.name, oid);
-                    if (row == null) continue;
-                    Object v = row.get(f.name);
-                    List<Integer> refs = Values.idsOf(v);
-                    if (!refs.contains(id)) continue;
-                    switch (action) {
-                        case RESTRICT -> throw new IllegalArgumentException(
-                                "cannot delete " + model + "#" + id + ": referenced by "
-                                        + other.name + "." + f.name);
-                        case CASCADE -> unlinkCascade(other.name, oid, visited);
-                        case SET_NULL -> {
-                            List<Integer> remaining = new ArrayList<>(refs);
-                            remaining.remove(Integer.valueOf(id));
-                            row.put(f.name, f.type == FieldType.MANY2ONE ? null : remaining);
-                            put(other.name, oid, row);
-                            queueTriggers(other.name, Set.of(f.name), List.of(oid));
-                        }
+        for (Registry.IncomingRef ref : reg.incomingReferences(model)) {
+            FieldDef f = ref.field();
+            String owner = ref.model();
+            OnDelete action = f.ondelete != null ? f.ondelete : OnDelete.SET_NULL;
+            List<Integer> otherIds = store.ids(owner);
+            prefetch(owner, otherIds);
+            for (int oid : otherIds) {
+                Map<String, Object> row = state.cached(owner, oid);
+                if (row == null) continue;
+                Object v = row.get(f.name);
+                List<Integer> refs = Values.idsOf(v);
+                if (!refs.contains(id)) continue;
+                switch (action) {
+                    case RESTRICT -> throw new IllegalArgumentException(
+                            "cannot delete " + model + "#" + id + ": referenced by "
+                                    + owner + "." + f.name);
+                    case CASCADE -> unlinkCascade(owner, oid, visited);
+                    case SET_NULL -> {
+                        List<Integer> remaining = new ArrayList<>(refs);
+                        remaining.remove(Integer.valueOf(id));
+                        row.put(f.name, f.type == FieldType.MANY2ONE ? null : remaining);
+                        put(owner, oid, row);
+                        queueTriggers(owner, Set.of(f.name), List.of(oid));
                     }
                 }
             }
@@ -722,12 +719,9 @@ public final class Env {
 
     private void validateRequired(String model, Map<String, Object> row) {
         if (row == null) return;
-        Model m = reg.model(model);
-        for (FieldDef f : m.fields.values()) {
-            if (m.isProxyField(f.name)) continue;
-            if (f.required && f.compute == null && row.get(f.name) == null)
+        for (FieldDef f : reg.requiredFields(model))
+            if (row.get(f.name) == null)
                 throw new IllegalArgumentException("missing required field " + model + "." + f.name);
-        }
     }
 
     private void queueTriggers(String model, Set<String> changed, List<Integer> ids) {

@@ -151,4 +151,41 @@ public class EvolutionTest {
         for (int i = 0; i < threads; i++)
             isTrue("field x_c" + i, rt.reg().model("res.partner").fields.containsKey("x_c" + i));
     }
+
+    @Test("precomputed required fields and incoming references follow dynamic publishes")
+    public void precomputedWriteTimeTablesTrackGenerations() throws Exception {
+        rt.mgr().addModel(ModelDef.define("dyn", "x_r2_parent")
+                .field(FieldDef.of("name", FieldType.CHAR).required(true).build()).build());
+        rt.mgr().addModel(ModelDef.define("dyn", "x_r2_child")
+                .field(FieldDef.of("parent_id", FieldType.MANY2ONE).comodel("x_r2_parent")
+                        .ondelete("cascade").build()).build());
+        Registry g1 = rt.reg();
+        isTrue(g1.requiredFields("x_r2_parent").stream().anyMatch(f -> f.name.equals("name")));
+        isTrue(g1.incomingReferences("x_r2_parent").stream()
+                .anyMatch(r -> r.model().equals("x_r2_child") && r.field().name.equals("parent_id")));
+        Env env = new Env(g1, rt.store());
+        int parent = env.create("x_r2_parent", Map.of("name", "P"));
+        int child = env.create("x_r2_child", Map.of("parent_id", parent));
+        throwsOf(IllegalArgumentException.class, () -> env.create("x_r2_parent", Map.of()));
+        env.unlink("x_r2_parent", List.of(parent));
+        eq(env.search("x_r2_child", List.of()), List.of());
+        isTrue("cascade removed child " + child, env.read("x_r2_child", child, "parent_id") == null);
+
+        rt.mgr().addField("x_r2_parent", FieldDef.of("x_code", FieldType.CHAR).required(true).build());
+        rt.mgr().addField("x_r2_child", FieldDef.of("x_other_id", FieldType.MANY2ONE)
+                .comodel("x_r2_parent").ondelete("set_null").build());
+        Registry g2 = rt.reg();
+        isFalse(g1 == g2);
+        isTrue(g2.requiredFields("x_r2_parent").stream().anyMatch(f -> f.name.equals("x_code")));
+        isFalse(g1.requiredFields("x_r2_parent").stream().anyMatch(f -> f.name.equals("x_code")));
+        isTrue(g2.incomingReferences("x_r2_parent").stream()
+                .anyMatch(r -> r.model().equals("x_r2_child") && r.field().name.equals("x_other_id")));
+        isFalse(g1.incomingReferences("x_r2_parent").stream()
+                .anyMatch(r -> r.model().equals("x_r2_child") && r.field().name.equals("x_other_id")));
+        Env env2 = new Env(g2, rt.store());
+        int p2 = env2.create("x_r2_parent", Map.of("name", "P2", "x_code", "C2"));
+        int c2 = env2.create("x_r2_child", Map.of("x_other_id", p2));
+        env2.unlink("x_r2_parent", List.of(p2));
+        eq(env2.read("x_r2_child", c2, "x_other_id"), null);
+    }
 }

@@ -4,6 +4,7 @@ import jodoo.core.FieldDef;
 import jodoo.core.FieldType;
 import jodoo.core.ModelDef;
 import jodoo.core.Registry;
+import jodoo.core.Store;
 import jodoo.core.test.Before;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
@@ -227,6 +228,44 @@ public class OrmTest {
         eq(message, "abort");
         eq(env.search("res.partner", List.of(List.of("name", "ilike", "Rollback"))), List.of());
         eq(env.search("res.partner", List.of(List.of("name", "=", "Committed"))), List.of(p));
+    }
+
+    /** Delegating store that counts ids() calls to verify batch unlink reuse. */
+    private static final class CountingIdsStore implements Store {
+        final Store delegate;
+        int idsCalls;
+        CountingIdsStore(Store delegate) { this.delegate = delegate; }
+        @Override public Map<String, Object> get(String model, int id) { return delegate.get(model, id); }
+        @Override public void put(String model, int id, Map<String, Object> row) { delegate.put(model, id, row); }
+        @Override public int nextId(String model) { return delegate.nextId(model); }
+        @Override public List<Integer> ids(String model) { idsCalls++; return delegate.ids(model); }
+        @Override public void delete(String model, int id) { delegate.delete(model, id); }
+    }
+
+    @Test("batch unlink reuses id lists without stale state across cascade policies")
+    public void batchUnlinkCascadeConsistency() throws Exception {
+        rt.mgr().addModel(ModelDef.define("dyn", "x_r2_owner")
+                .field(FieldDef.of("name", FieldType.CHAR).build()).build());
+        rt.mgr().addModel(ModelDef.define("dyn", "x_r2_link")
+                .field(FieldDef.of("owner_id", FieldType.MANY2ONE).comodel("x_r2_owner")
+                        .ondelete("cascade").build())
+                .field(FieldDef.of("note", FieldType.CHAR).build()).build());
+        CountingIdsStore counting = new CountingIdsStore(rt.store());
+        Env env = new Env(rt.reg(), counting);
+        int o1 = env.create("x_r2_owner", Map.of("name", "O1"));
+        int o2 = env.create("x_r2_owner", Map.of("name", "O2"));
+        env.create("x_r2_link", Map.of("owner_id", o1, "note", "L1"));
+        env.create("x_r2_link", Map.of("owner_id", o2, "note", "L2"));
+        counting.idsCalls = 0;
+        env.unlink("x_r2_owner", List.of(o1, o2));
+        isTrue("id lists stay bounded across batch unlink: " + counting.idsCalls,
+                counting.idsCalls < 40);
+        eq(env.search("x_r2_owner", List.of()), List.of());
+        eq(env.search("x_r2_link", List.of()), List.of());
+        int o3 = env.create("x_r2_owner", Map.of("name", "O3"));
+        env.create("x_r2_link", Map.of("owner_id", o3, "note", "L3"));
+        env.unlink("x_r2_owner", List.of(o3));
+        eq(env.search("x_r2_link", List.of()), List.of());
     }
 
     private Map<String, Object> storeRow(String model, int id) {

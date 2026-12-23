@@ -38,7 +38,21 @@ public final class Registry {
     final Map<String, List<ProxyEdge>> proxyEdges = new HashMap<>();
     final Map<String, List<CrossTrigger>> crossTriggers = new HashMap<>();
     final Map<FieldKey, Integer> rank = new HashMap<>();
+    /** Required non-proxy, non-compute fields and incoming m2o/m2m references per model. */
+    final Map<String, List<FieldDef>> requiredFields = new HashMap<>();
+    final Map<String, List<IncomingRef>> incomingReferences = new HashMap<>();
     final List<ModelDef> defs;
+
+    /** One concrete model field referencing a comodel target. */
+    public record IncomingRef(String model, FieldDef field) {}
+
+    public List<FieldDef> requiredFields(String model) {
+        return requiredFields.getOrDefault(model, List.of());
+    }
+
+    public List<IncomingRef> incomingReferences(String model) {
+        return incomingReferences.getOrDefault(model, List.of());
+    }
 
     public record FieldKey(String model, String field) {}
     public record ComputedSpec(String model, String field, List<String> depends, int rank) {}
@@ -102,7 +116,26 @@ public final class Registry {
         for (Effective e : contributions) apply(e);
         expandDelegation();
         buildTriggersAndRank();
+        buildWriteTimeTables();
         validate();
+    }
+
+    /** Precomputes required-field sets and incoming m2o/m2m references for write paths. */
+    private void buildWriteTimeTables() {
+        for (Model m : models.values()) {
+            if (m.abstractModel) continue;
+            List<FieldDef> required = new ArrayList<>();
+            for (FieldDef f : m.fields.values())
+                if (f.required && f.compute == null && !m.isProxyField(f.name)) required.add(f);
+            if (!required.isEmpty()) requiredFields.put(m.name, List.copyOf(required));
+            for (FieldDef f : m.fields.values()) {
+                if ((f.type == FieldType.MANY2ONE || f.type == FieldType.MANY2MANY)
+                        && f.comodel != null)
+                    incomingReferences.computeIfAbsent(f.comodel, k -> new ArrayList<>())
+                            .add(new IncomingRef(m.name, f));
+            }
+        }
+        incomingReferences.replaceAll((k, v) -> List.copyOf(v));
     }
 
     private Model ensureModel(String name) {

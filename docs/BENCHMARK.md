@@ -109,6 +109,13 @@ R13 JDBC optimizations:
   calls `store.ids(model)` once per model per deleted record to check o2m/m2o
   referential integrity.
 
+A follow-up R2 run after precomputing `requiredFields` and `incomingReferences`
+in `Registry` (`out-test/bench-jodoo-vs-odoo19-r2.json`) reduced `jodoo-mem`
+`unlink_batch_10` from 0.564 ms to **0.245 ms** (2.3x), while `jodoo-jdbc`
+stayed at ~10 ms: its remaining cost is `store.ids(owner)` round trips per
+referencing field per deleted record. An operation-scoped id-list cache was
+trialled and reverted because deletes invalidate it too frequently to help.
+
 ### Root cause of the original JDBC cost and the R13 fix
 
 Before R13, `RpcServer.handleJsonRpc` called `Env.bootstrap(reg, store, uid, acl)`
