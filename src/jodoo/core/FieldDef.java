@@ -1,5 +1,7 @@
 package jodoo.core;
 
+import jodoo.core.meta.OnDelete;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -17,6 +19,7 @@ public final class FieldDef {
     public final String compute;
     public final List<String> depends;
     public final boolean store;
+    public final OnDelete ondelete;
 
     private FieldDef(Builder b) {
         this.name = b.name;
@@ -31,6 +34,7 @@ public final class FieldDef {
         this.compute = b.compute;
         this.depends = List.copyOf(b.depends);
         this.store = b.store;
+        this.ondelete = b.ondelete != null ? b.ondelete : OnDelete.defaultFor(type.name());
     }
 
     public static Builder of(String name, FieldType type) { return new Builder(name, type); }
@@ -48,6 +52,7 @@ public final class FieldDef {
         private String compute;
         private final List<String> depends = new ArrayList<>();
         private boolean store = true;
+        private OnDelete ondelete;
 
         private Builder(String name, FieldType type) {
             if (name == null || !name.matches("[a-z][a-z0-9_]*"))
@@ -70,6 +75,8 @@ public final class FieldDef {
             return this;
         }
         public Builder store(boolean v) { store = v; return this; }
+        public Builder ondelete(OnDelete v) { ondelete = v; return this; }
+        public Builder ondelete(String v) { ondelete = OnDelete.parse(v); return this; }
         public FieldDef build() { return new FieldDef(this); }
     }
 }

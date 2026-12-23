@@ -53,6 +53,7 @@ public final class Registry {
         final Map<String, String> delegates = new LinkedHashMap<>();
         final List<String> mods = new ArrayList<>();
         final List<String> inherit = new ArrayList<>();
+        String recName;
         boolean abstractModel;
 
         Effective(String target) { this.target = target; }
@@ -98,6 +99,7 @@ public final class Registry {
         e.constraints.addAll(d.constraints);
         e.delegates.putAll(d.delegates);
         e.mods.add(d.module);
+        e.recName = d.recName;
         e.abstractModel = d.abstractModel;
         if (!d.isExtension()) e.inherit.addAll(d.inherit);
         return e;
@@ -176,6 +178,7 @@ public final class Registry {
         acc.delegates.putAll(part.delegates);
         addAllUnique(acc.mods, part.mods);
         addAllUnique(acc.inherit, part.inherit);
+        if (part.recName != null) acc.recName = part.recName;
     }
 
     private void addAllUnique(List<String> into, List<String> from) {
@@ -185,6 +188,7 @@ public final class Registry {
     private void apply(Effective e) {
         Model m = ensureModel(e.target);
         m.abstractModel |= e.abstractModel;
+        if (e.recName != null) m.recName = e.recName;
         addAllUnique(m.mods, e.mods);
         addAllUnique(m.inherit, e.inherit);
         for (FieldDef f : e.fields.values()) {
@@ -211,7 +215,8 @@ public final class Registry {
                 .compute(next.compute != null ? next.compute : prev.compute,
                         next.depends.isEmpty() ? prev.depends.toArray(String[]::new)
                                 : next.depends.toArray(String[]::new))
-                .store(next.store);
+                .store(next.store)
+                .ondelete(next.ondelete != null ? next.ondelete : prev.ondelete);
         if (!prev.selection.isEmpty()) b.selection(prev.selection.toArray(String[]::new));
         if (!next.selection.isEmpty()) b.selection(next.selection.toArray(String[]::new));
         return b.build();

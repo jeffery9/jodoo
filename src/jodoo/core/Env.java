@@ -1,5 +1,9 @@
 package jodoo.core;
 
+import jodoo.core.meta.OnDelete;
+import jodoo.core.runtime.Query;
+import jodoo.core.runtime.ReadGroup;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -83,7 +87,7 @@ public final class Env {
                         }
                     }
                 }
-                if (f.compute != null) {
+                if (f.compute != null && f.store) {
                     e.todo.computeIfAbsent(
                             new Registry.FieldKey(m.name, f.name), k -> new LinkedHashSet<>()).addAll(ids);
                 }
@@ -109,8 +113,13 @@ public final class Env {
             return ids.isEmpty() ? null : read(proxy[0], ids.get(0), field);
         }
         if (!field.equals("id") && !m.fields.containsKey(field)) return null;
-        Object raw = readRaw(model, id, field);
         FieldDef f = m.fields.get(field);
+        if (f != null && f.compute != null && !f.store) {
+            Expr.Node node = compiled.computeIfAbsent(new Registry.FieldKey(model, field),
+                    k -> Expr.parse(f.compute));
+            return Values.coerce(f, node.eval(this, model, id));
+        }
+        Object raw = readRaw(model, id, field);
         if (raw == null && f != null && f.inverse != null && f.comodel != null
                 && (f.type == FieldType.ONE2MANY || f.type == FieldType.MANY2MANY)) {
             List<Integer> out = new ArrayList<>();
@@ -246,34 +255,156 @@ public final class Env {
         } catch (Exception e) { abort(); throw e; }
     }
 
+    @FunctionalInterface
+    public interface TxWork<T> { T run() throws Exception; }
+
+    /** Runs work inside one undo-log transaction; any exception rolls back all writes. */
+    public <T> T inTransaction(TxWork<T> work) throws Exception {
+        begin();
+        try {
+            T result = work.run();
+            commit();
+            return result;
+        } catch (Exception e) { abort(); throw e; }
+    }
+
+    /** Unlinks records with Odoo ondelete propagation: cascade / set null / restrict. */
     public void unlink(String model, Collection<Integer> ids) {
         requireConcrete(model);
         begin();
         try {
-            for (int id : ids) delete(model, id);
+            Set<String> visited = new HashSet<>();
+            for (int id : ids) unlinkCascade(model, id, visited);
             commit();
         } catch (RuntimeException e) { abort(); throw e; }
     }
 
+    private void unlinkCascade(String model, int id, Set<String> visited) {
+        if (!visited.add(model + "#" + id)) return;
+        Model m = requireConcrete(model);
+        // Own o2m fields take precedence over the child's m2o set-null (Odoo cascade).
+        for (FieldDef f : m.fields.values()) {
+            if (f.type != FieldType.ONE2MANY || f.inverse == null || f.comodel == null) continue;
+            Model childModel = reg.model(f.comodel);
+            if (childModel == null || childModel.abstractModel
+                    || !childModel.fields.containsKey(f.inverse)) continue;
+            OnDelete action = f.ondelete != null ? f.ondelete : OnDelete.CASCADE;
+            for (int cid : store.ids(f.comodel)) {
+                Map<String, Object> row = store.get(f.comodel, cid);
+                if (row == null || !Values.idsOf(row.get(f.inverse)).contains(id)) continue;
+                switch (action) {
+                    case RESTRICT -> throw new IllegalArgumentException(
+                            "cannot delete " + model + "#" + id + ": has " + f.comodel + " children");
+                    case CASCADE -> unlinkCascade(f.comodel, cid, visited);
+                    case SET_NULL -> {
+                        row.put(f.inverse, null);
+                        put(f.comodel, cid, row);
+                    }
+                }
+            }
+        }
+        // Incoming m2o/m2m references: references held by other records toward this record.
+        for (Model other : reg.models.values()) {
+            if (other.abstractModel) continue;
+            for (FieldDef f : other.fields.values()) {
+                if ((f.type != FieldType.MANY2ONE && f.type != FieldType.MANY2MANY)
+                        || !model.equals(f.comodel)) continue;
+                OnDelete action = f.ondelete != null ? f.ondelete : OnDelete.SET_NULL;
+                for (int oid : store.ids(other.name)) {
+                    Map<String, Object> row = store.get(other.name, oid);
+                    if (row == null) continue;
+                    Object v = row.get(f.name);
+                    List<Integer> refs = Values.idsOf(v);
+                    if (!refs.contains(id)) continue;
+                    switch (action) {
+                        case RESTRICT -> throw new IllegalArgumentException(
+                                "cannot delete " + model + "#" + id + ": referenced by "
+                                        + other.name + "." + f.name);
+                        case CASCADE -> unlinkCascade(other.name, oid, visited);
+                        case SET_NULL -> {
+                            List<Integer> remaining = new ArrayList<>(refs);
+                            remaining.remove(Integer.valueOf(id));
+                            row.put(f.name, f.type == FieldType.MANY2ONE ? null : remaining);
+                            put(other.name, oid, row);
+                        }
+                    }
+                }
+            }
+        }
+        delete(model, id);
+    }
+
     public List<Integer> search(String model, List<Object> domain) {
+        return search(model, Query.of().domain(domain));
+    }
+
+    public List<Integer> search(String model, Query query) {
+        Query q = query == null ? Query.of() : query;
         requireConcrete(model);
-        List<Integer> out = new ArrayList<>();
-        for (int id : store.ids(model))
-            if (Domain.match(this, model, id, domain)) out.add(id);
-        return out;
+        List<Integer> matched = new ArrayList<>();
+        for (int id : store.ids(model)) if (q.match(this, model, id)) matched.add(id);
+        return q.select(this, model, matched);
+    }
+
+    public int searchCount(String model, Query query) {
+        Query q = query == null ? Query.of() : query;
+        requireConcrete(model);
+        int count = 0;
+        for (int id : store.ids(model)) if (q.match(this, model, id)) count++;
+        return count;
     }
 
     public List<Map<String, Object>> searchRead(String model, List<Object> domain, List<String> fields) {
+        return searchRead(model, Query.of().domain(domain), fields);
+    }
+
+    public List<Map<String, Object>> searchRead(String model, Query query, List<String> fields) {
         Model m = requireConcrete(model);
         List<String> cols = fields == null || fields.isEmpty() ? m.fieldOrder() : fields;
         List<Map<String, Object>> out = new ArrayList<>();
-        for (int id : search(model, domain)) {
+        for (int id : search(model, query)) {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", id);
             for (String f : cols) if (!f.equals("id")) row.put(f, read(model, id, f));
             out.add(row);
         }
         return out;
+    }
+
+    public List<Map<String, Object>> readGroup(String model, Query query,
+                                               List<String> groupBy, List<String> aggregates) {
+        requireConcrete(model);
+        return ReadGroup.execute(this, model, query == null ? Query.of() : query, groupBy, aggregates);
+    }
+
+    /** Odoo name_get: [{id, name}] using the model's _rec_name. */
+    public List<Map<String, Object>> nameGet(String model, Collection<Integer> ids) {
+        Model m = requireConcrete(model);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (int id : ids) {
+            String rec = m.recName;
+            Object value = m.fields.containsKey(rec) ? read(model, id, rec) : null;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", id);
+            row.put("name", value == null ? model + "," + id : value.toString());
+            out.add(row);
+        }
+        return out;
+    }
+
+    /** Odoo name_search: ilike on _rec_name, constrained by an optional domain. */
+    public List<Map<String, Object>> nameSearch(String model, String needle,
+                                                List<Object> domain, int limit) {
+        Model m = requireConcrete(model);
+        String rec = m.recName;
+        List<Object> base = domain == null ? new ArrayList<>() : new ArrayList<>(domain);
+        if (needle != null && !needle.isBlank() && m.fields.containsKey(rec)) {
+            if (!base.isEmpty()) base.add(0, "&");
+            base.add(List.of(rec, "ilike", needle));
+        }
+        Query q = Query.of().domain(base);
+        if (limit > 0) q = q.limit(limit);
+        return nameGet(model, search(model, q));
     }
 
     public Object invoke(String model, Collection<Integer> ids, String method, Object... args) throws Exception {
@@ -403,6 +534,7 @@ public final class Env {
                         }).orElseThrow();
                 Set<Integer> batch = todo.remove(key);
                 FieldDef f = requireField(key.model(), key.field());
+                if (!f.store) continue; // non-stored computed fields are evaluated on read
                 Expr.Node node = compiled.computeIfAbsent(key, k -> Expr.parse(f.compute));
                 for (int id : batch) {
                     Object value = Values.coerce(f, node.eval(this, key.model(), id));

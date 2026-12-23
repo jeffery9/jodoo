@@ -16,6 +16,7 @@ public final class TestSuite {
             DynamicSchemaTest.class,
             InheritanceTest.class,
             MixinTest.class,
+            jodoo.core.runtime.OrmTest.class,
             RpcServerTest.class
     );
 }

@@ -167,7 +167,7 @@ public class ExprDomainTest {
         throwsOf(IllegalArgumentException.class,
                 () -> Domain.match(env, "sale.order", order, List.of(List.of("name", "="))));
         throwsOf(IllegalArgumentException.class,
-                () -> Domain.match(env, "sale.order", order, List.of(List.of("name", "like", "SO"))));
+                () -> Domain.match(env, "sale.order", order, List.of(List.of("name", "startswith", "SO"))));
     }
 
     @Test("computed aggregate rank is strictly above its dependency")

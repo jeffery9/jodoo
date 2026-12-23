@@ -2,6 +2,8 @@ package jodoo.core;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
 
 /** Odoo-style prefix domain evaluator: & | ! plus [field, op, value]. */
 public final class Domain {
@@ -46,8 +48,12 @@ public final class Domain {
             case "<=" -> vals.stream().anyMatch(v -> cmp(v, expected) <= 0);
             case "in" -> vals.stream().anyMatch(v -> asList(expected).stream().anyMatch(e -> eq(v, e)));
             case "not in" -> vals.stream().noneMatch(v -> asList(expected).stream().anyMatch(e -> eq(v, e)));
-            case "ilike" -> vals.stream().anyMatch(v -> v != null && v.toString().toLowerCase()
-                    .contains(String.valueOf(expected).toLowerCase()));
+            case "ilike" -> vals.stream().anyMatch(v -> like(v, expected, true, false));
+            case "not ilike" -> vals.stream().noneMatch(v -> like(v, expected, true, false));
+            case "like" -> vals.stream().anyMatch(v -> like(v, expected, false, false));
+            case "not like" -> vals.stream().noneMatch(v -> like(v, expected, false, false));
+            case "=?", "=ilike" -> !Values.bool(expected)
+                    || vals.stream().anyMatch(v -> eq(v, expected));
             default -> throw new IllegalArgumentException("unsupported domain operator: " + op);
         };
     }
@@ -55,6 +61,28 @@ public final class Domain {
     private static List<Object> asList(Object v) {
         if (v instanceof Collection<?> c) return new java.util.ArrayList<>(c);
         return List.of(v);
+    }
+
+    /** Odoo ilike/like: substring match, or SQL-style % and _ wildcards when present. */
+    private static boolean like(Object value, Object expected, boolean insensitive, boolean negated) {
+        if (value == null) return negated;
+        String text = insensitive ? value.toString().toLowerCase(Locale.ROOT) : value.toString();
+        String pat = String.valueOf(expected);
+        if (insensitive) pat = pat.toLowerCase(Locale.ROOT);
+        boolean matched;
+        if (pat.contains("%") || pat.contains("_")) {
+            StringBuilder rx = new StringBuilder("^");
+            for (char c : pat.toCharArray()) {
+                if (c == '%') rx.append(".*");
+                else if (c == '_') rx.append('.');
+                else rx.append(Pattern.quote(String.valueOf(c)));
+            }
+            rx.append('$');
+            matched = Pattern.compile(rx.toString(), Pattern.DOTALL).matcher(text).matches();
+        } else {
+            matched = text.contains(pat);
+        }
+        return negated != matched;
     }
 
     private static boolean eq(Object a, Object b) {

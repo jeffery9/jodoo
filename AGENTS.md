@@ -6,7 +6,7 @@
 
 ```bash
 cd /Users/jeffery/Downloads/rust-odoo/jodoo
-./run-tests.sh                                   # 编译 src + test，运行全套 102 用例
+./run-tests.sh                                   # 编译 src + test，运行全套 113 用例
 ./run-tests.sh --filter ExprDomainTest --stack   # 按类名/方法名过滤，打印完整异常堆栈
 ./run-tests.sh --list                            # 列出全部用例
 ./run-tests.sh --quiet --json out-test/report.json
@@ -26,8 +26,8 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 
 | 路径 | 职责 |
 | :--- | :--- |
-| `src/jodoo/core/` | 17 个生产类，当前平铺于单一包（阶段 0 基线）；目标子包划分与依赖方向见 §6.1 |
-| `test/jodoo/core/test/` | 零依赖 JUnit 风格框架（`Test`/`Before`/`After`/`Assert`/`TestRunner`/`Fixtures`/`TestSuite`）与 10 个测试类；目标镜像分包见 §6.1 |
+| `src/jodoo/core/` | 17 个阶段 0 基线类平铺；`src/jodoo/core/meta/`、`src/jodoo/core/runtime/` 为阶段 1 增量分包（共 4 个新类）；目标子包与依赖方向见 §6.1 |
+| `test/jodoo/core/test/` | 零依赖 JUnit 风格框架（`Test`/`Before`/`After`/`Assert`/`TestRunner`/`Fixtures`/`TestSuite`）与 10 个测试类；`test/jodoo/core/runtime/` 为首个镜像分包测试 |
 | `run-tests.sh` | 一键编译与测试入口 |
 | `out/`、`out-test/` | 编译产物与 JSON 报告 `out-test/report.json`，不纳入手工编辑 |
 
@@ -39,7 +39,9 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 | 组合与演进 | `Registry`、`RegistryManager` | `Registry.compose` 解析 `_inherit`（原地扩展/原型/多父混入，扩展可附加 mixin）、`_inherits` 代理字段与 related 传播，计算 rank 拓扑、triggers、o2m 反向触发器，检测继承/委托环；抽象性由声明决定、不随继承传递，mixin 计算在具体宿主解析，拒绝把 mixin 作为 comodel 或委托目标；`RegistryManager` 用 `AtomicReference<Registry>` 原子发布新代，支持 `addModel`/`addMixin`/`addFields`/`addInherits`/`applyMixin` 动态建模，严格校验名称与重复，失败发布不污染 defs |
 | 运行时 | `Env`、`Call`、`Store`、`MemoryStore` | `Env` 钉住单代 `Registry`，`bootstrap` 回填新增字段默认值并重算计算字段（跳过抽象模型）；抽象模型拒绝 create/write/unlink/search/read/invoke 等记录操作；`_inherits` 代理字段 create/write 透传至父记录，缺失链接时自动创建父记录，父字段变更传播至子计算字段；`Method`（元数据层）为一等函数接口，`Call.invokeSuper` 实现方法链；`Env` 用 undo 日志实现事务回滚 |
 | 语言与查询 | `Expr`、`Domain`、`Values` | `Expr` 解析算术/比较/逻辑/函数（`sum/count/len/abs/min/max/if`），`Domain` 求值前缀 `& \| !` 与叶谓词，`Values` 负责类型强制与点路径遍历 |
-| 编解码与端点 | `Json`、`RpcServer` | 纯 JDK JSON 编解码；`/jsonrpc`（search_read/search/read/create/write/unlink/fields_get/invoke）、`/admin`（add_model 支持 inherit/inherits/abstract、add_mixin/apply_mixin、add_field/add_fields/set_compute/add_constraint/add_inherits/get_models/get_fields）、`/health`；自省输出 `abstract`/`mixins`/`inherit`/`inherits`/`proxy`/`related` |
+| 编解码与端点 | `Json`、`RpcServer` | 纯 JDK JSON 编解码；`/jsonrpc`（search_read/search/search_count/read_group/name_get/name_search/browse/read/create/write/unlink/fields_get/invoke，支持 `kwargs` 的 order/offset/limit/active_test/groupby/aggregates）、`/admin`（add_model 支持 inherit/inherits/abstract/rec_name、add_mixin/apply_mixin、add_field/add_fields/set_compute/add_constraint/add_inherits/get_models/get_fields）、`/health`；自省输出 `abstract`/`mixins`/`rec_name`/`inherit`/`inherits`/`proxy`/`related`/`ondelete`/`store` |
+| ORM 元数据（`jodoo.core.meta`） | `OnDelete` | `RESTRICT` / `SET_NULL` / `CASCADE`，Odoo 默认 m2o/m2m 为 `SET_NULL`、o2m 为 `CASCADE` |
+| ORM 层（`jodoo.core.runtime`） | `Query`、`RecordSet`、`ReadGroup` | `Query` 实现 active_test、order（含点路径）、offset/limit；`RecordSet` 为不可变 `(env, model, ids)`，支持 browse/exists/ensureOne/filtered/filteredDomain/sorted/mapped/集合运算/name_get/name_search/search/readGroup/invoke；`ReadGroup` 实现 groupby 与 sum/avg/min/max/count 聚合 |
 
 ## 3. 核心不变量
 
@@ -50,8 +52,9 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 5. **零第三方依赖**：禁止引入 Maven/Gradle/JUnit 等外部库；测试框架亦为 JDK 原生实现。
 6. **模块边界**：core 不硬编码业务模型，业务模块不绕过 `Env` 直写 `Store`；Java 包依赖单向无环（见 §6）。
 7. **抽象模型边界**：mixin 仅贡献元数据（字段/方法层/约束/`_inherits` 链接），不持有记录、不作为 comodel 或委托目标；抽象性不随 `_inherit` 传递给具体子类。
+8. **引用完整性与事务**：`unlink` 先按 o2m 的 `ondelete` 处理子记录，再处理外部 m2o/m2m 引用；`RESTRICT` 抛异常后整个 `Env` undo 日志回滚；`inTransaction` 提供显式原子边界。
 
-## 4. 测试规划（10 个子系统，102 用例）
+## 4. 测试规划（11 个子系统，113 用例）
 
 | 测试类 | 覆盖边界 |
 | :--- | :--- |
@@ -64,7 +67,8 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 | `DynamicSchemaTest` | 动态建模全能力：模型名校验、批量原子发布、默认值回填、关系字段、动态计算、默认值类型转换 |
 | `InheritanceTest` | `_inherit` 扩展/原型/多父混入/多级链与环检测；`_inherits` 代理读写、自动建父、多委托与链式委托、related 计算传播、动态 addInherits |
 | `MixinTest` | AbstractModel 不可实例化、原型/扩展继承 mixin、mixin 计算依赖宿主字段、多 mixin 顺序与 super 链、嵌套 mixin、mixin 携带 `_inherits`、非法引用拒绝、动态 addMixin/applyMixin 与回填 |
-| `RpcServerTest` | `/jsonrpc` 全方法、`/admin` 全动作（含 inherit/inherits/abstract/mixin）、`/health`、错误 400 与 server 存活 |
+| `OrmTest`（`jodoo.core.runtime`） | RecordSet 基本操作与集合运算、Query active_test/order/offset/limit、like 通配符与 `=?`、read_group 聚合、ondelete 级联/置空/拒绝、m2m 关系、非存储计算字段、name_get/name_search、显式事务回滚 |
+| `RpcServerTest` | `/jsonrpc` 全方法（含 kwargs 与 ORM 查询 API）、`/admin` 全动作（含 inherit/inherits/abstract/mixin）、`/health`、错误 400 与 server 存活 |
 
 编写新测试时：使用 `@Test` 标注用例、`@Before`/`@After` 做隔离与清理、公共模型集统一放 `Fixtures`（**唯一 fixture 源**），通过 `Assert` 断言；不要用 `System.exit`。
 
@@ -76,6 +80,7 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 - mixin 的 `_inherit` 父链可被乱序声明（由 `byTarget` 统一解析），但具体原型继承仍要求父模型及其扩展先于子模型登记；`RegistryManager` 尚无删除模型/字段或撤销 `_inherits` 的 API。
 - mixin 的 `abstract` 只由定义声明决定，`Model.mixins()` 返回完整抽象祖先链；mixin 上的计算表达式与约束在具体宿主模型的字段上下文中解析，抽象模型本身不计算 rank/trigger。
 - 内存存储、无 ACL/记录规则、无 Python 转译器；计算规则使用内置 `Expr` DSL 而非编译 Java/Python 源码。
+- `MANY2MANY` 以记录内 id 列表存储，不自动维护反向 `inverse` 字段（关系表对称同步待实现）；`ondelete` 在删除时传播，不由数据库外键执行。
 
 ## 6. 模块化要求
 
@@ -83,7 +88,7 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 
 ### 6.1 Java 代码组织的模块化
 
-**目标包结构**：当前 `src/jodoo/core/` 平铺于单一包，视为阶段 0 基线；**新增生产类必须先落到目标子包**，存量类按 `meta → expr → runtime → http` 顺序增量迁移，每次迁移后全量回归。
+**目标包结构**：当前 `src/jodoo/core/` 平铺于单一包，视为阶段 0 基线；**新增生产类必须先落到目标子包**，存量类按 `meta → expr → runtime → http` 顺序增量迁移，每次迁移后全量回归。阶段 1 已落地 `jodoo.core.meta.OnDelete` 与 `jodoo.core.runtime.{Query,RecordSet,ReadGroup}`；由于根包 `Env` 尚未迁移，当前与 `runtime` 存在过渡期双向引用，须在 `Env` 迁入 `runtime`、`Expr/Domain/Values` 迁入 `expr` 后按下方依赖方向解除。
 
 | 目标包 | 职责 | 归属类 |
 | :--- | :--- | :--- |

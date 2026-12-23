@@ -21,6 +21,7 @@ public final class ModelDef {
     public final String module;
     public final String name;   // "" = pure extension of inherit[0]
     public final List<String> inherit;
+    public final String recName;       // Odoo _rec_name for name_get / name_search
     public final boolean abstractModel; // Odoo AbstractModel / mixin
     public final Map<String, String> delegates;
     public final List<FieldDef> fields;
@@ -31,6 +32,7 @@ public final class ModelDef {
         this.module = b.module;
         this.name = b.name;
         this.inherit = List.copyOf(b.inherit);
+        this.recName = b.recName;
         this.abstractModel = b.abstractModel;
         this.delegates = Map.copyOf(b.delegates);
         this.fields = List.copyOf(b.fields);
@@ -69,6 +71,7 @@ public final class ModelDef {
         private final String module;
         private final String name;
         private final List<String> inherit = new ArrayList<>();
+        private String recName;
         private boolean abstractModel;
         private final Map<String, String> delegates = new LinkedHashMap<>();
         private final List<FieldDef> fields = new ArrayList<>();
@@ -82,6 +85,7 @@ public final class ModelDef {
         public Builder inherit(String... names) { inherit.addAll(List.of(names)); return this; }
         public Builder abstractModel(boolean v) { abstractModel = v; return this; }
         public Builder mixin() { return abstractModel(true); }
+        public Builder recName(String v) { recName = v; return this; }
         public Builder delegate(String model, String m2oField) { delegates.put(model, m2oField); return this; }
         /** Odoo _inherits spelling; alias of delegate(model, m2oField). */
         public Builder inherits(String model, String m2oField) { return delegate(model, m2oField); }

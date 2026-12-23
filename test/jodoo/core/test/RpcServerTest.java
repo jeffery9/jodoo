@@ -330,4 +330,51 @@ public class RpcServerTest {
         eq(badApply.statusCode(), 400);
         eq(Json.object(get("/health").body()).get("generation"), 4);
     }
+
+    @Test("JSON-RPC exposes search_count, read_group, name_get, name_search and query kwargs")
+    public void rpcOrmQueryApi() throws Exception {
+        Env ormEnv = new Env(mgr.current(), store);
+        int p2 = Fixtures.partner(ormEnv, "Zeta");
+        int o2 = Fixtures.order(ormEnv, "SO-Z", p2);
+        ormEnv.create("sale.order.line", Map.of("order_id", o2, "qty", 3, "price", 4.0));
+
+        HttpResponse<String> count = post("/jsonrpc", "{\"jsonrpc\":\"2.0\",\"method\":\"call_kw\","
+                + "\"params\":{\"model\":\"sale.order\",\"method\":\"search_count\","
+                + "\"args\":[[]]}}");
+        eq(count.statusCode(), 200);
+        eq(Json.object(count.body()).get("result"), 2);
+
+        HttpResponse<String> ordered = post("/jsonrpc", "{\"jsonrpc\":\"2.0\",\"method\":\"call_kw\","
+                + "\"params\":{\"model\":\"sale.order\",\"method\":\"search_read\","
+                + "\"args\":[[]],\"kwargs\":{\"order\":\"name desc\",\"limit\":1,\"fields\":[\"name\"]}}}");
+        Map<?, ?> first = (Map<?, ?>) ((List<?>) Json.object(ordered.body()).get("result")).get(0);
+        eq(first.get("name"), "SO-Z");
+        eq(((Map<?, ?>) first).size(), 2);
+
+        HttpResponse<String> group = post("/jsonrpc", "{\"jsonrpc\":\"2.0\",\"method\":\"call_kw\","
+                + "\"params\":{\"model\":\"sale.order.line\",\"method\":\"read_group\","
+                + "\"args\":[[]],\"kwargs\":{\"groupby\":[\"order_id\"],"
+                + "\"aggregates\":[\"subtotal:sum\"]}}}");
+        List<?> rows = (List<?>) Json.object(group.body()).get("result");
+        eq(rows.size(), 2);
+        boolean found = false;
+        for (Object r : rows) {
+            Map<?, ?> row = (Map<?, ?>) r;
+            if (row.get("order_id").equals(o2)) {
+                numEq(row.get("subtotal:sum"), 12.0);
+                found = true;
+            }
+        }
+        isTrue(found);
+
+        HttpResponse<String> names = post("/jsonrpc", "{\"jsonrpc\":\"2.0\",\"method\":\"call_kw\","
+                + "\"params\":{\"model\":\"res.partner\",\"method\":\"name_get\","
+                + "\"args\":[[" + p2 + "]]}}");
+        eq(((Map<?, ?>) ((List<?>) Json.object(names.body()).get("result")).get(0)).get("name"), "Zeta");
+
+        HttpResponse<String> nameSearch = post("/jsonrpc", "{\"jsonrpc\":\"2.0\",\"method\":\"call_kw\","
+                + "\"params\":{\"model\":\"res.partner\",\"method\":\"name_search\","
+                + "\"args\":[\"zet\",[],10]}}");
+        eq(((List<?>) Json.object(nameSearch.body()).get("result")).size(), 1);
+    }
 }

@@ -69,7 +69,7 @@ public final class TestRunner {
                 if (!quiet) {
                     StackTraceElement site = null;
                     for (StackTraceElement frame : cause.getStackTrace()) {
-                        if (frame.getClassName().startsWith("jodoo.core.test.")
+                        if (frame.getClassName().startsWith("jodoo.core.")
                                 && !frame.getClassName().endsWith(".Assert")) {
                             site = frame;
                             break;

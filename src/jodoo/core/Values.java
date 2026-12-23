@@ -24,13 +24,12 @@ public final class Values {
             if (m == null) return List.of();
             FieldDef f = m.fields.get(seg);
             if (f == null) return List.of();
-            boolean last = i == segs.length - 1;
             List<Object> next = new ArrayList<>();
             for (Object o : current) {
                 if (!(o instanceof Integer rid)) continue;
                 Object v = env.read(curModel, rid, seg);
                 if (v == null) continue;
-                if (!last && f.type.isRelational()) next.addAll(idsOf(v));
+                if (f.type.isRelational()) next.addAll(idsOf(v));
                 else next.add(v);
             }
             current = next;

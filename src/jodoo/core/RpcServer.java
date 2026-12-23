@@ -2,6 +2,7 @@ package jodoo.core;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import jodoo.core.runtime.Query;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -50,7 +51,10 @@ public final class RpcServer {
             String method = str(params.get("method"));
             List<?> args = params.get("args") instanceof List<?> l ? l : List.of();
             Env env = Env.bootstrap(manager.current(), store);
-            Object result = dispatch(env, model, method, args);
+            Map<String, Object> kw = new LinkedHashMap<>(asMap(params.get("kwargs")));
+            if (!args.isEmpty() && args.get(args.size() - 1) instanceof Map<?, ?> m)
+                kw.putAll(asMap(m));
+            Object result = dispatch(env, model, method, args, kw);
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("jsonrpc", "2.0");
             out.put("result", result);
@@ -61,11 +65,23 @@ public final class RpcServer {
         }
     }
 
-    private Object dispatch(Env env, String model, String method, List<?> args) throws Exception {
+    private Object dispatch(Env env, String model, String method, List<?> args,
+                            Map<String, Object> kw) throws Exception {
         return switch (method) {
-            case "search_read" -> env.searchRead(model, asList(args, 0),
-                    args.size() > 1 ? strings(args.get(1)) : List.of());
-            case "search" -> env.search(model, asList(args, 0));
+            case "search_read" -> env.searchRead(model, queryOf(kw, args),
+                    kw.containsKey("fields") ? strings(kw.get("fields"))
+                            : (args.size() > 1 ? strings(args.get(1)) : List.of()));
+            case "search" -> env.search(model, queryOf(kw, args));
+            case "search_count" -> env.searchCount(model, queryOf(kw, args));
+            case "read_group" -> env.readGroup(model, queryOf(kw, args),
+                    kw.containsKey("groupby") ? strings(kw.get("groupby"))
+                            : (args.size() > 1 ? strings(args.get(1)) : List.of()),
+                    kw.containsKey("aggregates") ? strings(kw.get("aggregates"))
+                            : (args.size() > 2 ? strings(args.get(2)) : List.of()));
+            case "name_get" -> env.nameGet(model, ints(args.get(0)));
+            case "name_search" -> env.nameSearch(model, str(args.get(0)), asList(args, 1),
+                    args.size() > 2 ? ((Number) args.get(2)).intValue() : 0);
+            case "browse" -> ints(args.get(0));
             case "read" -> {
                 List<Map<String, Object>> rows = new ArrayList<>();
                 for (int id : ints(args.get(0))) {
@@ -96,6 +112,8 @@ public final class RpcServer {
                     meta.put("required", f.required);
                     meta.put("readonly", f.readonly);
                     meta.put("compute", f.compute != null);
+                    meta.put("store", f.store);
+                    meta.put("ondelete", f.ondelete == null ? null : f.ondelete.name());
                     meta.put("proxy", m.isProxyField(f.name));
                     out.put(f.name, meta);
                 }
@@ -130,6 +148,7 @@ public final class RpcServer {
             Registry reg = switch (action) {
                 case "add_model" -> {
                     ModelDef.Builder b = ModelDef.define("dyn", str(req.get("model")));
+                    if (req.containsKey("rec_name")) b.recName(str(req.get("rec_name")));
                     if (Boolean.TRUE.equals(req.get("abstract")) || Boolean.TRUE.equals(req.get("mixin")))
                         b.abstractModel(true);
                     if (req.containsKey("inherit"))
@@ -167,6 +186,7 @@ public final class RpcServer {
             Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("modules", m.mods);
             entry.put("abstract", m.abstractModel);
+            entry.put("rec_name", m.recName);
             entry.put("inherit", m.inheritChain());
             entry.put("mixins", m.mixins());
             entry.put("inherits", m.delegates());
@@ -188,6 +208,7 @@ public final class RpcServer {
             meta.put("readonly", f.readonly);
             meta.put("compute", f.compute != null);
             meta.put("store", f.store);
+            meta.put("ondelete", f.ondelete == null ? null : f.ondelete.name());
             meta.put("proxy", m.isProxyField(f.name));
             if (m.proxyOf(f.name) != null)
                 meta.put("related", m.proxyOf(f.name)[1] + "." + m.proxyOf(f.name)[2]);
@@ -198,6 +219,17 @@ public final class RpcServer {
             out.put(f.name, meta);
         }
         return out;
+    }
+
+    private static Query queryOf(Map<String, Object> kw, List<?> args) {
+        Query q = Query.of();
+        if (!args.isEmpty()) q = q.domain(asList(args, 0));
+        if (kw.containsKey("domain")) q = q.domain(asList(kw, "domain"));
+        if (kw.containsKey("order")) q = q.order(str(kw.get("order")));
+        if (kw.get("offset") instanceof Number n) q = q.offset(n.intValue());
+        if (kw.get("limit") instanceof Number n) q = q.limit(n.intValue());
+        if (kw.containsKey("active_test")) q = q.activeTest(Boolean.TRUE.equals(kw.get("active_test")));
+        return q;
     }
 
     private List<FieldDef> fieldSpecs(Map<String, Object> req) {
@@ -213,6 +245,7 @@ public final class RpcServer {
         if (f.containsKey("required")) b.required(Boolean.TRUE.equals(f.get("required")));
         if (f.containsKey("readonly")) b.readonly(Boolean.TRUE.equals(f.get("readonly")));
         if (f.containsKey("store")) b.store(Boolean.TRUE.equals(f.get("store")));
+        if (f.containsKey("ondelete")) b.ondelete(str(f.get("ondelete")));
         if (f.containsKey("comodel")) b.comodel(str(f.get("comodel")));
         if (f.containsKey("inverse")) b.inverse(str(f.get("inverse")));
         if (f.containsKey("default")) b.defaultValue(f.get("default"));
@@ -239,8 +272,9 @@ public final class RpcServer {
         return o instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
     }
     private static String str(Object o) { return o == null ? null : String.valueOf(o); }
-    private static List<?> asList(Map<String, Object> m, String key) {
-        return m.get(key) instanceof List<?> l ? l : List.of();
+    @SuppressWarnings("unchecked")
+    private static List<Object> asList(Map<String, Object> m, String key) {
+        return m.get(key) instanceof List<?> l ? (List<Object>) l : List.of();
     }
     private static List<String> strings(Object o) {
         if (!(o instanceof List<?> l)) return List.of();
