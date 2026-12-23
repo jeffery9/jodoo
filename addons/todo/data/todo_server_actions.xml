@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+  <record id="model_todo_task" model="ir.model">
+    <field name="name">Todo Task</field>
+    <field name="model">todo.task</field>
+  </record>
+  <record id="server_action_archive_done" model="ir.actions.server">
+    <field name="name">Archive Done Tasks</field>
+    <field name="model_id" ref="todo.model_todo_task"/>
+    <field name="binding_model_id" ref="todo.model_todo_task"/>
+    <field name="binding_type">action</field>
+    <field name="state">code</field>
+    <field name="code">todo.archive_done</field>
+    <field name="usage">action</field>
+  </record>
+  <record id="server_action_archive_done_code" model="ir.actions.server">
+    <field name="name">Archive Done Tasks (Code Block)</field>
+    <field name="model_id" ref="todo.model_todo_task"/>
+    <field name="binding_model_id" ref="todo.model_todo_task"/>
+    <field name="binding_type">action</field>
+    <field name="state">code</field>
+    <field name="code">for task in records:
+    if task.state == 'done' and task.active:
+        task.write({'active': False})
+return len(records)</field>
+    <field name="usage">action</field>
+  </record>
+  <record id="server_action_mark_high" model="ir.actions.server">
+    <field name="name">Mark Tasks High Priority</field>
+    <field name="model_id" ref="todo.model_todo_task"/>
+    <field name="binding_model_id" ref="todo.model_todo_task"/>
+    <field name="binding_type">action</field>
+    <field name="state">object</field>
+    <field name="method">action_mark_high</field>
+    <field name="usage">action</field>
+  </record>
+  <record id="server_action_escalate_overdue" model="ir.actions.server">
+    <field name="name">Escalate Overdue Tasks</field>
+    <field name="model_id" ref="todo.model_todo_task"/>
+    <field name="binding_model_id" ref="todo.model_todo_task"/>
+    <field name="binding_type">action</field>
+    <field name="state">object</field>
+    <field name="method">action_escalate_overdue</field>
+    <field name="usage">action</field>
+  </record>
+</odoo>
