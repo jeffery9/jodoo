@@ -20,7 +20,7 @@ javac -d out-test -cp out $(find test -name '*.java')
 java -cp out:out-test jodoo.core.test.TestRunner [options]
 ```
 
-**约束**：任何生产代码改动都必须运行 `./run-tests.sh` 并确认全绿；新增行为必须补对应单测并在 `TestSuite.CLASSES` 注册。生产 `src/` 下不放 `main` 演示或自检入口，验证职责统一由 `TestRunner` 承担。
+**约束**：任何生产代码改动都必须运行 `./run-tests.sh` 并确认全绿；新增行为必须按 §4.1 的 BDD 场景与 TDD 红→绿→重构循环推进，补对应单测并在 `TestSuite.CLASSES` 注册。生产 `src/` 下不放 `main` 演示或自检入口，验证职责统一由 `TestRunner` 承担。
 
 ## 2. 目录与职责
 
@@ -82,6 +82,24 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 | `RpcServerTest` | `/jsonrpc` 全方法（含 kwargs 与 ORM 查询 API）、`/admin` 全动作（含 inherit/inherits/abstract/mixin）、`/health`、错误 400 与 server 存活 |
 
 编写新测试时：使用 `@Test` 标注用例、`@Before`/`@After` 做隔离与清理、公共模型集统一放 `Fixtures`（**唯一 fixture 源**），通过 `Assert` 断言；不要用 `System.exit`。
+
+### 4.1 BDD 与 TDD 开发约定
+
+本项目以 **BDD 定义行为、TDD 驱动实现**：先写可执行的场景，再写使其通过的最小生产代码。受 §3 第 5 条「零第三方依赖」约束，不引入 Cucumber/Gherkin 或 JUnit：BDD 场景以 `@Test("Given ...; when ...; then ...")` 标注的 Java 方法承载，由 `TestRunner` 直接执行，场景描述与断言同处一处、不可漂移。
+
+**BDD 场景规范**
+
+1. **场景来源**：行为场景必须追溯到 §3 核心不变量或明确的 Odoo 语义（如 `_inherit`/`_inherits`、mixin、ondelete、代际隔离、`noupdate`）；不接受仅描述内部实现细节的用例。
+2. **场景格式**：`@Test` 描述用英文写明前置条件（Given）、触发动作（when）与可观察结果（then），一个场景只断言一个行为焦点；测试方法名副其实，场景正文以 `Assert` 表达可观察结果。该格式适用于新增与改动的行为场景，存量用例不追溯改写。
+3. **场景矩阵**：每个新增行为至少覆盖正常路径、边界条件与失败/回滚路径；涉及代际发布、模块生命周期或元模型变更的场景，必须同时断言失败时 `generation` 不变、既有数据不被污染。
+4. **场景归属**：按镜像分包落入对应 `*Test.java` 并注册到 `TestSuite.CLASSES`；跨子系统行为单列集成测试，公共模型集仍只来自 `Fixtures`。
+
+**TDD 循环（红 → 绿 → 重构）**
+
+1. **红**：先写恰好覆盖一个 BDD 场景的测试，运行 `./run-tests.sh --filter <TestClass>[.<method>] --stack`，确认因断言失败而非编译错误或测试代码异常而红灯；若编译需要新类型或签名，仅引入最小声明，不得预先铺开实现逻辑。
+2. **绿**：以最小实现使当前场景通过，重复过滤运行至绿灯；禁止一次为多个尚未写成场景的行为编写生产代码。
+3. **重构**：在保持全绿的前提下整理结构、拆协作者与导入，并核对 §6.1 包边界、无环依赖与准入规则；每步重构后运行 `./run-tests.sh`。
+4. **提交门禁**：只在全绿状态提交；同一功能单元的 BDD 场景与生产实现同单元提交，不留红灯提交，也不把未写成场景的行为并入实现提交；提交消息采用英文 Conventional Commits 格式（`type: Description`）。
 
 ## 5. 已知语义边界（当前设计，非缺陷隐藏）
 
