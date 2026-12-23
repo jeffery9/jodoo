@@ -39,17 +39,20 @@
       const chosen = activeApp
         ? items.find((m) => String(m.id) === String(activeApp.menuId)) : null;
       const list = chosen ? [chosen] : items;
-      let html = '<section class="o_menu_section"><div class="o_menu_section_label">'
-        + escapeHtml(chosen ? chosen.name : "Applications")
-        + '</div><div class="o_menu_section_entries">';
+      let html = '<section class="o_menu_section"><div class="o_menu_section_entries">';
       for (const m of list) {
-        html += '<button type="button" class="o_menu_section_link" data-action="open-menu" data-menu="'
+        html += '<div class="o_menu_section_item">'
+          + '<button type="button" class="o_menu_section_link" data-action="open-menu" data-menu="'
           + escapeHtml(m.id) + '">' + escapeHtml(m.name) + "</button>";
-        for (const cid of m.children || []) {
-          const c = menus[cid];
-          if (c) html += '<button type="button" class="o_menu_section_link sub" data-action="open-menu" data-menu="'
-            + escapeHtml(c.id) + '">' + escapeHtml(c.name) + "</button>";
+        const subs = (m.children || []).map((cid) => menus[cid]).filter(Boolean);
+        if (subs.length) {
+          html += '<div class="o_menu_section_dropdown">';
+          for (const c of subs)
+            html += '<button type="button" class="o_menu_section_link sub" data-action="open-menu" data-menu="'
+              + escapeHtml(c.id) + '">' + escapeHtml(c.name) + "</button>";
+          html += "</div>";
         }
+        html += "</div>";
       }
       html += "</div></section>";
       return '<div data-region="nav">' + html + "</div>";
@@ -123,10 +126,10 @@
     mount(hosts) {
       if (this.mounted) return this;
       this.mounted = true;
-      this.regions.apps.mountInto(hosts.apps);
-      this.regions.nav.mountInto(hosts.nav);
-      this.regions.tabs.mountInto(hosts.tabs);
-      this.regions.viewSwitcher.mountInto(hosts.viewSwitcher);
+      if (hosts.apps) this.regions.apps.mountInto(hosts.apps);
+      if (hosts.nav) this.regions.nav.mountInto(hosts.nav);
+      if (hosts.tabs) this.regions.tabs.mountInto(hosts.tabs);
+      if (hosts.viewSwitcher) this.regions.viewSwitcher.mountInto(hosts.viewSwitcher);
       this.onMounted();
       return this;
     }

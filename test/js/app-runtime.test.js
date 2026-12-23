@@ -127,7 +127,8 @@ test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets 
   const doc = h.document;
   assert.ok(doc.querySelector(".o_main_navbar .o_app_switcher_dots"));
   assert.ok(doc.querySelector("#apps.o_app_drawer"));
-  assert.ok(doc.querySelector("#nav.o_menu_sections_list"));
+  assert.ok(doc.querySelector(".o_main_navbar > #nav.o_menu_sections_list"));
+  assert.equal(doc.querySelector("#sidebar"), null, "app menu must live in the navbar, not a sidebar");
   assert.ok(doc.querySelector("#search-bar.o_control_panel"));
   assert.ok(doc.querySelector("#view-switcher.o_view_switcher"));
   assert.ok(doc.querySelector("#modal.o_dialog"));
@@ -136,9 +137,15 @@ test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets 
 
   h.byId("apps-toggle").click();
   assert.ok(doc.querySelector(".o_web_client.o_app_drawer_open"));
+  assert.equal(h.byId("apps").querySelector("button[data-menu]"), null,
+    "app switcher must open the app drawer without popping up the app menu");
+  assert.ok(doc.querySelector(".o_main_navbar > #nav.o_menu_sections_list"));
   h.byId("nav").querySelector('button[data-menu="1"]').click();
   await h.settle();
   assert.equal(doc.querySelector(".o_web_client.o_app_drawer_open"), null);
+  assert.match(h.html("search-bar"), /data-action="cp-create"/);
+  assert.match(h.html("search-bar"), /data-action="cp-edit"/);
+  assert.match(h.html("search-bar"), /o_favorites_menu/);
   assert.match(h.html("search-bar"), /o_searchview_facets/);
   assert.match(h.html("search-bar"), /o_dropdown_menu/);
   assert.match(h.html("content"), /o_list_view/);
@@ -365,4 +372,40 @@ test("view switching excludes the search view", async () => {
   await h.settle();
   assert.equal(h.app.state.viewType, before, "switching to search must be rejected");
   assert.equal(h.app.viewBuilder.current() && h.app.viewBuilder.current().viewType, before);
+});
+
+test("control panel create/edit and save/discard follow the form mode and favorites persist", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  await h.settle();
+  const panel = () => h.byId("search-bar");
+  assert.equal(panel().querySelector('[data-action="cp-save"]'), null);
+  assert.equal(panel().querySelector('[data-action="cp-discard"]'), null);
+  panel().querySelector('[data-action="cp-create"]').click();
+  await h.settle();
+  assert.equal(h.byId("modal").hidden, false);
+  assert.ok(panel().querySelector('[data-action="cp-save"]'));
+  assert.ok(panel().querySelector('[data-action="cp-discard"]'));
+  assert.equal(panel().querySelector('[data-action="cp-edit"]'), null);
+  panel().querySelector('[data-action="cp-discard"]').click();
+  await h.settle();
+  assert.equal(h.byId("modal").hidden, true);
+  assert.ok(panel().querySelector('[data-action="cp-create"]'));
+  assert.ok(panel().querySelector('[data-action="cp-edit"]'));
+
+  panel().querySelector('[data-action="filter"][data-filter="todo"]').click();
+  await h.settle();
+  panel().querySelector(".o_favorite_name").value = "Todo only";
+  panel().querySelector('[data-action="favorite-save"]').click();
+  await h.settle();
+  const favorites = h.app.search.favorites.filter((f) => !f.arch);
+  assert.equal(favorites.length, 1);
+  assert.equal(favorites[0].name, "Todo only");
+  assert.deepEqual(Array.from(favorites[0].state.filters), ["todo"]);
+  h.app.search.reset();
+  panel().querySelector('[data-action="favorite"]').click();
+  await h.settle();
+  assert.deepEqual(Array.from(h.app.search.activeFilters), ["todo"]);
+  assert.ok(panel().querySelector('[data-action="favorite-remove"]'));
 });

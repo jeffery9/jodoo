@@ -181,16 +181,17 @@ public final class SsrRenderer {
                 ? (Map<String, Object>) r : Map.of();
         List<Object> children = root.get("children") instanceof List<?> l ? (List<Object>) l : List.of();
         StringBuilder sb = new StringBuilder("<section class=\"o_menu_section\">"
-                + "<div class=\"o_menu_section_label\">Applications</div>"
                 + "<div class=\"o_menu_section_entries\">");
         for (Object cid : children) {
             Map<String, Object> node = menus.get(String.valueOf(cid)) instanceof Map<?, ?> m
                     ? (Map<String, Object>) m : null;
             if (node == null) continue;
-            sb.append("<button type=\"button\" class=\"o_menu_section_link\" data-menu=\"")
+            sb.append("<div class=\"o_menu_section_item\">")
+                    .append("<button type=\"button\" class=\"o_menu_section_link\" data-menu=\"")
                     .append(escape(String.valueOf(node.get("id"))))
                     .append("\">").append(escape(String.valueOf(node.get("name")))).append("</button>");
-            if (node.get("children") instanceof List<?> subs)
+            if (node.get("children") instanceof List<?> subs && !subs.isEmpty()) {
+                sb.append("<div class=\"o_menu_section_dropdown\">");
                 for (Object subId : subs) {
                     Map<String, Object> sub = menus.get(String.valueOf(subId)) instanceof Map<?, ?> m
                             ? (Map<String, Object>) m : null;
@@ -200,6 +201,9 @@ public final class SsrRenderer {
                             .append("\" class=\"o_menu_section_link sub\">")
                             .append(escape(String.valueOf(sub.get("name")))).append("</button>");
                 }
+                sb.append("</div>");
+            }
+            sb.append("</div>");
         }
         return sb.append("</div></section>").toString();
     }

@@ -2,6 +2,7 @@
   "use strict";
   const sdk = window.jodooSDK = window.jodooSDK || {};
   const SAFE_ORDER = /^[a-zA-Z_][a-zA-Z0-9_.]*(?:\s+(?:asc|desc))?(?:\s*,\s*[a-zA-Z_][a-zA-Z0-9_.]*(?:\s+(?:asc|desc))?)*$/i;
+  let defaultStorage = null;
 
   function parseContext(raw, uid) {
     if (!raw || typeof raw !== "string" || !raw.trim()) return {};
@@ -54,9 +55,19 @@
       const opt = options || {};
       this.bus = bus || new sdk.EventBus();
       this.uid = Number(opt.uid) || 1;
+      this.storage = opt.storage === undefined ? defaultStorage : opt.storage;
+      this.model = "";
+      this.userFavorites = [];
+      this.favoriteSeq = 0;
       this.searchIR = null;
-      this.spec = { filters: [], groupbys: [], fields: [] };
+      this.spec = { filters: [], groupbys: [], fields: [], favorites: [] };
       this.reset();
+    }
+
+    /** Runtime injects localStorage; the semantic SDK never touches DOM globals. */
+    static setStorage(storage) {
+      defaultStorage = storage === undefined ? null : storage;
+      return SearchManager;
     }
 
     setSearchIR(ir) {
@@ -65,6 +76,93 @@
       this.activeFilters = this.spec.filters.filter((f) => f.defaultFilter).map((f) => f.name);
       this.emit();
       return this;
+    }
+
+    storageKey() {
+      return "jodoo_favorites:" + this.uid + ":" + (this.model || "*");
+    }
+
+    loadFavorites() {
+      let raw = null;
+      try {
+        raw = this.storage && typeof this.storage.getItem === "function"
+          ? this.storage.getItem(this.storageKey()) : null;
+      } catch (e) { raw = null; }
+      let list = [];
+      try {
+        const parsed = JSON.parse(raw || "[]");
+        if (Array.isArray(parsed)) list = parsed;
+      } catch (e) { list = []; }
+      this.userFavorites = list.filter((f) => f && typeof f.id === "string"
+        && f.state && typeof f.state === "object");
+      return this.userFavorites;
+    }
+
+    persistFavorites() {
+      try {
+        if (this.storage && typeof this.storage.setItem === "function")
+          this.storage.setItem(this.storageKey(), JSON.stringify(this.userFavorites));
+      } catch (e) { /* storage unavailable: favorites stay in memory */ }
+    }
+
+    setModel(model) {
+      const next = String(model || "");
+      if (next === this.model) return this;
+      this.model = next;
+      this.loadFavorites();
+      this.emit();
+      return this;
+    }
+
+    get favorites() {
+      const arch = (this.spec.favorites || []).map((f) => ({
+        id: "arch:" + f.name,
+        name: f.string,
+        arch: true,
+        state: {
+          text: "", filters: [], groupby: f.groupby || null, groupby2: null,
+          order: "", limit: this.limit, offset: 0, aggregate: this.aggregate,
+          favoriteDomain: f.domain || "", favoriteContext: f.context || ""
+        }
+      }));
+      return arch.concat(this.userFavorites.map((f) => Object.assign({}, f, { arch: false })));
+    }
+
+    saveFavorite(name) {
+      const label = String(name == null ? "" : name).trim().slice(0, 80);
+      if (!label) return null;
+      const id = "user:" + Date.now().toString(36) + ":" + (++this.favoriteSeq);
+      this.userFavorites.push({ id: id, name: label, state: this.serialize(), createdAt: Date.now() });
+      this.activeFavorite = id;
+      this.persistFavorites();
+      this.emit();
+      return id;
+    }
+
+    applyFavorite(id) {
+      const fav = this.favorites.find((f) => f.id === id);
+      if (!fav) return false;
+      this.restore(fav.state || {});
+      this.activeFavorite = fav.id;
+      this.extraDomain = fav.arch ? parseDomain(fav.state.favoriteDomain || "", this.uid) : [];
+      this.extraContext = fav.arch ? parseContext(fav.state.favoriteContext || "", this.uid) : {};
+      if (!fav.arch) {
+        this.userFavorites = this.userFavorites.map((f) =>
+          f.id === id ? Object.assign({}, f, { lastUsed: Date.now() }) : f);
+        this.persistFavorites();
+      }
+      this.emit();
+      return true;
+    }
+
+    removeFavorite(id) {
+      const before = this.userFavorites.length;
+      this.userFavorites = this.userFavorites.filter((f) => f.id !== id);
+      if (this.userFavorites.length === before) return false;
+      if (this.activeFavorite === id) this.activeFavorite = null;
+      this.persistFavorites();
+      this.emit();
+      return true;
     }
 
     reset() {
@@ -76,6 +174,9 @@
       this.limit = 20;
       this.offset = 0;
       this.aggregate = "__count";
+      this.activeFavorite = null;
+      this.extraDomain = [];
+      this.extraContext = {};
       this.emit();
       return this;
     }
@@ -159,7 +260,7 @@
       }
       if (current.length) groups.push(current);
       for (const group of groups) nodes.push(combine("|", group));
-      return combine("&", nodes);
+      return combine("&", nodes.concat(this.extraDomain || []));
     }
 
     textDomain() {
@@ -175,7 +276,7 @@
     }
 
     get context() {
-      const out = {};
+      const out = Object.assign({}, this.extraContext || {});
       for (const filter of this.activeFilterSpecs)
         Object.assign(out, parseContext(filter.context, this.uid));
       return out;

@@ -444,3 +444,13 @@ Feature: Web application module and complete webclient protocol
     And the systray registry admits entries by isDisplayed in reversed sequence order
     And the user menu consumes user_menuitems factories with show and sequence
     And registry categories emit UPDATE events so navbar extensions mount live
+
+  Scenario: The webclient follows Odoo navbar menu, control panel, cog and search favorite semantics
+    Given a full res-enabled runtime with the installed web application
+    When I open the webclient shell and a model action
+    Then application menus render directly in the navbar with dropdown subsections
+    And the app switcher opens only the application drawer without popping up menus
+    And the control panel left shows Create and Edit in read mode and Save and Discard in edit mode
+    And the cog separates Print PDF from duplicate, export, unlink, archive, unarchive and context-bound actions
+    And the cog executes record actions and bound actions over the multi-record active_ids selection
+    And the search view saves, applies and removes favorites persisted per user and model

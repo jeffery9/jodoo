@@ -53,6 +53,15 @@
         '<button type="button" class="chip' + (search.groupby2 === g.name ? " active" : "") + '"'
         + ' data-action="group-by2" data-value="' + escapeHtml(g.name) + '">'
         + escapeHtml(g.string) + "</button>").join("");
+      const favorites = search.favorites.map((f) =>
+        '<div class="o_favorite_entry' + (search.activeFavorite === f.id ? " active" : "") + '">'
+        + '<button type="button" class="chip' + (search.activeFavorite === f.id ? " active" : "") + '"'
+        + ' data-action="favorite" data-favorite="' + escapeHtml(f.id) + '">'
+        + escapeHtml(f.name) + "</button>"
+        + (f.arch ? "" : '<button type="button" class="o_favorite_remove"'
+          + ' data-action="favorite-remove" data-favorite="' + escapeHtml(f.id) + '"'
+          + ' aria-label="Remove ' + escapeHtml(f.name) + '">\u00d7</button>')
+        + "</div>").join("");
       return '<div class="o_searchview">' +
         '<input id="search-input" class="o_searchview_input" data-action="apply" placeholder="Search..." value="'
         + escapeHtml(search.text) + '">' +
@@ -62,6 +71,13 @@
         + filterItems + '</div></details>' +
         '<details class="o_dropdown o_group_by_menu"><summary>Group By</summary><div class="o_dropdown_menu">'
         + groupItems + '<div class="o_dropdown_divider"></div>' + group2Items + '</div></details>' +
+        '<details class="o_dropdown o_favorites_menu"><summary>Favorites</summary><div class="o_dropdown_menu">'
+        + (favorites || '<div class="o_favorite_empty">No favorites yet</div>')
+        + '<div class="o_dropdown_divider"></div>'
+        + '<div class="o_favorite_save"><input type="text" class="o_favorite_name"'
+        + ' placeholder="Favorite name" aria-label="Favorite name">'
+        + '<button type="button" class="chip" data-action="favorite-save">Save current search</button>'
+        + '</div></div></details>' +
         '<select id="view-aggregate" data-action="aggregate" aria-label="Aggregate">'
         + this.aggregateOptions().map((o) =>
           '<option value="' + escapeHtml(o.value) + '"' + (search.aggregate === o.value ? " selected" : "") + ">"
@@ -127,6 +143,30 @@
           search.setLimit(Number(this.menuValue(target)));
           this.refreshActiveView();
           break;
+        case "favorite":
+          if (search.applyFavorite(target.dataset.favorite)) {
+            this.closeDropdown(target);
+            this.refreshActiveView();
+          }
+          break;
+        case "favorite-remove":
+          search.removeFavorite(target.dataset.favorite);
+          this.closeDropdown(target);
+          this.refreshActiveView();
+          break;
+        case "favorite-save": {
+          const input = this.el && this.el.querySelector(".o_favorite_name");
+          const name = input ? input.value : "";
+          const id = search.saveFavorite(name);
+          if (!id) {
+            const warn = this.props.notify || this.notify;
+            warn.call(this, "Favorite name is required", "warn");
+          } else {
+            this.closeDropdown(target);
+            this.refreshActiveView();
+          }
+          break;
+        }
         default:
           break;
       }

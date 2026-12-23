@@ -1163,12 +1163,17 @@ public class WebClientBddTest {
         String shell = get("/web", null).body();
         for (String token : List.of("o_main_navbar", "o_app_switcher", "o_app_switcher_dots",
                 "o_breadcrumb", "o_action_tabs", "o_web_client", "o_menu_sections",
-                "o_action_manager", "o_app_drawer", "o_control_panel", "o_view_switcher",
-                "o_content", "o_dialog"))
+                "o_menu_sections_list", "o_action_manager", "o_app_drawer", "o_control_panel",
+                "o_view_switcher", "o_content", "o_dialog"))
             isTrue(shell.contains(token), "missing Odoo shell class: " + token);
+        isTrue(shell.indexOf("o_main_navbar") < shell.indexOf("id=\"nav\""),
+                "application menus must be placed inside the navbar");
+        isTrue(!shell.contains("id=\"sidebar\""),
+                "app menus must not be rendered in a sidebar popup");
         String css = get("/web/app.css", null).body();
         for (String token : List.of("--odoo-purple:#714B67", ".o_app_switcher_dots",
                 ".o_app_drawer_open", ".o_app_icon", ".o_menu_section",
+                ".o_menu_section_dropdown",
                 ".o_searchview_facets", ".o_dropdown_menu",
                 ".o_list_table", ".o_form_statusbar", ".o_statusbar_pill",
                 ".o_dialog_header", ".o_kanban_view"))
@@ -1245,6 +1250,64 @@ public class WebClientBddTest {
         String suite = Files.readString(Path.of("test/js/composition.test.js"));
         isTrue(suite.contains("Cog hides selection-dependent items"),
                 "composition suite must exercise cog boundary behavior");
+    }
+
+    @Test("Given Odoo control panel, cog and search favorites semantics; when I inspect the shell and query model-bound actions; then read/edit and save/discard buttons, two-group multi-record cog actions and persisted favorites are available")
+    @SuppressWarnings("unchecked")
+    public void odooControlPanelCogGroupsAndSearchFavorites() throws Exception {
+        String panel = get("/web/runtime/control-panel.js", null).body();
+        for (String token : List.of("data-action=\"cp-create\"", "data-action=\"cp-edit\"",
+                "data-action=\"cp-save\"", "data-action=\"cp-discard\"",
+                "get mode()", "o_control_panel_left", "o_control_panel_right"))
+            isTrue(panel.contains(token), "missing Odoo control panel button: " + token);
+        String cog = get("/web/runtime/cog.js", null).body();
+        for (String token : List.of("Print PDF", "data-group=\"", "o_cog_group_label",
+                "archive", "unarchive", "unlink", "active_ids", "setModel(",
+                "o_cog_selection_count"))
+            isTrue(cog.contains(token), "missing Odoo cog capability: " + token);
+        String cp = get("/web/runtime/control-panel.js", null).body();
+        isTrue(cp.contains("onSave:") || WebBackend.js().contains("onSave:"),
+                "edit mode must wire Save to the active form");
+        String searchView = get("/web/runtime/search-view.js", null).body();
+        for (String token : List.of("o_favorites_menu", "favorite-save", "favorite-remove",
+                "data-action=\"favorite\""))
+            isTrue(searchView.contains(token), "missing search favorites control: " + token);
+        String searchSdk = get("/web/sdk/search.js", null).body();
+        for (String token : List.of("setStorage(", "setModel(", "loadFavorites(",
+                "persistFavorites(", "saveFavorite(", "applyFavorite(", "removeFavorite("))
+            isTrue(searchSdk.contains(token), "missing search favorites semantic: " + token);
+        String arch = get("/web/sdk/arch.js", null).body();
+        isTrue(arch.contains("out.favorites"), "arch compiler must parse search favorites");
+
+        partnerFixtures();
+        int modelId = BddSupport.modelId(root, ResDefs.RES_PARTNER);
+        int actionId = root.create(IrDefs.IR_ACTIONS_SERVER, Map.of(
+                "name", "Notify Owners",
+                "model_id", modelId,
+                "binding_model_id", modelId,
+                "binding_type", "action",
+                "state", "code",
+                "code", "result = True"));
+        int reportId = root.create(IrDefs.IR_ACTIONS_REPORT, Map.of(
+                "name", "Partner PDF",
+                "model", ResDefs.RES_PARTNER,
+                "report_name", "partner.report",
+                "binding_model_id", modelId,
+                "binding_type", "report"));
+        Map<String, Object> bindings = Json.object(get("/web/action/bindings",
+                "model=" + ResDefs.RES_PARTNER + "&binding_type=action").body());
+        List<Map<String, Object>> actions = (List<Map<String, Object>>) bindings.get("actions");
+        notNull(actions);
+        isTrue(actions.stream().anyMatch((a) -> actionId == ((Number) a.get("id")).intValue()
+                && "Notify Owners".equals(a.get("name"))),
+                "bound context action must be exposed to the cog");
+        Map<String, Object> reportData = Json.object(get("/web/action/bindings",
+                "model=" + ResDefs.RES_PARTNER + "&binding_type=report").body());
+        List<Map<String, Object>> reports = (List<Map<String, Object>>) reportData.get("actions");
+        notNull(reports);
+        isTrue(reports.stream().anyMatch((a) -> reportId == ((Number) a.get("id")).intValue()
+                && "qweb-pdf".equals(a.get("report_type"))),
+                "bound PDF report must be exposed to the cog print group");
     }
 
     @Test("Given the webclient source tree; when I run the computed field metadata and onchange contracts; then compute flags, dependencies and read-only form controls are exposed")

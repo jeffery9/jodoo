@@ -4,8 +4,9 @@
   const escapeHtml = runtime.escapeHtml;
 
   /**
-   * Odoo control panel: breadcrumb, action buttons (cog), pager and the
-   * composed search view. Child components live in stable [data-slot] hosts.
+   * Odoo control panel: breadcrumb and create/edit/save/discard buttons on the
+   * left, cog and pager on the right, with the composed search view below.
+   * Child components live in stable [data-slot] hosts.
    */
   class ControlPanel extends runtime.Component {
     static get viewType() { return "control-panel"; }
@@ -17,10 +18,23 @@
       if (props.searchView) this.add(props.searchView, "search");
     }
 
+    get mode() { return this.props.mode === "edit" ? "edit" : "read"; }
+
     update(patch) {
       Object.assign(this.props, patch || {});
       this.cog.props = this.props;
+      if (patch && patch.model !== undefined) {
+        if (this.props.search && typeof this.props.search.setModel === "function")
+          this.props.search.setModel(patch.model);
+        this.cog.setModel(patch.model);
+      }
+      this.cog.render();
       return this.render();
+    }
+
+    selectedIds() {
+      return typeof this.props.getSelectedIds === "function"
+        ? (this.props.getSelectedIds() || []).map(Number) : [];
     }
 
     pagerHtml() {
@@ -39,18 +53,55 @@
         + (offset + limit >= total ? " disabled" : "") + ' aria-label="Next page">\u203a</button>';
     }
 
+    /** Odoo read mode shows Create/Edit; edit mode shows Save/Discard. */
+    buttonsHtml() {
+      if (!this.props.model) return "";
+      const cls = ' class="o_control_panel_button"';
+      if (this.mode === "edit") {
+        return '<button type="button"' + cls + ' data-action="cp-save">Save</button>'
+          + '<button type="button"' + cls + ' data-action="cp-discard">Discard</button>';
+      }
+      const selected = this.selectedIds();
+      return '<button type="button"' + cls
+        + ' data-action="cp-create">Create</button>'
+        + '<button type="button"' + cls + ' data-action="cp-edit"'
+        + (selected.length !== 1 ? " disabled" : "") + ">Edit</button>";
+    }
+
     html() {
       const title = this.props.title || this.props.actionName || this.props.model || "";
       const pager = this.pagerHtml();
       return '<div class="o_control_panel_main">'
+        + '<div class="o_control_panel_left">'
         + '<div class="o_control_panel_breadcrumb" data-region="breadcrumb">'
         + '<span class="o_breadcrumb_current">' + escapeHtml(title) + "</span></div>"
-        + '<div class="o_control_panel_actions" data-slot="cog"></div>'
-        + (pager ? '<div class="o_control_panel_pager" data-region="pager">' + pager + "</div>" : "")
+        + '<div class="o_control_panel_buttons" data-region="buttons">'
+        + this.buttonsHtml() + "</div></div>"
+        + '<div class="o_control_panel_right">'
+        + '<div class="o_control_panel_pager" data-region="pager">' + pager + "</div>"
+        + '<div class="o_control_panel_actions" data-slot="cog"></div></div>'
         + '</div><div class="o_control_panel_secondary" data-slot="search"></div>';
     }
 
     onAction(action, event, target) {
+      if (action === "cp-create") {
+        if (this.props.onNew) this.props.onNew();
+        return;
+      }
+      if (action === "cp-edit") {
+        const ids = this.selectedIds();
+        if (ids.length === 1 && this.props.onEdit) this.props.onEdit(ids[0]);
+        else if (this.props.notify) this.props.notify("Select one record to edit", "warn");
+        return;
+      }
+      if (action === "cp-save") {
+        if (this.props.onSave) this.props.onSave();
+        return;
+      }
+      if (action === "cp-discard") {
+        if (this.props.onDiscard) this.props.onDiscard();
+        return;
+      }
       const search = this.props.search;
       if (!search) return;
       if (action === "cp-page-prev") search.setOffset(Math.max(0, search.offset - search.limit));
@@ -60,7 +111,7 @@
     }
 
     reset() {
-      return this.update({ title: "", actionName: "", model: "", total: 0 });
+      return this.update({ title: "", actionName: "", model: "", mode: "read", total: 0 });
     }
   }
 

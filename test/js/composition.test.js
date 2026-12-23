@@ -290,9 +290,140 @@ test("Cog hides selection-dependent items and warns on unknown items", () => {
   }, env);
   cog.mount(h.byId("content"));
   assert.equal(cog.html().includes('data-item="duplicate"'), false);
-  assert.equal(cog.html().includes('data-item="delete"'), false);
-  assert.match(cog.html(), /data-item="new"/);
+  assert.equal(cog.html().includes('data-item="unlink"'), false);
+  assert.match(cog.html(), /data-group="print"/);
+  assert.match(cog.html(), /data-item="print"/);
+  assert.match(cog.html(), /data-group="actions"/);
   cog.runItem("missing:item");
   assert.equal(notes.length, 1);
   assert.match(notes[0].message, /unknown cog action/);
+});
+
+test("Odoo cog groups print and actions and dispatches multi-record and context-bound actions", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const calls = [];
+  runtime.cogRegistry.add("custom:archive_all", {
+    label: "Bulk Audit", sequence: 90, multi: true,
+    run: (ctx) => calls.push(["audit", ctx.ids])
+  });
+  runtime.cogRegistry.add("custom:single_only", {
+    label: "Open", sequence: 95, multi: false,
+    run: (ctx) => calls.push(["open", ctx.ids])
+  });
+  const env = { bus: { emit: () => {}, on: () => () => {} } };
+  const cog = new runtime.Cog({
+    model: "todo.task",
+    store: new runtime.Store({
+      fields: { active: { type: "boolean" } },
+      records: [{ id: 1, active: true }, { id: 2, active: true }]
+    }),
+    getSelectedIds: () => [1, 2],
+    onPrint: (ctx) => calls.push(["print", ctx.ids]),
+    onExport: (ctx) => calls.push(["export", ctx.ids]),
+    onBoundAction: (action, ctx) => calls.push(["bound", action.id, ctx.ids]),
+    dataset: { callKw: (model, method, args) => {
+      calls.push([method, args]);
+      return Promise.resolve(true);
+    } },
+    boundActions: [{ id: 7, type: "ir.actions.server", name: "Escalate",
+      binding_model_id: 1, model_name: "todo.task" }]
+  }, env);
+  cog.mount(h.byId("content"));
+  const markup = cog.html();
+  assert.match(markup, /data-group="print"/);
+  assert.match(markup, /data-item="print"/);
+  assert.match(markup, /data-group="actions"/);
+  for (const id of ["duplicate", "unlink", "archive", "unarchive", "export", "custom:archive_all", "bound:ir.actions.server:7"])
+    assert.equal(markup.includes('data-item="' + id + '"'), id !== "duplicate",
+      "cog visibility for " + id);
+  assert.equal(markup.includes("o_cog_selection_count"), true);
+  cog.runItem("print");
+  cog.runItem("unlink");
+  cog.runItem("archive");
+  cog.runItem("unarchive");
+  cog.runItem("custom:archive_all");
+  cog.runItem("bound:ir.actions.server:7");
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    ["print", [1, 2]],
+    ["unlink", [[1, 2]]],
+    ["write", [[1, 2], { active: false }]],
+    ["write", [[1, 2], { active: true }]],
+    ["audit", [1, 2]],
+    ["bound", 7, [1, 2]]
+  ]);
+  runtime.cogRegistry.remove("custom:archive_all");
+  runtime.cogRegistry.remove("custom:single_only");
+});
+
+test("ControlPanel switches create/edit buttons for read mode and save/discard for edit mode", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const env = { bus: { emit: () => {}, on: () => () => {} } };
+  const calls = [];
+  const panel = new runtime.ControlPanel({
+    store: new runtime.Store({ total: 2 }),
+    search: { offset: 0, limit: 20 },
+    model: "todo.task",
+    getSelectedIds: () => [3],
+    onNew: () => calls.push("create"),
+    onEdit: (id) => calls.push(["edit", id]),
+    onSave: () => calls.push("save"),
+    onDiscard: () => calls.push("discard")
+  }, env);
+  panel.mount(h.byId("search-bar"));
+  assert.match(panel.html(), /data-action="cp-create"/);
+  assert.match(panel.html(), /data-action="cp-edit"/);
+  assert.equal(panel.html().includes('data-action="cp-save"'), false);
+  panel.onAction("cp-create");
+  panel.onAction("cp-edit");
+  panel.update({ mode: "edit" });
+  assert.equal(panel.html().includes('data-action="cp-edit"'), false);
+  assert.match(panel.html(), /data-action="cp-save"/);
+  assert.match(panel.html(), /data-action="cp-discard"/);
+  panel.onAction("cp-save");
+  panel.onAction("cp-discard");
+  assert.deepEqual(calls, ["create", ["edit", 3], "save", "discard"]);
+});
+
+test("SearchView favorites saves, applies and removes user searches", () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sdk;
+  const runtime = h.sandbox.jodooRuntime;
+  const search = new sdk.SearchManager(null, { uid: 1, storage: h.sandbox.localStorage });
+  search.setModel("todo.task");
+  search.setSearchIR(sdk.ArchCompiler.compile('<search><favorites>'
+    + '<filter name="urgent" string="Urgent" domain="[(\'priority\',\'=\',\'high\')]" group_by="state"/>'
+    + '</favorites><filter name="done" string="Done" domain="[(\'state\',\'=\',\'done\')]"/>'
+    + '<field name="name"/></search>', null));
+  assert.equal(search.spec.favorites.length, 1);
+  assert.equal(search.favorites.length, 1);
+  const refreshed = [];
+  const view = new runtime.SearchView({
+    search, renderActiveView: () => { refreshed.push(1); view.render(); }
+  }, { bus: { emit: () => {}, on: () => () => {} } });
+  view.mount(h.byId("search-bar"));
+  assert.match(view.html(), /o_favorites_menu/);
+  assert.match(view.html(), /data-favorite="arch:urgent"/);
+  search.toggleFilter("done");
+  search.setText("report");
+  const input = h.byId("search-bar").querySelector(".o_favorite_name");
+  input.value = "My Report";
+  view.onAction("favorite-save", {}, h.byId("search-bar").querySelector('[data-action="favorite-save"]'));
+  const saved = search.favorites.find((f) => !f.arch);
+  assert.equal(saved.name, "My Report");
+  assert.deepEqual(Array.from(saved.state.filters), ["done"]);
+  assert.equal(saved.state.text, "report");
+  search.reset();
+  const favoriteButton = Array.from(h.byId("search-bar").querySelectorAll('[data-action="favorite"]'))
+    .find((el) => el.dataset.favorite === saved.id);
+  assert.ok(favoriteButton, "saved favorite must render a menu item");
+  view.onAction("favorite", {}, favoriteButton);
+  assert.equal(search.text, "report");
+  assert.deepEqual(Array.from(search.activeFilters), ["done"]);
+  const reloaded = new sdk.SearchManager(null, { uid: 1, storage: h.sandbox.localStorage });
+  reloaded.setModel("todo.task");
+  assert.equal(reloaded.favorites.some((f) => f.name === "My Report"), true);
+  view.onAction("favorite-remove", {}, h.byId("search-bar").querySelector('[data-action="favorite-remove"]'));
+  assert.equal(search.favorites.some((f) => !f.arch), false);
 });

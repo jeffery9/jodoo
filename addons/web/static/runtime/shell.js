@@ -499,8 +499,14 @@
       if (layout) layout.classList.toggle("o_app_drawer_open", !!open);
     }
 
+    setFormMode(mode) {
+      if (this.cfg.controlPanel)
+        this.cfg.controlPanel.update({ mode: mode === "edit" ? "edit" : "read" });
+    }
+
     showApps() {
       const cfg = this.cfg;
+      this.setFormMode("read");
       cfg.state.activeApp = null;
       cfg.state.action = null;
       cfg.state.actionName = null;
@@ -559,6 +565,7 @@
     openForm(model, id) {
       const modal = this.$("modal");
       modal.hidden = false;
+      this.setFormMode("edit");
       const ctx = this.cfg.viewContext();
       ctx.model = model;
       ctx.resId = id;
@@ -738,10 +745,7 @@
         const el = $(id);
         if (el) el.addEventListener(type, handler);
       };
-      bind("apps-toggle", "click", () => {
-        $("sidebar").classList.toggle("open");
-        this.showApps();
-      });
+      bind("apps-toggle", "click", () => this.showApps());
       bind("command-open", "click", () => cfg.palette.open());
       bind("theme-toggle", "click", () => cfg.theme.toggle());
       bind("notification-open", "click", () => this.showNotifications());
@@ -781,7 +785,6 @@
         } else if (e.key === "Escape") {
           cfg.palette.close();
           cfg.drawer.close();
-          $("sidebar").classList.remove("open");
         } else if (cfg.palette.isOpen() && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
           e.preventDefault();
           cfg.palette.move(e.key === "ArrowDown" ? 1 : -1);

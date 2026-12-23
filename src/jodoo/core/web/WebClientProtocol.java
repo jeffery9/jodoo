@@ -67,6 +67,7 @@ public final class WebClientProtocol {
                     ? safe(() -> actionRun(body)) : methodNotAllowed();
             case "/web/action/load_breadcrumbs" -> "POST".equalsIgnoreCase(method)
                     ? safe(() -> actionLoadBreadcrumbs(body)) : methodNotAllowed();
+            case "/web/action/bindings" -> readOnly(method, () -> actionBindings(query));
             case "/web/dataset/search_read" -> readOnly(method, () -> searchRead(query));
             case "/web/dataset/call_kw" -> "POST".equalsIgnoreCase(method)
                     ? safe(() -> callKw(body)) : methodNotAllowed();
@@ -237,6 +238,17 @@ public final class WebClientProtocol {
     }
 
     // ---------- action ----------
+
+    /** Actions bound to a model via binding_model_id / binding_type (Odoo cog context actions). */
+    private WebApp.Response actionBindings(String query) throws Exception {
+        Map<String, String> q = parseQuery(query);
+        String model = requireModel(q.get("model"));
+        String bindingType = q.get("binding_type");
+        Env root = root(manager, store);
+        return json(200, Map.of("actions",
+                ActionService.bindings(root, model,
+                        bindingType == null || bindingType.isBlank() ? "action" : bindingType)));
+    }
 
     private WebApp.Response actionLoad(String query) throws Exception {
         Map<String, String> q = parseQuery(query);

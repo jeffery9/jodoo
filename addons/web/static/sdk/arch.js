@@ -120,19 +120,26 @@
       return out;
     },
     searchSpec(ir) {
-      const out = { filters: [], groupbys: [], fields: [] };
+      const out = { filters: [], groupbys: [], fields: [], favorites: [] };
       if (!ir || ir.tag !== "search") return out;
       let separator = "";
-      walk(ir, (node) => {
+      function visit(node, inFavorites) {
+        if (!node) return;
         const a = node.attrs || {};
+        if (node.tag === "favorites") {
+          for (const child of node.children || []) visit(child, true);
+          return;
+        }
         if (node.tag === "separator") { separator = "/"; return; }
         if (node.tag === "filter" && a.name) {
-          out.filters.push({
+          const entry = {
             name: a.name, string: a.string || a.name,
             domain: a.domain || "", context: a.context || "",
             separator: a.separator || separator,
             defaultFilter: a.default === "1" || a.default === "true"
-          });
+          };
+          if (inFavorites) out.favorites.push(entry);
+          else out.filters.push(entry);
           separator = "";
         } else if (node.tag === "groupby" && a.name) {
           out.groupbys.push({
@@ -145,7 +152,9 @@
             filterDomain: a.filter_domain || ""
           });
         }
-      });
+        for (const child of node.children || []) visit(child, inFavorites);
+      }
+      visit(ir, false);
       return out;
     },
     layout(ir, viewType) {

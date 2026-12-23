@@ -16,7 +16,7 @@
   const client = new sdk.RPCClient({ uid: initialUid });
   const session = new sdk.SessionManager(client, bus, { storage: localStorage });
   const actions = new sdk.ActionManager(client, { services: services, name: "jodoo" });
-  const search = new sdk.SearchManager(bus, { uid: initialUid });
+  const search = new sdk.SearchManager(bus, { uid: initialUid, storage: localStorage });
   const names = new sdk.DisplayNames(client);
   const gate = new runtime.AsyncGate();
   const onchangeManager = new sdk.OnchangeManager(client, { bus, gate });
@@ -78,7 +78,11 @@
         boot();
       }).catch(fail);
     },
-    onHashChange: () => applyHash()
+    onHashChange: () => applyHash(),
+    onFormClose: () => {
+      $("modal").hidden = true;
+      if (controlPanel) controlPanel.update({ mode: "read" });
+    }
   };
   const ui = new runtime.ShellUi(uiConfig);
   const notify = (m, l) => ui.notify(m, l);
@@ -129,20 +133,51 @@
   let dataset = null;
   /** Odoo control panel: breadcrumb, pager, cog action menu and search view slots. */
   const controlPanel = new runtime.ControlPanel({
-    store: shellStore, search, env: services, state,
+    store: shellStore, search, env: services, state, client, dataset,
     searchView: searchView,
     getSelectedIds: () => actionContainer ? actionContainer.selectedIds() : [],
     onNew: () => ui.openForm(state.model, null),
-    onExport: () => {
+    onEdit: (id) => ui.openForm(state.model, id),
+    onSave: () => {
+      const form = formBuilder.current();
+      if (form && typeof form.save === "function") form.save();
+      else notify("No active form to save", "warn");
+    },
+    onDiscard: () => {
+      const form = formBuilder.current();
+      if (form && typeof form.close === "function") form.close();
+      else uiConfig.onFormClose();
+    },
+    onExport: (ctx) => {
       const current = viewBuilder.current();
-      if (current && typeof current.exportCsv === "function") current.exportCsv();
+      if (current && typeof current.exportCsv === "function") current.exportCsv(ctx);
       else notify("No exportable view", "warn");
     },
+    onPrint: (ctx, report) => {
+      if (report && report.name) notify("Print PDF: " + report.name, "info");
+      try {
+        if (typeof window.print === "function") window.print();
+        else notify("Print PDF requested for " + ctx.ids.length + " record(s)", "info");
+      } catch (e) {
+        notify("Print PDF is unavailable in this browser", "warn");
+      }
+    },
+    onBoundAction: (action, ctx) => post("/web/action/run", Object.assign({}, {
+      action_id: action.id, active_model: ctx.model,
+      active_ids: ctx.ids, active_id: ctx.activeId,
+      uid: session.uid
+    }, ctx.search && typeof ctx.search.context === "object" ? ctx.search.context : {}))
+      .then(() => {
+        notify((action.name || "Action") + " executed for " + ctx.ids.length + " record(s)", "ok");
+        ui.renderActiveView();
+      }).catch(fail),
+    notify: (m, l) => notify(m, l),
     onRefresh: () => ui.renderActiveView(),
     renderActiveView: () => ui.renderActiveView()
   }, services);
   controlPanel.mount($("search-bar"));
   const cog = controlPanel.cog;
+  uiConfig.controlPanel = controlPanel;
 
   /** Odoo action container: owns the active action and its view lifecycle. */
   actionContainer = new runtime.ActionContainer({
@@ -246,6 +281,7 @@
       ir: state.ir, irByType: state.ir, domain: state.domain, viewType: state.viewType,
       search, names, client, dataset, actions, session, notify, fail,
       openForm: (model, id) => ui.openForm(model, id),
+      onFormClose: () => uiConfig.onFormClose(),
       openAction: loadAction, renderActiveView: () => ui.renderActiveView(), notifications
     };
   }
@@ -291,6 +327,7 @@
     if (state.activeTab == null) {
       actionContainer.close();
       $("crumb").textContent = "Applications";
+      ui.setFormMode("read");
       ui.setAppDrawer(true);
     } else {
       const tab = state.tabs[state.activeTab];
@@ -469,6 +506,8 @@
       runtime.enrichSearchSpec(search, state.fields);
       $("crumb").textContent = state.model;
       actionContainer.setAction(null, state.model);
+      controlPanel.update({ model: state.model, mode: "read", title: state.model,
+        total: Number(payload.total) || 0 });
     }
     return loadAssets(payload.assets || []).then(() => {
       ui.setAppDrawer(!payload.model);

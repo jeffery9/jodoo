@@ -8,7 +8,7 @@
   --ok:#008000;--ok-bg:#E9F7EF;--warn:#B45309;--warn-bg:#FFF8E6;
   --error:#C62828;--error-bg:#FDECEA;
   --radius:4px;--shadow:0 1px 3px rgba(0,0,0,.06);--shadow-lg:0 12px 32px rgba(0,0,0,.18);
-  --topbar-h:46px;--sidebar-w:220px
+  --topbar-h:46px
 }
 [data-theme="dark"]{
   --odoo-purple:#A77FA0;--odoo-purple-dark:#C6A3BF;--odoo-purple-soft:#3A2C38;
@@ -51,14 +51,8 @@ button{cursor:pointer}
 .tab .close{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:3px;color:var(--muted);font-size:11px}
 .tab .close:hover{background:var(--border);color:var(--ink)}
 
-/* Layout and Odoo menu sidebar */
+/* Layout */
 .layout{display:flex;min-height:calc(100vh - var(--topbar-h) - 32px)}
-.sidebar{width:var(--sidebar-w);flex:0 0 var(--sidebar-w);border-right:1px solid var(--border);background:var(--surface);padding:10px 0;overflow-y:auto}
-.sidebar .group{margin:14px 16px 6px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
-.sidebar button{display:block;width:100%;text-align:left;background:transparent;border:0;border-left:3px solid transparent;border-radius:0;padding:8px 14px;color:var(--ink);font-size:13px}
-.sidebar button:hover,.sidebar button.active{background:var(--accent-soft);color:var(--accent);border-left-color:var(--accent)}
-.sidebar button.sub{padding-left:26px;font-size:12px;color:var(--muted)}
-.sidebar button.sub:hover,.sidebar button.sub.active{color:var(--accent)}
 .workspace{flex:1;padding:0 0 24px;min-width:0;background:var(--bg)}
 
 /* Odoo app drawer (app switcher) */
@@ -80,17 +74,38 @@ button{cursor:pointer}
 .o_app_card:nth-child(6n+5) .o_app_icon{background:#8E44AD}
 .o_app_card:nth-child(6n+6) .o_app_icon{background:#C0392B}
 .o_app_meta{min-width:0}
-.o_menu_section{margin-bottom:14px}
-.o_menu_section_label{margin:0 16px 6px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
-.o_menu_section_entries{display:flex;flex-direction:column}
+/* Odoo navbar menu sections: horizontal app menus with hover/focus dropdowns */
+#nav.o_menu_sections_list{display:flex;align-items:stretch;gap:2px;height:100%;flex:0 1 auto;min-width:0;overflow:visible}
+.o_menu_section{display:flex;align-items:stretch;margin:0}
+.o_menu_section_entries{display:flex;align-items:stretch;gap:2px}
+.o_menu_section_item{position:relative;display:inline-flex;align-items:stretch}
+.o_menu_section_link{border:0;border-bottom:2px solid transparent;background:transparent;color:#FFFFFF;padding:0 12px;height:100%;font-size:13px;font-weight:700;white-space:nowrap}
+.o_menu_section_link:hover,.o_menu_section_item:hover>.o_menu_section_link,.o_menu_section_item:focus-within>.o_menu_section_link{background:rgba(255,255,255,.14);border-bottom-color:#FFFFFF}
+.o_menu_section_dropdown{display:none;position:absolute;top:100%;left:0;z-index:30;min-width:190px;flex-direction:column;gap:2px;padding:6px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-lg)}
+.o_menu_section_item:hover>.o_menu_section_dropdown,.o_menu_section_item:focus-within>.o_menu_section_dropdown{display:flex}
+.o_menu_section_link.sub{height:auto;width:100%;min-height:32px;padding:6px 10px;border:0;border-radius:3px;text-align:left;color:var(--ink);font-size:13px;font-weight:400}
+.o_menu_section_link.sub:hover,.o_menu_section_link.sub:focus-visible{background:var(--accent-soft);color:var(--accent)}
 
 /* Control panel: breadcrumb, search facets, filters and view switcher */
 .o_action_container{display:flex;flex-direction:column;min-width:0}
 .search-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 18px;border-bottom:1px solid var(--border);background:var(--surface)}
-.o_control_panel_main{display:flex;flex-wrap:wrap;align-items:center;gap:10px;width:100%;min-height:32px}
+.o_control_panel_main{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:32px}
+.o_control_panel_left{display:flex;flex-wrap:wrap;align-items:center;gap:10px;min-width:0}
+.o_control_panel_right{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-left:auto}
 .o_control_panel_breadcrumb{flex:1;min-width:140px;display:flex;align-items:center;gap:6px;font-size:15px;font-weight:700;color:var(--ink)}
 .o_control_panel_breadcrumb::before{content:"/";color:var(--muted);font-weight:400}
+.o_control_panel_buttons{display:inline-flex;align-items:center;gap:6px}
+.o_control_panel_button{padding:5px 11px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--ink);font-size:12px;font-weight:700}
+.o_control_panel_button:hover:not(:disabled){border-color:var(--odoo-purple);color:var(--accent)}
+.o_control_panel_button:disabled{opacity:.45;cursor:default}
+.o_control_panel_button[data-action="cp-create"],.o_control_panel_button[data-action="cp-save"]{background:var(--odoo-purple);border-color:var(--odoo-purple);color:#FFFFFF}
+.o_control_panel_button[data-action="cp-create"]:hover,.o_control_panel_button[data-action="cp-save"]:hover{background:var(--odoo-purple-dark)}
 .o_control_panel_actions{display:flex;align-items:center;gap:6px}
+.o_cog_button{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:4px}
+.o_cog_selection_count{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;border-radius:9px;background:var(--odoo-teal);color:#FFFFFF;font-size:10px;font-weight:700}
+.o_cog_group{display:flex;flex-direction:column;gap:2px}
+.o_cog_group_label{padding:3px 9px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.o_cog_empty{padding:5px 9px;font-size:12px;color:var(--muted)}
 .o_control_panel_pager{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--muted)}
 .o_pager_value{margin-right:4px;white-space:nowrap}
 .o_pager_button{border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--ink);padding:2px 8px;font-size:15px;line-height:1.2}
@@ -110,6 +125,14 @@ button{cursor:pointer}
 .o_searchview_facet .o_facet_remove:hover{color:var(--odoo-red)}
 .o_searchview_facet:hover{background:var(--accent-soft)}
 .o_dropdown_divider{height:1px;margin:4px 2px;background:var(--border)}
+.o_favorite_entry{display:flex;align-items:center;gap:2px}
+.o_favorite_entry .chip{flex:1;min-width:0}
+.o_favorite_entry.active .chip{color:var(--odoo-teal);font-weight:700}
+.o_favorite_remove{border:0;background:transparent;color:var(--muted);border-radius:3px;padding:4px 6px;font-size:12px;line-height:1}
+.o_favorite_remove:hover{color:var(--odoo-red);background:var(--error-bg)}
+.o_favorite_empty{padding:6px 9px;font-size:12px;color:var(--muted)}
+.o_favorite_save{display:flex;flex-direction:column;gap:5px;padding:2px 4px}
+.o_favorite_save input{padding:5px 8px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);font-size:12px}
 .o_dropdown{position:relative}
 .o_dropdown summary{list-style:none;display:inline-flex;align-items:center;height:30px;padding:5px 10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);font-size:12px;cursor:pointer;user-select:none}
 .o_dropdown summary::-webkit-details-marker{display:none}
@@ -198,9 +221,9 @@ th[data-sort]:hover{color:var(--accent-ink)}
 .actions:empty{display:none}
 
 /* Odoo dialog / form modal */
-.modal{position:fixed;inset:0;background:rgba(28,22,26,.45);display:flex;align-items:center;justify-content:center;z-index:40;padding:16px}
+.modal{position:fixed;inset:0;background:rgba(28,22,26,.45);display:flex;align-items:center;justify-content:center;z-index:40;padding:16px;pointer-events:none}
 .modal[hidden]{display:none}
-.modal .panel{background:var(--surface);border-radius:var(--radius);padding:0;width:min(620px,94vw);max-height:90vh;overflow-y:auto;box-shadow:var(--shadow-lg)}
+.modal .panel{background:var(--surface);border-radius:var(--radius);padding:0;width:min(620px,94vw);max-height:90vh;overflow-y:auto;box-shadow:var(--shadow-lg);pointer-events:auto}
 .modal .o_dialog_header{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;border-bottom:1px solid var(--border);background:var(--surface-alt)}
 .modal .o_dialog_header h3{margin:0;font-size:16px;font-weight:700}
 .modal .o_dialog_close{border:0;background:transparent;color:var(--muted);font-size:20px;line-height:1;padding:2px 6px}
@@ -250,14 +273,12 @@ th[data-sort]:hover{color:var(--accent-ink)}
 .day p{margin:4px 0 0;font-size:11px;background:var(--surface);border-radius:3px;padding:2px 4px;overflow:hidden;text-overflow:ellipsis}
 .hidden-sm{display:inline}
 @media (max-width:900px){
-  .layout{display:block}
-  .sidebar{position:fixed;top:var(--topbar-h);bottom:0;left:0;z-index:25;width:min(260px,84vw);transform:translateX(-100%);transition:transform .18s ease;box-shadow:var(--shadow-lg)}
-  .sidebar.open{transform:translateX(0)}
   .workspace{padding:0}
   .content{margin:10px}
   .apps{padding:16px}
   .command-trigger{display:none}
   .topbar{gap:8px;padding:0 8px}
   .status{display:none}
+  .o_menu_section_link{padding:0 8px;font-size:12px}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none !important;transition:none !important}}

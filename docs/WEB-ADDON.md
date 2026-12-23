@@ -218,10 +218,10 @@ addons/web/static/
 │   ├── menu.js                # MenuTree: flat menu map -> apps, subsections and actionable items
 │   ├── chrome.js              # AppsGrid, MenuNav, TabBar, ViewSwitcher, ShellChrome
 │   ├── navbar.js              # NavBar, MenuDropdown, UserMenu: systray + user_menuitems identity
-│   ├── cog.js                 # Cog: Odoo action menu with sequence-ordered extensions
-│   ├── control-panel.js       # ControlPanel: breadcrumb, pager, cog and search slots
+│   ├── cog.js                 # Cog: Print / Actions groups, multi-record and bound actions
+│   ├── control-panel.js       # ControlPanel: breadcrumb, create/edit/save/discard, pager, cog, search
 │   ├── action-container.js    # ActionContainer: active action and view lifecycle
-│   ├── search-view.js         # SearchView: filters, groupby, groupby2, aggregate, page size
+│   ├── search-view.js         # SearchView: filters, groupby, favorites, aggregate, page size
 │   ├── list-view.js           # ListView: sort, paging, grouping, aggregates, CSV export, object buttons
 │   ├── form-view.js           # FormView: grouped layout, reactive modifiers, onchange, validation
 │   ├── kanban-view.js         # KanbanView: grouped cards and object buttons
@@ -369,11 +369,18 @@ with keyboard navigation and no dynamic evaluation), `Drawer`, `Theme` (light/da
 persisted in local storage), and `ShellUi` (toolbar controls, keyboard shortcuts,
 notifications, hydration bindings and dialogs). `runtime/navbar.js` implements the
 OWCS `NavBar` / `MenuDropdown` / `UserMenu` identity surface consuming `systray` and
-`user_menuitems`. `app.js` registers the core services
+`user_menuitems`. Application menus live directly in the navbar (`#nav.o_menu_sections_list`)
+with horizontal items and dropdown subsections; the 9-dot app switcher opens only the
+application drawer. `ControlPanel` shows `Create` / `Edit` in read mode and `Save` /
+`Discard` in edit mode, `Cog` splits `Print` (Print PDF, bound reports) from `Actions`
+(duplicate, export, unlink, archive, unarchive, `cogRegistry` extensions and backend
+`binding_model_id` actions) with multi-record selection via `active_ids`, and `SearchView`
+offers persisted Favorites (`/web/action/bindings` exposes model-bound actions and reports).
+`app.js` registers the core services
 (`bus`, `rpc`, `session`, `actions`, `search`, `displayNames`, `theme`, `commandPalette`,
 `drawer`, `wasmDomain`), composes `runtime.ShellUi`, and uses skeletons and empty states
 in the workspace. `app.css` defines CSS variables for both
-themes, focus-visible outlines, responsive off-canvas sidebar, overlay/palette/drawer,
+themes, focus-visible outlines, responsive navbar menus, overlay/palette/drawer,
 skeleton shimmer with `prefers-reduced-motion`, and ARIA-compatible status regions. The
 CSP shell has no inline `<style>` or inline `<script>`.
 

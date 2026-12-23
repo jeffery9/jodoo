@@ -259,6 +259,7 @@
     }
 
     close() {
+      if (this.props.onFormClose) this.props.onFormClose();
       if (this.props.builder) this.props.builder.destroy();
       else this.unmount();
       const modal = document.getElementById("modal");

@@ -10,6 +10,7 @@
 <body>
 <header class="topbar o_main_navbar" data-shell-surface="chrome.navbar">
   <button id="apps-toggle" type="button" class="brand o_app_switcher" title="Applications (Ctrl+K)" aria-label="Applications"><span class="o_app_switcher_dots" aria-hidden="true"></span></button>
+  <nav id="nav" class="o_menu_sections_list" aria-label="Application menus"></nav>
   <button id="command-open" type="button" class="command-trigger" aria-label="Open command palette">Quick search (Ctrl+K)</button>
   <span id="crumb" class="crumb o_breadcrumb">Applications</span>
   <span id="status" class="status" role="status" aria-live="polite" data-shell-surface="chrome.status_bar"></span>
@@ -24,9 +25,6 @@
 </header>
 <div id="tabs" class="tabs o_action_tabs" role="tablist" aria-label="Open actions"></div>
 <main class="layout o_web_client">
-  <aside class="sidebar o_menu_sections" id="sidebar">
-    <nav id="nav" class="o_menu_sections_list" aria-label="Application menus"></nav>
-  </aside>
   <section class="workspace o_action_manager">
     <div id="apps" class="apps o_app_drawer" aria-label="Applications" data-shell-surface="chrome.app_switcher"></div>
     <div id="search-bar" class="search-bar o_control_panel" role="search" data-shell-surface="chrome.control_panel"></div>

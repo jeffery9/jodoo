@@ -10,9 +10,12 @@
       try { return new DOMParser().parseFromString(xml, "application/xml"); }
       catch (e) { return { documentElement: null, getElementsByTagName: () => [{}] }; }
     });
-  if (typeof localStorage !== "undefined" && sdk.SessionManager
-      && typeof sdk.SessionManager.setStorage === "function")
-    sdk.SessionManager.setStorage(localStorage);
+  if (typeof localStorage !== "undefined") {
+    if (sdk.SessionManager && typeof sdk.SessionManager.setStorage === "function")
+      sdk.SessionManager.setStorage(localStorage);
+    if (sdk.SearchManager && typeof sdk.SearchManager.setStorage === "function")
+      sdk.SearchManager.setStorage(localStorage);
+  }
 
   /** Convenience factory creating a ViewBuilder bound to the shell service container. */
   runtime.createViewBuilder = function createViewBuilder(env, gate) {

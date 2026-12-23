@@ -50,7 +50,10 @@
     }
 
     refreshCog() {
-      if (this.controlPanel && this.controlPanel.cog) this.controlPanel.cog.render();
+      if (this.controlPanel) {
+        if (this.controlPanel.cog) this.controlPanel.cog.render();
+        this.controlPanel.render();
+      }
       return this;
     }
 
@@ -120,6 +123,7 @@
         if (this.controlPanel) this.controlPanel.update({
           title: store.get("actionName") || model,
           model: model,
+          mode: "read",
           total: store.get("total")
         });
         if (opt.resId && props.openForm) props.openForm(model, opt.resId);
@@ -190,7 +194,7 @@
         delete this.hosts.content.dataset.shellActive;
       }
       if (this.controlPanel) {
-        this.controlPanel.update({ title: "", actionName: "", model: "", total: 0 });
+        this.controlPanel.update({ title: "", actionName: "", model: "", mode: "read", total: 0 });
         this.refreshCog();
       }
       this.action = null;
