@@ -1,33 +1,36 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'">
 <title>jodoo Web Client</title>
 <link rel="stylesheet" href="/web/app.css">
-<style>html,body{background:#FFFFFF;color:#1F2937;margin:0}</style>
 </head>
 <body>
 <header class="topbar">
   <button id="apps-toggle" type="button" class="brand" title="Applications (Ctrl+K)">jodoo</button>
+  <button id="command-open" type="button" class="command-trigger" aria-label="Open command palette">Quick search (Ctrl+K)</button>
   <span id="crumb" class="crumb">Applications</span>
-  <span id="status" class="status"></span>
+  <span id="status" class="status" role="status" aria-live="polite"></span>
+  <button id="theme-toggle" type="button" class="theme-toggle" aria-label="Toggle color theme">Theme</button>
   <label class="uid-label">UID <input id="uid" type="number" min="1" value="1"></label>
 </header>
 <div id="tabs" class="tabs" role="tablist" aria-label="Open actions"></div>
 <main class="layout">
-  <aside class="sidebar">
+  <aside class="sidebar" id="sidebar">
     <nav id="nav" aria-label="Application menus"></nav>
   </aside>
   <section class="workspace">
     <div id="apps" class="apps" aria-label="Applications"></div>
-    <div id="search-bar" class="search-bar"></div>
+    <div id="search-bar" class="search-bar" role="search"></div>
     <div id="view-switcher" class="view-switcher" aria-label="View types"></div>
-    <div id="content" class="content"></div>
+    <div id="content" class="content" aria-live="polite"></div>
   </section>
 </main>
-<div id="modal" class="modal" hidden></div>
+<div id="modal" class="modal" hidden role="dialog" aria-modal="true"></div>
+<div id="command-palette" class="palette" hidden role="dialog" aria-modal="true" aria-label="Command palette"></div>
+<div id="drawer" class="drawer" hidden role="dialog" aria-modal="true" aria-label="Details"></div>
 <div id="notifications" class="notifications" aria-live="polite"></div>
 <script src="/web/sdk/bus.js" defer></script>
 <script src="/web/sdk/expr.js" defer></script>
@@ -40,6 +43,7 @@
 <script src="/web/sdk/action.js" defer></script>
 <script src="/web/sdk/registry.js" defer></script>
 <script src="/web/sdk/search.js" defer></script>
+<script src="/web/sdk/shell.js" defer></script>
 <script src="/web/sdk/loader.js" defer></script>
 <script src="/web/app.js" defer></script>
 </body>

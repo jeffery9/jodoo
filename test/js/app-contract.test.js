@@ -6,9 +6,12 @@ const { readAsset, SDK_ORDER } = require("./helpers");
 test("Shell loads layered SDK in dependency order before app.js with strict CSP", () => {
   const html = readAsset("addons/web/static/index.html");
   assert.ok(html.includes("Content-Security-Policy"));
-  assert.ok(html.includes("background:#FFFFFF"));
-  for (const id of ["tabs", "notifications", "view-switcher", "content", "modal"])
+  assert.ok(html.includes('href="/web/app.css"') && html.includes('data-theme="light"'));
+  for (const id of ["tabs", "notifications", "view-switcher", "content", "modal",
+    "command-palette", "drawer", "theme-toggle", "command-open"])
     assert.ok(html.includes('id="' + id + '"'), "missing shell region: " + id);
+  assert.ok(html.includes('aria-modal="true"') && html.includes('aria-live="polite"'));
+  assert.ok(!html.includes("<style>"), "inline styles violate the strict CSP");
   const appPos = html.indexOf("/web/app.js");
   assert.ok(appPos > 0);
   let prev = -1;

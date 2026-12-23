@@ -53,7 +53,8 @@ public final class WebApp {
     private static final String JSON_TYPE = "application/json; charset=utf-8";
     private static final Set<String> SDK_MODULES = Set.of(
             "bus.js", "expr.js", "domain.js", "modifiers.js", "arch.js",
-            "rpc.js", "session.js", "orm.js", "action.js", "registry.js", "search.js", "loader.js");
+            "rpc.js", "session.js", "orm.js", "action.js", "registry.js", "search.js",
+            "shell.js", "loader.js");
 
     private final RegistryManager manager;
     private final Store store;

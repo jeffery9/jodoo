@@ -238,6 +238,20 @@ Feature: Web application module and complete webclient protocol
     Then the verification script runs the JavaScript suite after the Java suite
     And the suite covers domain, modifier, arch layout, search manager, display names, action manager, module loader and application contracts
 
+  Scenario: The shell provides a dependency-injection service container and progressive surfaces
+    Given a full res-enabled runtime with the installed web application
+    When I request GET /web and the shell SDK module
+    Then the shell loads shell.js after search.js and before loader.js and app.js
+    And the SDK provides a service container, progressive shell surfaces and a command palette
+    And the application registers core services and surfaces without external libraries
+
+  Scenario: The modern web app provides theme switching, command palette, drawer and accessible states
+    Given a full res-enabled runtime with the installed web application
+    When I request GET /web, GET /web/app.css and GET /web/app.js
+    Then the shell declares accessible regions for command palette and drawer
+    And the stylesheet supports light and dark themes, responsive layout, skeleton loading and empty states
+    And the application toggles the theme, opens the command palette and renders accessible loading and empty states
+
   Scenario: The server compiles view arch into semantic JSON IR ahead of the client
     Given a full res-enabled runtime with the installed web application
     And a list view and an act_window action for res.partner exist

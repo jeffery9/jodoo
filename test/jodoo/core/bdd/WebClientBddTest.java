@@ -173,7 +173,8 @@ public class WebClientBddTest {
         eq(r.status(), 200);
         isTrue(r.contentType().startsWith("text/html"));
         isTrue(r.body().contains("Content-Security-Policy"));
-        isTrue(r.body().contains("background:#FFFFFF"));
+        isTrue(r.body().contains("href=\"/web/app.css\""));
+        isTrue(r.body().contains("data-theme=\"light\""));
         isTrue(r.body().contains("/web/app.js"));
     }
 
@@ -457,7 +458,8 @@ public class WebClientBddTest {
         isTrue(html.contains("id=\"tabs\""));
         isTrue(html.contains("id=\"notifications\""));
         isTrue(html.contains("id=\"view-switcher\""));
-        isTrue(html.contains("background:#FFFFFF"));
+        isTrue(html.contains("href=\"/web/app.css\""));
+        isTrue(html.contains("data-theme=\"light\""));
     }
 
     @Test("Given the installed web application; when I request GET /web/app.js; then the full view family is implemented")
@@ -640,6 +642,46 @@ public class WebClientBddTest {
             for (String token : e.getValue())
                 isTrue(source.contains(token), "missing JS test coverage in " + e.getKey() + ": " + token);
         }
+    }
+
+    @Test("Given a full res-enabled runtime; when I request the shell SDK; then services and progressive surfaces are available")
+    public void shellServiceContainerAndSurfaces() {
+        String html = get("/web", null).body();
+        String shell = get("/web/sdk/shell.js", null).body();
+        String app = get("/web/app.js", null).body();
+        int search = html.indexOf("/web/sdk/search.js");
+        int shellPos = html.indexOf("/web/sdk/shell.js");
+        int loader = html.indexOf("/web/sdk/loader.js");
+        int appPos = html.indexOf("/web/app.js");
+        isTrue(search > 0 && shellPos > search && shellPos < loader && loader < appPos,
+                "shell must load search.js after search and before loader.js and app.js");
+        for (String token : List.of("ServiceContainer", "ShellRegistry", "CommandPalette",
+                "Drawer", "Theme", "Skeleton", "EmptyState", "sdk.services", "sdk.shell", "aria-busy"))
+            isTrue(shell.contains(token), "missing shell SDK capability: " + token);
+        for (String token : List.of("services.register", "shell.register", "palette.register",
+                "palette.open", "theme.init", "sdk.define(\"web.shell\"" ))
+            isTrue(app.contains(token), "missing shell integration: " + token);
+        isTrue(!shell.contains("eval(") && !shell.contains("new Function"),
+                "shell SDK must not evaluate dynamic code");
+    }
+
+    @Test("Given a full res-enabled runtime; when I request the shell and stylesheet; then modern accessible states are implemented")
+    public void modernShellDesignSystem() {
+        String html = get("/web", null).body();
+        String css = get("/web/app.css", null).body();
+        String app = get("/web/app.js", null).body();
+        for (String token : List.of("id=\"command-palette\"", "id=\"drawer\"",
+                "id=\"theme-toggle\"", "aria-modal=\"true\"", "aria-live=\"polite\"",
+                "style-src 'self'"))
+            isTrue(html.contains(token), "missing accessible shell region: " + token);
+        isTrue(!html.contains("<style>"), "CSP shell must not contain inline styles");
+        for (String token : List.of("[data-theme=\"dark\"]", "@media (max-width:",
+                ".palette", ".drawer", ".skeleton", ".empty-state", "prefers-reduced-motion",
+                ":focus-visible"))
+            isTrue(css.contains(token), "missing modern design capability: " + token);
+        for (String token : List.of("theme.toggle", "palette.toggle", "drawer.open",
+                "Skeleton.html", "EmptyState.html"))
+            isTrue(app.contains(token), "missing modern application capability: " + token);
     }
 
     @Test("Given a full res-enabled runtime; when I request view descriptors; then each descriptor carries server-compiled semantic IR")

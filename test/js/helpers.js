@@ -4,7 +4,7 @@ const path = require("node:path");
 const ROOT = path.resolve(__dirname, "../..");
 const SDK_DIR = path.join(ROOT, "addons/web/static/sdk");
 const SDK_ORDER = ["bus", "expr", "domain", "modifiers", "arch", "rpc",
-  "session", "orm", "action", "registry", "search", "loader"];
+  "session", "orm", "action", "registry", "search", "shell", "loader"];
 
 function decodeEntities(text) {
   return String(text).replace(/&(lt|gt|amp|quot|apos|#39);/g, (_, e) => ({

@@ -11,6 +11,24 @@
   const actions = new sdk.ActionManager(client);
   const search = new sdk.SearchManager(bus, { uid: initialUid });
   const names = new sdk.DisplayNames(client);
+  const services = sdk.services;
+  const shell = sdk.shell;
+  const theme = new sdk.Shell.Theme();
+  theme.init();
+  const palette = new sdk.Shell.CommandPalette({ root: $("command-palette") });
+  const drawer = new sdk.Shell.Drawer({ root: $("drawer") });
+  services.register("bus", () => bus);
+  services.register("rpc", () => client);
+  services.register("session", () => session);
+  services.register("actions", () => actions);
+  services.register("search", () => search);
+  services.register("displayNames", () => names);
+  services.register("theme", () => theme);
+  services.register("commandPalette", () => palette);
+  services.register("drawer", () => drawer);
+  shell.register("controlPanel", "search", (ctx) => ctx.model ? "search:" + ctx.model : "");
+  shell.register("workspace", "content", (ctx) => ctx.viewType || "apps");
+  shell.register("statusBar", "generation", (ctx) => "generation:" + (ctx.generation || 0));
   const state = {
     session: {}, menus: {}, apps: [], generation: 0,
     activeApp: null, tabs: [], activeTab: null, action: null,
@@ -100,11 +118,13 @@
     escapeHtml, notify, api, post, rpc, dataset, controller,
     openForm, refreshRecords, renderActiveView,
     sdk, bus, actions, session, client, search, names, registry: sdk.registry,
+    services, shell, theme, palette, drawer,
     define: sdk.define, require: sdk.require, patch: sdk.patch, unpatch: sdk.unpatch,
     get state() { return state; }
   };
 
   /* --- Odoo-style core modules exposed to addon scripts via define/require --- */
+  sdk.define("web.shell", [], () => ({ services, shell, theme, palette, drawer }));
   sdk.define("web.bus", [], () => bus);
   sdk.define("web.rpc", [], () => client);
   sdk.define("web.session", [], () => session);
@@ -444,6 +464,7 @@
     state.domain = domain || [];
     state.expandedGroups.clear();
     const token = ++state.renderToken;
+    $("content").innerHTML = sdk.Shell.Skeleton.html(4);
     const requested = String(modes || "list,form,search").split(",").map((m) => m.trim()).filter(Boolean);
     dataset.loadViews(model, requested).then((data) => {
       if (token !== state.renderToken) return;
@@ -620,11 +641,15 @@
         : s.order === c + " desc" ? " ▼" : "";
       const head = cols.map((c) =>
         '<th data-sort="' + escapeHtml(c) + '">' + escapeHtml(fieldLabel(c)) + arrow(c) + "</th>").join("");
-      const body = s.records.map((r) => "<tr>" +
+      const body = s.records.length ? s.records.map((r) => "<tr>" +
         '<td><input type="checkbox" data-id="' + escapeHtml(r.id) + '"></td>' +
         cols.map((c) => "<td>" + escapeHtml(names.format(s.model, r[c], state.fields[c])) + "</td>").join("") +
-        '<td><button type="button" data-edit="' + escapeHtml(r.id) + '">Edit</button>'
-        + visibleButtons("list", r).map((b) => buttonHtml(b, r.id)).join("") + "</td></tr>").join("");
+        '<td><button type="button" data-detail="' + escapeHtml(r.id) + '">Details</button>'
+        + '<button type="button" data-edit="' + escapeHtml(r.id) + '">Edit</button>'
+        + visibleButtons("list", r).map((b) => buttonHtml(b, r.id)).join("") + "</td></tr>").join("")
+        : '<tr><td colspan="' + (cols.length + 2) + '">'
+          + sdk.Shell.EmptyState.html("No records", "Adjust search filters or create a new record.")
+          + "</td></tr>";
       const from = s.total ? s.offset + 1 : 0;
       const to = s.offset + s.records.length;
       $("content").innerHTML = '<div class="toolbar">' +
@@ -637,6 +662,15 @@
         "<table><thead><tr><th><input type=\"checkbox\" id=\"select-all\"></th>" +
         head + "<th></th></tr></thead><tbody>" + body + "</tbody></table>";
       bindObjectButtons($("content"), null, selectedIds($("content")));
+      $("content").querySelectorAll("button[data-detail]").forEach((el) => {
+        el.addEventListener("click", () => {
+          const rec = s.records.find((r) => String(r.id) === el.dataset.detail);
+          if (!rec) return;
+          const rows = cols.map((c) => "<p><strong>" + escapeHtml(fieldLabel(c)) + ":</strong> "
+            + escapeHtml(names.format(s.model, rec[c], state.fields[c])) + "</p>").join("");
+          drawer.open(rec.name || "#" + rec.id, rows);
+        });
+      });
       $("new-record").addEventListener("click", () => openForm(s.model, null));
       $("select-all").addEventListener("change", (e) => {
         $("content").querySelectorAll("input[data-id]").forEach((el) => { el.checked = e.target.checked; });
@@ -991,6 +1025,7 @@
         renderApps();
         renderNav();
         renderTabs();
+        registerShellCommands();
         bus.emit("shell:ready", state);
         applyHash();
       });
@@ -1005,7 +1040,41 @@
     renderNav();
     history.replaceState(null, "", location.pathname + location.search);
   }
-  $("apps-toggle").addEventListener("click", showApps);
+  function registerShellCommands() {
+    palette.register({ id: "shell:apps", title: "Browse applications", category: "Shell",
+      keywords: ["home", "apps"], run: showApps });
+    palette.register({ id: "shell:theme", title: "Toggle color theme", category: "Settings",
+      keywords: ["dark", "light"], run: () => theme.toggle() });
+    for (const app of state.apps)
+      palette.register({ id: "app:" + app.name, title: app.name, category: "Applications",
+        keywords: [app.summary || "", app.category || ""], run: () => selectApp(app) });
+    const ids = (state.menus.root && state.menus.root.children) || [];
+    for (const id of ids) {
+      const menu = state.menus[id];
+      if (!menu || !menu.action_model || !menu.action_id) continue;
+      palette.register({ id: "menu:" + id, title: menu.name, category: "Menus",
+        keywords: [menu.name], run: () => openMenu(menu) });
+    }
+  }
+
+  $("apps-toggle").addEventListener("click", () => {
+    $("sidebar").classList.toggle("open");
+    showApps();
+  });
+  $("command-open").addEventListener("click", () => palette.open());
+  $("theme-toggle").addEventListener("click", () => theme.toggle());
+  $("command-palette").addEventListener("click", (e) => {
+    if (e.target === $("command-palette")) return palette.close();
+    const item = e.target.closest("[data-command]");
+    if (item) palette.execute(item.dataset.command);
+  });
+  $("command-palette").addEventListener("input", (e) => {
+    if (e.target.classList.contains("palette-input")) palette.search(e.target.value);
+  });
+  $("drawer").addEventListener("click", (e) => {
+    if (e.target === $("drawer") || e.target.classList.contains("drawer-close"))
+      drawer.close();
+  });
   $("uid").addEventListener("change", (e) => {
     session.setUid(e.target.value).then(() => {
       search.uid = session.uid;
@@ -1016,7 +1085,20 @@
   });
   window.addEventListener("hashchange", applyHash);
   document.addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === "k") { e.preventDefault(); showApps(); }
+    if ((e.ctrlKey || e.metaKey) && e.key === "k") {
+      e.preventDefault();
+      palette.toggle();
+    } else if (e.key === "Escape") {
+      palette.close();
+      drawer.close();
+      $("sidebar").classList.remove("open");
+    } else if (palette.isOpen() && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      e.preventDefault();
+      palette.move(e.key === "ArrowDown" ? 1 : -1);
+    } else if (palette.isOpen() && e.key === "Enter") {
+      e.preventDefault();
+      palette.execute();
+    }
   });
   boot();
 })();
