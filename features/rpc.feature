@@ -23,3 +23,9 @@ Feature: JSON-RPC and admin endpoints
     When I post to /admin with {"action":"get_meta_models"}
     Then the response status is 200
     And the response contains "ir.model.data"
+
+  Scenario: Settle each registry generation once per store across JSON-RPC requests
+    Given a meta-enabled server with a partner "P1"
+    When I call JSON-RPC "read" on the partner twice
+    Then the second request performs no bootstrap store scans
+    And publishing a new field with a default backfills it on the next request

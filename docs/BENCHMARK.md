@@ -46,18 +46,18 @@ Command used for the reported run:
 python3 scripts/bench_vs_odoo.py \
   --targets jodoo-mem,jodoo-jdbc,odoo19 \
   --rows 300 --iters 20 \
-  --json-out out-test/bench-jodoo-vs-odoo19.json
+  --json-out out-test/bench-jodoo-vs-odoo19-final.json
 ```
 
 Odoo model setup (one-time; Odoo requires `x_` prefixed custom models and
 `ir.model.fields.model_id` plus an `ir.model.access` grant followed by a server
-restart to clear `_get_allowed_models` ormcache):
+restart to clear `_get_allowed_models` ormcache; ids vary per database):
 
 ```text
-ir.model.create("x_benchmark.item") -> 150
-ir.model.fields.create x_amount (integer, model_id=150) -> 1843
-ir.model.fields.create x_state  (selection open/done, model_id=150) -> 1845
-ir.model.access.create (model_id=150, full read/write/create/unlink) -> 172
+ir.model.create("x_benchmark.item")
+ir.model.fields.create x_amount (integer, model_id=<model id>)
+ir.model.fields.create x_state  (selection open/done, model_id=<model id>)
+ir.model.access.create (model_id=<model id>, full read/write/create/unlink)
 docker restart jodoo-bench-odoo
 ```
 
@@ -75,55 +75,67 @@ curl -H 'Content-Type: application/json' -d '{
 
 ## 3. Results
 
-Median latency in ms (throughput in ops/s based on median):
+Median latency in ms (throughput in ops/s based on median), measured after the
+R13 JDBC optimizations:
 
 | Operation | jodoo-mem | jodoo-jdbc | Odoo 19 |
 | :--- | ---: | ---: | ---: |
-| `create_single` | 1.150 (869.2) | 418.754 (2.4) | 3.125 (320.0) |
-| `read_batch_100` | 1.431 (698.9) | 489.635 (2.0) | 1.802 (554.9) |
-| `search_read_limit_100` | 1.597 (626.2) | 579.579 (1.7) | 1.821 (549.1) |
-| `search_count` | 1.115 (896.5) | 512.967 (1.9) | 1.540 (649.5) |
-| `write_batch_100` | 0.794 (1259.4) | 471.044 (2.1) | 6.390 (156.5) |
-| `unlink_batch_10` | 0.686 (1456.7) | 437.453 (2.3) | 3.339 (299.5) |
+| `create_single` | 0.289 (3458.0) | 2.667 (374.9) | 2.344 (426.6) |
+| `read_batch_100` | 0.492 (2032.0) | 1.431 (698.7) | 1.603 (624.0) |
+| `search_read_limit_100` | 1.032 (969.4) | 2.265 (441.4) | 1.529 (653.9) |
+| `search_count` | 0.835 (1197.6) | 2.445 (408.9) | 1.174 (851.5) |
+| `write_batch_100` | 0.462 (2165.1) | 2.048 (488.2) | 3.616 (276.5) |
+| `unlink_batch_10` | 0.564 (1773.8) | 9.657 (103.5) | 3.424 (292.1) |
 
-A separate two-target warmup run (`jodoo-mem` vs `odoo19`, same script and
-parameters) produced `0.556–0.927 ms` for jodoo-mem and `1.486–3.847 ms` for
-Odoo 19, showing the same ordering with modest host-level variance.
+### Before / after R13 (jodoo-jdbc median ms)
+
+| Operation | Before | After | Speedup |
+| :--- | ---: | ---: | ---: |
+| `create_single` | 418.754 | 2.667 | 157x |
+| `read_batch_100` | 489.635 | 1.431 | 342x |
+| `search_read_limit_100` | 579.579 | 2.265 | 256x |
+| `search_count` | 512.967 | 2.445 | 210x |
+| `write_batch_100` | 471.044 | 2.048 | 230x |
+| `unlink_batch_10` | 437.453 | 9.657 | 45x |
 
 ### Interpretation
 
-* **jodoo-mem is 2–4x faster than Odoo 19** on this workload, with the largest
-  advantage on writes (`write_batch_100` 0.794 ms vs 6.390 ms; `unlink_batch_10`
-  0.686 ms vs 3.339 ms). Reads and domain evaluation are ~1.4–1.8x faster.
-* **jodoo-jdbc is ~300–800x slower than jodoo-mem and ~130–320x slower than
-  Odoo 19**, with an almost constant ~420–580 ms per RPC regardless of operation
-  size. This is a fixed per-request bootstrap cost, not a storage-format penalty
-  for the benchmark rows themselves.
+* **jodoo-mem is 1.4–3.5x faster than Odoo 19** on this workload, with the
+  largest advantage on writes (`write_batch_100` 0.462 ms vs 3.616 ms;
+  `unlink_batch_10` 0.564 ms vs 3.424 ms).
+* **jodoo-jdbc is now within ~1.2–2.1x of Odoo 19** on five of six operations,
+  and faster on `read_batch_100` and `write_batch_100`. Only `unlink_batch_10`
+  remains ~2.8x slower (9.657 ms vs 3.424 ms) because `Env.unlinkCascade` still
+  calls `store.ids(model)` once per model per deleted record to check o2m/m2o
+  referential integrity.
 
-### Root cause of the JDBC cost
+### Root cause of the original JDBC cost and the R13 fix
 
-`RpcServer.handleJsonRpc` calls `Env.bootstrap(reg, store, uid, acl)` on **every**
-request. `Env.bootstrap` iterates every non-abstract model and calls
-`store.ids(model)` for each, then scans existing rows for models with default
-values. Measured on the seeded JDBC database:
+Before R13, `RpcServer.handleJsonRpc` called `Env.bootstrap(reg, store, uid, acl)`
+on **every** request. `Env.bootstrap` iterated every non-abstract model, called
+`store.ids(model)` for each, and scanned existing rows for default values:
 
 * **2,195 `JdbcStore` calls per bootstrap**: 2,143 `get` + 52 `ids`.
-* Each call borrows a `Connection` from `ConnectionPool` (default
-  `testOnBorrow=true`, `Connection.isValid(2)` validation) and executes a
-  `PreparedStatement`.
-* Micro-measurements on the same PostgreSQL instance:
-  * raw `SELECT 1`: 0.212 ms; `Connection.isValid(2)`: 0.226 ms
-  * `JdbcStore.get`: 0.858 ms (100 calls in 85.85 ms)
-  * `JdbcStore.put`: 2.142 ms (20 calls in 42.83 ms)
-  * `Env.bootstrap` on `JdbcStore`: 462.52 ms steady state (860 ms cold)
-* Raw `DriverManager.getConnection`: 24.238 ms, so connection *creation* is not
-  the bottleneck; the pool is properly reused (`borrow=122, return=122`).
+* Each call borrowed a `Connection` (`testOnBorrow=true`, `Connection.isValid(2)`)
+  and executed a `PreparedStatement`; measured `Env.bootstrap` was **462.52 ms**
+  steady state (860 ms cold), matching the ~420–580 ms per-RPC JDBC latency.
+* Raw `SELECT 1`: 0.212 ms; `Connection.isValid(2)`: 0.226 ms;
+  `JdbcStore.get`: 0.858 ms; `DriverManager.getConnection`: 24.238 ms, so the
+  bottleneck was call count, not connection creation (`borrow=122, return=122`).
 
-2195 × ~0.21 ms ≈ 460 ms matches the measured per-RPC JDBC latency. Optimizing
-`Env.bootstrap` (avoid full-store default/compute scans per request, batch
-`store.ids`/`store.get`, or cache bootstrapped defaults per registry generation)
-would remove this fixed cost; it is the single highest-leverage performance fix
-identified by this benchmark.
+R13 removed that fixed cost with three changes:
+
+1. `BootstrapLedger` (instance-scoped to `RegistryManager`) records which
+   `(Registry, Store)` pairs have been settled; HTTP entry points pass it to
+   `Env.bootstrap`, so a generation's default/compute backfill runs once per
+   store locally and a new generation always re-settles.
+2. `Store.getAll(model, ids)` adds a batch read with a single parameterised
+   `SELECT id, data FROM jodoo_record WHERE model=? AND id IN (...)` per 500-id
+   chunk in `JdbcStore`; `MemoryStore` overrides it with direct defensive copies.
+3. `Env` uses operation-scoped batched prefetch (cleared at the end of each
+   `search`, `searchCount`, `searchRead`, `readGroup`, `read(ids, fields)`,
+   `write` and `unlink`) so domain evaluation, reads, writes and cascade checks
+   reuse rows without ever exposing a stale row cache across Env operations.
 
 ## 4. Fairness and limits
 

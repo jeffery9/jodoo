@@ -143,7 +143,7 @@ public final class FakeJdbc {
                     ensure(db, closed);
                     String sql = (String) args[0];
                     db.calls.add(new SqlCall(sql, new Object[0]));
-                    if (sql.equals("SELECT 1")) return result(List.of("1"));
+                    if (sql.equals("SELECT 1")) return result(List.of(List.of("1")));
                     return result(List.of());
                 case "close": return null;
                 case "isClosed": return closed.get();
@@ -153,23 +153,27 @@ public final class FakeJdbc {
     }
 
     private static PreparedStatement prepared(Database db, String sql, AtomicBoolean closed) {
-        Object[] params = new Object[8];
+        List<Object> params = new ArrayList<>();
         return proxy(PreparedStatement.class, (p, m, args) -> {
             switch (m.getName()) {
                 case "setString":
                 case "setInt":
                 case "setObject":
-                    params[(Integer) args[0] - 1] = args[1];
+                    int index = (Integer) args[0];
+                    while (params.size() < index) params.add(null);
+                    params.set(index - 1, args[1]);
                     return null;
                 case "executeUpdate":
                 case "execute":
                     ensure(db, closed);
-                    db.calls.add(new SqlCall(sql, params));
-                    return run(db, sql, params);
+                    Object[] bound = params.toArray();
+                    db.calls.add(new SqlCall(sql, bound));
+                    return run(db, sql, bound);
                 case "executeQuery":
                     ensure(db, closed);
-                    db.calls.add(new SqlCall(sql, params));
-                    return result(query(db, sql, params));
+                    Object[] queryBound = params.toArray();
+                    db.calls.add(new SqlCall(sql, queryBound));
+                    return result(query(db, sql, queryBound));
                 case "close": return null;
                 case "isClosed": return closed.get();
                 default: return stub(m);
@@ -187,23 +191,33 @@ public final class FakeJdbc {
             throw new SQLException("validation query failed", "08006");
     }
 
-    private static List<String> query(Database db, String sql, Object[] params) throws SQLException {
+    private static List<List<String>> query(Database db, String sql, Object[] params) throws SQLException {
         invalidValidation(db, sql);
         if (sql.startsWith("SELECT data FROM jodoo_record")) {
             String data = db.records.getOrDefault(str(params[0]), new LinkedHashMap<>()).get(num(params[1]));
-            return data == null ? List.of() : List.of(data);
+            return data == null ? List.of() : List.of(List.of(data));
+        }
+        if (sql.startsWith("SELECT id, data FROM jodoo_record WHERE model=? AND id IN (")) {
+            Map<Integer, String> table = db.records.get(str(params[0]));
+            List<List<String>> out = new ArrayList<>();
+            if (table != null)
+                for (int i = 1; i < params.length; i++) {
+                    String data = table.get(num(params[i]));
+                    if (data != null) out.add(List.of(str(params[i]), data));
+                }
+            return out;
         }
         if (sql.startsWith("SELECT last_id FROM jodoo_seq")) {
             AtomicInteger v = db.seq.get(str(params[0]));
-            return v == null ? List.of() : List.of(String.valueOf(v.get()));
+            return v == null ? List.of() : List.of(List.of(String.valueOf(v.get())));
         }
         if (sql.startsWith("SELECT id FROM jodoo_record")) {
             Map<Integer, String> table = db.records.get(str(params[0]));
-            List<String> out = new ArrayList<>();
-            if (table != null) for (int id : table.keySet()) out.add(String.valueOf(id));
+            List<List<String>> out = new ArrayList<>();
+            if (table != null) for (int id : table.keySet()) out.add(List.of(String.valueOf(id)));
             return out;
         }
-        if (sql.equals("SELECT 1")) return List.of("1");
+        if (sql.equals("SELECT 1")) return List.of(List.of("1"));
         throw new SQLException("unsupported query: " + sql);
     }
 
@@ -241,13 +255,19 @@ public final class FakeJdbc {
     private static String str(Object o) { return o == null ? null : String.valueOf(o); }
     private static int num(Object o) { return o instanceof Number n ? n.intValue() : Integer.parseInt(String.valueOf(o)); }
 
-    private static ResultSet result(List<String> column1) {
+    private static ResultSet result(List<List<String>> rows) {
         int[] idx = {-1};
         return proxy(ResultSet.class, (p, m, args) -> {
             switch (m.getName()) {
-                case "next": return ++idx[0] < column1.size();
-                case "getString": return idx[0] < 0 || idx[0] >= column1.size() ? null : column1.get(idx[0]);
-                case "getInt": return idx[0] < 0 || idx[0] >= column1.size() ? 0 : Integer.parseInt(column1.get(idx[0]));
+                case "next": return ++idx[0] < rows.size();
+                case "getString":
+                case "getInt": {
+                    if (idx[0] < 0 || idx[0] >= rows.size()) return m.getName().equals("getInt") ? 0 : null;
+                    List<String> row = rows.get(idx[0]);
+                    int col = args != null && args.length > 0 && args[0] instanceof Number n ? n.intValue() : 1;
+                    String value = col >= 1 && col <= row.size() ? row.get(col - 1) : null;
+                    return m.getName().equals("getInt") ? (value == null ? 0 : Integer.parseInt(value)) : value;
+                }
                 case "close": return null;
                 default: return stub(m);
             }

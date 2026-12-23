@@ -184,7 +184,8 @@ public final class RpcServer {
             String model = str(params.get("model"));
             String method = str(params.get("method"));
             List<?> args = params.get("args") instanceof List<?> l ? l : List.of();
-            Env env = Env.bootstrap(manager.current(), store, callerUid(params), acl);
+            Env env = Env.bootstrap(manager.current(), store, callerUid(params), acl,
+                    manager.bootstrapLedger());
             Map<String, Object> kw = new LinkedHashMap<>(asMap(params.get("kwargs")));
             if (!args.isEmpty() && args.get(args.size() - 1) instanceof Map<?, ?> m)
                 kw.putAll(asMap(m));
@@ -298,15 +299,7 @@ public final class RpcServer {
                         : env.reg.model(model).fieldOrder();
                 Object over = CrudMethods.invoke(env, model, method, ids, ids, fields);
                 if (over != CrudMethods.PASSTHROUGH) yield over;
-                List<Map<String, Object>> rows = new ArrayList<>();
-                for (int id : ids) {
-                    Map<String, Object> row = new LinkedHashMap<>();
-                    row.put("id", id);
-                    for (String f : fields)
-                        if (!f.equals("id")) row.put(f, env.read(model, id, f));
-                    rows.add(row);
-                }
-                yield rows;
+                yield env.read(model, ids, fields);
             }
             case "ref" -> XmlIds.ref(env, str(args.get(0))).toMap();
             case "xmlid_to_res_id" -> XmlIds.refId(env, str(args.get(0)));

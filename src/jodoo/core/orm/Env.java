@@ -1,5 +1,6 @@
 package jodoo.core.orm;
 
+import jodoo.core.BootstrapLedger;
 import jodoo.core.Call;
 import jodoo.core.Constraint;
 import jodoo.core.CrudMethods;
@@ -41,19 +42,57 @@ public final class Env {
         final Map<Registry.FieldKey, Set<Integer>> todo = new LinkedHashMap<>();
         final Map<String, Set<Integer>> checks = new LinkedHashMap<>();
         final Map<Registry.FieldKey, Expr.Node> compiled = new HashMap<>();
+        /** Rows loaded by a batch prefetch; invalidated on every Env write or rollback. */
+        final Map<String, Map<Integer, Map<String, Object>>> rows = new HashMap<>();
         final List<Runnable> undo = new ArrayList<>();
         int txDepth = 0;
+        int batchDepth = 0;
+
+        void beginBatch() { batchDepth++; }
+
+        void endBatch() { if (--batchDepth == 0) rows.clear(); }
+
+        boolean has(String model, int id) {
+            Map<Integer, Map<String, Object>> table = rows.get(model);
+            return table != null && table.containsKey(id);
+        }
+
+        Map<String, Object> cached(String model, int id) {
+            Map<Integer, Map<String, Object>> table = rows.get(model);
+            return table == null ? null : table.get(id);
+        }
+
+        void cache(String model, Map<Integer, Map<String, Object>> loaded) {
+            rows.computeIfAbsent(model, k -> new HashMap<>()).putAll(loaded);
+        }
+
+        void forget(String model, int id) {
+            Map<Integer, Map<String, Object>> table = rows.get(model);
+            if (table != null) table.remove(id);
+        }
     }
 
     private final State state;
 
+    /** Loads a batch of rows through Store.getAll for reuse by domain evaluation and reads. */
+    public void prefetch(String model, Collection<Integer> ids) {
+        if (ids == null || ids.isEmpty()) return;
+        List<Integer> missing = new ArrayList<>();
+        for (int id : ids) if (!state.has(model, id)) missing.add(id);
+        if (!missing.isEmpty()) state.cache(model, store.getAll(model, missing));
+    }
+
     private void put(String model, int id, Map<String, Object> row) {
-        Map<String, Object> old = store.get(model, id);
+        putWithOld(model, id, row, store.get(model, id));
+    }
+
+    private void putWithOld(String model, int id, Map<String, Object> row, Map<String, Object> old) {
         state.undo.add(() -> {
             if (old == null) store.delete(model, id);
             else store.put(model, id, old);
         });
         store.put(model, id, row);
+        state.forget(model, id);
     }
 
     private void delete(String model, int id) {
@@ -62,6 +101,7 @@ public final class Env {
             if (old != null) store.put(model, id, old);
         });
         store.delete(model, id);
+        state.forget(model, id);
     }
 
     private void begin() { if (state.txDepth++ == 0) state.undo.clear(); }
@@ -73,6 +113,7 @@ public final class Env {
         state.undo.clear();
         state.todo.clear();
         state.checks.clear();
+        state.rows.clear();
     }
 
     public Env(Registry reg, Store store) { this(reg, store, SUPERUSER_ID, null); }
@@ -125,20 +166,38 @@ public final class Env {
 
     /** Bootstraps defaults/computes as root, then returns a view with the requested identity and ACL. */
     public static Env bootstrap(Registry reg, Store store, int uid, AccessControl acl) throws Exception {
+        return bootstrap(reg, store, uid, acl, null);
+    }
+
+    /**
+     * Like {@link #bootstrap(Registry, Store, int, AccessControl)}, with an optional
+     * per-manager ledger that skips the full-store default/compute scan once the
+     * given generation has already been settled on the given store.
+     */
+    public static Env bootstrap(Registry reg, Store store, int uid, AccessControl acl,
+                                BootstrapLedger ledger) throws Exception {
+        if (ledger != null && !ledger.requiresBootstrap(reg, store))
+            return uid == SUPERUSER_ID && acl == null ? new Env(reg, store)
+                    : new Env(reg, store, uid, acl);
         Env e = new Env(reg, store);
         e.begin();
         for (Model m : reg.models.values()) {
             if (m.abstractModel) continue; // abstract models have no records
             List<Integer> ids = store.ids(m.name);
             if (ids.isEmpty()) continue;
+            boolean hasDefaults = false;
+            for (FieldDef f : m.fields.values())
+                if (!m.isProxyField(f.name) && f.defaultValue != null) { hasDefaults = true; break; }
+            Map<Integer, Map<String, Object>> rows = hasDefaults ? store.getAll(m.name, ids) : Map.of();
             for (FieldDef f : m.fields.values()) {
                 if (m.isProxyField(f.name)) continue;
                 if (f.defaultValue != null) {
                     for (int id : ids) {
-                        Map<String, Object> row = store.get(m.name, id);
+                        Map<String, Object> row = rows.get(id);
                         if (row != null && !row.containsKey(f.name)) {
+                            Map<String, Object> old = new LinkedHashMap<>(row);
                             row.put(f.name, Values.coerce(f, f.defaultValue));
-                            e.put(m.name, id, row);
+                            e.putWithOld(m.name, id, row, old);
                         }
                     }
                 }
@@ -150,12 +209,36 @@ public final class Env {
         }
         e.flush();
         e.commit();
+        if (ledger != null) ledger.markSettled(reg, store);
         return uid == SUPERUSER_ID && acl == null ? e : e.withUser(uid).withAcl(acl);
     }
 
     public Object readRaw(String model, int id, String field) {
-        Map<String, Object> row = store.get(model, id);
+        Map<String, Object> row = state.has(model, id) ? state.cached(model, id) : store.get(model, id);
         return row == null ? null : row.get(field);
+    }
+
+    /** Batched read of selected fields for several ids, preserving ACL, proxy and compute semantics. */
+    public List<Map<String, Object>> read(String model, List<Integer> ids, List<String> fields) {
+        Model m = requireConcrete(model);
+        List<String> cols = fields == null || fields.isEmpty() ? m.fieldOrder() : fields;
+        checkModel(model, "read");
+        checkFields(model, cols, "read");
+        checkRecords(model, ids, "read");
+        state.beginBatch();
+        try {
+            prefetch(model, ids);
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (int id : ids) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", id);
+                for (String f : cols) if (!f.equals("id")) row.put(f, read(model, id, f));
+                out.add(row);
+            }
+            return out;
+        } finally {
+            state.endBatch();
+        }
     }
 
     public Object read(String model, int id, String field) {
@@ -279,19 +362,26 @@ public final class Env {
             List<Integer> target = List.copyOf(ids);
             Split split = splitDelegated(model, vals);
             Set<String> changed = new LinkedHashSet<>();
-            for (Map.Entry<String, Object> e : split.local.entrySet()) {
-                FieldDef f = requireField(model, e.getKey());
-                if (f.readonly && f.compute != null) continue;
-                Object v = validate(f, e.getValue());
-                for (int id : target) {
-                    Map<String, Object> row = store.get(model, id);
-                    if (row == null) continue;
-                    if (!java.util.Objects.equals(row.get(f.name), v)) {
-                        row.put(f.name, v);
-                        put(model, id, row);
-                        changed.add(f.name);
+            state.beginBatch();
+            try {
+                for (Map.Entry<String, Object> e : split.local.entrySet()) {
+                    FieldDef f = requireField(model, e.getKey());
+                    if (f.readonly && f.compute != null) continue;
+                    Object v = validate(f, e.getValue());
+                    prefetch(model, target);
+                    for (int id : target) {
+                        Map<String, Object> row = state.cached(model, id);
+                        if (row == null) continue;
+                        if (!java.util.Objects.equals(row.get(f.name), v)) {
+                            Map<String, Object> old = new LinkedHashMap<>(row);
+                            row.put(f.name, v);
+                            putWithOld(model, id, row, old);
+                            changed.add(f.name);
+                        }
                     }
                 }
+            } finally {
+                state.endBatch();
             }
             for (Map.Entry<String, Map<String, Object>> de : split.delegated.entrySet()) {
                 String delegate = de.getKey();
@@ -313,7 +403,13 @@ public final class Env {
             }
             changed.addAll(split.proxyFields);
             if (changed.isEmpty()) { commit(); return; }
-            for (int id : target) validateRequired(model, store.get(model, id));
+            state.beginBatch();
+            try {
+                prefetch(model, target);
+                for (int id : target) validateRequired(model, state.cached(model, id));
+            } finally {
+                state.endBatch();
+            }
             queueTriggers(model, changed, target);
             flush();
             commit();
@@ -340,8 +436,13 @@ public final class Env {
         checkRecords(model, ids, "unlink");
         begin();
         try {
-            Set<String> visited = new HashSet<>();
-            for (int id : ids) unlinkCascade(model, id, visited);
+            state.beginBatch();
+            try {
+                Set<String> visited = new HashSet<>();
+                for (int id : ids) unlinkCascade(model, id, visited);
+            } finally {
+                state.endBatch();
+            }
             try { flush(); } catch (Exception e) { throw new IllegalStateException(e); }
             commit();
         } catch (RuntimeException e) { abort(); throw e; }
@@ -357,8 +458,10 @@ public final class Env {
             if (childModel == null || childModel.abstractModel
                     || !childModel.fields.containsKey(f.inverse)) continue;
             OnDelete action = f.ondelete != null ? f.ondelete : OnDelete.CASCADE;
-            for (int cid : store.ids(f.comodel)) {
-                Map<String, Object> row = store.get(f.comodel, cid);
+            List<Integer> childIds = store.ids(f.comodel);
+            prefetch(f.comodel, childIds);
+            for (int cid : childIds) {
+                Map<String, Object> row = state.cached(f.comodel, cid);
                 if (row == null || !Values.idsOf(row.get(f.inverse)).contains(id)) continue;
                 switch (action) {
                     case RESTRICT -> throw new IllegalArgumentException(
@@ -379,8 +482,10 @@ public final class Env {
                 if ((f.type != FieldType.MANY2ONE && f.type != FieldType.MANY2MANY)
                         || !model.equals(f.comodel)) continue;
                 OnDelete action = f.ondelete != null ? f.ondelete : OnDelete.SET_NULL;
-                for (int oid : store.ids(other.name)) {
-                    Map<String, Object> row = store.get(other.name, oid);
+                List<Integer> otherIds = store.ids(other.name);
+                prefetch(other.name, otherIds);
+                for (int oid : otherIds) {
+                    Map<String, Object> row = state.cached(other.name, oid);
                     if (row == null) continue;
                     Object v = row.get(f.name);
                     List<Integer> refs = Values.idsOf(v);
@@ -415,11 +520,18 @@ public final class Env {
         checkDomainFields(model, q.domain);
         List<Object> rule = ruleDomain(model, "read");
         Env evalEnv = sudo();
-        List<Integer> matched = new ArrayList<>();
-        for (int id : store.ids(model))
-            if (q.match(evalEnv, model, id) && (rule.isEmpty() || Domain.match(evalEnv, model, id, rule)))
-                matched.add(id);
-        return q.select(evalEnv, model, matched);
+        state.beginBatch();
+        try {
+            List<Integer> allIds = store.ids(model);
+            prefetch(model, allIds);
+            List<Integer> matched = new ArrayList<>();
+            for (int id : allIds)
+                if (q.match(evalEnv, model, id) && (rule.isEmpty() || Domain.match(evalEnv, model, id, rule)))
+                    matched.add(id);
+            return q.select(evalEnv, model, matched);
+        } finally {
+            state.endBatch();
+        }
     }
 
     public int searchCount(String model, Query query) {
@@ -429,11 +541,18 @@ public final class Env {
         checkDomainFields(model, q.domain);
         List<Object> rule = ruleDomain(model, "read");
         Env evalEnv = sudo();
-        int count = 0;
-        for (int id : store.ids(model))
-            if (q.match(evalEnv, model, id) && (rule.isEmpty() || Domain.match(evalEnv, model, id, rule)))
-                count++;
-        return count;
+        state.beginBatch();
+        try {
+            List<Integer> allIds = store.ids(model);
+            prefetch(model, allIds);
+            int count = 0;
+            for (int id : allIds)
+                if (q.match(evalEnv, model, id) && (rule.isEmpty() || Domain.match(evalEnv, model, id, rule)))
+                    count++;
+            return count;
+        } finally {
+            state.endBatch();
+        }
     }
 
     public List<Map<String, Object>> searchRead(String model, List<Object> domain, List<String> fields) {
@@ -448,14 +567,19 @@ public final class Env {
         List<String> allowedCols = new ArrayList<>();
         allowedCols.add("id");
         for (String f : cols) if (visible == null || visible.contains(f)) allowedCols.add(f);
-        List<Map<String, Object>> out = new ArrayList<>();
-        for (int id : search(model, query)) {
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("id", id);
-            for (String f : allowedCols) if (!f.equals("id")) row.put(f, read(model, id, f));
-            out.add(row);
+        state.beginBatch();
+        try {
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (int id : search(model, query)) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", id);
+                for (String f : allowedCols) if (!f.equals("id")) row.put(f, read(model, id, f));
+                out.add(row);
+            }
+            return out;
+        } finally {
+            state.endBatch();
         }
-        return out;
     }
 
     public List<Map<String, Object>> readGroup(String model, Query query,
@@ -473,7 +597,12 @@ public final class Env {
             guard.add(List.of("id", "in", allowed));
             q = q.domain(guard);
         }
-        return ReadGroup.execute(sudo(), model, q, groupBy, aggregates);
+        state.beginBatch();
+        try {
+            return ReadGroup.execute(sudo(), model, q, groupBy, aggregates);
+        } finally {
+            state.endBatch();
+        }
     }
 
     /** Odoo name_get: [{id, name}] using the model's _rec_name. */

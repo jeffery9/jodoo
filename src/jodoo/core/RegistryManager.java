@@ -31,11 +31,15 @@ public final class RegistryManager {
     private Map<String, ServerActionHandler> moduleHandlers = Map.of();
     private final AtomicReference<Registry> current;
     private final List<Consumer<Registry>> generationListeners = new CopyOnWriteArrayList<>();
+    private final BootstrapLedger bootstrapLedger = new BootstrapLedger();
 
     public RegistryManager(List<ModelDef> base) {
         this.baseDefs = List.copyOf(base);
         this.current = new AtomicReference<>(Registry.compose(1L, allDefs(moduleDefs, dynamicDefs)));
     }
+
+    /** Per-store ledger of generations already settled by {@code Env.bootstrap}. */
+    public BootstrapLedger bootstrapLedger() { return bootstrapLedger; }
 
     /**
      * Registers a listener invoked after every local generation publication.

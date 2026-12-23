@@ -8,9 +8,9 @@
 
 ## 0. Evaluation Baseline
 
-Current baseline: **633 Java PASS / 96 JS PASS / 0 FAIL**, 101 Java production sources, 26 `.feature` specifications, 70 test Java sources, 15 mechanism documents (`docs/README.md` §3 is empty). Implemented mechanisms cover declaration composition, inheritance and method-layer chains, ORM, computed-field dependencies and backend value propagation, meta-model, xmlid, module lifecycle, IR (`ir.ui.view`, `ir.ui.menu`, `ir.actions*`, `ir.attachment`), Odoo base `res.*`, three-layer access control (`ir.model.access`, field groups, `ir.rule`), bounded HTTP server, durable multi-instance cron worker pool, explicit HTTP/cron worker roles, lock-free `MemoryStore`, JDBC `Store` and `ConnectionPool`, properties-based startup configuration, the `./run-server.sh` host entry point, cross-VM registry generation synchronization over a shared `Store` with optional PostgreSQL `LISTEN/NOTIFY` wakeup, the Odoo-style `web` addon and webclient with SDK/Runtime/App layering and OWCS identity surfaces, external compiled Java addon packages, AGPL-3.0 licensing, and security/SQL-injection hardening.
+Current baseline: **635 Java PASS / 96 JS PASS / 0 FAIL**, 102 Java production sources, 26 `.feature` specifications, 70 test Java sources, 15 mechanism documents (`docs/README.md` §3 is empty). Implemented mechanisms cover declaration composition, inheritance and method-layer chains, ORM, computed-field dependencies and backend value propagation, meta-model, xmlid, module lifecycle, IR (`ir.ui.view`, `ir.ui.menu`, `ir.actions*`, `ir.attachment`), Odoo base `res.*`, three-layer access control (`ir.model.access`, field groups, `ir.rule`), bounded HTTP server, durable multi-instance cron worker pool, explicit HTTP/cron worker roles, lock-free `MemoryStore`, JDBC `Store` and `ConnectionPool` with generation-scoped bootstrap settlement and batched reads, properties-based startup configuration, the `./run-server.sh` host entry point, cross-VM registry generation synchronization over a shared `Store` with optional PostgreSQL `LISTEN/NOTIFY` wakeup, the Odoo-style `web` addon and webclient with SDK/Runtime/App layering and OWCS identity surfaces, external compiled Java addon packages, AGPL-3.0 licensing, and security/SQL-injection hardening.
 
-`scripts/bench_vs_odoo.py` + `docs/BENCHMARK.md` provide a repeatable live-server comparison against Odoo 19 on an aligned dynamic model: jodoo's in-memory store is 2–4x faster on CRUD/domain evaluation, while `JdbcStore` pays a fixed ~420–580 ms per RPC caused by per-request `Env.bootstrap` store scans. That measurement directly motivates R13.
+`scripts/bench_vs_odoo.py` + `docs/BENCHMARK.md` provide a repeatable live-server comparison against Odoo 19 on an aligned dynamic model: jodoo's in-memory store is 1.4–3.5x faster on CRUD/domain evaluation, and after R13 `JdbcStore` is within ~1.2–2.1x of Odoo 19 on five of six operations (45–342x faster than its pre-R13 baseline). The remaining `unlink_batch_10` gap is attributed to per-record `store.ids` scans in `Env.unlinkCascade`.
 
 Recommendations are prioritized along three dimensions rather than by feature count:
 
@@ -24,7 +24,7 @@ Recommendations are prioritized along three dimensions rather than by feature co
 
 | ID | Recommendation | Category | Priority | Status | Primary Evidence | Disruptiveness |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| R13 | Eliminate per-RPC `Env.bootstrap` full-store default/compute scans on `JdbcStore` | Performance | P0 | Open | `BENCHMARK.md` §3 (2195 store calls / 462 ms per RPC); `Env.java` `bootstrap`; `JdbcStore.java` | Low–Medium |
+| R13 | Eliminate per-RPC `Env.bootstrap` full-store default/compute scans on `JdbcStore` | Performance | P0 | Closed | `BENCHMARK.md` §3 (45–342x JDBC speedup); `BootstrapLedger.java`, `Env.java`, `Store.java`, `JdbcStore.java` | Low–Medium |
 | R1 | Make `Store` rows immutable / copy-on-write and remove full-row copies on reads (global lock removed in `MemoryStore`; defensive full-row copy on `get` remains) | Performance | P0 | Partially addressed | `ARCHITECTURE.md` §3.2–3.3 | Low (interface unchanged) |
 | R2 | Precompute required-field sets, proxy edges, and incoming-reference tables into `Registry` | Performance | P0 | Open | `Env.java` `validateRequired`, `queueTriggers`, `unlinkCascade` | Low |
 | R3 | Add lightweight `(model, field)` indexes to replace full-table `search` scans | Performance | P1 | Open | `Env.java` `search`; measured 18.6 µs/row | Medium |
@@ -44,16 +44,15 @@ Recommendations are prioritized along three dimensions rather than by feature co
 
 The architecture itself is not the bottleneck: a 1-layer method call takes **44 ns**, a 21-layer super chain **260 ns**, and full `compose` on generation change **425 µs**; meanwhile `env.read` takes **232 ns/call**, entirely from `MemoryStore.get`'s full-row copy, and `env.create` **159 µs/row** and `env.search` **18.6 µs/row** (synthetic model with 211 fields / 5,000 rows, JDK 17.0.4.1, single thread, one-off microbenchmark; see `docs/ARCHITECTURE.md` §3.2). The live-server comparison (`docs/BENCHMARK.md`) adds the production-path finding that `Env.bootstrap` dominates `JdbcStore` latency. All recommendations below therefore **leave the "metadata + ordered function-layer chains + generation-immutable `Registry`" architecture unchanged**.
 
-### R13 Eliminate Per-RPC `Env.bootstrap` Full-Store Scans (P0)
+### R13 Eliminate Per-RPC `Env.bootstrap` Full-Store Scans (Closed)
 
-- **Problem (measured)**: `RpcServer.handleJsonRpc` calls `Env.bootstrap(reg, store, uid, acl)` on every request. `Env.bootstrap` calls `store.ids(model)` for every non-abstract model and scans existing rows for every field with a default value. On the seeded JDBC database (300 benchmark rows plus system rows) a single bootstrap performs **2,195 `JdbcStore` calls: 2,143 `get` + 52 `ids`**. Each call borrows a pooled connection (`testOnBorrow=true`, `Connection.isValid(2)`) and executes a `PreparedStatement`; measured `Env.bootstrap` is **462.52 ms** steady state (860 ms cold), producing ~420–580 ms per RPC across all six benchmark operations (`docs/BENCHMARK.md` §3). Raw `SELECT 1` is 0.212 ms and `JdbcStore.get` is 0.858 ms; the pool reuses connections correctly, so the cost is call count, not connection creation.
-- **Recommendation**: make bootstrap incremental per `Registry` generation:
-  1. skip `store.ids` for models with no default or stored-compute fields to settle;
-  2. cache the settled baseline per `(generation, uid-independent scope)` so unchanged generations do not re-scan rows on every RPC;
-  3. when a generation change backfills defaults or recomputes stored computes, fetch affected rows in batched multi-row reads rather than one `store.get` per row, and limit the scan to the models/fields added or changed by that generation;
-  4. keep `Env` undo semantics and generation pinning intact so rollback and in-flight old-generation `Env` instances still work.
-- **Constraints**: invariants 2 (generation isolation), 3 (rank-order settlement), 4 (fail and roll back), and 9 (no `Store`-level transaction boundary) must hold; dynamic `add_model`/`add_field`/`meta_reload` backfill must not be skipped; `MemoryStore` and `JdbcStore` must remain semantically equivalent.
-- **Acceptance**: `./run-tests.sh` passes including `ComputeConstraintTest`, `DynamicSchemaTest`, `ComputeDependencyTest` and `ConnectionPoolTest`; add a regression proving default backfill and stored-compute settlement after a dynamic field publish; rerun `scripts/bench_vs_odoo.py --targets jodoo-mem,jodoo-jdbc,odoo19` and record a material reduction of the fixed JdbcStore per-RPC cost in `docs/BENCHMARK.md`.
+- **Original problem (measured)**: `RpcServer.handleJsonRpc` called `Env.bootstrap(reg, store, uid, acl)` on every request, performing **2,195 `JdbcStore` calls (2,143 `get` + 52 `ids`)** and ~462.52 ms of steady-state bootstrap per RPC (`docs/BENCHMARK.md` §3 before R13). The pool reused connections correctly (`borrow=122, return=122`), so the cost was call count, not connection creation.
+- **Implemented**:
+  1. `BootstrapLedger` (instance-scoped to `RegistryManager`, no static mutable state) records settled `(Registry, Store)` pairs; `RpcServer`, `WebApp`, `WebClientProtocol`, `AddonRouter` and `ModuleManager` pass it to `Env.bootstrap`, so a generation's defaults/computes are settled once per store locally and every new generation re-settles.
+  2. `Store.getAll(model, ids)` adds batch reads implemented by `MemoryStore` and by `JdbcStore` with one parameterised `SELECT id, data ... WHERE model=? AND id IN (...)` per 500-id chunk; `Env.bootstrap` backfills defaults from `store.getAll` with `putWithOld` undo snapshots.
+  3. `Env` uses operation-scoped batched prefetch (cleared on operation exit and on rollback) for `search`, `searchCount`, `searchRead`, `readGroup`, batched `read(ids, fields)`, `write` and `unlinkCascade`, so domain evaluation and row access reuse fetched rows without stale reads across operations.
+- **Evidence**: `features/rpc.feature` ("Settle each registry generation once per store across JSON-RPC requests") + `RpcBddTest.rpcSettlesGenerationOncePerStore`; `ConnectionPoolTest.jdbcStoreBatchGet` verifies one parameterised SQL statement for 20 rows; `./run-tests.sh` 635 Java / 96 JS PASS; `docs/BENCHMARK.md` §3 records a 45–342x JdbcStore speedup (418–580 ms → 1.4–9.7 ms per RPC).
+- **Remaining gap**: `Env.unlinkCascade` still calls `store.ids(model)` per model per deleted record for referential integrity; this is the main contributor to `unlink_batch_10` (9.657 ms vs Odoo 19's 3.424 ms) and a candidate for a later hoisted cascade pass.
 
 ### R1 Immutable / Copy-on-Write Rows (P0)
 
@@ -78,7 +77,7 @@ The architecture itself is not the bottleneck: a 1-layer method call takes **44 
 
 ### R4 JDBC Query Pushdown (P1)
 
-- **Problem**: `JdbcStore` stores `(model, id, data)` in a generic table and executes per-row `SELECT data ...` (`src/jodoo/core/runtime/JdbcStore.java` `get`/`ids`), so `search` can only fetch all primary keys and deserialize row by row. This is distinct from the fixed per-RPC `Env.bootstrap` cost addressed by R13, which should be resolved first so pushdown gains are measurable.
+- **Problem**: `JdbcStore` stores `(model, id, data)` in a generic table; `getAll`, `ids` and `delete` still operate per model with generic JSON rows rather than pushing domain/order predicates into SQL. R13 removed the fixed per-RPC bootstrap cost and added batched reads, so the remaining opportunity is SQL predicate/order pushdown.
 - **Recommendation**: generate SQL `WHERE`/`ORDER BY` for safely pushable domain leaves and `order` clauses (via JSON extraction or column projection), keeping in-`Env` `Expr` evaluation as a fallback path; for cross-process concurrency, add database-level upsert/sequence support to replace the current same-JVM `synchronized` approach.
 - **Constraints**: no per-model DDL (`AGENTS.md` §3 invariant 1); pushed-down results must match `Query.match` row-by-row evaluation exactly, especially `active_test`, `=?`, dot-path any-match, and null semantics; all generated SQL must remain parameterized, consistent with `features/sql_injection.feature` and the `PoolConfig.validationQuery` read-only probe whitelist.
 - **Acceptance**: `ConnectionPoolTest`, `FakeJdbc` integration cases and `SqlInjectionBddTest` all pass; add an equivalence test comparing pushdown against in-memory evaluation.
@@ -153,7 +152,7 @@ The following directions conflict with the project's positioning or existing inv
 2. **Serializing Java method bodies into the `ir.model*` meta-model**: violates invariant 11; compute rules should continue through the `Expr` DSL, and business methods are injected as in-process `Method` functions.
 3. **Writing business models such as sales/purchase/inventory into `src/jodoo/core/`**: violates invariant 6; `sale.order` in `Fixtures` is a test fixture only.
 4. **Bypassing `Env` to write `Store` directly or skipping the undo log for performance**: violates invariants 4, 6, and 9; indexes and query pushdown must remain consistent within the `Env` transaction boundary.
-5. **Adding implicit permission filtering to `Env` outside `AclService` and invariant 22**: would invalidate the semantic baseline of the existing 633 Java / 96 JS test cases and make it hard to prove that no bypass path exists.
+5. **Adding implicit permission filtering to `Env` outside `AclService` and invariant 22**: would invalidate the semantic baseline of the existing 635 Java / 96 JS test cases and make it hard to prove that no bypass path exists.
 
 ---
 
@@ -161,7 +160,7 @@ The following directions conflict with the project's positioning or existing inv
 
 | Stage | Content | Exit Criteria |
 | :--- | :--- | :--- |
-| Stage A (P0) | R13, R1, R2 | `Env.bootstrap` store-call count and JdbcStore per-RPC latency materially reduced in `docs/BENCHMARK.md`; read/write path magnitudes reduced; all existing 633 Java / 96 JS cases pass plus new concurrency, backfill and precomputation-consistency cases |
+| Stage A (P0) | R13 (closed), R1, R2 | `Env.bootstrap` store-call count and JdbcStore per-RPC latency materially reduced in `docs/BENCHMARK.md`; read/write path magnitudes reduced; all existing 635 Java / 96 JS cases pass plus new concurrency, backfill and precomputation-consistency cases |
 | Stage B (P1) | R3, R4, R12 (in-repo regression part) | Domain-evaluation and SQL-pushdown equivalence comparisons pass, including `SqlInjectionBddTest`; repeatable performance-regression cases record relative gains |
 | Stage C (P2) | R5, R7, R8, R10, R11 | Each item starts with a `.feature` specification and invariant where needed, then follows the TDD red→green→refactor loop; package migration has no cycles and passes full regression |
 | Stage D (P3) | R12 (completion) | `docs/README.md` §3 stays empty and §2 registers the complete mechanism document set; repeatable performance-regression cases and `docs/BENCHMARK.md` remain current |
@@ -181,7 +180,7 @@ The following directions conflict with the project's positioning or existing inv
 | :--- | :--- |
 | Invariants and semantic boundaries | `AGENTS.md` §3 (28 items), §5 (known semantic boundaries), §6.1 (target package structure) |
 | Performance measurements and hotspot attribution | `docs/ARCHITECTURE.md` §3 (complexity, microbenchmarks, hotspots, optimization route) |
-| Live-server Odoo 19 comparison and `Env.bootstrap` JDBC bottleneck | `docs/BENCHMARK.md` §2–§4, `scripts/bench_vs_odoo.py` |
+| Live-server Odoo 19 comparison, `Env.bootstrap` JDBC bottleneck and R13 fix | `docs/BENCHMARK.md` §2–§4, `scripts/bench_vs_odoo.py`, `src/jodoo/core/BootstrapLedger.java`, `src/jodoo/core/Store.java`, `src/jodoo/core/runtime/JdbcStore.java`, `features/rpc.feature` |
 | Read/write/query hotspot sources | `src/jodoo/core/MemoryStore.java`, `src/jodoo/core/runtime/JdbcStore.java`, `src/jodoo/core/orm/Env.java`, `src/jodoo/core/orm/Query.java`, `src/jodoo/core/Domain.java` |
 | Generations, declaration accumulation and cross-model triggers | `src/jodoo/core/Registry.java`, `src/jodoo/core/RegistryManager.java`, `test/jodoo/core/test/ComputeDependencyTest.java` |
 | Transactions, connection pooling and SQL injection boundary | `src/jodoo/core/orm/Env.java`, `src/jodoo/core/runtime/ConnectionPool.java`, `src/jodoo/core/runtime/PoolConfig.java`, `features/sql_injection.feature`, `test/jodoo/core/bdd/SqlInjectionBddTest.java` |

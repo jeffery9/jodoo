@@ -109,11 +109,11 @@ public final class WebClientProtocol {
     }
 
     private Env env(int uid) throws Exception {
-        return Env.bootstrap(manager.current(), store, uid, acl);
+        return Env.bootstrap(manager.current(), store, uid, acl, manager.bootstrapLedger());
     }
 
     private static Env root(RegistryManager mgr, Store store) throws Exception {
-        return Env.bootstrap(mgr.current(), store);
+        return Env.bootstrap(mgr.current(), store, Env.SUPERUSER_ID, null, mgr.bootstrapLedger());
     }
 
     // ---------- session ----------

@@ -58,6 +58,41 @@ public final class JdbcStore implements Store {
         }
     }
 
+    private static final int BATCH_SIZE = 500;
+
+    /** Fetches multiple rows in one parameterised SELECT per chunk of at most 500 ids. */
+    @Override
+    public synchronized Map<Integer, Map<String, Object>> getAll(String model, List<Integer> ids) {
+        Map<Integer, Map<String, Object>> found = new LinkedHashMap<>();
+        if (ids == null || ids.isEmpty()) return found;
+        try {
+            for (int start = 0; start < ids.size(); start += BATCH_SIZE) {
+                List<Integer> chunk = ids.subList(start, Math.min(ids.size(), start + BATCH_SIZE));
+                StringBuilder sql = new StringBuilder(
+                        "SELECT id, data FROM jodoo_record WHERE model=? AND id IN (");
+                for (int i = 0; i < chunk.size(); i++) {
+                    if (i > 0) sql.append(',');
+                    sql.append('?');
+                }
+                sql.append(')');
+                try (Connection c = pool.borrow();
+                     PreparedStatement ps = c.prepareStatement(sql.toString())) {
+                    ps.setString(1, model);
+                    for (int i = 0; i < chunk.size(); i++) ps.setInt(i + 2, chunk.get(i));
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next())
+                            found.put(rs.getInt(1), new LinkedHashMap<>(Json.object(rs.getString(2))));
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("getAll " + model, e);
+        }
+        Map<Integer, Map<String, Object>> out = new LinkedHashMap<>();
+        for (int id : ids) out.put(id, found.get(id));
+        return out;
+    }
+
     @Override
     public synchronized void put(String model, int id, Map<String, Object> row) {
         String json = Json.stringify(row);

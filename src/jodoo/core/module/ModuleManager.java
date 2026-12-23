@@ -119,7 +119,8 @@ public final class ModuleManager {
         }
         Map<String, List<DataRef>> created = new LinkedHashMap<>();
         try {
-            Env env = Env.bootstrap(next, store);
+            Env env = Env.bootstrap(next, store, Env.SUPERUSER_ID, null,
+                    manager.bootstrapLedger());
             for (String name : fresh) {
                 List<DataRef> refs = new ArrayList<>();
                 applyRows(env, name, catalog.get(name).data, refs);
@@ -201,7 +202,8 @@ public final class ModuleManager {
         if (demo.isEmpty()) return 0;
         List<DataRef> refs = new ArrayList<>();
         try {
-            applyRows(Env.bootstrap(manager.current(), store), name, demo, refs);
+            applyRows(Env.bootstrap(manager.current(), store, Env.SUPERUSER_ID,
+                    null, manager.bootstrapLedger()), name, demo, refs);
         } catch (Exception e) {
             for (int i = refs.size() - 1; i >= 0; i--)
                 store.delete(refs.get(i).model(), refs.get(i).id());
@@ -259,7 +261,8 @@ public final class ModuleManager {
         List<DataRef> created = new ArrayList<>();
         try {
             Registry next = manager.setModuleDefs(defsFor(installOrder), handlersFor(installOrder));
-            Env env = Env.bootstrap(next, store);
+            Env env = Env.bootstrap(next, store, Env.SUPERUSER_ID, null,
+                    manager.bootstrapLedger());
             for (DataRow row : catalog.get(name).data) {
                 if (row.xmlId() == null) continue;
                 String complete = name + "." + row.xmlId();
@@ -278,7 +281,8 @@ public final class ModuleManager {
             if (!created.isEmpty())
                 installedData.computeIfAbsent(name, k -> new ArrayList<>()).addAll(created);
             for (ModuleHook hook : hooksFor(name))
-                hook.postInit(Env.bootstrap(manager.current(), store));
+                hook.postInit(Env.bootstrap(manager.current(), store,
+                        Env.SUPERUSER_ID, null, manager.bootstrapLedger()));
             notifyChange();
             return manager.current();
         } catch (Exception e) {
@@ -327,7 +331,8 @@ public final class ModuleManager {
 
     private Env bootstrapEnv(Registry reg) {
         try {
-            return Env.bootstrap(reg, store);
+            return Env.bootstrap(reg, store, Env.SUPERUSER_ID, null,
+                    manager.bootstrapLedger());
         } catch (Exception e) {
             throw new IllegalStateException("cannot bootstrap module hook env", e);
         }

@@ -1,7 +1,10 @@
 package jodoo.core.bdd;
 
+import jodoo.core.FieldDef;
+import jodoo.core.FieldType;
 import jodoo.core.Json;
 import jodoo.core.RpcServer;
+import jodoo.core.Store;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.orm.XmlIds;
 import jodoo.core.test.Fixtures;
@@ -10,6 +13,8 @@ import jodoo.core.test.Test;
 import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 
 import static jodoo.core.bdd.BddSupport.*;
 import static jodoo.core.test.Assert.*;
@@ -77,5 +82,65 @@ public class RpcBddTest {
         } finally {
             srv.stop();
         }
+    }
+
+    /** Delegating store that records ids() scans performed by Env.bootstrap. */
+    private static final class CountingStore implements Store {
+        final Store delegate;
+        int idsCalls;
+        int getCalls;
+
+        CountingStore(Store delegate) { this.delegate = delegate; }
+
+        @Override public Map<String, Object> get(String model, int id) {
+            getCalls++;
+            return delegate.get(model, id);
+        }
+        @Override public void put(String model, int id, Map<String, Object> row) {
+            delegate.put(model, id, row);
+        }
+        @Override public int nextId(String model) { return delegate.nextId(model); }
+        @Override public List<Integer> ids(String model) {
+            idsCalls++;
+            return delegate.ids(model);
+        }
+        @Override public void delete(String model, int id) { delegate.delete(model, id); }
+    }
+
+    @Test("Given a meta-enabled server and partner P1; when I call read twice; then bootstrap scans only once and a new generation re-settles")
+    public void rpcSettlesGenerationOncePerStore() throws Exception {
+        Fixtures.Runtime r = meta();
+        int pid = Fixtures.partner(r.env(), "P1");
+        CountingStore counting = new CountingStore(r.store());
+        RpcServer srv = new RpcServer(r.mgr(), counting,
+                new ModuleManager(r.mgr(), counting), true);
+        String read = "{\"jsonrpc\":\"2.0\",\"method\":\"call\",\"params\":{"
+                + "\"model\":\"res.partner\",\"method\":\"read\","
+                + "\"args\":[[" + pid + "],[\"name\"]]}}";
+        RpcServer.Reply first = srv.handleJsonRpc(read);
+        eq(first.status(), 200);
+        isTrue("first request must run bootstrap scans", counting.idsCalls > 0);
+        counting.idsCalls = 0;
+        counting.getCalls = 0;
+        RpcServer.Reply second = srv.handleJsonRpc(read);
+        eq(second.status(), 200);
+        eq("repeat request must not run bootstrap scans", 0, counting.idsCalls);
+        eq("repeat request reads only the requested row", 1, counting.getCalls);
+
+        r.mgr().addField("res.partner",
+                FieldDef.of("x_boot_flag", FieldType.BOOLEAN).defaultValue(true).build());
+        counting.idsCalls = 0;
+        RpcServer.Reply settled = srv.handleJsonRpc(read);
+        eq(settled.status(), 200);
+        isTrue("new generation must run bootstrap scans", counting.idsCalls > 0);
+        String flagRead = "{\"jsonrpc\":\"2.0\",\"method\":\"call\",\"params\":{"
+                + "\"model\":\"res.partner\",\"method\":\"read\","
+                + "\"args\":[[" + pid + "],[\"x_boot_flag\"]]}}";
+        RpcServer.Reply check = srv.handleJsonRpc(flagRead);
+        eq(check.status(), 200);
+        List<?> rows = (List<?>) Json.object(check.json()).get("result");
+        eq("backfill returns one row", 1, rows.size());
+        isTrue("new field default is backfilled and readable",
+                Boolean.TRUE.equals(((Map<?, ?>) rows.get(0)).get("x_boot_flag")));
     }
 }

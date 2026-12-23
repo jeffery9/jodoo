@@ -249,6 +249,30 @@ public final class ConnectionPoolTest {
         eq(db.active.get(), 0);
     }
 
+    @Test("JdbcStore.getAll fetches many rows in one parameterised query")
+    public void jdbcStoreBatchGet() throws Exception {
+        FakeJdbc.Database db = FakeJdbc.db(url("batch"));
+        try (ConnectionPool pool = new ConnectionPool(url("batch"), "", "",
+                PoolConfig.builder().minIdle(1).maxSize(4).evictionPeriodMs(0).build())) {
+            Store store = new JdbcStore(pool);
+            List<Integer> ids = new ArrayList<>();
+            for (int i = 1; i <= 20; i++) {
+                store.put("res.partner", i, Map.of("id", i, "name", "P" + i));
+                ids.add(i);
+            }
+            int before = db.calls().size();
+            Map<Integer, Map<String, Object>> rows = store.getAll("res.partner", ids);
+            eq(rows.size(), 20);
+            eq(rows.get(7).get("name"), "P7");
+            eq(db.calls().size() - before, 1);
+            FakeJdbc.SqlCall call = db.calls().get(db.calls().size() - 1);
+            isTrue(call.sql().contains("IN"));
+            isTrue(call.binds(7));
+            isTrue(call.binds("res.partner"));
+        }
+        eq(db.active.get(), 0);
+    }
+
     @Test("background evictor removes expired idle connections")
     public void backgroundEvictor() throws Exception {
         FakeJdbc.Database db = FakeJdbc.db(url("evictor"));

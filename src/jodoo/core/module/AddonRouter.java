@@ -66,7 +66,7 @@ public final class AddonRouter {
             Map<String, Object> parsedBody = parseBody(body);
             int uid = callerUid(route, q, parsedBody);
             Env env = "none".equals(route.auth) ? null
-                    : Env.bootstrap(manager.current(), store, uid, acl);
+                    : Env.bootstrap(manager.current(), store, uid, acl, manager.bootstrapLedger());
             Object value = route.result;
             if (route.handler != null) {
                 AddonController.Request request = new AddonController.Request(

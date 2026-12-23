@@ -39,11 +39,13 @@ Every `Store` mutation is recorded before it is applied:
 
 ### 1.3 Generation Bootstrap
 
-`Env.bootstrap(reg, store)` runs after a registry generation change (`Env.java:78-105`). For each concrete model with existing rows, it:
+`Env.bootstrap(reg, store)` runs after a registry generation change (`src/jodoo/core/orm/Env.java`). For each concrete model with existing rows, it:
 
-1. Backfills missing keys with `Values.coerce(f, f.defaultValue)` for every non-proxy field that has a default (idempotent: only when `!row.containsKey(f.name)`);
+1. Loads rows in one batch via `Store.getAll(model, ids)` and backfills missing keys with `Values.coerce(f, f.defaultValue)` for every non-proxy field that has a default (idempotent: only when `!row.containsKey(f.name)`), recording undo snapshots before each write;
 2. Enqueues all ids for stored computed fields (`f.compute != null && f.store`) into `todo`;
 3. Calls `flush()` and `commit()` inside a single `begin()` transaction.
+
+HTTP entry points pass `RegistryManager.bootstrapLedger()` (`src/jodoo/core/BootstrapLedger.java`) to `Env.bootstrap`. The ledger records settled `(Registry, Store)` pairs instance-scoped to the manager, so a generation's defaults/computes are settled once per store locally and every new generation re-settles; direct `Env.bootstrap` calls without a ledger always settle. Query paths (`search`, `searchCount`, `searchRead`, `readGroup`, batched `read`, `write`, `unlinkCascade`) use operation-scoped `Store.getAll` prefetch cleared on operation exit or rollback, so no stale row cache survives between operations.
 
 An `Env` created directly against the new `Registry` without `bootstrap` still reads under the new generation view, where historical rows lack the new keys and return `null` (`AGENTS.md` §5).
 

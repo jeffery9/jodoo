@@ -30,6 +30,21 @@ public final class MemoryStore implements Store {
     }
 
     @Override
+    public Map<Integer, Map<String, Object>> getAll(String model, List<Integer> ids) {
+        ConcurrentHashMap<Integer, Map<String, Object>> table = data.get(model);
+        Map<Integer, Map<String, Object>> out = new LinkedHashMap<>();
+        if (table == null) {
+            for (int id : ids) out.put(id, null);
+            return out;
+        }
+        for (int id : ids) {
+            Map<String, Object> rec = table.get(id);
+            out.put(id, rec == null ? null : new LinkedHashMap<>(rec));
+        }
+        return out;
+    }
+
+    @Override
     public void put(String model, int id, Map<String, Object> row) {
         data.computeIfAbsent(model, k -> new ConcurrentHashMap<>())
                 .put(id, new LinkedHashMap<>(row));

@@ -234,7 +234,7 @@ public final class WebApp {
     }
 
     Env env(int uid) throws Exception {
-        return Env.bootstrap(manager.current(), store, uid, acl);
+        return Env.bootstrap(manager.current(), store, uid, acl, manager.bootstrapLedger());
     }
 
     Map<String, Object> apps(Env env) throws Exception {
