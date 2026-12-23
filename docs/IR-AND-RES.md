@@ -17,14 +17,14 @@ Two opt-in infrastructure families sit on top of the core and meta-model:
 
 ## 1. IR Declarative Models and Validation
 
-`IrDefs` (`src/jodoo/core/ir/IrDefs.java:15-60`) declares 11 models: `ir.ui.view`, `ir.ui.menu`, `ir.actions.actions`, `ir.actions.act_window`, `ir.actions.act_window.view`, `ir.actions.act_window_close`, `ir.actions.act_url`, `ir.actions.client`, `ir.actions.server`, `ir.actions.report`, and `ir.actions.todo`.
+`IrDefs` (`src/jodoo/core/ir/IrDefs.java:15-62`) declares 12 models: `ir.ui.view`, `ir.ui.menu`, `ir.actions.actions`, `ir.actions.act_window`, `ir.actions.act_window.view`, `ir.actions.act_window_close`, `ir.actions.act_url`, `ir.actions.client`, `ir.actions.server`, `ir.actions.report`, `ir.actions.todo`, and `ir.attachment`.
 
-- `VIEW_TYPES` (`IrDefs.java:28-30`): `list`, `tree` (legacy alias of `list`), `form`, `graph`, `pivot`, `calendar`, `kanban`, `search`, `qweb`.
-- `TARGETS` (`IrDefs.java:31`): `current`, `new`, `fullscreen`, `main`.
-- `ACTION_MODELS` (`IrDefs.java:32-34`): the six executable action descriptor models (excluding `ir.actions.actions` and `ir.actions.todo`).
+- `VIEW_TYPES` (`IrDefs.java:30-31`): `list`, `tree` (legacy alias of `list`), `form`, `graph`, `pivot`, `calendar`, `kanban`, `search`, `qweb`.
+- `TARGETS` (`IrDefs.java:32`): `current`, `new`, `fullscreen`, `main`.
+- `ACTION_MODELS` (`IrDefs.java:33-36`): the six executable action descriptor models (excluding `ir.actions.actions` and `ir.actions.todo`).
 - Action subtypes use prototype inheritance with separate storage; `ir.ui.menu.action` and `ir.actions.todo.action` use `FieldType.REFERENCE` (`model,id`) rather than a shared `ir.actions.actions` sequence (`AGENTS.md` §5).
 
-`IrAdmin` (`src/jodoo/core/ir/IrAdmin.java:14-129`) is the validation and HTTP adapter. `validateCreate` / `validateWrite` dispatch semantic checks before `Env.create`/`Env.write`: `ViewService.checkInheritance` for `ir.ui.view`, `MenuService.checkParent` for `ir.ui.menu`, `ActionService.validateActWindow` for `ir.actions.act_window`, and `ActionService.validateActWindowView` for `ir.actions.act_window.view` (`IrAdmin.java:29-75`). `IrAdmin.handleRpc` routes those plus `get_view`, `combined_arch`, `load_menus`, `get_action`, `get_views`, and `get_bindings` (`IrAdmin.java:77-105`); `IrAdmin.handle` serves `/admin get_ir_models`, `get_view`, `load_menus`, `get_action`, and `get_bindings` (`IrAdmin.java:107-129`).
+`IrAdmin` (`src/jodoo/core/ir/IrAdmin.java:14-142`) is the validation and HTTP adapter. `validateAndCreate` / `validateAndWrite` dispatch semantic checks before `Env.create`/`Env.write`: `ViewService.checkInheritance` for `ir.ui.view`, `MenuService.checkParent` for `ir.ui.menu`, `ActionService.validateActWindow` for `ir.actions.act_window`, `ActionService.validateActWindowView` for `ir.actions.act_window.view` (`IrAdmin.java:30-82`), and `AttachmentService` for `ir.attachment`. `IrAdmin.handleRpc` routes those plus `get_view`, `combined_arch`, `load_menus`, `get_action`, `get_views`, `get_bindings`, `generate_access_token`, and `create_unique` (`IrAdmin.java:84-118`); `IrAdmin.handle` serves `/admin get_ir_models`, `get_view`, `load_menus`, `get_action`, and `get_bindings` (`IrAdmin.java:120-142`).
 
 ---
 
@@ -74,15 +74,35 @@ Two opt-in infrastructure families sit on top of the core and meta-model:
 
 ---
 
-## 5. Odoo Base `res.*` Declarations
+## 5. `ir.attachment` Semantics
 
-`ResDefs` (`src/jodoo/core/res/ResDefs.java:17-103`) declares 29 concrete model names in `names()` (including `res.*` and `change.password.*` wizard models) plus three `ModelDef.mixin` declarations: `format.address.mixin`, `format.vat.label.mixin`, and `res.users.apikeys.show` (`ResDefs.java:69-103,107-117`). `res.partner` inherits the two format mixins and sets `recName("complete_name")` with `_rec_names_search` over `complete_name`, `email`, `ref`, `vat`, `company_registry` (`ResDefs.java:121-125`). `res.users` delegates `res.partner` via `_inherits` with proxy fields (`name`, `email`, `phone`, etc.).
+`ir.attachment` is declared in `IrDefs` (`src/jodoo/core/ir/IrDefs.java:252-284`) with Odoo 19's core fields: `name` (required), `description`, `res_name`, `res_model`, `res_field`, `res_id`, `type` (`url` / `binary`, default `binary`), `url` (max 1024 characters), `public`, `access_token`, `datas`, `db_datas`, `store_fname`, `file_size`, `checksum`, `mimetype`, and `index_content`. `AttachmentService` (`src/jodoo/core/ir/AttachmentService.java`) coordinates validation and all derived fields (`AGENTS.md` §3 invariant 21).
+
+### 5.1 Content and Derived Metadata
+
+Binary content enters as a Base64 `datas` or `db_datas` string (both synchronized to the same normalized value; conflicting values or invalid Base64 are rejected). `AttachmentService` recomputes `checksum` (SHA-1 hex, 40 characters), `file_size` (decoded byte count), `mimetype` (explicit value normalized to lowercase, otherwise inferred from `name` / `url` extension, defaulting to `application/octet-stream`), and `index_content` (printable ASCII runs of at least four characters from `text/*` and `application/json` content). A `binary` attachment without content receives the empty-content SHA-1 `da39a3ee5e6b4b0d3255bfef95601890afd80709` and size `0`; a `url` attachment carries no binary content and therefore no checksum or size.
+
+Client-supplied `checksum`, `file_size`, `index_content`, `res_name`, and `store_fname` are ignored on create and write, and direct writes to those fields are overwritten by the service. HTML, XHTML, XML and SVG mimetypes are downgraded to `text/plain` to avoid serving active content (`AttachmentService.mimetype`). `type=url` requires a non-blank `url`.
+
+### 5.2 Resource Linkage and Self-Reference
+
+`res_model` / `res_id` attach an attachment to any concrete model record. `res_id` requires `res_model`, the target model must exist and be concrete, the target record must exist, and `res_name` is computed from `env.nameGet`. An attachment cannot reference itself (`res_model=ir.attachment` with `res_id=id`); the enclosing `Env.inTransaction` rolls back the create or write, leaving `generation` and existing rows unchanged. When `withResModels` is enabled, `ResDefs.attachmentCompany()` extends `ir.attachment` via `_inherit` with `company_id` (`MANY2ONE` → `res.company`, `ondelete=set_null`); `withIrModels` alone keeps `ir.attachment` free of `res.company` dependency.
+
+### 5.3 Semantic Methods and RPC
+
+`ir.attachment` exposes `generate_access_token` (idempotent UUID per attachment, reusing any existing token) and `create_unique` (reuses an existing attachment matching `checksum`, `file_size`, and `mimetype`, otherwise creates one). `IrAdmin` routes `create`/`write` through `AttachmentService` and dispatches both semantic methods; `ModelDef.method` layers bind the same methods for `Env.invoke`. `/admin get_ir_models` includes `ir.attachment` and all its derived fields project into `ir.model.fields` under `state=base` and survive `meta_reload`.
+
+---
+
+## 6. Odoo Base `res.*` Declarations
+
+`ResDefs` (`src/jodoo/core/res/ResDefs.java:17-67`) declares 29 concrete model names in `names()` (including `res.*` and `change.password.*` wizard models) plus three `ModelDef.mixin` declarations: `format.address.mixin`, `format.vat.label.mixin`, and `res.users.apikeys.show` (`ResDefs.java:117-130`). Its `defs()` also contributes the `attachmentCompany()` `_inherit` extension that adds `company_id` to `ir.attachment` when `res.*` is enabled (`ResDefs.java:105-113`). `res.partner` inherits the two format mixins and sets `recName("complete_name")` with `_rec_names_search` over `complete_name`, `email`, `ref`, `vat`, `company_registry` (`ResDefs.java:131-138`). `res.users` delegates `res.partner` via `_inherits` with proxy fields (`name`, `email`, `phone`, etc.).
 
 Declarative constraints declared in `ResDefs` and enforced by `Env.flush` include: `res.partner` contact requires `name` (`PartnerService.checkName`, `ResDefs.java:19-24`), parent-chain cycle detection (`PartnerService.checkParent`, `ResDefs.java:27-37`), `res.company` parent cycle (`CompanyService.checkParent`, `CompanyService.java:22-31`), `res.users` case-insensitive unique `login` (`UserService.checkLogin`, `UserService.java:14-26`), `company_id ∈ company_ids` (`UserService.checkCompany`, `UserService.java:29-35`), and `res.groups.implied_ids` cycle detection (`GroupService.checkImplied`, `GroupService.java:19-24`).
 
 ---
 
-## 6. Service-Coordinated Derived Fields
+## 7. Service-Coordinated Derived Fields
 
 Derived fields in `res.*` are **not** computed by `Expr` alone; `ResAdmin` coordinates Java services after `Env.create`/`Env.write` (`src/jodoo/core/res/ResAdmin.java:30-101`).
 
@@ -100,37 +120,39 @@ Derived fields in `res.*` are **not** computed by `Expr` alone; `ResAdmin` coord
 
 ---
 
-## 7. HTTP Adapter Surface
+## 8. HTTP Adapter Surface
 
 | Adapter | `/jsonrpc` semantic methods | `/admin` actions |
 | :--- | :--- | :--- |
-| `IrAdmin` | `create`/`write`/`unlink` with validation, `get_view`, `combined_arch`, `load_menus`, `get_action`, `get_views`, `get_bindings` (`IrAdmin.java:78-105`) | `get_ir_models`, `get_view`, `load_menus`, `get_action`, `get_bindings` (`IrAdmin.java:108-129`) |
+| `IrAdmin` | `create`/`write`/`unlink` with validation, `get_view`, `combined_arch`, `load_menus`, `get_action`, `get_views`, `get_bindings`, `generate_access_token`, `create_unique` (`IrAdmin.java:84-118`) | `get_ir_models`, `get_view`, `load_menus`, `get_action`, `get_bindings` (`IrAdmin.java:120-142`) |
 | `ResAdmin` | `create`/`write`/`unlink` with derived sync, `get_commercial_partner`, `display_address`, `get_vat_label`, `get_root`, `implied_groups`, `implying_groups`, `has_group`, `sync_groups` (`ResAdmin.java:111-141`) | `get_res_models`, `sync_groups`, `has_group` (`ResAdmin.java:144-161`) |
 
 `RpcServer` also exposes the generic ORM methods (`search_read`, `read`, `create`, `write`, `unlink`, etc.), which do not pass through `IrAdmin`/`ResAdmin` validation hooks (`src/jodoo/core/RpcServer.java:106-140`).
 
 ---
 
-## 8. Invariant Mapping and Known Boundaries
+## 9. Invariant Mapping and Known Boundaries
 
 | `AGENTS.md` §3 Invariant | Corresponding Mechanism Here |
 | :--- | :--- |
 | 13. IR view and action consistency | §2–§4: deterministic `combinedArch` ordering, `loadMenus` app tree, `_compute_views` precedence, `view_mode` uniqueness, `base` protection |
-| 14. Odoo base res consistency | §5–§6: `_inherits` proxy fields, `login` uniqueness, company mirroring, partner hierarchy, `GroupService` closures, `share` |
+| 14. Odoo base res consistency | §6–§7: `_inherits` proxy fields, `login` uniqueness, company mirroring, partner hierarchy, `GroupService` closures, `share` |
+| 15. ir.module* catalog consistency | §0: `ir.module*` declarations injected alongside IR |
+| 21. ir.attachment consistency | §5: content-derived checksum/size/mimetype/index, restricted-mimetype downgrade, self-reference rollback, resource linkage, access tokens, deduplication, `company_id` extension |
 | 11. Meta-model isomorphism | §0: IR and `res.*` live in `baseDefs` under `state=base`; Java method layers survive `meta_reload` |
 
-Boundaries retained from `AGENTS.md` §5: view inheritance supports only five xpath positions with no `arch_fs`, translation, or frontend postprocess; `ir.ui.menu` has no `res.groups` visibility filtering or `web_icon_data`; `ir.actions.server` stores `state`/`code`/`model_id` without executing Python; `res.*` has no ACL/record rules, password hashing, currency conversion, or language translation; derived-field refresh requires `ResAdmin` coordination rather than direct `Env` writes.
+Boundaries retained from `AGENTS.md` §5: view inheritance supports only five xpath positions with no `arch_fs`, translation, or frontend postprocess; `ir.ui.menu` has no `res.groups` visibility filtering or `web_icon_data`; `ir.actions.server` stores `state`/`code`/`model_id` without executing Python; `res.*` has no ACL/record rules, password hashing, currency conversion, or language translation; derived-field refresh requires `ResAdmin` coordination rather than direct `Env` writes. `ir.attachment` stores content as a Base64 string in `datas`/`db_datas` with no filestore, SHA-1 collision GC, image postprocessing, `ir.http` streaming, or ACL/serving-group enforcement; `res_name` and content-derived fields require `AttachmentService` coordination rather than direct `Env` writes.
 
 ---
 
-## 9. Code Index and Verification
+## 10. Code Index and Verification
 
 | Topic | Key Files |
 | :--- | :--- |
-| IR declarations and services | `src/jodoo/core/ir/IrDefs.java`, `ViewService.java`, `MenuService.java`, `ActionService.java`, `IrAdmin.java` |
+| IR declarations and services | `src/jodoo/core/ir/IrDefs.java`, `ViewService.java`, `MenuService.java`, `ActionService.java`, `AttachmentService.java`, `IrAdmin.java` |
 | res declarations and services | `src/jodoo/core/res/ResDefs.java`, `PartnerService.java`, `CompanyService.java`, `GroupService.java`, `UserService.java`, `ResAdmin.java` |
 | HTTP dispatch | `src/jodoo/core/RpcServer.java` |
-| Behavioral verification | `test/jodoo/core/ir/IrModelTest.java`; `test/jodoo/core/res/ResModelTest.java`; `test/jodoo/core/bdd/IrUiViewBddTest.java`, `IrUiMenuBddTest.java`, `IrActionsBddTest.java`, `ResPartnerBddTest.java`, `ResCompanyBddTest.java`, `ResUsersGroupsBddTest.java`, `ResMiscBddTest.java`; `features/ir_ui_view.feature`, `features/ir_ui_menu.feature`, `features/ir_actions.feature`, `features/res_*.feature` |
+| Behavioral verification | `test/jodoo/core/ir/IrModelTest.java`, `IrAttachmentTest.java`; `test/jodoo/core/res/ResModelTest.java`; `test/jodoo/core/bdd/IrUiViewBddTest.java`, `IrUiMenuBddTest.java`, `IrActionsBddTest.java`, `IrAttachmentBddTest.java`, `ResPartnerBddTest.java`, `ResCompanyBddTest.java`, `ResUsersGroupsBddTest.java`, `ResMiscBddTest.java`; `features/ir_ui_view.feature`, `features/ir_ui_menu.feature`, `features/ir_actions.feature`, `features/ir_attachment.feature`, `features/res_*.feature` |
 
 Verification entry point (required to pass after any production code change):
 

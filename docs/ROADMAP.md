@@ -1,6 +1,6 @@
 # jodoo Evolution Recommendations and Priority Route
 
-> This is an **internal recommendations document** for jodoo, based on the current implementation in `src/jodoo/core/`, the 19 core invariants in `AGENTS.md` §3 and known semantic boundaries in §5, and the performance measurements in `docs/ARCHITECTURE.md` §3. It proposes prioritized improvements with acceptance criteria.
+> This is an **internal recommendations document** for jodoo, based on the current implementation in `src/jodoo/core/`, the 22 core invariants in `AGENTS.md` §3 and known semantic boundaries in §5, and the performance measurements in `docs/ARCHITECTURE.md` §3. It proposes prioritized improvements with acceptance criteria.
 >
 > **Positioning statement**: everything listed here is a **recommendation, not an implemented or verified capability**. Each item states its evidence source, expected benefit, constraints, and acceptance method. Once implemented, update the corresponding `features/*.feature` and Java test cases first, then register the corresponding mechanism document in `docs/README.md` §2. This document does not record HEAD commit hashes; source state is described only as "consistent with the current implementation" plus file paths/line numbers.
 >
@@ -8,11 +8,11 @@
 
 ## 0. Evaluation Baseline
 
-Current baseline: **415 PASS / 0 FAIL**, 76 production classes, 20 `.feature` specifications, 47 registered test classes; implemented mechanisms cover declaration composition, inheritance and method-layer chains, ORM, meta-model, xmlid, module lifecycle, IR, Odoo base `res.*`, bounded HTTP server, durable multi-instance cron worker pool, explicit HTTP/cron worker roles, lock-free `MemoryStore`, properties-based startup configuration, the `./run-server.sh` host entry point, and cross-VM registry generation synchronization over a shared `Store` with optional PostgreSQL `LISTEN/NOTIFY` wakeup.
+Current baseline: **462 PASS / 0 FAIL**, 81 production classes, 22 `.feature` specifications, 51 registered test classes; implemented mechanisms cover declaration composition, inheritance and method-layer chains, ORM, meta-model, xmlid, module lifecycle, IR (`ir.ui.view`, `ir.ui.menu`, `ir.actions*`, `ir.attachment`), Odoo base `res.*`, bounded HTTP server, durable multi-instance cron worker pool, explicit HTTP/cron worker roles, lock-free `MemoryStore`, properties-based startup configuration, the `./run-server.sh` host entry point, and cross-VM registry generation synchronization over a shared `Store` with optional PostgreSQL `LISTEN/NOTIFY` wakeup.
 
 Recommendations are prioritized along three dimensions rather than by feature count:
 
-1. **Invariant compatibility**: must not violate the 19 core invariants in `AGENTS.md` §3 (especially invariant 1, no model class generation; invariant 5, zero third-party dependencies; invariant 11, meta-model isomorphism with "Java method layers are not serialized into the meta-model"; and invariant 6, business modules externalized).
+1. **Invariant compatibility**: must not violate the 22 core invariants in `AGENTS.md` §3 (especially invariant 1, no model class generation; invariant 5, zero third-party dependencies; invariant 11, meta-model isomorphism with "Java method layers are not serialized into the meta-model"; and invariant 6, business modules externalized).
 2. **Evidence strength**: prioritize deterministic issues backed by measurements (`docs/ARCHITECTURE.md` §3.2) or explicitly recorded in `AGENTS.md` §5; avoid unsupported performance or security claims.
 3. **Benefit / risk ratio**: eliminate architecture-independent naive implementation bottlenecks first, then close semantic loops, then tidy engineering structure.
 

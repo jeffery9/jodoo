@@ -103,4 +103,4 @@ Known boundaries:
 | HTTP/cron role supervisor | `src/jodoo/core/runtime/WorkerRole.java`, `WorkerSupervisor.java` | `test/jodoo/core/runtime/WorkerPoolTest.java`, `test/jodoo/core/bdd/WorkerRolesBddTest.java` |
 | Behavior specifications | `features/worker_roles.feature`, `features/concurrency_scaling.feature` | `WorkerRolesBddTest.java` (10), `ConcurrencyScalingBddTest.java` (8) |
 
-Full gate: `./run-tests.sh` → **415 PASS / 0 FAIL** (76 production classes, 20 `.feature` specifications, 47 registered test classes).
+Full gate: `./run-tests.sh` → **462 PASS / 0 FAIL** (81 production classes, 22 `.feature` specifications, 51 registered test classes).

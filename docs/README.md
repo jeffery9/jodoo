@@ -6,7 +6,7 @@
 
 | Path | Nature | Responsibility |
 | :--- | :--- | :--- |
-| `AGENTS.md` | Operating contract | Project positioning, production class map, 19 core invariants, test plan, BDD/TDD loop, modularization boundaries |
+| `AGENTS.md` | Operating contract | Project positioning, production class map, 22 core invariants, test plan, BDD/TDD loop, modularization boundaries |
 | `docs/` | Technical documentation set | In-depth explanations of implemented mechanisms, semantic comparison with Odoo, performance magnitudes, and optimization routes |
 | `features/*.feature` | Pure behavioral specifications | Observable behavior in Gherkin; neither parsed nor executed |
 | `src/jodoo/core/` | Implementation | Pure JDK 17, zero-dependency runtime |
@@ -23,11 +23,12 @@ Relationship between the documentation set, code, and specifications: **document
 | [ORM-SEMANTICS.md](./ORM-SEMANTICS.md) | `Env` transactions and undo log, `Expr`/`Domain` evaluation, rank-ordered compute settlement, constraints, `ondelete` propagation, `_inherits` proxy reads/writes, `XmlIds` | Written |
 | [META-MODEL.md](./META-MODEL.md) | `ir.model*` declarative isomorphism, codec round-trip, idempotent `sync`, record-driven evolution, `define_model`/`reload`, and the Java method-layer boundary | Written |
 | [MODULE-LIFECYCLE.md](./MODULE-LIFECYCLE.md) | `ModuleManifest`/`ModuleGraph` topology, register/install/upgrade/uninstall with atomic generation publishing, and `ir.module*` catalog synchronization | Written |
-| [IR-AND-RES.md](./IR-AND-RES.md) | `ir.ui.view` xpath inheritance, `ir.ui.menu` tree, `ir.actions*` descriptors, Odoo base `res.*` declarations, and service-coordinated derived fields | Written |
+| [IR-AND-RES.md](./IR-AND-RES.md) | `ir.ui.view` xpath inheritance, `ir.ui.menu` tree, `ir.actions*` descriptors, `ir.attachment` content-derived metadata and deduplication, Odoo base `res.*` declarations, and service-coordinated derived fields | Written |
 | [SERVER-AND-WORKER.md](./SERVER-AND-WORKER.md) | Bounded HTTP server (`ServerConfig`, `JodooServer`, admission gates, graceful drain), durable job queue (`JobQueue`, lease epochs, backoff/dead-letter), `Worker` runner, `ir.cron` scheduling, and admin surface | Written |
 | [CONFIGURATION.md](./CONFIGURATION.md) | UTF-8 `.properties` startup loading (`JodooConfig`), 29-key schema, precedence `defaults → file → JODOO_* env → -D system properties`, strict validation, usage, and boundaries | Written |
 | [CONCURRENCY-AND-SCALING.md](./CONCURRENCY-AND-SCALING.md) | Two worker roles (`http` and `cron`), `WorkerSupervisor`, multi-instance `WorkerPool`, lock-free `MemoryStore`, direct-dispatch high-throughput mode, and measured RPS | Written |
 | [REGISTRY-SYNC.md](./REGISTRY-SYNC.md) | Cross-VM registry generation synchronization: declarative codec, `jodoo.registry_log` journal, `RegistrySignal` / `PgRegistrySignal` PostgreSQL wakeup, `RegistrySync` publish/catch-up/conflict protocol, `/admin` actions, and `--store-dir` / `--jdbc-url` host deployment | Written |
+| [ACCESS-CONTROL.md](./ACCESS-CONTROL.md) | Three-layer access control: `ir.model.access` model rights, `FieldDef.groups` / `ir.model.fields.groups` field visibility, `ir.rule` record rules with global AND / group OR combination, `AccessControl` SPI, `Env.sudo()`, and JSON-RPC caller identity | Written |
 
 ## 3. Planned Documents (Not Yet Written)
 
@@ -46,13 +47,14 @@ None. All mechanism documents originally planned here are now written and regist
 9. **Worker roles and throughput**: `docs/CONCURRENCY-AND-SCALING.md` §1 (`http`/`cron` roles and `WorkerSupervisor`) → §2 (lock-free store) → §3–§4 (direct dispatch and measured RPS), alongside `features/worker_roles.feature`, `features/concurrency_scaling.feature`, `WorkerPoolTest.java`, and `ConcurrencyTest.java`.
 10. **Construction convention**: `docs/ARCHITECTURE.md` §6 (immutable builder pattern: two families, lifecycle, `toBuilder` copy-with, validation boundaries) → `docs/CONFIGURATION.md` §4 (builder delegation) → `src/jodoo/core/worker/WorkerConfig.java`, `src/jodoo/core/ModelDef.java`.
 11. **Multi-VM registry sync**: `docs/REGISTRY-SYNC.md` §1 (Odoo DB signaling comparison) → §2 (codec, journal, signal bus, coordinator) → §3 (protocol properties and conflicts) → §4 (PostgreSQL `--jdbc-url` + `pg_notify` and `--store-dir` deployment), alongside `features/registry_sync.feature`, `RegistrySyncBddTest.java`, `RegistrySyncTest.java`, and `PgRegistrySignalTest.java`.
+12. **Access control**: `docs/ACCESS-CONTROL.md` §1 (SPI and `Env` identity views) → §2–§4 (model, field and record layers) → §5 (JSON-RPC caller uid) → §6 (boundaries), alongside `features/access_control.feature`, `AccessControlBddTest.java`, and `AclServiceTest.java`.
 
 ## 5. Authoring Conventions
 
 1. **Evidence standard**: mechanism descriptions must correspond to the actual implementation in `src/jodoo/core/` and cite file paths and line numbers; performance numbers must state the environment, model scale, and "one-off microbenchmark" qualification, never presenting a single measurement as a production commitment.
 2. **Path convention**: source, specification, and script paths inside documents are relative to the repository root `jodoo/` (the directory containing `run-tests.sh`); do not add a `../` prefix because the document resides in `docs/`.
 3. **Terminology consistency**: use the glossary in `AGENTS.md` and `ARCHITECTURE.md` §0 (`ModelDef`, `Model`, `Registry`, `Env`, `Layer`, `Method`, `Call`, `Store`); explicitly distinguish "Odoo Python" from "jodoo" when comparing with Odoo.
-4. **Invariants first**: documents must not conflict with the 19 core invariants in `AGENTS.md` §3; known boundaries in §5 must be reported faithfully, and unimplemented capabilities must never be written as verified.
+4. **Invariants first**: documents must not conflict with the 22 core invariants in `AGENTS.md` §3; known boundaries in §5 must be reported faithfully, and unimplemented capabilities must never be written as verified.
 5. **Position identification**: describe source state only as "consistent with the current implementation" plus file paths/line numbers; do not record HEAD commit hashes; historical traces are not rewritten in bulk when documents are updated.
 6. **Verification gate**: after any production code change, run `./run-tests.sh` and require all tests to pass; new behavior must first be written as scenarios in `features/*.feature`, then implemented as Java test cases through the TDD loop and registered in `TestSuite.CLASSES`.
 

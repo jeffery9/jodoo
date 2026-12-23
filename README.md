@@ -31,7 +31,7 @@ javac -d out-test -cp out $(find test -name '*.java')
 java -cp out:out-test jodoo.core.test.TestRunner
 ```
 
-Current baseline: **415 PASS / 0 FAIL** (76 production classes, 20 `.feature` specifications, 47 registered test classes). No `main` demonstration or self-check entry points are placed under `src/`; verification is unified through `TestRunner`.
+Current baseline: **462 PASS / 0 FAIL** (81 production classes, 22 `.feature` specifications, 51 registered test classes). No `main` demonstration or self-check entry points are placed under `src/`; verification is unified through `TestRunner`.
 
 ### Startup Entry Point
 
@@ -87,8 +87,8 @@ Startup settings can be loaded from a UTF-8 `.properties` file via `JodooConfig.
 | [docs/CONFIGURATION.md](./docs/CONFIGURATION.md) | UTF-8 `.properties` startup configuration, 29-key schema, override precedence, strict validation, and boundaries |
 | [docs/CONCURRENCY-AND-SCALING.md](./docs/CONCURRENCY-AND-SCALING.md) | `http` and `cron` worker roles, `WorkerSupervisor`, multi-instance `WorkerPool`, lock-free `MemoryStore`, direct-dispatch mode, and measured RPS |
 | [docs/REGISTRY-SYNC.md](./docs/REGISTRY-SYNC.md) | Cross-VM registry generation synchronization: declarative codec, `jodoo.registry_log`, PostgreSQL `LISTEN/NOTIFY` wakeup, conflict merge, `/admin` controls, and multi-VM host deployment |
-| [AGENTS.md](./AGENTS.md) | Agent operating contract: class map, 20 core invariants, test plan, BDD/TDD loop, modularization boundaries |
-| `features/` | 20 Gherkin behavioral specifications (pure specifications) |
+| [AGENTS.md](./AGENTS.md) | Agent operating contract: class map, 22 core invariants, test plan, BDD/TDD loop, modularization boundaries |
+| `features/` | 22 Gherkin behavioral specifications (pure specifications) |
 | `src/jodoo/core/` | Production implementation, partitioned into `meta/`, `orm/`, `runtime/`, `module/`, `ir/`, `res/`, `http/`, `worker/`, `config/` |
 | `test/jodoo/core/` | Zero-dependency test framework, 1:1 feature scenario tests under `bdd/`, and mirrored subsystem unit tests |
 | `run-tests.sh` | Single verification entry point |

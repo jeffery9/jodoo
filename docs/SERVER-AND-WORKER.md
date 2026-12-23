@@ -113,4 +113,4 @@ Known boundaries (current design, not hidden defects):
 | Job queue, worker, cron | `src/jodoo/core/worker/*.java`, `RegistryManager.java` | `test/jodoo/core/worker/WorkerTest.java` (11 cases) |
 | Behavioral specification | `features/server_worker.feature` | `test/jodoo/core/bdd/ServerWorkerBddTest.java` (16 scenarios) |
 
-Full gate: `./run-tests.sh` → **415 PASS / 0 FAIL** (47 registered test classes, 20 `.feature` specifications).
+Full gate: `./run-tests.sh` → **462 PASS / 0 FAIL** (51 registered test classes, 22 `.feature` specifications).

@@ -110,7 +110,7 @@ supervisor.start();
 - **No hot reload**: configuration is read once at startup; `JodooServer` and `Worker` capture their `ServerConfig` / `WorkerConfig` instances at construction (`JodooServer.java:64-83`, `Worker.java:48-74`). Changing the file or system properties later has no effect on a running process.
 - **No CLI or secret management**: there is no argument parser, no YAML/JSON/TOML format, no TLS credentials, no password masking, and no secret-store integration; logging and serialization emit raw values.
 - **Single-process overrides**: environment and `-D` system properties are process-wide and apply to every `JodooConfig` resolution in that JVM that enables overrides.
-- **Invariant compatibility**: does not violate the 20 core invariants in `AGENTS.md` §3 — no model class generation, no third-party dependencies, no direct `Store` access from the configuration layer, and no business models placed in `core`.
+- **Invariant compatibility**: does not violate the 22 core invariants in `AGENTS.md` §3 — no model class generation, no third-party dependencies, no direct `Store` access from the configuration layer, and no business models placed in `core`.
 
 ## 7. Verification and Code Index
 
@@ -124,4 +124,4 @@ supervisor.start();
 | `docs/SERVER-AND-WORKER.md` | `ServerConfig` and `WorkerConfig` parameter semantics |
 | `docs/REGISTRY-SYNC.md` | Cross-worker registry sync settings and multi-node deployment |
 
-Full gate: `./run-tests.sh` → **415 PASS / 0 FAIL** (76 production classes, 20 `.feature` specifications, 47 registered test classes).
+Full gate: `./run-tests.sh` → **462 PASS / 0 FAIL** (81 production classes, 22 `.feature` specifications, 51 registered test classes).

@@ -1,0 +1,82 @@
+# Access Control
+
+`jodoo` implements Odoo-style three-layer access control over model, field and record dimensions. The capability is **opt-in** with the Odoo base `res.*` family (`RegistryManager.withResModels` and `RpcServer(..., resModels=true)`), which registers `ir.model.access` and `ir.rule`, plus `FieldDef.groups` / `ir.model.fields.groups` metadata. When no `AccessControl` implementation is attached, the ORM behaves exactly as before.
+
+## 1. Architecture and SPI
+
+`orm` never depends on `ir`. The ORM defines a small SPI in `src/jodoo/core/orm/AccessControl.java`; `src/jodoo/core/ir/AclService.java` implements it and is attached through `Env.withAcl(AccessControl)` (or automatically by `RpcServer` when `ir.model.access` and `res.*` are loaded). `Env` short-circuits all hooks when `acl == null` or `uid == Env.SUPERUSER_ID` (1).
+
+`Env.withUser(int)`, `Env.withAcl(AccessControl)` and `Env.sudo()` return identity views sharing one transaction state (`undo` log, compute `todo`, constraint `checks`), matching Odoo's `sudo()` semantics: privilege changes do not split the transaction.
+
+`AclService` reads every rule and metadata row through an internal root `Env` (uid 1, no ACL), so ACL evaluation never recurses into itself and is never blocked by the caller's own permissions. Search/domain evaluation also uses the root view after explicit field-level checks, mirroring Odoo's SQL-level domain evaluation.
+
+## 2. Model Layer: `ir.model.access`
+
+Declared in `src/jodoo/core/ir/AclDefs.java`: `name` (required), `active` (default `true`), `model_id` (`ir.model`, required, `ondelete=cascade`), `group_id` (`res.groups`, `ondelete=restrict`), and `perm_read` / `perm_write` / `perm_create` / `perm_unlink` (booleans default `false`).
+
+Semantics:
+
+1. **Default deny**: a non-superuser with no matching active rule for `(model, mode)` receives `AccessError` (`src/jodoo/core/orm/AccessError.java`), whose message includes the uid, mode, model and the names of groups granting that mode.
+2. A rule matches when `active`, `perm_<mode>` is true, `model_id` resolves to the target `ir.model` row, and `group_id` is either empty (global grant) or in the user's transitive group closure over `res.groups.implied_ids`.
+3. `uid == 1` and `Env.sudo()` bypass model ACLs entirely.
+
+Enforced on `read`, `create`, `write`, `unlink`, `search`, `searchCount`, `searchRead`, `readGroup`, `nameGet`, `nameSearch` and `invoke`.
+
+## 3. Field Layer: `FieldDef.groups`
+
+`FieldDef` carries an ordered `List<String> groups` of group xmlids (or numeric group ids), exposed as `groups` on `ir.model.fields` (comma-separated `TEXT`, consistent with `depends`/`selection` metadata serialization). `FieldDef.fromMap` and `MetaModelCodec` round-trip the attribute, including `/admin` field declarations and `meta_reload`.
+
+Semantics:
+
+1. A field without `groups` inherits only the model-level decision. A field with `groups` requires the user's group closure to contain at least one listed xmlid or numeric group id; xmlids are resolved from `ir.model.data` rows targeting `res.groups`.
+2. `fields_get` (JSON-RPC) returns only visible fields. `read` / `Env.invoke` reject explicit access to a restricted field with `AccessError`; `searchRead` silently omits restricted columns from returned rows.
+3. `create` and `write` reject payloads containing restricted fields and roll back through the `Env` undo log. `_inherits` proxy fields are validated on their delegate model during the delegated create/write.
+4. Search domains referencing unreadable fields are rejected before evaluation, preventing inference through domain filtering.
+5. `uid == 1` and `Env.sudo()` bypass field restrictions.
+
+## 4. Record Layer: `ir.rule`
+
+Declared in `AclDefs.java`: `name`, `active` (default `true`), `model_id` (`ir.model`, required, `ondelete=cascade`), `groups` (`res.groups`, M2M), `domain_force` (`TEXT`), and `perm_read` / `perm_write` / `perm_create` / `perm_unlink` (booleans default `true`).
+
+`AclService.parseDomain` accepts Odoo single-quoted tuple domains and JSON domains, with restricted context substitution:
+
+| Expression | Replaced with |
+| :--- | :--- |
+| `user.id` | `env.uid` |
+| `user.company_id.id`, `user.company_id` | user's primary `company_id` |
+| `company_ids` (RHS position) | `res.users.company_ids` |
+| `user.all_group_ids` | transitive `res.groups` closure |
+
+Unsupported Python expressions (`user.has_group(...)`, `time.*`, etc.) are rejected with `IllegalArgumentException` rather than evaluated.
+
+Rule selection and combination follow Odoo 19 `IrRule._compute_domain`:
+
+1. Select active rules for `(model, mode)` whose `groups` is empty (global) or intersects the user's group closure.
+2. Global rule domains are AND-ed together; group rule domains are OR-ed into one domain; that OR result is AND-ed with the global domains. With no active rules the effective domain is `TRUE` (`[]`).
+3. `read` / `write` / `unlink` require every target id to match the combined domain, otherwise `AccessError`. `create` evaluates the newly inserted row and rolls back on failure. `search` / `searchCount` / `searchRead` / `readGroup` / `nameGet` / `nameSearch` apply the combined domain as a filter so invisible records are never returned.
+4. `uid == 1` and `Env.sudo()` bypass record rules.
+
+## 5. JSON-RPC Identity
+
+`RpcServer.handleJsonRpc` resolves the caller uid from `params.context.uid` (or `params.uid`), defaulting to `1`, and constructs the `Env` via `Env.bootstrap(reg, store, uid, acl)`. Bootstrap defaults/computes always run as root, so schema backfill is never blocked by ACLs.
+
+```json
+{"jsonrpc":"2.0","method":"call_kw","params":{
+  "model":"res.partner","method":"search_read",
+  "args":[[],["name","email"]],
+  "context":{"uid":2}
+}}
+```
+
+## 6. Known Boundaries
+
+- No HTTP authentication, session tokens or TLS: the uid is supplied by the caller's RPC context; the host transport must authenticate callers before exposing the endpoint.
+- No Python `safe_eval`: only the literal domain forms and context variables listed in §4 are supported; Python expressions are rejected explicitly.
+- No `_inherits` parent-rule propagation into Odoo's `Domain(parent_field, 'any', domain)` form, and no `ir.rule` self-application guard (`_check_model_name`).
+- `ir.model.fields.groups` is a comma-separated `TEXT` xmlid list rather than Odoo's `ir_model_fields_group_rel` M2M table, avoiding a projection cycle when `withIrModels` runs without `res.*`.
+- Rules are read live on every operation; there is no ACL cache invalidation layer.
+- Service-coordinated derived writes (`ResAdmin`, `AttachmentService`, `IrModuleService`) use the caller's `Env`; a user granted `create` without `write` on those models may be denied during derived synchronization unless the corresponding write rule is also granted.
+
+## 7. Verification
+
+`features/access_control.feature` defines 17 Gherkin scenarios (1:1 with `test/jodoo/core/bdd/AccessControlBddTest.java`); `test/jodoo/core/ir/AclServiceTest.java` adds unit coverage for domain parsing, rule combination and metadata round-trip. Full gate: `./run-tests.sh` → **462 PASS / 0 FAIL** (81 production classes, 51 registered test classes, 22 `.feature` specifications).

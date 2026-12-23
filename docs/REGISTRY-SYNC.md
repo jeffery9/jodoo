@@ -137,4 +137,4 @@ Six keys extend the 29-key `JodooConfig` schema (precedence `defaults → file �
 | `test/jodoo/core/bdd/RegistrySyncBddTest.java`, `test/jodoo/core/bdd/ConfigurationBddTest.java` | 1:1 implementation of the scenarios |
 | `test/jodoo/core/runtime/RegistrySyncTest.java`, `test/jodoo/core/runtime/PgRegistrySignalTest.java`, `test/jodoo/core/meta/DeclarativeModelDefCodecTest.java` | Journal, coordinator, signal bus, config and codec unit tests |
 
-Full gate: `./run-tests.sh` → **415 PASS / 0 FAIL** (76 production classes, 47 registered test classes, 20 `.feature` specifications).
+Full gate: `./run-tests.sh` → **462 PASS / 0 FAIL** (81 production classes, 51 registered test classes, 22 `.feature` specifications).
