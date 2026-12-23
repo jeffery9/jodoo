@@ -24,7 +24,9 @@ public final class ModuleSpec {
         for (Object o : list(m, "models")) b.model(modelFromMap(asMap(o), name));
         for (Object o : list(m, "data")) {
             Map<String, Object> row = asMap(o);
-            b.data(str(row.get("model")), asMap(row.get("values")));
+            String xmlId = row.get("xml_id") != null ? str(row.get("xml_id")) : str(row.get("id"));
+            boolean noupdate = Boolean.TRUE.equals(row.get("noupdate"));
+            b.data(xmlId, str(row.get("model")), asMap(row.get("values")), noupdate);
         }
         return b.build();
     }

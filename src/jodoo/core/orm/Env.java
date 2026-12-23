@@ -413,6 +413,16 @@ public final class Env {
         return nameGet(model, search(model, q));
     }
 
+    /** Odoo env.ref("module.xmlid"): resolves an external ID to its target record. */
+    public XmlIds.Ref ref(String completeName) {
+        return XmlIds.ref(this, completeName);
+    }
+
+    /** Convenience wrapper for {@link #ref(String)} returning only the target id. */
+    public int refId(String completeName) {
+        return XmlIds.refId(this, completeName);
+    }
+
     public Object invoke(String model, Collection<Integer> ids, String method, Object... args) throws Exception {
         return requireConcrete(model).invoke(this, List.copyOf(ids), method, args);
     }

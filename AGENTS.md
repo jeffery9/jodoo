@@ -6,7 +6,7 @@
 
 ```bash
 cd /Users/jeffery/Downloads/rust-odoo/jodoo
-./run-tests.sh                                   # 编译 src + test，运行全套 150 用例
+./run-tests.sh                                   # 编译 src + test，运行全套 159 用例
 ./run-tests.sh --filter ExprDomainTest --stack   # 按类名/方法名过滤，打印完整异常堆栈
 ./run-tests.sh --list                            # 列出全部用例
 ./run-tests.sh --quiet --json out-test/report.json
@@ -26,7 +26,7 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 
 | 路径 | 职责 |
 | :--- | :--- |
-| `src/jodoo/core/` | 16 个阶段 0 基线类平铺；`src/jodoo/core/meta/`、`orm/`、`runtime/`、`module/` 为阶段 1–4 增量分包（共 25 个新类，生产类合计 41 个）；目标子包与依赖方向见 §6.1 |
+| `src/jodoo/core/` | 16 个阶段 0 基线类平铺；`src/jodoo/core/meta/`、`orm/`、`runtime/`、`module/` 为阶段 1–4 增量分包（共 26 个新类，生产类合计 42 个）；目标子包与依赖方向见 §6.1 |
 | `test/jodoo/core/test/` | 零依赖 JUnit 风格框架（`Test`/`Before`/`After`/`Assert`/`TestRunner`/`Fixtures`/`TestSuite`）与 10 个测试类；`test/jodoo/core/orm/`、`runtime/`、`module/`、`meta/` 为镜像分包测试（含纯 JDK 内存 JDBC 驱动桩 `FakeJdbc`） |
 | `run-tests.sh` | 一键编译与测试入口 |
 | `out/`、`out-test/` | 编译产物与 JSON 报告 `out-test/report.json`，不纳入手工编辑 |
@@ -39,9 +39,9 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 | 组合与演进 | `Registry`、`RegistryManager` | `Registry.compose` 解析 `_inherit`（原地扩展/原型/多父混入，扩展可附加 mixin）、`_inherits` 代理字段与 related 传播，计算 rank 拓扑、triggers、o2m 反向触发器，检测继承/委托环；抽象性由声明决定、不随继承传递，mixin 计算在具体宿主解析，拒绝把 mixin 作为 comodel 或委托目标；`Registry.defs()` 暴露声明级 defs；`RegistryManager` 用 `AtomicReference<Registry>` 原子发布新代，维护 `base → module → dynamic` 三层 defs，支持 `setModuleDefs`/`rollback`/`replaceDeclarativeDefs`/`rollbackTo`/`addDeclaration` 与 `addModel`/`addMixin`/`addFields`/`addInherits`/`applyMixin` 动态建模，失败发布不污染 defs |
 | 运行时 | `Call`、`Store`、`MemoryStore` | `Method`（元数据层）为一等函数接口，`Call.invokeSuper` 实现方法链；`Model.invoke` 从顶层方法层发起调用；`Store`/`MemoryStore` 提供通用记录存储 |
 | 语言与查询 | `Expr`、`Domain`、`Values` | `Expr` 解析算术/比较/逻辑/函数（`sum/count/len/abs/min/max/if`），`Domain` 求值前缀 `& \| !` 与叶谓词，`Values` 负责类型强制与点路径遍历 |
-| 编解码与端点 | `Json`、`RpcServer` | 纯 JDK JSON 编解码；`/jsonrpc`（search_read/search/search_count/read_group/name_get/name_search/browse/read/create/write/unlink/fields_get/invoke，支持 `kwargs` 的 order/offset/limit/active_test/groupby/aggregates）、`/admin`（add_model 支持 inherit/inherits/abstract/rec_name、add_mixin/apply_mixin、add_field/add_fields/set_compute/add_constraint/add_inherits/get_models/get_fields，启用元模型后另支持 get_meta_models/define_model/meta_sync/meta_reload）、`/health`；自省输出 `abstract`/`mixins`/`rec_name`/`inherit`/`inherits`/`proxy`/`related`/`ondelete`/`store`；自省逻辑抽至 `ModelIntrospector` |
-| 元模型（`jodoo.core.meta`） | `MetaModelDefs`、`MetaModelCodec`、`MetaModel`、`MetaModelMutations`、`MetaAdmin`、`ModelIntrospector` | `MetaModelDefs` 以 `ModelDef` 声明 `ir.model`/`ir.model.fields`/`ir.model.constraint`（`RegistryManager.withMetaModels` 注入）；`MetaModelCodec` 实现 `ModelDef ↔ 元模型行` 双向编解码（含 inherit/inherits/abstract/rec_name/字段全属性/constraints/默认值 JSON 编码）；`MetaModel.sync`/`describe`/`defineModel`/`defineField`/`reload` 按声明级 defs 幂等投影并从非 base 行重放声明；`MetaModelMutations` 将 ir.model* 记录 create/write/unlink 转为单次声明原子替换；`MetaAdmin` 将 `/jsonrpc` 与 `/admin` 接到元模型服务；`ModelIntrospector` 负责只读自省 |
-| ORM 层（`jodoo.core.orm`） | `Env`、`Query`、`RecordSet`、`ReadGroup`、`OnDelete` | `Env` 钉住单代 `Registry`，`bootstrap` 回填新增字段默认值并重算计算字段（跳过抽象模型），执行 create/write/unlink/search/readGroup/name_get/name_search/invoke、undo 日志事务；抽象模型拒绝记录操作；`_inherits` 代理字段 create/write 透传至父记录，缺失链接时自动创建父记录，父字段变更传播至子计算字段；`OnDelete` 定义 `RESTRICT`/`SET_NULL`/`CASCADE`（Odoo 默认 m2o/m2m 为 `SET_NULL`、o2m 为 `CASCADE`）；`Query` 实现 active_test、order（含点路径）、offset/limit；`RecordSet` 为不可变 `(env, model, ids)`，支持 browse/exists/ensureOne/filtered/filteredDomain/sorted/mapped/集合运算/name_get/name_search/search/readGroup/invoke；`ReadGroup` 实现 groupby 与 sum/avg/min/max/count 聚合 |
+| 编解码与端点 | `Json`、`RpcServer` | 纯 JDK JSON 编解码；`/jsonrpc`（search_read/search/search_count/read_group/name_get/name_search/browse/read/create/write/unlink/fields_get/invoke、xmlid 方法 `ref`/`xmlid_to_res_id`/`xmlid_to_res_model_res_id`/`get_object_reference`/`get_xml_id`/`register_xmlid`/`unlink_xmlid`，支持 `kwargs` 的 order/offset/limit/active_test/groupby/aggregates）、`/admin`（add_model 支持 inherit/inherits/abstract/rec_name、add_mixin/apply_mixin、add_field/add_fields/set_compute/add_constraint/add_inherits/get_models/get_fields，启用元模型后另支持 get_meta_models/define_model/meta_sync/meta_reload）、`/health`；自省输出 `abstract`/`mixins`/`rec_name`/`inherit`/`inherits`/`proxy`/`related`/`ondelete`/`store`；自省逻辑抽至 `ModelIntrospector` |
+| 元模型（`jodoo.core.meta`） | `MetaModelDefs`、`MetaModelCodec`、`MetaModel`、`MetaModelMutations`、`MetaAdmin`、`ModelIntrospector` | `MetaModelDefs` 以 `ModelDef` 声明 `ir.model`/`ir.model.fields`/`ir.model.constraint`/`ir.model.data`（`RegistryManager.withMetaModels` 注入；前三者为声明模型，由 `MetaAdmin` 路由到声明演进，`ir.model.data` 为普通数据模型）；`MetaModelCodec` 实现 `ModelDef ↔ 元模型行` 双向编解码（含 inherit/inherits/abstract/rec_name/字段全属性/constraints/默认值 JSON 编码）；`MetaModel.sync`/`describe`/`defineModel`/`defineField`/`reload` 按声明级 defs 幂等投影并从非 base 行重放声明；`MetaModelMutations` 将 ir.model* 记录 create/write/unlink 转为单次声明原子替换；`MetaAdmin` 将 `/jsonrpc` 与 `/admin` 接到元模型服务；`ModelIntrospector` 负责只读自省 |
+| ORM 层（`jodoo.core.orm`） | `Env`、`Query`、`RecordSet`、`ReadGroup`、`OnDelete`、`XmlIds` | `Env` 钉住单代 `Registry`，`bootstrap` 回填新增字段默认值并重算计算字段（跳过抽象模型），执行 create/write/unlink/search/readGroup/name_get/name_search/invoke/ref、undo 日志事务；抽象模型拒绝记录操作；`_inherits` 代理字段 create/write 透传至父记录，缺失链接时自动创建父记录，父字段变更传播至子计算字段；`OnDelete` 定义 `RESTRICT`/`SET_NULL`/`CASCADE`（Odoo 默认 m2o/m2m 为 `SET_NULL`、o2m 为 `CASCADE`）；`Query` 实现 active_test、order（含点路径）、offset/limit；`RecordSet` 为不可变 `(env, model, ids)`，支持 browse/exists/ensureOne/filtered/filteredDomain/sorted/mapped/集合运算/name_get/name_search/search/readGroup/invoke；`ReadGroup` 实现 groupby 与 sum/avg/min/max/count 聚合；`XmlIds` 以 `ir.model.data` 实现 Odoo 外部标识（register/ref/objectReference/externalId/unlink/forget，`noupdate` 粘性保护） |
 | 连接池与 JDBC 存储（`jodoo.core.runtime`） | `PoolConfig`、`PoolStats`、`PoolEntry`、`PooledConnection`、`ConnectionValidator`、`ConnectionPool`、`JdbcStore` | `ConnectionPool` 为纯 `java.sql` 连接池：`minIdle`/`maxSize`、公平等待与借用超时、idleTimeout/maxLifetime 驱逐（含后台 evictor）、`isValid`/`validationQuery` 校验、致命 SQLState 回收、生命周期指标；`PooledConnection` 以动态代理将 `close()` 转为归还；`JdbcStore` 以 `(model,id)+JSON 文本` 表实现无 DDL 的 `Store`，序列与显式 id 同步 |
 | 业务模块层（`jodoo.core.module`） | `ModuleManifest`、`ModuleState`、`ModuleInfo`、`ModuleGraph`、`ModuleSpec`、`ModuleManager`、`ModuleAdmin` | 仿 Odoo `__manifest__.py` 的模块声明（name/version/depends/auto_install/models/data）；`ModuleGraph` 拓扑排序与缺失/环依赖检测；`ModuleManager` 负责 register/update/install/enable/uninstall/disable/upgrade/installAuto、初始化数据写入与失败回滚、反向依赖保护；`ModuleAdmin` 将 `/admin` 模块动作映射到管理器 |
 
@@ -58,8 +58,9 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 9. **连接生命周期**：借出的 JDBC 连接是代理，其 `close()` 只归还池而不关闭物理连接；物理连接仅在驱逐、校验失败或池关闭时销毁；`Store` 实现不绕过 `Env` 自行定义事务边界。
 10. **模块生命周期**：模块安装/升级/卸载以单个 `Registry` 代原子发布；缺失依赖、继承环、反向依赖与初始化数据失败均不改变 `generation` 与已安装集合；`Env` 的代际钉住在模块切换期间保持有效。
 11. **元模型同构**：启用元模型后，`ir.model` / `ir.model.fields` / `ir.model.constraint` 记录与声明级 `ModelDef` 双向同构；`sync` 幂等投影、`reload` 从非 base 行重放声明；对元模型记录的 create/write/unlink 转为单次 `Registry` 代原子替换，失败回滚到旧代且不改变元模型行；Java 方法层只存于 baseDefs，不序列化进元模型。
+12. **外部标识稳定性**：`ir.model.data` 的 `(module, name)` 唯一，未加模块前缀的 xmlid 归属 `__main__`；`register` 为幂等 upsert，重指向受 `noupdate` 保护且 `noupdate` 只增不减；`env.ref` 校验目标记录仍存在；模块 `data` 的 xmlid 安装时登记、升级时按 `noupdate` 决定是否重写目标、卸载时随目标记录一并清理。
 
-## 4. 测试规划（15 个子系统，150 用例）
+## 4. 测试规划（16 个子系统，159 用例）
 
 | 测试类 | 覆盖边界 |
 | :--- | :--- |
@@ -74,6 +75,7 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 | `MixinTest` | AbstractModel 不可实例化、原型/扩展继承 mixin、mixin 计算依赖宿主字段、多 mixin 顺序与 super 链、嵌套 mixin、mixin 携带 `_inherits`、非法引用拒绝、动态 addMixin/applyMixin 与回填 |
 | `OrmTest`（`jodoo.core.orm`） | RecordSet 基本操作与集合运算、Query active_test/order/offset/limit、like 通配符与 `=?`、read_group 聚合、ondelete 级联/置空/拒绝、m2m 关系、非存储计算字段、name_get/name_search、显式事务回滚 |
 | `ConnectionPoolTest`（`jodoo.core.runtime`） | 配置校验、DriverManager 借还复用、maxSize 与超时、并发借用、idleTimeout/maxLifetime/后台驱逐、validationQuery、致命 SQLState 回收、优雅关闭、统计快照、创建失败恢复、JdbcStore 与 Env 集成及跨池持久化（基于纯 JDK `FakeJdbc`） |
+| `XmlIdTest`（`jodoo.core.orm`） | `ir.model.data` 计算列、register/ref/反查、`noupdate` 粘性与重指向保护、非法标识与目标拒绝、unlink/forget、模块 data xmlid 安装/升级/卸载、xmlid JSON-RPC 端点、未注册元模型快速失败 |
 | `ModuleManagerTest`（`jodoo.core.module`） | 注册/按需安装、依赖拓扑单次代际发布、缺失与环依赖拒绝、初始化数据与幂等、反向依赖保护与逆序卸载、升级与默认值回填、auto_install、失败整体回滚、动态演进共存、Env 代际钉住、enable/disable 别名及 `/admin` 模块端点 |
 | `MetaModelTest`（`jodoo.core.meta`） | 元模型自描述与 CRUD、codec 全属性往返、sync 幂等投影、defineModel 与计算字段、字段/模型记录 create-write-unlink 演进、reload 重放与 Java 方法层保留、base 声明保护、失败回滚、describe 纯函数与代际钉住 |
 | `MetaRpcTest`（`jodoo.core.meta`） | 启用元模型的 `/jsonrpc` 元模型读与 create/write/unlink 驱动演进、非法声明 400 且 generation 不变、`/admin` get_meta_models/define_model/meta_sync/meta_reload |
@@ -92,6 +94,7 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 - 无 ACL/记录规则、无 Python 转译器；计算规则使用内置 `Expr` DSL 而非编译 Java/Python 源码。
 - `MANY2MANY` 以记录内 id 列表存储，不自动维护反向 `inverse` 字段（关系表对称同步待实现）；`ondelete` 在删除时传播，不由数据库外键执行。
 - 业务模块可用 Java `ModuleManifest`/`ModelDef` 声明（支持方法层）或 `/admin register_module` 的 JSON 声明（仅字段/模型/约束/初始化数据，不支持 Java 方法体）；模块卸载仅删除其 `data` 创建的记录，不级联清理用户在此模块模型上创建的记录，也不传播 `ondelete`。
+- `ir.model.data` 随元模型族 opt-in（`RegistryManager.withMetaModels` / `RpcServer(..., true)`）；未启用时 `XmlIds` 与 `Env.ref` 快速失败，模块 `data` 含 `xml_id`/`id` 时安装亦需启用元模型；`Domain` 暂不支持 `id` 伪字段过滤，`XmlIds` 内部按 `store.get` 读单行；模块升级只重载带 xmlid 的数据行。
 - 元模型为 opt-in（`RegistryManager.withMetaModels` / `RpcServer(..., true)`），默认关闭以保持既有内核模型数不变；`base` 声明投影为 `state=base` 的只读元模型行，禁止通过元模型删除或改写，可追加扩展字段覆盖属性；约束所需 Java 方法体与计算表达式以外的自定义方法仍只能来自 baseDefs，元模型声明的约束若引用不存在的方法会在 `Env.flush` 报错；`reload` 仅重放非 base 行，调用前应先 `sync` 以免丢失未投影的动态声明；`Domain` 暂不支持 `id` 伪字段过滤。
 
 ## 6. 模块化要求
@@ -100,12 +103,12 @@ java -cp out:out-test jodoo.core.test.TestRunner [options]
 
 ### 6.1 Java 代码组织的模块化
 
-**目标包结构**：`src/jodoo/core/` 平铺的 16 个类视为阶段 0 基线；**新增生产类必须先落到目标子包**，存量类按 `meta → orm → expr → runtime → http` 顺序增量迁移，每次迁移后全量回归。阶段 1 落地 `jodoo.core.orm.{Env,Query,RecordSet,ReadGroup,OnDelete}`（由根包 `Env`、原 `meta.OnDelete` 与原 `runtime.{Query,RecordSet,ReadGroup}` 统一迁入，ORM 能力独立成包），阶段 2 落地 `jodoo.core.runtime.{PoolConfig,PoolStats,PoolEntry,PooledConnection,ConnectionValidator,ConnectionPool,JdbcStore}`，阶段 3 落地 `jodoo.core.module.{ModuleManifest,ModuleState,ModuleInfo,ModuleGraph,ModuleSpec,ModuleManager,ModuleAdmin}`，阶段 4 落地 `jodoo.core.meta.{MetaModelDefs,MetaModelCodec,MetaModel,MetaModelMutations,MetaAdmin,ModelIntrospector}`；由于根包 `Expr/Domain/Values/Registry/Call/RpcServer` 尚未迁移，当前与 `orm` 存在过渡期双向引用，须在 `Expr/Domain/Values` 迁入 `expr`、`Call/Store/MemoryStore` 迁入 `runtime`、`Json/RpcServer` 迁入 `http` 后按下方依赖方向解除。
+**目标包结构**：`src/jodoo/core/` 平铺的 16 个类视为阶段 0 基线；**新增生产类必须先落到目标子包**，存量类按 `meta → orm → expr → runtime → http` 顺序增量迁移，每次迁移后全量回归。阶段 1 落地 `jodoo.core.orm.{Env,Query,RecordSet,ReadGroup,OnDelete,XmlIds}`（由根包 `Env`、原 `meta.OnDelete` 与原 `runtime.{Query,RecordSet,ReadGroup}` 统一迁入，并新增外部标识服务 `XmlIds`，ORM 能力独立成包），阶段 2 落地 `jodoo.core.runtime.{PoolConfig,PoolStats,PoolEntry,PooledConnection,ConnectionValidator,ConnectionPool,JdbcStore}`，阶段 3 落地 `jodoo.core.module.{ModuleManifest,ModuleState,ModuleInfo,ModuleGraph,ModuleSpec,ModuleManager,ModuleAdmin}`，阶段 4 落地 `jodoo.core.meta.{MetaModelDefs,MetaModelCodec,MetaModel,MetaModelMutations,MetaAdmin,ModelIntrospector}`；由于根包 `Expr/Domain/Values/Registry/Call/RpcServer` 尚未迁移，当前与 `orm` 存在过渡期双向引用，须在 `Expr/Domain/Values` 迁入 `expr`、`Call/Store/MemoryStore` 迁入 `runtime`、`Json/RpcServer` 迁入 `http` 后按下方依赖方向解除。
 
 | 目标包 | 职责 | 归属类 |
 | :--- | :--- | :--- |
 | `jodoo.core.meta` | 元数据声明、继承解析、代际发布、元模型与只读自省 | `FieldType`、`FieldDef`、`ModelDef`、`Model`、`Constraint`、`Method`、`Registry`、`RegistryManager`、`MetaModelDefs`、`MetaModelCodec`、`MetaModel`、`MetaModelMutations`、`MetaAdmin`、`ModelIntrospector` |
-| `jodoo.core.orm` | ORM 执行环境、查询与记录集、引用动作 | `Env`、`Query`、`RecordSet`、`ReadGroup`、`OnDelete` |
+| `jodoo.core.orm` | ORM 执行环境、查询与记录集、引用动作、外部标识 | `Env`、`Query`、`RecordSet`、`ReadGroup`、`OnDelete`、`XmlIds` |
 | `jodoo.core.expr` | 表达式与查询求值 | `Expr`、`Domain`、`Values` |
 | `jodoo.core.runtime` | 方法链、存储适配、连接池 | `Call`、`Store`、`MemoryStore`、`PoolConfig`、`PoolStats`、`PoolEntry`、`PooledConnection`、`ConnectionValidator`、`ConnectionPool`、`JdbcStore` |
 | `jodoo.core.http` | JSON 编解码与传输适配 | `Json`、`RpcServer` |

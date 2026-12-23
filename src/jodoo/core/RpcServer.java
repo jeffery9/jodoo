@@ -8,6 +8,7 @@ import jodoo.core.module.ModuleAdmin;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.Query;
+import jodoo.core.orm.XmlIds;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -122,8 +123,23 @@ public final class RpcServer {
                 }
                 yield rows;
             }
-            case "create" -> env.create(model, asMap(args.get(0)));
+            case "ref" -> XmlIds.ref(env, str(args.get(0))).toMap();
+            case "xmlid_to_res_id" -> XmlIds.refId(env, str(args.get(0)));
+            case "xmlid_to_res_model_res_id", "get_object_reference" ->
+                    args.size() > 1
+                            ? XmlIds.objectReference(env, str(args.get(0)) + "." + str(args.get(1)))
+                            : XmlIds.objectReference(env, str(args.get(0)));
+            case "get_xml_id" -> XmlIds.externalId(env, str(args.get(0)),
+                    args.size() > 1 ? ((Number) args.get(1)).intValue() : 0);
+            case "register_xmlid" -> XmlIds.register(env, str(args.get(0)), str(args.get(1)),
+                    ((Number) args.get(2)).intValue(), args.size() > 3 && Values.bool(args.get(3))).toMap();
+            case "unlink_xmlid" -> XmlIds.unlink(env, str(args.get(0)));
+            case "create" -> XmlIds.MODEL.equals(model)
+                    ? createXmlId(env, asMap(args.get(0)))
+                    : env.create(model, asMap(args.get(0)));
             case "write" -> {
+                if (XmlIds.MODEL.equals(model))
+                    XmlIds.validateWrite(env, ints(args.get(0)), asMap(args.get(1)));
                 env.write(model, ints(args.get(0)), asMap(args.get(1)));
                 yield true;
             }
@@ -201,6 +217,23 @@ public final class RpcServer {
         } catch (Exception e) {
             respond(ex, 400, Json.stringify(Map.of("error", String.valueOf(e.getMessage()))));
         }
+    }
+
+    private static int createXmlId(Env env, Map<String, Object> vals) throws Exception {
+        String module = vals.get("module") == null ? XmlIds.MAIN_MODULE : str(vals.get("module"));
+        String name = str(vals.get("name"));
+        String model = str(vals.get("model"));
+        int resId = ((Number) vals.get("res_id")).intValue();
+        if (XmlIds.find(env, module + "." + name) != null)
+            throw new IllegalArgumentException("duplicate external ID: " + module + "." + name);
+        XmlIds.Ref ref = XmlIds.register(env, module, name, model, resId, Values.bool(vals.get("noupdate")));
+        if (vals.containsKey("date_init") || vals.containsKey("date_update")) {
+            Map<String, Object> dates = new LinkedHashMap<>();
+            if (vals.containsKey("date_init")) dates.put("date_init", vals.get("date_init"));
+            if (vals.containsKey("date_update")) dates.put("date_update", vals.get("date_update"));
+            env.write(XmlIds.MODEL, List.of(ref.rowId()), dates);
+        }
+        return ref.rowId();
     }
 
     private static Query queryOf(Map<String, Object> kw, List<?> args) {

@@ -18,15 +18,25 @@ public final class MetaModelDefs {
     public static final String IR_MODEL = "ir.model";
     public static final String IR_MODEL_FIELD = "ir.model.fields";
     public static final String IR_MODEL_CONSTRAINT = "ir.model.constraint";
+    public static final String IR_MODEL_DATA = "ir.model.data";
 
     private MetaModelDefs() {}
 
     public static List<String> names() {
+        return List.of(IR_MODEL, IR_MODEL_FIELD, IR_MODEL_CONSTRAINT, IR_MODEL_DATA);
+    }
+
+    /** Models whose records describe ModelDef declarations (as opposed to ordinary data). */
+    public static List<String> declarationNames() {
         return List.of(IR_MODEL, IR_MODEL_FIELD, IR_MODEL_CONSTRAINT);
     }
 
     public static boolean isMetaModel(String name) {
         return names().contains(name);
+    }
+
+    public static boolean isDeclarationModel(String name) {
+        return declarationNames().contains(name);
     }
 
     public static List<ModelDef> defs() {
@@ -74,6 +84,21 @@ public final class MetaModelDefs {
                         .comodel(IR_MODEL).required(true).ondelete("cascade").build())
                 .field(FieldDef.of("fields", FieldType.TEXT).required(true).build())
                 .field(FieldDef.of("method", FieldType.CHAR).required(true).build())
+                .build());
+        out.add(ModelDef.define("base", IR_MODEL_DATA)
+                .recName("complete_name")
+                .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("module", FieldType.CHAR).required(true)
+                        .defaultValue("__main__").build())
+                .field(FieldDef.of("model", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("res_id", FieldType.INTEGER).required(true).build())
+                .field(FieldDef.of("noupdate", FieldType.BOOLEAN).defaultValue(false).build())
+                .field(FieldDef.of("complete_name", FieldType.CHAR)
+                        .compute("module + '.' + name", "module", "name").build())
+                .field(FieldDef.of("reference", FieldType.CHAR)
+                        .compute("model + ',' + res_id", "model", "res_id").build())
+                .field(FieldDef.of("date_init", FieldType.DATE).build())
+                .field(FieldDef.of("date_update", FieldType.DATE).build())
                 .build());
         return out;
     }

@@ -1,6 +1,7 @@
 package jodoo.core.module;
 
 import jodoo.core.orm.Env;
+import jodoo.core.orm.XmlIds;
 import jodoo.core.ModelDef;
 import jodoo.core.Registry;
 import jodoo.core.RegistryManager;
@@ -84,8 +85,15 @@ public final class ModuleManager {
             Env env = Env.bootstrap(next, store);
             for (String name : fresh) {
                 List<DataRef> refs = new ArrayList<>();
-                for (DataRow row : catalog.get(name).data)
-                    refs.add(new DataRef(row.model(), env.create(row.model(), row.values())));
+                for (DataRow row : catalog.get(name).data) {
+                    int id = env.create(row.model(), row.values());
+                    refs.add(new DataRef(row.model(), id));
+                    if (row.xmlId() != null) {
+                        XmlIds.Ref xid = XmlIds.register(env, name + "." + row.xmlId(),
+                                row.model(), id, row.noupdate());
+                        refs.add(new DataRef(XmlIds.MODEL, xid.rowId()));
+                    }
+                }
                 created.put(name, refs);
             }
         } catch (Exception e) {
@@ -144,18 +152,37 @@ public final class ModuleManager {
     /** Alias of uninstall. */
     public synchronized Registry disable(String name) { return uninstall(name); }
 
-    /** Re-publishes module metadata and backfills defaults / recomputes on existing rows. */
+    /** Re-publishes module metadata and reloads xmlid data rows (skipping noupdate). */
     public synchronized Registry upgrade(String name) {
         requireRegistered(name);
         if (!installed.contains(name))
             throw new IllegalArgumentException("module not installed: " + name);
         Registry previous = manager.current();
         List<ModelDef> previousDefs = defsFor(installOrder);
+        List<DataRef> created = new ArrayList<>();
         try {
             Registry next = manager.setModuleDefs(defsFor(installOrder));
-            Env.bootstrap(next, store);
-            return next;
+            Env env = Env.bootstrap(next, store);
+            for (DataRow row : catalog.get(name).data) {
+                if (row.xmlId() == null) continue;
+                String complete = name + "." + row.xmlId();
+                XmlIds.Ref existing = XmlIds.find(env, complete);
+                if (existing != null && existing.noupdate()) continue;
+                if (existing != null) {
+                    env.write(existing.model(), List.of(existing.resId()), row.values());
+                } else {
+                    int id = env.create(row.model(), row.values());
+                    XmlIds.Ref xid = XmlIds.register(env, complete, row.model(), id, row.noupdate());
+                    created.add(new DataRef(row.model(), id));
+                    created.add(new DataRef(XmlIds.MODEL, xid.rowId()));
+                }
+            }
+            if (!created.isEmpty())
+                installedData.computeIfAbsent(name, k -> new ArrayList<>()).addAll(created);
+            return manager.current();
         } catch (Exception e) {
+            for (int i = created.size() - 1; i >= 0; i--)
+                store.delete(created.get(i).model(), created.get(i).id());
             manager.rollback(previous, previousDefs);
             throw new IllegalStateException("module upgrade failed: " + e.getMessage(), e);
         }

@@ -36,7 +36,7 @@ public class MetaModelTest {
     public void metaDefsCompose() throws Exception {
         Rig r = rig(Fixtures.tinyModels());
         for (String name : MetaModelDefs.names()) notNull(r.mgr.current().model(name));
-        eq(r.mgr.current().models.size(), 4);
+        eq(r.mgr.current().models.size(), 5);
         Env e = r.env();
         int id = e.create(MetaModelDefs.IR_MODEL,
                 Map.of("name", "x.test", "model", "x.test", "state", "manual"));

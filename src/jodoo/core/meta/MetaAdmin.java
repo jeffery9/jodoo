@@ -33,7 +33,7 @@ public final class MetaAdmin {
     /** Routes ir.model* create/write/unlink; other calls pass through to Env. */
     public RpcOutcome handleRpc(Env env, String model, String method,
                                 List<?> args, Map<String, Object> kw) throws Exception {
-        if (!MetaModelDefs.isMetaModel(model)) return PASSTHROUGH;
+        if (!MetaModelDefs.isDeclarationModel(model)) return PASSTHROUGH;
         Object result = switch (method) {
             case "create" -> {
                 Map<String, Object> vals = asMap(args.get(0));

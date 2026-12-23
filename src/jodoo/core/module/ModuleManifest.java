@@ -18,8 +18,13 @@ public final class ModuleManifest {
     public static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]*");
     public static final Pattern VERSION = Pattern.compile("[0-9]+(?:\\.[0-9]+)*");
 
-    public record DataRow(String model, Map<String, Object> values) {
+    /** One initialization data row; xmlId is Odoo's {@code <record id="...">}. */
+    public record DataRow(String xmlId, String model, Map<String, Object> values, boolean noupdate) {
+        public DataRow(String model, Map<String, Object> values) {
+            this(null, model, values, false);
+        }
         public DataRow {
+            if (xmlId != null && xmlId.isBlank()) xmlId = null;
             values = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(values));
         }
     }
@@ -100,6 +105,14 @@ public final class ModuleManifest {
         public Builder model(ModelDef def) { models.add(def); return this; }
         public Builder data(String model, Map<String, Object> values) {
             data.add(new DataRow(model, values));
+            return this;
+        }
+        public Builder data(String xmlId, String model, Map<String, Object> values) {
+            data.add(new DataRow(xmlId, model, values, false));
+            return this;
+        }
+        public Builder data(String xmlId, String model, Map<String, Object> values, boolean noupdate) {
+            data.add(new DataRow(xmlId, model, values, noupdate));
             return this;
         }
         public Builder data(List<DataRow> rows) { data.addAll(rows); return this; }
