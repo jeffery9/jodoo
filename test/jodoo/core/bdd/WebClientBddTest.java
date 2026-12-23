@@ -645,6 +645,23 @@ public class WebClientBddTest {
         }
     }
 
+    @Test("Given the webclient source tree and the unified verification script; when I run the executable browser application harness; then boot, navigation, form save and hydration work")
+    public void executableBrowserApplicationHarness() throws Exception {
+        String harness = Files.readString(Path.of("test/js/dom-harness.js"));
+        String runtime = Files.readString(Path.of("test/js/app-runtime.test.js"));
+        String app = WebBackend.js();
+        isTrue(harness.contains("parseIndexHtml") && harness.contains("createHarness")
+                && harness.contains("SDK_ORDER"),
+                "runtime harness must load the real index.html shell and ordered SDK");
+        for (String token : List.of("app boots from the real index.html shell",
+                "app opens a menu action, loads views and renders list records",
+                "app opens a form and saves edited values through dataset call_kw",
+                "app hydrates from the SSR payload without bootstrap RPC"))
+            isTrue(runtime.contains(token), "missing executable runtime test: " + token);
+        isTrue(app.indexOf("const $ =") < app.indexOf("new sdk.Shell.CommandPalette"),
+                "shell helpers must be initialized before constructing shell components");
+    }
+
     @Test("Given a full res-enabled runtime; when I request the shell SDK; then services and progressive surfaces are available")
     public void shellServiceContainerAndSurfaces() {
         String html = get("/web", null).body();

@@ -238,6 +238,13 @@ Feature: Web application module and complete webclient protocol
     Then the verification script runs the JavaScript suite after the Java suite
     And the suite covers domain, modifier, arch layout, search manager, display names, action manager, module loader and application contracts
 
+  Scenario: The browser application executes from the real shell markup without runtime errors
+    Given the webclient source tree and the unified verification script
+    When I run the executable browser application harness
+    Then the application boots from index.html and renders applications and menus
+    And menu navigation loads views and list records, and form edits save through dataset call_kw
+    And SSR hydration reuses server-rendered DOM without bootstrap RPC
+
   Scenario: The shell provides a dependency-injection service container and progressive surfaces
     Given a full res-enabled runtime with the installed web application
     When I request GET /web and the shell SDK module

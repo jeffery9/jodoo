@@ -5,6 +5,10 @@
 
   const params = new URLSearchParams(window.location.search);
   let initialUid = Number(params.get("uid")) || Number(localStorage.getItem("jodoo_uid")) || 1;
+  const $ = (id) => document.getElementById(id);
+  const escapeHtml = (v) => String(v == null ? "" : v)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   const bus = new sdk.EventBus();
   const client = new sdk.RPCClient({ uid: initialUid });
   const session = new sdk.SessionManager(client, bus);
@@ -40,11 +44,6 @@
     search: search, names: names, renderToken: 0, expandedGroups: new Set(),
     calendarMonth: null
   };
-
-  const $ = (id) => document.getElementById(id);
-  const escapeHtml = (v) => String(v == null ? "" : v)
-    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
   /** SDK contracts for addon components and browser shell. */
   const components = Object.create(null);
