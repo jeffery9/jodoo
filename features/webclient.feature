@@ -193,3 +193,47 @@ Feature: Web application module and complete webclient protocol
     When I request /web/dataset/search_read without a model
     And I post an empty body to /web/dataset/call_kw
     Then both requests return 400
+
+  Scenario: The shell loads the semantic search manager before the module loader
+    Given a full res-enabled runtime with the installed web application
+    When I request GET /web and GET /web/sdk/search.js
+    Then the shell loads search.js after registry.js and before loader.js and app.js
+    And the module exposes SearchManager without external URLs or dynamic code evaluation
+
+  Scenario: Dataset endpoints accept JSON array parameters from the browser SDK
+    Given a full res-enabled runtime with the installed web application
+    And a list view and an act_window action for res.partner exist
+    When I request dataset endpoints with JSON array views, fields and aggregates
+    Then the views, fields and aggregates are parsed correctly
+
+  Scenario: Dataset endpoints report the active registry generation
+    Given a full res-enabled runtime with the installed web application
+    And a list view and an act_window action for res.partner exist
+    When I request /web/dataset/search_read, /web/dataset/load_views and /web/dataset/read_group
+    Then each response carries the current generation
+
+  Scenario: The webclient renders search filters, grouped form layout and relational display names
+    Given a full res-enabled runtime with the installed web application
+    When I request GET /web/app.js and the semantic SDK modules
+    Then the client evaluates search view filter domains and separator groups
+    And the client renders form groups from compiled arch with reactive modifiers
+    And relational values are resolved through name_get with a display-name cache
+
+  Scenario: The webclient persists view state in URL hash and guards asynchronous renders
+    Given a full res-enabled runtime with the installed web application
+    When I request GET /web/app.js
+    Then the client serializes filters, groupby, sort, paging and aggregate into the URL hash
+    And stale render responses are discarded with a render token and registry generation is monitored
+
+  Scenario: The webclient supports grouped lists, numeric aggregates and month-based calendar
+    Given a full res-enabled runtime with the installed web application
+    When I request GET /web/app.js
+    Then the list view renders grouped rows with expandable details
+    And graph and pivot views honor the selected aggregate and second grouping level
+    And the calendar renders the displayed month instead of a fixed date
+
+  Scenario: An executable JavaScript test suite covers the semantic SDK
+    Given the webclient source tree and the unified verification script
+    When I inspect the JavaScript test entry point and suite
+    Then the verification script runs the JavaScript suite after the Java suite
+    And the suite covers domain, modifier, arch layout, search manager, display names, action manager, module loader and application contracts

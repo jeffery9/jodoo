@@ -15,3 +15,4 @@ if [ -d addons ]; then
 fi
 javac -d out-test -cp out $(find test -name '*.java')
 java -cp out:out-test jodoo.core.test.TestRunner "$@"
+./run-js-tests.sh

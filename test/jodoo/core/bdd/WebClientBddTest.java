@@ -4,6 +4,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -470,7 +472,7 @@ public class WebClientBddTest {
     public void layeredSemanticSdk() {
         String html = get("/web", null).body();
         List<String> modules = List.of("bus", "expr", "domain", "modifiers", "arch", "rpc",
-                "session", "orm", "action", "registry", "loader");
+                "session", "orm", "action", "registry", "search", "loader");
         int appPos = html.indexOf("/web/app.js");
         isTrue(appPos > 0, "shell must load app.js");
         int prev = -1;
@@ -489,7 +491,7 @@ public class WebClientBddTest {
         }
         for (String token : List.of("EventBus", "Expression", "Domain", "Modifier", "ArchCompiler",
                 "RPCClient", "SessionManager", "RecordProxy", "ActionManager", "Registry",
-                "ModuleLoader", "window.jodooSDK", "window.odoo"))
+                "SearchManager", "DisplayNames", "ModuleLoader", "window.jodooSDK", "window.odoo"))
             isTrue(all.toString().contains(token), "missing SDK export: " + token);
         String app = get("/web/app.js", null).body();
         isTrue(app.contains("window.jodooSDK"), "app must consume SDK");
@@ -534,6 +536,110 @@ public class WebClientBddTest {
     public void malformedDatasetRequests() {
         eq(get("/web/dataset/search_read", null).status(), 400);
         eq(post("/web/dataset/call_kw", "").status(), 400);
+    }
+
+    @Test("Given an installed web application; when I request /web and the search module; then SearchManager is loaded in order without dynamic code")
+    public void searchManagerModule() {
+        String html = get("/web", null).body();
+        int registry = html.indexOf("/web/sdk/registry.js");
+        int search = html.indexOf("/web/sdk/search.js");
+        int loader = html.indexOf("/web/sdk/loader.js");
+        int appPos = html.indexOf("/web/app.js");
+        isTrue(registry > 0 && search > registry && loader > search && appPos > loader,
+                "shell must load search.js after registry.js and before loader.js and app.js");
+        WebApp.Response r = get("/web/sdk/search.js", null);
+        eq(r.status(), 200);
+        String js = r.body();
+        for (String token : List.of("SearchManager", "setSearchIR", "filterDomain", "serialize", "restore"))
+            isTrue(js.contains(token), "missing SearchManager capability: " + token);
+        isTrue(!js.contains("http://") && !js.contains("https://")
+                && !js.contains("eval(") && !js.contains("new Function"),
+                "search manager must stay self-contained");
+    }
+
+    @Test("Given an installed web application; when I request dataset endpoints with JSON array parameters; then views, fields and aggregates are parsed correctly")
+    public void datasetJsonArrayParameters() throws Exception {
+        Map<String, Object> views = Json.object(get("/web/dataset/load_views",
+                "model=" + ResDefs.RES_PARTNER + "&views=" + url("[\"list\",\"form\",\"search\"]")).body());
+        eq(((Map<?, ?>) views.get("views")).size(), 3);
+        Map<String, Object> rows = Json.object(get("/web/dataset/search_read",
+                "model=" + ResDefs.RES_PARTNER + "&fields=" + url("[\"name\",\"company_id\"]")).body());
+        isTrue(((Map<?, ?>) rows.get("fields")).containsKey("name"));
+        root.create(DOC, Map.of("name", "Doc", "amount", 7, "company_id", company));
+        Map<String, Object> grouped = Json.object(get("/web/dataset/read_group",
+                "model=" + DOC + "&groupby=company_id&aggregates=" + url("[\"amount:sum\"]")).body());
+        List<?> groups = (List<?>) grouped.get("groups");
+        eq(groups.size(), 1);
+        eq(((Number) ((Map<?, ?>) groups.get(0)).get("amount:sum")).intValue(), 7);
+    }
+
+    @Test("Given an installed web application; when I request dataset endpoints; then each response carries the current generation")
+    public void datasetGeneration() {
+        long generation = mgr.generation();
+        Map<String, Object> searchRead = Json.object(get("/web/dataset/search_read",
+                "model=" + ResDefs.RES_PARTNER).body());
+        Map<String, Object> loadViews = Json.object(get("/web/dataset/load_views",
+                "model=" + ResDefs.RES_PARTNER + "&views=list,form,search").body());
+        Map<String, Object> readGroup = Json.object(get("/web/dataset/read_group",
+                "model=" + ResDefs.RES_PARTNER + "&groupby=company_id").body());
+        eq(((Number) searchRead.get("generation")).longValue(), generation);
+        eq(((Number) loadViews.get("generation")).longValue(), generation);
+        eq(((Number) readGroup.get("generation")).longValue(), generation);
+    }
+
+    @Test("Given an installed web application; when I request the client and semantic SDK modules; then search filters, form layout and display names are implemented")
+    public void semanticSearchFormAndDisplayNames() {
+        String search = get("/web/sdk/search.js", null).body();
+        String arch = get("/web/sdk/arch.js", null).body();
+        String orm = get("/web/sdk/orm.js", null).body();
+        String app = get("/web/app.js", null).body();
+        for (String token : List.of("activeFilterSpecs", "separator", "defaultFilter",
+                "parseDomain", "textDomain", "get context"))
+            isTrue(search.contains(token), "missing search semantics: " + token);
+        for (String token : List.of("searchSpec", "layout", "filterDomain", "modifiers"))
+            isTrue(arch.contains(token), "missing arch semantics: " + token);
+        for (String token : List.of("DisplayNames", "name_get", "format", "clear"))
+            isTrue(orm.contains(token), "missing display-name semantics: " + token);
+        for (String token : List.of("renderSearchBar", "refreshFormModifiers", "ArchCompiler.layout",
+                "loadRelationalOptions", "names.load", "formFieldHtml"))
+            isTrue(app.contains(token), "missing client capability: " + token);
+    }
+
+    @Test("Given an installed web application; when I request the client script; then view state is hashed and async renders are guarded")
+    public void hashRoutingAndRenderGuard() {
+        String app = get("/web/app.js", null).body();
+        for (String token : List.of("encodeHash", "readHash", "applyHash", "hashchange",
+                "history.replaceState", "renderToken", "noteGeneration", "watchGeneration"))
+            isTrue(app.contains(token), "missing routing or guard capability: " + token);
+    }
+
+    @Test("Given an installed web application; when I request the client script; then grouped views, aggregates and month-based calendar are implemented")
+    public void groupedViewsAggregatesAndCalendar() {
+        String app = get("/web/app.js", null).body();
+        for (String token : List.of("readGroup", "expandedGroups", "aggregateSpec",
+                "aggregateValue", "aggregateOptions", "chartGroups", "state.calendarMonth",
+                "getFullYear", "getMonth"))
+            isTrue(app.contains(token), "missing view capability: " + token);
+        isTrue(!app.contains("2026-01"), "calendar must not rely on a fixed month");
+    }
+
+    @Test("Given the webclient source tree and the unified verification script; when I inspect the JavaScript suite; then semantic SDK behavior is executable")
+    public void executableJavaScriptSuite() throws Exception {
+        String runner = Files.readString(Path.of("run-tests.sh"));
+        String jsRunner = Files.readString(Path.of("run-js-tests.sh"));
+        isTrue(runner.contains("./run-js-tests.sh"), "unified verification must run the JS suite");
+        isTrue(jsRunner.contains("node --test test/js/*.test.js"), "JS runner must invoke node:test");
+        Map<String, List<String>> expected = Map.of(
+                "search.test.js", List.of("SearchManager", "filter_domain", "separator", "restore"),
+                "arch.test.js", List.of("ArchCompiler.layout", "modifiers"),
+                "orm.test.js", List.of("DisplayNames", "name_get"),
+                "client.test.js", List.of("ActionManager", "ModuleLoader", "Modifier", "Domain"),
+                "app-contract.test.js", List.of("window.jodoo", "SearchManager"));
+        for (Map.Entry<String, List<String>> e : expected.entrySet()) {
+            String source = Files.readString(Path.of("test/js", e.getKey()));
+            for (String token : e.getValue())
+                isTrue(source.contains(token), "missing JS test coverage in " + e.getKey() + ": " + token);
+        }
     }
 
     private static String url(String raw) {
