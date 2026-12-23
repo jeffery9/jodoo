@@ -137,7 +137,8 @@ public class WebClientBddTest {
         isTrue(!java.nio.file.Files.exists(backend.resolve("data")));
         isTrue(!java.nio.file.Files.exists(backend.resolve("static")));
         try (var stream = java.nio.file.Files.list(backend)) {
-            List<String> files = stream.map(p -> p.getFileName().toString()).sorted().toList();
+            List<String> files = stream.filter(java.nio.file.Files::isRegularFile)
+                    .map(p -> p.getFileName().toString()).sorted().toList();
             eq(files, List.of("SsrRenderer.java", "WebApp.java", "WebBackend.java", "WebClientProtocol.java"));
         }
     }
@@ -682,6 +683,31 @@ public class WebClientBddTest {
         for (String token : List.of("theme.toggle", "palette.toggle", "drawer.open",
                 "Skeleton.html", "EmptyState.html"))
             isTrue(app.contains(token), "missing modern application capability: " + token);
+    }
+
+    @Test("Given an installed web application; when I request the WebAssembly kernel; then the shell and binary are consistent")
+    public void webAssemblyKernelAsset() throws Exception {
+        String html = get("/web", null).body();
+        int domain = html.indexOf("/web/sdk/domain.js");
+        int wasm = html.indexOf("/web/sdk/wasm.js");
+        int app = html.indexOf("/web/app.js");
+        isTrue(domain > 0 && wasm > domain && wasm < app,
+                "shell must load wasm.js after domain.js and before app.js");
+        WebApp.Response r = get("/web/wasm/domain.wasm", null);
+        eq(r.status(), 200);
+        isTrue(r.contentType().startsWith("application/wasm"), "kernel must be served as application/wasm");
+        byte[] bytes = r.bytes();
+        eq(bytes.length, jodoo.core.web.wasm.WasmKernelGenerator.build().length);
+        isTrue(java.util.Arrays.equals(bytes, jodoo.core.web.wasm.WasmKernelGenerator.build()),
+                "served kernel must match the deterministic generator output");
+        isTrue(java.nio.file.Files.exists(java.nio.file.Path.of("addons/web/static/wasm/domain.wasm")),
+                "static kernel binary must be checked in");
+        String sdk = get("/web/sdk/wasm.js", null).body();
+        String appJs = get("/web/app.js", null).body();
+        for (String token : List.of("WebAssembly.instantiate", "prefix_eval", "fallback", "eval_leaf"))
+            isTrue(sdk.contains(token), "missing WASM SDK capability: " + token);
+        isTrue(appJs.contains("wasmDomain.load") && appJs.contains("web.wasm"),
+                "application must register and load the WASM kernel");
     }
 
     @Test("Given an installed web application; when I request GET /web with a model deep link; then SSR emits ACL-filtered first-screen HTML and hydration data")

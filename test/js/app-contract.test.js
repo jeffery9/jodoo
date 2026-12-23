@@ -29,6 +29,7 @@ test("Application consumes semantic search, layout and display names while keepi
     "names.load", "read_group",
     "/web/session", "/web/action/load", "/web/dataset/call_kw", "escapeHtml",
     "jodoo-hydration", "hydrate(", "bindHydratedDom", "dataset.ssr",
+    "wasmDomain.load", "sdk.define(\"web.wasm\"",
     "window.jodooSDK", "window.jodoo =", "window.jodooComponents",
     'sdk.define("web.app"', 'sdk.define("web.rpc"', 'sdk.define("web.registry"',
     'sdk.define("web.fields"', 'sdk.define("web.renderers"'])

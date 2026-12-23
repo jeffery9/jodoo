@@ -13,6 +13,8 @@ if [ -d addons ]; then
     mkdir -p "../out/addons/$(dirname "$f")"; cp "$f" "../out/addons/$f";
   done)
 fi
+javac -d out -cp out host/*.java
+java -cp out jodoo.host.WasmBuild
 javac -d out-test -cp out $(find test -name '*.java')
 java -cp out:out-test jodoo.core.test.TestRunner "$@"
 ./run-js-tests.sh

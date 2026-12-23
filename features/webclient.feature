@@ -252,6 +252,13 @@ Feature: Web application module and complete webclient protocol
     And the stylesheet supports light and dark themes, responsive layout, skeleton loading and empty states
     And the application toggles the theme, opens the command palette and renders accessible loading and empty states
 
+  Scenario: The webclient loads a validated WebAssembly domain kernel with JavaScript fallback
+    Given a full res-enabled runtime with the installed web application
+    When I request GET /web and GET /web/wasm/domain.wasm
+    Then the shell loads wasm.js after domain.js and before app.js
+    And the binary is a deterministic WebAssembly MVP kernel generated at build time
+    And the SDK evaluates numeric prefix domains through the kernel and falls back to JavaScript
+
   Scenario: The server renders the first screen with an embedded hydration payload
     Given a full res-enabled runtime with the installed web application
     And a list view and an act_window action for res.partner exist

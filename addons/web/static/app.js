@@ -11,6 +11,7 @@
   const actions = new sdk.ActionManager(client);
   const search = new sdk.SearchManager(bus, { uid: initialUid });
   const names = new sdk.DisplayNames(client);
+  const wasmDomain = sdk.wasmDomain;
   const services = sdk.services;
   const shell = sdk.shell;
   const theme = new sdk.Shell.Theme();
@@ -26,6 +27,7 @@
   services.register("theme", () => theme);
   services.register("commandPalette", () => palette);
   services.register("drawer", () => drawer);
+  services.register("wasmDomain", () => wasmDomain);
   shell.register("controlPanel", "search", (ctx) => ctx.model ? "search:" + ctx.model : "");
   shell.register("workspace", "content", (ctx) => ctx.viewType || "apps");
   shell.register("statusBar", "generation", (ctx) => "generation:" + (ctx.generation || 0));
@@ -118,13 +120,14 @@
     escapeHtml, notify, api, post, rpc, dataset, controller,
     openForm, refreshRecords, renderActiveView,
     sdk, bus, actions, session, client, search, names, registry: sdk.registry,
-    services, shell, theme, palette, drawer,
+    services, shell, theme, palette, drawer, wasmDomain,
     define: sdk.define, require: sdk.require, patch: sdk.patch, unpatch: sdk.unpatch,
     get state() { return state; }
   };
 
   /* --- Odoo-style core modules exposed to addon scripts via define/require --- */
   sdk.define("web.shell", [], () => ({ services, shell, theme, palette, drawer }));
+  sdk.define("web.wasm", [], () => wasmDomain);
   sdk.define("web.bus", [], () => bus);
   sdk.define("web.rpc", [], () => client);
   sdk.define("web.session", [], () => session);
@@ -1074,6 +1077,7 @@
   function boot() {
     $("uid").value = String(session.uid);
     search.uid = session.uid;
+    wasmDomain.load("/web/wasm/domain.wasm");
     const payload = hydrated ? null : readHydration();
     if (payload) {
       hydrated = true;

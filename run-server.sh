@@ -25,5 +25,6 @@ if [[ "$COMPILE" -eq 1 ]]; then
     done)
   fi
   javac -d out -cp out host/*.java
+  java -cp out jodoo.host.WasmBuild
 fi
 exec java -cp out jodoo.host.JodooServerMain "${ARGS[@]+"${ARGS[@]}"}"

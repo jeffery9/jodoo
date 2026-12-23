@@ -5,7 +5,8 @@
   const ESCAPES = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", "\\": "\\", "'": "'", '"': '"' };
 
   function validLeaf(node) {
-    return Array.isArray(node) && node.length >= 3 && typeof node[0] === "string" && typeof node[1] === "string";
+    return Array.isArray(node) && node.length >= 3 && typeof node[0] === "string"
+      && typeof node[1] === "string" && !LOGICAL.has(node[0]) && !LOGICAL.has(node[1]);
   }
 
   function tokenize(input) {
@@ -127,6 +128,11 @@
   }
 
   function evaluate(node, record) {
+    const kernel = sdk.wasmDomain;
+    if (kernel && kernel.available()) {
+      const fast = kernel.evaluate(node, record);
+      if (fast !== null) return fast;
+    }
     if (Array.isArray(node) && !validLeaf(node)) node = Domain.parse(node);
     if (Array.isArray(node)) {
       if (!validLeaf(node)) throw new Error("Invalid domain leaf");

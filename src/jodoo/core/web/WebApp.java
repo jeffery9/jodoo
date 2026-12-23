@@ -54,7 +54,7 @@ public final class WebApp {
     private static final Set<String> SDK_MODULES = Set.of(
             "bus.js", "expr.js", "domain.js", "modifiers.js", "arch.js",
             "rpc.js", "session.js", "orm.js", "action.js", "registry.js", "search.js",
-            "shell.js", "loader.js");
+            "shell.js", "wasm.js", "loader.js");
 
     final RegistryManager manager;
     private final Store store;
@@ -98,6 +98,9 @@ public final class WebApp {
             case "/web", "/web/" -> readOnly(method, () -> new Response(200, HTML, SsrRenderer.render(this, query)));
             case "/web/app.css" -> readOnly(method, () -> new Response(200, CSS, WebBackend.css()));
             case "/web/app.js" -> readOnly(method, () -> new Response(200, JS, WebBackend.js()));
+            case "/web/wasm/domain.wasm" -> readOnly(method, () -> new Response(200,
+                    "application/wasm", "", AddonPackage.bytes(WebBackend.NAME,
+                            "static/wasm/" + jodoo.core.web.wasm.WasmKernelGenerator.FILE)));
             case "/web/apps" -> readOnly(method, () -> json(200, apps(env(uid(query)))));
             case "/web/bootstrap" -> readOnly(method, () -> json(200, bootstrap(env(uid(query)))));
             case "/web/view" -> readOnly(method, () -> view(query));

@@ -3,7 +3,7 @@ const path = require("node:path");
 
 const ROOT = path.resolve(__dirname, "../..");
 const SDK_DIR = path.join(ROOT, "addons/web/static/sdk");
-const SDK_ORDER = ["bus", "expr", "domain", "modifiers", "arch", "rpc",
+const SDK_ORDER = ["bus", "expr", "domain", "wasm", "modifiers", "arch", "rpc",
   "session", "orm", "action", "registry", "search", "shell", "loader"];
 
 function decodeEntities(text) {
