@@ -138,6 +138,38 @@ public final class Domain {
         }
         List<Integer> all = env.ids(model);
         Set<Integer> known = new HashSet<>(all);
+        Set<Integer> out = new HashSet<>();
+        Model def = env.model(model);
+        boolean parentStore = def != null && def.fields.containsKey("parent_path")
+                && def.fields.get("parent_path").type == FieldType.CHAR
+                && def.fields.containsKey("parent_id")
+                && def.fields.get("parent_id").type == FieldType.MANY2ONE
+                && model.equals(def.fields.get("parent_id").comodel);
+        if (parentStore) {
+            List<String> anchors = new ArrayList<>();
+            int liveRoots = 0;
+            for (int root : roots) {
+                if (!known.contains(root)) continue;
+                liveRoots++;
+                out.add(root);
+                Object p = env.read(model, root, "parent_path");
+                if (p != null && !String.valueOf(p).isBlank()) anchors.add(String.valueOf(p));
+            }
+            if (anchors.size() == liveRoots) {
+                for (int id : all) {
+                    if (out.contains(id)) continue;
+                    Object raw = env.read(model, id, "parent_path");
+                    String path = raw == null ? "" : String.valueOf(raw);
+                    if (path.isBlank()) continue;
+                    for (String anchor : anchors) {
+                        boolean hit = kind == CHILD_OF ? path.startsWith(anchor) : anchor.startsWith(path);
+                        if (hit) { out.add(id); break; }
+                    }
+                }
+                return out;
+            }
+            out.clear();
+        }
         Map<Integer, List<Integer>> children = new HashMap<>();
         Map<Integer, Integer> parent = new HashMap<>();
         for (int id : all) {
@@ -147,7 +179,6 @@ public final class Domain {
                 children.computeIfAbsent(refs.get(0), k -> new ArrayList<>()).add(id);
             }
         }
-        Set<Integer> out = new HashSet<>();
         Deque<Integer> queue = new ArrayDeque<>();
         for (int root : roots)
             if (known.contains(root) && out.add(root)) queue.add(root);

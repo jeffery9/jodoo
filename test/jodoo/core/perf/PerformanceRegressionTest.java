@@ -3,6 +3,7 @@ package jodoo.core.perf;
 import jodoo.core.meta.BootstrapLedger;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
+import jodoo.core.meta.ModelDef;
 import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.Registry;
 import jodoo.core.meta.RegistryManager;
@@ -188,6 +189,47 @@ public class PerformanceRegressionTest {
                         jdbcEnv.searchRead("sale.order", q, List.of("name", "state", "amount_total")));
             }
             isTrue("FakeJdbc executed candidate lookups", db.calls().size() > 0);
+        }
+    }
+
+    @Test("JDBC and MemoryStore agree on child_of and parent_of over a materialized parent_path")
+    public void jdbcAndMemoryParentStoreEquivalence() throws Exception {
+        List<ModelDef> defs = new ArrayList<>(Fixtures.baseModels());
+        defs.add(ModelDef.define("dyn", "perf.node")
+                .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("parent_id", FieldType.MANY2ONE).comodel("perf.node").build())
+                .field(FieldDef.of("parent_path", FieldType.CHAR).build())
+                .build());
+        RegistryManager mgr = new RegistryManager(defs);
+        String url = FakeJdbc.url("perf-parent-store");
+        FakeJdbc.db(url);
+        try (ConnectionPool pool = new ConnectionPool(url, "", "",
+                PoolConfig.builder().minIdle(1).maxSize(4).evictionPeriodMs(0).build())) {
+            Env mem = Env.bootstrap(mgr.current(), new MemoryStore());
+            Env jdbc = Env.bootstrap(mgr.current(), new JdbcStore(pool));
+            for (Env e : List.of(mem, jdbc)) {
+                int root = e.create("perf.node", Map.of("name", "Root"));
+                int a = e.create("perf.node", Map.of("name", "A", "parent_id", root));
+                int b = e.create("perf.node", Map.of("name", "B", "parent_id", a));
+                e.create("perf.node", Map.of("name", "C", "parent_id", b));
+                e.create("perf.node", Map.of("name", "Other"));
+                e.write("perf.node", List.of(a), Map.of("parent_id", root));
+            }
+            List<List<Object>> domains = List.of(
+                    List.of(List.of("parent_id", "child_of", 1)),
+                    List.of(List.of("parent_id", "child_of", 2)),
+                    List.of(List.of("parent_id", "child_of", List.of(1, 2))),
+                    List.of(List.of("parent_id", "parent_of", 4)),
+                    List.of(List.of("parent_id", "parent_of", 3)),
+                    List.of("&", List.of("parent_id", "child_of", 1),
+                            List.of("name", "!=", "B")));
+            for (List<Object> domain : domains) {
+                eq("parent_store search " + domain,
+                        mem.search("perf.node", domain), jdbc.search("perf.node", domain));
+                eq("parent_store count " + domain,
+                        mem.searchCount("perf.node", Query.of().domain(domain)),
+                        jdbc.searchCount("perf.node", Query.of().domain(domain)));
+            }
         }
     }
 

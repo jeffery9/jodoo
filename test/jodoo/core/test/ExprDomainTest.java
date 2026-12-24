@@ -231,6 +231,51 @@ public class ExprDomainTest {
                 env.search("tree.node", List.of(List.of("name", "child_of", root))));
     }
 
+    @Test("materialized parent_path tracks create, reparent, unlink and rollback with matching hierarchy domains")
+    public void parentStoreMaintainsPathAndFastHierarchy() throws Exception {
+        Fixtures.Runtime rt = Fixtures.base();
+        rt.mgr().addModel(ModelDef.define("dyn", "stored.node")
+                .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("parent_id", FieldType.MANY2ONE).comodel("stored.node").build())
+                .field(FieldDef.of("parent_path", FieldType.CHAR).build())
+                .build());
+        Env env = new Env(rt.reg(), rt.store());
+        int root = env.create("stored.node", Map.of("name", "Root"));
+        int a = env.create("stored.node", Map.of("name", "A", "parent_id", root));
+        int b = env.create("stored.node", Map.of("name", "B", "parent_id", a));
+        int other = env.create("stored.node", Map.of("name", "Other"));
+        eq(env.read("stored.node", root, "parent_path"), root + "/");
+        eq(env.read("stored.node", a, "parent_path"), root + "/" + a + "/");
+        eq(env.read("stored.node", b, "parent_path"), root + "/" + a + "/" + b + "/");
+        eq(env.search("stored.node", List.of(List.of("parent_id", "child_of", root))),
+                List.of(root, a, b));
+        eq(env.search("stored.node", List.of(List.of("parent_id", "parent_of", b))),
+                List.of(root, a, b));
+
+        env.write("stored.node", List.of(a), Map.of("parent_id", other));
+        eq(env.read("stored.node", a, "parent_path"), other + "/" + a + "/");
+        eq(env.read("stored.node", b, "parent_path"), other + "/" + a + "/" + b + "/");
+        eq(env.search("stored.node", List.of(List.of("parent_id", "child_of", root))), List.of(root));
+        eq(env.search("stored.node", List.of(List.of("parent_id", "child_of", other))),
+                List.of(a, b, other));
+        throwsOf(IllegalArgumentException.class, () ->
+                env.write("stored.node", List.of(other), Map.of("parent_id", b)));
+        eq(env.read("stored.node", other, "parent_path"), other + "/");
+
+        throwsOf(IllegalStateException.class, () ->
+                env.inTransaction(() -> {
+                    env.write("stored.node", List.of(a), Map.of("parent_id", root));
+                    throw new IllegalStateException("abort");
+                }));
+        eq(env.read("stored.node", b, "parent_path"), other + "/" + a + "/" + b + "/");
+
+        env.unlink("stored.node", List.of(a));
+        isNull(env.read("stored.node", b, "parent_id"));
+        eq(env.read("stored.node", b, "parent_path"), b + "/");
+        eq(env.search("stored.node", List.of(List.of("parent_id", "child_of", other))),
+                List.of(other));
+    }
+
     @Test("indexed equality domains avoid full scans and stay exact across writes and rollback")
     public void indexedDomainCandidates() throws Exception {
         Fixtures.Runtime fixture = Fixtures.base();

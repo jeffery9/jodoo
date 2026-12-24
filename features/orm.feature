@@ -131,3 +131,9 @@ Feature: ORM queries, computed fields and constraints
     When users in different allowed_company_ids call next_by_code and two stores allocate concurrently
     Then each scope selects its own sequence and every allocated number is unique
     And a rolled-back transaction leaves a number gap rather than reusing a number
+
+  Scenario: Materialized parent_path tracks hierarchy mutations and accelerates child_of and parent_of
+    Given a self-referential model declaring parent_path
+    When I create, reparent, roll back a reparent and unlink a parent node
+    Then parent_path stays consistent for the whole subtree, cycles are rejected
+    And child_of and parent_of domains agree between JDBC and MemoryStore

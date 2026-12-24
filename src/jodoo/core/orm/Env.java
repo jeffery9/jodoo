@@ -293,6 +293,51 @@ public final class Env implements Reader, CallContext {
                 && !model.isProxyField("company_id");
     }
 
+    /** Odoo _parent_store: parent_path plus self-referential parent_id on the same model. */
+    private boolean parentStore(Model m) {
+        return m != null && m.fields.containsKey("parent_path")
+                && m.fields.get("parent_path").type == FieldType.CHAR
+                && m.fields.containsKey("parent_id")
+                && m.fields.get("parent_id").type == FieldType.MANY2ONE
+                && m.name.equals(m.fields.get("parent_id").comodel);
+    }
+
+    private String parentPathBase(String model, Object parentRef) {
+        List<Integer> ids = Values.idsOf(parentRef);
+        if (ids.isEmpty()) return "";
+        Map<String, Object> row = state.cached(model, ids.get(0));
+        if (row == null) row = store.get(model, ids.get(0));
+        if (row == null) return "";
+        Object path = row.get("parent_path");
+        return path == null || String.valueOf(path).isBlank() ? ids.get(0) + "/" : String.valueOf(path);
+    }
+
+    /** Recomputes parent_path for a record and its descendants after a parent move. */
+    private void recomputeParentSubtree(String model, int id, String base) {
+        Map<String, Object> row = state.cached(model, id);
+        if (row == null) row = store.get(model, id);
+        if (row == null) return;
+        String old = row.get("parent_path") == null ? "" : String.valueOf(row.get("parent_path"));
+        String next = base + id + "/";
+        if (!next.equals(old)) {
+            Map<String, Object> updated = new LinkedHashMap<>(row);
+            updated.put("parent_path", next);
+            put(model, id, updated);
+        }
+        if (old.isEmpty() || old.equals(next)) return;
+        for (int other : store.ids(model)) {
+            if (other == id) continue;
+            Map<String, Object> orow = state.cached(model, other);
+            if (orow == null) orow = store.get(model, other);
+            if (orow == null) continue;
+            String opath = orow.get("parent_path") == null ? "" : String.valueOf(orow.get("parent_path"));
+            if (!opath.startsWith(old)) continue;
+            Map<String, Object> updated = new LinkedHashMap<>(orow);
+            updated.put("parent_path", next + opath.substring(old.length()));
+            put(model, other, updated);
+        }
+    }
+
     private boolean enforced() { return acl != null && uid != SUPERUSER_ID; }
     private void checkModel(String model, String mode) {
         if (enforced()) acl.checkModel(this, model, mode);
@@ -544,6 +589,8 @@ public final class Env implements Reader, CallContext {
             int id = store.insertNew(model, row);
             state.undo.add(() -> store.delete(model, id));
             state.forget(model, id);
+            if (parentStore(target))
+                recomputeParentSubtree(model, id, parentPathBase(model, row.get("parent_id")));
             for (FieldDef f : reg.model(model).fields.values())
                 if (f.type == FieldType.MANY2MANY)
                     syncMany2ManyInverse(model, id, f, List.of(), Values.idsOf(row.get(f.name)));
@@ -614,6 +661,20 @@ public final class Env implements Reader, CallContext {
                         else store.put(model, id, snapshot);
                     });
                     state.forget(model, id);
+                }
+            }
+            if (parentStore(modelDef) && changed.contains("parent_id")) {
+                for (Map.Entry<Integer, Map<String, Object>> e : pending.entrySet()) {
+                    Map<String, Object> old = oldSnapshots.get(e.getKey());
+                    if (old == null || java.util.Objects.equals(old.get("parent_id"),
+                            e.getValue().get("parent_id"))) continue;
+                    String oldPath = old.get("parent_path") == null ? ""
+                            : String.valueOf(old.get("parent_path"));
+                    String base = parentPathBase(model, e.getValue().get("parent_id"));
+                    if (!oldPath.isEmpty() && base.startsWith(oldPath))
+                        throw new IllegalArgumentException("cyclic parent hierarchy: "
+                                + model + "#" + e.getKey());
+                    recomputeParentSubtree(model, e.getKey(), base);
                 }
             }
             for (Map.Entry<String, Map<String, Object>> de : split.delegated.entrySet()) {
@@ -774,6 +835,8 @@ public final class Env implements Reader, CallContext {
                         Map<String, Object> updated = new LinkedHashMap<>(row);
                         updated.put(f.name, f.type == FieldType.MANY2ONE ? null : remaining);
                         put(owner, oid, updated);
+                        if (parentStore(reg.model(owner)) && "parent_id".equals(f.name))
+                            recomputeParentSubtree(owner, oid, "");
                         queueTriggers(owner, Set.of(f.name), List.of(oid));
                     }
                 }
