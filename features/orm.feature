@@ -37,3 +37,8 @@ Feature: ORM queries, computed fields and constraints
     And a partner "P2"
     When I search "res.partner" where "id" = "2"
     Then the search returns 1 record
+
+  Scenario: Explicit many2many inverse fields stay symmetric on writes, unlink and rollback
+    Given two many2many models with explicit inverse fields and a document linked to two tags
+    When I remove one tag, write the inverse side, abort a transaction and unlink the document
+    Then both sides stay symmetric and rollback restores the previous links

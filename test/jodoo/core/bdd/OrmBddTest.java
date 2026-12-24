@@ -50,4 +50,48 @@ public class OrmBddTest {
         int p2 = Fixtures.partner(r.env(), "P2");
         eq(r.env().search("res.partner", List.of(List.of("id", "=", p2))), List.of(p2));
     }
+
+    @Test("Given two many2many models with explicit inverse fields and a document linked to two tags; "
+            + "when I remove one tag, write the inverse side, abort a transaction and unlink the document; "
+            + "then both sides stay symmetric and rollback restores the previous links")
+    public void ormSymmetricMany2ManyInverse() throws Exception {
+        jodoo.core.Registry reg = jodoo.core.Registry.compose(1L, List.of(
+                jodoo.core.ModelDef.define("t", "t.tag")
+                        .field(jodoo.core.FieldDef.of("name", jodoo.core.FieldType.CHAR).build())
+                        .field(jodoo.core.FieldDef.of("doc_ids", jodoo.core.FieldType.MANY2MANY)
+                                .comodel("t.doc").inverse("tag_ids").build())
+                        .build(),
+                jodoo.core.ModelDef.define("t", "t.doc")
+                        .field(jodoo.core.FieldDef.of("name", jodoo.core.FieldType.CHAR).build())
+                        .field(jodoo.core.FieldDef.of("tag_ids", jodoo.core.FieldType.MANY2MANY)
+                                .comodel("t.tag").inverse("doc_ids").build())
+                        .build()));
+        jodoo.core.orm.Env env = new jodoo.core.orm.Env(reg, new jodoo.core.MemoryStore());
+        int t1 = env.create("t.tag", Map.of("name", "urgent"));
+        int t2 = env.create("t.tag", Map.of("name", "billing"));
+        int d1 = env.create("t.doc", Map.of("name", "D1", "tag_ids", List.of(t1, t2)));
+        int d2 = env.create("t.doc", Map.of("name", "D2", "tag_ids", List.of(t1)));
+        eq(env.read("t.tag", t1, "doc_ids"), List.of(d1, d2));
+        eq(env.read("t.tag", t2, "doc_ids"), List.of(d1));
+
+        env.write("t.doc", List.of(d1), Map.of("tag_ids", List.of(t2)));
+        eq(env.read("t.tag", t1, "doc_ids"), List.of(d2));
+        eq(env.read("t.tag", t2, "doc_ids"), List.of(d1));
+
+        env.write("t.tag", List.of(t1), Map.of("doc_ids", List.of(d1, d2)));
+        eq(env.read("t.doc", d1, "tag_ids"), List.of(t1, t2));
+        eq(env.read("t.doc", d2, "tag_ids"), List.of(t1));
+
+        throwsOf(IllegalStateException.class, () -> env.inTransaction(() -> {
+            env.write("t.doc", List.of(d1), Map.of("tag_ids", List.of()));
+            throw new IllegalStateException("abort");
+        }));
+        eq(env.read("t.doc", d1, "tag_ids"), List.of(t1, t2));
+        eq(env.read("t.tag", t1, "doc_ids"), List.of(d1, d2));
+        eq(env.read("t.tag", t2, "doc_ids"), List.of(d1));
+
+        env.unlink("t.doc", List.of(d1));
+        eq(env.read("t.tag", t1, "doc_ids"), List.of(d2));
+        eq(env.read("t.tag", t2, "doc_ids"), List.of());
+    }
 }

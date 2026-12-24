@@ -86,6 +86,40 @@ public final class Env {
         putWithOld(model, id, row, store.get(model, id));
     }
 
+    /**
+     * In-row symmetric synchronisation for {@code MANY2MANY} fields that declare an
+     * explicit {@code inverse} on a comodel field pointing back to this model. Writes
+     * go through {@link #put} so the undo log restores both sides on rollback.
+     */
+    private void syncMany2ManyInverse(String model, int id, FieldDef f,
+                                      List<Integer> oldTargets, List<Integer> newTargets) {
+        if (f.inverse == null || f.comodel == null) return;
+        Model comodelDef = reg.model(f.comodel);
+        if (comodelDef == null || comodelDef.abstractModel) return;
+        FieldDef inv = comodelDef.fields.get(f.inverse);
+        if (inv == null || inv.type != FieldType.MANY2MANY || !model.equals(inv.comodel)) return;
+        Set<Integer> prev = new LinkedHashSet<>(oldTargets);
+        Set<Integer> next = new LinkedHashSet<>(newTargets);
+        for (int target : next)
+            if (!prev.contains(target)) adjustMany2ManyInverse(f.comodel, target, inv.name, id, true);
+        for (int target : prev)
+            if (!next.contains(target)) adjustMany2ManyInverse(f.comodel, target, inv.name, id, false);
+    }
+
+    private void adjustMany2ManyInverse(String model, int id, String field, int peer, boolean add) {
+        Map<String, Object> row = store.get(model, id);
+        if (row == null) return;
+        List<Integer> vals = new ArrayList<>(Values.idsOf(row.get(field)));
+        if (add ? vals.contains(peer) : !vals.contains(peer)) return;
+        if (add) vals.add(peer);
+        else vals.remove(Integer.valueOf(peer));
+        vals.sort(Integer::compareTo);
+        Map<String, Object> updated = new LinkedHashMap<>(row);
+        updated.put(field, vals);
+        put(model, id, updated);
+        queueTriggers(model, Set.of(field), List.of(id));
+    }
+
     private Map<String, Object> undoSnapshot(Map<String, Object> old) {
         if (old == null || store.immutableRows()) return old;
         return new LinkedHashMap<>(old);
@@ -363,6 +397,9 @@ public final class Env {
             validateRequired(model, row);
             int id = (Integer) row.get("id");
             put(model, id, row);
+            for (FieldDef f : reg.model(model).fields.values())
+                if (f.type == FieldType.MANY2MANY)
+                    syncMany2ManyInverse(model, id, f, List.of(), Values.idsOf(row.get(f.name)));
             checkCreate(model, id);
             Set<String> changed = new HashSet<>(row.keySet());
             changed.addAll(split.proxyFields);
@@ -397,6 +434,10 @@ public final class Env {
                             Map<String, Object> updated = new LinkedHashMap<>(row);
                             updated.put(f.name, v);
                             putWithOld(model, id, updated, row);
+                            if (f.type == FieldType.MANY2MANY)
+                                syncMany2ManyInverse(model, id, f,
+                                        Values.idsOf(row.get(f.name)),
+                                        Values.idsOf(updated.get(f.name)));
                             changed.add(f.name);
                         }
                     }

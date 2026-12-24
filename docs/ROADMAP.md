@@ -8,7 +8,7 @@
 
 ## 0. Evaluation Baseline
 
-Current baseline: **641 Java PASS / 96 JS PASS / 0 FAIL**, 102 Java production sources, 26 `.feature` specifications, 70 test Java sources, 15 mechanism documents (`docs/README.md` §3 is empty). Implemented mechanisms cover declaration composition, inheritance and method-layer chains, ORM, computed-field dependencies and backend value propagation, meta-model, xmlid, module lifecycle, IR (`ir.ui.view`, `ir.ui.menu`, `ir.actions*`, `ir.attachment`), Odoo base `res.*`, three-layer access control (`ir.model.access`, field groups, `ir.rule`), bounded HTTP server, durable multi-instance cron worker pool, explicit HTTP/cron worker roles, lock-free `MemoryStore` with immutable copy-on-write rows and `(model, field)` equality indexes, JDBC `Store` and `ConnectionPool` with generation-scoped bootstrap settlement, batched reads and parameterised JSONB candidate lookups, precomputed write-time tables in `Registry`, properties-based startup configuration, the `./run-server.sh` host entry point, cross-VM registry generation synchronization over a shared `Store` with optional PostgreSQL `LISTEN/NOTIFY` wakeup, the Odoo-style `web` addon and webclient with SDK/Runtime/App layering and OWCS identity surfaces, external compiled Java addon packages, AGPL-3.0 licensing, and security/SQL-injection hardening.
+Current baseline: **642 Java PASS / 96 JS PASS / 0 FAIL**, 102 Java production sources, 26 `.feature` specifications, 70 test Java sources, 15 mechanism documents (`docs/README.md` §3 is empty). Implemented mechanisms cover declaration composition, inheritance and method-layer chains, ORM, computed-field dependencies and backend value propagation, meta-model, xmlid, module lifecycle, IR (`ir.ui.view`, `ir.ui.menu`, `ir.actions*`, `ir.attachment`), Odoo base `res.*`, three-layer access control (`ir.model.access`, field groups, `ir.rule`), bounded HTTP server, durable multi-instance cron worker pool, explicit HTTP/cron worker roles, lock-free `MemoryStore` with immutable copy-on-write rows and `(model, field)` equality indexes, JDBC `Store` and `ConnectionPool` with generation-scoped bootstrap settlement, batched reads and parameterised JSONB candidate lookups, precomputed write-time tables in `Registry`, properties-based startup configuration, the `./run-server.sh` host entry point, cross-VM registry generation synchronization over a shared `Store` with optional PostgreSQL `LISTEN/NOTIFY` wakeup, the Odoo-style `web` addon and webclient with SDK/Runtime/App layering and OWCS identity surfaces, external compiled Java addon packages, AGPL-3.0 licensing, and security/SQL-injection hardening.
 
 `scripts/bench_vs_odoo.py` + `docs/BENCHMARK.md` provide a repeatable live-server comparison against Odoo 19 on an aligned dynamic model: jodoo's in-memory store is 1.4–3.5x faster on CRUD/domain evaluation, and after R13 `JdbcStore` is within ~1.2–2.1x of Odoo 19 on five of six operations (45–342x faster than its pre-R13 baseline). R2 reduced memory-store batch unlink from 0.564 ms to 0.245 ms; R1 removed full-row defensive copies on reads and lowered steady-state `jodoo-mem` `search_read_limit_100` / `search_count` to ~0.34 / ~0.23 ms; the remaining JDBC `unlink_batch_10` gap (~10 ms) is dominated by per-record `store.ids` scans in `Env.unlinkCascade`.
 
@@ -31,7 +31,7 @@ Recommendations are prioritized along three dimensions rather than by feature co
 | R4 | Push domain / `rank` / `order` down to SQL in `JdbcStore` | Performance | P1 | Partially addressed | `JdbcStore.java` `indexLookup`, `Env.java` `unlinkCascade`, `ConnectionPoolTest.jdbcFieldIndexPushdown`, `BENCHMARK.md` §3 | Medium |
 | R5 | Merge incremental declarations for the same model in `dynamicDefs`, or implement incremental `compose` | Performance | P2 | Open | `RegistryManager.java` `setModuleDefs`/`publish`; measured 425 µs/generation | Medium |
 | R6 | Complete cross-model dot-path dependency triggering | Semantics | P1 | Closed | `Registry.java` `addCrossTriggers`/`addRankEdges`; `features/orm.feature`; `ComputeDependencyTest.java` | Low |
-| R7 | Synchronize inverse sides of `MANY2MANY` relations | Semantics | P2 | Open | `AGENTS.md` §5 (`MANY2MANY` inverse bullet) | Medium |
+| R7 | Synchronize inverse sides of `MANY2MANY` relations | Semantics | P2 | Closed | `Env.java` `syncMany2ManyInverse`, `features/orm.feature`, `OrmBddTest.ormSymmetricMany2ManyInverse` | Medium |
 | R8 | Apply `ondelete` cascading cleanup of user data on module uninstall | Semantics | P2 | Partially addressed | `ModuleManager.java` `uninstall` removes owned-model and data rows; `AGENTS.md` §5 (module uninstall bullet) | Medium |
 | R9 | Define the insertion point and boundaries for ACL / record rules | Semantics | P2 | Closed | `AGENTS.md` §3 invariant 22; `features/access_control.feature`; `AclService.java`, `AccessControlBddTest.java`, `AclServiceTest.java` | High |
 | R10 | Define cooperative semantics between `Env` and JDBC transactions | Semantics | P2 | Open | `AGENTS.md` §5 (`JdbcStore`/`Env` transaction bullet) | High |
@@ -106,12 +106,12 @@ Remaining gaps below are explicitly documented in `AGENTS.md` §5. R6 and R9 are
 - **Implemented state**: `Registry.addCrossTriggers` and `addRankEdges` parse multi-hop `m2o` dotted `depends` paths such as `partner_id.name`, register reverse `m2o` cross-triggers and rank edges, and reject dependency cycles during `Registry.compose`; onchange evaluation of dotted paths is also covered.
 - **Evidence**: `features/orm.feature` ("Computed fields follow dotted dependencies across related models"), `features/webclient.feature` (onchange dotted paths), `ComputeDependencyTest.java`, `ComputeConstraintTest.java`.
 
-### R7 Symmetric `MANY2MANY` Inverse Synchronization (P2)
+### R7 Symmetric `MANY2MANY` Inverse Synchronization (Closed)
 
-- **Current state**: `MANY2MANY` is stored as an in-row id list and does not automatically maintain an inverse field (`AGENTS.md` §5 (`MANY2MANY` inverse bullet)).
-- **Recommendation**: specify `relation` / `column1` / `column2` / `inverse` semantics on `FieldDef`, or introduce a relation table maintained symmetrically on both sides by `Env` together with `ondelete`; decide at the same time whether `m2m` fields remain directly readable from `Store` rows.
-- **Trade-off**: a relation table is closer to Odoo and easier to index, but changes the "DDL-free generic per-row map" storage convention; in-row symmetric synchronization is a smaller change but cannot support large-scale relation queries. Define the boundary before implementing.
-- **Acceptance**: add scenarios to `features/orm.feature` covering additions/deletions on both sides, `unlink` with `SET_NULL`/`CASCADE`, idempotence, and transaction rollback.
+- **Boundary**: `MANY2MANY` remains an in-row sorted id list in the JSONB-style `Store`; symmetric inverse synchronisation is opt-in for fields declaring an explicit `inverse` on a comodel `MANY2MANY` field pointing back to the owner model. No relation table or per-model DDL is introduced, and `unlink` continues to rely on `Registry.incomingReferences` with `SET_NULL`/`CASCADE`.
+- **Implemented**: `Env.syncMany2ManyInverse` computes added/removed target ids on `create` and `write`, then calls `Env.adjustMany2ManyInverse` which updates the inverse id list idempotently in sorted order through `Env.put` (so `Env` undo restores both sides on rollback) and queues compute/constraint triggers. Fields without an explicit `inverse` keep their existing one-directional semantics.
+- **Evidence**: `features/orm.feature` ("Explicit many2many inverse fields stay symmetric on writes, unlink and rollback") + `OrmBddTest.ormSymmetricMany2ManyInverse` cover additions and removals from both sides, idempotence, rollback and `unlink`; full suite 642 Java / 96 JS PASS.
+- **Remaining**: `relation` / `column1` / `column2` relation-table semantics for very large relation sets remain outside this in-row boundary.
 
 ### R8 Module Uninstall Data Cleanup Semantics (P2, Partially Addressed)
 
@@ -158,7 +158,7 @@ The following directions conflict with the project's positioning or existing inv
 2. **Serializing Java method bodies into the `ir.model*` meta-model**: violates invariant 11; compute rules should continue through the `Expr` DSL, and business methods are injected as in-process `Method` functions.
 3. **Writing business models such as sales/purchase/inventory into `src/jodoo/core/`**: violates invariant 6; `sale.order` in `Fixtures` is a test fixture only.
 4. **Bypassing `Env` to write `Store` directly or skipping the undo log for performance**: violates invariants 4, 6, and 9; indexes and query pushdown must remain consistent within the `Env` transaction boundary.
-5. **Adding implicit permission filtering to `Env` outside `AclService` and invariant 22**: would invalidate the semantic baseline of the existing 641 Java / 96 JS test cases and make it hard to prove that no bypass path exists.
+5. **Adding implicit permission filtering to `Env` outside `AclService` and invariant 22**: would invalidate the semantic baseline of the existing 642 Java / 96 JS test cases and make it hard to prove that no bypass path exists.
 
 ---
 
@@ -168,7 +168,7 @@ The following directions conflict with the project's positioning or existing inv
 | :--- | :--- | :--- |
 | Stage A (P0) | R13, R2, R1 (closed) | `Env.bootstrap` store-call count and JdbcStore per-RPC latency materially reduced in `docs/BENCHMARK.md`; read/write path magnitudes reduced; all existing 640 Java / 96 JS cases pass plus new concurrency, backfill, precomputation-consistency and immutable-row cases |
 | Stage B (P1) | R3 (closed), R4 (partially addressed), R12 (in-repo regression part) | Domain-evaluation and SQL-pushdown equivalence comparisons pass, including `SqlInjectionBddTest`; repeatable performance-regression cases record relative gains |
-| Stage C (P2) | R5, R7, R8, R10, R11 | Each item starts with a `.feature` specification and invariant where needed, then follows the TDD red→green→refactor loop; package migration has no cycles and passes full regression |
+| Stage C (P2) | R5, R8, R10, R11 (R7 closed) | Each item starts with a `.feature` specification and invariant where needed, then follows the TDD red→green→refactor loop; package migration has no cycles and passes full regression |
 | Stage D (P3) | R12 (completion) | `docs/README.md` §3 stays empty and §2 registers the complete mechanism document set; repeatable performance-regression cases and `docs/BENCHMARK.md` remain current |
 
 **Unified gates** (following `AGENTS.md` §4.1):
