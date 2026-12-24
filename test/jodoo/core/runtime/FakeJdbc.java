@@ -261,7 +261,7 @@ public final class FakeJdbc {
                 if (sql.contains("regexp_replace")) {
                     double expected = ((Number) params[3]).doubleValue();
                     match = val instanceof Number || val instanceof Boolean || val instanceof String;
-                    if (match) match = Double.compare(jodoo.core.Values.num(val), expected) == 0;
+                    if (match) match = Double.compare(jodoo.core.expr.Values.num(val), expected) == 0;
                 } else if (sql.contains("IS NULL")) {
                     match = val == null;
                 } else {

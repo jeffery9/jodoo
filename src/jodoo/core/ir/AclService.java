@@ -1,10 +1,10 @@
 package jodoo.core.ir;
 
-import jodoo.core.Domain;
+import jodoo.core.expr.Domain;
 import jodoo.core.FieldDef;
 import jodoo.core.Json;
 import jodoo.core.Model;
-import jodoo.core.Values;
+import jodoo.core.expr.Values;
 import jodoo.core.meta.MetaModelDefs;
 import jodoo.core.orm.AccessControl;
 import jodoo.core.orm.AccessError;

@@ -1,9 +1,9 @@
 package jodoo.core.module;
 
 import jodoo.core.Call;
-import jodoo.core.Expr;
+import jodoo.core.expr.Expr;
 import jodoo.core.Method;
-import jodoo.core.Values;
+import jodoo.core.expr.Values;
 import jodoo.core.orm.AccessControl;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.Query;

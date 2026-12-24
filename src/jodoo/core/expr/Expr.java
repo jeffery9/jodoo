@@ -1,6 +1,4 @@
-package jodoo.core;
-
-import jodoo.core.orm.Env;
+package jodoo.core.expr;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -15,7 +13,7 @@ public final class Expr {
     private Expr() {}
 
     @FunctionalInterface
-    public interface Node { Object eval(Env env, String model, int id); }
+    public interface Node { Object eval(Reader env, String model, int id); }
 
     public static Node parse(String src) {
         Parser p = new Parser(src);

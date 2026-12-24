@@ -35,7 +35,7 @@ Recommendations are prioritized along three dimensions rather than by feature co
 | R8 | Apply `ondelete` cascading cleanup of user data on module uninstall | Semantics | P2 | Closed | `ModuleManager.java` `uninstall`, `features/modules.feature`, `ModulesBddTest.uninstallPropagatesOndeleteToExternalReferences` | Medium |
 | R9 | Define the insertion point and boundaries for ACL / record rules | Semantics | P2 | Closed | `AGENTS.md` §3 invariant 22; `features/access_control.feature`; `AclService.java`, `AccessControlBddTest.java`, `AclServiceTest.java` | High |
 | R10 | Define cooperative semantics between `Env` and JDBC transactions | Semantics | P2 | Partially addressed | `Store.java` `Tx`/`openTransaction`, `Env.java` `begin`/`commit`/`rollback`, `JdbcStore.java` `JdbcTx`, `ConnectionPool.java`, `PooledConnection.java`, `features/orm.feature`, `ConnectionPoolTest.jdbcTransactionIsolationWithEnv`, `OrmBddTest.ormJdbcTransactionBoundary` | High |
-| R11 | Complete the target package migration in `AGENTS.md` §6.1 and remove transitional bidirectional coupling | Engineering | P2 | Open | `AGENTS.md` §6.1 | Medium |
+| R11 | Complete the target package migration in `AGENTS.md` §6.1 and remove transitional bidirectional coupling | Engineering | P2 | Partially addressed | `AGENTS.md` §6.1, `src/jodoo/core/expr/` (`Expr`, `Domain`, `Values`, `Reader`), `Env implements Reader` | Medium |
 | R12 | Add repeatable in-repo performance regression cases (mechanism document set complete) | Engineering | P3 | Closed | `PerformanceRegressionTest.java`, `TestSuite.java`, `BENCHMARK.md`, `scripts/bench_vs_odoo.py`; `docs/README.md` §3 empty | Low |
 
 ---
@@ -133,11 +133,11 @@ Remaining gaps below are explicitly documented in `AGENTS.md` §5. R6 and R9 are
 
 ## 4. Engineering Recommendations (P2–P3)
 
-### R11 Target Package Migration and Coupling Removal (P2)
+### R11 Target Package Migration and Coupling Removal (P2, Partially Addressed)
 
-- **Current state**: the root-package classes `Expr/Domain/Values/Registry/Call/RpcServer` have not been migrated and have transitional bidirectional references with `orm`; `Env.flush` calling `Expr.parse` directly and `MetaModel` calling `orm.Env` directly are legacy couplings from stages 0/4 (`AGENTS.md` §6.1).
-- **Recommendation**: migrate incrementally in the order `meta → orm → expr → runtime → http`, removing one reverse import at a time via SPI or unidirectional interfaces, and run a full regression after each migration; retain the admission rules "no mutable global state", "mirrored test packages", and "one `*Test.java` per subsystem".
-- **Acceptance**: after each migration, `./run-tests.sh` passes and no reverse cross-package imports remain; update `AGENTS.md` §2 and §6.1 class maps.
+- **Current state**: `Expr`, `Domain`, `Values` and the new read-only `Reader` contract now live in `jodoo.core.expr`; `Env implements expr.Reader`, so the `expr → orm` reverse import is gone and `orm → expr` is one-way. The root-package `Registry`/`RegistryManager`, `Call`/`CrudMethods`/`Store`/`MemoryStore`, `BootstrapLedger` and `Json`/`RpcServer` have not migrated; `MetaModel` calling `orm.Env` remains a legacy coupling (`AGENTS.md` §6.1).
+- **Evidence**: `./run-tests.sh` passes with 648 Java / 96 JS cases and 0 failures after the mechanical package rewrite across `src/`, `test/`, `addons/` and `host/`; `AGENTS.md` §2 and §6.1 class maps and dependency directions updated.
+- **Remaining**: migrate `meta` root classes with an SPI replacing `MetaModel → orm.Env`, then `runtime` (`Call`/`CrudMethods`/`Store`/`MemoryStore`/`BootstrapLedger`) and `http` (`Json`/`RpcServer`), running a full regression after each step.
 
 ### R12 Repeatable In-Repo Performance Regression Cases (P3, Closed)
 
@@ -165,7 +165,7 @@ The following directions conflict with the project's positioning or existing inv
 | :--- | :--- | :--- |
 | Stage A (P0) | R13, R2, R1 (closed) | `Env.bootstrap` store-call count and JdbcStore per-RPC latency materially reduced in `docs/BENCHMARK.md`; read/write path magnitudes reduced; all existing 640 Java / 96 JS cases pass plus new concurrency, backfill, precomputation-consistency and immutable-row cases |
 | Stage B (P1) | R3, R12 (closed), R4 (partially addressed) | Domain-evaluation and SQL-pushdown equivalence comparisons pass, including `SqlInjectionBddTest` and `PerformanceRegressionTest.jdbcAndMemoryDomainEquivalence`; deterministic store-call regressions pass in `PerformanceRegressionTest.storeCallBounds` |
-| Stage C (P2) | R11 (R10, R5 partially addressed, R7, R8 closed) | Each item starts with a `.feature` specification and invariant where needed, then follows the TDD red→green→refactor loop; package migration has no cycles and passes full regression |
+| Stage C (P2) | R10, R11, R5 (partially addressed), R7, R8 (closed) | Each item starts with a `.feature` specification and invariant where needed, then follows the TDD red→green→refactor loop; package migration has no cycles and passes full regression |
 | Stage D (P3) | R12 (closed) | `docs/README.md` §3 stays empty and §2 registers the complete mechanism document set; repeatable performance-regression cases and `docs/BENCHMARK.md` remain current |
 
 **Unified gates** (following `AGENTS.md` §4.1):

@@ -1,6 +1,8 @@
-package jodoo.core;
+package jodoo.core.expr;
 
-import jodoo.core.orm.Env;
+import jodoo.core.FieldDef;
+import jodoo.core.FieldType;
+import jodoo.core.Model;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -10,19 +12,19 @@ import java.util.List;
 public final class Values {
     private Values() {}
 
-    public static Object scalar(Env env, String model, int id, String field) {
+    public static Object scalar(Reader env, String model, int id, String field) {
         List<Object> found = path(env, model, id, field);
         return found.isEmpty() ? null : found.get(0);
     }
 
     /** Returns all values reachable along a dot path; relational hops any-match. */
-    public static List<Object> path(Env env, String model, int id, String path) {
+    public static List<Object> path(Reader env, String model, int id, String path) {
         List<Object> current = List.of(id);
         String curModel = model;
         String[] segs = path.split("\\.");
         for (int i = 0; i < segs.length; i++) {
             String seg = segs[i];
-            Model m = env.reg.model(curModel);
+            Model m = env.model(curModel);
             if (m == null) return List.of();
             boolean pseudoId = i == 0 && "id".equals(seg);
             FieldDef f = pseudoId ? null : m.fields.get(seg);

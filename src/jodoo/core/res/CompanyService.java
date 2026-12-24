@@ -1,6 +1,6 @@
 package jodoo.core.res;
 
-import jodoo.core.Values;
+import jodoo.core.expr.Values;
 import jodoo.core.orm.Env;
 
 import java.util.Collection;

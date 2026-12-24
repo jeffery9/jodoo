@@ -135,7 +135,7 @@ public class ComputeConstraintTest {
                             return c.superWith(vals);
                         })
                         .method("action_bump", (c, a) -> c.write(
-                                Map.of("qty", jodoo.core.Values.num(c.get("qty")) + 1)))
+                                Map.of("qty", jodoo.core.expr.Values.num(c.get("qty")) + 1)))
                         .method("action_read", (c, a) -> c.read("name", "qty"))
                         .method("action_clone", (c, a) -> c.create(Map.of("name", "Clone")))
                         .method("action_remove", (c, a) -> c.unlink())

@@ -4,14 +4,15 @@ import jodoo.core.BootstrapLedger;
 import jodoo.core.Call;
 import jodoo.core.Constraint;
 import jodoo.core.CrudMethods;
-import jodoo.core.Domain;
-import jodoo.core.Expr;
+import jodoo.core.expr.Domain;
+import jodoo.core.expr.Expr;
+import jodoo.core.expr.Reader;
 import jodoo.core.FieldDef;
 import jodoo.core.FieldType;
 import jodoo.core.Model;
 import jodoo.core.Registry;
 import jodoo.core.Store;
-import jodoo.core.Values;
+import jodoo.core.expr.Values;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -27,7 +28,7 @@ import java.util.Set;
  * Runtime environment pinned to one Registry generation. All writes queue
  * dependency triggers and constraints; flush() settles computes in rank order.
  */
-public final class Env {
+public final class Env implements Reader {
     /** Odoo SUPERUSER_ID: bypasses all model, field and record access controls. */
     public static final int SUPERUSER_ID = 1;
 
@@ -294,6 +295,9 @@ public final class Env {
             default -> false;
         };
     }
+
+    /** Read-only metadata lookup required by {@link Reader}. */
+    @Override public Model model(String name) { return reg.model(name); }
 
     public Object readRaw(String model, int id, String field) {
         if (state.has(model, id)) {

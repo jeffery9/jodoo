@@ -8,7 +8,7 @@ import jodoo.core.Registry;
 import jodoo.core.RegistryManager;
 import jodoo.core.Store;
 import jodoo.core.MemoryStore;
-import jodoo.core.Values;
+import jodoo.core.expr.Values;
 
 import java.util.ArrayList;
 import java.util.List;

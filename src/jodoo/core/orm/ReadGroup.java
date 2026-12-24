@@ -1,7 +1,7 @@
 package jodoo.core.orm;
 
 import jodoo.core.FieldDef;
-import jodoo.core.Values;
+import jodoo.core.expr.Values;
 
 import java.util.ArrayList;
 import java.util.Comparator;

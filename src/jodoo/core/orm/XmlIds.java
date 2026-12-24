@@ -1,7 +1,7 @@
 package jodoo.core.orm;
 
 import jodoo.core.Model;
-import jodoo.core.Values;
+import jodoo.core.expr.Values;
 
 import java.time.Instant;
 import java.util.ArrayList;

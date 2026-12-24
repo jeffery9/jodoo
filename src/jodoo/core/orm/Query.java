@@ -1,9 +1,9 @@
 package jodoo.core.orm;
 
-import jodoo.core.Domain;
+import jodoo.core.expr.Domain;
 import jodoo.core.Model;
 import jodoo.core.Registry;
-import jodoo.core.Values;
+import jodoo.core.expr.Values;
 
 import java.util.ArrayList;
 import java.util.Collection;

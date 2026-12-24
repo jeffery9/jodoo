@@ -180,7 +180,7 @@ public class ServerActionBddTest {
                 () -> IrAdmin.validateAndWrite(env, IrDefs.IR_ACTIONS_SERVER,
                         List.of(chain), Map.of("child_ids", List.of(chain))))
                 .getMessage().contains("cycle"));
-        eq(jodoo.core.Values.idsOf(env.read(IrDefs.IR_ACTIONS_SERVER, chain, "child_ids")),
+        eq(jodoo.core.expr.Values.idsOf(env.read(IrDefs.IR_ACTIONS_SERVER, chain, "child_ids")),
                 List.of(leaf));
     }
 

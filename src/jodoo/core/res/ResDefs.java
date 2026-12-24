@@ -716,7 +716,7 @@ public final class ResDefs {
     /** Returns ids of the partner's bank accounts. */
     public static List<Integer> bankIds(Env env, int partnerId) {
         Object v = env.read(RES_PARTNER, partnerId, "bank_ids");
-        return v instanceof List<?> l ? jodoo.core.Values.idsOf(l) : List.of();
+        return v instanceof List<?> l ? jodoo.core.expr.Values.idsOf(l) : List.of();
     }
 
     /** Returns model,name pairs for all res.* declarations. */

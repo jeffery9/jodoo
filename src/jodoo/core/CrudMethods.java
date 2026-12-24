@@ -1,5 +1,6 @@
 package jodoo.core;
 
+import jodoo.core.expr.Values;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.Query;
 

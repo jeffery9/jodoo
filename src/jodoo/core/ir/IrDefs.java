@@ -277,7 +277,7 @@ public final class IrDefs {
                 .field(FieldDef.of("mimetype", FieldType.CHAR).readonly(true).build())
                 .field(FieldDef.of("index_content", FieldType.TEXT).readonly(true).build())
                 .method("generate_access_token", (c, a) -> AttachmentService.generateAccessTokens(
-                        c.env, a.length > 0 ? jodoo.core.Values.idsOf(a[0]) : c.ids))
+                        c.env, a.length > 0 ? jodoo.core.expr.Values.idsOf(a[0]) : c.ids))
                 .method("create_unique", (c, a) -> AttachmentService.createUnique(
                         c.env, a.length > 0 ? asMap(a[0]) : java.util.Map.of()))
                 .build();

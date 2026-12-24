@@ -1,8 +1,8 @@
 package jodoo.core.test;
 
-import jodoo.core.Domain;
+import jodoo.core.expr.Domain;
 import jodoo.core.orm.Env;
-import jodoo.core.Expr;
+import jodoo.core.expr.Expr;
 import jodoo.core.Registry;
 
 import java.util.List;

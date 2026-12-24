@@ -73,7 +73,7 @@ public class InheritanceTest {
                         .field(FieldDef.of("qty", FieldType.INTEGER).defaultValue(1).build())
                         .method("_positive", (c, a) -> {
                             for (int id : c.ids)
-                                if (jodoo.core.Values.num(c.env.read(c.model.name, id, "qty")) < 0)
+                                if (jodoo.core.expr.Values.num(c.env.read(c.model.name, id, "qty")) < 0)
                                     throw new IllegalArgumentException("negative qty");
                             return true;
                         })
@@ -179,7 +179,7 @@ public class InheritanceTest {
                 "login", "admin", "name", "Administrator", "email", "admin@example.com"));
         Object link = env.read("res.users", u, "partner_id");
         notNull(link);
-        int p = jodoo.core.Values.idsOf(link).get(0);
+        int p = jodoo.core.expr.Values.idsOf(link).get(0);
         eq(rt.store().ids("res.partner"), List.of(p));
         eq(env.read("res.partner", p, "name"), "Administrator");
         eq(env.read("res.users", u, "name"), "Administrator");
@@ -192,7 +192,7 @@ public class InheritanceTest {
     public void writeDelegatesToParent() throws Exception {
         Env env = rt.env();
         int u = env.create("res.users", Map.of("login", "admin", "name", "Admin"));
-        int p = jodoo.core.Values.idsOf(env.read("res.users", u, "partner_id")).get(0);
+        int p = jodoo.core.expr.Values.idsOf(env.read("res.users", u, "partner_id")).get(0);
         env.write("res.users", List.of(u), Map.of("email", "new@example.com", "login", "root"));
         eq(env.read("res.partner", p, "email"), "new@example.com");
         eq(env.read("res.users", u, "email"), "new@example.com");
@@ -243,8 +243,8 @@ public class InheritanceTest {
         Env env = new Env(reg, rt.store());
         int a = env.create("t.account", Map.of(
                 "login", "alice", "name", "Alice", "org_name", "Acme", "code", "O-1"));
-        int person = jodoo.core.Values.idsOf(env.read("t.account", a, "person_id")).get(0);
-        int org = jodoo.core.Values.idsOf(env.read("t.account", a, "org_id")).get(0);
+        int person = jodoo.core.expr.Values.idsOf(env.read("t.account", a, "person_id")).get(0);
+        int org = jodoo.core.expr.Values.idsOf(env.read("t.account", a, "org_id")).get(0);
         eq(env.read("t.person", person, "name"), "Alice");
         eq(env.read("t.org", org, "org_name"), "Acme");
         eq(env.read("t.account", a, "code"), "O-1");
@@ -293,7 +293,7 @@ public class InheritanceTest {
         Registry reg = Registry.compose(1L, defs);
         Env env = new Env(reg, rt.store());
         int c = env.create("t.child", Map.of("email", "a@b.c"));
-        int b = jodoo.core.Values.idsOf(env.read("t.child", c, "base_id")).get(0);
+        int b = jodoo.core.expr.Values.idsOf(env.read("t.child", c, "base_id")).get(0);
         eq(env.read("t.child", c, "x_email_len"), 5);
         eq(env.search("t.child", List.of(List.of("email", "=", "a@b.c"))), List.of(c));
 

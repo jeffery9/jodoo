@@ -62,13 +62,13 @@ public final class ResModelTest {
         eq(FieldType.parse("image"), FieldType.IMAGE);
         eq(FieldType.parse("datetime"), FieldType.DATETIME);
         eq(FieldType.parse("json"), FieldType.JSON);
-        eq(jodoo.core.Values.coerce(html, "<p>hi</p>"), "<p>hi</p>");
-        eq(jodoo.core.Values.coerce(bin, "YWJj"), "YWJj");
-        eq(jodoo.core.Values.coerce(img, "YWJj"), "YWJj");
-        eq(jodoo.core.Values.coerce(dt, "2026-01-01 12:00:00"), "2026-01-01 12:00:00");
-        eq(jodoo.core.Values.coerce(json, Map.of("a", 1)), Map.of("a", 1));
-        isTrue(jodoo.core.Values.compatible(FieldType.JSON, List.of(1, 2)));
-        isFalse(jodoo.core.Values.compatible(FieldType.DATETIME, 123));
+        eq(jodoo.core.expr.Values.coerce(html, "<p>hi</p>"), "<p>hi</p>");
+        eq(jodoo.core.expr.Values.coerce(bin, "YWJj"), "YWJj");
+        eq(jodoo.core.expr.Values.coerce(img, "YWJj"), "YWJj");
+        eq(jodoo.core.expr.Values.coerce(dt, "2026-01-01 12:00:00"), "2026-01-01 12:00:00");
+        eq(jodoo.core.expr.Values.coerce(json, Map.of("a", 1)), Map.of("a", 1));
+        isTrue(jodoo.core.expr.Values.compatible(FieldType.JSON, List.of(1, 2)));
+        isFalse(jodoo.core.expr.Values.compatible(FieldType.DATETIME, 123));
     }
 
     // ---------- res.partner ----------

@@ -1,6 +1,6 @@
 package jodoo.core.ir;
 
-import jodoo.core.Values;
+import jodoo.core.expr.Values;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.Query;
 import jodoo.core.orm.XmlIds;

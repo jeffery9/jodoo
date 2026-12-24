@@ -1,6 +1,6 @@
-package jodoo.core;
+package jodoo.core.expr;
 
-import jodoo.core.orm.Env;
+import jodoo.core.Store;
 
 import java.util.Collection;
 import java.util.HashSet;
@@ -13,12 +13,12 @@ import java.util.regex.Pattern;
 public final class Domain {
     private Domain() {}
 
-    public static boolean match(Env env, String model, int id, List<Object> tokens) {
+    public static boolean match(Reader env, String model, int id, List<Object> tokens) {
         if (tokens == null || tokens.isEmpty()) return true;
         return parse(tokens, 0, env, model, id).value();
     }
 
-    private static Res parse(List<Object> t, int pos, Env env, String model, int id) {
+    private static Res parse(List<Object> t, int pos, Reader env, String model, int id) {
         if (pos >= t.size()) throw new IllegalArgumentException("unexpected end of domain");
         Object head = t.get(pos);
         if ("&".equals(head)) {
@@ -41,7 +41,7 @@ public final class Domain {
         return new Res(leaf(env, model, id, String.valueOf(arr[0]), String.valueOf(arr[1]), arr[2]), pos + 1);
     }
 
-    private static boolean leaf(Env env, String model, int id, String field, String op, Object expected) {
+    private static boolean leaf(Reader env, String model, int id, String field, String op, Object expected) {
         List<Object> vals = Values.path(env, model, id, field);
         return switch (op) {
             case "=", "==" -> vals.stream().anyMatch(v -> eq(v, expected));

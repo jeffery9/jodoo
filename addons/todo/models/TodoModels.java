@@ -3,7 +3,7 @@ package jodoo.addons.todo.models;
 import jodoo.core.Call;
 import jodoo.core.FieldDef;
 import jodoo.core.FieldType;
-import jodoo.core.Values;
+import jodoo.core.expr.Values;
 import jodoo.core.module.AddonCode;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.Query;

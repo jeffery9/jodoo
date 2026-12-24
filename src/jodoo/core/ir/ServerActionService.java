@@ -1,6 +1,6 @@
 package jodoo.core.ir;
 
-import jodoo.core.Expr;
+import jodoo.core.expr.Expr;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.XmlIds;
 

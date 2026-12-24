@@ -4,7 +4,7 @@ import jodoo.core.orm.Env;
 import jodoo.core.FieldDef;
 import jodoo.core.FieldType;
 import jodoo.core.Json;
-import jodoo.core.Values;
+import jodoo.core.expr.Values;
 
 import java.util.List;
 import java.util.Map;

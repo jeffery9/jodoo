@@ -2,7 +2,7 @@ package jodoo.core.orm;
 
 import jodoo.core.FieldDef;
 import jodoo.core.Model;
-import jodoo.core.Values;
+import jodoo.core.expr.Values;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -92,7 +92,7 @@ public final class RecordSet {
 
     public RecordSet filteredDomain(List<Object> domain) {
         List<Integer> out = new ArrayList<>();
-        for (int id : ids) if (jodoo.core.Domain.match(env, model, id, domain)) out.add(id);
+        for (int id : ids) if (jodoo.core.expr.Domain.match(env, model, id, domain)) out.add(id);
         return new RecordSet(env, model, out);
     }
 
