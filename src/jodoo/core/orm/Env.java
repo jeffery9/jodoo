@@ -1,9 +1,9 @@
 package jodoo.core.orm;
 
 import jodoo.core.runtime.BootstrapLedger;
-import jodoo.core.runtime.Call;
+import jodoo.core.orm.Call;
 import jodoo.core.meta.Constraint;
-import jodoo.core.runtime.CrudMethods;
+import jodoo.core.orm.CrudMethods;
 import jodoo.core.expr.Domain;
 import jodoo.core.expr.Expr;
 import jodoo.core.expr.Reader;

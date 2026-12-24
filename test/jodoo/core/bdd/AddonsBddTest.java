@@ -1,6 +1,6 @@
 package jodoo.core.bdd;
 
-import jodoo.core.runtime.CrudMethods;
+import jodoo.core.orm.CrudMethods;
 import jodoo.core.meta.FieldType;
 import jodoo.core.runtime.Json;
 import jodoo.core.runtime.MemoryStore;

@@ -1,6 +1,6 @@
 package jodoo.core.module;
 
-import jodoo.core.runtime.Call;
+import jodoo.core.orm.Call;
 import jodoo.core.expr.Expr;
 import jodoo.core.meta.Method;
 import jodoo.core.expr.Values;

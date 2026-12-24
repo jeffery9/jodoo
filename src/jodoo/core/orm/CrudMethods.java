@@ -1,10 +1,8 @@
-package jodoo.core.runtime;
+package jodoo.core.orm;
 
 import jodoo.core.meta.Model;
 
 import jodoo.core.expr.Values;
-import jodoo.core.orm.Env;
-import jodoo.core.orm.Query;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

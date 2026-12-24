@@ -24,7 +24,7 @@ import jodoo.core.orm.Query;
 import jodoo.core.orm.XmlIds;
 import jodoo.core.res.ResAdmin;
 import jodoo.core.runtime.BootstrapLedger;
-import jodoo.core.runtime.CrudMethods;
+import jodoo.core.orm.CrudMethods;
 import jodoo.core.runtime.Json;
 import jodoo.core.runtime.MemoryStore;
 import jodoo.core.runtime.RegistrySync;

@@ -1,6 +1,6 @@
 package jodoo.core.meta;
 
-import jodoo.core.runtime.Call;
+import jodoo.core.orm.Call;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
