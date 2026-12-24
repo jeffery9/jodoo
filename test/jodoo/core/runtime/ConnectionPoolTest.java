@@ -306,6 +306,49 @@ public final class ConnectionPoolTest {
         }
     }
 
+    @Test("JdbcStore pushes equality domains to a parameterised field index")
+    public void jdbcFieldIndexPushdown() throws Exception {
+        String u = url("index");
+        FakeJdbc.Database db = FakeJdbc.db(u);
+        try (ConnectionPool pool = new ConnectionPool(u, "", "",
+                PoolConfig.builder().minIdle(1).maxSize(4).evictionPeriodMs(0).build())) {
+            Store store = new JdbcStore(pool);
+            RegistryManager mgr = new RegistryManager(Fixtures.tinyModels());
+            Env env = Env.bootstrap(mgr.current(), store);
+            int a = env.create("t.item", Map.of("name", "Alpha", "qty", 1));
+            int b = env.create("t.item", Map.of("name", "Beta", "qty", 2));
+
+            int callsBefore = db.calls().size();
+            eq(env.search("t.item", List.of(List.of("name", "=", "Alpha"))), List.of(a));
+            eq(env.search("t.item", List.of(List.of("qty", "=", 2))), List.of(b));
+            for (int i = callsBefore; i < db.calls().size(); i++) {
+                String sql = db.calls().get(i).sql();
+                isTrue("no full-table id scan: " + sql,
+                        !sql.startsWith("SELECT id FROM jodoo_record WHERE model=? ORDER BY id"));
+                if (sql.startsWith("SELECT id FROM jodoo_record WHERE model=?"))
+                    isTrue("JSONB candidate lookup is parameterised",
+                            sql.contains("data::jsonb") && !sql.contains("'Alpha'")
+                                    && !sql.contains("'Beta'"));
+            }
+
+            env.write("t.item", List.of(a), Map.of("name", "Beta"));
+            eq(env.search("t.item", List.of(List.of("name", "=", "Alpha"))), List.of());
+            eq(env.search("t.item", List.of(List.of("name", "=", "Beta"))), List.of(a, b));
+            throwsOf(IllegalStateException.class, () -> env.inTransaction(() -> {
+                env.write("t.item", List.of(b), Map.of("name", "Gamma"));
+                throw new IllegalStateException("abort");
+            }));
+            eq(env.search("t.item", List.of(List.of("name", "=", "Beta"))), List.of(a, b));
+            env.unlink("t.item", List.of(a));
+            eq(env.search("t.item", List.of(List.of("name", "=", "Beta"))), List.of(b));
+
+            // A new generation backfills declared fields without rescanning existing rows.
+            Env boot = Env.bootstrap(mgr.current(), store);
+            eq(boot.search("t.item", List.of(List.of("name", "=", "Beta"))), List.of(b));
+        }
+        eq(db.active.get(), 0);
+    }
+
     @Test("JdbcStore rows survive pool close and reopen")
     public void jdbcStorePersistence() throws Exception {
         String u = url("persist");

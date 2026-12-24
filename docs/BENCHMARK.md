@@ -137,6 +137,18 @@ warmed JVM) measured `jodoo-mem` medians: `create_single` 0.159 ms,
 equality/`in` conjuncts; all candidates still pass full domain and record-rule
 evaluation; full suite 640 Java / 96 JS PASS.
 
+A follow-up R4 run against PostgreSQL 16 with parameterised JSONB candidate
+lookups (`out-test/bench-r4-jdbc.json`, 300 rows / 20 iterations) measured
+`jodoo-jdbc` medians: `create_single` 2.436 ms, `read_batch_100` 1.298 ms,
+`search_read_limit_100` 2.730 ms, `search_read_state_open` 3.329 ms,
+`search_read_point_lookup` **1.613 ms**, `search_count` 1.870 ms,
+`write_batch_100` 1.993 ms, `unlink_batch_10` 8.815 ms. A separate
+`jodoo_field_index` table was trialled first and reverted because maintaining it
+on every row write and undo replay raised `create_single` to 5.137 ms and
+`unlink_batch_10` to 20.734 ms; the maintenance-free JSONB query keeps write
+cost flat while narrowing equality lookups and cascade candidate checks.
+Full suite 641 Java / 96 JS PASS.
+
 ### Root cause of the original JDBC cost and the R13 fix
 
 Before R13, `RpcServer.handleJsonRpc` called `Env.bootstrap(reg, store, uid, acl)`
@@ -159,7 +171,7 @@ R13 removed that fixed cost with three changes:
    store locally and a new generation always re-settles.
 2. `Store.getAll(model, ids)` adds a batch read with a single parameterised
    `SELECT id, data FROM jodoo_record WHERE model=? AND id IN (...)` per 500-id
-   chunk in `JdbcStore`; `MemoryStore` overrides it with direct defensive copies.
+   chunk in `JdbcStore`; `MemoryStore` overrides it with direct shared immutable views (R1).
 3. `Env` uses operation-scoped batched prefetch (cleared at the end of each
    `search`, `searchCount`, `searchRead`, `readGroup`, `read(ids, fields)`,
    `write` and `unlink`) so domain evaluation, reads, writes and cascade checks

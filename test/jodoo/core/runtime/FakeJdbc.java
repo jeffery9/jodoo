@@ -158,6 +158,7 @@ public final class FakeJdbc {
             switch (m.getName()) {
                 case "setString":
                 case "setInt":
+                case "setDouble":
                 case "setObject":
                     int index = (Integer) args[0];
                     while (params.size() < index) params.add(null);
@@ -214,7 +215,26 @@ public final class FakeJdbc {
         if (sql.startsWith("SELECT id FROM jodoo_record")) {
             Map<Integer, String> table = db.records.get(str(params[0]));
             List<List<String>> out = new ArrayList<>();
-            if (table != null) for (int id : table.keySet()) out.add(List.of(String.valueOf(id)));
+            if (table == null) return out;
+            for (Map.Entry<Integer, String> e : table.entrySet()) {
+                if (sql.contains("ORDER BY id") || params.length < 2) {
+                    out.add(List.of(String.valueOf(e.getKey())));
+                    continue;
+                }
+                String field = str(params[1]);
+                Object val = jodoo.core.Json.object(e.getValue()).get(field);
+                boolean match;
+                if (sql.contains("regexp_replace")) {
+                    double expected = ((Number) params[3]).doubleValue();
+                    match = val instanceof Number || val instanceof Boolean || val instanceof String;
+                    if (match) match = Double.compare(jodoo.core.Values.num(val), expected) == 0;
+                } else if (sql.contains("IS NULL")) {
+                    match = val == null;
+                } else {
+                    match = val instanceof String && val.equals(str(params[3]));
+                }
+                if (match) out.add(List.of(String.valueOf(e.getKey())));
+            }
             return out;
         }
         if (sql.equals("SELECT 1")) return List.of(List.of("1"));
@@ -222,33 +242,35 @@ public final class FakeJdbc {
     }
 
     private static int run(Database db, String sql, Object[] params) throws SQLException {
-        if (sql.startsWith("CREATE TABLE")) return 0;
-        if (sql.startsWith("UPDATE jodoo_record SET data=?")) {
+        String suffix = " ON CONFLICT DO NOTHING";
+        String cmd = sql.endsWith(suffix) ? sql.substring(0, sql.length() - suffix.length()) : sql;
+        if (cmd.startsWith("CREATE TABLE")) return 0;
+        if (cmd.startsWith("UPDATE jodoo_record SET data=?")) {
             Map<Integer, String> table = db.records.get(str(params[1]));
             if (table == null || !table.containsKey(num(params[2]))) return 0;
             table.put(num(params[2]), str(params[0]));
             return 1;
         }
-        if (sql.startsWith("INSERT INTO jodoo_record")) {
+        if (cmd.startsWith("INSERT INTO jodoo_record")) {
             db.records.computeIfAbsent(str(params[0]), k -> new LinkedHashMap<>())
                     .put(num(params[1]), str(params[2]));
             return 1;
         }
-        if (sql.startsWith("INSERT INTO jodoo_seq")) {
+        if (cmd.startsWith("INSERT INTO jodoo_seq")) {
             db.seq.put(str(params[0]), new AtomicInteger(num(params[1])));
             return 1;
         }
-        if (sql.startsWith("UPDATE jodoo_seq SET last_id=?")) {
+        if (cmd.startsWith("UPDATE jodoo_seq SET last_id=?")) {
             AtomicInteger v = db.seq.get(str(params[1]));
             if (v == null) return 0;
             v.set(num(params[0]));
             return 1;
         }
-        if (sql.startsWith("DELETE FROM jodoo_record")) {
+        if (cmd.startsWith("DELETE FROM jodoo_record")) {
             Map<Integer, String> table = db.records.get(str(params[0]));
             return table == null || table.remove(num(params[1])) == null ? 0 : 1;
         }
-        if (sql.equals("SELECT 1")) return 0;
+        if (cmd.equals("SELECT 1")) return 0;
         throw new SQLException("unsupported statement: " + sql);
     }
 

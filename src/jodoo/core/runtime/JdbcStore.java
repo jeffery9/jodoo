@@ -10,8 +10,11 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * JDBC-backed {@link Store} for dynamic models without DDL per model.
@@ -22,6 +25,8 @@ import java.util.Map;
  */
 public final class JdbcStore implements Store {
     private final ConnectionPool pool;
+    /** Local stored fields declared by the current generation; gates JSONB lookups. */
+    private final Set<String> declaredFields = ConcurrentHashMap.newKeySet();
 
     public JdbcStore(ConnectionPool pool) {
         this.pool = java.util.Objects.requireNonNull(pool, "pool");
@@ -29,6 +34,67 @@ public final class JdbcStore implements Store {
     }
 
     public ConnectionPool pool() { return pool; }
+
+    @Override
+    public void indexField(String model, String field) {
+        declaredFields.add(model + "\0" + field);
+    }
+
+    /**
+     * Parameterised JSONB candidate lookup matching {@link Store#indexKey} and
+     * {@code Domain.eq}. No index table is maintained, so writes and undo replay
+     * carry no extra SQL statements.
+     */
+    @Override
+    public Set<Integer> indexLookup(String model, String field, Object value) {
+        if (!declaredFields.contains(model + "\0" + field)) return null;
+        Object canonical = Store.indexKey(value);
+        if (canonical == Store.NULL_KEY)
+            return queryIndex(model, field,
+                    "SELECT id FROM jodoo_record WHERE model=? AND (data::jsonb -> ?) IS NULL",
+                    List.of(model, field));
+        if (canonical instanceof Double d) {
+            // Values.num returns 0 for arbitrary unparseable strings, so d=0 needs a full scan.
+            if (!Double.isFinite(d) || d == 0.0) return null;
+            String sql = "SELECT id FROM jodoo_record WHERE model=? AND ("
+                    + "(jsonb_typeof(data::jsonb -> ?) = 'number' "
+                    + "AND (data::jsonb ->> ?)::double precision = ?) OR "
+                    + "(jsonb_typeof(data::jsonb -> ?) = 'boolean' "
+                    + "AND CASE WHEN (data::jsonb ->> ?) = 'true' THEN 1.0 ELSE 0.0 END = ?) OR "
+                    + "(jsonb_typeof(data::jsonb -> ?) = 'string' "
+                    + "AND (data::jsonb ->> ?) ~ ? "
+                    + "AND regexp_replace(data::jsonb ->> ?, '[dDfF]$', '')::double precision = ?)"
+                    + ")";
+            return queryIndex(model, field, sql, List.of(model, field, field, d,
+                    field, field, d, field, field, NUMERIC_PATTERN, field, d));
+        }
+        return queryIndex(model, field,
+                "SELECT id FROM jodoo_record WHERE model=? "
+                        + "AND jsonb_typeof(data::jsonb -> ?) = 'string' "
+                        + "AND data::jsonb ->> ? = ?",
+                List.of(model, field, field, canonical.toString()));
+    }
+
+    private static final String NUMERIC_PATTERN =
+            "^\\s*[-+]?(NaN|Infinity|[0-9]*\\.?[0-9]+([eE][-+]?[0-9]+)?[dDfF]?)\\s*$";
+
+    private Set<Integer> queryIndex(String model, String field, String sql, List<Object> params) {
+        Set<Integer> ids = new LinkedHashSet<>();
+        try (Connection c = pool.borrow();
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            for (int i = 0; i < params.size(); i++) {
+                Object v = params.get(i);
+                if (v instanceof Number n) ps.setDouble(i + 1, n.doubleValue());
+                else ps.setString(i + 1, String.valueOf(v));
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) ids.add(rs.getInt(1));
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("indexLookup " + model + "." + field, e);
+        }
+        return ids;
+    }
 
     private void initSchema() {
         try (Connection c = pool.borrow(); Statement st = c.createStatement()) {

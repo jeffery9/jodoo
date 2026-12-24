@@ -480,7 +480,8 @@ public final class Env {
             if (childModel == null || childModel.abstractModel
                     || !childModel.fields.containsKey(f.inverse)) continue;
             OnDelete action = f.ondelete != null ? f.ondelete : OnDelete.CASCADE;
-            List<Integer> childIds = store.ids(f.comodel);
+            Set<Integer> indexed = store.indexLookup(f.comodel, f.inverse, Store.indexKey(id));
+            List<Integer> childIds = indexed == null ? store.ids(f.comodel) : new ArrayList<>(indexed);
             prefetch(f.comodel, childIds);
             for (int cid : childIds) {
                 Map<String, Object> row = state.cached(f.comodel, cid);
@@ -490,8 +491,9 @@ public final class Env {
                             "cannot delete " + model + "#" + id + ": has " + f.comodel + " children");
                     case CASCADE -> unlinkCascade(f.comodel, cid, visited);
                     case SET_NULL -> {
-                        row.put(f.inverse, null);
-                        put(f.comodel, cid, row);
+                        Map<String, Object> updated = new LinkedHashMap<>(row);
+                        updated.put(f.inverse, null);
+                        put(f.comodel, cid, updated);
                         queueTriggers(f.comodel, Set.of(f.inverse), List.of(cid));
                     }
                 }
@@ -502,7 +504,8 @@ public final class Env {
             FieldDef f = ref.field();
             String owner = ref.model();
             OnDelete action = f.ondelete != null ? f.ondelete : OnDelete.SET_NULL;
-            List<Integer> otherIds = store.ids(owner);
+            Set<Integer> indexed = store.indexLookup(owner, f.name, Store.indexKey(id));
+            List<Integer> otherIds = indexed == null ? store.ids(owner) : new ArrayList<>(indexed);
             prefetch(owner, otherIds);
             for (int oid : otherIds) {
                 Map<String, Object> row = state.cached(owner, oid);
