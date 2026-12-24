@@ -1,0 +1,15 @@
+name = "mail"
+version = "1.0"
+summary = "Chatter, followers and activities"
+short_desc = "Discuss"
+description = "Odoo-style mail.thread mixin, messages, followers, tracked changes and activities"
+author = "jodoo"
+license = "AGPL-3"
+category = "Discussion"
+application = false
+installable = true
+sequence = 200
+auto_install = false
+depends = ["base"]
+data = ["data/mail_models.xml"]
+code = ["jodoo.addons.mail.models.MailModels"]

@@ -137,3 +137,29 @@ Feature: ORM queries, computed fields and constraints
     When I create, reparent, roll back a reparent and unlink a parent node
     Then parent_path stays consistent for the whole subtree, cycles are rejected
     And child_of and parent_of domains agree between JDBC and MemoryStore
+
+  Scenario: mail.thread message_post records a message with subtype and author
+    Given a mail.thread model and a user linked to a partner
+    When I call message_post with a body and subtype
+    Then a mail.message row stores the body, subtype, subject, model, res_id and author
+
+  Scenario: message_track records tracked diffs and rolls back with the transaction
+    Given tracked fields on a mail.thread record
+    When I write changed values and call message_track with the previous snapshot
+    Then a notification message records each field old and new value
+    And aborting the transaction removes the tracked messages
+
+  Scenario: message_subscribe and message_unsubscribe tombstone and reactivate follower rows
+    Given two partners and a mail.thread record
+    When I subscribe both partners, unsubscribe one and subscribe that partner again
+    Then active follower rows reflect the subscription state without deleting tombstones
+
+  Scenario: activity_schedule, action_done and action_cancel transition activity state
+    Given a mail.activity.type with days_to_deadline
+    When I schedule an activity, mark it done and cancel it
+    Then its deadline follows the type offset and its state moves planned to done to cancelled
+
+  Scenario: The mail addon package installs through ModuleManager
+    Given the discovered mail addon package declaring code, data and security
+    When ModuleManager installs and uninstalls mail
+    Then mail.thread, chatter models, methods and ACL declarations become live and are withdrawn on uninstall

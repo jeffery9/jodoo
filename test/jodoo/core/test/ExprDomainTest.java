@@ -154,6 +154,38 @@ public class ExprDomainTest {
                 "!", List.of("name", "=", "SO-9"))));
     }
 
+    @Test("implicit AND binds outermost following Odoo domain normalization")
+    public void implicitAnd() {
+        List<Object> three = List.of(
+                List.of("order_id", "=", order),
+                List.of("qty", ">", 2),
+                List.of("price", "<", 8));
+        eq(env.search("sale.order.line", three), List.of(line2));
+        isFalse(Domain.match(env, "sale.order.line", line1, three));
+        isTrue(Domain.match(env, "sale.order.line", line2, three));
+
+        // ['|', A, B, C] == ['&', '|', A, B, C], not ['|', A, '&', B, C].
+        List<Object> orThenAnd = List.of("|",
+                List.of("product_name", "=", "A"),
+                List.of("product_name", "=", "B"),
+                List.of("qty", ">", 2));
+        isFalse(Domain.match(env, "sale.order.line", line1, orThenAnd));
+        isTrue(Domain.match(env, "sale.order.line", line2, orThenAnd));
+
+        // ['!', A, B] == ['&', '!', A, B].
+        List<Object> notThenAnd = List.of("!",
+                List.of("product_name", "=", "A"),
+                List.of("qty", ">", 2));
+        isFalse(Domain.match(env, "sale.order.line", line1, notThenAnd));
+        isTrue(Domain.match(env, "sale.order.line", line2, notThenAnd));
+
+        rt.store().indexField("sale.order.line", "order_id");
+        rt.store().indexField("sale.order.line", "product_name");
+        eq(Domain.candidates(rt.store(), "sale.order.line", List.of(
+                List.of("order_id", "=", order),
+                List.of("product_name", "=", "B"))), Set.of(line2));
+    }
+
     @Test("dot-path domains use any-match over relational collections")
     public void dotPathDomain() {
         isTrue(Domain.match(env, "sale.order", order,

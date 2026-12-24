@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+  <record id="model_mail_message" model="ir.model">
+    <field name="name">Message</field>
+    <field name="model">mail.message</field>
+  </record>
+  <record id="model_mail_followers" model="ir.model">
+    <field name="name">Followers</field>
+    <field name="model">mail.followers</field>
+  </record>
+  <record id="model_mail_activity_type" model="ir.model">
+    <field name="name">Activity Type</field>
+    <field name="model">mail.activity.type</field>
+  </record>
+  <record id="model_mail_activity" model="ir.model">
+    <field name="name">Activity</field>
+    <field name="model">mail.activity</field>
+  </record>
+</odoo>

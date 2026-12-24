@@ -1,0 +1,5 @@
+﻿id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_mail_message,mail.message.access,mail.model_mail_message,,1,1,1,0
+access_mail_followers,mail.followers.access,mail.model_mail_followers,,1,1,1,1
+access_mail_activity_type,mail.activity.type.access,mail.model_mail_activity_type,,1,0,0,0
+access_mail_activity,mail.activity.access,mail.model_mail_activity,,1,1,1,1

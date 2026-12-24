@@ -43,7 +43,11 @@ public interface AddonCode extends ModuleHook {
     default List<ServerActionSpec> serverActions() { return List.of(); }
 
     /** One Java-defined model contribution: typed fields and optional rec_name. */
-    record ModelSpec(String name, String recName, List<FieldDef> fields) {
+    record ModelSpec(String name, String recName, List<FieldDef> fields,
+                     boolean abstractModel) {
+        public ModelSpec(String name, String recName, List<FieldDef> fields) {
+            this(name, recName, fields, false);
+        }
         public ModelSpec {
             if (name == null || !MODEL.matcher(name).matches())
                 throw new IllegalArgumentException("invalid model name: " + name);

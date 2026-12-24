@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** Odoo-style prefix domain evaluator: & | ! plus [field, op, value]. */
+/** Odoo-style prefix domain evaluator: & | ! plus implicit AND and [field, op, value]. */
 public final class Domain {
     private static final int ANY_EQ = 0, NONE_EQ = 1, GT = 2, GE = 3, LT = 4, LE = 5,
             ANY_IN = 6, NONE_IN = 7, ANY_LIKE = 8, NONE_LIKE = 9,
@@ -34,7 +34,7 @@ public final class Domain {
     /** Compiles a prefix domain once for repeated evaluation over many record ids. */
     public static Compiled compile(Reader env, String model, List<Object> tokens) {
         return new Compiled(tokens == null || tokens.isEmpty()
-                ? null : parseNode(env, model, tokens, 0).node());
+                ? null : parseDomain(env, model, tokens, 0).node());
     }
 
     public static final class Compiled {
@@ -75,21 +75,38 @@ public final class Domain {
         }
     }
 
-    private static ResNode parseNode(Reader env, String model, List<Object> t, int pos) {
+    /**
+     * Odoo normalizes adjacent terms with implicit {@code &}, so
+     * {@code [A, B, C]} is {@code ['&', '&', A, B, C]} and {@code ['|', A, B, C]}
+     * is {@code ['&', '|', A, B, C]}; implicit AND binds outermost.
+     */
+    private static ResNode parseDomain(Reader env, String model, List<Object> t, int pos) {
+        ResNode first = parseTerm(env, model, t, pos);
+        Node node = first.node();
+        int next = first.next();
+        while (next < t.size()) {
+            ResNode more = parseTerm(env, model, t, next);
+            node = new And(node, more.node());
+            next = more.next();
+        }
+        return new ResNode(node, next);
+    }
+
+    private static ResNode parseTerm(Reader env, String model, List<Object> t, int pos) {
         if (pos >= t.size()) throw new IllegalArgumentException("unexpected end of domain");
         Object head = t.get(pos);
         if ("&".equals(head)) {
-            ResNode a = parseNode(env, model, t, pos + 1);
-            ResNode b = parseNode(env, model, t, a.next);
+            ResNode a = parseTerm(env, model, t, pos + 1);
+            ResNode b = parseTerm(env, model, t, a.next);
             return new ResNode(new And(a.node(), b.node()), b.next());
         }
         if ("|".equals(head)) {
-            ResNode a = parseNode(env, model, t, pos + 1);
-            ResNode b = parseNode(env, model, t, a.next);
+            ResNode a = parseTerm(env, model, t, pos + 1);
+            ResNode b = parseTerm(env, model, t, a.next);
             return new ResNode(new Or(a.node(), b.node()), b.next());
         }
         if ("!".equals(head)) {
-            ResNode a = parseNode(env, model, t, pos + 1);
+            ResNode a = parseTerm(env, model, t, pos + 1);
             return new ResNode(new Not(a.node()), a.next());
         }
         if (!(head instanceof Collection<?> leaf) || leaf.size() != 3)
@@ -303,16 +320,28 @@ public final class Domain {
      */
     public static Set<Integer> candidates(Store store, String model, List<Object> tokens) {
         if (store == null || model == null || tokens == null || tokens.isEmpty()) return null;
-        return parseCandidates(store, model, tokens, 0).ids;
+        return parseDomainCandidates(store, model, tokens, 0).ids;
     }
 
-    private static Res2 parseCandidates(Store store, String model, List<Object> t, int pos) {
+    private static Res2 parseDomainCandidates(Store store, String model, List<Object> t, int pos) {
+        Res2 first = parseCandidateTerm(store, model, t, pos);
+        Set<Integer> ids = first.ids;
+        int next = first.next();
+        while (next < t.size()) {
+            Res2 more = parseCandidateTerm(store, model, t, next);
+            ids = intersect(ids, more.ids);
+            next = more.next();
+        }
+        return new Res2(ids, next);
+    }
+
+    private static Res2 parseCandidateTerm(Store store, String model, List<Object> t, int pos) {
         if (pos >= t.size()) throw new IllegalArgumentException("unexpected end of domain");
         Object head = t.get(pos);
         if ("&".equals(head)) {
-            Res2 a = parseCandidates(store, model, t, pos + 1);
-            Res2 b = parseCandidates(store, model, t, a.next);
-            return new Res2(intersect(a.ids, b.ids), b.next);
+            Res2 a = parseCandidateTerm(store, model, t, pos + 1);
+            Res2 b = parseCandidateTerm(store, model, t, a.next());
+            return new Res2(intersect(a.ids, b.ids), b.next());
         }
         if ("|".equals(head) || "!".equals(head))
             return new Res2(null, skip(t, pos));

@@ -415,6 +415,7 @@ public final class ModuleManager {
             out.addAll(catalog.get(name).models);
             for (AddonCode.ModelSpec spec : AddonPackage.codeModels(name)) {
                 ModelDef.Builder b = ModelDef.define(name, spec.name());
+                if (spec.abstractModel()) b.mixin();
                 if (spec.recName() != null) b.recName(spec.recName());
                 for (FieldDef f : spec.fields()) b.field(f);
                 out.add(b.build());

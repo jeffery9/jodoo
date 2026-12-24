@@ -1,0 +1,133 @@
+package jodoo.addons.mail.models;
+
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.FieldType;
+import jodoo.core.meta.ModelDef;
+import jodoo.core.orm.Env;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Odoo-style {@code mail} addon backend: messages, followers, activities and the
+ * {@code mail.thread} abstract mixin. All writes go through {@link Env}, so
+ * chatter writes participate in undo/commit and three-layer access control.
+ */
+public final class MailDefs {
+    public static final String MESSAGE = "mail.message";
+    public static final String FOLLOWERS = "mail.followers";
+    public static final String ACTIVITY = "mail.activity";
+    public static final String ACTIVITY_TYPE = "mail.activity.type";
+    public static final String THREAD = "mail.thread";
+
+    private MailDefs() {}
+
+    public static List<ModelDef> defs() {
+        return List.of(thread(), message(), followers(), activityType(), activity());
+    }
+
+    private static ModelDef thread() {
+        return ModelDef.mixin("mail", THREAD)
+                .method("message_post", (c, a) -> {
+                    Object[] args = a == null ? new Object[0] : a;
+                    String body = args.length > 0 && args[0] != null ? String.valueOf(args[0]) : "";
+                    String subtype = args.length > 1 && args[1] != null
+                            ? String.valueOf(args[1]) : "comment";
+                    String subject = args.length > 2 && args[2] != null
+                            ? String.valueOf(args[2]) : "";
+                    return MailService.post(Env.of(c.env), c.model.name, c.ids, body, subtype, subject);
+                })
+                .method("message_subscribe", (c, a) -> MailService.subscribe(
+                        Env.of(c.env), c.model.name, c.ids, jodoo.core.expr.Values.idsOf(a[0])))
+                .method("message_unsubscribe", (c, a) -> MailService.unsubscribe(
+                        Env.of(c.env), c.model.name, c.ids, jodoo.core.expr.Values.idsOf(a[0])))
+                .method("activity_schedule", (c, a) -> MailService.scheduleActivity(
+                        Env.of(c.env), c.model.name, c.ids,
+                        ((Number) a[0]).intValue(),
+                        a.length > 1 && a[1] != null ? String.valueOf(a[1]) : "",
+                        a.length > 2 && a[2] != null ? String.valueOf(a[2]) : null,
+                        a.length > 3 && a[3] != null ? ((Number) a[3]).intValue() : c.env.uid()))
+                .method("message_track", (c, a) -> MailService.track(
+                        Env.of(c.env), c.model.name, c.ids, a[0], a[1]))
+                .build();
+    }
+
+    private static ModelDef message() {
+        return ModelDef.define("mail", MESSAGE)
+                .recName("subject")
+                .field(FieldDef.of("subject", FieldType.CHAR).build())
+                .field(FieldDef.of("body", FieldType.TEXT).build())
+                .field(FieldDef.of("message_type", FieldType.SELECTION)
+                        .selection("comment", "notification", "email")
+                        .defaultValue("comment").build())
+                .field(FieldDef.of("subtype", FieldType.CHAR).defaultValue("comment").build())
+                .field(FieldDef.of("model", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("res_id", FieldType.INTEGER).required(true).build())
+                .field(FieldDef.of("author_id", FieldType.MANY2ONE)
+                        .comodel("res.partner").ondelete("set_null").build())
+                .field(FieldDef.of("tracked_field", FieldType.CHAR).build())
+                .field(FieldDef.of("old_value", FieldType.CHAR).build())
+                .field(FieldDef.of("new_value", FieldType.CHAR).build())
+                .build();
+    }
+
+    private static ModelDef followers() {
+        return ModelDef.define("mail", FOLLOWERS)
+                .field(FieldDef.of("res_model", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("res_id", FieldType.INTEGER).required(true).build())
+                .field(FieldDef.of("partner_id", FieldType.MANY2ONE)
+                        .comodel("res.partner").required(true).ondelete("cascade").build())
+                .field(FieldDef.of("subtype", FieldType.CHAR).defaultValue("comment").build())
+                .field(FieldDef.of("active", FieldType.BOOLEAN).defaultValue(true).build())
+                .build();
+    }
+
+    private static ModelDef activityType() {
+        return ModelDef.define("mail", ACTIVITY_TYPE)
+                .recName("name")
+                .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("summary", FieldType.CHAR).build())
+                .field(FieldDef.of("days_to_deadline", FieldType.INTEGER).defaultValue(1).build())
+                .build();
+    }
+
+    private static ModelDef activity() {
+        return ModelDef.define("mail", ACTIVITY)
+                .recName("summary")
+                .field(FieldDef.of("res_model", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("res_id", FieldType.INTEGER).required(true).build())
+                .field(FieldDef.of("activity_type_id", FieldType.MANY2ONE)
+                        .comodel(ACTIVITY_TYPE).ondelete("set_null").build())
+                .field(FieldDef.of("summary", FieldType.CHAR).build())
+                .field(FieldDef.of("note", FieldType.TEXT).build())
+                .field(FieldDef.of("date_deadline", FieldType.DATE).build())
+                .field(FieldDef.of("user_id", FieldType.MANY2ONE)
+                        .comodel("res.users").ondelete("set_null").build())
+                .field(FieldDef.of("state", FieldType.SELECTION)
+                        .selection("planned", "done", "cancelled").defaultValue("planned").build())
+                .method("action_done", (c, a) -> {
+                    for (int id : c.ids) Env.of(c.env).write(ACTIVITY, List.of(id), Map.of("state", "done"));
+                    return true;
+                })
+                .method("action_cancel", (c, a) -> {
+                    for (int id : c.ids)
+                        Env.of(c.env).write(ACTIVITY, List.of(id), Map.of("state", "cancelled"));
+                    return true;
+                })
+                .build();
+    }
+
+    /** Internal helper used by {@link MailService} to build message values. */
+    static Map<String, Object> messageValues(String model, int id, String body,
+                                             String subtype, String subject, String messageType) {
+        Map<String, Object> vals = new LinkedHashMap<>();
+        vals.put("model", model);
+        vals.put("res_id", id);
+        vals.put("body", body == null ? "" : body);
+        vals.put("subtype", subtype == null ? "comment" : subtype);
+        vals.put("subject", subject == null ? "" : subject);
+        vals.put("message_type", messageType == null ? "comment" : messageType);
+        return vals;
+    }
+}
