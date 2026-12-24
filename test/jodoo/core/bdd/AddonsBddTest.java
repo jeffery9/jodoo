@@ -57,7 +57,7 @@ public class AddonsBddTest {
     public void setup() throws Exception {
         mgr = RegistryManager.withResModels(WorkerDefs.defs());
         store = new MemoryStore();
-        new MetaAdmin(mgr, store);
+        new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         modules = new ModuleManager(mgr, store);
         new ModuleMetaAdmin(mgr, store, modules);
         WebBackend.installAuto(modules);
@@ -501,7 +501,7 @@ public class AddonsBddTest {
     @Test("Given a runtime with the todo addon installed and ACL enabled; when a user without write rights on todo.task calls a controller route; then the request is refused with access denied and granting write rights allows the same model method to succeed")
     public void controllerRespectsAcl() throws Exception {
         installTodo();
-        new MetaAdmin(mgr, store).metaModel().sync();
+        new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store)).metaModel().sync();
         int id = env().create("todo.task", Map.of("name", "ACL task", "state", "todo"));
         String path = "/todo/task/" + id + "/done";
         int modelId = BddSupport.modelId(env(), "todo.task");
@@ -664,7 +664,7 @@ public class AddonsBddTest {
     @Test("Given a runtime with the todo addon installed and ACL enabled; when a user without write rights on todo.task calls a code-defined method and controller; then the Java method and the Java controller are refused with access denied and granting write rights allows both to succeed")
     public void javaLogicRespectsAcl() throws Exception {
         installTodo();
-        new MetaAdmin(mgr, store).metaModel().sync();
+        new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store)).metaModel().sync();
         int id = env().create("todo.task", Map.of("name", "ACL", "state", "todo"));
         int modelId = BddSupport.modelId(env(), "todo.task");
         Map<String, Object> readOnly = new LinkedHashMap<>();
@@ -830,7 +830,7 @@ public class AddonsBddTest {
     @Test("Given a runtime with the todo addon installed and ACL enabled; when a restricted user calls an overridden write method and I uninstall the todo addon; then the restricted write is refused with access denied and after uninstall the CRUD layers and view buttons are withdrawn and base ORM dispatch is restored")
     public void aclAndUninstallBoundary() throws Exception {
         installTodo();
-        new MetaAdmin(mgr, store).metaModel().sync();
+        new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store)).metaModel().sync();
         int id = createTask("Guarded");
         int modelId = BddSupport.modelId(env(), "todo.task");
         Map<String, Object> readOnly = new LinkedHashMap<>();

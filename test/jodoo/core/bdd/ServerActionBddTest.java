@@ -45,7 +45,7 @@ public class ServerActionBddTest {
     public void setup() throws Exception {
         mgr = RegistryManager.withIrModels(Fixtures.baseModels());
         store = new MemoryStore();
-        new MetaAdmin(mgr, store);
+        new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         handlers = new LinkedHashMap<>();
         handlers.put("test.archive_partner", ctx -> {
             if (ctx.ids().isEmpty()) return 0;
@@ -143,7 +143,7 @@ public class ServerActionBddTest {
         RegistryManager addonMgr = RegistryManager.withResModels(
                 jodoo.core.worker.WorkerDefs.defs());
         Store addonStore = new MemoryStore();
-        new MetaAdmin(addonMgr, addonStore);
+        new MetaAdmin(addonMgr, addonStore, jodoo.core.orm.EnvRecordOps.factory(addonMgr, addonStore));
         ModuleManager modules = new ModuleManager(addonMgr, addonStore);
         new ModuleMetaAdmin(addonMgr, addonStore, modules);
         WebBackend.installAuto(modules);

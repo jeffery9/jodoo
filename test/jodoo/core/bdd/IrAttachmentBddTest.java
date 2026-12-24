@@ -34,7 +34,7 @@ public class IrAttachmentBddTest {
     public void setUp() {
         mgr = RegistryManager.withIrModels(Fixtures.baseModels());
         store = new MemoryStore();
-        new MetaAdmin(mgr, store);
+        new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         env = new Env(mgr.current(), store);
     }
 
@@ -194,7 +194,7 @@ public class IrAttachmentBddTest {
     public void companyExtensionWithResModels() throws Exception {
         RegistryManager resMgr = RegistryManager.withResModels(Fixtures.baseModels());
         Store resStore = new MemoryStore();
-        new MetaAdmin(resMgr, resStore);
+        new MetaAdmin(resMgr, resStore, jodoo.core.orm.EnvRecordOps.factory(resMgr, resStore));
         Env resEnv = new Env(resMgr.current(), resStore);
         notNull(resMgr.current().model(ATTACHMENT).fields.get("company_id"));
         int eur = jodoo.core.res.ResAdmin.validateAndCreate(resEnv,
@@ -210,7 +210,7 @@ public class IrAttachmentBddTest {
 
     @Test("Given a meta-enabled runtime with IR; when I sync meta models and reload declarations; then ir.attachment is still registered with its derived fields")
     public void surviveMetaReload() throws Exception {
-        MetaAdmin admin = new MetaAdmin(mgr, store);
+        MetaAdmin admin = new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         admin.metaModel().sync();
         admin.metaModel().reload();
         notNull(mgr.current().model(ATTACHMENT));

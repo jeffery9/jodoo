@@ -38,7 +38,7 @@ public class IrModuleBddTest {
     public void setUp() {
         mgr = RegistryManager.withIrModels(Fixtures.baseModels());
         store = new MemoryStore();
-        new MetaAdmin(mgr, store);
+        new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         modules = new ModuleManager(mgr, store);
         admin = new ModuleMetaAdmin(mgr, store, modules);
         env = new Env(mgr.current(), store);
@@ -240,7 +240,7 @@ public class IrModuleBddTest {
 
     @Test("Given a meta-enabled runtime with IR and ModuleManager; when I sync meta models and reload declarations; then ir.module* models are still registered")
     public void surviveMetaReload() throws Exception {
-        new MetaAdmin(mgr, store).metaModel().reload();
+        new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store)).metaModel().reload();
         for (String name : IrModuleDefs.names()) notNull(name, mgr.current().model(name));
     }
 

@@ -48,14 +48,14 @@ public class MetaModelBddTest {
     public void metaModelBaseImmutable() throws Exception {
         Fixtures.Runtime r = meta();
         int mid = modelId(r.env(), "res.partner");
-        MetaAdmin admin = new MetaAdmin(r.mgr(), r.store());
+        MetaAdmin admin = new MetaAdmin(r.mgr(), r.store(), jodoo.core.orm.EnvRecordOps.factory(r.mgr(), r.store()));
         Env e = new Env(r.reg(), r.store());
         Throwable unlink = throwsOf(IllegalArgumentException.class,
-                () -> admin.handleRpc(e, MetaModelDefs.IR_MODEL, "unlink",
+                () -> admin.handleRpc(MetaModelDefs.IR_MODEL, "unlink",
                         List.of(List.of(mid)), Map.of()));
         isTrue(unlink.getMessage().contains("cannot unlink base model"));
         Throwable write = throwsOf(IllegalArgumentException.class,
-                () -> admin.handleRpc(e, MetaModelDefs.IR_MODEL, "write",
+                () -> admin.handleRpc(MetaModelDefs.IR_MODEL, "write",
                         List.of(List.of(mid), Map.of("model", "x.hack")), Map.of()));
         isTrue(write.getMessage().contains("cannot alter base model"));
         eq(r.mgr().generation(), 1L);

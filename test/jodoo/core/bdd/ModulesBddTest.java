@@ -215,7 +215,7 @@ public class ModulesBddTest {
         r.modules().uninstall("todo");
 
         RegistryManager secondMgr = RegistryManager.withResModels(WorkerDefs.defs());
-        new MetaAdmin(secondMgr, r.store());
+        new MetaAdmin(secondMgr, r.store(), jodoo.core.orm.EnvRecordOps.factory(secondMgr, r.store()));
         ModuleManager second = new ModuleManager(secondMgr, r.store());
         WebBackend.installAuto(second);
         AddonPackage.registerAll(second);
@@ -226,7 +226,7 @@ public class ModulesBddTest {
         new ModuleMetaAdmin(secondMgr, r.store(), second);
         second.install("todo");
         RegistryManager thirdMgr = RegistryManager.withResModels(WorkerDefs.defs());
-        new MetaAdmin(thirdMgr, r.store());
+        new MetaAdmin(thirdMgr, r.store(), jodoo.core.orm.EnvRecordOps.factory(thirdMgr, r.store()));
         ModuleManager third = new ModuleManager(thirdMgr, r.store());
         WebBackend.installAuto(third);
         AddonPackage.registerAll(third);
@@ -289,7 +289,7 @@ public class ModulesBddTest {
     private static TodoRuntime todoRuntime() throws Exception {
         RegistryManager mgr = RegistryManager.withResModels(WorkerDefs.defs());
         Store store = new MemoryStore();
-        new MetaAdmin(mgr, store);
+        new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         ModuleManager modules = new ModuleManager(mgr, store);
         new ModuleMetaAdmin(mgr, store, modules);
         WebBackend.installAuto(modules);

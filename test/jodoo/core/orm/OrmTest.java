@@ -3,6 +3,7 @@ package jodoo.core.orm;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
 import jodoo.core.meta.ModelDef;
+import jodoo.core.meta.OnDelete;
 import jodoo.core.meta.Registry;
 import jodoo.core.runtime.Store;
 import jodoo.core.test.Before;

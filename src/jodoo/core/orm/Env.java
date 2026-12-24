@@ -10,6 +10,7 @@ import jodoo.core.expr.Reader;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
 import jodoo.core.meta.Model;
+import jodoo.core.meta.OnDelete;
 import jodoo.core.meta.Registry;
 import jodoo.core.runtime.Store;
 import jodoo.core.expr.Values;

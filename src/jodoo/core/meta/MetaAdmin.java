@@ -1,6 +1,5 @@
 package jodoo.core.meta;
 
-import jodoo.core.orm.Env;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.runtime.Store;
 
@@ -19,10 +18,10 @@ public final class MetaAdmin {
     private final MetaModel meta;
     private final MetaModelMutations mutations;
 
-    public MetaAdmin(RegistryManager mgr, Store store) {
+    public MetaAdmin(RegistryManager mgr, Store store, MetaModel.RecordOpsFactory ops) {
         this.mgr = mgr;
         this.store = store;
-        this.meta = new MetaModel(mgr, store);
+        this.meta = new MetaModel(mgr, store, ops);
         this.mutations = new MetaModelMutations(meta, mgr, store);
         try { meta.sync(); }
         catch (Exception e) { throw new IllegalStateException("meta-model sync failed", e); }
@@ -31,7 +30,7 @@ public final class MetaAdmin {
     public MetaModel metaModel() { return meta; }
 
     /** Routes ir.model* create/write/unlink; other calls pass through to Env. */
-    public RpcOutcome handleRpc(Env env, String model, String method,
+    public RpcOutcome handleRpc(String model, String method,
                                 List<?> args, Map<String, Object> kw) throws Exception {
         if (!MetaModelDefs.isDeclarationModel(model)) return PASSTHROUGH;
         Object result = switch (method) {

@@ -27,7 +27,7 @@ public class MetaModelTest {
     private Rig rig(List<ModelDef> base) throws Exception {
         RegistryManager mgr = RegistryManager.withMetaModels(base);
         Store store = new MemoryStore();
-        MetaModel meta = new MetaModel(mgr, store);
+        MetaModel meta = new MetaModel(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         meta.sync();
         return new Rig(mgr, store, meta, new MetaModelMutations(meta, mgr, store));
     }

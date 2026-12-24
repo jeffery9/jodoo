@@ -43,7 +43,7 @@ public class IrModelTest {
     public void setup() {
         mgr = RegistryManager.withIrModels(Fixtures.baseModels());
         store = new MemoryStore();
-        new MetaAdmin(mgr, store); // projects base declarations into ir.model*
+        new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store)); // projects base declarations into ir.model*
         env = new Env(mgr.current(), store);
     }
 
@@ -551,7 +551,8 @@ public class IrModelTest {
 
     @Test("meta-model reload preserves base IR declarations and Java method layers")
     public void metaReloadPreservesIrDefs() throws Exception {
-        jodoo.core.meta.MetaModel meta = new jodoo.core.meta.MetaModel(mgr, store);
+        jodoo.core.meta.MetaModel meta = new jodoo.core.meta.MetaModel(mgr, store,
+                jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         long before = mgr.generation();
         meta.reload();
         isTrue(mgr.generation() > before);

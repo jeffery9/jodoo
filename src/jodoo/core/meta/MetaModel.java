@@ -1,13 +1,9 @@
 package jodoo.core.meta;
 
-import jodoo.core.orm.Env;
-import jodoo.core.meta.FieldDef;
-import jodoo.core.meta.ModelDef;
-import jodoo.core.meta.Registry;
-import jodoo.core.meta.RegistryManager;
 import jodoo.core.runtime.Store;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -26,14 +22,28 @@ import java.util.Set;
  * layers live in baseDefs and are never serialized into meta-model rows.
  */
 public final class MetaModel {
+    /** Minimal record operations required by meta-model projection, implemented by orm.Env at the composition root. */
+    public interface RecordOps {
+        List<Map<String, Object>> searchRead(String model, List<Object> domain, List<String> fields)
+                throws Exception;
+        int create(String model, Map<String, Object> vals) throws Exception;
+        void write(String model, Collection<Integer> ids, Map<String, Object> vals) throws Exception;
+        void unlink(String model, Collection<Integer> ids);
+    }
+
+    @FunctionalInterface
+    public interface RecordOpsFactory { RecordOps create(); }
+
     private final RegistryManager mgr;
     private final Store store;
+    private final RecordOpsFactory ops;
 
-    public MetaModel(RegistryManager mgr, Store store) {
+    public MetaModel(RegistryManager mgr, Store store, RecordOpsFactory ops) {
         if (mgr.current().model(MetaModelDefs.IR_MODEL) == null)
             throw new IllegalArgumentException("RegistryManager has no meta models");
         this.mgr = mgr;
         this.store = store;
+        this.ops = Objects.requireNonNull(ops, "ops");
     }
 
     /** Pure in-memory projection of all declarations in the current generation. */
@@ -60,7 +70,7 @@ public final class MetaModel {
 
     /** Idempotently projects the current Registry declarations into Store records. */
     public synchronized void sync() throws Exception {
-        Env e = new Env(mgr.current(), store);
+        RecordOps e = ops.create();
         Map<String, Integer> modelIds = new LinkedHashMap<>();
         Map<Integer, String> modelNames = new HashMap<>();
         for (Map<String, Object> row : e.searchRead(MetaModelDefs.IR_MODEL, List.of(), List.of())) {
@@ -91,7 +101,7 @@ public final class MetaModel {
         syncConstraints(e, defs, modelIds);
     }
 
-    private void syncFields(Env e, List<ModelDef> defs, Map<String, Integer> modelIds) throws Exception {
+    private void syncFields(RecordOps e, List<ModelDef> defs, Map<String, Integer> modelIds) throws Exception {
         Map<Integer, Map<String, Integer>> existing = new HashMap<>();
         for (Map<String, Object> row : e.searchRead(MetaModelDefs.IR_MODEL_FIELD, List.of(), List.of())) {
             int mid = num(row.get("model_id"));
@@ -122,7 +132,7 @@ public final class MetaModel {
         }
     }
 
-    private void syncConstraints(Env e, List<ModelDef> defs, Map<String, Integer> modelIds) throws Exception {
+    private void syncConstraints(RecordOps e, List<ModelDef> defs, Map<String, Integer> modelIds) throws Exception {
         Map<Integer, Map<String, Integer>> existing = new HashMap<>();
         for (Map<String, Object> row : e.searchRead(MetaModelDefs.IR_MODEL_CONSTRAINT, List.of(), List.of())) {
             int mid = num(row.get("model_id"));
@@ -199,7 +209,7 @@ public final class MetaModel {
 
     /** Rebuilds declarative ModelDefs from non-base meta-model rows and publishes one generation. */
     public synchronized Registry reload() throws Exception {
-        Env e = new Env(mgr.current(), store);
+        RecordOps e = ops.create();
         List<Map<String, Object>> rows = e.searchRead(MetaModelDefs.IR_MODEL, List.of(), List.of());
         Map<Integer, String> names = new HashMap<>();
         List<Map<String, Object>> manual = new ArrayList<>();

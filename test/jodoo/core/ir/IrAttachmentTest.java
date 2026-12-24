@@ -24,7 +24,7 @@ public class IrAttachmentTest {
     private final Env env;
 
     public IrAttachmentTest() {
-        new MetaAdmin(mgr, store);
+        new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         env = new Env(mgr.current(), store);
     }
 
@@ -153,7 +153,7 @@ public class IrAttachmentTest {
 
     @Test("ir.attachment is projected into ir.model and survives meta reload")
     public void metaProjectionAndReload() throws Exception {
-        MetaAdmin admin = new MetaAdmin(mgr, store);
+        MetaAdmin admin = new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         admin.metaModel().sync();
         boolean found = false;
         for (Map<String, Object> row : env.searchRead(MetaModelDefs.IR_MODEL, List.of(), List.of()))

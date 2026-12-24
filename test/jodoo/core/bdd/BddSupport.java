@@ -29,14 +29,14 @@ final class BddSupport {
     static Fixtures.Runtime meta() throws Exception {
         RegistryManager mgr = RegistryManager.withMetaModels(Fixtures.baseModels());
         Store store = new MemoryStore();
-        new MetaAdmin(mgr, store); // projects declarations into ir.model* records
+        new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store)); // projects declarations into ir.model* records
         return new Fixtures.Runtime(mgr, store, new Env(mgr.current(), store));
     }
 
     static Fixtures.Runtime ir() {
         RegistryManager mgr = RegistryManager.withIrModels(Fixtures.baseModels());
         Store store = new MemoryStore();
-        new MetaAdmin(mgr, store);
+        new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         return new Fixtures.Runtime(mgr, store, new Env(mgr.current(), store));
     }
 
@@ -78,8 +78,8 @@ final class BddSupport {
 
     static void createMetaRecord(Fixtures.Runtime r, String model, Map<String, Object> vals)
             throws Exception {
-        new MetaAdmin(r.mgr(), r.store()).handleRpc(
-                new Env(r.reg(), r.store()), model, "create", List.of(vals), Map.of());
+        new MetaAdmin(r.mgr(), r.store(), jodoo.core.orm.EnvRecordOps.factory(r.mgr(), r.store()))
+                .handleRpc(model, "create", List.of(vals), Map.of());
     }
 
     static int modelId(Env env, String model) {
@@ -99,7 +99,7 @@ final class BddSupport {
     static Fixtures.Runtime res() {
         RegistryManager mgr = RegistryManager.withResModels(Fixtures.resCompatibleModels());
         Store store = new MemoryStore();
-        new MetaAdmin(mgr, store);
+        new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         return new Fixtures.Runtime(mgr, store, new Env(mgr.current(), store));
     }
 

@@ -34,7 +34,7 @@ public final class ResModelTest {
     public void setUp() throws Exception {
         mgr = RegistryManager.withResModels(Fixtures.resCompatibleModels());
         store = new MemoryStore();
-        new MetaAdmin(mgr, store);
+        new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         env = new Env(mgr.current(), store);
     }
 
@@ -397,7 +397,7 @@ public final class ResModelTest {
     @Test("meta_reload preserves res.* declarations")
     public void metaReloadPreservesRes() throws Exception {
         long before = mgr.generation();
-        Map<String, Object> out = new MetaAdmin(mgr, store).handle("meta_reload", Map.of());
+        Map<String, Object> out = new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store)).handle("meta_reload", Map.of());
         notNull(out);
         eq(mgr.generation(), before + 1);
         notNull(mgr.current().model(ResDefs.RES_PARTNER));

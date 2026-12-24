@@ -81,7 +81,7 @@ public class AclServiceTest {
     public void metaProjectionRoundTrip() {
         RegistryManager mgr = manager();
         MemoryStore store = new MemoryStore();
-        new MetaAdmin(mgr, store);
+        new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         Env root = new Env(mgr.current(), store);
         List<Map<String, Object>> rows = root.searchRead("ir.model.fields",
                 List.of(List.of("name", "=", "secret")), List.of("name", "groups"));

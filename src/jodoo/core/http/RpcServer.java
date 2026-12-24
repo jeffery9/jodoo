@@ -132,7 +132,8 @@ public final class RpcServer {
                 if (manager.current().model(name) == null)
                     throw new IllegalArgumentException("IR module model not registered: " + name);
         this.moduleAdmin = new ModuleAdmin(manager, modules);
-        this.metaAdmin = metaModels ? new MetaAdmin(manager, store) : null;
+        this.metaAdmin = metaModels ? new MetaAdmin(manager, store,
+                jodoo.core.orm.EnvRecordOps.factory(manager, store)) : null;
         this.moduleMetaAdmin = irModels ? new ModuleMetaAdmin(manager, store, modules) : null;
         this.irAdmin = irModels ? new IrAdmin(manager, store) : null;
         this.resAdmin = resModels ? new ResAdmin(manager, store) : null;
@@ -200,7 +201,7 @@ public final class RpcServer {
             if (!args.isEmpty() && args.get(args.size() - 1) instanceof Map<?, ?> m)
                 kw.putAll(asMap(m));
             if (metaAdmin != null) {
-                MetaAdmin.RpcOutcome outcome = metaAdmin.handleRpc(env, model, method, args, kw);
+                MetaAdmin.RpcOutcome outcome = metaAdmin.handleRpc(model, method, args, kw);
                 if (outcome != MetaAdmin.PASSTHROUGH) {
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("jsonrpc", "2.0");

@@ -58,7 +58,8 @@ public final class WebClientProtocol {
         this.acl = acl;
         this.onchange = new OnchangeService(manager, store, acl);
         this.metaAdmin = manager.current().model(MetaModelDefs.IR_MODEL) == null
-                ? null : new MetaAdmin(manager, store);
+                ? null : new MetaAdmin(manager, store,
+                        jodoo.core.orm.EnvRecordOps.factory(manager, store));
     }
 
     public WebApp.Response handle(String method, String path, String query, String body) {
@@ -544,7 +545,7 @@ public final class WebClientProtocol {
                 };
                 if (acl != null && env.uid != Env.SUPERUSER_ID)
                     acl.checkModel(env, model, mode);
-                MetaAdmin.RpcOutcome outcome = metaAdmin.handleRpc(env, model, method, args, kwargs);
+                MetaAdmin.RpcOutcome outcome = metaAdmin.handleRpc(model, method, args, kwargs);
                 if (outcome != MetaAdmin.PASSTHROUGH) {
                     Map<String, Object> out = new LinkedHashMap<>();
                     out.put("result", outcome.result());

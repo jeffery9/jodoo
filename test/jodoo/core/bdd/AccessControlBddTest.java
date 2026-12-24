@@ -47,7 +47,7 @@ public class AccessControlBddTest {
         defs.add(docModel());
         mgr = RegistryManager.withResModels(defs);
         store = new MemoryStore();
-        new MetaAdmin(mgr, store);
+        new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         root = Env.bootstrap(mgr.current(), store);
         acl = new AclService();
 

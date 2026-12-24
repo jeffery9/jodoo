@@ -87,7 +87,7 @@ public class WebClientBddTest {
                 .build());
         mgr = RegistryManager.withResModels(defs);
         store = new MemoryStore();
-        new MetaAdmin(mgr, store);
+        new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         modules = new ModuleManager(mgr, store);
         new ModuleMetaAdmin(mgr, store, modules);
         modules.register(WebBackend.manifest());
@@ -302,7 +302,7 @@ public class WebClientBddTest {
                 .field(FieldDef.of("secret", FieldType.CHAR)
                         .groups("web.group_web_manager").build())
                 .build());
-        new MetaAdmin(mgr, store); // re-project ir.model*
+        new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store)); // re-project ir.model*
         Env root = new Env(mgr.current(), store);
         int modelId = BddSupport.modelId(root, "web.note");
         root.create(AclDefs.IR_MODEL_ACCESS, Map.of("name", "note read", "model_id", modelId,

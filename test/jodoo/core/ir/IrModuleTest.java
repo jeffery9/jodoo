@@ -27,7 +27,7 @@ public class IrModuleTest {
     private final Env env;
 
     public IrModuleTest() {
-        new MetaAdmin(mgr, store);
+        new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         admin = new ModuleMetaAdmin(mgr, store, modules);
         env = new Env(mgr.current(), store);
     }
@@ -59,9 +59,9 @@ public class IrModuleTest {
         Assert.eq(mgr.current().model(IrModuleDefs.IR_MODULE_MODULE).recNamesSearch,
                 List.of("name", "shortdesc", "summary"));
         Assert.eq(mgr.current().model(IrModuleDefs.IR_MODULE_MODULE_DEPENDENCY)
-                .fields.get("module_id").ondelete, jodoo.core.orm.OnDelete.CASCADE);
+                .fields.get("module_id").ondelete, jodoo.core.meta.OnDelete.CASCADE);
         Assert.eq(mgr.current().model(IrModuleDefs.IR_MODULE_MODULE_EXCLUSION)
-                .fields.get("module_id").ondelete, jodoo.core.orm.OnDelete.CASCADE);
+                .fields.get("module_id").ondelete, jodoo.core.meta.OnDelete.CASCADE);
         for (String name : IrModuleDefs.names()) {
             boolean found = false;
             for (Map<String, Object> r : env.searchRead(MetaModelDefs.IR_MODEL, List.of(), List.of()))

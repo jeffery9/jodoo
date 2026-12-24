@@ -84,7 +84,7 @@ public class SqlInjectionBddTest {
                 PoolConfig.builder().minIdle(1).maxSize(4).evictionPeriodMs(0).build())) {
             Store store = new JdbcStore(pool);
             RegistryManager mgr = RegistryManager.withResModels(Fixtures.resCompatibleModels());
-            new MetaAdmin(mgr, store);
+            new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
             ModuleManager modules = new ModuleManager(mgr, store);
             new ModuleMetaAdmin(mgr, store, modules);
             modules.register(WebBackend.manifest());
