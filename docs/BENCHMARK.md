@@ -75,41 +75,50 @@ curl -H 'Content-Type: application/json' -d '{
 # same payload against http://127.0.0.1:8193/admin for the JDBC instance
 ```
 
-## 3. Authoritative fair DB comparison: `jodoo-jdbc` vs Odoo 19
+## 3. Authoritative fair DB comparison: `jodoo-postgresql` vs Odoo 19
 
 Both targets use PostgreSQL 16 (`jodoo-bench-pg`) with identical connection settings.
-`jodoo-mem` is excluded from the headline result because an in-memory store is not a
-fair comparison against Odoo's DB-backed ORM. Run:
+`jodoo-postgresql` is the `JdbcStore`-backed server (`jodoo-jdbc` remains an accepted
+alias in `scripts/bench_vs_odoo.py`). `jodoo-mem` is excluded from the headline result
+because an in-memory store is not a fair comparison against Odoo's DB-backed ORM. Run:
 
 ```bash
 python3 scripts/bench_vs_odoo.py \
   --jodoo-jdbc-url http://127.0.0.1:8193 \
   --odoo-url http://127.0.0.1:8191 \
   --odoo-cookie "$(cat out-test/odoo-cookie.txt)" \
-  --targets jodoo-jdbc,odoo19 \
+  --targets jodoo-postgresql,odoo19 \
   --rows 300 --iters 20 --warmup-rounds 2 --rounds 10 \
   --json-out out-test/bench-jdbc-authoritative.json
 ```
 
-Clean 10-round aggregate with `synchronous_commit=off` on the shared PostgreSQL
-(`out-test/bench-jdbc-authoritative.json`, `--set server.directDispatch=true`):
+Median of four independent 10-round aggregates (`out-test/bench-jdbc-authoritative.json`,
+`out-test/bench-jdbc-trial-1.json` … `trial-3.json`) with `synchronous_commit=off` on
+the shared PostgreSQL and `--set server.directDispatch=true`:
 
-| Operation | jodoo-jdbc median ms | Odoo 19 median ms | Speedup |
+| Operation | jodoo-postgresql median ms | Odoo 19 median ms | Speedup |
 | :--- | ---: | ---: | ---: |
-| `create_single` | 0.303 | 3.519 | 11.61x |
-| `read_batch_100` | 0.143 | 1.948 | 13.62x |
-| `search_read_limit_100` | 0.159 | 1.841 | 11.58x |
-| `search_read_state_open` | 0.165 | 1.869 | 11.33x |
-| `search_read_point_lookup` | 0.099 | 1.615 | 16.31x |
-| `search_count` | 0.097 | 1.454 | 14.99x |
-| `write_batch_100` | 0.142 | 4.312 | 30.37x |
-| `unlink_batch_10` | 0.631 | 3.719 | 5.89x |
+| `create_single` | 0.318 | 3.400 | 10.69x |
+| `read_batch_100` | 0.172 | 1.995 | 11.60x |
+| `search_read_limit_100` | 0.173 | 1.889 | 10.88x |
+| `search_read_state_open` | 0.173 | 1.886 | 10.90x |
+| `search_read_point_lookup` | 0.106 | 1.633 | 15.40x |
+| `search_count` | 0.107 | 1.603 | 15.05x |
+| `write_batch_100` | 0.167 | 4.439 | 26.58x |
+| `unlink_batch_10` | 0.714 | 3.849 | 5.39x |
 
 **7 of 8 operations are ≥10x**; `unlink_batch_10` is bounded by the physical cost of a
-10-row PostgreSQL `DELETE` plus commit (~0.52–0.63 ms here vs Odoo 3.7–4.2 ms, i.e.
-5.9–8.0x across repeated runs, e.g. `out-test/bench-jdbc-final-4.json`). This is the
-honest 10x status on the fair DB comparison: 10x is reached and reproduced on reads, queries,
-create and batch write, but not yet on 10-row batch delete on this disk.
+10-row PostgreSQL `DELETE` plus commit (~0.52–0.99 ms here vs Odoo 3.7–4.4 ms, i.e.
+5.4–8.0x across repeated runs, e.g. `out-test/bench-jdbc-final-4.json`). In-process
+profiling (`out-test/prof/UnlinkProf.java`, `out-test/prof/PgDeleteProf.java`) breaks
+the 0.60 ms `unlink` RPC into ~0.41 ms for the single `DELETE ... IN (10 ids)` statement,
+~0.07 ms `Env.unlink`, and ~0.12 ms HTTP/RPC/JSON; PostgreSQL 16 with PK `(model, id)`
+already uses an index scan and the WAL write is shared by both targets. Replacing the
+coalesced `pg_notify` with an asynchronous notifier thread, per-connection
+`PreparedStatement` caching, and `ANY(?::integer[])` instead of `IN (?,...)` were all
+measured and reverted (no measurable gain). This is the honest 10x status on the fair
+DB comparison: 10x is reached and reproduced on reads, queries, create and batch
+write, but not yet on 10-row batch delete on this disk.
 
 With default durable `synchronous_commit=on` on the same PostgreSQL
 (`out-test/bench-jdbc-opt-6.json`), committed single-row inserts cost ~1.0 ms of WAL

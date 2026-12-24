@@ -190,6 +190,7 @@ def main():
     urls = {
         "jodoo-mem": args.jodoo_url,
         "jodoo-jdbc": args.jodoo_jdbc_url,
+        "jodoo-postgresql": args.jodoo_jdbc_url,
         "odoo19": args.odoo_url,
     }
     selected = args.targets.split(",")
