@@ -47,3 +47,8 @@ Feature: ORM queries, computed fields and constraints
     Given a JdbcStore-backed runtime
     When I commit partners in one transaction and abort another transaction with partners
     Then only committed partners are visible on a separate connection and all borrowed connections are returned
+
+  Scenario: JDBC id allocation stays atomic across independent stores sharing one database
+    Given two JdbcStore instances over separate connection pools on one database
+    When both stores allocate ids concurrently and one transaction is rolled back
+    Then all allocated ids are unique and cover the full sequence without gaps

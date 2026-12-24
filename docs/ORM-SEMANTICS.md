@@ -180,7 +180,7 @@ All leaf operators compare against the **list** of values returned by `Values.pa
 | 8. Referential integrity and transactions | §5: two-pass `ondelete` propagation with `RESTRICT` rollback |
 | 12. External identifier stability | §7: `XmlIds` uniqueness, `noupdate` protection, `env.ref` target check |
 
-Boundaries retained from `AGENTS.md` §5: `Env` drives a store-level JDBC transaction per undo boundary, but cross-process concurrency still needs database-level upsert/sequence; cross-model dot-path dependency triggering is limited; `MANY2MANY` inverse synchronization covers explicitly declared inverse fields only; no Python translator.
+Boundaries retained from `AGENTS.md` §5: `Env` drives a store-level JDBC transaction per undo boundary, and `JdbcStore` guarantees cross-process atomic id allocation (`INSERT INTO jodoo_seq ... ON CONFLICT ... RETURNING`) and row/sequence upserts, but concurrent updates to the same row across processes still need optimistic version/`SELECT ... FOR UPDATE` conflict detection; cross-model dot-path dependency triggering is limited; `MANY2MANY` inverse synchronization covers explicitly declared inverse fields only; no Python translator.
 
 ---
 

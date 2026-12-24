@@ -247,6 +247,13 @@ public final class FakeJdbc {
             int last = visibleSeq(db, tx, str(params[0]));
             return last == 0 ? List.of() : List.of(List.of(String.valueOf(last)));
         }
+        if (sql.startsWith("INSERT INTO jodoo_seq") && sql.contains("RETURNING last_id")) {
+            String model = str(params[0]);
+            int next = tx == null ? allocateSeq(db, model)
+                    : Math.max(1, visibleSeq(db, tx, model) + 1);
+            if (tx != null) writeSeq(db, tx, model, next);
+            return List.of(List.of(String.valueOf(next)));
+        }
         if (sql.startsWith("SELECT id FROM jodoo_record")) {
             Map<Integer, String> table = visibleTable(db, tx, str(params[0]));
             List<List<String>> out = new ArrayList<>();
@@ -292,6 +299,18 @@ public final class FakeJdbc {
             int id = num(params[2]);
             if (visibleCell(db, tx, model, id) == null) return 0;
             writeCell(db, tx, model, id, str(params[0]));
+            return 1;
+        }
+        if (cmd.startsWith("INSERT INTO jodoo_record (model, id, data) VALUES (?, ?, ?) "
+                + "ON CONFLICT (model, id) DO UPDATE SET data = excluded.data")) {
+            writeCell(db, tx, str(params[0]), num(params[1]), str(params[2]));
+            return 1;
+        }
+        if (cmd.startsWith("INSERT INTO jodoo_seq (model, last_id) VALUES (?, ?) "
+                + "ON CONFLICT (model) DO UPDATE SET last_id = CASE")) {
+            String model = str(params[0]);
+            int candidate = num(params[1]);
+            if (candidate > visibleSeq(db, tx, model)) writeSeq(db, tx, model, candidate);
             return 1;
         }
         if (cmd.startsWith("INSERT INTO jodoo_record")) {
@@ -346,6 +365,11 @@ public final class FakeJdbc {
         if (tx != null && tx.seq.containsKey(model)) return tx.seq.get(model);
         AtomicInteger v = db.seq.get(model);
         return v == null ? 0 : v.get();
+    }
+
+    private static int allocateSeq(Database db, String model) {
+        AtomicInteger cur = db.seq.computeIfAbsent(model, k -> new AtomicInteger(0));
+        synchronized (cur) { return cur.incrementAndGet(); }
     }
 
     private static void writeCell(Database db, TxState tx, String model, int id, String data) {

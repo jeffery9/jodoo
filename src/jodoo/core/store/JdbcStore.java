@@ -287,80 +287,53 @@ public final class JdbcStore implements Store {
     @Override
     public synchronized void put(String model, int id, Map<String, Object> row) {
         String json = Json.stringify(row);
-        try (Connection c = borrow()) {
-            try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE jodoo_record SET data=? WHERE model=? AND id=?")) {
-                ps.setString(1, json);
-                ps.setString(2, model);
-                ps.setInt(3, id);
-                if (ps.executeUpdate() > 0) return;
-            }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "INSERT INTO jodoo_record (model, id, data) VALUES (?, ?, ?)")) {
-                ps.setString(1, model);
-                ps.setInt(2, id);
-                ps.setString(3, json);
-                ps.executeUpdate();
-            }
+        try (Connection c = borrow();
+             PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO jodoo_record (model, id, data) VALUES (?, ?, ?) "
+                             + "ON CONFLICT (model, id) DO UPDATE SET data = excluded.data")) {
+            ps.setString(1, model);
+            ps.setInt(2, id);
+            ps.setString(3, json);
+            ps.executeUpdate();
             advanceSequence(c, model, id);
         } catch (SQLException e) {
             throw new IllegalStateException("put " + model + "#" + id, e);
         }
     }
 
-    /** Mirrors MemoryStore.put by keeping the sequence above any explicit id. */
+    /** Mirrors MemoryStore.put by keeping the sequence above any explicit id, atomically. */
     private void advanceSequence(Connection c, String model, int id) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
-                "SELECT last_id FROM jodoo_seq WHERE model=?")) {
+                "INSERT INTO jodoo_seq (model, last_id) VALUES (?, ?) "
+                        + "ON CONFLICT (model) DO UPDATE SET last_id = "
+                        + "CASE WHEN jodoo_seq.last_id < excluded.last_id "
+                        + "THEN excluded.last_id ELSE jodoo_seq.last_id END")) {
             ps.setString(1, model);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    try (PreparedStatement ins = c.prepareStatement(
-                            "INSERT INTO jodoo_seq (model, last_id) VALUES (?, ?)")) {
-                        ins.setString(1, model);
-                        ins.setInt(2, id);
-                        ins.executeUpdate();
-                    }
-                } else if (rs.getInt(1) < id) {
-                    try (PreparedStatement upd = c.prepareStatement(
-                            "UPDATE jodoo_seq SET last_id=? WHERE model=?")) {
-                        upd.setInt(1, id);
-                        upd.setString(2, model);
-                        upd.executeUpdate();
-                    }
-                }
-            }
+            ps.setInt(2, id);
+            ps.executeUpdate();
         }
     }
 
+    /**
+     * Allocates the next id inside one atomic database upsert on a dedicated
+     * auto-commit connection, so independent JVMs cannot observe the same
+     * last_id or collide on concurrent reads. Sequence allocation is intentionally
+     * non-transactional (like PostgreSQL sequences): rolled-back Env work may
+     * leave an id gap rather than hand the same id to another process.
+     */
     @Override
     public synchronized int nextId(String model) {
-        try (Connection c = borrow()) {
-            int last;
-            try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT last_id FROM jodoo_seq WHERE model=?")) {
-                ps.setString(1, model);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) {
-                        try (PreparedStatement ins = c.prepareStatement(
-                                "INSERT INTO jodoo_seq (model, last_id) VALUES (?, ?)")) {
-                            ins.setString(1, model);
-                            ins.setInt(2, 1);
-                            ins.executeUpdate();
-                        }
-                        return 1;
-                    }
-                    last = rs.getInt(1);
-                }
+        try (Connection c = pool.borrow();
+             PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO jodoo_seq (model, last_id) VALUES (?, 1) "
+                             + "ON CONFLICT (model) DO UPDATE SET last_id = jodoo_seq.last_id + 1 "
+                             + "RETURNING last_id")) {
+            ps.setString(1, model);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next())
+                    throw new IllegalStateException("nextId " + model + ": no sequence row returned");
+                return rs.getInt(1);
             }
-            int next = last + 1;
-            try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE jodoo_seq SET last_id=? WHERE model=?")) {
-                ps.setInt(1, next);
-                ps.setString(2, model);
-                ps.executeUpdate();
-            }
-            return next;
         } catch (SQLException e) {
             throw new IllegalStateException("nextId " + model, e);
         }

@@ -123,4 +123,56 @@ public class OrmBddTest {
             eq(pool.getStats().active, 0);
         }
     }
+
+    @Test("Given two JdbcStore instances over separate connection pools on one database; "
+            + "when both stores allocate ids concurrently and one transaction is rolled back; "
+            + "then all allocated ids are unique and cover the full sequence without gaps")
+    public void ormCrossProcessJdbcSequence() throws Exception {
+        String url = jodoo.core.runtime.FakeJdbc.url("bdd-cross-seq");
+        jodoo.core.runtime.FakeJdbc.db(url);
+        try (jodoo.core.store.ConnectionPool poolA = new jodoo.core.store.ConnectionPool(url, "", "",
+                jodoo.core.store.PoolConfig.builder().minIdle(1).maxSize(4)
+                        .evictionPeriodMs(0).build());
+             jodoo.core.store.ConnectionPool poolB = new jodoo.core.store.ConnectionPool(url, "", "",
+                     jodoo.core.store.PoolConfig.builder().minIdle(1).maxSize(4)
+                             .evictionPeriodMs(0).build())) {
+            jodoo.core.store.Store a = new jodoo.core.store.JdbcStore(poolA);
+            jodoo.core.store.Store b = new jodoo.core.store.JdbcStore(poolB);
+            int rolledBackId = 0;
+            jodoo.core.store.Store.Tx tx = a.openTransaction();
+            try {
+                rolledBackId = a.nextId("res.partner");
+                a.put("res.partner", rolledBackId, java.util.Map.of("name", "Aborted"));
+                throw new IllegalStateException("abort");
+            } catch (IllegalStateException ignored) {
+                tx.close();
+            }
+            eq(a.get("res.partner", rolledBackId), null);
+            int perStore = 20;
+            java.util.concurrent.Callable<List<Integer>> allocate = () -> {
+                List<Integer> ids = new java.util.ArrayList<>();
+                for (int i = 0; i < perStore; i++) ids.add(a.nextId("res.partner"));
+                return ids;
+            };
+            java.util.concurrent.ExecutorService exec = java.util.concurrent.Executors.newFixedThreadPool(2);
+            List<Integer> all = new java.util.ArrayList<>();
+            try {
+                java.util.concurrent.Future<List<Integer>> fa = exec.submit(allocate);
+                java.util.concurrent.Future<List<Integer>> fb = exec.submit(() -> {
+                    List<Integer> ids = new java.util.ArrayList<>();
+                    for (int i = 0; i < perStore; i++) ids.add(b.nextId("res.partner"));
+                    return ids;
+                });
+                all.addAll(fa.get());
+                all.addAll(fb.get());
+            } finally {
+                exec.shutdownNow();
+            }
+            eq(all.size(), perStore * 2);
+            eq(new java.util.HashSet<>(all).size(), perStore * 2);
+            java.util.Collections.sort(all);
+            for (int i = 0; i < all.size(); i++)
+                eq(all.get(i), rolledBackId + 1 + i);
+        }
+    }
 }
