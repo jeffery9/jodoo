@@ -31,7 +31,9 @@ envelope to each target:
   `/web/session/authenticate` (`admin` / `admin`, uid 2)
 
 Shared calls: `create([vals])`, `read([ids, fields])`,
-`search_read([domain, fields], {"limit": 100})`, `search_count([domain])`,
+`search_read([domain, fields], {"limit": 100})` (range domain),
+`search_read` with an equality `x_state` domain, `search_read` with a selective
+point equality `x_amount` domain, `search_count([domain])`,
 `write([ids, vals])`, `unlink([ids])`, `search([domain], {"limit": 10000})`.
 
 Before timing, the script clears leftover rows and performs 10 `search_read`
@@ -124,6 +126,16 @@ warmed JVM) measured `jodoo-mem` medians: `create_single` 0.164 ms,
 `unlink_batch_10` 0.175 ms. Reads and domain queries improved roughly 2–4x
 versus the pre-R1 table above while write and unlink latency stayed in the
 same range; full suite 639 Java / 96 JS PASS.
+
+A follow-up R3 run after adding `(model, field)` equality indexes to `MemoryStore`
+and `Domain.candidates` (`out-test/bench-r3-mem.json`, 300 rows / 20 iterations,
+warmed JVM) measured `jodoo-mem` medians: `create_single` 0.159 ms,
+`read_batch_100` 0.372 ms, `search_read_limit_100` 0.345 ms,
+`search_read_state_open` 0.370 ms, `search_read_point_lookup` **0.160 ms**
+(2.2x faster than the 300-row range scan), `search_count` 0.249 ms,
+`write_batch_100` 0.395 ms, `unlink_batch_10` 0.185 ms. The index only narrows
+equality/`in` conjuncts; all candidates still pass full domain and record-rule
+evaluation; full suite 640 Java / 96 JS PASS.
 
 ### Root cause of the original JDBC cost and the R13 fix
 

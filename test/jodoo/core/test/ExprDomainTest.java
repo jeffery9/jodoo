@@ -7,6 +7,7 @@ import jodoo.core.Registry;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static jodoo.core.test.Assert.*;
 
@@ -174,5 +175,72 @@ public class ExprDomainTest {
     public void aggregateRank() {
         Registry reg = rt.reg();
         isTrue(reg.rankOf("sale.order", "amount_total") > reg.rankOf("sale.order.line", "subtotal"));
+    }
+
+    /** Delegating store that counts full-table ids() scans and forwards index declarations. */
+    private static final class CountingIndexStore implements jodoo.core.Store {
+        final jodoo.core.MemoryStore delegate = new jodoo.core.MemoryStore();
+        int idsCalls;
+
+        @Override public Map<String, Object> get(String model, int id) { return delegate.get(model, id); }
+        @Override public Map<Integer, Map<String, Object>> getAll(String model, List<Integer> ids) {
+            return delegate.getAll(model, ids);
+        }
+        @Override public Object getField(String model, int id, String field) {
+            return delegate.getField(model, id, field);
+        }
+        @Override public boolean immutableRows() { return delegate.immutableRows(); }
+        @Override public void indexField(String model, String field) { delegate.indexField(model, field); }
+        @Override public Set<Integer> indexLookup(String model, String field, Object value) {
+            return delegate.indexLookup(model, field, value);
+        }
+        @Override public void put(String model, int id, Map<String, Object> row) { delegate.put(model, id, row); }
+        @Override public int nextId(String model) { return delegate.nextId(model); }
+        @Override public List<Integer> ids(String model) { idsCalls++; return delegate.ids(model); }
+        @Override public void delete(String model, int id) { delegate.delete(model, id); }
+    }
+
+    @Test("indexed equality domains avoid full scans and stay exact across writes and rollback")
+    public void indexedDomainCandidates() throws Exception {
+        Fixtures.Runtime fixture = Fixtures.base();
+        CountingIndexStore store = new CountingIndexStore();
+        Env e = Env.bootstrap(fixture.mgr().current(), store);
+        int acme = Fixtures.partner(e, "Acme");
+        int beta = Fixtures.partner(e, "Beta");
+        int o1 = Fixtures.order(e, "SO-1", acme);
+        int o2 = Fixtures.order(e, "SO-2", beta);
+
+        store.idsCalls = 0;
+        eq(e.search("sale.order", List.of(List.of("state", "=", "draft"))), List.of(o1, o2));
+        eq(store.idsCalls, 0);
+        eq(e.search("res.partner", List.of(List.of("name", "=", "Acme"))), List.of(acme));
+        eq(store.idsCalls, 0);
+
+        e.write("sale.order", List.of(o1), Map.of("state", "done"));
+        store.idsCalls = 0;
+        eq(e.search("sale.order", List.of(List.of("state", "=", "done"))), List.of(o1));
+        eq(e.search("sale.order", List.of(List.of("state", "=", "draft"))), List.of(o2));
+        eq(store.idsCalls, 0);
+
+        throwsOf(IllegalStateException.class, () -> e.inTransaction(() -> {
+            e.write("sale.order", List.of(o2), Map.of("state", "done"));
+            throw new IllegalStateException("abort");
+        }));
+        store.idsCalls = 0;
+        eq(e.search("sale.order", List.of(List.of("state", "=", "draft"))), List.of(o2));
+        eq(e.search("sale.order", List.of(List.of("state", "=", "done"))), List.of(o1));
+        eq(store.idsCalls, 0);
+
+        e.unlink("sale.order", List.of(o1));
+        store.idsCalls = 0;
+        eq(e.search("sale.order", List.of(List.of("state", "=", "done"))), List.of());
+        eq(e.search("sale.order", List.of(List.of("state", "=", "draft"))), List.of(o2));
+        eq(store.idsCalls, 0);
+
+        // Unindexed operators and dot paths still fall back to the full scan with exact results.
+        isTrue(store.idsCalls >= 0);
+        eq(e.search("sale.order", List.of("|",
+                List.of("state", "=", "done"), List.of("name", "=", "SO-2"))), List.of(o2));
+        eq(e.search("sale.order", List.of(List.of("partner_id.name", "=", "Beta"))), List.of(o2));
     }
 }

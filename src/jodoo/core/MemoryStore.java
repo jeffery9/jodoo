@@ -5,6 +5,8 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -21,6 +23,12 @@ public final class MemoryStore implements Store {
     private final ConcurrentHashMap<String, ConcurrentHashMap<Integer, Map<String, Object>>> data =
             new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, AtomicInteger> seq = new ConcurrentHashMap<>();
+    /** Declared local stored fields per model, indexed by canonical value. */
+    private final ConcurrentHashMap<String, Set<String>> indexedFields = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<FieldKey, ConcurrentHashMap<Object, Set<Integer>>> indexes =
+            new ConcurrentHashMap<>();
+
+    private record FieldKey(String model, String field) {}
 
     @Override
     public Map<String, Object> get(String model, int id) {
@@ -49,8 +57,58 @@ public final class MemoryStore implements Store {
     @Override
     public void put(String model, int id, Map<String, Object> row) {
         Map<String, Object> snapshot = Collections.unmodifiableMap(new LinkedHashMap<>(row));
-        data.computeIfAbsent(model, k -> new ConcurrentHashMap<>()).put(id, snapshot);
+        data.computeIfAbsent(model, k -> new ConcurrentHashMap<>())
+                .compute(id, (k, prev) -> {
+                    updateIndexes(model, id, prev, snapshot);
+                    return snapshot;
+                });
         seq.computeIfAbsent(model, k -> new AtomicInteger()).accumulateAndGet(id, Math::max);
+    }
+
+    @Override
+    public void indexField(String model, String field) {
+        Set<String> fields = indexedFields.computeIfAbsent(model, k -> ConcurrentHashMap.newKeySet());
+        if (!fields.add(field)) return;
+        FieldKey key = new FieldKey(model, field);
+        ConcurrentHashMap<Object, Set<Integer>> bucket = indexes.computeIfAbsent(key,
+                k -> new ConcurrentHashMap<>());
+        ConcurrentHashMap<Integer, Map<String, Object>> table = data.get(model);
+        if (table == null) return;
+        // Bootstrap registers fields before concurrent traffic; backfill existing rows once.
+        for (Map.Entry<Integer, Map<String, Object>> entry : table.entrySet())
+            bucket.computeIfAbsent(rowKey(entry.getValue(), field), k -> ConcurrentHashMap.newKeySet())
+                    .add(entry.getKey());
+    }
+
+    @Override
+    public Set<Integer> indexLookup(String model, String field, Object value) {
+        ConcurrentHashMap<Object, Set<Integer>> bucket = indexes.get(new FieldKey(model, field));
+        if (bucket == null) return null;
+        Set<Integer> ids = bucket.get(value);
+        return ids == null ? Set.of() : Set.copyOf(ids);
+    }
+
+    private static Object rowKey(Map<String, Object> row, String field) {
+        return row == null || !row.containsKey(field) ? Store.NULL_KEY
+                : Store.indexKey(row.get(field));
+    }
+
+    /** Called inside the per-id table.compute so index and row publication stay ordered. */
+    private void updateIndexes(String model, int id,
+                               Map<String, Object> oldRow, Map<String, Object> newRow) {
+        Set<String> fields = indexedFields.get(model);
+        if (fields == null || fields.isEmpty()) return;
+        for (String field : fields) {
+            Object oldKey = rowKey(oldRow, field);
+            Object newKey = rowKey(newRow, field);
+            if (Objects.equals(oldKey, newKey)) continue;
+            ConcurrentHashMap<Object, Set<Integer>> bucket = indexes.get(new FieldKey(model, field));
+            if (bucket == null) continue;
+            Set<Integer> oldIds = bucket.get(oldKey);
+            if (oldIds != null) oldIds.remove(id);
+            if (newRow != null)
+                bucket.computeIfAbsent(newKey, k -> ConcurrentHashMap.newKeySet()).add(id);
+        }
     }
 
     @Override
@@ -67,6 +125,9 @@ public final class MemoryStore implements Store {
     @Override
     public void delete(String model, int id) {
         ConcurrentHashMap<Integer, Map<String, Object>> table = data.get(model);
-        if (table != null) table.remove(id);
+        if (table != null) table.compute(id, (k, prev) -> {
+            updateIndexes(model, id, prev, null);
+            return null;
+        });
     }
 }

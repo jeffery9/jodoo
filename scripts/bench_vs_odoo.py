@@ -118,6 +118,10 @@ def run(target, rows, iters):
         lambda: t.call("read", [ids, FIELDS]), iters)[0]
     results["search_read_limit_100"] = measure(
         lambda: t.call("search_read", domain_args, domain_kw), iters)[0]
+    results["search_read_state_open"] = measure(
+        lambda: t.call("search_read", [[["x_state", "=", "open"]], FIELDS], {"limit": 100}), iters)[0]
+    results["search_read_point_lookup"] = measure(
+        lambda: t.call("search_read", [[["x_amount", "=", rows // 2]], FIELDS], {"limit": 100}), iters)[0]
     results["search_count"] = measure(
         lambda: t.call("search_count", [[["x_amount", ">=", rows // 2]]]), iters)[0]
     results["write_batch_100"] = measure(

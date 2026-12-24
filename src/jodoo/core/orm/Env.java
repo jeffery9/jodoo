@@ -190,6 +190,9 @@ public final class Env {
         e.begin();
         for (Model m : reg.models.values()) {
             if (m.abstractModel) continue; // abstract models have no records
+            for (FieldDef f : m.fields.values())
+                if (!m.isProxyField(f.name) && f.store && canIndex(f.type))
+                    store.indexField(m.name, f.name);
             List<Integer> ids = store.ids(m.name);
             if (ids.isEmpty()) continue;
             boolean hasDefaults = false;
@@ -218,6 +221,14 @@ public final class Env {
         e.commit();
         if (ledger != null) ledger.markSettled(reg, store);
         return uid == SUPERUSER_ID && acl == null ? e : e.withUser(uid).withAcl(acl);
+    }
+
+    /** Local stored scalar fields with compact, hashable equality values. */
+    private static boolean canIndex(FieldType t) {
+        return switch (t) {
+            case CHAR, SELECTION, INTEGER, FLOAT, BOOLEAN, DATE, DATETIME, MANY2ONE, REFERENCE -> true;
+            default -> false;
+        };
     }
 
     public Object readRaw(String model, int id, String field) {
@@ -531,7 +542,7 @@ public final class Env {
         Env evalEnv = sudo();
         state.beginBatch();
         try {
-            List<Integer> allIds = store.ids(model);
+            List<Integer> allIds = candidateIds(store, model, q, reg);
             prefetch(model, allIds);
             List<Integer> matched = new ArrayList<>();
             for (int id : allIds)
@@ -552,7 +563,7 @@ public final class Env {
         Env evalEnv = sudo();
         state.beginBatch();
         try {
-            List<Integer> allIds = store.ids(model);
+            List<Integer> allIds = candidateIds(store, model, q, reg);
             prefetch(model, allIds);
             int count = 0;
             for (int id : allIds)
@@ -562,6 +573,12 @@ public final class Env {
         } finally {
             state.endBatch();
         }
+    }
+
+    /** Indexed equality candidates are a superset of domain matches; fall back to all ids. */
+    private static List<Integer> candidateIds(Store store, String model, Query q, Registry reg) {
+        Set<Integer> candidates = Domain.candidates(store, model, q.effectiveDomain(model, reg));
+        return candidates == null ? store.ids(model) : new ArrayList<>(candidates);
     }
 
     public List<Map<String, Object>> searchRead(String model, List<Object> domain, List<String> fields) {

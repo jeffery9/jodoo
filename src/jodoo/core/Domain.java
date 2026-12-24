@@ -3,8 +3,10 @@ package jodoo.core;
 import jodoo.core.orm.Env;
 
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /** Odoo-style prefix domain evaluator: & | ! plus [field, op, value]. */
@@ -104,5 +106,82 @@ public final class Domain {
         return a.toString().compareTo(b.toString());
     }
 
+    /**
+     * Returns a superset of ids that may match an indexed prefix domain, or {@code null}
+     * when no indexed equality leaf applies. Only top-level {@code &} conjuncts of
+     * {@code =}, {@code ==}, {@code =?} and {@code in} leaves on local stored fields
+     * are used; every candidate is still checked with {@link #match}.
+     */
+    public static Set<Integer> candidates(Store store, String model, List<Object> tokens) {
+        if (store == null || model == null || tokens == null || tokens.isEmpty()) return null;
+        return parseCandidates(store, model, tokens, 0).ids;
+    }
+
+    private static Res2 parseCandidates(Store store, String model, List<Object> t, int pos) {
+        if (pos >= t.size()) throw new IllegalArgumentException("unexpected end of domain");
+        Object head = t.get(pos);
+        if ("&".equals(head)) {
+            Res2 a = parseCandidates(store, model, t, pos + 1);
+            Res2 b = parseCandidates(store, model, t, a.next);
+            return new Res2(intersect(a.ids, b.ids), b.next);
+        }
+        if ("|".equals(head) || "!".equals(head))
+            return new Res2(null, skip(t, pos));
+        if (!(head instanceof Collection<?> leaf) || leaf.size() != 3)
+            throw new IllegalArgumentException("invalid domain term: " + head);
+        Object[] arr = leaf.toArray();
+        return new Res2(indexedLeaf(store, model,
+                String.valueOf(arr[0]), String.valueOf(arr[1]), arr[2]), pos + 1);
+    }
+
+    private static int skip(List<Object> t, int pos) {
+        if (pos >= t.size()) throw new IllegalArgumentException("unexpected end of domain");
+        Object head = t.get(pos);
+        if ("&".equals(head) || "|".equals(head)) {
+            int a = skip(t, pos + 1);
+            return skip(t, a);
+        }
+        if ("!".equals(head)) return skip(t, pos + 1);
+        if (!(head instanceof Collection<?> leaf) || leaf.size() != 3)
+            throw new IllegalArgumentException("invalid domain term: " + head);
+        return pos + 1;
+    }
+
+    private static Set<Integer> indexedLeaf(Store store, String model,
+                                            String field, String op, Object expected) {
+        if (field.contains(".")) return null;
+        if ("=".equals(op) || "==".equals(op)) return lookup(store, model, field, expected);
+        if ("=?".equals(op)) return Values.bool(expected)
+                ? lookup(store, model, field, expected) : null;
+        if ("in".equals(op)) {
+            Collection<?> vals = expected instanceof Collection<?> c ? c : List.of(expected);
+            Set<Integer> out = new HashSet<>();
+            for (Object v : vals) {
+                Set<Integer> hits = lookup(store, model, field, v);
+                if (hits == null) return null;
+                out.addAll(hits);
+            }
+            return out;
+        }
+        return null;
+    }
+
+    private static Set<Integer> lookup(Store store, String model, String field, Object expected) {
+        if (expected != null && !(expected instanceof Number || expected instanceof Boolean
+                || expected instanceof CharSequence)) return null;
+        return store.indexLookup(model, field, Store.indexKey(expected));
+    }
+
+    private static Set<Integer> intersect(Set<Integer> a, Set<Integer> b) {
+        if (a == null) return b;
+        if (b == null) return a;
+        Set<Integer> small = a.size() <= b.size() ? a : b;
+        Set<Integer> large = small == a ? b : a;
+        Set<Integer> out = new HashSet<>();
+        for (int id : small) if (large.contains(id)) out.add(id);
+        return out;
+    }
+
     private record Res(boolean value, int next) {}
+    private record Res2(Set<Integer> ids, int next) {}
 }
