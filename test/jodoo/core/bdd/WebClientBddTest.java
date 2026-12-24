@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
-import jodoo.core.http.Json;
+import jodoo.core.runtime.Json;
 import jodoo.core.runtime.MemoryStore;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.RegistryManager;

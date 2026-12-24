@@ -1,6 +1,6 @@
 package jodoo.core.runtime;
 
-import jodoo.core.http.Json;
+import jodoo.core.runtime.Json;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.Registry;
 import jodoo.core.meta.RegistryManager;

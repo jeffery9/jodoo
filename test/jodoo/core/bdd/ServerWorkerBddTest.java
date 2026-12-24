@@ -2,7 +2,7 @@ package jodoo.core.bdd;
 
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
-import jodoo.core.http.Json;
+import jodoo.core.runtime.Json;
 import jodoo.core.runtime.MemoryStore;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.http.RpcServer;

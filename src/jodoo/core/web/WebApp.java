@@ -1,6 +1,6 @@
 package jodoo.core.web;
 
-import jodoo.core.http.Json;
+import jodoo.core.runtime.Json;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.runtime.Store;
 import jodoo.core.ir.AclDefs;

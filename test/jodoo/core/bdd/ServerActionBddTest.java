@@ -1,6 +1,6 @@
 package jodoo.core.bdd;
 
-import jodoo.core.http.Json;
+import jodoo.core.runtime.Json;
 import jodoo.core.runtime.MemoryStore;
 import jodoo.core.meta.Registry;
 import jodoo.core.meta.RegistryManager;

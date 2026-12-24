@@ -54,9 +54,9 @@ public class IrAttachmentBddTest {
         RpcServer srv = new RpcServer(mgr, store, new ModuleManager(mgr, store), true, true);
         RpcServer.Reply reply = srv.handleJsonRpc("{\"jsonrpc\":\"2.0\",\"method\":\"call_kw\","
                 + "\"params\":{\"model\":\"" + model + "\",\"method\":\"" + method
-                + "\",\"args\":" + jodoo.core.http.Json.stringify(args) + "}}");
+                + "\",\"args\":" + jodoo.core.runtime.Json.stringify(args) + "}}");
         isTrue(reply.status() == 200, reply.json());
-        Map<String, Object> body = jodoo.core.http.Json.object(reply.json());
+        Map<String, Object> body = jodoo.core.runtime.Json.object(reply.json());
         return body.get("result");
     }
 
