@@ -45,7 +45,9 @@ public class SqlInjectionBddTest {
             isTrue(!call.sql().contains("DROP TABLE") && !call.sql().contains("OR 1=1")
                             && !call.sql().contains("--") && !call.sql().contains("';"),
                     "hostile SQL payload embedded in statement: " + call.sql());
-            isTrue(call.sql().startsWith("CREATE TABLE ") || call.sql().startsWith("SELECT ")
+            isTrue(call.sql().startsWith("CREATE TABLE ")
+                            || call.sql().equals("ALTER TABLE jodoo_record ADD COLUMN rev BIGINT NOT NULL DEFAULT 0")
+                            || call.sql().startsWith("SELECT ")
                             || call.sql().startsWith("UPDATE ") || call.sql().startsWith("INSERT INTO ")
                             || call.sql().startsWith("DELETE FROM "),
                     "unexpected raw statement: " + call.sql());

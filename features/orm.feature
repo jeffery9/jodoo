@@ -52,3 +52,8 @@ Feature: ORM queries, computed fields and constraints
     Given two JdbcStore instances over separate connection pools on one database
     When both stores allocate ids concurrently and one transaction is rolled back
     Then all allocated ids are unique and cover the full sequence without gaps
+
+  Scenario: Concurrent JDBC writes to the same record detect revision conflicts
+    Given a JdbcStore row with a tracked revision
+    When two writers upsert the same row from the same expected revision and a third tries to create an existing id
+    Then only the first writer succeeds and the stale writers receive a revision conflict

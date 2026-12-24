@@ -225,7 +225,13 @@ public final class JdbcStore implements Store {
         try (Connection c = borrow(); Statement st = c.createStatement()) {
             st.execute("CREATE TABLE IF NOT EXISTS jodoo_record ("
                     + "model VARCHAR(255) NOT NULL, id INTEGER NOT NULL, "
-                    + "data TEXT NOT NULL, PRIMARY KEY (model, id))");
+                    + "data TEXT NOT NULL, rev BIGINT NOT NULL DEFAULT 0, "
+                    + "PRIMARY KEY (model, id))");
+            try {
+                st.execute("ALTER TABLE jodoo_record ADD COLUMN rev BIGINT NOT NULL DEFAULT 0");
+            } catch (SQLException ignored) {
+                // Existing database already carries the revision column.
+            }
             st.execute("CREATE TABLE IF NOT EXISTS jodoo_seq ("
                     + "model VARCHAR(255) NOT NULL PRIMARY KEY, last_id INTEGER NOT NULL)");
         } catch (SQLException e) {
@@ -285,12 +291,71 @@ public final class JdbcStore implements Store {
     }
 
     @Override
+    public boolean optimisticWrites() { return true; }
+
+    @Override
+    public synchronized long revision(String model, int id) {
+        try (Connection c = borrow();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT rev FROM jodoo_record WHERE model=? AND id=?")) {
+            ps.setString(1, model);
+            ps.setInt(2, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getLong(1) : 0L;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("revision " + model + "#" + id, e);
+        }
+    }
+
+    @Override
+    public synchronized long putIfRevision(String model, int id, long expected,
+                                           Map<String, Object> row) {
+        if (expected < 0) return -1L;
+        String json = Json.stringify(row);
+        try (Connection c = borrow()) {
+            long rev;
+            if (expected == 0) {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "INSERT INTO jodoo_record (model, id, data, rev) VALUES (?, ?, ?, 1) "
+                                + "ON CONFLICT (model, id) DO NOTHING RETURNING rev")) {
+                    ps.setString(1, model);
+                    ps.setInt(2, id);
+                    ps.setString(3, json);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) return -1L;
+                        rev = rs.getLong(1);
+                    }
+                }
+            } else {
+                try (PreparedStatement ps = c.prepareStatement(
+                        "UPDATE jodoo_record SET data=?, rev=rev+1 "
+                                + "WHERE model=? AND id=? AND rev=? RETURNING rev")) {
+                    ps.setString(1, json);
+                    ps.setString(2, model);
+                    ps.setInt(3, id);
+                    ps.setLong(4, expected);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) return -1L;
+                        rev = rs.getLong(1);
+                    }
+                }
+            }
+            advanceSequence(c, model, id);
+            return rev;
+        } catch (SQLException e) {
+            throw new IllegalStateException("putIfRevision " + model + "#" + id, e);
+        }
+    }
+
+    @Override
     public synchronized void put(String model, int id, Map<String, Object> row) {
         String json = Json.stringify(row);
         try (Connection c = borrow();
              PreparedStatement ps = c.prepareStatement(
                      "INSERT INTO jodoo_record (model, id, data) VALUES (?, ?, ?) "
-                             + "ON CONFLICT (model, id) DO UPDATE SET data = excluded.data")) {
+                             + "ON CONFLICT (model, id) DO UPDATE SET data = excluded.data, "
+                             + "rev = jodoo_record.rev + 1")) {
             ps.setString(1, model);
             ps.setInt(2, id);
             ps.setString(3, json);

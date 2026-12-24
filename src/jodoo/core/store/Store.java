@@ -33,6 +33,22 @@ public interface Store {
     /** Whether rows returned by this store are immutable and safe to retain in undo logs. */
     default boolean immutableRows() { return false; }
 
+    /** Whether the store tracks monotonic row revisions for optimistic writes. */
+    default boolean optimisticWrites() { return false; }
+
+    /** Current row revision, or 0 when the row is absent or revisions are unsupported. */
+    default long revision(String model, int id) { return 0L; }
+
+    /**
+     * Atomically writes {@code row} only when the current row revision equals
+     * {@code expected} (0 means the row must be absent). Returns the new positive
+     * revision, or {@code -1} when another writer changed the row concurrently.
+     */
+    default long putIfRevision(String model, int id, long expected, Map<String, Object> row) {
+        put(model, id, row);
+        return 1L;
+    }
+
     /** Sentinel canonical key for a missing or null field value. */
     Object NULL_KEY = new Object() {
         @Override public String toString() { return "NULL"; }

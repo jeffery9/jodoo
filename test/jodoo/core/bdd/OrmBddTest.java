@@ -175,4 +175,33 @@ public class OrmBddTest {
                 eq(all.get(i), rolledBackId + 1 + i);
         }
     }
+
+    @Test("Given a JdbcStore row with a tracked revision; when two writers upsert the same row from "
+            + "the same expected revision and a third tries to create an existing id; then only the first "
+            + "writer succeeds and the stale writers receive a revision conflict")
+    public void ormJdbcRevisionConflict() throws Exception {
+        String url = jodoo.core.runtime.FakeJdbc.url("bdd-rev-conflict");
+        jodoo.core.runtime.FakeJdbc.db(url);
+        try (jodoo.core.store.ConnectionPool poolA = new jodoo.core.store.ConnectionPool(url, "", "",
+                jodoo.core.store.PoolConfig.builder().minIdle(1).maxSize(3)
+                        .evictionPeriodMs(0).build());
+             jodoo.core.store.ConnectionPool poolB = new jodoo.core.store.ConnectionPool(url, "", "",
+                     jodoo.core.store.PoolConfig.builder().minIdle(1).maxSize(3)
+                             .evictionPeriodMs(0).build())) {
+            jodoo.core.store.Store a = new jodoo.core.store.JdbcStore(poolA);
+            jodoo.core.store.Store b = new jodoo.core.store.JdbcStore(poolB);
+            isTrue(a.optimisticWrites());
+            eq(a.revision("res.partner", 7), 0L);
+            eq(a.putIfRevision("res.partner", 7, 0, java.util.Map.of("name", "Initial")), 1L);
+            eq(a.revision("res.partner", 7), 1L);
+            eq(a.putIfRevision("res.partner", 7, 0, java.util.Map.of("name", "Duplicate")), -1L);
+
+            long expected = b.revision("res.partner", 7);
+            eq(expected, 1L);
+            eq(a.putIfRevision("res.partner", 7, expected, java.util.Map.of("name", "Writer-A")), 2L);
+            eq(b.putIfRevision("res.partner", 7, expected, java.util.Map.of("name", "Writer-B")), -1L);
+            eq(b.get("res.partner", 7).get("name"), "Writer-A");
+            eq(b.revision("res.partner", 7), 2L);
+        }
+    }
 }

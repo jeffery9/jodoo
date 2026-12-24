@@ -136,7 +136,10 @@ public final class Env implements Reader, CallContext {
             if (snapshot == null) store.delete(model, id);
             else store.put(model, id, snapshot);
         });
-        store.put(model, id, row);
+        long expected = store.optimisticWrites() ? store.revision(model, id) : 0L;
+        long rev = store.putIfRevision(model, id, expected, row);
+        if (rev < 0)
+            throw new IllegalStateException(model + "#" + id + ": concurrent write conflict");
         state.forget(model, id);
     }
 

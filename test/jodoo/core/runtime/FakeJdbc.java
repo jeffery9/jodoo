@@ -59,6 +59,7 @@ public final class FakeJdbc {
 
     public static final class Database {
         final Map<String, Map<Integer, String>> records = new ConcurrentHashMap<>();
+        final Map<String, Long> revs = new ConcurrentHashMap<>();
         final Map<String, AtomicInteger> seq = new ConcurrentHashMap<>();
         final List<SqlCall> calls = new CopyOnWriteArrayList<>();
         final AtomicInteger created = new AtomicInteger();
@@ -109,6 +110,7 @@ public final class FakeJdbc {
     /** Uncommitted writes buffered by one fake connection while autoCommit is false. */
     private static final class TxState {
         final Map<String, Map<Integer, String>> records = new java.util.HashMap<>();
+        final Map<String, Long> revs = new java.util.HashMap<>();
         final Map<String, Integer> seq = new java.util.HashMap<>();
     }
 
@@ -193,6 +195,7 @@ public final class FakeJdbc {
             switch (m.getName()) {
                 case "setString":
                 case "setInt":
+                case "setLong":
                 case "setDouble":
                 case "setObject":
                     int index = (Integer) args[0];
@@ -233,6 +236,28 @@ public final class FakeJdbc {
         if (sql.startsWith("SELECT data FROM jodoo_record")) {
             String data = visibleCell(db, tx, str(params[0]), num(params[1]));
             return data == null ? List.of() : List.of(List.of(data));
+        }
+        if (sql.startsWith("SELECT rev FROM jodoo_record")) {
+            long rev = visibleRev(db, tx, str(params[0]), num(params[1]));
+            return rev == 0 ? List.of() : List.of(List.of(String.valueOf(rev)));
+        }
+        if (sql.startsWith("INSERT INTO jodoo_record (model, id, data, rev) VALUES (?, ?, ?, 1) "
+                + "ON CONFLICT (model, id) DO NOTHING RETURNING rev")) {
+            String model = str(params[0]);
+            int id = num(params[1]);
+            if (visibleCell(db, tx, model, id) != null) return List.of();
+            writeCell(db, tx, model, id, str(params[2]));
+            return List.of(List.of(String.valueOf(visibleRev(db, tx, model, id))));
+        }
+        if (sql.startsWith("UPDATE jodoo_record SET data=?, rev=rev+1 "
+                + "WHERE model=? AND id=? AND rev=? RETURNING rev")) {
+            String model = str(params[1]);
+            int id = num(params[2]);
+            long expected = num(params[3]);
+            if (visibleCell(db, tx, model, id) == null
+                    || visibleRev(db, tx, model, id) != expected) return List.of();
+            writeCell(db, tx, model, id, str(params[0]));
+            return List.of(List.of(String.valueOf(visibleRev(db, tx, model, id))));
         }
         if (sql.startsWith("SELECT id, data FROM jodoo_record WHERE model=? AND id IN (")) {
             Map<Integer, String> table = visibleTable(db, tx, str(params[0]));
@@ -302,7 +327,8 @@ public final class FakeJdbc {
             return 1;
         }
         if (cmd.startsWith("INSERT INTO jodoo_record (model, id, data) VALUES (?, ?, ?) "
-                + "ON CONFLICT (model, id) DO UPDATE SET data = excluded.data")) {
+                + "ON CONFLICT (model, id) DO UPDATE SET data = excluded.data, "
+                + "rev = jodoo_record.rev + 1")) {
             writeCell(db, tx, str(params[0]), num(params[1]), str(params[2]));
             return 1;
         }
@@ -372,16 +398,33 @@ public final class FakeJdbc {
         synchronized (cur) { return cur.incrementAndGet(); }
     }
 
+    private static String revKey(String model, int id) { return model + "#" + id; }
+
+    private static long visibleRev(Database db, TxState tx, String model, int id) {
+        if (visibleCell(db, tx, model, id) == null) return 0;
+        String key = revKey(model, id);
+        if (tx != null && tx.revs.containsKey(key)) return tx.revs.get(key);
+        return db.revs.getOrDefault(key, 1L);
+    }
+
     private static void writeCell(Database db, TxState tx, String model, int id, String data) {
+        String key = revKey(model, id);
         if (tx == null) {
-            if (data == null) {
-                Map<Integer, String> table = db.records.get(model);
-                if (table != null) table.remove(id);
-            } else {
-                db.records.computeIfAbsent(model, k -> new LinkedHashMap<>()).put(id, data);
-            }
+            writeCommittedCell(db, model, id, data);
+            if (data == null) db.revs.remove(key);
+            else db.revs.merge(key, 1L, Long::sum);
         } else {
             tx.records.computeIfAbsent(model, k -> new java.util.HashMap<>()).put(id, data);
+            tx.revs.merge(key, 1L, Long::sum);
+        }
+    }
+
+    private static void writeCommittedCell(Database db, String model, int id, String data) {
+        if (data == null) {
+            Map<Integer, String> table = db.records.get(model);
+            if (table != null) table.remove(id);
+        } else {
+            db.records.computeIfAbsent(model, k -> new LinkedHashMap<>()).put(id, data);
         }
     }
 
@@ -395,12 +438,20 @@ public final class FakeJdbc {
         db.commits.incrementAndGet();
         for (Map.Entry<String, Map<Integer, String>> e : tx.records.entrySet())
             for (Map.Entry<Integer, String> row : e.getValue().entrySet())
-                writeCell(db, null, e.getKey(), row.getKey(), row.getValue());
+                writeCommittedCell(db, e.getKey(), row.getKey(), row.getValue());
+        for (Map.Entry<String, Long> e : tx.revs.entrySet()) {
+            long rev = e.getValue();
+            if (db.records.getOrDefault(e.getKey().split("#", 2)[0], Map.of())
+                    .containsKey(Integer.parseInt(e.getKey().split("#", 2)[1])))
+                db.revs.merge(e.getKey(), rev, Math::max);
+            else db.revs.remove(e.getKey());
+        }
         for (Map.Entry<String, Integer> e : tx.seq.entrySet()) {
             AtomicInteger cur = db.seq.get(e.getKey());
             if (cur == null || cur.get() < e.getValue()) writeSeq(db, null, e.getKey(), e.getValue());
         }
         tx.records.clear();
+        tx.revs.clear();
         tx.seq.clear();
     }
 
@@ -413,12 +464,19 @@ public final class FakeJdbc {
             switch (m.getName()) {
                 case "next": return ++idx[0] < rows.size();
                 case "getString":
-                case "getInt": {
-                    if (idx[0] < 0 || idx[0] >= rows.size()) return m.getName().equals("getInt") ? 0 : null;
+                case "getInt":
+                case "getLong": {
+                    if (idx[0] < 0 || idx[0] >= rows.size())
+                        return m.getName().equals("getString") ? null
+                                : m.getName().equals("getLong") ? 0L : 0;
                     List<String> row = rows.get(idx[0]);
                     int col = args != null && args.length > 0 && args[0] instanceof Number n ? n.intValue() : 1;
                     String value = col >= 1 && col <= row.size() ? row.get(col - 1) : null;
-                    return m.getName().equals("getInt") ? (value == null ? 0 : Integer.parseInt(value)) : value;
+                    return switch (m.getName()) {
+                        case "getInt" -> value == null ? 0 : Integer.parseInt(value);
+                        case "getLong" -> value == null ? 0L : Long.parseLong(value);
+                        default -> value;
+                    };
                 }
                 case "close": return null;
                 default: return stub(m);
