@@ -21,6 +21,7 @@ public final class ModelIntrospector {
             Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("modules", m.mods);
             entry.put("abstract", m.abstractModel);
+            entry.put("transient", m.transientModel);
             entry.put("rec_name", m.recName);
             entry.put("inherit", m.inheritChain());
             entry.put("mixins", m.mixins());

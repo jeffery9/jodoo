@@ -16,6 +16,8 @@ import jodoo.core.store.Cursor;
 import jodoo.core.store.Store;
 import jodoo.core.expr.Values;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -517,6 +519,9 @@ public final class Env implements Reader, CallContext {
                 if (f.readonly && f.compute != null) continue;
                 row.put(f.name, validate(model, f, e.getValue(), local, null));
             }
+            if (target.transientModel && target.fields.containsKey("create_date")
+                    && row.get("create_date") == null)
+                row.put("create_date", Instant.now().toString());
             validateRequired(model, row);
             int id = store.insertNew(model, row);
             state.undo.add(() -> store.delete(model, id));
@@ -643,7 +648,7 @@ public final class Env implements Reader, CallContext {
         requireConcrete(model);
         checkModel(model, "unlink");
         checkRecords(model, ids, "unlink");
-        boolean tx = needsUnlinkTx(model);
+        boolean tx = needsUnlinkTx(model) || state.txDepth > 0;
         if (tx) begin();
         else state.undo.clear();
         try {
@@ -801,6 +806,53 @@ public final class Env implements Reader, CallContext {
         int id = create(model, Map.of(m.recName, name));
         List<Map<String, Object>> got = nameGet(model, List.of(id));
         return got.isEmpty() ? List.of(id, name) : List.of(id, got.get(0).get("name"));
+    }
+
+    /** Odoo TransientModel._transient_vacuum using the current clock. */
+    public int transientVacuum(String model) throws Exception {
+        return transientVacuum(model, System.currentTimeMillis());
+    }
+
+    /** Expires transient rows by age and count through {@link #unlink}, preserving cascades and undo. */
+    public int transientVacuum(String model, long nowMillis) throws Exception {
+        Model m = requireConcrete(model);
+        if (!m.transientModel) throw new IllegalArgumentException("not a transient model: " + model);
+        if (m.transientMaxHours <= 0 && m.transientMaxCount <= 0) return 0;
+        List<Integer> ids = store.ids(model);
+        Map<Integer, Map<String, Object>> rows = store.getAll(model, ids);
+        List<Integer> expired = new ArrayList<>();
+        List<Map.Entry<Integer, Long>> dated = new ArrayList<>();
+        for (int id : ids) {
+            Map<String, Object> row = rows.get(id);
+            long created = createdMillis(row == null ? null : row.get("create_date"));
+            if (m.transientMaxHours > 0
+                    && (created <= 0 || nowMillis - created > m.transientMaxHours * 3_600_000L))
+                expired.add(id);
+            else dated.add(Map.<Integer, Long>entry(id, created));
+        }
+        if (m.transientMaxCount > 0 && dated.size() > m.transientMaxCount) {
+            dated.sort((a, b) -> {
+                int c = Long.compare(a.getValue(), b.getValue());
+                return c != 0 ? c : Integer.compare(a.getKey(), b.getKey());
+            });
+            for (int i = 0; i < dated.size() - m.transientMaxCount; i++)
+                expired.add(dated.get(i).getKey());
+        }
+        if (expired.isEmpty()) return 0;
+        unlink(model, expired);
+        return expired.size();
+    }
+
+    private static long createdMillis(Object value) {
+        if (value == null) return -1L;
+        if (value instanceof Number n) return n.longValue();
+        String s = String.valueOf(value).trim();
+        try { return Instant.parse(s).toEpochMilli(); }
+        catch (RuntimeException ignored) { /* fall through */ }
+        try { return OffsetDateTime.parse(s).toInstant().toEpochMilli(); }
+        catch (RuntimeException ignored) { /* fall through */ }
+        try { return Long.parseLong(s); }
+        catch (NumberFormatException ignored) { return -1L; }
     }
 
     public List<Integer> search(String model, Query query) {

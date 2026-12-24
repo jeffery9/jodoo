@@ -27,6 +27,7 @@ public final class MetaModelCodec {
         row.put("model", target);
         row.put("state", state);
         row.put("abstract", def.abstractModel);
+        row.put("transient", def.transientModel);
         row.put("rec_name", def.recName);
         row.put("inherit", String.join(",", def.inherit));
         row.put("inherits", Json.stringify(def.delegates));
@@ -76,6 +77,7 @@ public final class MetaModelCodec {
         else module = module.split(",")[0].trim();
         ModelDef.Builder b = ModelDef.define(module, name);
         if (Boolean.TRUE.equals(modelRow.get("abstract"))) b.abstractModel(true);
+        if (Boolean.TRUE.equals(modelRow.get("transient"))) b.transientModel(true);
         if (modelRow.get("rec_name") != null) b.recName(str(modelRow.get("rec_name")));
         List<String> parents = parseList(modelRow.get("inherit"));
         if (!parents.isEmpty()) b.inherit(parents.toArray(String[]::new));

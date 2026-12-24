@@ -13,6 +13,9 @@ public final class Model {
     public final List<String> inherit = new ArrayList<>();           // Odoo _inherit parent chain
     public final Map<String, String> inherits = new LinkedHashMap<>(); // Odoo _inherits: delegate -> m2o
     public boolean abstractModel;                                     // Odoo AbstractModel (mixin)
+    public boolean transientModel;                                    // Odoo TransientModel (_transient)
+    public int transientMaxHours;                                     // Odoo _transient_max_hours
+    public int transientMaxCount;                                     // Odoo _transient_max_count
     public String recName = "name";                                   // Odoo _rec_name
     public final List<String> recNamesSearch = new ArrayList<>();     // Odoo _rec_names_search
     final List<String> mixins = new ArrayList<>();                   // abstract parents in inherit chain

@@ -78,6 +78,9 @@ public final class Registry {
         String recName;
         final List<String> recNamesSearch = new ArrayList<>();
         boolean abstractModel;
+        boolean transientModel;
+        int transientMaxHours;
+        int transientMaxCount;
 
         Effective(String target) { this.target = target; }
     }
@@ -112,6 +115,13 @@ public final class Registry {
                     : resolvePrototype(d, byTarget, cache, visiting));
         }
         for (Effective e : contributions) apply(e);
+        for (Model m : models.values()) {
+            if (!m.transientModel || m.abstractModel) continue;
+            m.fields.putIfAbsent("create_date", FieldDef.of("create_date", FieldType.DATETIME)
+                    .readonly(true).build());
+            m.methods.put("_transient_vacuum", List.of(new Model.Layer("base", (c, a) ->
+                    jodoo.core.orm.Env.of(c.env).transientVacuum(c.model.name))));
+        }
         expandDelegation();
         buildTriggersAndRank();
         buildWriteTimeTables();
@@ -194,8 +204,11 @@ public final class Registry {
                 addAllUnique(acc.inherit, List.of(parent));
             }
             merge(acc, contribution(d));
-            acc.abstractModel = d.abstractModel;
-            return acc;
+        acc.abstractModel = d.abstractModel;
+        acc.transientModel = d.transientModel;
+        acc.transientMaxHours = d.transientMaxHours;
+        acc.transientMaxCount = d.transientMaxCount;
+        return acc;
         } finally {
             visiting.remove(key);
         }
@@ -239,6 +252,9 @@ public final class Registry {
     private void apply(Effective e) {
         Model m = ensureModel(e.target);
         m.abstractModel |= e.abstractModel;
+        m.transientModel |= e.transientModel;
+        m.transientMaxHours = Math.max(m.transientMaxHours, e.transientMaxHours);
+        m.transientMaxCount = Math.max(m.transientMaxCount, e.transientMaxCount);
         if (e.recName != null) m.recName = e.recName;
         addAllUnique(m.recNamesSearch, e.recNamesSearch);
         addAllUnique(m.mods, e.mods);

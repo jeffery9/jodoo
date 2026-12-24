@@ -49,6 +49,7 @@ public final class MetaModelDefs {
                         .selection("base", "manual", "module").defaultValue("manual").build())
                 .field(FieldDef.of("info", FieldType.TEXT).build())
                 .field(FieldDef.of("abstract", FieldType.BOOLEAN).defaultValue(false).build())
+                .field(FieldDef.of("transient", FieldType.BOOLEAN).defaultValue(false).build())
                 .field(FieldDef.of("rec_name", FieldType.CHAR).build())
                 .field(FieldDef.of("inherit", FieldType.TEXT).build())
                 .field(FieldDef.of("inherits", FieldType.TEXT).build())

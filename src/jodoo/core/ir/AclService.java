@@ -221,6 +221,9 @@ public final class AclService implements AccessControl {
     @Override
     public List<Object> ruleDomain(Env env, String model, String mode) {
         if (env.uid == Env.SUPERUSER_ID) return List.of();
+        // Odoo skips ir.rule for TransientModel while model/field ACL remain enforced.
+        Model def = env.reg.model(model);
+        if (def != null && def.transientModel) return List.of();
         Env root = root(env);
         if (root.store.ids(AclDefs.IR_RULE).isEmpty()) return List.of();
         int modelId = modelRowId(root, model);

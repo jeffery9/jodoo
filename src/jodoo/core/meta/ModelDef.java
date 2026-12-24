@@ -24,6 +24,9 @@ public final class ModelDef {
     public final String recName;       // Odoo _rec_name for name_get / name_search
     public final List<String> recNamesSearch; // Odoo _rec_names_search additional search fields
     public final boolean abstractModel; // Odoo AbstractModel / mixin
+    public final boolean transientModel; // Odoo TransientModel (_transient)
+    public final int transientMaxHours; // Odoo _transient_max_hours (0 = no age limit)
+    public final int transientMaxCount; // Odoo _transient_max_count (0 = no count limit)
     public final Map<String, String> delegates;
     public final List<FieldDef> fields;
     public final Map<String, Method> methods;
@@ -36,6 +39,9 @@ public final class ModelDef {
         this.recName = b.recName;
         this.recNamesSearch = List.copyOf(b.recNamesSearch);
         this.abstractModel = b.abstractModel;
+        this.transientModel = b.transientModel;
+        this.transientMaxHours = b.transientMaxHours;
+        this.transientMaxCount = b.transientMaxCount;
         this.delegates = Map.copyOf(b.delegates);
         this.fields = List.copyOf(b.fields);
         this.methods = Map.copyOf(b.methods);
@@ -80,6 +86,9 @@ public final class ModelDef {
         b.recName = recName;
         b.recNamesSearch.addAll(recNamesSearch);
         b.abstractModel = abstractModel;
+        b.transientModel = transientModel;
+        b.transientMaxHours = transientMaxHours;
+        b.transientMaxCount = transientMaxCount;
         b.delegates.putAll(delegates);
         b.fields.addAll(fields);
         b.methods.putAll(methods);
@@ -94,6 +103,9 @@ public final class ModelDef {
         b.recName = recName;
         b.recNamesSearch.addAll(recNamesSearch);
         b.abstractModel = abstractModel;
+        b.transientModel = transientModel;
+        b.transientMaxHours = transientMaxHours;
+        b.transientMaxCount = transientMaxCount;
         b.delegates.putAll(delegates);
         b.fields.addAll(fields);
         b.methods.putAll(methods);
@@ -108,6 +120,9 @@ public final class ModelDef {
         private String recName;
         private final List<String> recNamesSearch = new ArrayList<>();
         private boolean abstractModel;
+        private boolean transientModel;
+        private int transientMaxHours;
+        private int transientMaxCount;
         private final Map<String, String> delegates = new LinkedHashMap<>();
         private final List<FieldDef> fields = new ArrayList<>();
         private final Map<String, Method> methods = new LinkedHashMap<>();
@@ -120,6 +135,20 @@ public final class ModelDef {
         public Builder inherit(String... names) { inherit.addAll(List.of(names)); return this; }
         public Builder abstractModel(boolean v) { abstractModel = v; return this; }
         public Builder mixin() { return abstractModel(true); }
+        /** Declares an Odoo TransientModel (_transient) with optional expiration limits. */
+        public Builder transientModel(boolean v) { transientModel = v; return this; }
+        public Builder transientMaxHours(int v) {
+            if (v < 0) throw new IllegalArgumentException("transientMaxHours must be >= 0");
+            transientMaxHours = v;
+            transientModel = true;
+            return this;
+        }
+        public Builder transientMaxCount(int v) {
+            if (v < 0) throw new IllegalArgumentException("transientMaxCount must be >= 0");
+            transientMaxCount = v;
+            transientModel = true;
+            return this;
+        }
         public Builder recName(String v) { recName = v; return this; }
         public Builder recNamesSearch(String... v) {
             recNamesSearch.clear();
@@ -144,7 +173,8 @@ public final class ModelDef {
         public boolean isEmpty() {
             return fields.isEmpty() && methods.isEmpty() && constraints.isEmpty()
                     && delegates.isEmpty() && inherit.isEmpty()
-                    && recName == null && recNamesSearch.isEmpty() && !abstractModel;
+                    && recName == null && recNamesSearch.isEmpty() && !abstractModel
+                    && !transientModel && transientMaxHours == 0 && transientMaxCount == 0;
         }
 
         public ModelDef build() {

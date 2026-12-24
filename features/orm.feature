@@ -104,3 +104,13 @@ Feature: ORM queries, computed fields and constraints
     When I insert rows inside nested savepoints, roll back one savepoint, and close the cursor
     Then only the inner savepoint rows are rolled back before close
     And outer teardown rollback leaves no row leakage for the next test
+
+  Scenario: TransientModel declares _transient limits and projects to ir.model
+    Given a _transient wizard model with max hours and max count
+    Then create_date and _transient_vacuum are present and ir.model records transient true
+
+  Scenario: TransientModel vacuum expires aged and excess rows through Env.unlink
+    Given a _transient wizard model with cascading wizard lines and normal partner rows
+    When I run age and count vacuum and abort a failing vacuum transaction
+    Then aged wizard rows and their lines are removed, count limit keeps the newest rows
+    And normal models remain untouched and a failed vacuum rolls back all deletions
