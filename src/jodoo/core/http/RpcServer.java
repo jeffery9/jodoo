@@ -198,7 +198,7 @@ public final class RpcServer {
             String method = str(params.get("method"));
             List<?> args = params.get("args") instanceof List<?> l ? l : List.of();
             Env env = Env.bootstrap(manager.current(), store, callerUid(params), acl,
-                    manager.bootstrapLedger());
+                    manager.bootstrapLedger()).withContext(asMap(params.get("context")));
             Map<String, Object> kw = new LinkedHashMap<>(asMap(params.get("kwargs")));
             if (!args.isEmpty() && args.get(args.size() - 1) instanceof Map<?, ?> m)
                 kw.putAll(asMap(m));

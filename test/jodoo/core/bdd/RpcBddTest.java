@@ -143,4 +143,40 @@ public class RpcBddTest {
         isTrue("new field default is backfilled and readable",
                 Boolean.TRUE.equals(((Map<?, ?>) rows.get(0)).get("x_boot_flag")));
     }
+
+    @Test("Given JSON-RPC params context; when active_test and default_vip are supplied; then search and create honour context")
+    public void rpcContextPropagatesActiveTestAndDefaults() throws Exception {
+        Fixtures.Runtime r = Fixtures.base();
+        RpcServer srv = new RpcServer(r.mgr(), r.store(),
+                new ModuleManager(r.mgr(), r.store()), false);
+        String create = "{\"jsonrpc\":\"2.0\",\"method\":\"call\",\"params\":{"
+                + "\"model\":\"res.partner\",\"method\":\"create\","
+                + "\"args\":[{\"name\":\"%s\"}],\"context\":{\"default_vip\":true}}}";
+        int p1 = ((Number) Json.object(srv.handleJsonRpc(String.format(create, "A")).json())
+                .get("result")).intValue();
+        int p2 = ((Number) Json.object(srv.handleJsonRpc(String.format(create, "B")).json())
+                .get("result")).intValue();
+        RpcServer.Reply read = srv.handleJsonRpc("{\"jsonrpc\":\"2.0\",\"method\":\"call\",\"params\":{"
+                + "\"model\":\"res.partner\",\"method\":\"read\","
+                + "\"args\":[[" + p1 + "],[\"vip\"]]}}");
+        eq(read.status(), 200);
+        isTrue("default_vip from context is applied on create",
+                Boolean.TRUE.equals(((Map<?, ?>) ((List<?>) Json.object(read.json()).get("result")).get(0))
+                        .get("vip")));
+
+        srv.handleJsonRpc("{\"jsonrpc\":\"2.0\",\"method\":\"call\",\"params\":{"
+                + "\"model\":\"res.partner\",\"method\":\"write\","
+                + "\"args\":[[" + p2 + "],{\"active\":false}]}}");
+        String search = "{\"jsonrpc\":\"2.0\",\"method\":\"call\",\"params\":{"
+                + "\"model\":\"res.partner\",\"method\":\"search\",\"args\":[[]]%s}}";
+        String activeOnly = Json.object(srv.handleJsonRpc(String.format(search, "")).json())
+                .get("result").toString();
+        isTrue("default search excludes archived row", activeOnly.contains(String.valueOf(p1))
+                && !activeOnly.contains(String.valueOf(p2)));
+        String all = Json.object(srv.handleJsonRpc(
+                String.format(search, ",\"context\":{\"active_test\":false}")).json())
+                .get("result").toString();
+        isTrue("context active_test=false includes archived row",
+                all.contains(String.valueOf(p1)) && all.contains(String.valueOf(p2)));
+    }
 }

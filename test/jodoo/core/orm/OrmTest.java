@@ -25,6 +25,29 @@ public class OrmTest {
         rt = Fixtures.base();
     }
 
+    @Test("with_context propagates active_test and default_* values across Env views")
+    public void envWithContextPropagatesActiveTestAndDefaultValues() throws Exception {
+        Env env = rt.env();
+        int p1 = env.withContext(Map.of("default_vip", true))
+                .create("res.partner", Map.of("name", "A"));
+        int p2 = env.create("res.partner", Map.of("name", "B"));
+        int p3 = env.withContext(Map.of("default_vip", true))
+                .create("res.partner", Map.of("name", "C", "vip", false));
+        eq(env.read("res.partner", p1, "vip"), true);
+        eq(env.read("res.partner", p2, "vip"), false);
+        eq(env.read("res.partner", p3, "vip"), false);
+        env.write("res.partner", List.of(p2), Map.of("active", false));
+        eq(env.search("res.partner", List.of()), List.of(p1, p3));
+        eq(env.searchCount("res.partner", Query.of()), 2);
+        Env all = env.withContext(Map.of("active_test", false));
+        eq(all.search("res.partner", List.of()), List.of(p1, p2, p3));
+        eq(all.searchCount("res.partner", Query.of()), 3);
+        eq(all.search("res.partner", Query.of().activeTest(true)), List.of(p1, p3));
+        eq(all.withUser(Env.SUPERUSER_ID).context().get("active_test"), false);
+        eq(all.sudo().context().get("active_test"), false);
+        eq(all.withAcl(null).context().get("active_test"), false);
+    }
+
     @Test("recordset browse, exists, ensureOne, set operations, mapped and filtered")
     public void recordSetBasics() throws Exception {
         Env env = rt.env();

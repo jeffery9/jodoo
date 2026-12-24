@@ -38,6 +38,8 @@ public final class Env implements Reader, CallContext {
     public final int uid;
     /** Optional access control hook; null means no ACL enforcement (root/internal). */
     public final AccessControl acl;
+    /** Immutable Odoo-style execution context shared across views. */
+    private final Map<String, Object> context;
 
     /** Shared transaction and compute state across withUser/withAcl/sudo views. */
     private static final class State {
@@ -216,19 +218,53 @@ public final class Env implements Reader, CallContext {
         this(reg, store, uid, acl, new State());
     }
     private Env(Registry reg, Store store, int uid, AccessControl acl, State state) {
+        this(reg, store, uid, acl, state, Map.of());
+    }
+    private Env(Registry reg, Store store, int uid, AccessControl acl, State state,
+                Map<String, Object> context) {
         this.reg = reg;
         this.store = store;
         this.uid = uid;
         this.acl = acl;
         this.state = state;
+        this.context = context;
     }
 
     /** Returns a view of this environment running as another user, sharing the transaction state. */
-    public Env withUser(int uid) { return new Env(reg, store, uid, acl, state); }
+    public Env withUser(int uid) { return new Env(reg, store, uid, acl, state, context); }
     /** Returns a view of this environment with access control attached or replaced. */
-    public Env withAcl(AccessControl acl) { return new Env(reg, store, uid, acl, state); }
+    public Env withAcl(AccessControl acl) { return new Env(reg, store, uid, acl, state, context); }
     /** Returns a superuser view bypassing all ACLs while sharing the transaction state (Odoo sudo()). */
-    public Env sudo() { return new Env(reg, store, SUPERUSER_ID, null, state); }
+    public Env sudo() { return new Env(reg, store, SUPERUSER_ID, null, state, context); }
+    /** Returns a view with an Odoo-style context (active_test, default_*, ...), sharing state. */
+    public Env withContext(Map<String, Object> values) {
+        Map<String, Object> merged = new LinkedHashMap<>(context);
+        if (values != null) merged.putAll(values);
+        return new Env(reg, store, uid, acl, state, Map.copyOf(merged));
+    }
+
+    @Override public Map<String, Object> context() { return context; }
+
+    /** Applies context.active_test only when the query did not specify it explicitly. */
+    private Query scoped(Query q) {
+        Query base = q == null ? Query.of() : q;
+        return base.activeTest == null && context.containsKey("active_test")
+                ? base.activeTest(Values.bool(context.get("active_test"))) : base;
+    }
+
+    /** Applies context default_<field> values when the create payload omits the field. */
+    private Map<String, Object> withDefaultContext(Model model, Map<String, Object> vals) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (vals != null) out.putAll(vals);
+        for (Map.Entry<String, Object> e : context.entrySet()) {
+            String key = e.getKey();
+            if (!key.startsWith("default_")) continue;
+            String field = key.substring("default_".length());
+            if (model.fields.containsKey(field) && !out.containsKey(field))
+                out.put(field, e.getValue());
+        }
+        return out;
+    }
 
     private boolean enforced() { return acl != null && uid != SUPERUSER_ID; }
     private void checkModel(String model, String mode) {
@@ -441,11 +477,12 @@ public final class Env implements Reader, CallContext {
 
     public int create(String model, Map<String, Object> vals) throws Exception {
         Model target = requireConcrete(model);
+        Map<String, Object> input = withDefaultContext(target, vals);
         checkModel(model, "create");
-        checkFields(model, localFieldNames(target, vals.keySet()), "create");
+        checkFields(model, localFieldNames(target, input.keySet()), "create");
         begin();
         try {
-            Split split = splitDelegated(model, vals);
+            Split split = splitDelegated(model, input);
             Map<String, Object> local = split.local;
             for (Map.Entry<String, Map<String, Object>> de : split.delegated.entrySet()) {
                 String delegate = de.getKey();
@@ -727,7 +764,7 @@ public final class Env implements Reader, CallContext {
     }
 
     public List<Integer> search(String model, Query query) {
-        Query q = query == null ? Query.of() : query;
+        Query q = scoped(query);
         requireConcrete(model);
         checkModel(model, "read");
         checkDomainFields(model, q.domain);
@@ -751,7 +788,7 @@ public final class Env implements Reader, CallContext {
     }
 
     public int searchCount(String model, Query query) {
-        Query q = query == null ? Query.of() : query;
+        Query q = scoped(query);
         requireConcrete(model);
         checkModel(model, "read");
         checkDomainFields(model, q.domain);
@@ -799,7 +836,7 @@ public final class Env implements Reader, CallContext {
     public List<Map<String, Object>> searchRead(String model, Query query, List<String> fields) {
         Model m = requireConcrete(model);
         checkModel(model, "read");
-        Query q = query == null ? Query.of() : query;
+        Query q = scoped(query);
         checkDomainFields(model, q.domain);
         List<Object> rule = ruleDomain(model, "read");
         List<String> cols = fields == null || fields.isEmpty() ? m.fieldOrder() : fields;
@@ -853,7 +890,7 @@ public final class Env implements Reader, CallContext {
                                                List<String> groupBy, List<String> aggregates) {
         requireConcrete(model);
         checkModel(model, "read");
-        Query q = query == null ? Query.of() : query;
+        Query q = scoped(query);
         if (enforced()) {
             checkDomainFields(model, q.domain);
             checkFields(model, groupBy == null ? List.of() : groupBy, "read");

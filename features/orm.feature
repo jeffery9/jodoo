@@ -57,3 +57,9 @@ Feature: ORM queries, computed fields and constraints
     Given a JdbcStore row with a tracked revision
     When two writers upsert the same row from the same expected revision and a third tries to create an existing id
     Then only the first writer succeeds and the stale writers receive a revision conflict
+
+  Scenario: With-context propagates active_test and default field values
+    Given a partner model with active and vip fields
+    When I create records with context default_vip and archive one partner
+    Then search excludes archived partners by default and active_test false includes them
+    And explicit create values override default_ context and query active_test overrides context

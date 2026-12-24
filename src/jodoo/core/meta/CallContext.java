@@ -14,6 +14,8 @@ public interface CallContext {
 
     int uid();
     boolean hasAcl();
+    /** Immutable Odoo-style execution context (active_test, default_*, lang, ...). */
+    default Map<String, Object> context() { return Map.of(); }
     void checkAccess(String model, String access) throws Exception;
 
     Object read(String model, int id, String field);

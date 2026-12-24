@@ -29,3 +29,9 @@ Feature: JSON-RPC and admin endpoints
     When I call JSON-RPC "read" on the partner twice
     Then the second request performs no bootstrap store scans
     And publishing a new field with a default backfills it on the next request
+
+  Scenario: JSON-RPC context propagates active_test and default field values
+    Given a partner model with active and vip fields
+    When I create partners with context default_vip and archive one partner
+    Then create applies default_vip and search excludes the archived partner by default
+    And context active_test false includes the archived partner
