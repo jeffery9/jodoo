@@ -200,6 +200,37 @@ Key optimizations behind the fair DB result:
 * `PoolConfig.testOnBorrow` defaults to `false` (idle eviction + fatal SQLState
   eviction), restoring the old probe with `JODOO_POOL_TEST_ON_BORROW=true`.
 
+### 3.3 Remaining performance headroom
+
+**Low-risk hot path (shrinks variance around the 10x margin)**
+
+* `RpcServer.Reply.bytes()` (`src/jodoo/core/http/RpcServer.java:63`) converts
+  `json` with `String.getBytes(UTF_8)` on every response; writing UTF-8 bytes
+  directly removes one full copy per call. The loopback HTTP floor is now
+  ~0.101 ms for a small `POST /jsonrpc` and ~0.137 ms for `GET /health`, so
+  response encoding is a measurable part of the remaining time.
+* `Env.needsUnlinkTx` (`src/jodoo/core/orm/Env.java:616`) walks the registry
+  reference graph on every unlink (~0.008–0.010 ms measured); precomputing the
+  result per model in `Registry` at generation build removes it from the write path.
+* `JdbcStore`'s LISTEN thread issues `SELECT 1` every 5 ms to drain the socket;
+  folding that drain into the notification check removes a background query from
+  the shared PostgreSQL instance.
+
+**Architectural headroom (not visible on the 300-row benchmark)**
+
+* `Env.candidateRows` (`src/jodoo/core/orm/Env.java:784`) calls
+  `store.getAllOfModel` for `JdbcStore` and evaluates domains in Java over
+  every row of the model. Cached snapshots make this fast at 300 rows, but it
+  scales O(N) with model size. R4 currently pushes down only equality candidates
+  (`indexLookup`/`indexLookupAny`); full prefix-domain SQL pushdown plus
+  `ORDER BY` / `LIMIT` / `rank` (R4 remaining) is the structural fix.
+* `jodoo_record(model, id, data TEXT)` stores untyped JSON rows, so reads and
+  writes serialize whole rows; Odoo uses per-model column tables. JSONB field
+  projection or columnar storage would reduce IO and CPU on wide rows.
+* The §3.1 equal-durable profile is capped by the ~1.0–1.2 ms WAL fsync on both
+  instances; reaching 10x there requires changing commit durability (group
+  commit or relaxed sync), not micro-optimization.
+
 ## 4. Historical `jodoo-mem` reference (non-authoritative)
 
 The following `jodoo-mem` numbers are retained only as a reference for the in-memory
