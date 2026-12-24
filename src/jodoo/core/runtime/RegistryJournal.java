@@ -1,7 +1,7 @@
 package jodoo.core.runtime;
 
 import jodoo.core.ModelDef;
-import jodoo.core.Store;
+import jodoo.core.runtime.Store;
 import jodoo.core.meta.DeclarativeModelDefCodec;
 
 import java.util.ArrayList;

@@ -1,9 +1,9 @@
 package jodoo.core.orm;
 
-import jodoo.core.BootstrapLedger;
-import jodoo.core.Call;
+import jodoo.core.runtime.BootstrapLedger;
+import jodoo.core.runtime.Call;
 import jodoo.core.Constraint;
-import jodoo.core.CrudMethods;
+import jodoo.core.runtime.CrudMethods;
 import jodoo.core.expr.Domain;
 import jodoo.core.expr.Expr;
 import jodoo.core.expr.Reader;
@@ -11,7 +11,7 @@ import jodoo.core.FieldDef;
 import jodoo.core.FieldType;
 import jodoo.core.Model;
 import jodoo.core.Registry;
-import jodoo.core.Store;
+import jodoo.core.runtime.Store;
 import jodoo.core.expr.Values;
 
 import java.util.ArrayList;

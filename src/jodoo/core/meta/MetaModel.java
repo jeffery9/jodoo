@@ -5,7 +5,7 @@ import jodoo.core.FieldDef;
 import jodoo.core.ModelDef;
 import jodoo.core.Registry;
 import jodoo.core.RegistryManager;
-import jodoo.core.Store;
+import jodoo.core.runtime.Store;
 
 import java.util.ArrayList;
 import java.util.HashMap;

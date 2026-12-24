@@ -1,10 +1,10 @@
 package jodoo.core.http;
 
 import jodoo.core.Json;
-import jodoo.core.MemoryStore;
+import jodoo.core.runtime.MemoryStore;
 import jodoo.core.RegistryManager;
 import jodoo.core.RpcServer;
-import jodoo.core.Store;
+import jodoo.core.runtime.Store;
 import jodoo.core.config.JodooConfig;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;

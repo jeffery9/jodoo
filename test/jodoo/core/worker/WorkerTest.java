@@ -1,9 +1,9 @@
 package jodoo.core.worker;
 
 import jodoo.core.Json;
-import jodoo.core.MemoryStore;
+import jodoo.core.runtime.MemoryStore;
 import jodoo.core.RegistryManager;
-import jodoo.core.Store;
+import jodoo.core.runtime.Store;
 import jodoo.core.orm.Env;
 import jodoo.core.test.After;
 import jodoo.core.test.Before;

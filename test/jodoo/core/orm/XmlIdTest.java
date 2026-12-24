@@ -1,10 +1,10 @@
 package jodoo.core.orm;
 
 import jodoo.core.Json;
-import jodoo.core.MemoryStore;
+import jodoo.core.runtime.MemoryStore;
 import jodoo.core.RegistryManager;
 import jodoo.core.RpcServer;
-import jodoo.core.Store;
+import jodoo.core.runtime.Store;
 import jodoo.core.meta.MetaModelDefs;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.module.ModuleManifest;

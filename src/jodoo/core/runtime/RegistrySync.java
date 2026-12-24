@@ -4,7 +4,7 @@ import jodoo.core.Json;
 import jodoo.core.ModelDef;
 import jodoo.core.Registry;
 import jodoo.core.RegistryManager;
-import jodoo.core.Store;
+import jodoo.core.runtime.Store;
 import jodoo.core.config.RegistrySyncConfig;
 import jodoo.core.meta.DeclarativeModelDefCodec;
 

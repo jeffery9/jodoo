@@ -2,7 +2,7 @@ package jodoo.core.worker;
 
 import jodoo.core.Json;
 import jodoo.core.RegistryManager;
-import jodoo.core.Store;
+import jodoo.core.runtime.Store;
 import jodoo.core.orm.Env;
 
 import java.time.Instant;

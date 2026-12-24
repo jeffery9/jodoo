@@ -1,4 +1,6 @@
-package jodoo.core;
+package jodoo.core.runtime;
+
+import jodoo.core.Registry;
 
 import java.util.Collections;
 import java.util.IdentityHashMap;

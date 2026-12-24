@@ -1,9 +1,9 @@
 package jodoo.core.bdd;
 
-import jodoo.core.MemoryStore;
+import jodoo.core.runtime.MemoryStore;
 import jodoo.core.RegistryManager;
 import jodoo.core.RpcServer;
-import jodoo.core.Store;
+import jodoo.core.runtime.Store;
 import jodoo.core.ir.AttachmentService;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.MetaModelDefs;

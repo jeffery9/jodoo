@@ -2,7 +2,7 @@ package jodoo.core.ir;
 
 import jodoo.core.FieldDef;
 import jodoo.core.FieldType;
-import jodoo.core.MemoryStore;
+import jodoo.core.runtime.MemoryStore;
 import jodoo.core.ModelDef;
 import jodoo.core.RegistryManager;
 import jodoo.core.meta.MetaAdmin;

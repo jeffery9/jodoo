@@ -2,7 +2,7 @@ package jodoo.core.meta;
 
 import jodoo.core.orm.Env;
 import jodoo.core.RegistryManager;
-import jodoo.core.Store;
+import jodoo.core.runtime.Store;
 
 import java.util.LinkedHashMap;
 import java.util.List;

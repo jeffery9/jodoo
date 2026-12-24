@@ -1,4 +1,6 @@
-package jodoo.core;
+package jodoo.core.runtime;
+
+import jodoo.core.Model;
 
 import jodoo.core.orm.Env;
 
@@ -19,7 +21,7 @@ public final class Call {
     final int depth;
     private final Object[] args;
 
-    Call(Env env, Model model, List<Integer> ids, String method, int depth, Object[] args) {
+    public Call(Env env, Model model, List<Integer> ids, String method, int depth, Object[] args) {
         this.env = env;
         this.model = model;
         this.ids = List.copyOf(ids);
@@ -87,9 +89,9 @@ public final class Call {
     }
 
     public Object invokeSuper(Object... args) throws Exception {
-        List<Model.Layer> chain = model.methods.get(method);
-        if (depth > 0 && chain != null && depth - 1 < chain.size())
-            return chain.get(depth - 1).fn.invoke(
+        List<jodoo.core.Method> chain = model.methodLayers(method);
+        if (depth > 0 && depth - 1 < chain.size())
+            return chain.get(depth - 1).invoke(
                     new Call(env, model, ids, method, depth - 1, args), args);
         // Odoo-style super() from the bottom addon layer falls through to the base ORM layer.
         if (depth == 0 && CrudMethods.isBase(method) && chain != null && !chain.isEmpty())

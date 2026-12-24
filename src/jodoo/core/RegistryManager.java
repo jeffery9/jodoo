@@ -1,6 +1,7 @@
 package jodoo.core;
 
 import jodoo.core.ir.AclDefs;
+import jodoo.core.runtime.BootstrapLedger;
 import jodoo.core.ir.ServerActionHandler;
 import jodoo.core.ir.IrDefs;
 import jodoo.core.ir.IrModuleDefs;

@@ -1,5 +1,7 @@
 package jodoo.core;
 
+import jodoo.core.runtime.Call;
+
 /** A method layer: a first-class Java function, never a generated model class. */
 @FunctionalInterface
 public interface Method {

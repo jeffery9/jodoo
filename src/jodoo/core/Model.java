@@ -1,5 +1,7 @@
 package jodoo.core;
 
+import jodoo.core.runtime.Call;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,6 +38,14 @@ public final class Model {
     }
     public List<Constraint> constraints() { return List.copyOf(constraints); }
     public List<String> methodNames() { return List.copyOf(methods.keySet()); }
+    /** Ordered method layers for {@code method}, from base to top; empty when absent. */
+    public List<Method> methodLayers(String method) {
+        List<Layer> layers = methods.get(method);
+        if (layers == null) return List.of();
+        List<Method> out = new ArrayList<>(layers.size());
+        for (Layer l : layers) out.add(l.fn);
+        return out;
+    }
     /** Invokes the top method layer; layers may delegate downward via Call.invokeSuper. */
     public Object invoke(jodoo.core.orm.Env env, List<Integer> ids, String method, Object... args)
             throws Exception {

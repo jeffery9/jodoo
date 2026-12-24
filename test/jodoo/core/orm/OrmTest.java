@@ -4,7 +4,7 @@ import jodoo.core.FieldDef;
 import jodoo.core.FieldType;
 import jodoo.core.ModelDef;
 import jodoo.core.Registry;
-import jodoo.core.Store;
+import jodoo.core.runtime.Store;
 import jodoo.core.test.Before;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;

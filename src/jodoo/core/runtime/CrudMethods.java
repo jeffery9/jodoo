@@ -1,4 +1,6 @@
-package jodoo.core;
+package jodoo.core.runtime;
+
+import jodoo.core.Model;
 
 import jodoo.core.expr.Values;
 import jodoo.core.orm.Env;
@@ -49,8 +51,7 @@ public final class CrudMethods {
     /** True when the composed model declares at least one layer for a base CRUD method. */
     public static boolean overridden(Model model, String method) {
         if (!isBase(method) || model == null) return false;
-        List<Model.Layer> layers = model.methods.get(method);
-        return layers != null && !layers.isEmpty();
+        return !model.methodLayers(method).isEmpty();
     }
 
     /**

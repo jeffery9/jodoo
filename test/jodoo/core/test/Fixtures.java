@@ -6,8 +6,8 @@ import jodoo.core.FieldType;
 import jodoo.core.ModelDef;
 import jodoo.core.Registry;
 import jodoo.core.RegistryManager;
-import jodoo.core.Store;
-import jodoo.core.MemoryStore;
+import jodoo.core.runtime.Store;
+import jodoo.core.runtime.MemoryStore;
 import jodoo.core.expr.Values;
 
 import java.util.ArrayList;

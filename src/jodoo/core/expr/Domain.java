@@ -1,6 +1,6 @@
 package jodoo.core.expr;
 
-import jodoo.core.Store;
+import jodoo.core.runtime.Store;
 
 import java.util.Collection;
 import java.util.HashSet;

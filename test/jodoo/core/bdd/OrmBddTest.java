@@ -66,7 +66,7 @@ public class OrmBddTest {
                         .field(jodoo.core.FieldDef.of("tag_ids", jodoo.core.FieldType.MANY2MANY)
                                 .comodel("t.tag").inverse("doc_ids").build())
                         .build()));
-        jodoo.core.orm.Env env = new jodoo.core.orm.Env(reg, new jodoo.core.MemoryStore());
+        jodoo.core.orm.Env env = new jodoo.core.orm.Env(reg, new jodoo.core.runtime.MemoryStore());
         int t1 = env.create("t.tag", Map.of("name", "urgent"));
         int t2 = env.create("t.tag", Map.of("name", "billing"));
         int d1 = env.create("t.doc", Map.of("name", "D1", "tag_ids", List.of(t1, t2)));
@@ -104,7 +104,7 @@ public class OrmBddTest {
         try (jodoo.core.runtime.ConnectionPool pool = new jodoo.core.runtime.ConnectionPool(url, "", "",
                 jodoo.core.runtime.PoolConfig.builder().minIdle(1).maxSize(3)
                         .evictionPeriodMs(0).build())) {
-            jodoo.core.Store store = new jodoo.core.runtime.JdbcStore(pool);
+            jodoo.core.runtime.Store store = new jodoo.core.runtime.JdbcStore(pool);
             jodoo.core.orm.Env env = new jodoo.core.orm.Env(
                     new jodoo.core.RegistryManager(Fixtures.baseModels()).current(), store);
             int committed = env.inTransaction(() -> {

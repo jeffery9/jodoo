@@ -1,6 +1,6 @@
 package jodoo.core.module;
 
-import jodoo.core.Call;
+import jodoo.core.runtime.Call;
 import jodoo.core.FieldDef;
 import jodoo.core.Method;
 import jodoo.core.ir.ServerActionHandler;

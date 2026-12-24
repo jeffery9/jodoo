@@ -7,7 +7,7 @@ import jodoo.core.FieldType;
 import jodoo.core.ModelDef;
 import jodoo.core.Registry;
 import jodoo.core.RegistryManager;
-import jodoo.core.Store;
+import jodoo.core.runtime.Store;
 import jodoo.core.ir.IrModuleDefs;
 import jodoo.core.ir.ServerActionHandler;
 import jodoo.core.module.ModuleManifest.DataRow;

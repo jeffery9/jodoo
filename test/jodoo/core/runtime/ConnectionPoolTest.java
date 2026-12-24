@@ -2,7 +2,7 @@ package jodoo.core.runtime;
 
 import jodoo.core.orm.Env;
 import jodoo.core.RegistryManager;
-import jodoo.core.Store;
+import jodoo.core.runtime.Store;
 import jodoo.core.test.Before;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;

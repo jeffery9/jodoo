@@ -1,12 +1,12 @@
 package jodoo.core.bdd;
 
-import jodoo.core.CrudMethods;
+import jodoo.core.runtime.CrudMethods;
 import jodoo.core.FieldType;
 import jodoo.core.Json;
-import jodoo.core.MemoryStore;
+import jodoo.core.runtime.MemoryStore;
 import jodoo.core.RegistryManager;
 import jodoo.core.RpcServer;
-import jodoo.core.Store;
+import jodoo.core.runtime.Store;
 import jodoo.core.ir.AclDefs;
 import jodoo.core.ir.AclService;
 import jodoo.core.meta.MetaAdmin;

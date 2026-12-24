@@ -4,7 +4,7 @@ import jodoo.core.FieldDef;
 import jodoo.core.FieldType;
 import jodoo.core.Json;
 import jodoo.core.RpcServer;
-import jodoo.core.Store;
+import jodoo.core.runtime.Store;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.orm.XmlIds;
 import jodoo.core.test.Fixtures;

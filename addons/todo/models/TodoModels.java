@@ -1,6 +1,6 @@
 package jodoo.addons.todo.models;
 
-import jodoo.core.Call;
+import jodoo.core.runtime.Call;
 import jodoo.core.FieldDef;
 import jodoo.core.FieldType;
 import jodoo.core.expr.Values;

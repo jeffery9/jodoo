@@ -4,8 +4,8 @@ import jodoo.core.orm.Env;
 import jodoo.core.Json;
 import jodoo.core.RegistryManager;
 import jodoo.core.RpcServer;
-import jodoo.core.Store;
-import jodoo.core.MemoryStore;
+import jodoo.core.runtime.Store;
+import jodoo.core.runtime.MemoryStore;
 
 import java.net.URI;
 import java.net.http.HttpClient;

@@ -2,7 +2,7 @@ package jodoo.core.runtime;
 
 import jodoo.core.RegistryManager;
 import jodoo.core.RpcServer;
-import jodoo.core.Store;
+import jodoo.core.runtime.Store;
 import jodoo.core.config.JodooConfig;
 import jodoo.core.http.JodooServer;
 import jodoo.core.worker.WorkerControl;

@@ -2,10 +2,10 @@ package jodoo.core.res;
 
 import jodoo.core.FieldDef;
 import jodoo.core.FieldType;
-import jodoo.core.MemoryStore;
+import jodoo.core.runtime.MemoryStore;
 import jodoo.core.ModelDef;
 import jodoo.core.RegistryManager;
-import jodoo.core.Store;
+import jodoo.core.runtime.Store;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.MetaModelDefs;
 import jodoo.core.orm.Env;

@@ -3,11 +3,11 @@ package jodoo.core.test;
 import jodoo.core.orm.Env;
 import jodoo.core.FieldDef;
 import jodoo.core.FieldType;
-import jodoo.core.MemoryStore;
+import jodoo.core.runtime.MemoryStore;
 import jodoo.core.ModelDef;
 import jodoo.core.Registry;
 import jodoo.core.RegistryManager;
-import jodoo.core.Store;
+import jodoo.core.runtime.Store;
 
 import java.util.List;
 import java.util.Map;

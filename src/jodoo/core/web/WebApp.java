@@ -2,7 +2,7 @@ package jodoo.core.web;
 
 import jodoo.core.Json;
 import jodoo.core.RegistryManager;
-import jodoo.core.Store;
+import jodoo.core.runtime.Store;
 import jodoo.core.ir.AclDefs;
 import jodoo.core.ir.IrDefs;
 import jodoo.core.ir.IrModuleDefs;
