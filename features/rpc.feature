@@ -35,3 +35,8 @@ Feature: JSON-RPC and admin endpoints
     When I create partners with context default_vip and archive one partner
     Then create applies default_vip and search excludes the archived partner by default
     And context active_test false includes the archived partner
+
+  Scenario: JSON-RPC exposes default_get, name_create and onchange
+    Given a server with a partner model
+    When I call default_get with context default_vip, name_create and onchange
+    Then default_get merges field defaults with context, name_create returns id and display name, and onchange returns value

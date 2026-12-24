@@ -179,4 +179,35 @@ public class RpcBddTest {
         isTrue("context active_test=false includes archived row",
                 all.contains(String.valueOf(p1)) && all.contains(String.valueOf(p2)));
     }
+
+    @Test("Given JSON-RPC default_get, name_create and onchange; then defaults, display name and onchange value are returned")
+    public void rpcDefaultGetNameCreateAndOnchange() throws Exception {
+        Fixtures.Runtime r = Fixtures.base();
+        RpcServer srv = new RpcServer(r.mgr(), r.store(),
+                new ModuleManager(r.mgr(), r.store()), false);
+        RpcServer.Reply defaults = srv.handleJsonRpc("{\"jsonrpc\":\"2.0\",\"method\":\"call\",\"params\":{"
+                + "\"model\":\"res.partner\",\"method\":\"default_get\","
+                + "\"args\":[[\"vip\",\"active\"]],\"context\":{\"default_vip\":true}}}");
+        eq(defaults.status(), 200);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> def = (Map<String, Object>) Json.object(defaults.json()).get("result");
+        eq(def.get("vip"), true);
+        eq(def.get("active"), true);
+
+        RpcServer.Reply created = srv.handleJsonRpc("{\"jsonrpc\":\"2.0\",\"method\":\"call\",\"params\":{"
+                + "\"model\":\"res.partner\",\"method\":\"name_create\",\"args\":[\"Quick\"]}}");
+        eq(created.status(), 200);
+        List<?> pair = (List<?>) Json.object(created.json()).get("result");
+        eq(pair.size(), 2);
+        eq(pair.get(1), "Quick");
+        eq(r.env().read("res.partner", ((Number) pair.get(0)).intValue(), "name"), "Quick");
+
+        RpcServer.Reply changed = srv.handleJsonRpc("{\"jsonrpc\":\"2.0\",\"method\":\"call\",\"params\":{"
+                + "\"model\":\"res.partner\",\"method\":\"onchange\","
+                + "\"args\":[[{\"name\":\"Changed\"}],\"name\",{}]}}");
+        eq(changed.status(), 200);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> result = (Map<String, Object>) Json.object(changed.json()).get("result");
+        isTrue("onchange returns value", result.containsKey("value"));
+    }
 }

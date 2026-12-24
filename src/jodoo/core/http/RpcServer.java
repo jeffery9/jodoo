@@ -29,6 +29,7 @@ import jodoo.core.store.Json;
 import jodoo.core.store.MemoryStore;
 import jodoo.core.runtime.RegistrySync;
 import jodoo.core.store.Store;
+import jodoo.core.web.OnchangeService;
 import jodoo.core.web.WebApp;
 
 import java.io.IOException;
@@ -76,6 +77,7 @@ public final class RpcServer {
     private final AccessControl acl;
     private final WebApp webApp;
     private final AddonRouter addonRouter;
+    private final OnchangeService onchange;
     private HttpServer server;
 
     public RpcServer(RegistryManager manager, Store store) {
@@ -143,6 +145,7 @@ public final class RpcServer {
                 : (resModels && manager.current().model(AclDefs.IR_MODEL_ACCESS) != null
                     ? new AclService() : null);
         this.addonRouter = new AddonRouter(manager, store, modules, this.acl);
+        this.onchange = new OnchangeService(manager, store, this.acl);
     }
 
     public int start(int port) throws IOException {
@@ -307,6 +310,12 @@ public final class RpcServer {
                         ? env.nameSearch(model, str(args.get(0)), asList(args, 1),
                                 args.size() > 2 ? ((Number) args.get(2)).intValue() : 0) : over;
             }
+            case "default_get" -> env.defaultGet(model, args.isEmpty() ? List.of() : strings(args.get(0)));
+            case "name_create" -> env.nameCreate(model, str(args.get(0)));
+            case "onchange" -> onchange.evaluate(env, model,
+                    args.isEmpty() ? Map.of() : asMap(args.get(0)),
+                    args.size() > 1 ? str(args.get(1)) : null,
+                    args.size() > 2 ? asMap(args.get(2)) : Map.of());
             case "browse" -> ints(args.get(0));
             case "read" -> {
                 List<Integer> ids = ints(args.get(0));

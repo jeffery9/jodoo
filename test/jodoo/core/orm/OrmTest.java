@@ -25,6 +25,21 @@ public class OrmTest {
         rt = Fixtures.base();
     }
 
+    @Test("default_get and name_create honour field defaults and context")
+    public void defaultGetAndNameCreateHonourContext() throws Exception {
+        Env env = rt.env();
+        Map<String, Object> defaults = env.withContext(Map.of("default_vip", true))
+                .defaultGet("res.partner", List.of("name", "vip", "active"));
+        eq(defaults.get("vip"), true);
+        eq(defaults.get("active"), true);
+        isTrue(!defaults.containsKey("name"));
+        List<Object> created = env.withContext(Map.of("default_vip", true))
+                .nameCreate("res.partner", "Quick Partner");
+        eq(created.size(), 2);
+        eq(created.get(1), "Quick Partner");
+        eq(env.read("res.partner", ((Number) created.get(0)).intValue(), "vip"), true);
+    }
+
     @Test("with_context propagates active_test and default_* values across Env views")
     public void envWithContextPropagatesActiveTestAndDefaultValues() throws Exception {
         Env env = rt.env();

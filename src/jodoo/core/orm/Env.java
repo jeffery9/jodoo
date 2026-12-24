@@ -763,6 +763,36 @@ public final class Env implements Reader, CallContext {
         return search(model, Query.of().domain(domain));
     }
 
+    /**
+     * Odoo default_get semantics: field defaults overridden by context default_*
+     * values, coerced and validated, and filtered by field-level ACL visibility.
+     */
+    public Map<String, Object> defaultGet(String model, List<String> fields) throws Exception {
+        Model m = requireConcrete(model);
+        checkModel(model, "read");
+        List<String> names = fields == null || fields.isEmpty() ? m.fieldOrder() : fields;
+        Set<String> visible = enforced() ? acl.visibleFields(this, model) : null;
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (String name : names) {
+            if (visible != null && !visible.contains(name)) continue;
+            FieldDef f = m.fields.get(name);
+            if (f == null || m.isProxyField(name)) continue;
+            Object def = context.get("default_" + name);
+            if (def == null) def = f.defaultValue;
+            if (def != null) out.put(name, validate(f, Values.coerce(f, def)));
+        }
+        return out;
+    }
+
+    /** Odoo name_create semantics: create a record from its rec_name and return [id, display_name]. */
+    public List<Object> nameCreate(String model, String name) throws Exception {
+        Model m = requireConcrete(model);
+        if (name == null || name.isBlank()) throw new IllegalArgumentException("name is required");
+        int id = create(model, Map.of(m.recName, name));
+        List<Map<String, Object>> got = nameGet(model, List.of(id));
+        return got.isEmpty() ? List.of(id, name) : List.of(id, got.get(0).get("name"));
+    }
+
     public List<Integer> search(String model, Query query) {
         Query q = scoped(query);
         requireConcrete(model);

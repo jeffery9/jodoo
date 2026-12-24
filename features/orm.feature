@@ -63,3 +63,9 @@ Feature: ORM queries, computed fields and constraints
     When I create records with context default_vip and archive one partner
     Then search excludes archived partners by default and active_test false includes them
     And explicit create values override default_ context and query active_test overrides context
+
+  Scenario: default_get and name_create honour field defaults and context
+    Given a partner model with active and vip fields
+    When I request default_get with context default_vip and name_create a partner
+    Then default_get returns field defaults overridden by context
+    And name_create creates the partner and returns its id and display name
