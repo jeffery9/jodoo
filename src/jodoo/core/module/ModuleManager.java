@@ -230,18 +230,31 @@ public final class ModuleManager {
         nextOrder.remove(name);
         Registry next;
         try {
-            next = manager.setModuleDefs(defsFor(nextOrder), handlersFor(nextOrder));
-        } catch (RuntimeException e) {
+            Env cleanup = Env.bootstrap(previous, store, Env.SUPERUSER_ID, null,
+                    manager.bootstrapLedger());
+            // Delete owned rows through Env so ondelete propagates to external references
+            // and a RESTRICT failure rolls back the whole data cleanup atomically.
+            next = cleanup.inTransaction(() -> {
+                for (String model : ownedModels(name)) {
+                    if (previous.model(model) == null) continue;
+                    List<Integer> ids = store.ids(model);
+                    if (!ids.isEmpty()) cleanup.unlink(model, ids);
+                }
+                List<DataRef> refs = installedData.get(name);
+                if (refs != null)
+                    for (int i = refs.size() - 1; i >= 0; i--) {
+                        DataRef ref = refs.get(i);
+                        if (previous.model(ref.model()) == null) continue;
+                        if (store.get(ref.model(), ref.id()) != null)
+                            cleanup.unlink(ref.model(), List.of(ref.id()));
+                    }
+                return manager.setModuleDefs(defsFor(nextOrder), handlersFor(nextOrder));
+            });
+        } catch (Exception e) {
             manager.rollback(previous, previousDefs);
-            throw e;
+            throw new IllegalStateException("module uninstall failed: " + e.getMessage(), e);
         }
-        for (String model : ownedModels(name))
-            if (next.model(model) == null)
-                for (int id : store.ids(model)) store.delete(model, id);
-        List<DataRef> refs = installedData.remove(name);
-        if (refs != null)
-            for (int i = refs.size() - 1; i >= 0; i--)
-                store.delete(refs.get(i).model(), refs.get(i).id());
+        installedData.remove(name);
         installOrder = nextOrder;
         installed.remove(name);
         notifyChange();

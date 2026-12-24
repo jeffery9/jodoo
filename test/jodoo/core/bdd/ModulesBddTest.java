@@ -235,6 +235,57 @@ public class ModulesBddTest {
         notNull(thirdMgr.current().model("todo.task"));
     }
 
+    @Test("Given a module owning x.a and another model referencing it with set_null, cascade and restrict; "
+            + "when I uninstall the module with set_null and cascade references; "
+            + "then external references are cleared or cascaded while owned rows are deleted; "
+            + "and a restrict reference blocks the uninstall and leaves the module installed")
+    public void uninstallPropagatesOndeleteToExternalReferences() throws Exception {
+        Store store = new MemoryStore();
+        RegistryManager mgr = RegistryManager.withResModels(List.of(
+                ModelDef.define("ext", "x.a")
+                        .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                        .build(),
+                ModelDef.define("ext", "x.ref")
+                        .field(FieldDef.of("a_null_id", FieldType.MANY2ONE)
+                                .comodel("x.a").ondelete("set_null").build())
+                        .field(FieldDef.of("a_cascade_id", FieldType.MANY2ONE)
+                                .comodel("x.a").ondelete("cascade").build())
+                        .field(FieldDef.of("a_restrict_id", FieldType.MANY2ONE)
+                                .comodel("x.a").ondelete("restrict").build())
+                        .build()));
+        ModuleManager modules = new ModuleManager(mgr, store);
+        modules.register(ModuleManifest.builder("owner_mod")
+                .data("row_null", "x.a", Map.of("name", "A-null"))
+                .data("row_cascade", "x.a", Map.of("name", "A-cascade"))
+                .data("row_restrict", "x.a", Map.of("name", "A-restrict"))
+                .build());
+        modules.install("owner_mod");
+        Env env = new Env(mgr.current(), store);
+        int aNull = env.search("x.a", List.of(List.of("name", "=", "A-null"))).get(0);
+        int aCascade = env.search("x.a", List.of(List.of("name", "=", "A-cascade"))).get(0);
+        int aRestrict = env.search("x.a", List.of(List.of("name", "=", "A-restrict"))).get(0);
+        int ref1 = env.create("x.ref", Map.of("a_null_id", aNull));
+        int ref2 = env.create("x.ref", Map.of("a_cascade_id", aCascade));
+
+        // RESTRICT from an external reference must abort the entire uninstall.
+        int ref3 = env.create("x.ref", Map.of("a_restrict_id", aRestrict));
+        long generation = mgr.generation();
+        Throwable err = throwsOf(IllegalStateException.class, () -> modules.uninstall("owner_mod"));
+        isTrue(err.getMessage().contains("cannot delete"), err.getMessage());
+        isTrue(modules.installed().contains("owner_mod"));
+        eq(mgr.generation(), generation);
+        notNull(store.get("x.a", aNull));
+        eq(store.get("x.ref", ref3).get("a_restrict_id"), aRestrict);
+
+        env.unlink("x.ref", List.of(ref3));
+        modules.uninstall("owner_mod");
+        isNull(store.get("x.a", aNull));
+        isNull(store.get("x.a", aCascade));
+        isNull(store.get("x.a", aRestrict));
+        isNull(store.get("x.ref", ref1).get("a_null_id"));
+        isNull(store.get("x.ref", ref2));
+    }
+
     private static TodoRuntime todoRuntime() throws Exception {
         RegistryManager mgr = RegistryManager.withResModels(WorkerDefs.defs());
         Store store = new MemoryStore();

@@ -70,3 +70,9 @@ Feature: Odoo-style business modules
     Given a base runtime
     When I install a module with a model, create a record and uninstall it
     Then the record of the removed model is gone after reinstall
+
+  Scenario: Uninstall propagating ondelete across external references
+    Given a module owning "x.a" and another model referencing it with set_null, cascade and restrict
+    When I uninstall the module with set_null and cascade references
+    Then external references are cleared or cascaded while owned rows are deleted
+    And a restrict reference blocks the uninstall and leaves the module installed
