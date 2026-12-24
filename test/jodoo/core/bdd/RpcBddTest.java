@@ -2,9 +2,9 @@ package jodoo.core.bdd;
 
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
-import jodoo.core.runtime.Json;
+import jodoo.core.store.Json;
 import jodoo.core.http.RpcServer;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.orm.XmlIds;
 import jodoo.core.test.Fixtures;

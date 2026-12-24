@@ -2,11 +2,11 @@ package jodoo.core.bdd;
 
 import jodoo.core.orm.CrudMethods;
 import jodoo.core.meta.FieldType;
-import jodoo.core.runtime.Json;
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.Json;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.http.RpcServer;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.ir.AclDefs;
 import jodoo.core.ir.AclService;
 import jodoo.core.meta.MetaAdmin;
@@ -28,6 +28,7 @@ import jodoo.core.test.Test;
 import jodoo.core.web.WebApp;
 import jodoo.core.web.WebBackend;
 import jodoo.core.worker.WorkerDefs;
+import jodoo.core.http.RegistryPresets;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -55,7 +56,7 @@ public class AddonsBddTest {
 
     @Before
     public void setup() throws Exception {
-        mgr = RegistryManager.withResModels(WorkerDefs.defs());
+        mgr = RegistryPresets.withResModels(WorkerDefs.defs());
         store = new MemoryStore();
         new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         modules = new ModuleManager(mgr, store);
@@ -344,7 +345,7 @@ public class AddonsBddTest {
         eq(env.read("todo.task", id, "priority"), "high");
         AddonRouter.Result summary = router.dispatch("GET", "/todo/board/summary", null, null);
         eq(summary.status(), 200);
-        isTrue(jodoo.core.runtime.Json.object(summary.body()).get("result").toString().contains("by_state"));
+        isTrue(jodoo.core.store.Json.object(summary.body()).get("result").toString().contains("by_state"));
     }
 
     @Test("Given a runtime with the todo addon installed and ACL enabled; when I uninstall the todo addon and inspect the registry and router; then the Java-defined models, method layers and controller routes are withdrawn atomically")

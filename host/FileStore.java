@@ -1,7 +1,7 @@
 package jodoo.host;
 
-import jodoo.core.runtime.Json;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Json;
+import jodoo.core.store.Store;
 
 import java.io.IOException;
 import java.nio.channels.FileChannel;

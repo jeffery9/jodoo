@@ -1,9 +1,9 @@
 package jodoo.core.worker;
 
 import jodoo.core.config.WorkerConfig;
-import jodoo.core.runtime.Json;
+import jodoo.core.store.Json;
 import jodoo.core.meta.RegistryManager;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.orm.Env;
 
 import java.time.Instant;
@@ -41,7 +41,7 @@ public final class JobQueue {
             throw new IllegalArgumentException("manager, store and config are required");
         if (manager.current().model(WorkerDefs.JOB) == null
                 || manager.current().model(WorkerDefs.IR_CRON) == null)
-            throw new IllegalArgumentException("worker models are not registered; use RegistryManager.withWorkerModels");
+            throw new IllegalArgumentException("worker models are not registered; use RegistryPresets.withWorkerModels");
         this.manager = manager;
         this.store = store;
         this.config = config;

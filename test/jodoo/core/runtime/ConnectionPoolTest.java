@@ -2,7 +2,13 @@ package jodoo.core.runtime;
 
 import jodoo.core.orm.Env;
 import jodoo.core.meta.RegistryManager;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.ConnectionPool;
+import jodoo.core.store.JdbcStore;
+import jodoo.core.store.Json;
+import jodoo.core.store.MemoryStore;
+import jodoo.core.store.PoolConfig;
+import jodoo.core.store.PoolStats;
+import jodoo.core.store.Store;
 import jodoo.core.test.Before;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;

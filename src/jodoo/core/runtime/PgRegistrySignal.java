@@ -1,5 +1,7 @@
 package jodoo.core.runtime;
 
+import jodoo.core.store.ConnectionPool;
+
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.sql.Connection;

@@ -1,6 +1,6 @@
 # Access Control
 
-`jodoo` implements Odoo-style three-layer access control over model, field and record dimensions. The capability is **opt-in** with the Odoo base `res.*` family (`RegistryManager.withResModels` and `RpcServer(..., resModels=true)`), which registers `ir.model.access` and `ir.rule`, plus `FieldDef.groups` / `ir.model.fields.groups` metadata. When no `AccessControl` implementation is attached, the ORM behaves exactly as before.
+`jodoo` implements Odoo-style three-layer access control over model, field and record dimensions. The capability is **opt-in** with the Odoo base `res.*` family (`RegistryPresets.withResModels` and `RpcServer(..., resModels=true)`), which registers `ir.model.access` and `ir.rule`, plus `FieldDef.groups` / `ir.model.fields.groups` metadata. When no `AccessControl` implementation is attached, the ORM behaves exactly as before.
 
 ## 1. Architecture and SPI
 

@@ -1,11 +1,11 @@
 package jodoo.addons.todo.models;
 
-import jodoo.core.orm.Call;
+import jodoo.core.meta.Call;
+import jodoo.core.meta.CallContext;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
 import jodoo.core.expr.Values;
 import jodoo.core.module.AddonCode;
-import jodoo.core.orm.Env;
 import jodoo.core.orm.Query;
 
 import java.time.LocalDate;
@@ -149,7 +149,7 @@ public final class TodoModels implements AddonCode {
 
     /** Toggles each record's star flag against its own current value. */
     private Object actionToggleStar(Call call, Object... args) throws Exception {
-        Env env = call.env;
+        CallContext env = call.env;
         for (int id : call.ids) {
             boolean starred = Boolean.TRUE.equals(env.read("todo.task", id, "is_starred"));
             env.write("todo.task", List.of(id), Map.of("is_starred", !starred));
@@ -185,7 +185,7 @@ public final class TodoModels implements AddonCode {
 
     /** Archives every task belonging to the selected projects. */
     private Object actionArchiveTasks(Call call, Object... args) throws Exception {
-        Env env = call.env;
+        CallContext env = call.env;
         List<Integer> tasks = env.search("todo.task", Query.of().domain(
                 List.of(List.of("project_id", "in", call.ids))));
         if (!tasks.isEmpty()) env.write("todo.task", tasks, Map.of("active", false));
@@ -195,7 +195,7 @@ public final class TodoModels implements AddonCode {
     /** Moves the due date forward by a bounded number of days from today or the current due date. */
     private Object actionPostpone(Call call, Object... args) throws Exception {
         int days = days(args.length > 0 ? args[0] : null);
-        Env env = call.env;
+        CallContext env = call.env;
         String base = null;
         if (!call.ids.isEmpty()) {
             Object current = env.read("todo.task", call.ids.get(0), "due_date");
@@ -209,7 +209,7 @@ public final class TodoModels implements AddonCode {
 
     /** Raises priority to high for active overdue tasks that are not yet high priority. */
     private Object actionEscalateOverdue(Call call, Object... args) throws Exception {
-        Env env = call.env;
+        CallContext env = call.env;
         String today = LocalDate.now().toString();
         List<Object> domain = List.of("&", "&",
                 List.of("active", "=", true), List.of("due_date", "<", today),

@@ -1,6 +1,6 @@
 package jodoo.core.module;
 
-import jodoo.core.runtime.Json;
+import jodoo.core.store.Json;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.ir.ServerActionHandler;
 import jodoo.core.module.ModuleManifest.DataRow;

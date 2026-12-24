@@ -1,6 +1,6 @@
 package jodoo.core.expr;
 
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 
 import java.util.Collection;
 import java.util.HashSet;
@@ -169,7 +169,7 @@ public final class Domain {
     private static Set<Integer> lookup(Store store, String model, String field, Object expected) {
         if (expected != null && !(expected instanceof Number || expected instanceof Boolean
                 || expected instanceof CharSequence)) return null;
-        return store.indexLookup(model, field, Store.indexKey(expected));
+        return store.indexLookup(model, field, Values.indexKey(expected));
     }
 
     private static Set<Integer> intersect(Set<Integer> a, Set<Integer> b) {

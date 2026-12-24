@@ -73,7 +73,7 @@ public class InheritanceTest {
                         .field(FieldDef.of("qty", FieldType.INTEGER).defaultValue(1).build())
                         .method("_positive", (c, a) -> {
                             for (int id : c.ids)
-                                if (jodoo.core.expr.Values.num(c.env.read(c.model.name, id, "qty")) < 0)
+                                if (jodoo.core.expr.Values.num(Env.of(c.env).read(c.model.name, id, "qty")) < 0)
                                     throw new IllegalArgumentException("negative qty");
                             return true;
                         })

@@ -69,7 +69,7 @@ public class MixinTest {
                         .method("act", (c, a) -> "mix")
                         .method("_valid", (c, a) -> {
                             for (int id : c.ids)
-                                if ("bad".equals(c.env.read("t.doc", id, "x_text")))
+                                if ("bad".equals(Env.of(c.env).read("t.doc", id, "x_text")))
                                     throw new IllegalArgumentException("bad text");
                             return true;
                         })

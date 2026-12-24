@@ -178,8 +178,8 @@ public class ExprDomainTest {
     }
 
     /** Delegating store that counts full-table ids() scans and forwards index declarations. */
-    private static final class CountingIndexStore implements jodoo.core.runtime.Store {
-        final jodoo.core.runtime.MemoryStore delegate = new jodoo.core.runtime.MemoryStore();
+    private static final class CountingIndexStore implements jodoo.core.store.Store {
+        final jodoo.core.store.MemoryStore delegate = new jodoo.core.store.MemoryStore();
         int idsCalls;
 
         @Override public Map<String, Object> get(String model, int id) { return delegate.get(model, id); }

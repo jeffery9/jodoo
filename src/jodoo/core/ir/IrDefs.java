@@ -1,5 +1,6 @@
 package jodoo.core.ir;
 
+import jodoo.core.orm.Env;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
 import jodoo.core.meta.ModelDef;
@@ -11,7 +12,7 @@ import java.util.Map;
 /**
  * Declarative Odoo IR infrastructure models: ir.ui.view, ir.ui.menu and the
  * ir.actions* family. Like ir.model*, these are core ORM infrastructure rather
- * than business models; they are opt-in via {@link jodoo.core.meta.RegistryManager#withIrModels}.
+ * than business models; they are opt-in via {@code jodoo.core.http.RegistryPresets.withIrModels}.
  */
 public final class IrDefs {
     public static final String IR_UI_VIEW = "ir.ui.view";
@@ -80,11 +81,11 @@ public final class IrDefs {
                         .selection("primary", "extension").required(true)
                         .defaultValue("extension").build())
                 .field(FieldDef.of("active", FieldType.BOOLEAN).defaultValue(true).build())
-                .method("get_view", (c, a) -> ViewService.getView(c.env,
+                .method("get_view", (c, a) -> ViewService.getView(Env.of(c.env),
                         a.length > 0 ? String.valueOf(a[0]) : null,
                         a.length > 1 ? String.valueOf(a[1]) : "form",
                         a.length > 2 && a[2] instanceof Number n ? n.intValue() : null))
-                .method("combined_arch", (c, a) -> ViewService.combinedArch(c.env, c.ids.get(0)))
+                .method("combined_arch", (c, a) -> ViewService.combinedArch(Env.of(c.env), c.ids.get(0)))
                 .build();
     }
 
@@ -103,7 +104,7 @@ public final class IrDefs {
                         .store(false).build())
                 .field(FieldDef.of("web_icon", FieldType.CHAR).build())
                 .field(FieldDef.of("action", FieldType.REFERENCE).build())
-                .method("load_menus", (c, a) -> MenuService.loadMenus(c.env))
+                .method("load_menus", (c, a) -> MenuService.loadMenus(Env.of(c.env)))
                 .build();
     }
 
@@ -120,7 +121,7 @@ public final class IrDefs {
                         .selection("action", "report").required(true).defaultValue("action").build())
                 .field(FieldDef.of("binding_view_types", FieldType.CHAR)
                         .defaultValue("list,form").build())
-                .method("get_bindings", (c, a) -> ActionService.bindings(c.env,
+                .method("get_bindings", (c, a) -> ActionService.bindings(Env.of(c.env),
                         a.length > 0 ? String.valueOf(a[0]) : null,
                         a.length > 1 ? String.valueOf(a[1]) : "action"))
                 .build();
@@ -150,7 +151,7 @@ public final class IrDefs {
                 .field(FieldDef.of("usage", FieldType.CHAR).build())
                 .field(FieldDef.of("filter", FieldType.BOOLEAN).defaultValue(false).build())
                 .field(FieldDef.of("cache", FieldType.BOOLEAN).defaultValue(true).build())
-                .method("get_views", (c, a) -> ActionService.views(c.env, c.ids.get(0)))
+                .method("get_views", (c, a) -> ActionService.views(Env.of(c.env), c.ids.get(0)))
                 .build();
     }
 
@@ -218,7 +219,7 @@ public final class IrDefs {
                         .comodel(IR_ACTIONS_SERVER).ondelete("cascade").build())
                 .field(FieldDef.of("child_ids", FieldType.ONE2MANY)
                         .comodel(IR_ACTIONS_SERVER).inverse("parent_id").build())
-                .method("run", (c, a) -> ServerActionService.execute(c.env,
+                .method("run", (c, a) -> ServerActionService.execute(Env.of(c.env),
                         c.ids.isEmpty() ? 0 : c.ids.get(0),
                         a.length > 0 && a[0] instanceof Map<?, ?> m
                                 ? (Map<String, Object>) m : Map.of()))
@@ -277,9 +278,9 @@ public final class IrDefs {
                 .field(FieldDef.of("mimetype", FieldType.CHAR).readonly(true).build())
                 .field(FieldDef.of("index_content", FieldType.TEXT).readonly(true).build())
                 .method("generate_access_token", (c, a) -> AttachmentService.generateAccessTokens(
-                        c.env, a.length > 0 ? jodoo.core.expr.Values.idsOf(a[0]) : c.ids))
+                        Env.of(c.env), a.length > 0 ? jodoo.core.expr.Values.idsOf(a[0]) : c.ids))
                 .method("create_unique", (c, a) -> AttachmentService.createUnique(
-                        c.env, a.length > 0 ? asMap(a[0]) : java.util.Map.of()))
+                        Env.of(c.env), a.length > 0 ? asMap(a[0]) : java.util.Map.of()))
                 .build();
     }
 

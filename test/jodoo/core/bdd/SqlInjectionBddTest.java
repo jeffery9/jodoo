@@ -1,25 +1,26 @@
 package jodoo.core.bdd;
 
-import jodoo.core.runtime.Json;
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.Json;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.http.RpcServer;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.config.RegistrySyncConfig;
 import jodoo.core.ir.AclService;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.module.ModuleMetaAdmin;
-import jodoo.core.runtime.ConnectionPool;
+import jodoo.core.store.ConnectionPool;
 import jodoo.core.runtime.FakeJdbc;
-import jodoo.core.runtime.JdbcStore;
+import jodoo.core.store.JdbcStore;
 import jodoo.core.runtime.PgRegistrySignal;
-import jodoo.core.runtime.PoolConfig;
+import jodoo.core.store.PoolConfig;
 import jodoo.core.test.Before;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
 import jodoo.core.web.WebApp;
 import jodoo.core.web.WebBackend;
+import jodoo.core.http.RegistryPresets;
 
 import java.util.List;
 import java.util.Map;
@@ -83,7 +84,7 @@ public class SqlInjectionBddTest {
         try (ConnectionPool pool = new ConnectionPool(url, "", "",
                 PoolConfig.builder().minIdle(1).maxSize(4).evictionPeriodMs(0).build())) {
             Store store = new JdbcStore(pool);
-            RegistryManager mgr = RegistryManager.withResModels(Fixtures.resCompatibleModels());
+            RegistryManager mgr = RegistryPresets.withResModels(Fixtures.resCompatibleModels());
             new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
             ModuleManager modules = new ModuleManager(mgr, store);
             new ModuleMetaAdmin(mgr, store, modules);

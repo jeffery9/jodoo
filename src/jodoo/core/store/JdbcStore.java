@@ -1,7 +1,7 @@
-package jodoo.core.runtime;
+package jodoo.core.store;
 
-import jodoo.core.runtime.Json;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Json;
+import jodoo.core.store.Store;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;

@@ -2,11 +2,11 @@ package jodoo.core.bdd;
 
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
-import jodoo.core.runtime.Json;
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.Json;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.http.RpcServer;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.http.JodooServer;
 import jodoo.core.config.ServerConfig;
 import jodoo.core.orm.Env;
@@ -18,6 +18,7 @@ import jodoo.core.worker.JobQueue;
 import jodoo.core.worker.Worker;
 import jodoo.core.config.WorkerConfig;
 import jodoo.core.worker.WorkerDefs;
+import jodoo.core.http.RegistryPresets;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -48,7 +49,7 @@ public class ServerWorkerBddTest {
 
     @Before
     public void setup() throws Exception {
-        mgr = RegistryManager.withWorkerModels(Fixtures.baseModels());
+        mgr = RegistryPresets.withWorkerModels(Fixtures.baseModels());
         store = new MemoryStore();
         clock = new AtomicLong(1000L);
         rpc = new RpcServer(mgr, store);

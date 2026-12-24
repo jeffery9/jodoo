@@ -1,7 +1,7 @@
 package jodoo.core.orm;
 
-import jodoo.core.runtime.BootstrapLedger;
-import jodoo.core.orm.Call;
+import jodoo.core.meta.BootstrapLedger;
+import jodoo.core.meta.CallContext;
 import jodoo.core.meta.Constraint;
 import jodoo.core.orm.CrudMethods;
 import jodoo.core.expr.Domain;
@@ -12,7 +12,7 @@ import jodoo.core.meta.FieldType;
 import jodoo.core.meta.Model;
 import jodoo.core.meta.OnDelete;
 import jodoo.core.meta.Registry;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.expr.Values;
 
 import java.util.ArrayList;
@@ -29,9 +29,9 @@ import java.util.Set;
  * Runtime environment pinned to one Registry generation. All writes queue
  * dependency triggers and constraints; flush() settles computes in rank order.
  */
-public final class Env implements Reader {
+public final class Env implements Reader, CallContext {
     /** Odoo SUPERUSER_ID: bypasses all model, field and record access controls. */
-    public static final int SUPERUSER_ID = 1;
+    public static final int SUPERUSER_ID = CallContext.SUPERUSER_ID;
 
     public final Registry reg;
     public final Store store;
@@ -789,6 +789,49 @@ public final class Env implements Reader {
             checkRecords(model, ids, "read");
         }
         return reg.model(model).invoke(this, List.copyOf(ids), method, args);
+    }
+
+    /** Unwraps the {@link CallContext} SPI back to the concrete ORM environment. */
+    public static Env of(CallContext ctx) {
+        if (ctx instanceof Env env) return env;
+        throw new IllegalArgumentException("method context is not an Env: "
+                + (ctx == null ? "null" : ctx.getClass().getName()));
+    }
+
+    @Override public int uid() { return uid; }
+    @Override public boolean hasAcl() { return acl != null; }
+    @Override
+    public void checkAccess(String model, String access) throws Exception {
+        if (acl != null) acl.checkModel(this, model, access);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public List<Integer> search(String model, Object queryOrDomain) {
+        return queryOrDomain instanceof Query q ? search(model, q)
+                : search(model, queryOrDomain instanceof List<?> l
+                        ? (List<Object>) l : List.of());
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public List<Map<String, Object>> searchRead(String model, Object queryOrDomain, List<String> fields) {
+        return queryOrDomain instanceof Query q ? searchRead(model, q, fields)
+                : searchRead(model, queryOrDomain instanceof List<?> l
+                        ? (List<Object>) l : List.of(), fields);
+    }
+
+    @Override
+    public List<Map<String, Object>> readGroup(String model, Object query,
+                                               List<String> groupBy, List<String> aggregates) {
+        return readGroup(model, query instanceof Query q ? q : Query.of(), groupBy, aggregates);
+    }
+
+    @Override
+    public Object invokeBase(String model, List<Integer> ids, String method, Object... args) throws Exception {
+        if (!CrudMethods.isBase(method))
+            throw new IllegalStateException(model + "." + method + ": no super layer");
+        return CrudMethods.invokeBase(this, model, ids, method, args);
     }
 
     /** Proxy fields (_inherits) are validated on their delegate model during create/write. */

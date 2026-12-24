@@ -6,7 +6,7 @@
 
 ## 0. Scope and Opt-In Entry Points
 
-Business module lifecycle lives in `jodoo.core.module` (`ModuleManager`, `ModuleManifest`, `ModuleGraph`, `ModuleSpec`, `ModuleAdmin`, `ModuleMetaAdmin`) and is independent of the `ir.module*` catalog declarations in `jodoo.core.ir` (`IrModuleDefs`, `IrModuleService`). The catalog layer is opt-in through `RegistryManager.withIrModels` / `withResModels` (`src/jodoo/core/RegistryManager.java:40-56`).
+Business module lifecycle lives in `jodoo.core.module` (`ModuleManager`, `ModuleManifest`, `ModuleGraph`, `ModuleSpec`, `ModuleAdmin`, `ModuleMetaAdmin`) and is independent of the `ir.module*` catalog declarations in `jodoo.core.ir` (`IrModuleDefs`, `IrModuleService`). The catalog layer is opt-in through `RegistryPresets.withIrModels` / `withResModels` (`src/jodoo/core/http/RegistryPresets.java:25-35`).
 
 `ModuleMetaAdmin` implements `IrModuleService.Catalog` and bridges the two layers: it registers itself as a `ModuleManager.onChange` listener, projects the catalog into `ir.module*` records after every successful change, and routes `button_immediate_*` calls back to `ModuleManager` (`src/jodoo/core/module/ModuleMetaAdmin.java:19-36`). `RpcServer` dispatches `/jsonrpc` to `MetaAdmin` → `IrAdmin` → `ModuleMetaAdmin` → `ResAdmin` in order, and `/admin` to `ModuleAdmin` → `ModuleMetaAdmin` → `MetaAdmin` → `IrAdmin` → `ResAdmin` (`src/jodoo/core/RpcServer.java:106-140,223-250`).
 

@@ -2,7 +2,7 @@ package jodoo.core.orm;
 
 import jodoo.core.meta.MetaModel;
 import jodoo.core.meta.RegistryManager;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 
 import java.util.Collection;
 import java.util.List;

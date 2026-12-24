@@ -1,6 +1,6 @@
 package jodoo.core.bdd;
 
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.http.RpcServer;
 import jodoo.core.config.JodooConfig;
@@ -12,6 +12,7 @@ import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
 import jodoo.core.worker.Worker;
 import jodoo.core.config.WorkerConfig;
+import jodoo.core.http.RegistryPresets;
 
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
@@ -182,7 +183,7 @@ public class ConfigurationBddTest {
         tempFile = Files.createTempFile("jodoo-config-", ".properties");
         Files.writeString(tempFile, "server.maxRequests=3\nworker.maxWorkers=2\n", StandardCharsets.UTF_8);
         JodooConfig cfg = JodooConfig.load(tempFile);
-        RegistryManager mgr = RegistryManager.withWorkerModels(Fixtures.baseModels());
+        RegistryManager mgr = RegistryPresets.withWorkerModels(Fixtures.baseModels());
         MemoryStore store = new MemoryStore();
         RpcServer rpc = new RpcServer(mgr, store);
         Worker worker = new Worker(mgr, store, cfg.worker());

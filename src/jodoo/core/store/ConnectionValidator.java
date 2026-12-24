@@ -1,4 +1,4 @@
-package jodoo.core.runtime;
+package jodoo.core.store;
 
 import java.sql.Connection;
 import java.sql.SQLException;

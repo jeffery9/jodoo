@@ -3,7 +3,7 @@ package jodoo.core.test;
 import jodoo.core.orm.Env;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
-import jodoo.core.runtime.Json;
+import jodoo.core.store.Json;
 import jodoo.core.expr.Values;
 
 import java.util.List;

@@ -12,7 +12,7 @@ import java.util.Map;
 /**
  * Declarative Odoo base res.* models: partners, companies, users, groups and
  * the reference/system models shipped in Odoo's base module. Opt-in via
- * {@link jodoo.core.meta.RegistryManager#withResModels}.
+ * {@code jodoo.core.http.RegistryPresets.withResModels}.
  */
 public final class ResDefs {
     public static final String RES_PARTNER = "res.partner";
@@ -116,13 +116,13 @@ public final class ResDefs {
 
     private static ModelDef addressMixin() {
         return ModelDef.mixin("base", FORMAT_ADDRESS_MIXIN)
-                .method("display_address", (c, a) -> PartnerService.displayAddress(c.env, c.ids.get(0)))
+                .method("display_address", (c, a) -> PartnerService.displayAddress(Env.of(c.env), c.ids.get(0)))
                 .build();
     }
 
     private static ModelDef vatLabelMixin() {
         return ModelDef.mixin("base", FORMAT_VAT_LABEL_MIXIN)
-                .method("get_vat_label", (c, a) -> PartnerService.vatLabel(c.env, c.ids.get(0)))
+                .method("get_vat_label", (c, a) -> PartnerService.vatLabel(Env.of(c.env), c.ids.get(0)))
                 .build();
     }
 
@@ -197,17 +197,17 @@ public final class ResDefs {
                 .field(FieldDef.of("commercial_partner_id", FieldType.MANY2ONE)
                         .comodel(RES_PARTNER).build())
                 .method("_check_name", (c, a) -> {
-                    for (int id : c.ids) PartnerService.checkName(c.env, id);
+                    for (int id : c.ids) PartnerService.checkName(Env.of(c.env), id);
                     return true;
                 })
                 .method("_check_parent", (c, a) -> {
-                    for (int id : c.ids) PartnerService.checkParent(c.env, id);
+                    for (int id : c.ids) PartnerService.checkParent(Env.of(c.env), id);
                     return true;
                 })
                 .method("get_commercial_partner",
-                        (c, a) -> PartnerService.commercialPartner(c.env, c.ids.get(0)))
+                        (c, a) -> PartnerService.commercialPartner(Env.of(c.env), c.ids.get(0)))
                 .method("display_address",
-                        (c, a) -> PartnerService.displayAddress(c.env, c.ids.get(0)))
+                        (c, a) -> PartnerService.displayAddress(Env.of(c.env), c.ids.get(0)))
                 .constraint(List.of("name", "type"), "_check_name")
                 .constraint(List.of("parent_id"), "_check_parent")
                 .build();
@@ -321,13 +321,13 @@ public final class ResDefs {
                         .defaultValue("Blank").build())
                 .field(FieldDef.of("layout_background_image", FieldType.BINARY).build())
                 .method("_check_parent", (c, a) -> {
-                    for (int id : c.ids) CompanyService.checkParent(c.env, id);
+                    for (int id : c.ids) CompanyService.checkParent(Env.of(c.env), id);
                     return true;
                 })
-                .method("get_root", (c, a) -> CompanyService.root(c.env, c.ids.get(0)))
+                .method("get_root", (c, a) -> CompanyService.root(Env.of(c.env), c.ids.get(0)))
                 .method("display_address",
-                        (c, a) -> PartnerService.displayAddress(c.env,
-                                ((Number) c.env.read(RES_COMPANY, c.ids.get(0), "partner_id"))
+                        (c, a) -> PartnerService.displayAddress(Env.of(c.env),
+                                ((Number) Env.of(c.env).read(RES_COMPANY, c.ids.get(0), "partner_id"))
                                         .intValue()))
                 .constraint(List.of("parent_id"), "_check_parent")
                 .build();
@@ -369,16 +369,16 @@ public final class ResDefs {
                 .field(FieldDef.of("res_users_settings_ids", FieldType.ONE2MANY)
                         .comodel(RES_USERS_SETTINGS).inverse("user_id").build())
                 .method("_check_login", (c, a) -> {
-                    for (int id : c.ids) UserService.checkLogin(c.env, id);
+                    for (int id : c.ids) UserService.checkLogin(Env.of(c.env), id);
                     return true;
                 })
                 .method("_check_company", (c, a) -> {
-                    for (int id : c.ids) UserService.checkCompany(c.env, id);
+                    for (int id : c.ids) UserService.checkCompany(Env.of(c.env), id);
                     return true;
                 })
                 .method("has_group", (c, a) -> {
                     String xmlid = String.valueOf(a[0]);
-                    return UserService.hasGroup(c.env, c.ids.get(0), xmlid);
+                    return UserService.hasGroup(Env.of(c.env), c.ids.get(0), xmlid);
                 })
                 .constraint(List.of("login"), "_check_login")
                 .constraint(List.of("company_id", "company_ids"), "_check_company")
@@ -478,11 +478,11 @@ public final class ResDefs {
                 .field(FieldDef.of("view_access", FieldType.MANY2MANY)
                         .comodel("ir.ui.view").build())
                 .method("_check_implied", (c, a) -> {
-                    for (int id : c.ids) GroupService.checkImplied(c.env, List.of(id));
+                    for (int id : c.ids) GroupService.checkImplied(Env.of(c.env), List.of(id));
                     return true;
                 })
-                .method("implied_groups", (c, a) -> GroupService.allImplied(c.env, c.ids.get(0)))
-                .method("implying_groups", (c, a) -> GroupService.allImpliedBy(c.env, c.ids.get(0)))
+                .method("implied_groups", (c, a) -> GroupService.allImplied(Env.of(c.env), c.ids.get(0)))
+                .method("implying_groups", (c, a) -> GroupService.allImpliedBy(Env.of(c.env), c.ids.get(0)))
                 .constraint(List.of("implied_ids"), "_check_implied")
                 .build();
     }

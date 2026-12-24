@@ -2,12 +2,12 @@ package jodoo.core.bdd;
 
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
-import jodoo.core.runtime.Json;
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.Json;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.http.RpcServer;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.ir.AclDefs;
 import jodoo.core.ir.AclService;
 import jodoo.core.meta.MetaAdmin;
@@ -21,6 +21,7 @@ import jodoo.core.res.ResDefs;
 import jodoo.core.test.Before;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
+import jodoo.core.http.RegistryPresets;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -45,7 +46,7 @@ public class AccessControlBddTest {
     public void setUp() throws Exception {
         List<ModelDef> defs = new ArrayList<>(Fixtures.resCompatibleModels());
         defs.add(docModel());
-        mgr = RegistryManager.withResModels(defs);
+        mgr = RegistryPresets.withResModels(defs);
         store = new MemoryStore();
         new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         root = Env.bootstrap(mgr.current(), store);

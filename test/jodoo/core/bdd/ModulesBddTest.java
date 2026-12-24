@@ -2,11 +2,11 @@ package jodoo.core.bdd;
 
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
-import jodoo.core.runtime.Json;
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.Json;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.RegistryManager;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.ir.AclService;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.module.AddonPackage;
@@ -22,6 +22,7 @@ import jodoo.core.test.Test;
 import jodoo.core.web.WebApp;
 import jodoo.core.web.WebBackend;
 import jodoo.core.worker.WorkerDefs;
+import jodoo.core.http.RegistryPresets;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -214,7 +215,7 @@ public class ModulesBddTest {
         isTrue(r.modules().installed().contains("todo"));
         r.modules().uninstall("todo");
 
-        RegistryManager secondMgr = RegistryManager.withResModels(WorkerDefs.defs());
+        RegistryManager secondMgr = RegistryPresets.withResModels(WorkerDefs.defs());
         new MetaAdmin(secondMgr, r.store(), jodoo.core.orm.EnvRecordOps.factory(secondMgr, r.store()));
         ModuleManager second = new ModuleManager(secondMgr, r.store());
         WebBackend.installAuto(second);
@@ -225,7 +226,7 @@ public class ModulesBddTest {
 
         new ModuleMetaAdmin(secondMgr, r.store(), second);
         second.install("todo");
-        RegistryManager thirdMgr = RegistryManager.withResModels(WorkerDefs.defs());
+        RegistryManager thirdMgr = RegistryPresets.withResModels(WorkerDefs.defs());
         new MetaAdmin(thirdMgr, r.store(), jodoo.core.orm.EnvRecordOps.factory(thirdMgr, r.store()));
         ModuleManager third = new ModuleManager(thirdMgr, r.store());
         WebBackend.installAuto(third);
@@ -241,7 +242,7 @@ public class ModulesBddTest {
             + "and a restrict reference blocks the uninstall and leaves the module installed")
     public void uninstallPropagatesOndeleteToExternalReferences() throws Exception {
         Store store = new MemoryStore();
-        RegistryManager mgr = RegistryManager.withResModels(List.of(
+        RegistryManager mgr = RegistryPresets.withResModels(List.of(
                 ModelDef.define("ext", "x.a")
                         .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
                         .build(),
@@ -287,7 +288,7 @@ public class ModulesBddTest {
     }
 
     private static TodoRuntime todoRuntime() throws Exception {
-        RegistryManager mgr = RegistryManager.withResModels(WorkerDefs.defs());
+        RegistryManager mgr = RegistryPresets.withResModels(WorkerDefs.defs());
         Store store = new MemoryStore();
         new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         ModuleManager modules = new ModuleManager(mgr, store);

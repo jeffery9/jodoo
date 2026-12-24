@@ -77,7 +77,7 @@ public class ComputeConstraintTest {
                 .constraint(List.of("doubled"), "_small")
                 .build();
         Fixtures.Runtime rt = new Fixtures.Runtime(new jodoo.core.meta.RegistryManager(List.of(def)),
-                new jodoo.core.runtime.MemoryStore(), null);
+                new jodoo.core.store.MemoryStore(), null);
         Env env = new Env(rt.reg(), rt.store());
         int id = env.create("t.guard", Map.of("qty", 4));
         eq(env.read("t.guard", id, "doubled"), 8);
@@ -112,7 +112,7 @@ public class ComputeConstraintTest {
         Fixtures.Runtime rt = new Fixtures.Runtime(
                 new jodoo.core.meta.RegistryManager(List.of(ModelDef.define("t", "t.leaf")
                         .method("act", (c, a) -> c.invokeSuper(a)).build())),
-                new jodoo.core.runtime.MemoryStore(), null);
+                new jodoo.core.store.MemoryStore(), null);
         Env env = new Env(rt.reg(), rt.store());
         int id = env.create("t.leaf", Map.of());
         throwsOf(IllegalStateException.class, () -> env.invoke("t.leaf", List.of(id), "act"));
@@ -141,7 +141,7 @@ public class ComputeConstraintTest {
                         .method("action_remove", (c, a) -> c.unlink())
                         .method("action_bad_super", (c, a) -> c.superWith(Map.of()))
                         .build()));
-        jodoo.core.runtime.MemoryStore store = new jodoo.core.runtime.MemoryStore();
+        jodoo.core.store.MemoryStore store = new jodoo.core.store.MemoryStore();
         Env env = new Env(mgr.current(), store);
         int id = (int) env.invoke("t.self", List.of(), "create", Map.of("name", "  A  "));
         eq(env.read("t.self", id, "name"), "A");

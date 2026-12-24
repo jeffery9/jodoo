@@ -1,7 +1,5 @@
 package jodoo.core.meta;
 
-import jodoo.core.orm.Call;
-
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -47,7 +45,7 @@ public final class Model {
         return out;
     }
     /** Invokes the top method layer; layers may delegate downward via Call.invokeSuper. */
-    public Object invoke(jodoo.core.orm.Env env, List<Integer> ids, String method, Object... args)
+    public Object invoke(CallContext env, List<Integer> ids, String method, Object... args)
             throws Exception {
         List<Layer> layers = methods.get(method);
         if (layers == null || layers.isEmpty())

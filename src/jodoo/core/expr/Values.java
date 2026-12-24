@@ -111,6 +111,12 @@ public final class Values {
         };
     }
 
+    /** Sentinel canonical key for a missing or null field value. */
+    Object NULL_KEY = jodoo.core.store.Store.NULL_KEY;
+
+    /** Canonical key for equality indexes, shared with {@code Store} implementations. */
+    static Object indexKey(Object value) { return jodoo.core.store.Store.indexKey(value); }
+
     public static boolean compatible(FieldType t, Object v) {
         if (v == null) return true;
         return switch (t) {

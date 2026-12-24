@@ -1,16 +1,17 @@
 package jodoo.core.meta;
 
 import jodoo.core.orm.Env;
-import jodoo.core.runtime.Json;
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.Json;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.http.RpcServer;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.test.After;
 import jodoo.core.test.Before;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
+import jodoo.core.http.RegistryPresets;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -32,7 +33,7 @@ public class MetaRpcTest {
 
     @Before
     public void setup() throws Exception {
-        mgr = RegistryManager.withMetaModels(Fixtures.tinyModels());
+        mgr = RegistryPresets.withMetaModels(Fixtures.tinyModels());
         store = new MemoryStore();
         srv = new RpcServer(mgr, store, new ModuleManager(mgr, store), true);
         int port = srv.start(0);

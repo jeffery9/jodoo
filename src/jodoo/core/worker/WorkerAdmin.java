@@ -1,6 +1,6 @@
 package jodoo.core.worker;
 
-import jodoo.core.runtime.Json;
+import jodoo.core.store.Json;
 
 import java.util.LinkedHashMap;
 import java.util.List;

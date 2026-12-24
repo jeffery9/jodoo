@@ -8,8 +8,8 @@
 
 Two opt-in infrastructure families sit on top of the core and meta-model:
 
-- **IR infrastructure** (`jodoo.core.ir`): `RegistryManager.withIrModels(base)` injects `MetaModelDefs.defs()`, `IrDefs.defs()`, and `IrModuleDefs.defs()` into `baseDefs` (`src/jodoo/core/RegistryManager.java:40-46`).
-- **Odoo base `res.*`** (`jodoo.core.res`): `RegistryManager.withResModels(base)` injects meta, IR, `ir.module*`, and `ResDefs.defs()` (`RegistryManager.java:49-56`).
+- **IR infrastructure** (`jodoo.core.ir`): `RegistryPresets.withIrModels(base)` injects `MetaModelDefs.defs()`, `IrDefs.defs()`, and `IrModuleDefs.defs()` into `baseDefs` (`src/jodoo/core/http/RegistryPresets.java:25-30`).
+- **Odoo base `res.*`** (`jodoo.core.res`): `RegistryPresets.withResModels(base)` injects meta, IR, `ir.module*`, and `ResDefs.defs()` (`RegistryManager.java:49-56`).
 
 `RpcServer` enforces `metaModels → irModels → resModels` and instantiates `IrAdmin` and `ResAdmin` when enabled (`src/jodoo/core/RpcServer.java:59-71`). Both families are declared as `base` `ModelDef` contributions and are therefore protected by meta-model `state=base` and survive `meta_reload` (`AGENTS.md` §3 invariants 13–15).
 

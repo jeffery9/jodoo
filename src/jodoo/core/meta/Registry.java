@@ -1,7 +1,5 @@
 package jodoo.core.meta;
 
-import jodoo.core.ir.ServerActionHandler;
-
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -85,7 +83,7 @@ public final class Registry {
     }
 
     private Registry(long generation, List<ModelDef> defs,
-                     Map<String, ServerActionHandler> serverActions) {
+                     Map<String, ? extends ServerActionHandler> serverActions) {
         this.generation = generation;
         this.defs = List.copyOf(defs);
         this.serverActions = Map.copyOf(serverActions);
@@ -97,7 +95,7 @@ public final class Registry {
     }
 
     public static Registry compose(long generation, List<ModelDef> defs,
-                                   Map<String, ServerActionHandler> serverActions) {
+                                   Map<String, ? extends ServerActionHandler> serverActions) {
         return new Registry(generation, defs, serverActions);
     }
 

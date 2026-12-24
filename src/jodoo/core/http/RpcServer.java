@@ -23,12 +23,12 @@ import jodoo.core.orm.Env;
 import jodoo.core.orm.Query;
 import jodoo.core.orm.XmlIds;
 import jodoo.core.res.ResAdmin;
-import jodoo.core.runtime.BootstrapLedger;
+import jodoo.core.meta.BootstrapLedger;
 import jodoo.core.orm.CrudMethods;
-import jodoo.core.runtime.Json;
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.Json;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.runtime.RegistrySync;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.web.WebApp;
 
 import java.io.IOException;

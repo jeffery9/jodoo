@@ -49,7 +49,7 @@ public final class XmlIds {
     /** Verifies that the ir.model.data model is present in the pinned Registry. */
     public static void requireModel(Env env) {
         if (env.reg.model(MODEL) == null)
-            throw new IllegalArgumentException(MODEL + " is not registered; use RegistryManager.withMetaModels");
+            throw new IllegalArgumentException(MODEL + " is not registered; use RegistryPresets.withMetaModels");
     }
 
     /** Splits {@code module.name}; bare names resolve to {@code __main__}. */

@@ -3,7 +3,7 @@ package jodoo.core.http;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import jodoo.core.config.ServerConfig;
-import jodoo.core.runtime.Json;
+import jodoo.core.store.Json;
 import jodoo.core.http.RpcServer;
 import jodoo.core.runtime.WorkerRole;
 import jodoo.core.worker.WorkerAdmin;

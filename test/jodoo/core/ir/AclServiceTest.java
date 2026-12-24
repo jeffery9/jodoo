@@ -2,7 +2,7 @@ package jodoo.core.ir;
 
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.meta.MetaAdmin;
@@ -10,6 +10,7 @@ import jodoo.core.orm.AccessError;
 import jodoo.core.orm.Env;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
+import jodoo.core.http.RegistryPresets;
 
 import java.util.List;
 import java.util.Map;
@@ -27,7 +28,7 @@ public class AclServiceTest {
                 .field(FieldDef.of("amount", FieldType.INTEGER).defaultValue(0).build())
                 .field(FieldDef.of("company_id", FieldType.MANY2ONE).comodel("res.company").build())
                 .build());
-        return RegistryManager.withResModels(defs);
+        return RegistryPresets.withResModels(defs);
     }
 
     @Test("FieldDef.groups preserves ordered group xmlids and supports comma-separated fromMap")

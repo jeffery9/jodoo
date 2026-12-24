@@ -1,7 +1,7 @@
 package jodoo.core.http;
 
 import jodoo.core.meta.RegistryManager;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.runtime.RegistrySync;
 import jodoo.core.runtime.WorkerRole;
 import jodoo.core.config.JodooConfig;

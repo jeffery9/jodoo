@@ -91,7 +91,7 @@ worker.cronEnabled = true
 
 ```java
 JodooConfig cfg = JodooConfig.load(Path.of("jodoo.properties"));
-RegistryManager mgr = RegistryManager.withWorkerModels(Fixtures.baseModels());
+RegistryManager mgr = RegistryPresets.withWorkerModels(Fixtures.baseModels());
 MemoryStore store = new MemoryStore();
 RpcServer rpc = new RpcServer(mgr, store);
 WorkerSupervisor supervisor = new WorkerSupervisor(cfg, mgr, store, rpc);

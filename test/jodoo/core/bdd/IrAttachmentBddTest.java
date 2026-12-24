@@ -1,9 +1,9 @@
 package jodoo.core.bdd;
 
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.http.RpcServer;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.ir.AttachmentService;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.MetaModelDefs;
@@ -12,6 +12,7 @@ import jodoo.core.orm.Env;
 import jodoo.core.test.Before;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
+import jodoo.core.http.RegistryPresets;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -32,7 +33,7 @@ public class IrAttachmentBddTest {
 
     @Before
     public void setUp() {
-        mgr = RegistryManager.withIrModels(Fixtures.baseModels());
+        mgr = RegistryPresets.withIrModels(Fixtures.baseModels());
         store = new MemoryStore();
         new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         env = new Env(mgr.current(), store);
@@ -54,9 +55,9 @@ public class IrAttachmentBddTest {
         RpcServer srv = new RpcServer(mgr, store, new ModuleManager(mgr, store), true, true);
         RpcServer.Reply reply = srv.handleJsonRpc("{\"jsonrpc\":\"2.0\",\"method\":\"call_kw\","
                 + "\"params\":{\"model\":\"" + model + "\",\"method\":\"" + method
-                + "\",\"args\":" + jodoo.core.runtime.Json.stringify(args) + "}}");
+                + "\",\"args\":" + jodoo.core.store.Json.stringify(args) + "}}");
         isTrue(reply.status() == 200, reply.json());
-        Map<String, Object> body = jodoo.core.runtime.Json.object(reply.json());
+        Map<String, Object> body = jodoo.core.store.Json.object(reply.json());
         return body.get("result");
     }
 
@@ -192,7 +193,7 @@ public class IrAttachmentBddTest {
 
     @Test("Given a runtime with res models and a res.company; when I create an attachment with company_id; then deleting the company sets company_id to null")
     public void companyExtensionWithResModels() throws Exception {
-        RegistryManager resMgr = RegistryManager.withResModels(Fixtures.baseModels());
+        RegistryManager resMgr = RegistryPresets.withResModels(Fixtures.baseModels());
         Store resStore = new MemoryStore();
         new MetaAdmin(resMgr, resStore, jodoo.core.orm.EnvRecordOps.factory(resMgr, resStore));
         Env resEnv = new Env(resMgr.current(), resStore);

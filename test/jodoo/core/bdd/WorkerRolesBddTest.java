@@ -1,10 +1,10 @@
 package jodoo.core.bdd;
 
-import jodoo.core.runtime.Json;
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.Json;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.http.RpcServer;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.config.JodooConfig;
 import jodoo.core.http.JodooServer;
 import jodoo.core.config.ServerConfig;
@@ -18,6 +18,7 @@ import jodoo.core.worker.JobQueue;
 import jodoo.core.worker.Worker;
 import jodoo.core.config.WorkerConfig;
 import jodoo.core.worker.WorkerPool;
+import jodoo.core.http.RegistryPresets;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -48,7 +49,7 @@ public class WorkerRolesBddTest {
 
     @Before
     public void setup() {
-        mgr = RegistryManager.withWorkerModels(Fixtures.baseModels());
+        mgr = RegistryPresets.withWorkerModels(Fixtures.baseModels());
         store = new MemoryStore();
         clock = new AtomicLong(1000L);
         http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();

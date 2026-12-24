@@ -1,6 +1,6 @@
 package jodoo.core.module;
 
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.Registry;
 import jodoo.core.meta.RegistryManager;

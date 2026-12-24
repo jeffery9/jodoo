@@ -1,4 +1,4 @@
-package jodoo.core.runtime;
+package jodoo.core.store;
 
 /** Point-in-time snapshot of {@link ConnectionPool} counters. */
 public final class PoolStats {

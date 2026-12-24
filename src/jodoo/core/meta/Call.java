@@ -1,7 +1,4 @@
-package jodoo.core.orm;
-
-import jodoo.core.meta.Model;
-
+package jodoo.core.meta;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -13,14 +10,14 @@ import java.util.Map;
  * recordset and {@code super()} for addon method layers.
  */
 public final class Call {
-    public final Env env;
+    public final CallContext env;
     public final Model model;
     public final List<Integer> ids;
     final String method;
     final int depth;
     private final Object[] args;
 
-    public Call(Env env, Model model, List<Integer> ids, String method, int depth, Object[] args) {
+    public Call(CallContext env, Model model, List<Integer> ids, String method, int depth, Object[] args) {
         this.env = env;
         this.model = model;
         this.ids = List.copyOf(ids);
@@ -88,13 +85,13 @@ public final class Call {
     }
 
     public Object invokeSuper(Object... args) throws Exception {
-        List<jodoo.core.meta.Method> chain = model.methodLayers(method);
+        List<Method> chain = model.methodLayers(method);
         if (depth > 0 && depth - 1 < chain.size())
             return chain.get(depth - 1).invoke(
                     new Call(env, model, ids, method, depth - 1, args), args);
         // Odoo-style super() from the bottom addon layer falls through to the base ORM layer.
-        if (depth == 0 && CrudMethods.isBase(method) && chain != null && !chain.isEmpty())
-            return CrudMethods.invokeBase(env, model.name, ids, method, args);
+        if (depth == 0 && !chain.isEmpty())
+            return env.invokeBase(model.name, ids, method, args);
         throw new IllegalStateException(model.name + "." + method + ": no super layer");
     }
 }

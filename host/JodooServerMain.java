@@ -1,16 +1,16 @@
 package jodoo.host;
 
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.http.RpcServer;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.config.JodooConfig;
 import jodoo.core.config.RegistrySyncConfig;
 import jodoo.core.ir.AclService;
 import jodoo.core.module.AddonPackage;
 import jodoo.core.module.ModuleManager;
-import jodoo.core.runtime.ConnectionPool;
-import jodoo.core.runtime.JdbcStore;
+import jodoo.core.store.ConnectionPool;
+import jodoo.core.store.JdbcStore;
 import jodoo.core.runtime.PgRegistrySignal;
 import jodoo.core.runtime.PollRegistrySignal;
 import jodoo.core.runtime.RegistrySignal;
@@ -19,6 +19,7 @@ import jodoo.core.http.WorkerSupervisor;
 import jodoo.core.web.WebApp;
 import jodoo.core.web.WebBackend;
 import jodoo.core.worker.WorkerDefs;
+import jodoo.core.http.RegistryPresets;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -126,7 +127,7 @@ public final class JodooServerMain {
             throw new IllegalArgumentException(
                     "both http and cron roles are disabled; enable server.httpEnabled or worker.enabled");
 
-        RegistryManager manager = RegistryManager.withResModels(WorkerDefs.defs());
+        RegistryManager manager = RegistryPresets.withResModels(WorkerDefs.defs());
         if (checkOnly) {
             printCheck(config, manager);
             return;

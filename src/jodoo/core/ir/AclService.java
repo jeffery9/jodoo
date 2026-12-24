@@ -2,7 +2,7 @@ package jodoo.core.ir;
 
 import jodoo.core.expr.Domain;
 import jodoo.core.meta.FieldDef;
-import jodoo.core.runtime.Json;
+import jodoo.core.store.Json;
 import jodoo.core.meta.Model;
 import jodoo.core.expr.Values;
 import jodoo.core.meta.MetaModelDefs;

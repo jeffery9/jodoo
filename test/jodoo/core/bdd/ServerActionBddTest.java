@@ -1,10 +1,10 @@
 package jodoo.core.bdd;
 
-import jodoo.core.runtime.Json;
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.Json;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.Registry;
 import jodoo.core.meta.RegistryManager;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.ir.AclService;
 import jodoo.core.ir.IrAdmin;
 import jodoo.core.ir.IrDefs;
@@ -24,6 +24,7 @@ import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
 import jodoo.core.web.WebApp;
 import jodoo.core.web.WebBackend;
+import jodoo.core.http.RegistryPresets;
 
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -43,7 +44,7 @@ public class ServerActionBddTest {
 
     @Before
     public void setup() throws Exception {
-        mgr = RegistryManager.withIrModels(Fixtures.baseModels());
+        mgr = RegistryPresets.withIrModels(Fixtures.baseModels());
         store = new MemoryStore();
         new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         handlers = new LinkedHashMap<>();
@@ -140,7 +141,7 @@ public class ServerActionBddTest {
 
     @Test("Given the todo addon; when I install and uninstall it; then its compiled handler is published and withdrawn")
     public void addonHandlerLifecycle() throws Exception {
-        RegistryManager addonMgr = RegistryManager.withResModels(
+        RegistryManager addonMgr = RegistryPresets.withResModels(
                 jodoo.core.worker.WorkerDefs.defs());
         Store addonStore = new MemoryStore();
         new MetaAdmin(addonMgr, addonStore, jodoo.core.orm.EnvRecordOps.factory(addonMgr, addonStore));

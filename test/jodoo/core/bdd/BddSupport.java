@@ -1,8 +1,8 @@
 package jodoo.core.bdd;
 
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.RegistryManager;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.ir.IrAdmin;
 import jodoo.core.ir.IrDefs;
 import jodoo.core.meta.MetaAdmin;
@@ -11,6 +11,7 @@ import jodoo.core.orm.Env;
 import jodoo.core.res.ResAdmin;
 import jodoo.core.res.ResDefs;
 import jodoo.core.test.Fixtures;
+import jodoo.core.http.RegistryPresets;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -27,14 +28,14 @@ final class BddSupport {
     static Fixtures.Runtime base() throws Exception { return Fixtures.base(); }
 
     static Fixtures.Runtime meta() throws Exception {
-        RegistryManager mgr = RegistryManager.withMetaModels(Fixtures.baseModels());
+        RegistryManager mgr = RegistryPresets.withMetaModels(Fixtures.baseModels());
         Store store = new MemoryStore();
         new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store)); // projects declarations into ir.model* records
         return new Fixtures.Runtime(mgr, store, new Env(mgr.current(), store));
     }
 
     static Fixtures.Runtime ir() {
-        RegistryManager mgr = RegistryManager.withIrModels(Fixtures.baseModels());
+        RegistryManager mgr = RegistryPresets.withIrModels(Fixtures.baseModels());
         Store store = new MemoryStore();
         new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         return new Fixtures.Runtime(mgr, store, new Env(mgr.current(), store));
@@ -97,7 +98,7 @@ final class BddSupport {
     }
 
     static Fixtures.Runtime res() {
-        RegistryManager mgr = RegistryManager.withResModels(Fixtures.resCompatibleModels());
+        RegistryManager mgr = RegistryPresets.withResModels(Fixtures.resCompatibleModels());
         Store store = new MemoryStore();
         new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         return new Fixtures.Runtime(mgr, store, new Env(mgr.current(), store));

@@ -1,6 +1,4 @@
-package jodoo.core.runtime;
-
-import jodoo.core.expr.Values;
+package jodoo.core.store;
 
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -41,19 +39,25 @@ public interface Store {
     };
 
     /**
-     * Canonical key for equality indexes. Numeric equality follows {@link Domain}'s
-     * numeric comparison (numbers, booleans and numeric strings collapse to one value)
-     * so an index lookup never misses a row that {@code Domain.eq} would match.
+     * Canonical key for equality indexes. Numeric equality follows domain comparison
+     * (numbers, booleans and numeric strings collapse to one value) so an index lookup
+     * never misses a row that an equality domain would match.
      */
     static Object indexKey(Object value) {
         if (value == null) return NULL_KEY;
-        if (value instanceof Number || value instanceof Boolean) return Values.num(value);
+        if (value instanceof Number || value instanceof Boolean) return num(value);
         if (value instanceof CharSequence s) {
             String text = s.toString();
             try { return Double.parseDouble(text); }
             catch (NumberFormatException ignored) { return text; }
         }
         return value.toString();
+    }
+
+    private static double num(Object v) {
+        if (v instanceof Number n) return n.doubleValue();
+        if (v instanceof Boolean b) return b ? 1 : 0;
+        return 0;
     }
 
     /** Declares a local stored field eligible for equality indexing; stores may ignore it. */

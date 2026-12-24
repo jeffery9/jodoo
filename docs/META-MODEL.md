@@ -15,7 +15,7 @@
 | `ir.model.constraint` | Describes a `Constraint` (`model_id`, `fields`, `method`) | Yes |
 | `ir.model.data` | External identifiers (xmlid) as ordinary data records (`XmlIds`, see `docs/ORM-SEMANTICS.md` §7) | No |
 
-The meta-model family is **opt-in**: `RegistryManager.withMetaModels(base)` injects `MetaModelDefs.defs()` into `baseDefs` (`src/jodoo/core/RegistryManager.java:33-37`); `withIrModels` and `withResModels` include it transitively (`RegistryManager.java:40-56`). `RpcServer` enforces the enablement dependency `metaModels → irModels → resModels` (`src/jodoo/core/RpcServer.java:59-71`) and constructs `MetaAdmin` when `metaModels` is true; constructing `MetaAdmin` immediately calls `meta.sync()` (`src/jodoo/core/meta/MetaAdmin.java:22-29`).
+The meta-model family is **opt-in**: `RegistryPresets.withMetaModels(base)` injects `MetaModelDefs.defs()` into `baseDefs` (`src/jodoo/core/http/RegistryPresets.java:19-23`); `withIrModels` and `withResModels` include it transitively (`RegistryManager.java:40-56`). `RpcServer` enforces the enablement dependency `metaModels → irModels → resModels` (`src/jodoo/core/RpcServer.java:59-71`) and constructs `MetaAdmin` when `metaModels` is true; constructing `MetaAdmin` immediately calls `meta.sync()` (`src/jodoo/core/meta/MetaAdmin.java:22-29`).
 
 **Authority rule**: `RegistryManager` remains the runtime authority (`AtomicReference<Registry>`). Meta-model rows are its serializable declaration projection and its `reload` source; Java method layers live only in `baseDefs` and are never serialized into meta-model rows (`src/jodoo/core/meta/MetaModel.java:19-27`).
 

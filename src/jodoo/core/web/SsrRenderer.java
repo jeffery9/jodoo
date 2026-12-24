@@ -1,6 +1,6 @@
 package jodoo.core.web;
 
-import jodoo.core.runtime.Json;
+import jodoo.core.store.Json;
 import jodoo.core.expr.Values;
 import jodoo.core.ir.IrDefs;
 import jodoo.core.ir.ViewService;

@@ -1,7 +1,8 @@
 package jodoo.core.module;
 
-import jodoo.core.orm.Call;
+import jodoo.core.meta.Call;
 import jodoo.core.expr.Expr;
+import jodoo.core.meta.CallContext;
 import jodoo.core.meta.Method;
 import jodoo.core.expr.Values;
 import jodoo.core.orm.AccessControl;
@@ -81,12 +82,12 @@ public final class AddonMethod implements Method {
 
     @Override
     public Object invoke(Call call, Object... args) throws Exception {
-        Env env = call.env;
-        if (access != null && env.acl != null && env.uid != Env.SUPERUSER_ID)
-            env.acl.checkModel(env, call.model.name, access);
+        CallContext env = call.env;
+        if (access != null && env.hasAcl() && env.uid() != CallContext.SUPERUSER_ID)
+            env.checkAccess(call.model.name, access);
         Map<String, Object> vars = new LinkedHashMap<>();
         vars.put("ids", call.ids);
-        vars.put("uid", env.uid);
+        vars.put("uid", env.uid());
         vars.put("args", List.of(args));
         for (int i = 0; i < params.size(); i++)
             vars.put(params.get(i), i < args.length ? args[i] : null);
@@ -240,10 +241,10 @@ public final class AddonMethod implements Method {
         if (!(spec instanceof String s)) return spec;
         if (s.startsWith("expr:")) {
             Expr.Node node = compiled.computeIfAbsent(s.substring(5), Expr::parse);
-            if (singleId != null) return node.eval(call.env, call.model.name, singleId);
+            if (singleId != null) return node.eval(Env.of(call.env), call.model.name, singleId);
             List<Object> values = new ArrayList<>();
             for (int id : call.ids)
-                values.add(node.eval(call.env, call.model.name, id));
+                values.add(node.eval(Env.of(call.env), call.model.name, id));
             return values.size() == 1 ? values.get(0) : values;
         }
         if (s.startsWith("$")) return path(vars, s.substring(1));

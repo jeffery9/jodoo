@@ -3,13 +3,14 @@ package jodoo.core.meta;
 import jodoo.core.orm.Env;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.Registry;
 import jodoo.core.meta.RegistryManager;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
+import jodoo.core.http.RegistryPresets;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -25,7 +26,7 @@ public class MetaModelTest {
     }
 
     private Rig rig(List<ModelDef> base) throws Exception {
-        RegistryManager mgr = RegistryManager.withMetaModels(base);
+        RegistryManager mgr = RegistryPresets.withMetaModels(base);
         Store store = new MemoryStore();
         MetaModel meta = new MetaModel(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         meta.sync();

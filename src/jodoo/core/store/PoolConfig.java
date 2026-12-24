@@ -1,4 +1,4 @@
-package jodoo.core.runtime;
+package jodoo.core.store;
 
 /** Immutable configuration for {@link ConnectionPool}. */
 public final class PoolConfig {

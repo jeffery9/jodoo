@@ -1,15 +1,16 @@
 package jodoo.core.web;
 
-import jodoo.core.runtime.Json;
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.Json;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.RegistryManager;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.ir.AclService;
 import jodoo.core.ir.IrDefs;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.module.ModuleMetaAdmin;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
+import jodoo.core.http.RegistryPresets;
 
 import java.util.List;
 import java.util.Map;
@@ -19,7 +20,7 @@ import static jodoo.core.test.Assert.*;
 /** Unit-level verification of the webclient protocol endpoints and guards. */
 public class WebClientProtocolTest {
     private static WebApp app() throws Exception {
-        RegistryManager mgr = RegistryManager.withResModels(Fixtures.resCompatibleModels());
+        RegistryManager mgr = RegistryPresets.withResModels(Fixtures.resCompatibleModels());
         Store store = new MemoryStore();
         ModuleManager modules = new ModuleManager(mgr, store);
         new ModuleMetaAdmin(mgr, store, modules);

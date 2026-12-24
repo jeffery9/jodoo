@@ -1,5 +1,6 @@
 package jodoo.core.ir;
 
+import jodoo.core.orm.Env;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
 import jodoo.core.meta.ModelDef;
@@ -10,7 +11,7 @@ import java.util.List;
 /**
  * Declarative Odoo module catalog metadata: ir.module.category, ir.module.module,
  * ir.module.module.dependency and ir.module.module.exclusion. Opt-in together
- * with {@link IrDefs} via {@link jodoo.core.meta.RegistryManager#withIrModels}.
+ * with {@link IrDefs} via {@code jodoo.core.http.RegistryPresets.withIrModels}.
  */
 public final class IrModuleDefs {
     public static final String IR_MODULE_CATEGORY = "ir.module.category";
@@ -65,7 +66,7 @@ public final class IrModuleDefs {
                 .field(FieldDef.of("exclusive", FieldType.BOOLEAN).defaultValue(false).build())
                 .field(FieldDef.of("xml_id", FieldType.CHAR).build())
                 .method("_check_parent_not_circular", (c, a) -> {
-                    for (int id : c.ids) IrModuleService.checkCategoryParent(c.env, id);
+                    for (int id : c.ids) IrModuleService.checkCategoryParent(Env.of(c.env), id);
                     return true;
                 })
                 .constraint(List.of("parent_id"), "_check_parent_not_circular")
@@ -106,7 +107,7 @@ public final class IrModuleDefs {
                 .field(FieldDef.of("icon", FieldType.CHAR).build())
                 .field(FieldDef.of("to_buy", FieldType.BOOLEAN).defaultValue(false).build())
                 .method("_check_name_uniq", (c, a) -> {
-                    for (int id : c.ids) IrModuleService.checkModuleNameUnique(c.env, id);
+                    for (int id : c.ids) IrModuleService.checkModuleNameUnique(Env.of(c.env), id);
                     return true;
                 })
                 .constraint(List.of("name"), "_check_name_uniq")
@@ -133,7 +134,7 @@ public final class IrModuleDefs {
                         .selection(DEP_STATES.toArray(String[]::new)).defaultValue("unknown").build())
                 .field(FieldDef.of("auto_install_required", FieldType.BOOLEAN).defaultValue(true).build())
                 .method("_check_unique", (c, a) -> {
-                    for (int id : c.ids) IrModuleService.checkLinkUnique(c.env, c.model.name, id);
+                    for (int id : c.ids) IrModuleService.checkLinkUnique(Env.of(c.env), c.model.name, id);
                     return true;
                 })
                 .constraint(List.of("module_id", "name"), "_check_unique")

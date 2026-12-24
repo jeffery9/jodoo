@@ -256,7 +256,7 @@ public final class FakeJdbc {
                     continue;
                 }
                 String field = str(params[1]);
-                Object val = jodoo.core.runtime.Json.object(e.getValue()).get(field);
+                Object val = jodoo.core.store.Json.object(e.getValue()).get(field);
                 boolean match;
                 if (sql.contains("IN (")) {
                     List<Double> expected = new ArrayList<>();

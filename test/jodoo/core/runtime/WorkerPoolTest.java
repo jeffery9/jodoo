@@ -1,10 +1,10 @@
 package jodoo.core.runtime;
 
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.http.RpcServer;
 import jodoo.core.http.WorkerSupervisor;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.config.JodooConfig;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
@@ -12,6 +12,7 @@ import jodoo.core.worker.JobQueue;
 import jodoo.core.worker.Worker;
 import jodoo.core.config.WorkerConfig;
 import jodoo.core.worker.WorkerPool;
+import jodoo.core.http.RegistryPresets;
 
 import java.util.List;
 import java.util.Map;
@@ -35,7 +36,7 @@ public class WorkerPoolTest {
 
     @Test("worker pool members share one queue and have distinct owner IDs")
     public void sharedQueueAndOwners() throws Exception {
-        RegistryManager mgr = RegistryManager.withWorkerModels(Fixtures.baseModels());
+        RegistryManager mgr = RegistryPresets.withWorkerModels(Fixtures.baseModels());
         Store store = new MemoryStore();
         WorkerPool pool = new WorkerPool(mgr, store, poolConfig(4, 2, new AtomicLong(1000L)));
         try {
@@ -54,7 +55,7 @@ public class WorkerPoolTest {
 
     @Test("multiple cron worker instances execute queued jobs concurrently")
     public void parallelJobExecution() throws Exception {
-        RegistryManager mgr = RegistryManager.withWorkerModels(Fixtures.baseModels());
+        RegistryManager mgr = RegistryPresets.withWorkerModels(Fixtures.baseModels());
         Store store = new MemoryStore();
         AtomicLong clock = new AtomicLong(1000L);
         WorkerPool pool = new WorkerPool(mgr, store, poolConfig(3, 2, clock), clock::get);
@@ -91,7 +92,7 @@ public class WorkerPoolTest {
 
     @Test("worker supervisor starts HTTP-only, cron-only and combined roles")
     public void supervisorRoleSelection() throws Exception {
-        RegistryManager mgr = RegistryManager.withWorkerModels(Fixtures.baseModels());
+        RegistryManager mgr = RegistryPresets.withWorkerModels(Fixtures.baseModels());
         Store store = new MemoryStore();
         RpcServer rpc = new RpcServer(mgr, store);
 

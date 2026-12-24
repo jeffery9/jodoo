@@ -66,7 +66,7 @@ public class OrmBddTest {
                         .field(jodoo.core.meta.FieldDef.of("tag_ids", jodoo.core.meta.FieldType.MANY2MANY)
                                 .comodel("t.tag").inverse("doc_ids").build())
                         .build()));
-        jodoo.core.orm.Env env = new jodoo.core.orm.Env(reg, new jodoo.core.runtime.MemoryStore());
+        jodoo.core.orm.Env env = new jodoo.core.orm.Env(reg, new jodoo.core.store.MemoryStore());
         int t1 = env.create("t.tag", Map.of("name", "urgent"));
         int t2 = env.create("t.tag", Map.of("name", "billing"));
         int d1 = env.create("t.doc", Map.of("name", "D1", "tag_ids", List.of(t1, t2)));
@@ -101,10 +101,10 @@ public class OrmBddTest {
     public void ormJdbcTransactionBoundary() throws Exception {
         String url = jodoo.core.runtime.FakeJdbc.url("bdd-tx-boundary");
         jodoo.core.runtime.FakeJdbc.Database db = jodoo.core.runtime.FakeJdbc.db(url);
-        try (jodoo.core.runtime.ConnectionPool pool = new jodoo.core.runtime.ConnectionPool(url, "", "",
-                jodoo.core.runtime.PoolConfig.builder().minIdle(1).maxSize(3)
+        try (jodoo.core.store.ConnectionPool pool = new jodoo.core.store.ConnectionPool(url, "", "",
+                jodoo.core.store.PoolConfig.builder().minIdle(1).maxSize(3)
                         .evictionPeriodMs(0).build())) {
-            jodoo.core.runtime.Store store = new jodoo.core.runtime.JdbcStore(pool);
+            jodoo.core.store.Store store = new jodoo.core.store.JdbcStore(pool);
             jodoo.core.orm.Env env = new jodoo.core.orm.Env(
                     new jodoo.core.meta.RegistryManager(Fixtures.baseModels()).current(), store);
             int committed = env.inTransaction(() -> {

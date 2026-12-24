@@ -10,7 +10,7 @@ import java.util.List;
 /**
  * Declarative models for the worker subsystem: {@code ir.cron} (scheduling
  * definitions) and {@code jodoo.job} (durable job queue). Opt-in via
- * {@link jodoo.core.meta.RegistryManager#withWorkerModels(List)}.
+ * {@code jodoo.core.http.RegistryPresets.withWorkerModels}.
  */
 public final class WorkerDefs {
     public static final String IR_CRON = "ir.cron";

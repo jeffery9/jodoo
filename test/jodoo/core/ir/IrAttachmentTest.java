@@ -1,8 +1,8 @@
 package jodoo.core.ir;
 
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.RegistryManager;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.MetaModelDefs;
 import jodoo.core.orm.Env;
@@ -10,6 +10,7 @@ import jodoo.core.orm.Query;
 import jodoo.core.test.Assert;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
+import jodoo.core.http.RegistryPresets;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -19,7 +20,7 @@ import java.util.Map;
 
 /** Unit coverage for ir.attachment declarations, derived metadata and service invariants. */
 public class IrAttachmentTest {
-    private final RegistryManager mgr = RegistryManager.withIrModels(Fixtures.baseModels());
+    private final RegistryManager mgr = RegistryPresets.withIrModels(Fixtures.baseModels());
     private final Store store = new MemoryStore();
     private final Env env;
 

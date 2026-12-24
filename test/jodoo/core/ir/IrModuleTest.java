@@ -1,9 +1,9 @@
 package jodoo.core.ir;
 
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.RegistryManager;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.MetaModelDefs;
 import jodoo.core.module.ModuleManifest;
@@ -14,13 +14,14 @@ import jodoo.core.orm.XmlIds;
 import jodoo.core.test.Assert;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
+import jodoo.core.http.RegistryPresets;
 
 import java.util.List;
 import java.util.Map;
 
 /** Unit coverage for ir.module* declarations, catalog projection and lifecycle bridge. */
 public class IrModuleTest {
-    private final RegistryManager mgr = RegistryManager.withIrModels(Fixtures.baseModels());
+    private final RegistryManager mgr = RegistryPresets.withIrModels(Fixtures.baseModels());
     private final Store store = new MemoryStore();
     private final ModuleManager modules = new ModuleManager(mgr, store);
     private final ModuleMetaAdmin admin;

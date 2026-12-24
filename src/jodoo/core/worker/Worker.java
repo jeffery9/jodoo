@@ -1,9 +1,9 @@
 package jodoo.core.worker;
 
 import jodoo.core.config.WorkerConfig;
-import jodoo.core.runtime.Json;
+import jodoo.core.store.Json;
 import jodoo.core.meta.RegistryManager;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.orm.Env;
 
 import java.util.LinkedHashMap;

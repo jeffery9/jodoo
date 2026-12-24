@@ -1,6 +1,6 @@
 package jodoo.core.meta;
 
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 
 import java.util.ArrayList;
 import java.util.Collection;

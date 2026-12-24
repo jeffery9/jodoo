@@ -1,15 +1,16 @@
 package jodoo.core.worker;
 
 import jodoo.core.config.WorkerConfig;
-import jodoo.core.runtime.Json;
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.Json;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.RegistryManager;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.orm.Env;
 import jodoo.core.test.After;
 import jodoo.core.test.Before;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
+import jodoo.core.http.RegistryPresets;
 
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -30,7 +31,7 @@ public class WorkerTest {
 
     @Before
     public void setup() {
-        mgr = RegistryManager.withWorkerModels(Fixtures.baseModels());
+        mgr = RegistryPresets.withWorkerModels(Fixtures.baseModels());
         store = new MemoryStore();
         clock = new AtomicLong(1000L);
         WorkerConfig cfg = WorkerConfig.builder().ownerId("w1").leaseMillis(30_000L)

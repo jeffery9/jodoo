@@ -1,9 +1,9 @@
 package jodoo.core.bdd;
 
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.http.RpcServer;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.ir.IrModuleDefs;
 import jodoo.core.ir.IrModuleService;
 import jodoo.core.meta.MetaAdmin;
@@ -15,6 +15,7 @@ import jodoo.core.orm.Env;
 import jodoo.core.test.Before;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
+import jodoo.core.http.RegistryPresets;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -36,7 +37,7 @@ public class IrModuleBddTest {
 
     @Before
     public void setUp() {
-        mgr = RegistryManager.withIrModels(Fixtures.baseModels());
+        mgr = RegistryPresets.withIrModels(Fixtures.baseModels());
         store = new MemoryStore();
         new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
         modules = new ModuleManager(mgr, store);

@@ -6,8 +6,8 @@ import jodoo.core.meta.FieldType;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.Registry;
 import jodoo.core.meta.RegistryManager;
-import jodoo.core.runtime.Store;
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.Store;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.expr.Values;
 
 import java.util.ArrayList;
@@ -58,7 +58,7 @@ public final class Fixtures {
                 .field(FieldDef.of("amount_total", FieldType.FLOAT)
                         .compute("sum(order_line_ids.subtotal)", "order_line_ids.subtotal").build())
                 .method("action_confirm", (c, a) -> {
-                    c.env.write(c.model.name, c.ids, Map.of("state", "confirmed"));
+                    Env.of(c.env).write(c.model.name, c.ids, Map.of("state", "confirmed"));
                     return "confirmed";
                 })
                 .build());
@@ -71,7 +71,7 @@ public final class Fixtures {
                         .compute("qty * price", "qty", "price").build())
                 .method("_check_qty", (c, a) -> {
                     for (int id : c.ids) {
-                        Object q = c.env.read("sale.order.line", id, "qty");
+                        Object q = Env.of(c.env).read("sale.order.line", id, "qty");
                         if (q != null && Values.num(q) <= 0)
                             throw new IllegalArgumentException("qty must be positive");
                     }
@@ -107,7 +107,7 @@ public final class Fixtures {
                                 .compute("total * 2", "total").build())
                         .method("_positive", (c, a) -> {
                             for (int id : c.ids) {
-                                Object q = c.env.read("t.item", id, "qty");
+                                Object q = Env.of(c.env).read("t.item", id, "qty");
                                 if (Values.num(q) < 0)
                                     throw new IllegalArgumentException("negative qty");
                             }

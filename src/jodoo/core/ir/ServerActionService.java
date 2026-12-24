@@ -72,7 +72,7 @@ public final class ServerActionService {
                     String code = str(row.get("code"));
                     if (code == null || code.isBlank())
                         throw new IllegalArgumentException("server action code is required");
-                    ServerActionHandler handler = env.reg.serverActions.get(code);
+                    jodoo.core.meta.ServerActionHandler handler = env.reg.serverActions.get(code);
                     if (handler != null) yield handler.execute(ctx);
                     if (HANDLER_NAME.matcher(code).matches())
                         throw new IllegalArgumentException("unknown server action handler: " + code);

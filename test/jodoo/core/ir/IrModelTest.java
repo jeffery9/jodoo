@@ -2,12 +2,12 @@ package jodoo.core.ir;
 
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
-import jodoo.core.runtime.Json;
-import jodoo.core.runtime.MemoryStore;
+import jodoo.core.store.Json;
+import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.http.RpcServer;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.MetaModelDefs;
 import jodoo.core.module.ModuleManifest;
@@ -19,6 +19,7 @@ import jodoo.core.test.Before;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
 import jodoo.core.test.TestSuite;
+import jodoo.core.http.RegistryPresets;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -41,7 +42,7 @@ public class IrModelTest {
 
     @Before
     public void setup() {
-        mgr = RegistryManager.withIrModels(Fixtures.baseModels());
+        mgr = RegistryPresets.withIrModels(Fixtures.baseModels());
         store = new MemoryStore();
         new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store)); // projects base declarations into ir.model*
         env = new Env(mgr.current(), store);

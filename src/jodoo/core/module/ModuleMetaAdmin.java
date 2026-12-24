@@ -1,7 +1,7 @@
 package jodoo.core.module;
 
 import jodoo.core.meta.RegistryManager;
-import jodoo.core.runtime.Store;
+import jodoo.core.store.Store;
 import jodoo.core.ir.IrModuleDefs;
 import jodoo.core.ir.IrModuleService;
 import jodoo.core.orm.Env;

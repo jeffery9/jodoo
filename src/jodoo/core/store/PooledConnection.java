@@ -1,4 +1,4 @@
-package jodoo.core.runtime;
+package jodoo.core.store;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
