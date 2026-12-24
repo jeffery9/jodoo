@@ -162,9 +162,43 @@ public final class RegistryManager {
         return previous;
     }
 
+    /**
+     * Merges two adjacent pure-extension deltas when doing so preserves exact
+     * composition semantics: no method layers, no delegates, no overlapping field
+     * names (which would require per-attribute mergeField), and identical inherit.
+     */
+    private static ModelDef mergeExtension(ModelDef prev, ModelDef delta) {
+        if (!prev.module.equals(delta.module)) return null;
+        if (!prev.name.isEmpty() || !delta.name.isEmpty()) return null;
+        if (!prev.inherit.equals(delta.inherit)) return null;
+        if (prev.abstractModel || delta.abstractModel) return null;
+        if (!prev.methods.isEmpty() || !delta.methods.isEmpty()) return null;
+        if (!prev.delegates.isEmpty() || !delta.delegates.isEmpty()) return null;
+        if (!prev.recNamesSearch.isEmpty() || !delta.recNamesSearch.isEmpty()) return null;
+        if (prev.recName != null && delta.recName != null && !prev.recName.equals(delta.recName))
+            return null;
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (FieldDef f : prev.fields) names.add(f.name);
+        for (FieldDef f : delta.fields) if (!names.add(f.name)) return null;
+        ModelDef.Builder b = ModelDef.extendFor(prev.module, prev.target())
+                .inherit(prev.inherit.subList(1, prev.inherit.size()).toArray(String[]::new))
+                .recName(delta.recName != null ? delta.recName : prev.recName);
+        for (FieldDef f : prev.fields) b.field(f);
+        for (FieldDef f : delta.fields) b.field(f);
+        for (Constraint c : prev.constraints) b.constraint(c.fields(), c.method());
+        for (Constraint c : delta.constraints) b.constraint(c.fields(), c.method());
+        return b.build();
+    }
+
     private synchronized Registry publish(ModelDef delta) {
         List<ModelDef> candidate = new ArrayList<>(dynamicDefs);
-        candidate.add(delta);
+        if (!candidate.isEmpty()) {
+            ModelDef merged = mergeExtension(candidate.get(candidate.size() - 1), delta);
+            if (merged != null) candidate.set(candidate.size() - 1, merged);
+            else candidate.add(delta);
+        } else {
+            candidate.add(delta);
+        }
         Registry next = Registry.compose(current.get().generation + 1,
                 allDefs(moduleDefs, candidate));
         dynamicDefs.clear();

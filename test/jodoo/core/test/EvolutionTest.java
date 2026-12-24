@@ -188,4 +188,26 @@ public class EvolutionTest {
         env2.unlink("x_r2_parent", List.of(p2));
         eq(env2.read("x_r2_child", c2, "x_other_id"), null);
     }
+
+    @Test("adjacent dynamic field extensions merge into one declaration without losing layers or semantics")
+    public void mergedDynamicDeclarations() throws Exception {
+        Fixtures.Runtime r = Fixtures.tiny();
+        for (int i = 0; i < 8; i++)
+            r.mgr().addField("t.item", FieldDef.of("x" + i, FieldType.INTEGER)
+                    .defaultValue(i).build());
+        isTrue("adjacent field deltas merge: " + r.mgr().declarativeDefs().size(),
+                r.mgr().declarativeDefs().size() == 1);
+        r.mgr().addMethod("t.item", "act", (c, a) -> c.get("x7"));
+        for (int i = 8; i < 11; i++)
+            r.mgr().addField("t.item", FieldDef.of("x" + i, FieldType.INTEGER)
+                    .defaultValue(i).build());
+        isTrue("method delta separates field merges: " + r.mgr().declarativeDefs().size(),
+                r.mgr().declarativeDefs().size() == 3);
+
+        Env env = new Env(r.mgr().current(), r.store());
+        int id = env.create("t.item", Map.of("name", "M"));
+        for (int i = 0; i < 11; i++) eq(env.read("t.item", id, "x" + i), i);
+        eq(env.invoke("t.item", List.of(id), "act"), 7);
+        eq(r.mgr().generation(), 13L);
+    }
 }
