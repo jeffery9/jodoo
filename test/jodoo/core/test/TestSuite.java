@@ -45,6 +45,7 @@ public final class TestSuite {
             MixinTest.class,
             jodoo.core.orm.OrmTest.class,
             jodoo.core.orm.XmlIdTest.class,
+            jodoo.core.perf.PerformanceRegressionTest.class,
             jodoo.core.runtime.ConnectionPoolTest.class,
             jodoo.core.module.ModuleManagerTest.class,
             jodoo.core.meta.MetaModelTest.class,
