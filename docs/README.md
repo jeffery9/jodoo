@@ -19,7 +19,7 @@ Relationship between the documentation set, code, and specifications: **document
 | Document | Topic | Status |
 | :--- | :--- | :--- |
 | [ARCHITECTURE.md](./ARCHITECTURE.md) | Runtime form of dynamic models (metadata object vs Odoo `type()`-generated class), six stages of `Registry.compose`, generation publishing; method-layer chains and `Call.invokeSuper`; complexity model, microbenchmark measurements, hotspot attribution, and optimization route; §6 immutable builder pattern across the six configuration and metadata value objects | Written |
-| [ROADMAP.md](./ROADMAP.md) | Evolution recommendations and priority route: performance (R1–R5), database layer and Odoo runtime compatibility (R14–R16, R19–R20), semantic gaps (R6–R10, R17–R18), engineering (R11–R12), explicitly rejected directions, staged gates, and evidence index | Written (recommendation list, not verified capabilities) |
+| [ROADMAP.md](./ROADMAP.md) | Evolution recommendations and priority route: performance (R1–R5), database layer and Odoo runtime compatibility (R14–R16, R19–R20), AI agent runtime (R21), semantic gaps (R6–R10, R17–R18), engineering (R11–R12), explicitly rejected directions, staged gates, and evidence index | Written (recommendation list, not verified capabilities) |
 | [ORM-SEMANTICS.md](./ORM-SEMANTICS.md) | `Env` transactions and undo log, `Expr`/`Domain` evaluation, rank-ordered compute settlement, constraints, `ondelete` propagation, `_inherits` proxy reads/writes, `XmlIds` | Written |
 | [META-MODEL.md](./META-MODEL.md) | `ir.model*` declarative isomorphism, codec round-trip, idempotent `sync`, record-driven evolution, `define_model`/`reload`, and the Java method-layer boundary | Written |
 | [MODULE-LIFECYCLE.md](./MODULE-LIFECYCLE.md) | `ModuleManifest`/`ModuleGraph` topology, register/install/upgrade/uninstall with atomic generation publishing, and `ir.module*` catalog synchronization | Written |
@@ -43,7 +43,7 @@ None. All mechanism documents originally planned here are now written and regist
 2. **Runtime and method inheritance**: `docs/ARCHITECTURE.md` §1–§2, alongside `test/jodoo/core/test/InheritanceTest.java`, `MixinTest.java`, and `EvolutionTest.java`.
 3. **Performance and bottlenecks**: `docs/ARCHITECTURE.md` §3, alongside `MemoryStore.java`, `Env.java`, and `Query.java`.
 4. **Preparing a code change**: `AGENTS.md` §4.1 (BDD/TDD loop and commit gate) → `features/*.feature` → the corresponding `*BddTest`.
-5. **Evolution recommendations**: `docs/ROADMAP.md` §1 overview → §2–§5 categorized recommendations → §7 staged gates (all items are recommendations, not implemented capabilities).
+5. **Evolution recommendations**: `docs/ROADMAP.md` §1 overview → §2–§6 categorized recommendations → §8 staged gates (all items are recommendations, not implemented capabilities).
 6. **Mechanism deep dive**: `docs/ORM-SEMANTICS.md` (runtime execution) → `docs/META-MODEL.md` (declarative evolution) → `docs/MODULE-LIFECYCLE.md` (module catalog) and `docs/IR-AND-RES.md` (IR and base `res.*`).
 7. **Server and background work**: `docs/SERVER-AND-WORKER.md` §2 (HTTP admission and drain) → §3 (durable job state machine and cron) → `features/server_worker.feature` and `ServerWorkerBddTest.java`.
 8. **Startup configuration**: `docs/CONFIGURATION.md` §2 (precedence) → §3 (29-key reference) → §5 (usage), alongside `features/configuration.feature` and `ConfigTest.java`.

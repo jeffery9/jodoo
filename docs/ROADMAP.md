@@ -48,6 +48,8 @@ Recommendations are prioritized along three dimensions rather than by feature co
 | **Engineering** | | | | | | |
 | R11 | Complete the target package migration in `AGENTS.md` §6.1 and remove transitional bidirectional coupling | Engineering | P2 | Closed | `AGENTS.md` §6.1; empty `src/jodoo/core/` root; dependency-free `store`/`config` leaves; `meta.Call`/`meta.CallContext`/`meta.ServerActionHandler`/`meta.BootstrapLedger` SPIs; `http.RegistryPresets`; 0 inter-package cycles verified by import audit | Medium |
 | R12 | Add repeatable in-repo performance regression cases (mechanism document set complete) | Engineering | P3 | Closed | `PerformanceRegressionTest.java`, `TestSuite.java`, `BENCHMARK.md`, `scripts/bench_vs_odoo.py`; `docs/README.md` §3 empty | Low |
+| **AI agent runtime** | | | | | | |
+| R21 | Built-in LLM-agnostic agent runtime with typed tool registry and bounded loop | AI | P2 | Open | `Env.java`, `meta.Call`, `AclService.java`, `ServerActionService.java`, `JodooConfig.java`, `ServerConfig.java`; `AGENTS.md` §3/§5 | High |
 
 ---
 
@@ -110,7 +112,7 @@ The architecture itself is not the bottleneck: a 1-layer method call takes **44 
 
 ## 3. Database Layer and Odoo Runtime Compatibility (P1–P2)
 
-These items close Odoo 19 runtime contracts that the current core does not provide. All are **Open recommendations** and must follow the unified gates in §7; none is a verified capability.
+These items close Odoo 19 runtime contracts that the current core does not provide. All are **Open recommendations** and must follow the unified gates in §8; none is a verified capability.
 
 ### R14 Odoo `decimal.precision` (`dp`) and Rounded Numeric Fields (P1, Open)
 
@@ -149,7 +151,22 @@ These items close Odoo 19 runtime contracts that the current core does not provi
 
 ---
 
-## 4. Semantic Gap Recommendations (P1–P2)
+## 4. AI Agent Runtime (P2)
+
+### R21 Built-in LLM-Agnostic Agent Runtime (P2, Open)
+
+- **Current state**: no MCP, LLM, or agent code exists in `src/`; `JodooConfig` / `ServerConfig` have no AI settings, `Registry` has no tool registry, and `JodooServer` only handles inbound HTTP. The deterministic execution surface an agent needs already exists in `Env`, `meta.Call`, `AclService`, `ServerActionService`, and `RpcServer.dispatch`.
+- **Recommendation**: add a `jodoo.core.agent` package with dependency direction `agent` → `meta`/`orm`/`expr`/`config`/`http` (no reverse imports; `store`/`config` remain leaves):
+  1. `ModelProvider` SPI implemented with pure JDK `java.net.http.HttpClient` against an OpenAI-compatible `/chat/completions` endpoint, configured by `JodooConfig` properties (`ai.enabled`, `ai.provider.endpoint`, `ai.provider.model`, `ai.provider.apiKey`, `ai.provider.timeoutMillis`); disabled by default with no implicit network egress.
+  2. `ToolRegistry` and `Tool` descriptors generated from `Registry` models, exposing typed deterministic tools (`search_read`, `read`, `create`, `write`, `unlink`, `get_action`, `get_view`, `execute_server_action`, plus read-only metadata introspection). Every tool call constructs `Env.bootstrap` with the caller's uid/context and goes through `AclService` (invariant 22) and `Env` undo/commit (invariant 9); no tool bypasses `Env` to write `Store`.
+  3. `AgentLoop` with bounded iterations (`ai.maxIterations`), per-run timeout, tool-call JSON validation against an allowlist, cancellation, and error surfacing as `Result`. Model output is untrusted data only: no `safe_eval`, no Python interpreter, no dynamic class loading, no code execution.
+  4. Run transcript (`ai.agent.run` / `ai.agent.message` or an equivalent `Store`-backed audit log) persisted through `Env` so runs are inspectable and replayable; optional business-facing `ai.agent` / `ai.tool` declarations live in `addons/` rather than `src/jodoo/core/` (invariant 6), with `/jsonrpc` or `/admin` entry points to start and inspect a run.
+- **Constraints**: invariant 5 (pure JDK, zero third-party runtime dependencies); invariant 1 (no model class generation or bytecode enhancement); invariant 22 (no implicit permission elevation — `sudo()` only through an explicit server-side tool policy); security regressions including `SqlInjectionBddTest` and `WebClientBddTest` stay green; `./run-tests.sh` must never make an external network call (tests inject a fake `ModelProvider`).
+- **Acceptance**: `.feature` scenarios for tool-schema generation from `Registry`, ACL-denied tool call, bounded loop and timeout, hostile/malformed model output rejected, fake-provider multi-step tool orchestration with `Env` rollback on failure, transcript persistence, and disabled-by-default configuration; Java BDD cases registered in `TestSuite.CLASSES`; full `./run-tests.sh` PASS.
+
+---
+
+## 5. Semantic Gap Recommendations (P1–P2)
 
 Remaining gaps below are explicitly documented in `AGENTS.md` §5. R6 and R9 are closed and retained here as completed baselines. The recommended sequence is "close the boundaries of already-declared contracts first, then introduce new security/transaction semantics".
 
@@ -199,7 +216,7 @@ Remaining gaps below are explicitly documented in `AGENTS.md` §5. R6 and R9 are
 
 ---
 
-## 5. Engineering Recommendations (P2–P3)
+## 6. Engineering Recommendations (P2–P3)
 
 ### R11 Target Package Migration and Coupling Removal (P2, Closed)
 
@@ -215,7 +232,7 @@ Remaining gaps below are explicitly documented in `AGENTS.md` §5. R6 and R9 are
 
 ---
 
-## 6. Directions Explicitly Not Recommended
+## 7. Directions Explicitly Not Recommended
 
 The following directions conflict with the project's positioning or existing invariants and **are not evolution options**:
 
@@ -227,13 +244,13 @@ The following directions conflict with the project's positioning or existing inv
 
 ---
 
-## 7. Staged Rollout and Gates
+## 8. Staged Rollout and Gates
 
 | Stage | Content | Exit Criteria |
 | :--- | :--- | :--- |
 | Stage A (P0, closed) | R13, R2, R1 | `Env.bootstrap` store-call count and JdbcStore per-RPC latency materially reduced in `docs/BENCHMARK.md`; 8/8 benchmark operations ≥10x in the tuned profile; read/write path magnitudes reduced; full `./run-tests.sh` PASS plus concurrency, backfill, precomputation-consistency and immutable-row cases |
 | Stage B (P1, closed + open) | R3, R12 (closed), R4 (partially addressed); **R14, R15, R16, R17 (open)** | Domain-evaluation and SQL-pushdown equivalence comparisons pass, including `SqlInjectionBddTest` and `PerformanceRegressionTest.jdbcAndMemoryDomainEquivalence`; deterministic store-call regressions pass in `PerformanceRegressionTest.storeCallBounds`; new P1 items each start with `.feature` scenarios plus TDD cases and full `./run-tests.sh` PASS |
-| Stage C (P2, closed + open) | R10, R5 (partially addressed); R11, R7, R8, R9 (closed); **R18, R19, R20 (open)** | Each item starts with a `.feature` specification and invariant where needed, then follows the TDD red→green→refactor loop; package migration has 0 cycles and passes full regression; multi-db and `dbfilter` keep single-db startup unchanged |
+| Stage C (P2, closed + open) | R10, R5 (partially addressed); R11, R7, R8, R9 (closed); **R18, R19, R20, R21 (open)** | Each item starts with a `.feature` specification and invariant where needed, then follows the TDD red→green→refactor loop; package migration has 0 cycles and passes full regression; multi-db and `dbfilter` keep single-db startup unchanged; the agent runtime stays disabled by default and never makes network calls in tests |
 | Stage D (P3, closed) | R12 (closed) | `docs/README.md` §3 stays empty and §2 registers the complete mechanism document set; repeatable performance-regression cases and `docs/BENCHMARK.md` remain current |
 
 **Unified gates** (following `AGENTS.md` §4.1):
@@ -245,7 +262,7 @@ The following directions conflict with the project's positioning or existing inv
 
 ---
 
-## 8. Evidence Index
+## 9. Evidence Index
 
 | Topic | Source |
 | :--- | :--- |
@@ -260,5 +277,5 @@ The following directions conflict with the project's positioning or existing inv
 | Three-layer access control | `AGENTS.md` §3 invariant 22, `src/jodoo/core/ir/AclService.java`, `features/access_control.feature`, `test/jodoo/core/bdd/AccessControlBddTest.java`, `test/jodoo/core/ir/AclServiceTest.java` |
 | Webclient, OWCS identity surfaces and security hardening | `addons/web/`, `src/jodoo/core/web/`, `features/webclient.feature`, `test/jodoo/core/bdd/WebClientBddTest.java`, `test/js/` |
 | Deterministic store-call bounds and JDBC/MemoryStore domain equivalence (R12) | `test/jodoo/core/perf/PerformanceRegressionTest.java`, `test/jodoo/core/test/TestSuite.java` |
-| Current baseline for R14–R20 (`decimal.precision`, cursor, test pool/cursor, transient models, multi-company, multi-database, `dbfilter`) | `src/jodoo/core/meta/FieldType.java`, `src/jodoo/core/meta/FieldDef.java`, `src/jodoo/core/meta/ModelDef.java`, `src/jodoo/core/config/ServerConfig.java`, `src/jodoo/core/store/ConnectionPool.java`, `src/jodoo/core/orm/Env.java`, `src/jodoo/core/ir/AclService.java`, `src/jodoo/core/res/CompanyService.java`, `src/jodoo/core/res/ResDefs.java`, `host/JodooServerMain.java`, `test/jodoo/core/runtime/FakeJdbc.java`, `features/sql_injection.feature` |
+| Current baseline for R14–R21 (`decimal.precision`, cursor, test pool/cursor, transient models, multi-company, multi-database, `dbfilter`, built-in agent runtime) | `src/jodoo/core/meta/FieldType.java`, `src/jodoo/core/meta/FieldDef.java`, `src/jodoo/core/meta/ModelDef.java`, `src/jodoo/core/meta/Call.java`, `src/jodoo/core/config/ServerConfig.java`, `src/jodoo/core/config/JodooConfig.java`, `src/jodoo/core/store/ConnectionPool.java`, `src/jodoo/core/orm/Env.java`, `src/jodoo/core/ir/AclService.java`, `src/jodoo/core/ir/ServerActionService.java`, `src/jodoo/core/res/CompanyService.java`, `src/jodoo/core/res/ResDefs.java`, `src/jodoo/core/http/RpcServer.java`, `host/JodooServerMain.java`, `test/jodoo/core/runtime/FakeJdbc.java`, `features/sql_injection.feature` |
 | Verification entry point | `./run-tests.sh`, `features/*.feature`, `test/jodoo/core/bdd/*BddTest.java` |
