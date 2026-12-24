@@ -79,6 +79,7 @@ public final class Registry {
         final List<String> recNamesSearch = new ArrayList<>();
         boolean abstractModel;
         boolean transientModel;
+        boolean immutable;
         int transientMaxHours;
         int transientMaxCount;
 
@@ -206,6 +207,7 @@ public final class Registry {
             merge(acc, contribution(d));
         acc.abstractModel = d.abstractModel;
         acc.transientModel = d.transientModel;
+        acc.immutable = d.immutable;
         acc.transientMaxHours = d.transientMaxHours;
         acc.transientMaxCount = d.transientMaxCount;
         return acc;
@@ -253,6 +255,7 @@ public final class Registry {
         Model m = ensureModel(e.target);
         m.abstractModel |= e.abstractModel;
         m.transientModel |= e.transientModel;
+        m.immutable |= e.immutable;
         m.transientMaxHours = Math.max(m.transientMaxHours, e.transientMaxHours);
         m.transientMaxCount = Math.max(m.transientMaxCount, e.transientMaxCount);
         if (e.recName != null) m.recName = e.recName;

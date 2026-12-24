@@ -27,6 +27,8 @@ public final class FieldDef {
     public final String currencyField;
     /** Odoo field-level groups attribute: group xmlids (or ids) permitted to access this field. */
     public final List<String> groups;
+    /** R32 company-dependent JSON value: resolve via {company_id: value} with global fallback. */
+    public final boolean companyDependent;
 
     private FieldDef(Builder b) {
         if ((b.digits >= 0 || b.precision != null)
@@ -51,6 +53,7 @@ public final class FieldDef {
         this.precision = b.precision;
         this.currencyField = b.currencyField;
         this.groups = List.copyOf(b.groups);
+        this.companyDependent = b.companyDependent;
     }
 
     public static Builder of(String name, FieldType type) { return new Builder(name, type); }
@@ -80,6 +83,8 @@ public final class FieldDef {
         }
         if (f.containsKey("precision")) b.precision(str(f.get("precision")));
         if (f.containsKey("currency_field")) b.currencyField(str(f.get("currency_field")));
+        if (f.containsKey("company_dependent"))
+            b.companyDependent(Boolean.TRUE.equals(f.get("company_dependent")));
         return b.build();
     }
 
@@ -117,6 +122,7 @@ public final class FieldDef {
         private String precision;
         private String currencyField;
         private final List<String> groups = new ArrayList<>();
+        private boolean companyDependent;
 
         private Builder(String name, FieldType type) {
             if (name == null || !name.matches("[a-z][a-z0-9_]*"))
@@ -165,6 +171,8 @@ public final class FieldDef {
             for (String s : v) groups.addAll(strs(s));
             return this;
         }
+        /** Enables R32 company-dependent JSON resolution for this field. */
+        public Builder companyDependent(boolean v) { companyDependent = v; return this; }
         public FieldDef build() { return new FieldDef(this); }
     }
 }

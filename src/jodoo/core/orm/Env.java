@@ -606,6 +606,7 @@ public final class Env implements Reader, CallContext {
 
     public void write(String model, Collection<Integer> ids, Map<String, Object> vals) throws Exception {
         Model modelDef = requireConcrete(model);
+        if (modelDef.immutable) throw new IllegalArgumentException("records are immutable: " + model);
         checkModel(model, "write");
         checkFields(model, localFieldNames(modelDef, vals.keySet()), "write");
         checkRecords(model, ids, "write");
@@ -727,6 +728,8 @@ public final class Env implements Reader, CallContext {
     /** Unlinks records with Odoo ondelete propagation: cascade / set null / restrict. */
     public void unlink(String model, Collection<Integer> ids) {
         requireConcrete(model);
+        if (requireModel(model).immutable)
+            throw new IllegalArgumentException("records are immutable: " + model);
         checkModel(model, "unlink");
         checkRecords(model, ids, "unlink");
         boolean tx = needsUnlinkTx(model) || state.txDepth > 0;
@@ -879,6 +882,8 @@ public final class Env implements Reader, CallContext {
             if (def == null) def = f.defaultValue;
             if (def == null && "company_id".equals(name) && shouldDefaultCompany(m))
                 def = CompanyService.currentCompany(this);
+            if (def == null && f.companyDependent)
+                def = FlexService.companyValue(this, model, 0, name);
             if (def != null) out.put(name, validate(model, f, Values.coerce(f, def), null, null));
         }
         return out;

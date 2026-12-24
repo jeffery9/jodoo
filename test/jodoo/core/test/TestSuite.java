@@ -40,6 +40,7 @@ public final class TestSuite {
             jodoo.core.bdd.HttpAuthenticationBddTest.class,
             jodoo.core.bdd.MailThreadBddTest.class,
             jodoo.core.bdd.RealtimeBusBddTest.class,
+            jodoo.core.bdd.FlexFieldBddTest.class,
             MetadataTest.class,
             ValuesJsonTest.class,
             ExprDomainTest.class,

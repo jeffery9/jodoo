@@ -25,6 +25,8 @@ public final class ModelDef {
     public final List<String> recNamesSearch; // Odoo _rec_names_search additional search fields
     public final boolean abstractModel; // Odoo AbstractModel / mixin
     public final boolean transientModel; // Odoo TransientModel (_transient)
+    /** Append-only model: records cannot be modified or deleted through Env. */
+    public final boolean immutable;
     public final int transientMaxHours; // Odoo _transient_max_hours (0 = no age limit)
     public final int transientMaxCount; // Odoo _transient_max_count (0 = no count limit)
     public final Map<String, String> delegates;
@@ -40,6 +42,7 @@ public final class ModelDef {
         this.recNamesSearch = List.copyOf(b.recNamesSearch);
         this.abstractModel = b.abstractModel;
         this.transientModel = b.transientModel;
+        this.immutable = b.immutable;
         this.transientMaxHours = b.transientMaxHours;
         this.transientMaxCount = b.transientMaxCount;
         this.delegates = Map.copyOf(b.delegates);
@@ -87,6 +90,7 @@ public final class ModelDef {
         b.recNamesSearch.addAll(recNamesSearch);
         b.abstractModel = abstractModel;
         b.transientModel = transientModel;
+        b.immutable = immutable;
         b.transientMaxHours = transientMaxHours;
         b.transientMaxCount = transientMaxCount;
         b.delegates.putAll(delegates);
@@ -104,6 +108,7 @@ public final class ModelDef {
         b.recNamesSearch.addAll(recNamesSearch);
         b.abstractModel = abstractModel;
         b.transientModel = transientModel;
+        b.immutable = immutable;
         b.transientMaxHours = transientMaxHours;
         b.transientMaxCount = transientMaxCount;
         b.delegates.putAll(delegates);
@@ -121,6 +126,7 @@ public final class ModelDef {
         private final List<String> recNamesSearch = new ArrayList<>();
         private boolean abstractModel;
         private boolean transientModel;
+        private boolean immutable;
         private int transientMaxHours;
         private int transientMaxCount;
         private final Map<String, String> delegates = new LinkedHashMap<>();
@@ -135,6 +141,8 @@ public final class ModelDef {
         public Builder inherit(String... names) { inherit.addAll(List.of(names)); return this; }
         public Builder abstractModel(boolean v) { abstractModel = v; return this; }
         public Builder mixin() { return abstractModel(true); }
+        /** Marks an append-only model whose records cannot be written or unlinked. */
+        public Builder immutable(boolean v) { immutable = v; return this; }
         /** Declares an Odoo TransientModel (_transient) with optional expiration limits. */
         public Builder transientModel(boolean v) { transientModel = v; return this; }
         public Builder transientMaxHours(int v) {
