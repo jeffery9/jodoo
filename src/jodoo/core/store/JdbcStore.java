@@ -71,6 +71,20 @@ public final class JdbcStore implements Store {
         if (active.get() == null) notifyPending = true;
     }
 
+    /** Clears all cached rows after a direct cursor write bypassing Env operations. */
+    private void invalidateAll() {
+        cache.clear();
+        revisions.clear();
+        notifyPending = true;
+    }
+
+    @Override
+    public Cursor cursor() throws SQLException {
+        JdbcTx tx = active.get();
+        return tx == null ? new Cursor(pool.borrow(), true, this::invalidateAll)
+                : new Cursor(tx.view(), false, this::invalidateAll);
+    }
+
     private static String revKey(String model, int id) { return model + "#" + id; }
 
     /** Establishes LISTEN synchronously before any inserts, then drains notifications in the background. */

@@ -48,6 +48,7 @@ public final class TestSuite {
             jodoo.core.orm.XmlIdTest.class,
             jodoo.core.perf.PerformanceRegressionTest.class,
             jodoo.core.runtime.ConnectionPoolTest.class,
+            jodoo.core.runtime.DbCursorTest.class,
             jodoo.core.module.ModuleManagerTest.class,
             jodoo.core.meta.MetaModelTest.class,
             jodoo.core.meta.MetaRpcTest.class,

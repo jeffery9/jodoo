@@ -93,3 +93,8 @@ Feature: ORM queries, computed fields and constraints
     When I create monetary values with three-decimal and zero-decimal currencies
     Then each value is rounded to its currency decimal_places
     And a later currency decimal_places change affects only new writes
+
+  Scenario: Odoo-style cursor executes parameterized SQL and invalidates the JDBC read cache
+    Given a JdbcStore-backed runtime
+    When I run cursor queries, fetch rows as lists and dicts, and write a row directly through the cursor
+    Then cursor close returns the connection to the pool and direct writes invalidate the cached row

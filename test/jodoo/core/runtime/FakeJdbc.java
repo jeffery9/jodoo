@@ -9,6 +9,7 @@ import java.sql.DriverManager;
 import java.sql.DriverPropertyInfo;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
@@ -212,6 +213,8 @@ public final class FakeJdbc {
                     ensure(db, closed);
                     Object[] queryBound = params.toArray();
                     db.calls.add(new SqlCall(sql, queryBound));
+                    if (sql.startsWith("SELECT model, id, data FROM jodoo_record WHERE model=?"))
+                        return cursorQuery(db, sql, queryBound, tx[0]);
                     return result(query(db, sql, queryBound, tx[0]));
                 case "close": return null;
                 case "isClosed": return closed.get();
@@ -528,12 +531,32 @@ public final class FakeJdbc {
     private static String str(Object o) { return o == null ? null : String.valueOf(o); }
     private static int num(Object o) { return o instanceof Number n ? n.intValue() : Integer.parseInt(String.valueOf(o)); }
 
+    /** Cursor-facing fixed query returning labeled model, id and data columns. */
+    private static ResultSet cursorQuery(Database db, String sql, Object[] params, TxState tx)
+            throws SQLException {
+        String model = str(params[0]);
+        List<List<String>> out = new ArrayList<>();
+        Map<Integer, String> table = visibleTable(db, tx, model);
+        for (Map.Entry<Integer, String> e : new java.util.TreeMap<>(table).entrySet())
+            out.add(List.of(model, String.valueOf(e.getKey()), e.getValue()));
+        return result(out, List.of("model", "id", "data"));
+    }
+
     private static ResultSet result(List<List<String>> rows) {
+        return result(rows, List.of());
+    }
+
+    private static ResultSet result(List<List<String>> rows, List<String> labels) {
         int[] idx = {-1};
+        List<String> cols = labels.isEmpty() && !rows.isEmpty()
+                ? java.util.stream.IntStream.rangeClosed(1, rows.get(0).size())
+                        .mapToObj(i -> "c" + i).toList()
+                : labels;
         return proxy(ResultSet.class, (p, m, args) -> {
             switch (m.getName()) {
                 case "next": return ++idx[0] < rows.size();
                 case "getString":
+                case "getObject":
                 case "getInt":
                 case "getLong": {
                     if (idx[0] < 0 || idx[0] >= rows.size())
@@ -548,7 +571,23 @@ public final class FakeJdbc {
                         default -> value;
                     };
                 }
+                case "getMetaData": return metadata(cols);
                 case "close": return null;
+                default: return stub(m);
+            }
+        });
+    }
+
+    private static ResultSetMetaData metadata(List<String> labels) {
+        return proxy(ResultSetMetaData.class, (p, m, args) -> {
+            switch (m.getName()) {
+                case "getColumnCount": return labels.size();
+                case "getColumnLabel":
+                case "getColumnName": {
+                    int col = args != null && args.length > 0 && args[0] instanceof Number n
+                            ? n.intValue() : 1;
+                    return col >= 1 && col <= labels.size() ? labels.get(col - 1) : "c" + col;
+                }
                 default: return stub(m);
             }
         });

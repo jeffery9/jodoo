@@ -12,6 +12,7 @@ import jodoo.core.meta.FieldType;
 import jodoo.core.meta.Model;
 import jodoo.core.meta.OnDelete;
 import jodoo.core.meta.Registry;
+import jodoo.core.store.Cursor;
 import jodoo.core.store.Store;
 import jodoo.core.expr.Values;
 
@@ -244,6 +245,12 @@ public final class Env implements Reader, CallContext {
     }
 
     @Override public Map<String, Object> context() { return context; }
+
+    /** Odoo-style SQL cursor sharing this Env's transaction when one is active. */
+    @Override public Cursor cr() {
+        try { return store.cursor(); }
+        catch (java.sql.SQLException e) { throw new IllegalStateException("open JDBC cursor", e); }
+    }
     @Override public List<Integer> ids(String model) { return store.ids(model); }
 
     /** Applies context.active_test only when the query did not specify it explicitly. */

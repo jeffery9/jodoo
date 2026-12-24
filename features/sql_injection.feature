@@ -25,3 +25,8 @@ Feature: SQL injection protection
     When I configure notify channels and connection validation queries containing SQL injection payloads
     Then stacked statements, comments, quotes and non-SELECT validation queries are rejected
     And valid read-only SELECT probes and safe lowercase channel identifiers remain accepted
+
+  Scenario: Odoo-style cursor rejects stacked statements, comments and parameter mismatches
+    Given a JDBC store with an installed web application and sample partner rows
+    When I use an Env-bound cursor with stacked statements, comments, unsupported verbs and mogrify literals
+    Then only single parameterized statements are executed and hostile literals remain escaped inspection text

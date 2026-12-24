@@ -1,5 +1,6 @@
 package jodoo.core.store;
 
+import java.sql.SQLException;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -125,6 +126,12 @@ public interface Store {
      * or returns {@code null} when the store has no database transaction support.
      */
     default Tx openTransaction() { return null; }
+
+    /**
+     * Opens a {@link Cursor} for addon-level SQL, bound to the active transaction
+     * when one exists. Returns {@code null} for stores without SQL support.
+     */
+    default Cursor cursor() throws SQLException { return null; }
 
     /** Atomically allocates the next id and inserts {@code row}, returning the new id. */
     default int insertNew(String model, Map<String, Object> row) {

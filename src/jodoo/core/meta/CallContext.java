@@ -1,5 +1,7 @@
 package jodoo.core.meta;
 
+import jodoo.core.store.Cursor;
+
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +18,8 @@ public interface CallContext {
     boolean hasAcl();
     /** Immutable Odoo-style execution context (active_test, default_*, lang, ...). */
     default Map<String, Object> context() { return Map.of(); }
+    /** Odoo-style SQL cursor bound to the active environment, or null for non-SQL stores. */
+    default Cursor cr() { return null; }
     void checkAccess(String model, String access) throws Exception;
 
     Object read(String model, int id, String field);
