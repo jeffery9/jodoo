@@ -244,7 +244,9 @@ public final class FakeJdbc {
             writeCell(db, tx, model, next, jodoo.core.store.Json.stringify(data));
             return List.of(List.of(String.valueOf(next)));
         }
-        if (sql.startsWith("WITH d AS (DELETE FROM jodoo_record WHERE model=? AND id IN (")) {
+        if (sql.startsWith("WITH d AS (DELETE FROM jodoo_record WHERE model=? AND id IN (")
+                || (sql.startsWith("DELETE FROM jodoo_record WHERE model=? AND id IN (")
+                        && sql.endsWith(") RETURNING pg_notify('jodoo_store_change', 'change')"))) {
             String model = str(params[0]);
             for (int i = 1; i < params.length; i++) {
                 int id = num(params[i]);

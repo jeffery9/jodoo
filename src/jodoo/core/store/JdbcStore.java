@@ -581,18 +581,19 @@ public final class JdbcStore implements Store {
             for (int start = 0; start < all.size(); start += BATCH_SIZE) {
                 List<Integer> chunk = all.subList(start, Math.min(all.size(), start + BATCH_SIZE));
                 StringBuilder sql = new StringBuilder(
-                        "WITH d AS (DELETE FROM jodoo_record WHERE model=? AND id IN (");
+                        "DELETE FROM jodoo_record WHERE model=? AND id IN (");
                 for (int i = 0; i < chunk.size(); i++) {
                     if (i > 0) sql.append(',');
                     sql.append('?');
                 }
-                sql.append(") RETURNING 1) SELECT pg_notify('jodoo_store_change', 'change') "
-                        + "FROM d LIMIT 1");
+                sql.append(") RETURNING pg_notify('jodoo_store_change', 'change')");
                 try (Connection c = borrow();
                      PreparedStatement ps = c.prepareStatement(sql.toString())) {
                     ps.setString(1, model);
                     for (int i = 0; i < chunk.size(); i++) ps.setInt(i + 2, chunk.get(i));
-                    ps.executeQuery().close();
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) { /* drain notifications */ }
+                    }
                 }
             }
         } catch (SQLException e) {
@@ -642,11 +643,11 @@ public final class JdbcStore implements Store {
                         revisions.put(revKey(model, id), rev);
                     }
                 }
+                if (cacheEnabled) notifyChange(c);
             } catch (SQLException e) {
                 throw new IllegalStateException("putAllIfRevision " + model, e);
             }
             for (int id : chunk) out.putIfAbsent(id, -1L);
-            notifyChange();
         }
         return out;
     }

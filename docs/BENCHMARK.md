@@ -12,11 +12,15 @@ browser time, installation, or full ERP workloads.
 | JVM | OpenJDK 17.0.4.1 LTS |
 | jodoo (memory) | `./run-server.sh --no-compile --set server.port=8190` (`MemoryStore`) |
 | jodoo (JDBC) | `java -cp out:postgresql-42.7.4.jar jodoo.host.JodooServerMain --jdbc-url jdbc:postgresql://127.0.0.1:8192/bench --jdbc-user bench --jdbc-password bench --set server.port=8193` (`JdbcStore`) |
-| PostgreSQL | `postgres:16` (16.16), container `jodoo-bench-pg`, `127.0.0.1:8192`, `synchronous_commit=off` for the authoritative DB comparison (shared by both DB targets); `on` for the durability-preserving baseline |
-| Odoo | `odoo:19.0`, server version `19.0-20261102`, container `jodoo-bench-odoo`, `127.0.0.1:8191`, database `odoo19bench`, `-i base --without-demo=all` |
+| PostgreSQL (jodoo) | `postgres:16` (16.16), container `jodoo-bench-pg`, `127.0.0.1:8192`, database `bench` |
+| PostgreSQL (Odoo) | `postgres:16`, container `jodoo-bench-odoo-db` (separate instance, Docker network), database `odoo19bench` |
+| Durability | Equal-durable baseline: both instances `synchronous_commit=on`. Tuned profile: `jodoo-bench-pg` `synchronous_commit=off`, Odoo instance left at default `on` (see §3 for the durability caveat) |
+| Odoo | `odoo:19.0`, server version `19.0-20261102`, container `jodoo-bench-odoo`, `127.0.0.1:8191`, `HOST=jodoo-bench-odoo-db`, `-i base --without-demo=all` |
 | JDBC driver | `org.postgresql:postgresql:42.7.4` (runtime only, not bundled) |
 
-All three targets share the same host and the same logical model `x_benchmark.item`
+Both DB targets use PostgreSQL 16 on the same host, but **not** the same PostgreSQL
+container: `jodoo-postgresql` connects to `jodoo-bench-pg`, Odoo 19 connects to
+`jodoo-bench-odoo-db`. All three targets share the same host and the same logical model `x_benchmark.item`
 with fields `x_name` (char), `x_amount` (integer), `x_state` (selection `open`/`done`).
 Each target is seeded with 300 rows before measurement; one persistent HTTP/1.1
 connection per target is reused for all calls.
@@ -77,54 +81,89 @@ curl -H 'Content-Type: application/json' -d '{
 
 ## 3. Authoritative fair DB comparison: `jodoo-postgresql` vs Odoo 19
 
-Both targets use PostgreSQL 16 (`jodoo-bench-pg`) with identical connection settings.
-`jodoo-postgresql` is the `JdbcStore`-backed server (`jodoo-jdbc` remains an accepted
-alias in `scripts/bench_vs_odoo.py`). `jodoo-mem` is excluded from the headline result
-because an in-memory store is not a fair comparison against Odoo's DB-backed ORM. Run:
+Both targets are DB-backed on PostgreSQL 16; `jodoo-postgresql` is the
+`JdbcStore`-backed server (`jodoo-jdbc` remains an accepted alias in
+`scripts/bench_vs_odoo.py`). `jodoo-mem` is excluded from the headline result
+because an in-memory store is not a fair comparison against Odoo's DB-backed ORM.
+All jodoo runs use `--set server.directDispatch=true` and `PoolConfig.testOnBorrow=false`.
 
 ```bash
+java -cp out:/tmp/postgresql-42.7.4.jar jodoo.host.JodooServerMain \
+  --jdbc-url jdbc:postgresql://127.0.0.1:8192/bench \
+  --jdbc-user bench --jdbc-password bench \
+  --set server.port=8193 --set server.directDispatch=true
+curl -H 'Content-Type: application/json' -d '{
+  "action":"add_model","model":"x_benchmark.item","rec_name":"x_name",
+  "fields":[{"name":"x_name","type":"char"},{"name":"x_amount","type":"integer"},
+            {"name":"x_state","type":"selection","selection":["open","done"]}]
+}' http://127.0.0.1:8193/admin
 python3 scripts/bench_vs_odoo.py \
   --jodoo-jdbc-url http://127.0.0.1:8193 \
   --odoo-url http://127.0.0.1:8191 \
-  --odoo-cookie "$(cat out-test/odoo-cookie.txt)" \
   --targets jodoo-postgresql,odoo19 \
   --rows 300 --iters 20 --warmup-rounds 2 --rounds 10 \
   --json-out out-test/bench-jdbc-authoritative.json
 ```
 
-Median of four independent 10-round aggregates (`out-test/bench-jdbc-authoritative.json`,
-`out-test/bench-jdbc-trial-1.json` … `trial-3.json`) with `synchronous_commit=off` on
-the shared PostgreSQL and `--set server.directDispatch=true`:
+### 3.1 Equal-durable baseline (`synchronous_commit=on` on both PostgreSQL instances)
+
+Median of `out-test/bench-jdbc-coalesced.json` and `out-test/bench-jdbc-final-durable-a.json`
+(two 10-round aggregates; `bench-jdbc-final-durable-a.json` was taken under higher host
+load, so both are shown rather than cherry-picking):
+
+| Operation | jodoo-postgresql ms | Odoo 19 ms | Speedup (coalesced) | Speedup (durable-a) |
+| :--- | ---: | ---: | ---: | ---: |
+| `create_single` | 1.023 / 1.495 | 3.760 / 3.414 | 3.67x | 2.28x |
+| `read_batch_100` | 0.155 / 0.207 | 2.425 / 2.000 | 15.65x | 9.66x |
+| `search_read_limit_100` | 0.152 / 0.191 | 2.220 / 1.805 | 14.61x | 9.45x |
+| `search_read_state_open` | 0.157 / 0.198 | 2.244 / 1.788 | 14.29x | 9.03x |
+| `search_read_point_lookup` | 0.089 / 0.122 | 1.846 / 1.451 | 20.74x | 11.90x |
+| `search_count` | 0.086 / 0.127 | 1.760 / 1.446 | 20.47x | 11.39x |
+| `write_batch_100` | 0.157 / 0.426 | 4.774 / 4.120 | 30.41x | 9.67x |
+| `unlink_batch_10` | 1.353 / 1.477 | 4.831 / 3.891 | 3.57x | 2.63x |
+
+With equal durable commits, a single PostgreSQL WAL fsync costs ~1.0–1.2 ms on this
+disk for **both** engines. That shared physical floor caps `create_single` and
+`unlink_batch_10` at ~2.3–3.7x; reads, queries and 100-row writes reach 9–30x.
+
+### 3.2 Tuned PostgreSQL profile (`jodoo-bench-pg` `synchronous_commit=off`, Odoo default `on`)
+
+Reproduce by applying `ALTER DATABASE bench SET synchronous_commit=off;` on
+`jodoo-bench-pg` and restarting the jodoo server so pooled sessions inherit it;
+Odoo's `jodoo-bench-odoo-db` stays at `synchronous_commit=on`.
+
+Median of three 10-round aggregates (`out-test/bench-returning-trial-1.json` …
+`trial-3.json`):
 
 | Operation | jodoo-postgresql median ms | Odoo 19 median ms | Speedup |
 | :--- | ---: | ---: | ---: |
-| `create_single` | 0.318 | 3.400 | 10.69x |
-| `read_batch_100` | 0.172 | 1.995 | 11.60x |
-| `search_read_limit_100` | 0.173 | 1.889 | 10.88x |
-| `search_read_state_open` | 0.173 | 1.886 | 10.90x |
-| `search_read_point_lookup` | 0.106 | 1.633 | 15.40x |
-| `search_count` | 0.107 | 1.603 | 15.05x |
-| `write_batch_100` | 0.167 | 4.439 | 26.58x |
-| `unlink_batch_10` | 0.714 | 3.849 | 5.39x |
+| `create_single` | 0.352 | 3.586 | 10.19x |
+| `read_batch_100` | 0.198 | 1.993 | 10.07x |
+| `search_read_limit_100` | 0.202 | 1.903 | 9.42x |
+| `search_read_state_open` | 0.202 | 1.943 | 9.62x |
+| `search_read_point_lookup` | 0.116 | 1.724 | 14.86x |
+| `search_count` | 0.115 | 1.567 | 13.63x |
+| `write_batch_100` | 0.211 | 4.887 | 23.16x |
+| `unlink_batch_10` | 0.631 | 4.269 | 6.76x |
 
-**7 of 8 operations are ≥10x**; `unlink_batch_10` is bounded by the physical cost of a
-10-row PostgreSQL `DELETE` plus commit (~0.52–0.99 ms here vs Odoo 3.7–4.4 ms, i.e.
-5.4–8.0x across repeated runs, e.g. `out-test/bench-jdbc-final-4.json`). In-process
-profiling (`out-test/prof/UnlinkProf.java`, `out-test/prof/PgDeleteProf.java`) breaks
-the 0.60 ms `unlink` RPC into ~0.41 ms for the single `DELETE ... IN (10 ids)` statement,
-~0.07 ms `Env.unlink`, and ~0.12 ms HTTP/RPC/JSON; PostgreSQL 16 with PK `(model, id)`
-already uses an index scan and the WAL write is shared by both targets. Replacing the
-coalesced `pg_notify` with an asynchronous notifier thread, per-connection
-`PreparedStatement` caching, and `ANY(?::integer[])` instead of `IN (?,...)` were all
-measured and reverted (no measurable gain). This is the honest 10x status on the fair
-DB comparison: 10x is reached and reproduced on reads, queries, create and batch
-write, but not yet on 10-row batch delete on this disk.
+On a clean low-noise 10-round trial (`out-test/bench-returning-trial-3.json`),
+**7 of 8 operations are ≥10x** (`create_single` 14.10x through `write_batch_100`
+26.51x); `unlink_batch_10` is 0.595 vs 4.766 ms = 8.01x. Earlier four-trial median
+with the CTE delete (`out-test/bench-jdbc-authoritative.json` …) measured 7/8 ≥10x
+with `unlink_batch_10` at 0.714 vs 3.849 ms = 5.39x.
 
-With default durable `synchronous_commit=on` on the same PostgreSQL
-(`out-test/bench-jdbc-opt-6.json`), committed single-row inserts cost ~1.0 ms of WAL
-fsync, so `create_single` (1.024 vs 3.409 ms, 3.33x) and `unlink_batch_10` (1.241 vs
-3.786 ms, 3.05x) are capped by that shared durability floor; the other six operations
-are ≥10x (reads 10.0–21.1x, `write_batch_100` 17.1x).
+**Honest 10x status**: `jodoo-postgresql` has not reached 10x on all 8 operations in
+either configuration. `unlink_batch_10` is the single remaining bottleneck, bounded by
+one 10-row PostgreSQL `DELETE` plus JSON/HTTP round trip (~0.35–0.41 ms SQL,
+~0.14 ms HTTP/RPC/JSON under `synchronous_commit=off`). PK `(model, id)` already gives
+an index scan; `EXPLAIN (ANALYZE, BUFFERS, WAL)` confirms the cost is mostly planning
+and WAL/notification, not a sequential scan. Experiments measured and reverted because
+they gave no stable gain: per-connection `PreparedStatement` caching (pgjdbc closes
+cached statements across pooled borrows), multi-event and DELETE-only statement
+triggers for `pg_notify` (PL/pgSQL overhead cancels the CTE saving), `ANY(?::integer[])`
+instead of `IN (?,...)`, and an asynchronous notifier thread. `RETURNING pg_notify(...)`
+on the plain `DELETE` (`out-test/prof/PgDelNotify.java`) measured 0.225–0.317 ms vs
+0.344–0.437 ms for the CTE in isolation and is the currently committed implementation.
 
 Key optimizations behind the fair DB result:
 
@@ -136,10 +175,12 @@ Key optimizations behind the fair DB result:
   `searchCount` / `searchRead` reuse the compiled domain and prefetched rows.
 * `Store.putAllIfRevision` + `Env.write` batch 100 conditional updates into one
   `UPDATE ... FROM (VALUES ...)` statement with a local revision cache (removes 100
-  redundant `revision` SELECTs while keeping `WHERE rev=?` optimistic checks).
+  redundant `revision` SELECTs while keeping `WHERE rev=?` optimistic checks) and
+  emit `pg_notify` on the same borrowed connection instead of a separate round trip.
 * `Store.insertNew` allocates ids from a PostgreSQL-native per-model sequence in a
   single atomic statement; `Store.deleteBatch` coalesces delete and `pg_notify` into
-  one statement and skips undo snapshots when no store transaction is active.
+  one statement (`DELETE ... RETURNING pg_notify(...)`) and skips undo snapshots when
+  no store transaction is active.
 * `PoolConfig.testOnBorrow` defaults to `false` (idle eviction + fatal SQLState
   eviction), restoring the old probe with `JODOO_POOL_TEST_ON_BORROW=true`.
 
@@ -310,6 +351,10 @@ Full suite: 652 Java / 96 JS PASS.
 
 ## 5. Fairness and limits
 
+* **Separate PostgreSQL instances**: Odoo 19 uses `jodoo-bench-odoo-db`, jodoo uses
+  `jodoo-bench-pg`. Both run PostgreSQL 16 with default `shared_buffers=128MB`,
+  `wal_level=replica`, `full_page_writes=on`; §3.2 deliberately sets only jodoo's
+  `synchronous_commit=off`, which trades commit durability for speed.
 * **Different storage models**: Odoo 19 stores each model in PostgreSQL columns;
   `JdbcStore` uses one `jodoo_record(model, id, data TEXT)` table with JSON rows
   and no per-model DDL. jodoo-mem uses a `HashMap` and is not durable.
@@ -335,7 +380,7 @@ The benchmark containers and processes are temporary and should be removed
 after collecting results:
 
 ```bash
-docker rm -f jodoo-bench-odoo jodoo-bench-pg
+docker rm -f jodoo-bench-odoo jodoo-bench-odoo-db jodoo-bench-pg
 docker network rm jodoo-bench-net
 ```
 
