@@ -1,10 +1,15 @@
 package jodoo.core.expr;
 
 import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.FieldType;
 import jodoo.core.meta.Model;
 import jodoo.core.store.Store;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -16,7 +21,8 @@ import java.util.regex.Pattern;
 public final class Domain {
     private static final int ANY_EQ = 0, NONE_EQ = 1, GT = 2, GE = 3, LT = 4, LE = 5,
             ANY_IN = 6, NONE_IN = 7, ANY_LIKE = 8, NONE_LIKE = 9,
-            ANY_ILIKE = 10, NONE_ILIKE = 11, BOOL_OR_EQ = 12, UNSUPPORTED = -1;
+            ANY_ILIKE = 10, NONE_ILIKE = 11, BOOL_OR_EQ = 12,
+            CHILD_OF = 13, PARENT_OF = 14, UNSUPPORTED = -1;
 
     private Domain() {}
 
@@ -93,6 +99,11 @@ public final class Domain {
         String op = String.valueOf(arr[1]);
         Model m = env.model(model);
         FieldDef f = m == null || field.indexOf('.') >= 0 ? null : m.fields.get(field);
+        if ("child_of".equals(op) || "parent_of".equals(op)) {
+            if (f == null || f.type != FieldType.MANY2ONE || !model.equals(f.comodel))
+                throw new IllegalArgumentException(
+                        op + " requires a self-referential many2one field: " + model + "." + field);
+        }
         boolean simpleLocal = f != null && !f.type.isRelational()
                 && (m.proxyOf(field) == null) && (f.compute == null || f.store);
         return new ResNode(new Leaf(model, field, opKind(op), op, arr[2], simpleLocal), pos + 1);
@@ -101,6 +112,8 @@ public final class Domain {
     private record Leaf(String model, String field, int kind, String op,
                         Object expected, boolean simpleLocal) implements Node {
         public boolean eval(Reader env, int id) {
+            if (kind == CHILD_OF || kind == PARENT_OF)
+                return hierarchy(env, model, field, kind, expected).contains(id);
             if (simpleLocal) {
                 Object v = env.read(model, id, field);
                 return matchOne(kind, op, v, null, expected);
@@ -113,6 +126,42 @@ public final class Domain {
             }
             return eval(env, id);
         }
+    }
+
+    /** Odoo child_of / parent_of closure over a self-referential many2one chain, cycle-safe. */
+    private static Set<Integer> hierarchy(Reader env, String model, String field,
+                                          int kind, Object expected) {
+        Set<Integer> roots = new HashSet<>();
+        for (Object v : asList(expected)) {
+            if (v == null) continue;
+            try { roots.add((int) Values.num(v)); } catch (Exception ignored) { }
+        }
+        List<Integer> all = env.ids(model);
+        Set<Integer> known = new HashSet<>(all);
+        Map<Integer, List<Integer>> children = new HashMap<>();
+        Map<Integer, Integer> parent = new HashMap<>();
+        for (int id : all) {
+            List<Integer> refs = Values.idsOf(env.read(model, id, field));
+            if (!refs.isEmpty()) {
+                parent.put(id, refs.get(0));
+                children.computeIfAbsent(refs.get(0), k -> new ArrayList<>()).add(id);
+            }
+        }
+        Set<Integer> out = new HashSet<>();
+        Deque<Integer> queue = new ArrayDeque<>();
+        for (int root : roots)
+            if (known.contains(root) && out.add(root)) queue.add(root);
+        while (!queue.isEmpty()) {
+            int cur = queue.poll();
+            if (kind == CHILD_OF) {
+                for (int child : children.getOrDefault(cur, List.of()))
+                    if (out.add(child)) queue.add(child);
+            } else {
+                Integer up = parent.get(cur);
+                if (up != null && known.contains(up) && out.add(up)) queue.add(up);
+            }
+        }
+        return out;
     }
 
     private static boolean matchList(int kind, String op, List<Object> vals, Object expected) {
@@ -170,6 +219,8 @@ public final class Domain {
             case "ilike" -> ANY_ILIKE;
             case "not ilike" -> NONE_ILIKE;
             case "=?", "=ilike" -> BOOL_OR_EQ;
+            case "child_of" -> CHILD_OF;
+            case "parent_of" -> PARENT_OF;
             default -> UNSUPPORTED;
         };
     }

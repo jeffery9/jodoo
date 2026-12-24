@@ -69,3 +69,9 @@ Feature: ORM queries, computed fields and constraints
     When I request default_get with context default_vip and name_create a partner
     Then default_get returns field defaults overridden by context
     And name_create creates the partner and returns its id and display name
+
+  Scenario: child_of and parent_of evaluate self-referential hierarchy domains
+    Given a tree model with a self-referential parent_id
+    When I create a four-level hierarchy and a cycle back to the root
+    Then child_of returns the root and all descendants and parent_of returns ancestors
+    And non-relational child_of domains are rejected

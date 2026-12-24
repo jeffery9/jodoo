@@ -3,6 +3,9 @@ package jodoo.core.test;
 import jodoo.core.expr.Domain;
 import jodoo.core.orm.Env;
 import jodoo.core.expr.Expr;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.FieldType;
+import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.Registry;
 
 import java.util.List;
@@ -198,6 +201,34 @@ public class ExprDomainTest {
         @Override public int nextId(String model) { return delegate.nextId(model); }
         @Override public List<Integer> ids(String model) { idsCalls++; return delegate.ids(model); }
         @Override public void delete(String model, int id) { delegate.delete(model, id); }
+    }
+
+    @Test("child_of and parent_of evaluate self-referential hierarchy domains safely")
+    public void childOfAndParentOfHierarchyDomains() throws Exception {
+        Fixtures.Runtime rt = Fixtures.base();
+        rt.mgr().addModel(ModelDef.define("dyn", "tree.node")
+                .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("parent_id", FieldType.MANY2ONE).comodel("tree.node").build())
+                .build());
+        Env env = new Env(rt.reg(), rt.store());
+        int root = env.create("tree.node", Map.of("name", "Root"));
+        int a = env.create("tree.node", Map.of("name", "A", "parent_id", root));
+        int b = env.create("tree.node", Map.of("name", "B", "parent_id", a));
+        int c = env.create("tree.node", Map.of("name", "C", "parent_id", b));
+        env.create("tree.node", Map.of("name", "Other"));
+        eq(env.search("tree.node", List.of(List.of("parent_id", "child_of", root))),
+                List.of(root, a, b, c));
+        eq(env.search("tree.node", List.of(List.of("parent_id", "child_of", List.of(a)))),
+                List.of(a, b, c));
+        eq(env.search("tree.node", List.of(List.of("parent_id", "parent_of", c))),
+                List.of(root, a, b, c));
+        eq(env.search("tree.node", List.of(List.of("parent_id", "parent_of", b))),
+                List.of(root, a, b));
+        env.write("tree.node", List.of(root), Map.of("parent_id", c));
+        eq(env.search("tree.node", List.of(List.of("parent_id", "child_of", root))),
+                List.of(root, a, b, c));
+        throwsOf(IllegalArgumentException.class, () ->
+                env.search("tree.node", List.of(List.of("name", "child_of", root))));
     }
 
     @Test("indexed equality domains avoid full scans and stay exact across writes and rollback")

@@ -244,6 +244,7 @@ public final class Env implements Reader, CallContext {
     }
 
     @Override public Map<String, Object> context() { return context; }
+    @Override public List<Integer> ids(String model) { return store.ids(model); }
 
     /** Applies context.active_test only when the query did not specify it explicitly. */
     private Query scoped(Query q) {
