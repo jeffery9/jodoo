@@ -210,4 +210,39 @@ public class EvolutionTest {
         eq(env.invoke("t.item", List.of(id), "act"), 7);
         eq(r.mgr().generation(), 13L);
     }
+
+    @Test("old generation stays immutable for pinned Env while the manager enforces a current-only boundary")
+    public void oldGenerationLifecycleBoundary() throws Exception {
+        Fixtures.Runtime r = Fixtures.tiny();
+        Registry old = r.mgr().current();
+        Env pinned = new Env(old, r.store());
+        int id = pinned.create("t.item", Map.of("name", "Pinned"));
+        isTrue(r.mgr().isCurrent(old));
+        r.mgr().requireCurrent(old);
+
+        Registry next = r.mgr().addField("t.item",
+                FieldDef.of("extra", FieldType.CHAR).build());
+        eq(next.generation, 2L);
+        isFalse(r.mgr().isCurrent(old));
+        isTrue(r.mgr().isCurrent(next));
+        throwsOf(IllegalStateException.class, () -> r.mgr().requireCurrent(old));
+        r.mgr().requireCurrent(next);
+
+        isFalse(old.model("t.item").fields.containsKey("extra"));
+        isTrue(next.model("t.item").fields.containsKey("extra"));
+        eq(pinned.read("t.item", id, "name"), "Pinned");
+        eq(pinned.read("t.item", id, "extra"), null);
+        isTrue(r.mgr().bootstrapLedger().requiresBootstrap(next, r.store()));
+        Env live = Env.bootstrap(next, r.store(), Env.SUPERUSER_ID, null,
+                r.mgr().bootstrapLedger());
+        eq(live.read("t.item", id, "name"), "Pinned");
+        isFalse(r.mgr().bootstrapLedger().requiresBootstrap(next, r.store()));
+        jodoo.core.store.MemoryStore otherStore = new jodoo.core.store.MemoryStore();
+        isTrue(r.mgr().bootstrapLedger().requiresBootstrap(next, otherStore));
+
+        Registry restored = r.mgr().rollback(old, List.of());
+        isTrue(restored == old);
+        isTrue(r.mgr().isCurrent(old));
+        eq(r.mgr().generation(), 1L);
+    }
 }

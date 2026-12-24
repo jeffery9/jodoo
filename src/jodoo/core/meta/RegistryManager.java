@@ -67,6 +67,21 @@ public final class RegistryManager {
 
     public Registry current() { return current.get(); }
     public long generation() { return current.get().generation; }
+
+    /**
+     * True only for the live generation. Older generations remain immutable and
+     * usable by pinned {@code Env} instances until they finish, then become
+     * collectable (the bootstrap ledger holds them weakly).
+     */
+    public boolean isCurrent(Registry reg) { return reg != null && reg == current.get(); }
+
+    /** Guards operations that must publish against, or observe, the live generation only. */
+    public void requireCurrent(Registry reg) {
+        if (!isCurrent(reg))
+            throw new IllegalStateException("stale registry generation "
+                    + (reg == null ? "null" : reg.generation)
+                    + "; current is " + current.get().generation);
+    }
     public List<ModelDef> baseDefs() { return baseDefs; }
     /** Serializable declarations (module + dynamic deltas) mirrored by the meta-model. */
     public List<ModelDef> declarativeDefs() {
