@@ -68,3 +68,7 @@ Signed-off-by: Your Name <your.email@example.com>
 The sign-off certifies that you have read and accept this Agreement and that the
 email address matches the author of the commit. The CI `cla` job verifies this
 trailer on every commit in a pull request.
+
+The founder and core maintainers listed in `.github/MAINTAINERS` are exempt from
+this sign-off requirement because they already hold copyright in the Project;
+all other contributors must sign off every commit.

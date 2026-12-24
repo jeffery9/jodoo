@@ -15,7 +15,9 @@ git commit -s -m "feat: Short English description"
 This appends `Signed-off-by: Your Name <your.email@example.com>` to the commit
 message. The CI `cla` job checks **every commit** in the pull request for a valid
 sign-off whose email matches the commit author's email (`git config user.email`).
-Amend or rebase commits to add missing sign-offs:
+The founder and core maintainers listed in `.github/MAINTAINERS` are exempt;
+all other contributors must sign off. Amend or rebase commits to add missing
+sign-offs:
 
 ```bash
 git rebase --signoff origin/dev

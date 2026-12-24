@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Verify every commit in a PR range carries a CLA sign-off matching its author."""
+"""Verify every external commit in a PR range carries a CLA sign-off matching its author."""
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -10,10 +11,22 @@ SIGNOFF = re.compile(
     r"^Signed-off-by:\s*(.+?)\s*<([^<>@\s]+@[^<>@\s]+)>\s*$",
     re.IGNORECASE,
 )
+DEFAULT_MAINTAINERS = os.path.join(".github", "MAINTAINERS")
 
 
 def git(*args):
     return subprocess.check_output(["git", *args], text=True)
+
+
+def load_maintainers(path):
+    if not path or not os.path.isfile(path):
+        return set()
+    with open(path, encoding="utf-8") as handle:
+        return {
+            line.strip().lower()
+            for line in handle
+            if line.strip() and not line.lstrip().startswith("#")
+        }
 
 
 def trailer_block(message):
@@ -32,7 +45,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", required=True, help="PR base commit SHA")
     parser.add_argument("--head", required=True, help="PR head commit SHA")
+    parser.add_argument("--maintainers", default=DEFAULT_MAINTAINERS,
+                        help="Newline-separated maintainer email allowlist")
     args = parser.parse_args()
+    maintainers = load_maintainers(args.maintainers)
 
     raw = git("log", "--format=%H%n%an%n%ae%n%B%x00", "--reverse", f"{args.base}..{args.head}")
     records = [r for r in raw.split("\x00") if r.strip()]
@@ -41,12 +57,16 @@ def main():
         return 0
 
     failures = []
+    exempt = 0
     for record in records:
         lines = record.lstrip("\n").splitlines()
         if len(lines) < 4:
             failures.append("malformed git log record")
             continue
         sha, author, email = lines[0], lines[1], lines[2]
+        if email.lower() in maintainers:
+            exempt += 1
+            continue
         body = "\n".join(lines[3:])
         signoffs = [SIGNOFF.match(line) for line in trailer_block(body)]
         valid = any(
@@ -69,7 +89,8 @@ def main():
               file=sys.stderr)
         return 1
 
-    print(f"CLA sign-off OK for {len(records)} commit(s).")
+    print(f"CLA sign-off OK for {len(records) - exempt} external commit(s)"
+          f" ({exempt} maintainer-exempt).")
     return 0
 
 
