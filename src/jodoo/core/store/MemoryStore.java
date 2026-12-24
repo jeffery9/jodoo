@@ -2,6 +2,7 @@ package jodoo.core.store;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,7 +40,7 @@ public final class MemoryStore implements Store {
     @Override
     public Map<Integer, Map<String, Object>> getAll(String model, List<Integer> ids) {
         ConcurrentHashMap<Integer, Map<String, Object>> table = data.get(model);
-        Map<Integer, Map<String, Object>> out = new LinkedHashMap<>();
+        Map<Integer, Map<String, Object>> out = new HashMap<>((int) (ids.size() / 0.75f) + 1);
         for (int id : ids) out.put(id, table == null ? null : table.get(id));
         return out;
     }

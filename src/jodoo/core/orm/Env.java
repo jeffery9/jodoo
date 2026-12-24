@@ -654,13 +654,14 @@ public final class Env implements Reader, CallContext {
         state.beginBatch();
         try {
             List<Object> eff = q.effectiveDomain(model, reg);
-            List<Integer> allIds = candidateIds(store, model, eff);
+            Collection<Integer> allIds = candidateIds(store, model, eff);
             prefetch(model, allIds);
             Domain.Compiled compiled = Domain.compile(evalEnv, model, eff);
             Domain.Compiled ruleCompiled = rule.isEmpty() ? null : Domain.compile(evalEnv, model, rule);
             List<Integer> matched = new ArrayList<>();
             for (int id : allIds)
-                if (compiled.match(evalEnv, id) && (ruleCompiled == null || ruleCompiled.match(evalEnv, id)))
+                if (compiled.match(evalEnv, id, state.cached(model, id))
+                        && (ruleCompiled == null || ruleCompiled.match(evalEnv, id)))
                     matched.add(id);
             return q.select(evalEnv, model, matched);
         } finally {
@@ -678,13 +679,14 @@ public final class Env implements Reader, CallContext {
         state.beginBatch();
         try {
             List<Object> eff = q.effectiveDomain(model, reg);
-            List<Integer> allIds = candidateIds(store, model, eff);
+            Collection<Integer> allIds = candidateIds(store, model, eff);
             prefetch(model, allIds);
             Domain.Compiled compiled = Domain.compile(evalEnv, model, eff);
             Domain.Compiled ruleCompiled = rule.isEmpty() ? null : Domain.compile(evalEnv, model, rule);
             int count = 0;
             for (int id : allIds)
-                if (compiled.match(evalEnv, id) && (ruleCompiled == null || ruleCompiled.match(evalEnv, id)))
+                if (compiled.match(evalEnv, id, state.cached(model, id))
+                        && (ruleCompiled == null || ruleCompiled.match(evalEnv, id)))
                     count++;
             return count;
         } finally {
@@ -693,9 +695,9 @@ public final class Env implements Reader, CallContext {
     }
 
     /** Indexed equality candidates are a superset of domain matches; fall back to all ids. */
-    private static List<Integer> candidateIds(Store store, String model, List<Object> domain) {
+    private static Collection<Integer> candidateIds(Store store, String model, List<Object> domain) {
         Set<Integer> candidates = Domain.candidates(store, model, domain);
-        return candidates == null ? store.ids(model) : new ArrayList<>(candidates);
+        return candidates == null ? store.ids(model) : candidates;
     }
 
     public List<Map<String, Object>> searchRead(String model, List<Object> domain, List<String> fields) {
@@ -713,24 +715,41 @@ public final class Env implements Reader, CallContext {
         List<String> allowedCols = new ArrayList<>();
         allowedCols.add("id");
         for (String f : cols) if (visible == null || visible.contains(f)) allowedCols.add(f);
+        boolean[] plain = new boolean[allowedCols.size()];
+        if (visible == null) {
+            for (int c = 1; c < allowedCols.size(); c++) {
+                String f = allowedCols.get(c);
+                FieldDef fd = m.fields.get(f);
+                plain[c] = fd != null && m.proxyOf(f) == null && fd.compute == null
+                        && !(fd.inverse != null && fd.comodel != null
+                            && (fd.type == FieldType.ONE2MANY || fd.type == FieldType.MANY2MANY));
+            }
+        }
         Env evalEnv = sudo();
         state.beginBatch();
         try {
             List<Object> eff = q.effectiveDomain(model, reg);
-            List<Integer> allIds = candidateIds(store, model, eff);
+            Collection<Integer> allIds = candidateIds(store, model, eff);
             prefetch(model, allIds);
             Domain.Compiled compiled = Domain.compile(evalEnv, model, eff);
             Domain.Compiled ruleCompiled = rule.isEmpty() ? null : Domain.compile(evalEnv, model, rule);
             List<Integer> matched = new ArrayList<>();
             for (int id : allIds)
-                if (compiled.match(evalEnv, id) && (ruleCompiled == null || ruleCompiled.match(evalEnv, id)))
+                if (compiled.match(evalEnv, id, state.cached(model, id))
+                        && (ruleCompiled == null || ruleCompiled.match(evalEnv, id)))
                     matched.add(id);
             List<Integer> selected = q.select(evalEnv, model, matched);
             List<Map<String, Object>> out = new ArrayList<>(selected.size());
             for (int id : selected) {
-                Map<String, Object> row = new LinkedHashMap<>();
+                Map<String, Object> cached = state.cached(model, id);
+                Map<String, Object> row = new LinkedHashMap<>(allowedCols.size() * 2);
                 row.put("id", id);
-                for (String f : allowedCols) if (!f.equals("id")) row.put(f, read(model, id, f));
+                for (int c = 1; c < allowedCols.size(); c++) {
+                    String f = allowedCols.get(c);
+                    row.put(f, plain[c]
+                            ? (cached == null ? readRaw(model, id, f) : cached.get(f))
+                            : read(model, id, f));
+                }
                 out.add(row);
             }
             return out;

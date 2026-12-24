@@ -213,7 +213,8 @@ public final class JodooServer implements WorkerRole {
                 error(ex, responded, 503, "server draining");
                 return;
             }
-            if (!requests.tryAcquire(config.permitWaitMillis(), TimeUnit.MILLISECONDS)) {
+            if (!requests.tryAcquire()
+                    && !requests.tryAcquire(config.permitWaitMillis(), TimeUnit.MILLISECONDS)) {
                 rejected.incrementAndGet();
                 error(ex, responded, 503, "request permit timeout");
                 return;
@@ -260,21 +261,19 @@ public final class JodooServer implements WorkerRole {
                     if (!responded.get()) error(ex, responded, 404, "unknown route");
                     return;
                 }
-                Callable<RpcServer.Reply> task = switch (path) {
-                    case "/jsonrpc" -> () -> rpc.handleJsonRpc(body);
-                    case "/admin" -> () -> admin(body);
-                    default -> throw new IllegalStateException("unreachable");
-                };
                 if (config.directDispatch()) {
                     // High-throughput mode: execute on the accept worker with no Future/get handoff.
                     // Soft request cancellation is disabled; admission permits still bound concurrency.
                     try {
-                        reply(ex, responded, task.call());
+                        RpcServer.Reply r = path.equals("/jsonrpc") ? rpc.handleJsonRpc(body) : admin(body);
+                        reply(ex, responded, r);
                     } catch (Exception e) {
                         failed.incrementAndGet();
                         error(ex, responded, 400, String.valueOf(e.getMessage()));
                     }
                 } else {
+                    Callable<RpcServer.Reply> task = path.equals("/jsonrpc")
+                            ? () -> rpc.handleJsonRpc(body) : () -> admin(body);
                     Future<RpcServer.Reply> future = dispatchPool.submit(task);
                     try {
                         RpcServer.Reply reply = future.get(config.requestTimeoutMillis(), TimeUnit.MILLISECONDS);

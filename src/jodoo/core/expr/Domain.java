@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -37,18 +38,35 @@ public final class Domain {
         public boolean match(Reader env, int id) {
             return root == null || root.eval(env, id);
         }
+
+        /** Matches using a prefetched row for local leaves, falling back to the Reader for relation paths. */
+        public boolean match(Reader env, int id, Map<String, Object> row) {
+            return root == null || root.evalRow(env, id, row);
+        }
     }
 
-    private interface Node { boolean eval(Reader env, int id); }
+    private interface Node {
+        boolean eval(Reader env, int id);
+        boolean evalRow(Reader env, int id, Map<String, Object> row);
+    }
     private record ResNode(Node node, int next) {}
     private record And(Node a, Node b) implements Node {
         public boolean eval(Reader env, int id) { return a.eval(env, id) && b.eval(env, id); }
+        public boolean evalRow(Reader env, int id, Map<String, Object> row) {
+            return a.evalRow(env, id, row) && b.evalRow(env, id, row);
+        }
     }
     private record Or(Node a, Node b) implements Node {
         public boolean eval(Reader env, int id) { return a.eval(env, id) || b.eval(env, id); }
+        public boolean evalRow(Reader env, int id, Map<String, Object> row) {
+            return a.evalRow(env, id, row) || b.evalRow(env, id, row);
+        }
     }
     private record Not(Node a) implements Node {
         public boolean eval(Reader env, int id) { return !a.eval(env, id); }
+        public boolean evalRow(Reader env, int id, Map<String, Object> row) {
+            return !a.evalRow(env, id, row);
+        }
     }
 
     private static ResNode parseNode(Reader env, String model, List<Object> t, int pos) {
@@ -75,7 +93,8 @@ public final class Domain {
         String op = String.valueOf(arr[1]);
         Model m = env.model(model);
         FieldDef f = m == null || field.indexOf('.') >= 0 ? null : m.fields.get(field);
-        boolean simpleLocal = f != null && !f.type.isRelational();
+        boolean simpleLocal = f != null && !f.type.isRelational()
+                && (m.proxyOf(field) == null) && (f.compute == null || f.store);
         return new ResNode(new Leaf(model, field, opKind(op), op, arr[2], simpleLocal), pos + 1);
     }
 
@@ -87,6 +106,12 @@ public final class Domain {
                 return matchOne(kind, op, v, null, expected);
             }
             return matchList(kind, op, Values.path(env, model, id, field), expected);
+        }
+        public boolean evalRow(Reader env, int id, Map<String, Object> row) {
+            if (simpleLocal) {
+                return matchOne(kind, op, row == null ? null : row.get(field), null, expected);
+            }
+            return eval(env, id);
         }
     }
 

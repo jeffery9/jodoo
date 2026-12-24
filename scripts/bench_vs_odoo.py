@@ -26,8 +26,18 @@ class Target:
         self.cookie = cookie
         self.conn = http.client.HTTPConnection(self.host, self.port, timeout=120)
 
+    def body(self, method, args=None, kwargs=None):
+        return json.dumps({
+            "jsonrpc": "2.0", "method": "call",
+            "params": {"model": MODEL, "method": method,
+                       "args": args if args is not None else [],
+                       "kwargs": kwargs if kwargs is not None else {}}
+        }, separators=(",", ":")).encode("utf-8")
+
     def post(self, path, payload):
-        body = json.dumps(payload).encode("utf-8")
+        return self.post_raw(path, json.dumps(payload).encode("utf-8"))
+
+    def post_raw(self, path, body):
         headers = {"Content-Type": "application/json"}
         if self.cookie:
             headers["Cookie"] = self.cookie
@@ -54,13 +64,11 @@ class Target:
         return result.get("server_version")
 
     def call(self, method, args=None, kwargs=None):
-        result, _ = self.post(self.path, {
-            "jsonrpc": "2.0", "method": "call",
-            "params": {"model": MODEL, "method": method,
-                       "args": args if args is not None else [],
-                       "kwargs": kwargs if kwargs is not None else {}}
-        })
+        result, _ = self.post_raw(self.path, self.body(method, args, kwargs))
         return result
+
+    def call_body(self, body):
+        return self.post_raw(self.path, body)[0]
 
     def close(self):
         self.conn.close()
@@ -106,26 +114,38 @@ def run(target, rows, iters):
     for _ in range(10):
         t.call("search_read", domain_args, domain_kw)
 
+    bodies = {
+        "create_single": t.body("create", [{"x_name": "extra", "x_amount": 999999,
+                                            "x_state": "open"}]),
+        "read_batch_100": t.body("read", [ids, FIELDS]),
+        "search_read_limit_100": t.body("search_read", domain_args, domain_kw),
+        "search_read_state_open": t.body("search_read",
+                                         [[["x_state", "=", "open"]], FIELDS], {"limit": 100}),
+        "search_read_point_lookup": t.body("search_read",
+                                           [[["x_amount", "=", rows // 2]], FIELDS], {"limit": 100}),
+        "search_count": t.body("search_count", [[["x_amount", ">=", rows // 2]]]),
+        "write_batch_100": t.body("write", [ids, {"x_state": "done"}]),
+    }
+
     results = {}
     results["create_single"] = measure(
-        lambda: t.call("create", [{"x_name": "extra", "x_amount": 999999,
-                                   "x_state": "open"}]), iters)[0]
+        lambda: t.call_body(bodies["create_single"]), iters)[0]
     # Clean up the extra rows created by the create_single measurement.
     extra = t.call("search", [[["x_amount", "=", 999999]]], {"limit": 10000})
     if extra:
         t.call("unlink", [extra])
     results["read_batch_100"] = measure(
-        lambda: t.call("read", [ids, FIELDS]), iters)[0]
+        lambda: t.call_body(bodies["read_batch_100"]), iters)[0]
     results["search_read_limit_100"] = measure(
-        lambda: t.call("search_read", domain_args, domain_kw), iters)[0]
+        lambda: t.call_body(bodies["search_read_limit_100"]), iters)[0]
     results["search_read_state_open"] = measure(
-        lambda: t.call("search_read", [[["x_state", "=", "open"]], FIELDS], {"limit": 100}), iters)[0]
+        lambda: t.call_body(bodies["search_read_state_open"]), iters)[0]
     results["search_read_point_lookup"] = measure(
-        lambda: t.call("search_read", [[["x_amount", "=", rows // 2]], FIELDS], {"limit": 100}), iters)[0]
+        lambda: t.call_body(bodies["search_read_point_lookup"]), iters)[0]
     results["search_count"] = measure(
-        lambda: t.call("search_count", [[["x_amount", ">=", rows // 2]]]), iters)[0]
+        lambda: t.call_body(bodies["search_count"]), iters)[0]
     results["write_batch_100"] = measure(
-        lambda: t.call("write", [ids, {"x_state": "done"}]), max(3, iters // 4))[0]
+        lambda: t.call_body(bodies["write_batch_100"]), max(3, iters // 4))[0]
     unlink_samples = []
     for _ in range(max(3, iters // 4)):
         tmp = [t.call("create", [{"x_name": "tmp", "x_amount": 999998,

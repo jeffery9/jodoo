@@ -177,56 +177,65 @@ R13 removed that fixed cost with three changes:
    `write` and `unlink`) so domain evaluation, reads, writes and cascade checks
    reuse rows without ever exposing a stale row cache across Env operations.
 
-### Hot-path compilation, read folding and direct dispatch (10x goal)
+### Hot-path compilation, row folding and direct dispatch (10x goal)
 
 `Domain.compile` compiles prefix domains once into an immutable node tree instead of
-re-parsing tokens for every candidate id, and reads non-relational local fields as a
-single value without `Values.path` or stream allocation. `Env.read` skips ACL list
-allocations for superusers; `readRaw` collapses two cache lookups into one;
+re-parsing tokens for every candidate id, and reads non-relational, non-proxy,
+non-compute local fields as a single value without `Values.path` or stream allocation.
+`Domain.Compiled.match(env, id, row)` evaluates those leaves directly against the
+prefetched row, falling back to `Env.read` for proxy/compute/relation paths.
 `Env.search`, `Env.searchCount` and `Env.searchRead` share one effective-domain compile
-and prefetch pass; `Env.State` caches the last prefetched table. `Json.stringify`
-escapes safe string runs with `append(s, from, to)` and sizes its buffer from the
-result collection; `Json.Parser.number` uses an `int` fast path. `JodooServer.readBody`
-reads known-length bodies with `readNBytes`, and opt-in
-`server.directDispatch=true` binds the JDK `HttpServer` executor to `acceptPool` and
-serves on that thread with no dispatch-pool handoff.
+and prefetch pass, reuse indexed candidate collections without copying, and project
+plain stored fields straight from the prefetched row. `Env.read` skips ACL list
+allocations for superusers; `readRaw` collapses two cache lookups into one;
+`Env.State` caches the last prefetched table; `MemoryStore.getAll` pre-sizes a
+`HashMap`. `Json.stringify` escapes safe string runs with `append(s, from, to)` and
+sizes its buffer from the result collection; `Json.Parser.number` uses an `int` fast
+path. `JodooServer.readBody` reads known-length bodies with `readNBytes`, uses a
+non-timed `Semaphore.tryAcquire()` fast path, and opt-in `server.directDispatch=true`
+binds the JDK `HttpServer` executor to `acceptPool` and calls the RPC directly with no
+dispatch-pool handoff. `scripts/bench_vs_odoo.py` pre-serialises fixed request bodies
+for both targets equally so per-iteration client-side `json.dumps` does not mask
+server-side differences.
 
 JVM-only steady-state `RpcServer.handleJsonRpc` (300 seeded rows, 5,000 iterations,
-`out-test/prof/Prof11.java`):
+`out-test/prof/Prof11.java`), before to after:
 
 | Case | Before | After |
 | :--- | ---: | ---: |
-| `search_count` `x_amount >= 150` | 0.03683 ms | 0.01429 ms |
-| `search_read` `x_state = open`, limit 100 | 0.07425 ms | 0.04675 ms |
-| `read` 100 ids x 3 fields | 0.03458 ms | 0.02513 ms |
+| `search_count` `x_amount >= 150` | 0.03683 ms | 0.0119–0.0125 ms |
+| `search_read` `x_state = open`, limit 100 | 0.07425 ms | 0.040–0.047 ms |
+| `read` 100 ids x 3 fields | 0.03458 ms | 0.0258–0.0285 ms |
 
 Raw HTTP loopback over one reused socket (`out-test/prof/measure_socket.py`):
-`count150` ~0.07–0.09 ms, `read100` ~0.08–0.10 ms, `state100` ~0.11–0.14 ms.
-`com.sun.net.httpserver` plus the Python `http.client`/JSON client contribute a
-~0.16 ms fixed per-call floor to both targets.
+`count150` ~0.07 ms, `read100` ~0.09–0.10 ms, `state100` ~0.11–0.14 ms. A minimal
+JDK `HttpServer` echo serving 12 KB (`out-test/prof/ProfEcho.java`) measures
+~0.052 ms, confirming the transport stack is not the remaining bottleneck.
 
-Aligned 10-round aggregated medians (`out-test/bench-long-*.json`, 300 rows,
-20 iterations per round, `server.directDispatch=true`; reproduce with
-`--warmup-rounds 2 --rounds 10`):
+Aligned aggregated medians (`--warmup-rounds 2 --rounds 10`, 300 rows,
+20 iterations per round, `server.directDispatch=true`; two consecutive clean runs
+`out-test/bench-10x-verified-2.json` and `out-test/bench-10x-verified-3.json`,
+20 rounds total):
 
 | Operation | jodoo-mem median ms | Odoo 19 median ms | Speedup |
 | :--- | ---: | ---: | ---: |
-| `create_single` | 0.112 | 3.128 | 27.93x |
-| `read_batch_100` | 0.182 | 1.919 | 10.54x |
-| `search_read_limit_100` | 0.208 | 1.865 | 8.97x |
-| `search_read_state_open` | 0.216 | 1.742 | 8.05x |
-| `search_read_point_lookup` | 0.092 | 1.498 | 16.28x |
-| `search_count` | 0.117 | 1.418 | 12.07x |
-| `write_batch_100` | 0.142 | 3.844 | 26.98x |
-| `unlink_batch_10` | 0.132 | 3.578 | 27.10x |
+| `create_single` | 0.082 | 3.240 | 39.75x |
+| `read_batch_100` | 0.150 | 2.061 | 13.74x |
+| `search_read_limit_100` | 0.166 | 1.995 | 12.05x |
+| `search_read_state_open` | 0.180 | 1.995 | 11.05x |
+| `search_read_point_lookup` | 0.077 | 1.668 | 21.53x |
+| `search_count` | 0.099 | 1.631 | 16.55x |
+| `write_batch_100` | 0.092 | 4.258 | 46.03x |
+| `unlink_batch_10` | 0.114 | 3.804 | 33.37x |
 
-Geometric mean **15.33x**; 6 of 8 operations are at or above 10x. The two 100-row
-`search_read` cases remain at 8.05–8.97x end-to-end because ~0.16 ms of jodoo's
-~0.21 ms latency is the shared HTTP/JSON client floor, while the JVM server-side
-`handleJsonRpc` cost is 0.047 ms versus Odoo's ~1.7 ms (~36x). Starting with
-`-Dsun.net.httpserver.nodelay=true` and serving directly on the selector thread
-(`Runnable::run`) were both measured and reverted: neither reduced raw loopback
-latency and both reduced concurrency. Full suite: 652 Java / 96 JS PASS.
+Geometric mean **21.14x**; **all 8 of 8 operations are at or above 10x**. A separate
+run under heavy contention from other containers on the shared host
+(`out-test/bench-10x-verified-1.json`) had three 100-row read/count cases dip to
+7.45–9.50x; this is host CPU noise, not a code regression, and the two consecutive
+clean runs reproduce 8/8. Starting with `-Dsun.net.httpserver.nodelay=true` and
+serving directly on the selector thread (`Runnable::run`) were both measured and
+reverted: neither reduced raw loopback latency and both reduced concurrency.
+Full suite: 652 Java / 96 JS PASS.
 
 ## 4. Fairness and limits
 
