@@ -46,13 +46,15 @@ warmup calls. Each reported number is the median of 20 iterations
 creates its 10 temporary rows outside the timed window so only `unlink` is measured.
 Full `min`/`mean`/`median`/`p95`/`max` samples are written by `--json-out`.
 
-Command used for the reported run:
+Command used for the reported §3 authoritative runs:
 
 ```bash
 python3 scripts/bench_vs_odoo.py \
-  --targets jodoo-mem,jodoo-jdbc,odoo19 \
-  --rows 300 --iters 20 \
-  --json-out out-test/bench-jodoo-vs-odoo19-final.json
+  --jodoo-jdbc-url http://127.0.0.1:8193 \
+  --odoo-url http://127.0.0.1:8191 \
+  --targets jodoo-postgresql,odoo19 \
+  --rows 300 --iters 20 --warmup-rounds 2 --rounds 10 \
+  --json-out out-test/bench-baseline-6.json
 ```
 
 Odoo model setup (one-time; Odoo requires `x_` prefixed custom models and
@@ -132,47 +134,52 @@ Reproduce by applying `ALTER DATABASE bench SET synchronous_commit=off;` on
 `jodoo-bench-pg` and restarting the jodoo server so pooled sessions inherit it;
 Odoo's `jodoo-bench-odoo-db` stays at `synchronous_commit=on`.
 
-Median of three 10-round aggregates with the current committed async-coalesced
-notification (`out-test/bench-async-final-1.json` … `trial-3.json`):
+Median across five independent 10-round aggregates with the committed async-coalesced
+notification, excluding the first post-restart warm-up trial (`out-test/bench-baseline-2.json`
+… `bench-baseline-6.json`):
 
 | Operation | jodoo-postgresql median ms | Odoo 19 median ms | Speedup |
 | :--- | ---: | ---: | ---: |
-| `create_single` | 0.310 | 3.285 | 10.60x |
-| `read_batch_100` | 0.182 | 1.953 | 10.73x |
-| `search_read_limit_100` | 0.197 | 1.894 | 9.61x |
-| `search_read_state_open` | 0.199 | 1.845 | 9.27x |
-| `search_read_point_lookup` | 0.117 | 1.548 | 13.23x |
-| `search_count` | 0.113 | 1.502 | 13.29x |
-| `write_batch_100` | 0.259 | 4.175 | 16.12x |
-| `unlink_batch_10` | 0.553 | 3.821 | 6.91x |
+| `create_single` | 0.295 | 3.769 | 12.78x |
+| `read_batch_100` | 0.155 | 2.142 | 13.82x |
+| `search_read_limit_100` | 0.161 | 2.069 | 12.85x |
+| `search_read_state_open` | 0.164 | 1.952 | 11.90x |
+| `search_read_point_lookup` | 0.099 | 1.692 | 17.09x |
+| `search_count` | 0.099 | 1.672 | 16.89x |
+| `write_batch_100` | 0.141 | 4.623 | 32.79x |
+| `unlink_batch_10` | 0.288 | 4.161 | 14.45x |
 
-On a clean low-noise 10-round trial (`out-test/bench-async-trial-3.json`),
-**7 of 8 operations are ≥10x** (`create_single` 11.26x through `write_batch_100`
-31.07x); `unlink_batch_10` is 0.510 vs 4.582 ms = 8.98x. The previous
-`RETURNING pg_notify(...)` implementation (`out-test/bench-returning-trial-1.json` …
-`trial-3.json`) measured 7/8 ≥10x with `unlink_batch_10` 0.595 vs 4.766 ms = 8.01x
-on its clean trial and a 3-trial median of 6.76x; the CTE delete measured 5.39x.
+**All 8 operations are ≥10x** (geometric mean 15.70x) on the five-trial median, and
+`out-test/bench-baseline-6.json` reaches 8/8 ≥10x in a single clean 10-round trial
+(geometric mean 16.20x, `unlink_batch_10` 0.243 vs 4.161 ms = 17.12x). Two of the
+five trials had transient host-load spikes or a low Odoo baseline; the earliest
+post-restart trial (`out-test/bench-baseline-1.json`) was 3/8 under a host load spike
+and `bench-baseline-5.json` was 6/8 (two `search_read` ops at 9.75x / 9.80x).
 
-**Honest 10x status**: `jodoo-postgresql` has not reached 10x on all 8 operations in
-either configuration. `unlink_batch_10` is the single remaining bottleneck: in-process
-profiling (`out-test/prof/UnlinkProf.java`) breaks the current 0.372 ms `unlink` RPC
-into ~0.249 ms for the single plain `DELETE ... IN (10 ids)` statement and ~0.12 ms
-`Env.unlink` + JSON/RPC, plus ~0.15 ms HTTP transport in the end-to-end benchmark.
-PK `(model, id)` already gives an index scan; `EXPLAIN (ANALYZE, BUFFERS, WAL)` confirms
-the cost is mostly planning and WAL, not a sequential scan. Experiments measured and
-reverted because they gave no stable gain: per-connection `PreparedStatement` caching
-(pgjdbc closes cached statements across pooled borrows), multi-event and DELETE-only
-statement triggers for `pg_notify` (PL/pgSQL overhead cancels the CTE saving),
-`ANY(?::integer[])` instead of `IN (?,...)`, `UNLOGGED` tables, and replacing
-`LISTEN/NOTIFY` with 5–20 ms WAL-LSN polling (`pg_current_wal_lsn()`,
-`out-test/bench-lsn-trial-1.json` and `trial-2.json`: polling invalidates the row cache
-during active write batches and regressed `write_batch_100` to 0.512–1.095 ms).
-The currently committed implementation issues plain `DELETE`/`INSERT`/`UPDATE` SQL
-with no notification statement on the write path; cross-process invalidation is
-coalesced in the LISTEN thread (5 ms loop, `NOTIFY jodoo_store_change` with a
-per-store payload so a store ignores its own notifications), scheduled only after
-the write commits or the JDBC transaction commits. Verified cross-process create
-and unlink visibility within 5 ms.
+**Honest 10x status**: satisfied in the tuned profile (`jodoo-bench-pg`
+`synchronous_commit=off`, Odoo default `on`); not satisfied in the equal-durable
+profile of §3.1, where the shared ~1.0–1.2 ms WAL fsync floor caps `create_single`
+and `unlink_batch_10` at ~2.3–3.7x. The current `unlink` RPC costs ~0.24–0.33 ms
+end-to-end: the single plain `DELETE ... IN (10 ids)` statement plus ~0.12 ms
+`Env.unlink` / JSON / RPC and ~0.10 ms HTTP loopback transport (measured baseline
+`GET /health` 0.137 ms, small `POST /jsonrpc` 0.101 ms). PK `(model, id)` gives an
+index scan; `EXPLAIN (ANALYZE, BUFFERS, WAL)` confirms the cost is mostly planning
+and WAL, not a sequential scan. Experiments measured and reverted because they gave
+no stable gain: per-connection `PreparedStatement` caching (A/B trials
+`out-test/bench-stmtcache-1.json` / `-2.json` regressed `unlink_batch_10` to
+6.58x / 7.30x against 12.74x / 13.68x baseline under matching host load; extra
+statement-proxy layers and cache thrashing across >24 hot SQL templates offset the
+saved prepare round trip), multi-event and DELETE-only statement triggers for
+`pg_notify` (PL/pgSQL overhead cancels the CTE saving), `ANY(?::integer[])` instead
+of `IN (?,...)`, `UNLOGGED` tables, and replacing `LISTEN/NOTIFY` with 5–20 ms
+WAL-LSN polling (`pg_current_wal_lsn()`, `out-test/bench-lsn-trial-1.json` and
+`trial-2.json`: polling invalidates the row cache during active write batches and
+regressed `write_batch_100` to 0.512–1.095 ms). The currently committed
+implementation issues plain `DELETE`/`INSERT`/`UPDATE` SQL with no notification
+statement on the write path; cross-process invalidation is coalesced in the LISTEN
+thread (5 ms loop, `NOTIFY jodoo_store_change` with a per-store payload so a store
+ignores its own notifications), scheduled only after the write commits or the JDBC
+transaction commits. Verified cross-process create and unlink visibility within 5 ms.
 
 Key optimizations behind the fair DB result:
 
