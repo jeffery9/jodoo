@@ -24,17 +24,28 @@ Recommendations are prioritized along three dimensions rather than by feature co
 
 | ID | Recommendation | Category | Priority | Status | Primary Evidence | Disruptiveness |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Performance** | | | | | | |
 | R13 | Eliminate per-RPC `Env.bootstrap` full-store default/compute scans on `JdbcStore` | Performance | P0 | Closed | `BENCHMARK.md` §3 (45–342x JDBC speedup); `BootstrapLedger.java`, `Env.java`, `Store.java`, `JdbcStore.java` | Low–Medium |
 | R1 | Make `Store` rows immutable / copy-on-write and remove full-row copies on reads | Performance | P0 | Closed | `Store.java` `getField`/`immutableRows`, `MemoryStore.java`, `Env.java` COW writes, `StoreCrudTest.immutableRowsAndGetField` / `undoWithImmutableRows`, `BENCHMARK.md` §3 | Low |
 | R2 | Precompute required-field sets, proxy edges, and incoming-reference tables into `Registry` | Performance | P0 | Closed | `Registry.java` `buildWriteTimeTables`; `EvolutionTest.precomputedWriteTimeTablesTrackGenerations`; `BENCHMARK.md` | Low |
 | R3 | Add lightweight `(model, field)` indexes to replace full-table `search` scans | Performance | P1 | Closed | `Store.java` `indexField`/`indexLookup`/`indexKey`, `MemoryStore.java`, `Domain.java` `candidates`, `Env.java` `candidateIds`, `ExprDomainTest.indexedDomainCandidates`, `BENCHMARK.md` §3 | Medium |
-| R4 | Push domain / `rank` / `order` down to SQL in `JdbcStore` | Performance | P1 | Partially addressed | `JdbcStore.java` `indexLookup`/`indexLookupAny`, `Store.java` `indexLookupAny`, `Env.java` `unlinkCascade`, `ConnectionPoolTest.jdbcFieldIndexPushdown`/`jdbcBatchedCascadeLookup`, `BENCHMARK.md` §3 | Medium |
+| R4 | Push domain / `rank` / `order` down to SQL in `JdbcStore` | Performance | P1 | Partially addressed | `JdbcStore.java` `indexLookup`/`indexLookupAny`, `Store.java` `indexLookupAny`, `Env.java` `candidateRows`/`unlinkCascade`, `ConnectionPoolTest.jdbcFieldIndexPushdown`/`jdbcBatchedCascadeLookup`, `BENCHMARK.md` §3 | Medium |
 | R5 | Merge incremental declarations for the same model in `dynamicDefs`, or implement incremental `compose` | Performance | P2 | Partially addressed | `RegistryManager.mergeExtension`/`isCurrent`/`requireCurrent`, `BootstrapLedger` weak generation keys, `EvolutionTest.mergedDynamicDeclarations`/`oldGenerationLifecycleBoundary` | Medium |
+| **Database layer and Odoo runtime compatibility** | | | | | | |
+| R14 | Odoo `decimal.precision` (`dp`) and rounded numeric / monetary fields | DB compatibility | P1 | Open | `FieldType.java` (no `MONETARY`, no `digits`), `FieldDef.java`, `Values.java`; `AGENTS.md` §5 | High |
+| R15 | Odoo-style DB cursor (`sql_db.Cursor`) over `ConnectionPool` | DB layer | P1 | Open | `ConnectionPool.java`, `PooledConnection.java`, `JdbcStore.java`, `features/sql_injection.feature` | Medium |
+| R16 | Test-only connection pool and test cursor (`TestCursor` savepoint/rollback semantics) | DB layer | P1 | Open | `ConnectionPool.java`, `PoolConfig.java`, `JdbcStore.JdbcTx`, `test/jodoo/core/runtime/FakeJdbc.java` | Low–Medium |
+| R19 | Multiple databases with per-DB `RegistryManager` / `Store` and `db_name` / `db_list` | DB layer | P2 | Open | `ServerConfig.java`, `host/JodooServerMain.java`, `JdbcStore.java`, `RegistryManager.java` | High |
+| R20 | `dbfilter` database selection and HTTP database routing | DB layer | P2 | Open | `ServerConfig.java`, `JodooServer.java`, `RpcServer.java`, `AGENTS.md` §5 | High |
+| **Semantics** | | | | | | |
 | R6 | Complete cross-model dot-path dependency triggering | Semantics | P1 | Closed | `Registry.java` `addCrossTriggers`/`addRankEdges`; `features/orm.feature`; `ComputeDependencyTest.java` | Low |
+| R17 | Transient models (`TransientModel`, `_transient`, expiration and vacuum) | Semantics | P1 | Open | `ModelDef.java`, `Env.java`, `ResDefs.java` (wizard models without transient lifecycle), `AGENTS.md` §5 | Medium |
 | R7 | Synchronize inverse sides of `MANY2MANY` relations | Semantics | P2 | Closed | `Env.java` `syncMany2ManyInverse`, `features/orm.feature`, `OrmBddTest.ormSymmetricMany2ManyInverse` | Medium |
 | R8 | Apply `ondelete` cascading cleanup of user data on module uninstall | Semantics | P2 | Closed | `ModuleManager.java` `uninstall`, `features/modules.feature`, `ModulesBddTest.uninstallPropagatesOndeleteToExternalReferences` | Medium |
 | R9 | Define the insertion point and boundaries for ACL / record rules | Semantics | P2 | Closed | `AGENTS.md` §3 invariant 22; `features/access_control.feature`; `AclService.java`, `AccessControlBddTest.java`, `AclServiceTest.java` | High |
 | R10 | Define cooperative semantics between `Env` and JDBC transactions | Semantics | P2 | Partially addressed | `Store.Tx`/`openTransaction`, `Env.begin`/`commit`/`rollback`, `JdbcStore.JdbcTx` + atomic `INSERT ... ON CONFLICT ... RETURNING` sequence, record/sequence upserts and `rev`-guarded optimistic writes, `ConnectionPool`/`PooledConnection`, `features/orm.feature`, `ConnectionPoolTest.jdbcTransactionIsolationWithEnv`, `OrmBddTest.ormJdbcTransactionBoundary`/`ormCrossProcessJdbcSequence`/`ormJdbcRevisionConflict` | High |
+| R18 | Multi-company defaults, `allowed_company_ids`, and company-aware ACL / record rules | Semantics | P2 | Open | `Env.java` `CallContext`, `AclService.java` (`user.company_id.id`, `company_ids`), `CompanyService.java`, `UserService.java` | High |
+| **Engineering** | | | | | | |
 | R11 | Complete the target package migration in `AGENTS.md` §6.1 and remove transitional bidirectional coupling | Engineering | P2 | Closed | `AGENTS.md` §6.1; empty `src/jodoo/core/` root; dependency-free `store`/`config` leaves; `meta.Call`/`meta.CallContext`/`meta.ServerActionHandler`/`meta.BootstrapLedger` SPIs; `http.RegistryPresets`; 0 inter-package cycles verified by import audit | Medium |
 | R12 | Add repeatable in-repo performance regression cases (mechanism document set complete) | Engineering | P3 | Closed | `PerformanceRegressionTest.java`, `TestSuite.java`, `BENCHMARK.md`, `scripts/bench_vs_odoo.py`; `docs/README.md` §3 empty | Low |
 
@@ -97,7 +108,48 @@ The architecture itself is not the bottleneck: a 1-layer method call takes **44 
 
 ---
 
-## 3. Semantic Gap Recommendations (P1–P2)
+## 3. Database Layer and Odoo Runtime Compatibility (P1–P2)
+
+These items close Odoo 19 runtime contracts that the current core does not provide. All are **Open recommendations** and must follow the unified gates in §7; none is a verified capability.
+
+### R14 Odoo `decimal.precision` (`dp`) and Rounded Numeric Fields (P1, Open)
+
+- **Current state**: `FieldType` has `INTEGER` and `FLOAT` but no `MONETARY`; `FieldDef` has no `digits` / precision-name attribute, and `Values` casts `FLOAT` to raw `double`. There is no `decimal.precision` model, no `get_precision(name)` service, and no `float_round` / quantize step on write or compute.
+- **Recommendation**: declare Odoo's `decimal.precision` model (`name` unique, `digits` integer, standard named precisions such as `Product Price`, `Product Unit of Measure`, `Account`, `Currency`, `Stock`, `Time`), expose a `decimal.precision.get_precision` / `get_precision(name, digits=...)` semantic RPC plus an internal `PrecisionService`, add `digits` (inline `(total, decimal)` or named precision) to `FieldDef`, and round `FLOAT`/`MONETARY` values on `create`/`write` and computed-field assignment using Odoo's half-up rounding semantics with `BigDecimal` (no binary floating-point drift).
+- **Constraints**: pure JDK (`BigDecimal` / `RoundingMode.HALF_UP`), no Python runtime; precision changes must not retroactively rewrite stored rows (Odoo rounds at write/compute time); keep `Values.num` / `Domain.eq` numeric comparisons consistent with rounded values and `PerformanceRegressionTest.jdbcAndMemoryDomainEquivalence` green.
+- **Acceptance**: `.feature` scenarios for named precision lookup, missing-precision fallback, `digits` validation, half-up rounding on create/write/compute, `MONETARY` field `digits` resolution against `currency_id` precision, and unchanged `generation` on invalid precision; Java BDD cases registered in `TestSuite.CLASSES`.
+
+### R15 Odoo-Style DB Cursor (`sql_db.Cursor`) (P1, Open)
+
+- **Current state**: `ConnectionPool.borrow()` hands raw `java.sql.Connection` proxies to `JdbcStore`; there is no Odoo-style `cr` cursor abstraction with `execute`, `fetchone`, `fetchall`, `dictfetchall`, `mogrify`, `rowcount`, `autocommit`, `close`, nor a cursor-bound `Env.cr` handle.
+- **Recommendation**: add a `Cursor` facade in `jodoo.core.store` over a borrowed `Connection` implementing Odoo's `sql_db.Cursor` contract (parameterised SQL only, `dictfetchall` returning `Map<String, Object>` keyed by column label, `mogrify` for safe literal inspection, `rowcount`, `autocommit`, `close` returning the connection to the pool), expose `Env.cr` / `CallContext.cr` for addon-level SQL, and bind cursor lifetime to the `Env` transaction boundary (`Store.Tx`) so `cursor.close()` never bypasses `Env` undo/commit coordination.
+- **Constraints**: invariant 9 (`Store` implementations do not define transaction boundaries outside `Env`) and `features/sql_injection.feature` (hostile values remain bound parameters, fixed SQL allowed only via the existing whitelist); direct cursor writes must be declared outside `Env` cache consistency or routed through `Env` invalidation so `JdbcStore` read cache never serves stale rows.
+- **Acceptance**: `.feature` scenarios for `execute`/`fetchone`/`fetchall`/`dictfetchall`/`rowcount`/`mogrify`, pool return on `close`, fatal SQLState eviction, SQL-injection rejection, and cache invalidation after direct cursor writes; `FakeJdbc` support for the new cursor calls plus full `./run-tests.sh` PASS.
+
+### R16 Test-Only Connection Pool and Test Cursor (P1, Open)
+
+- **Current state**: `ConnectionPool` with `PoolConfig` is production-only; `test/jodoo/core/runtime/FakeJdbc.java` emulates SQL but tests have no Odoo-style `TestCursor` (one pinned connection, nested savepoints, rollback at test teardown) and no test-scoped pool that guarantees zero cross-test leakage.
+- **Recommendation**: add a test-scoped `ConnectionPool` factory / `TestCursor` implementation in `test/` (never in production `src/`) that pins one connection per test case, opens a transaction on first `execute`, uses `SAVEPOINT` / `ROLLBACK TO SAVEPOINT` for nested `with cursor.savepoint()`, and rolls back the outer transaction on teardown so the database returns to its exact pre-test state; expose a `TestCursor` implementing the R15 `Cursor` API so unit/BDD tests can exercise addon SQL deterministically against either `FakeJdbc` or real PostgreSQL.
+- **Constraints**: must not open network connections or require PostgreSQL for the default `./run-tests.sh` run; real-DB test pool is opt-in behind an explicit JDBC URL; no test helpers under production `src/` (`AGENTS.md` §4.1).
+- **Acceptance**: tests asserting nested savepoint rollback, outer teardown rollback, zero row leakage between two consecutive tests, pool connection count pinned to 1, and compatibility with `Env.inTransaction` / `JdbcStore` cache invalidation.
+
+### R19 Multiple Databases (P2, Open)
+
+- **Current state**: `ServerConfig` has no `dbName`/`dbList`; `host/JodooServerMain.java` constructs one `ConnectionPool`, one `JdbcStore`, one `RegistryManager`, one `RpcServer` and one `JodooServer` bound to a single `--jdbc-url`.
+- **Recommendation**: introduce a database catalog (`db_name`, `db_list`, `db_exists`, `db_create`, `db_drop` over PostgreSQL `pg_database` and template database cloning) and a per-database runtime holder (`RegistryManager` + `Store` + `BootstrapLedger` + `ModuleManager` keyed by database name), with request-scoped database resolution from HTTP/RPC context and an explicit pool per database bounded by `ServerConfig`.
+- **Constraints**: invariant 5 (zero third-party runtime dependencies, pure JDK JDBC), invariant 9 (`Env` still owns transaction boundaries), `SqlInjectionBddTest` database-name validation (identifier allowlist, no string interpolation of hostile db names), cross-VM `LISTEN/NOTIFY` invalidation scoped to the database connection, and no shared mutable `RegistryManager` state across databases.
+- **Acceptance**: `.feature` scenarios for `db_list`/`db_exists`/`db_create`/`db_drop`, two isolated databases with distinct modules and rows, invalid/hostile db names rejected, per-database pool isolation, and unchanged single-database startup behaviour.
+
+### R20 `dbfilter` Database Selection and HTTP Routing (P2, Open)
+
+- **Current state**: `RpcServer` and `JodooServer` have no database selection stage; the single configured database is implicit for every request.
+- **Recommendation**: implement Odoo's `dbfilter` regex configuration (`db_filter` in `ServerConfig`, default `^.*$`, matching against `db_list`), database selector endpoint (`/web/database/list`, `/web/database/selector`) and session/request database binding (`db` parameter or cookie), so `/web`, `/jsonrpc` and `/web/dataset/*` resolve the correct database holder from R19 before `Env.bootstrap`; reject unmatched and non-existent database names with a deterministic error.
+- **Constraints**: regex must be compiled once and bounded to prevent ReDoS; database names must pass the R19 identifier allowlist before registry lookup; no session bypass of `dbfilter`; `AGENTS.md` §5 HTTP/session boundary remains explicit (no authentication added implicitly).
+- **Acceptance**: `.feature` scenarios for `dbfilter` allow/deny patterns, multi-db selector, per-request `db` routing to isolated registries and stores, invalid/hostile db names rejected, and single-db compatibility when `db_name` is pinned.
+
+---
+
+## 4. Semantic Gap Recommendations (P1–P2)
 
 Remaining gaps below are explicitly documented in `AGENTS.md` §5. R6 and R9 are closed and retained here as completed baselines. The recommended sequence is "close the boundaries of already-declared contracts first, then introduce new security/transaction semantics".
 
@@ -105,6 +157,13 @@ Remaining gaps below are explicitly documented in `AGENTS.md` §5. R6 and R9 are
 
 - **Implemented state**: `Registry.addCrossTriggers` and `addRankEdges` parse multi-hop `m2o` dotted `depends` paths such as `partner_id.name`, register reverse `m2o` cross-triggers and rank edges, and reject dependency cycles during `Registry.compose`; onchange evaluation of dotted paths is also covered.
 - **Evidence**: `features/orm.feature` ("Computed fields follow dotted dependencies across related models"), `features/webclient.feature` (onchange dotted paths), `ComputeDependencyTest.java`, `ComputeConstraintTest.java`.
+
+### R17 Transient Models (`TransientModel`) (P1, Open)
+
+- **Current state**: `ModelDef` has no `_transient` flag; `ResDefs` declares wizard models such as `change.password.wizard` and `change.password.user` as ordinary models with no automatic record expiration or vacuum.
+- **Recommendation**: add `ModelDef.transient` (`_transient = true`, `transient_max_hours` / `transient_max_count` properties), give transient models Odoo's relaxed access rules (any user may create/read/write/unlink their transient rows while keeping `AclService` invariant 22 explicit rather than implicit), and add an `ir.cron` / `Store`-level vacuum that deletes rows older than `transient_max_hours` and enforces `transient_max_count` per model through `Env.unlink` so `ondelete` cascades and undo semantics stay intact.
+- **Constraints**: transient rows still live in the generic `Store` (no per-model tables); vacuum must run through `Env` so `JdbcStore` cache and `LISTEN/NOTIFY` invalidation stay coherent; wizard models in `ResDefs` must be explicitly opted in, not silently reclassified.
+- **Acceptance**: `.feature` scenarios for `_transient` declaration and meta-model projection, age/count-based vacuum with `ondelete` propagation, rollback on failed vacuum, and concurrent normal-model isolation; Java BDD cases registered in `TestSuite.CLASSES`.
 
 ### R7 Symmetric `MANY2MANY` Inverse Synchronization (Closed)
 
@@ -131,9 +190,16 @@ Remaining gaps below are explicitly documented in `AGENTS.md` §5. R6 and R9 are
 - **Evidence**: `features/orm.feature` ("JDBC transactions commit and roll back atomically with the Env undo boundary", "JDBC id allocation stays atomic across independent stores sharing one database"), `ConnectionPoolTest.jdbcTransactionIsolationWithEnv` (cross-connection isolation, nested commit depth, constraint rollback, fatal-connection recovery), `OrmBddTest.ormJdbcTransactionBoundary`/`ormCrossProcessJdbcSequence`/`ormJdbcRevisionConflict` (40 concurrent ids across two stores/pools, 0 duplicates, no gaps beyond one rolled-back allocation); full suite 650 Java / 96 JS PASS.
 - **Remaining**: transaction-start snapshot version tracking / `SELECT ... FOR UPDATE` row locking for long-running cross-process transactions; current revision capture happens immediately before each row write, so id allocation, row upserts and short-window write conflicts are already atomic.
 
+### R18 Multi-Company Semantics (P2, Open)
+
+- **Current state**: `res.company` and `res.users.company_id` / `company_ids` exist with `CompanyService` and `UserService` consistency rules; `AclService.domain_force` already substitutes `user.company_id.id`, `user.company_id` and `company_ids` from `CallContext`. There is no `allowed_company_ids` context, no company-aware default on `create` (Odoo `default_get` picks the user's current company), and no company-switch validation against `res.users.company_ids`.
+- **Recommendation**: add `allowed_company_ids` to `CallContext` / RPC `context`, validate that it is a non-empty subset of the caller's `company_ids`, default `company_id` on company-bound models from the context's first allowed company, enforce `check_company` consistency for `company_id` references on `create`/`write`, and make `AclService` record-rule evaluation use `allowed_company_ids` consistently with `user.company_id.id` and `company_ids`.
+- **Constraints**: no implicit permission filtering outside `AclService` (invariant 22); `Env.sudo()` and `uid == 1` bypass must remain explicit; superuser/admin company switching must not weaken `ir.model.access` or `ir.rule` semantics; `ResDefs` and `AclService` tests must stay green.
+- **Acceptance**: `.feature` scenarios for company-defaulted creation, rejected cross-company reference, `allowed_company_ids` subset validation, company switch changing `domain_force` results, `sudo()` bypass, and unchanged generation on failure; Java BDD cases registered in `TestSuite.CLASSES`.
+
 ---
 
-## 4. Engineering Recommendations (P2–P3)
+## 5. Engineering Recommendations (P2–P3)
 
 ### R11 Target Package Migration and Coupling Removal (P2, Closed)
 
@@ -149,7 +215,7 @@ Remaining gaps below are explicitly documented in `AGENTS.md` §5. R6 and R9 are
 
 ---
 
-## 5. Directions Explicitly Not Recommended
+## 6. Directions Explicitly Not Recommended
 
 The following directions conflict with the project's positioning or existing invariants and **are not evolution options**:
 
@@ -157,18 +223,18 @@ The following directions conflict with the project's positioning or existing inv
 2. **Serializing Java method bodies into the `ir.model*` meta-model**: violates invariant 11; compute rules should continue through the `Expr` DSL, and business methods are injected as in-process `Method` functions.
 3. **Writing business models such as sales/purchase/inventory into `src/jodoo/core/`**: violates invariant 6; `sale.order` in `Fixtures` is a test fixture only.
 4. **Bypassing `Env` to write `Store` directly or skipping the undo log for performance**: violates invariants 4, 6, and 9; indexes and query pushdown must remain consistent within the `Env` transaction boundary.
-5. **Adding implicit permission filtering to `Env` outside `AclService` and invariant 22**: would invalidate the semantic baseline of the existing 649 Java / 96 JS test cases and make it hard to prove that no bypass path exists.
+5. **Adding implicit permission filtering to `Env` outside `AclService` and invariant 22**: would invalidate the semantic baseline of the existing 652 Java / 96 JS test cases and make it hard to prove that no bypass path exists.
 
 ---
 
-## 6. Staged Rollout and Gates
+## 7. Staged Rollout and Gates
 
 | Stage | Content | Exit Criteria |
 | :--- | :--- | :--- |
-| Stage A (P0) | R13, R2, R1 (closed) | `Env.bootstrap` store-call count and JdbcStore per-RPC latency materially reduced in `docs/BENCHMARK.md`; read/write path magnitudes reduced; all existing 640 Java / 96 JS cases pass plus new concurrency, backfill, precomputation-consistency and immutable-row cases |
-| Stage B (P1) | R3, R12 (closed), R4 (partially addressed) | Domain-evaluation and SQL-pushdown equivalence comparisons pass, including `SqlInjectionBddTest` and `PerformanceRegressionTest.jdbcAndMemoryDomainEquivalence`; deterministic store-call regressions pass in `PerformanceRegressionTest.storeCallBounds` |
-| Stage C (P2) | R10, R5 (partially addressed); R11, R7, R8 (closed) | Each item starts with a `.feature` specification and invariant where needed, then follows the TDD red→green→refactor loop; package migration has 0 cycles and passes full regression |
-| Stage D (P3) | R12 (closed) | `docs/README.md` §3 stays empty and §2 registers the complete mechanism document set; repeatable performance-regression cases and `docs/BENCHMARK.md` remain current |
+| Stage A (P0, closed) | R13, R2, R1 | `Env.bootstrap` store-call count and JdbcStore per-RPC latency materially reduced in `docs/BENCHMARK.md`; 8/8 benchmark operations ≥10x in the tuned profile; read/write path magnitudes reduced; full `./run-tests.sh` PASS plus concurrency, backfill, precomputation-consistency and immutable-row cases |
+| Stage B (P1, closed + open) | R3, R12 (closed), R4 (partially addressed); **R14, R15, R16, R17 (open)** | Domain-evaluation and SQL-pushdown equivalence comparisons pass, including `SqlInjectionBddTest` and `PerformanceRegressionTest.jdbcAndMemoryDomainEquivalence`; deterministic store-call regressions pass in `PerformanceRegressionTest.storeCallBounds`; new P1 items each start with `.feature` scenarios plus TDD cases and full `./run-tests.sh` PASS |
+| Stage C (P2, closed + open) | R10, R5 (partially addressed); R11, R7, R8, R9 (closed); **R18, R19, R20 (open)** | Each item starts with a `.feature` specification and invariant where needed, then follows the TDD red→green→refactor loop; package migration has 0 cycles and passes full regression; multi-db and `dbfilter` keep single-db startup unchanged |
+| Stage D (P3, closed) | R12 (closed) | `docs/README.md` §3 stays empty and §2 registers the complete mechanism document set; repeatable performance-regression cases and `docs/BENCHMARK.md` remain current |
 
 **Unified gates** (following `AGENTS.md` §4.1):
 
@@ -179,7 +245,7 @@ The following directions conflict with the project's positioning or existing inv
 
 ---
 
-## 7. Evidence Index
+## 8. Evidence Index
 
 | Topic | Source |
 | :--- | :--- |
@@ -194,4 +260,5 @@ The following directions conflict with the project's positioning or existing inv
 | Three-layer access control | `AGENTS.md` §3 invariant 22, `src/jodoo/core/ir/AclService.java`, `features/access_control.feature`, `test/jodoo/core/bdd/AccessControlBddTest.java`, `test/jodoo/core/ir/AclServiceTest.java` |
 | Webclient, OWCS identity surfaces and security hardening | `addons/web/`, `src/jodoo/core/web/`, `features/webclient.feature`, `test/jodoo/core/bdd/WebClientBddTest.java`, `test/js/` |
 | Deterministic store-call bounds and JDBC/MemoryStore domain equivalence (R12) | `test/jodoo/core/perf/PerformanceRegressionTest.java`, `test/jodoo/core/test/TestSuite.java` |
+| Current baseline for R14–R20 (`decimal.precision`, cursor, test pool/cursor, transient models, multi-company, multi-database, `dbfilter`) | `src/jodoo/core/meta/FieldType.java`, `src/jodoo/core/meta/FieldDef.java`, `src/jodoo/core/meta/ModelDef.java`, `src/jodoo/core/config/ServerConfig.java`, `src/jodoo/core/store/ConnectionPool.java`, `src/jodoo/core/orm/Env.java`, `src/jodoo/core/ir/AclService.java`, `src/jodoo/core/res/CompanyService.java`, `src/jodoo/core/res/ResDefs.java`, `host/JodooServerMain.java`, `test/jodoo/core/runtime/FakeJdbc.java`, `features/sql_injection.feature` |
 | Verification entry point | `./run-tests.sh`, `features/*.feature`, `test/jodoo/core/bdd/*BddTest.java` |
