@@ -98,6 +98,15 @@ public final class JodooServer implements WorkerRole {
         try {
             http = HttpServer.create(new InetSocketAddress(config.host(), config.port()),
                     config.maxConnections());
+            if (config.directDispatch()) {
+                http.setExecutor(task -> {
+                    try { acceptPool.execute(task); }
+                    catch (RejectedExecutionException e) {
+                        // During drain the pool is shut down; still answer with 503 rather than drop the socket.
+                        new Thread(task, "jodoo-http-drain").start();
+                    }
+                });
+            }
             http.createContext("/jsonrpc", this::accept);
             http.createContext("/admin", this::accept);
             http.createContext("/health", this::accept);
@@ -174,6 +183,11 @@ public final class JodooServer implements WorkerRole {
         if (state.get() != State.RUNNING || !connections.tryAcquire()) {
             rejected.incrementAndGet();
             error(ex, 503, "server unavailable or connection limit reached");
+            return;
+        }
+        if (config.directDispatch()) {
+            try { serve(ex); }
+            finally { connections.release(); }
             return;
         }
         try {
@@ -290,7 +304,7 @@ public final class JodooServer implements WorkerRole {
             catch (IOException ignored) { }
         } finally {
             activeRequests.decrementAndGet();
-            synchronized (drainLock) { drainLock.notifyAll(); }
+            if (draining.get()) synchronized (drainLock) { drainLock.notifyAll(); }
         }
     }
 
@@ -341,19 +355,38 @@ public final class JodooServer implements WorkerRole {
     }
 
     private String readBody(HttpExchange ex, AtomicBoolean responded) throws IOException {
+        long size = -1;
         String declared = ex.getRequestHeaders().getFirst("Content-Length");
         if (declared != null) {
             try {
-                if (Long.parseLong(declared) > config.maxBodyBytes()) {
-                    error(ex, responded, 413, "request body too large");
-                    return null;
-                }
+                size = Long.parseLong(declared);
             } catch (NumberFormatException e) {
                 error(ex, responded, 400, "invalid Content-Length");
                 return null;
             }
+            if (size < 0) {
+                error(ex, responded, 400, "invalid Content-Length");
+                return null;
+            }
+            if (size > config.maxBodyBytes()) {
+                error(ex, responded, 413, "request body too large");
+                return null;
+            }
         }
         try (InputStream is = ex.getRequestBody()) {
+            if (size >= 0) {
+                if (size > Integer.MAX_VALUE) {
+                    error(ex, responded, 413, "request body too large");
+                    return null;
+                }
+                int len = (int) size;
+                byte[] buf = is.readNBytes(len);
+                if (buf.length != len) {
+                    error(ex, responded, 400, "incomplete request body");
+                    return null;
+                }
+                return new String(buf, StandardCharsets.UTF_8);
+            }
             byte[] buf = new byte[8192];
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             int total = 0;

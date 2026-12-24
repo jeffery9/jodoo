@@ -46,6 +46,8 @@ public final class Env implements Reader, CallContext {
         final Map<Registry.FieldKey, Expr.Node> compiled = new HashMap<>();
         /** Rows loaded by a batch prefetch; invalidated on every Env write or rollback. */
         final Map<String, Map<Integer, Map<String, Object>>> rows = new HashMap<>();
+        String lastModel;
+        Map<Integer, Map<String, Object>> lastTable;
         final List<Runnable> undo = new ArrayList<>();
         /** Optional store-level transaction bound to this undo-log boundary. */
         Store.Tx tx;
@@ -54,7 +56,13 @@ public final class Env implements Reader, CallContext {
 
         void beginBatch() { batchDepth++; }
 
-        void endBatch() { if (--batchDepth == 0) rows.clear(); }
+        void endBatch() {
+            if (--batchDepth == 0) {
+                rows.clear();
+                lastModel = null;
+                lastTable = null;
+            }
+        }
 
         boolean has(String model, int id) {
             Map<Integer, Map<String, Object>> table = rows.get(model);
@@ -62,12 +70,20 @@ public final class Env implements Reader, CallContext {
         }
 
         Map<String, Object> cached(String model, int id) {
-            Map<Integer, Map<String, Object>> table = rows.get(model);
+            Map<Integer, Map<String, Object>> table =
+                    model == lastModel || model.equals(lastModel) ? lastTable : rows.get(model);
             return table == null ? null : table.get(id);
         }
 
         void cache(String model, Map<Integer, Map<String, Object>> loaded) {
-            rows.computeIfAbsent(model, k -> new HashMap<>()).putAll(loaded);
+            if (loaded.isEmpty()) return;
+            Map<Integer, Map<String, Object>> table = rows.get(model);
+            if (table == null) {
+                table = loaded;
+                rows.put(model, table);
+            } else table.putAll(loaded);
+            lastModel = model;
+            lastTable = table;
         }
 
         void forget(String model, int id) {
@@ -304,11 +320,8 @@ public final class Env implements Reader, CallContext {
     @Override public Model model(String name) { return reg.model(name); }
 
     public Object readRaw(String model, int id, String field) {
-        if (state.has(model, id)) {
-            Map<String, Object> row = state.cached(model, id);
-            return row == null ? null : row.get(field);
-        }
-        return store.getField(model, id, field);
+        Map<String, Object> row = state.cached(model, id);
+        return row == null ? store.getField(model, id, field) : row.get(field);
     }
 
     /** Batched read of selected fields for several ids, preserving ACL, proxy and compute semantics. */
@@ -337,17 +350,19 @@ public final class Env implements Reader, CallContext {
     public Object read(String model, int id, String field) {
         Model m = reg.model(model);
         if (m == null || m.abstractModel) return null;
-        checkModel(model, "read");
-        checkFields(model, List.of(field), "read");
-        checkRecords(model, List.of(id), "read");
+        if (enforced()) {
+            checkModel(model, "read");
+            checkFields(model, List.of(field), "read");
+            checkRecords(model, List.of(id), "read");
+        }
         String[] proxy = m.proxyOf(field);
         if (proxy != null) {
             Object link = readRaw(model, id, proxy[1]);
             List<Integer> ids = Values.idsOf(link);
             return ids.isEmpty() ? null : sudo().read(proxy[0], ids.get(0), field);
         }
-        if (!field.equals("id") && !m.fields.containsKey(field)) return null;
         FieldDef f = m.fields.get(field);
+        if (f == null && !field.equals("id")) return null;
         if (f != null && f.compute != null && !f.store) {
             Expr.Node node = state.compiled.computeIfAbsent(new Registry.FieldKey(model, field),
                     k -> Expr.parse(f.compute));
@@ -638,11 +653,14 @@ public final class Env implements Reader, CallContext {
         Env evalEnv = sudo();
         state.beginBatch();
         try {
-            List<Integer> allIds = candidateIds(store, model, q, reg);
+            List<Object> eff = q.effectiveDomain(model, reg);
+            List<Integer> allIds = candidateIds(store, model, eff);
             prefetch(model, allIds);
+            Domain.Compiled compiled = Domain.compile(evalEnv, model, eff);
+            Domain.Compiled ruleCompiled = rule.isEmpty() ? null : Domain.compile(evalEnv, model, rule);
             List<Integer> matched = new ArrayList<>();
             for (int id : allIds)
-                if (q.match(evalEnv, model, id) && (rule.isEmpty() || Domain.match(evalEnv, model, id, rule)))
+                if (compiled.match(evalEnv, id) && (ruleCompiled == null || ruleCompiled.match(evalEnv, id)))
                     matched.add(id);
             return q.select(evalEnv, model, matched);
         } finally {
@@ -659,11 +677,14 @@ public final class Env implements Reader, CallContext {
         Env evalEnv = sudo();
         state.beginBatch();
         try {
-            List<Integer> allIds = candidateIds(store, model, q, reg);
+            List<Object> eff = q.effectiveDomain(model, reg);
+            List<Integer> allIds = candidateIds(store, model, eff);
             prefetch(model, allIds);
+            Domain.Compiled compiled = Domain.compile(evalEnv, model, eff);
+            Domain.Compiled ruleCompiled = rule.isEmpty() ? null : Domain.compile(evalEnv, model, rule);
             int count = 0;
             for (int id : allIds)
-                if (q.match(evalEnv, model, id) && (rule.isEmpty() || Domain.match(evalEnv, model, id, rule)))
+                if (compiled.match(evalEnv, id) && (ruleCompiled == null || ruleCompiled.match(evalEnv, id)))
                     count++;
             return count;
         } finally {
@@ -672,8 +693,8 @@ public final class Env implements Reader, CallContext {
     }
 
     /** Indexed equality candidates are a superset of domain matches; fall back to all ids. */
-    private static List<Integer> candidateIds(Store store, String model, Query q, Registry reg) {
-        Set<Integer> candidates = Domain.candidates(store, model, q.effectiveDomain(model, reg));
+    private static List<Integer> candidateIds(Store store, String model, List<Object> domain) {
+        Set<Integer> candidates = Domain.candidates(store, model, domain);
         return candidates == null ? store.ids(model) : new ArrayList<>(candidates);
     }
 
@@ -684,15 +705,29 @@ public final class Env implements Reader, CallContext {
     public List<Map<String, Object>> searchRead(String model, Query query, List<String> fields) {
         Model m = requireConcrete(model);
         checkModel(model, "read");
+        Query q = query == null ? Query.of() : query;
+        checkDomainFields(model, q.domain);
+        List<Object> rule = ruleDomain(model, "read");
         List<String> cols = fields == null || fields.isEmpty() ? m.fieldOrder() : fields;
         Set<String> visible = enforced() ? acl.visibleFields(this, model) : null;
         List<String> allowedCols = new ArrayList<>();
         allowedCols.add("id");
         for (String f : cols) if (visible == null || visible.contains(f)) allowedCols.add(f);
+        Env evalEnv = sudo();
         state.beginBatch();
         try {
-            List<Map<String, Object>> out = new ArrayList<>();
-            for (int id : search(model, query)) {
+            List<Object> eff = q.effectiveDomain(model, reg);
+            List<Integer> allIds = candidateIds(store, model, eff);
+            prefetch(model, allIds);
+            Domain.Compiled compiled = Domain.compile(evalEnv, model, eff);
+            Domain.Compiled ruleCompiled = rule.isEmpty() ? null : Domain.compile(evalEnv, model, rule);
+            List<Integer> matched = new ArrayList<>();
+            for (int id : allIds)
+                if (compiled.match(evalEnv, id) && (ruleCompiled == null || ruleCompiled.match(evalEnv, id)))
+                    matched.add(id);
+            List<Integer> selected = q.select(evalEnv, model, matched);
+            List<Map<String, Object>> out = new ArrayList<>(selected.size());
+            for (int id : selected) {
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("id", id);
                 for (String f : allowedCols) if (!f.equals("id")) row.put(f, read(model, id, f));

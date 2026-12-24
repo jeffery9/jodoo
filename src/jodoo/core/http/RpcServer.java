@@ -37,6 +37,7 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -246,7 +247,9 @@ public final class RpcServer {
             out.put("jsonrpc", "2.0");
             out.put("result", result);
             out.put("generation", env.reg.generation);
-            return new Reply(200, Json.stringify(out));
+            int capacity = result instanceof Collection<?> c
+                    ? (int) Math.min(65536L, Math.max(1024L, (long) c.size() * 80L)) : 256;
+            return new Reply(200, Json.stringify(out, capacity));
         } catch (Exception e) {
             return new Reply(400, Json.stringify(Map.of("error", String.valueOf(e.getMessage()))));
         }

@@ -1,5 +1,7 @@
 package jodoo.core.expr;
 
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.Model;
 import jodoo.core.store.Store;
 
 import java.util.Collection;
@@ -11,60 +13,140 @@ import java.util.regex.Pattern;
 
 /** Odoo-style prefix domain evaluator: & | ! plus [field, op, value]. */
 public final class Domain {
+    private static final int ANY_EQ = 0, NONE_EQ = 1, GT = 2, GE = 3, LT = 4, LE = 5,
+            ANY_IN = 6, NONE_IN = 7, ANY_LIKE = 8, NONE_LIKE = 9,
+            ANY_ILIKE = 10, NONE_ILIKE = 11, BOOL_OR_EQ = 12, UNSUPPORTED = -1;
+
     private Domain() {}
 
     public static boolean match(Reader env, String model, int id, List<Object> tokens) {
         if (tokens == null || tokens.isEmpty()) return true;
-        return parse(tokens, 0, env, model, id).value();
+        return compile(env, model, tokens).match(env, id);
     }
 
-    private static Res parse(List<Object> t, int pos, Reader env, String model, int id) {
+    /** Compiles a prefix domain once for repeated evaluation over many record ids. */
+    public static Compiled compile(Reader env, String model, List<Object> tokens) {
+        return new Compiled(tokens == null || tokens.isEmpty()
+                ? null : parseNode(env, model, tokens, 0).node());
+    }
+
+    public static final class Compiled {
+        private final Node root;
+        private Compiled(Node root) { this.root = root; }
+
+        public boolean match(Reader env, int id) {
+            return root == null || root.eval(env, id);
+        }
+    }
+
+    private interface Node { boolean eval(Reader env, int id); }
+    private record ResNode(Node node, int next) {}
+    private record And(Node a, Node b) implements Node {
+        public boolean eval(Reader env, int id) { return a.eval(env, id) && b.eval(env, id); }
+    }
+    private record Or(Node a, Node b) implements Node {
+        public boolean eval(Reader env, int id) { return a.eval(env, id) || b.eval(env, id); }
+    }
+    private record Not(Node a) implements Node {
+        public boolean eval(Reader env, int id) { return !a.eval(env, id); }
+    }
+
+    private static ResNode parseNode(Reader env, String model, List<Object> t, int pos) {
         if (pos >= t.size()) throw new IllegalArgumentException("unexpected end of domain");
         Object head = t.get(pos);
         if ("&".equals(head)) {
-            Res a = parse(t, pos + 1, env, model, id);
-            Res b = parse(t, a.next, env, model, id);
-            return new Res(a.value() && b.value(), b.next);
+            ResNode a = parseNode(env, model, t, pos + 1);
+            ResNode b = parseNode(env, model, t, a.next);
+            return new ResNode(new And(a.node(), b.node()), b.next());
         }
         if ("|".equals(head)) {
-            Res a = parse(t, pos + 1, env, model, id);
-            Res b = parse(t, a.next, env, model, id);
-            return new Res(a.value() || b.value(), b.next);
+            ResNode a = parseNode(env, model, t, pos + 1);
+            ResNode b = parseNode(env, model, t, a.next);
+            return new ResNode(new Or(a.node(), b.node()), b.next());
         }
         if ("!".equals(head)) {
-            Res a = parse(t, pos + 1, env, model, id);
-            return new Res(!a.value(), a.next);
+            ResNode a = parseNode(env, model, t, pos + 1);
+            return new ResNode(new Not(a.node()), a.next());
         }
         if (!(head instanceof Collection<?> leaf) || leaf.size() != 3)
             throw new IllegalArgumentException("invalid domain term: " + head);
         Object[] arr = leaf.toArray();
-        return new Res(leaf(env, model, id, String.valueOf(arr[0]), String.valueOf(arr[1]), arr[2]), pos + 1);
+        String field = String.valueOf(arr[0]);
+        String op = String.valueOf(arr[1]);
+        Model m = env.model(model);
+        FieldDef f = m == null || field.indexOf('.') >= 0 ? null : m.fields.get(field);
+        boolean simpleLocal = f != null && !f.type.isRelational();
+        return new ResNode(new Leaf(model, field, opKind(op), op, arr[2], simpleLocal), pos + 1);
     }
 
-    private static boolean leaf(Reader env, String model, int id, String field, String op, Object expected) {
-        List<Object> vals = Values.path(env, model, id, field);
-        return switch (op) {
-            case "=", "==" -> vals.stream().anyMatch(v -> eq(v, expected));
-            case "!=", "<>" -> vals.stream().noneMatch(v -> eq(v, expected));
-            case ">" -> vals.stream().anyMatch(v -> cmp(v, expected) > 0);
-            case ">=" -> vals.stream().anyMatch(v -> cmp(v, expected) >= 0);
-            case "<" -> vals.stream().anyMatch(v -> cmp(v, expected) < 0);
-            case "<=" -> vals.stream().anyMatch(v -> cmp(v, expected) <= 0);
-            case "in" -> vals.stream().anyMatch(v -> asList(expected).stream().anyMatch(e -> eq(v, e)));
-            case "not in" -> vals.stream().noneMatch(v -> asList(expected).stream().anyMatch(e -> eq(v, e)));
-            case "ilike" -> vals.stream().anyMatch(v -> like(v, expected, true, false));
-            case "not ilike" -> vals.stream().noneMatch(v -> like(v, expected, true, false));
-            case "like" -> vals.stream().anyMatch(v -> like(v, expected, false, false));
-            case "not like" -> vals.stream().noneMatch(v -> like(v, expected, false, false));
-            case "=?", "=ilike" -> !Values.bool(expected)
-                    || vals.stream().anyMatch(v -> eq(v, expected));
+    private record Leaf(String model, String field, int kind, String op,
+                        Object expected, boolean simpleLocal) implements Node {
+        public boolean eval(Reader env, int id) {
+            if (simpleLocal) {
+                Object v = env.read(model, id, field);
+                return matchOne(kind, op, v, null, expected);
+            }
+            return matchList(kind, op, Values.path(env, model, id, field), expected);
+        }
+    }
+
+    private static boolean matchList(int kind, String op, List<Object> vals, Object expected) {
+        boolean negated = kind == NONE_EQ || kind == NONE_IN
+                || kind == NONE_LIKE || kind == NONE_ILIKE;
+        for (Object v : vals) {
+            if (matchOne(kind, op, v, vals, expected) != negated) return !negated;
+        }
+        return negated;
+    }
+
+    /** With {@code vals == null} evaluates a single possibly-null local value. */
+    private static boolean matchOne(int kind, String op, Object v, List<Object> vals, Object expected) {
+        return switch (kind) {
+            case ANY_EQ -> v != null && eq(v, expected);
+            case NONE_EQ -> v == null || !eq(v, expected);
+            case GT -> v != null && cmp(v, expected) > 0;
+            case GE -> v != null && cmp(v, expected) >= 0;
+            case LT -> v != null && cmp(v, expected) < 0;
+            case LE -> v != null && cmp(v, expected) <= 0;
+            case ANY_IN -> v != null && contains(asList(expected), v);
+            case NONE_IN -> v == null || !contains(asList(expected), v);
+            case ANY_LIKE -> v != null && like(v, expected, false, false);
+            case NONE_LIKE -> v == null || !like(v, expected, false, false);
+            case ANY_ILIKE -> v != null && like(v, expected, true, false);
+            case NONE_ILIKE -> v == null || !like(v, expected, true, false);
+            case BOOL_OR_EQ -> !Values.bool(expected)
+                    || (vals == null ? v != null && eq(v, expected)
+                        : matchList(ANY_EQ, op, vals, expected));
             default -> throw new IllegalArgumentException("unsupported domain operator: " + op);
         };
     }
 
-    private static List<Object> asList(Object v) {
-        if (v instanceof Collection<?> c) return new java.util.ArrayList<>(c);
-        return List.of(v);
+    private static boolean contains(Collection<?> expected, Object v) {
+        for (Object e : expected) if (eq(v, e)) return true;
+        return false;
+    }
+
+    private static Collection<?> asList(Object v) {
+        return v instanceof Collection<?> c ? c : List.of(v);
+    }
+
+    private static int opKind(String op) {
+        return switch (op) {
+            case "=", "==" -> ANY_EQ;
+            case "!=", "<>" -> NONE_EQ;
+            case ">" -> GT;
+            case ">=" -> GE;
+            case "<" -> LT;
+            case "<=" -> LE;
+            case "in" -> ANY_IN;
+            case "not in" -> NONE_IN;
+            case "like" -> ANY_LIKE;
+            case "not like" -> NONE_LIKE;
+            case "ilike" -> ANY_ILIKE;
+            case "not ilike" -> NONE_ILIKE;
+            case "=?", "=ilike" -> BOOL_OR_EQ;
+            default -> UNSUPPORTED;
+        };
     }
 
     /** Odoo ilike/like: substring match, or SQL-style % and _ wildcards when present. */

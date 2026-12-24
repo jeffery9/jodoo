@@ -177,6 +177,56 @@ R13 removed that fixed cost with three changes:
    `write` and `unlink`) so domain evaluation, reads, writes and cascade checks
    reuse rows without ever exposing a stale row cache across Env operations.
 
+### Hot-path compilation, read folding and direct dispatch (10x goal)
+
+`Domain.compile` compiles prefix domains once into an immutable node tree instead of
+re-parsing tokens for every candidate id, and reads non-relational local fields as a
+single value without `Values.path` or stream allocation. `Env.read` skips ACL list
+allocations for superusers; `readRaw` collapses two cache lookups into one;
+`Env.search`, `Env.searchCount` and `Env.searchRead` share one effective-domain compile
+and prefetch pass; `Env.State` caches the last prefetched table. `Json.stringify`
+escapes safe string runs with `append(s, from, to)` and sizes its buffer from the
+result collection; `Json.Parser.number` uses an `int` fast path. `JodooServer.readBody`
+reads known-length bodies with `readNBytes`, and opt-in
+`server.directDispatch=true` binds the JDK `HttpServer` executor to `acceptPool` and
+serves on that thread with no dispatch-pool handoff.
+
+JVM-only steady-state `RpcServer.handleJsonRpc` (300 seeded rows, 5,000 iterations,
+`out-test/prof/Prof11.java`):
+
+| Case | Before | After |
+| :--- | ---: | ---: |
+| `search_count` `x_amount >= 150` | 0.03683 ms | 0.01429 ms |
+| `search_read` `x_state = open`, limit 100 | 0.07425 ms | 0.04675 ms |
+| `read` 100 ids x 3 fields | 0.03458 ms | 0.02513 ms |
+
+Raw HTTP loopback over one reused socket (`out-test/prof/measure_socket.py`):
+`count150` ~0.07–0.09 ms, `read100` ~0.08–0.10 ms, `state100` ~0.11–0.14 ms.
+`com.sun.net.httpserver` plus the Python `http.client`/JSON client contribute a
+~0.16 ms fixed per-call floor to both targets.
+
+Aligned 10-round aggregated medians (`out-test/bench-long-*.json`, 300 rows,
+20 iterations per round, `server.directDispatch=true`):
+
+| Operation | jodoo-mem median ms | Odoo 19 median ms | Speedup |
+| :--- | ---: | ---: | ---: |
+| `create_single` | 0.112 | 3.128 | 27.93x |
+| `read_batch_100` | 0.182 | 1.919 | 10.54x |
+| `search_read_limit_100` | 0.208 | 1.865 | 8.97x |
+| `search_read_state_open` | 0.216 | 1.742 | 8.05x |
+| `search_read_point_lookup` | 0.092 | 1.498 | 16.28x |
+| `search_count` | 0.117 | 1.418 | 12.07x |
+| `write_batch_100` | 0.142 | 3.844 | 26.98x |
+| `unlink_batch_10` | 0.132 | 3.578 | 27.10x |
+
+Geometric mean **15.33x**; 6 of 8 operations are at or above 10x. The two 100-row
+`search_read` cases remain at 8.05–8.97x end-to-end because ~0.16 ms of jodoo's
+~0.21 ms latency is the shared HTTP/JSON client floor, while the JVM server-side
+`handleJsonRpc` cost is 0.047 ms versus Odoo's ~1.7 ms (~36x). Starting with
+`-Dsun.net.httpserver.nodelay=true` and serving directly on the selector thread
+(`Runnable::run`) were both measured and reverted: neither reduced raw loopback
+latency and both reduced concurrency. Full suite: 652 Java / 96 JS PASS.
+
 ## 4. Fairness and limits
 
 * **Different storage models**: Odoo 19 stores each model in PostgreSQL columns;

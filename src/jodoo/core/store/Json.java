@@ -21,7 +21,11 @@ public final class Json {
     public static Map<String, Object> object(String s) { return (Map<String, Object>) parse(s); }
 
     public static String stringify(Object v) {
-        StringBuilder sb = new StringBuilder();
+        return stringify(v, 1024);
+    }
+
+    public static String stringify(Object v, int capacity) {
+        StringBuilder sb = new StringBuilder(Math.max(32, capacity));
         write(v, sb);
         return sb.toString();
     }
@@ -30,20 +34,23 @@ public final class Json {
         if (v == null) sb.append("null");
         else if (v instanceof String s) {
             sb.append('"');
-            for (int i = 0; i < s.length(); i++) {
+            int n = s.length();
+            int segment = 0;
+            for (int i = 0; i < n; i++) {
                 char c = s.charAt(i);
+                if (c >= 0x20 && c != '"' && c != '\\') continue;
+                if (i > segment) sb.append(s, segment, i);
                 switch (c) {
                     case '"' -> sb.append("\\\"");
                     case '\\' -> sb.append("\\\\");
                     case '\n' -> sb.append("\\n");
                     case '\r' -> sb.append("\\r");
                     case '\t' -> sb.append("\\t");
-                    default -> {
-                        if (c < 0x20) sb.append(String.format("\\u%04x", (int) c));
-                        else sb.append(c);
-                    }
+                    default -> sb.append(String.format("\\u%04x", (int) c));
                 }
+                segment = i + 1;
             }
+            if (segment < n) sb.append(s, segment, n);
             sb.append('"');
         } else if (v instanceof Number || v instanceof Boolean) sb.append(v);
         else if (v instanceof Map<?, ?> m) {
@@ -74,7 +81,11 @@ public final class Json {
         int i = 0;
         Parser(String s) { this.s = s; }
         void ws() { while (i < s.length() && Character.isWhitespace(s.charAt(i))) i++; }
-        char peek() { ws(); return i < s.length() ? s.charAt(i) : '\0'; }
+        char peek() {
+            if (i < s.length() && s.charAt(i) > ' ') return s.charAt(i);
+            ws();
+            return i < s.length() ? s.charAt(i) : '\0';
+        }
 
         Object value() {
             char c = peek();
@@ -153,12 +164,30 @@ public final class Json {
 
         Number number() {
             int start = i;
+            // Fast path for non-negative integer literals (the common case for id arrays).
+            long fast = 0;
+            boolean digits = false;
+            while (i < s.length()) {
+                char c = s.charAt(i);
+                if (c < '0' || c > '9') break;
+                fast = fast * 10 + (c - '0');
+                if (fast > Integer.MAX_VALUE) { i = start; fast = 0; break; }
+                digits = true;
+                i++;
+            }
+            if (digits && (i >= s.length() || isDelimiter(s.charAt(i)))) return (int) fast;
+            i = start;
             while (i < s.length() && "+-0123456789.eE".indexOf(s.charAt(i)) >= 0) i++;
             String t = s.substring(start, i);
             if (t.isEmpty()) throw new IllegalArgumentException("expected number at " + start);
             if (t.contains(".") || t.contains("e") || t.contains("E")) return Double.parseDouble(t);
             long v = Long.parseLong(t);
             return v >= Integer.MIN_VALUE && v <= Integer.MAX_VALUE ? (Number) (int) v : v;
+        }
+
+        private static boolean isDelimiter(char c) {
+            return c == ',' || c == ']' || c == '}' || c == ' ' || c == '\n'
+                    || c == '\r' || c == '\t';
         }
     }
 }
