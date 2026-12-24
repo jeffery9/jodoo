@@ -9,7 +9,7 @@ import jodoo.core.config.JodooConfig;
 import jodoo.core.http.JodooServer;
 import jodoo.core.http.ServerConfig;
 import jodoo.core.runtime.WorkerRole;
-import jodoo.core.runtime.WorkerSupervisor;
+import jodoo.core.http.WorkerSupervisor;
 import jodoo.core.test.After;
 import jodoo.core.test.Before;
 import jodoo.core.test.Fixtures;

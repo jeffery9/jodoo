@@ -137,7 +137,7 @@ Remaining gaps below are explicitly documented in `AGENTS.md` §5. R6 and R9 are
 
 - **Current state**: the flat `src/jodoo/core/` root package is empty — all production classes now live in `meta`, `orm`, `expr`, `runtime`, `http`, `worker`, `config`, `module`, `ir`, `res`, `web`. `expr.Reader` inverted `expr → orm`, `Model.methodLayers` + public `Call` constructor decoupled method-chain dispatch, `Store.Tx` inverted JDBC transaction control to `Env`, and `MetaModel.RecordOps` + `orm.EnvRecordOps` removed the last `meta → orm` import while `OnDelete` moved to `meta`.
 - **Evidence**: five incremental steps (`expr`, `runtime`, `http`, `meta`, `RecordOps` SPI) each followed by `./run-tests.sh` — 648 Java / 96 JS PASS, 0 FAIL; `AGENTS.md` §2 and §6.1 class maps and dependency directions updated.
-- **Remaining**: eliminate the still-bidirectional transitional imports — `meta.Registry`/`RegistryManager` → `ir`/`res`/`worker` declaration defs and `ir.ServerActionHandler`, `meta.Method`/`Model` → `orm.Call`/`Env` (method-dispatch SPI), and `runtime.RegistrySync`/`WorkerSupervisor` → `http` — so every package dependency is one-way.
+- **Remaining**: eliminate the still-bidirectional transitional imports — `meta.Registry`/`RegistryManager` → `ir`/`res`/`worker` declaration defs and `ir.ServerActionHandler`, `meta.Method`/`Model` → `orm.Call`/`Env` (method-dispatch SPI), and the `config` → `http.ServerConfig`/`worker.WorkerConfig` value-object cycle — so every package dependency is one-way.
 
 ### R12 Repeatable In-Repo Performance Regression Cases (P3, Closed)
 

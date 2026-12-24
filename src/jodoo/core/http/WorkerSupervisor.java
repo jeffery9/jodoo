@@ -1,10 +1,10 @@
-package jodoo.core.runtime;
+package jodoo.core.http;
 
 import jodoo.core.meta.RegistryManager;
-import jodoo.core.http.RpcServer;
 import jodoo.core.runtime.Store;
+import jodoo.core.runtime.RegistrySync;
+import jodoo.core.runtime.WorkerRole;
 import jodoo.core.config.JodooConfig;
-import jodoo.core.http.JodooServer;
 import jodoo.core.worker.WorkerControl;
 import jodoo.core.worker.WorkerPool;
 

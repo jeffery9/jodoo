@@ -15,7 +15,7 @@ import jodoo.core.runtime.PgRegistrySignal;
 import jodoo.core.runtime.PollRegistrySignal;
 import jodoo.core.runtime.RegistrySignal;
 import jodoo.core.runtime.RegistrySync;
-import jodoo.core.runtime.WorkerSupervisor;
+import jodoo.core.http.WorkerSupervisor;
 import jodoo.core.web.WebApp;
 import jodoo.core.web.WebBackend;
 import jodoo.core.worker.WorkerDefs;
