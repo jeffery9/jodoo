@@ -116,6 +116,15 @@ stayed at ~10 ms: its remaining cost is `store.ids(owner)` round trips per
 referencing field per deleted record. An operation-scoped id-list cache was
 trialled and reverted because deletes invalidate it too frequently to help.
 
+A follow-up R1 run after switching `MemoryStore` to immutable copy-on-write rows
+and adding `Store.getField` (`out-test/bench-r1-mem.json`, 300 rows / 20 iterations,
+warmed JVM) measured `jodoo-mem` medians: `create_single` 0.164 ms,
+`read_batch_100` 0.423 ms, `search_read_limit_100` 0.342 ms,
+`search_count` 0.234 ms, `write_batch_100` 0.277–0.429 ms,
+`unlink_batch_10` 0.175 ms. Reads and domain queries improved roughly 2–4x
+versus the pre-R1 table above while write and unlink latency stayed in the
+same range; full suite 639 Java / 96 JS PASS.
+
 ### Root cause of the original JDBC cost and the R13 fix
 
 Before R13, `RpcServer.handleJsonRpc` called `Env.bootstrap(reg, store, uid, acl)`

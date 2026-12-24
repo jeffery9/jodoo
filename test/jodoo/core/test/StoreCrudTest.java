@@ -25,7 +25,7 @@ public class StoreCrudTest {
         env = rt.env();
     }
 
-    @Test("MemoryStore isolates rows by model and returns defensive copies")
+    @Test("MemoryStore isolates rows by model and returns immutable shared snapshots")
     public void memoryStore() {
         Store s = new MemoryStore();
         eq(s.ids("m"), List.of());
@@ -36,7 +36,7 @@ public class StoreCrudTest {
         Map<String, Object> row = Map.of("name", "A");
         s.put("m", 10, row);
         Map<String, Object> fetched = s.get("m", 10);
-        fetched.put("name", "MUTATED");
+        throwsOf(UnsupportedOperationException.class, () -> fetched.put("name", "MUTATED"));
         eq(s.get("m", 10).get("name"), "A");
         eq(s.nextId("m"), 11);
         eq(s.ids("m"), List.of(10));
@@ -159,5 +159,39 @@ public class StoreCrudTest {
         int id = e.create("t.item", Map.of("name", "X", "qty", 2));
         eq(e.read("t.item", id, "total"), 2.0);
         eq(custom.get("t.item", id).get("double_total"), 4.0);
+    }
+
+    @Test("MemoryStore.get returns a stable read-only row view and getField reads directly")
+    public void immutableRowsAndGetField() {
+        Store store = new MemoryStore();
+        store.put("res.partner", 1, Map.of("name", "Acme", "active", true));
+        Map<String, Object> first = store.get("res.partner", 1);
+        Map<String, Object> second = store.get("res.partner", 1);
+        isTrue("get returns a shared read-only view", first == second);
+        throwsOf(UnsupportedOperationException.class, () -> first.put("name", "Other"));
+        eq(store.getField("res.partner", 1, "name"), "Acme");
+        eq(store.getField("res.partner", 1, "missing"), null);
+        eq(store.getField("res.partner", 99, "name"), null);
+        store.put("res.partner", 1, Map.of("name", "Beta"));
+        eq(store.getField("res.partner", 1, "name"), "Beta");
+        eq(first.get("name"), "Acme");
+    }
+
+    @Test("Env rollback restores stable immutable rows across chained writes")
+    public void undoWithImmutableRows() throws Exception {
+        int id = env.create("res.partner", Map.of("name", "Acme"));
+        Map<String, Object> original = env.store.get("res.partner", id);
+        String message = String.valueOf(throwsOf(IllegalStateException.class, () ->
+                env.inTransaction(() -> {
+                    env.write("res.partner", List.of(id), Map.of("name", "Beta"));
+                    env.write("res.partner", List.of(id), Map.of("name", "Gamma"));
+                    throw new IllegalStateException("abort");
+                })));
+        isTrue("rollback propagates the failure", message.contains("abort"));
+        eq(env.read("res.partner", id, "name"), "Acme");
+        eq(env.store.getField("res.partner", id, "name"), "Acme");
+        eq(original.get("name"), "Acme");
+        throwsOf(UnsupportedOperationException.class,
+                () -> env.store.get("res.partner", id).put("name", "Mutated"));
     }
 }

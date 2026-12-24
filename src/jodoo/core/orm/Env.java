@@ -86,19 +86,26 @@ public final class Env {
         putWithOld(model, id, row, store.get(model, id));
     }
 
+    private Map<String, Object> undoSnapshot(Map<String, Object> old) {
+        if (old == null || store.immutableRows()) return old;
+        return new LinkedHashMap<>(old);
+    }
+
     private void putWithOld(String model, int id, Map<String, Object> row, Map<String, Object> old) {
+        // Snapshot the old row unless the store already publishes immutable views.
+        Map<String, Object> snapshot = undoSnapshot(old);
         state.undo.add(() -> {
-            if (old == null) store.delete(model, id);
-            else store.put(model, id, old);
+            if (snapshot == null) store.delete(model, id);
+            else store.put(model, id, snapshot);
         });
         store.put(model, id, row);
         state.forget(model, id);
     }
 
     private void delete(String model, int id) {
-        Map<String, Object> old = store.get(model, id);
+        Map<String, Object> snapshot = undoSnapshot(store.get(model, id));
         state.undo.add(() -> {
-            if (old != null) store.put(model, id, old);
+            if (snapshot != null) store.put(model, id, snapshot);
         });
         store.delete(model, id);
         state.forget(model, id);
@@ -195,9 +202,9 @@ public final class Env {
                     for (int id : ids) {
                         Map<String, Object> row = rows.get(id);
                         if (row != null && !row.containsKey(f.name)) {
-                            Map<String, Object> old = new LinkedHashMap<>(row);
-                            row.put(f.name, Values.coerce(f, f.defaultValue));
-                            e.putWithOld(m.name, id, row, old);
+                            Map<String, Object> updated = new LinkedHashMap<>(row);
+                            updated.put(f.name, Values.coerce(f, f.defaultValue));
+                            e.putWithOld(m.name, id, updated, row);
                         }
                     }
                 }
@@ -214,8 +221,11 @@ public final class Env {
     }
 
     public Object readRaw(String model, int id, String field) {
-        Map<String, Object> row = state.has(model, id) ? state.cached(model, id) : store.get(model, id);
-        return row == null ? null : row.get(field);
+        if (state.has(model, id)) {
+            Map<String, Object> row = state.cached(model, id);
+            return row == null ? null : row.get(field);
+        }
+        return store.getField(model, id, field);
     }
 
     /** Batched read of selected fields for several ids, preserving ACL, proxy and compute semantics. */
@@ -373,9 +383,9 @@ public final class Env {
                         Map<String, Object> row = state.cached(model, id);
                         if (row == null) continue;
                         if (!java.util.Objects.equals(row.get(f.name), v)) {
-                            Map<String, Object> old = new LinkedHashMap<>(row);
-                            row.put(f.name, v);
-                            putWithOld(model, id, row, old);
+                            Map<String, Object> updated = new LinkedHashMap<>(row);
+                            updated.put(f.name, v);
+                            putWithOld(model, id, updated, row);
                             changed.add(f.name);
                         }
                     }
@@ -391,8 +401,9 @@ public final class Env {
                     if (row == null) continue;
                     List<Integer> pids = Values.idsOf(read(model, id, m2o));
                     if (pids.isEmpty()) {
-                        row.put(m2o, create(delegate, de.getValue()));
-                        put(model, id, row);
+                        Map<String, Object> updated = new LinkedHashMap<>(row);
+                        updated.put(m2o, create(delegate, de.getValue()));
+                        put(model, id, updated);
                         changed.add(m2o);
                     } else if (pids.size() == 1) {
                         write(delegate, pids, de.getValue());
@@ -496,8 +507,9 @@ public final class Env {
                     case SET_NULL -> {
                         List<Integer> remaining = new ArrayList<>(refs);
                         remaining.remove(Integer.valueOf(id));
-                        row.put(f.name, f.type == FieldType.MANY2ONE ? null : remaining);
-                        put(owner, oid, row);
+                        Map<String, Object> updated = new LinkedHashMap<>(row);
+                        updated.put(f.name, f.type == FieldType.MANY2ONE ? null : remaining);
+                        put(owner, oid, updated);
                         queueTriggers(owner, Set.of(f.name), List.of(oid));
                     }
                 }
@@ -822,8 +834,9 @@ public final class Env {
                     Object value = Values.coerce(f, node.eval(this, key.model(), id));
                     Map<String, Object> row = store.get(key.model(), id);
                     if (row == null || java.util.Objects.equals(row.get(key.field()), value)) continue;
-                    row.put(key.field(), value);
-                    put(key.model(), id, row);
+                    Map<String, Object> updated = new LinkedHashMap<>(row);
+                    updated.put(key.field(), value);
+                    put(key.model(), id, updated);
                     queueTriggers(key.model(), Set.of(key.field()), List.of(id));
                 }
             } else {

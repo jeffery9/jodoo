@@ -106,10 +106,11 @@ public class ConcurrencyScalingBddTest {
         }
     }
 
-    @Test("Given a fresh in-memory store; when I mutate a map returned by store.get; then the stored row is unchanged")
+    @Test("Given a fresh in-memory store; when I attempt to mutate a map returned by store.get; then mutation is rejected and the stored row is unchanged")
     public void defensiveCopy() {
         store.put("bench.item", 1, Map.of("name", "a"));
-        store.get("bench.item", 1).put("name", "b");
+        Map<String, Object> snapshot = store.get("bench.item", 1);
+        throwsOf(UnsupportedOperationException.class, () -> snapshot.put("name", "b"));
         eq(store.get("bench.item", 1).get("name"), "a");
     }
 

@@ -13,9 +13,9 @@ Feature: Concurrent store and high-throughput HTTP serving
     When 8 threads each allocate 100 IDs from the same model
     Then all 800 IDs are unique
 
-  Scenario: Store rows are defensive copies safe for Env mutation
-    When I mutate a map returned by store.get
-    Then the stored row is unchanged
+  Scenario: Store rows are immutable snapshots shared across reads
+    When I attempt to mutate a map returned by store.get
+    Then mutation is rejected and the stored row is unchanged
 
   Scenario: Server config exposes high-throughput and role flags
     Then directDispatch defaults to false and httpEnabled defaults to true

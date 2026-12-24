@@ -203,6 +203,8 @@ Environment: JDK 17.0.4.1, single thread, synthetic model with 211 fields / 21 m
 3. **Unindexed queries**: `Env.search` fetches `store.ids(model)` and evaluates `Query.match` row by row (`Env.java:347-352`), rebuilding `effectiveDomain` and recursively parsing prefix domains for each row (`Query.java:55-57`, `Domain.java:13-58`); `unlinkCascade` also scans all models × fields for incoming references (`Env.java:313-339`).
 4. **Interpreted expression evaluation**: `FieldDef.compute` compiles to AST lambdas but is still evaluated row by row, with `Values.path` recursively calling `Env.read`; cost grows linearly with row count for compute-heavy fields.
 
+**Status update (R1/R2/R13)**: the measurements above are the original baseline. `MemoryStore` now uses lock-free per-model `ConcurrentHashMap` tables with immutable copy-on-write rows (`Store.java`, `MemoryStore.java`), and `Env.readRaw` uses `Store.getField`, so reads no longer copy whole rows. `Env.bootstrap` settles once per `(Registry, Store)` with batched `Store.getAll`, `Registry` precomputes `requiredFields`/`incomingReferences`, and `Env` uses operation-scoped prefetch. Remaining hotspots are unindexed `search` scans and `unlinkCascade` `store.ids(owner)` calls; see `docs/ROADMAP.md` R3/R4 and `docs/BENCHMARK.md`.
+
 ### 3.4 Architectural Benefits and Costs
 
 - **Benefits**: no dynamic class generation or class-loading overhead, no dynamic-class GC pressure, lock-free metadata reads thanks to immutability, and generation isolation avoids locking/blocking in-flight requests during schema changes.
@@ -212,7 +214,7 @@ Environment: JDK 17.0.4.1, single thread, synthetic model with 211 fields / 21 m
 
 | Priority | Measure | Goal |
 | :--- | :--- | :--- |
-| 1 | Make `Store` rows immutable / copy-on-write; add lightweight `(model, field)` indexes and `ids` caches | Eliminate full-row copies on reads, replace full-table scans in `search` |
+| 1 | Immutable / copy-on-write rows (R1 closed); add lightweight `(model, field)` indexes and `ids` caches (R3) | Full-row copies on reads eliminated; replace full-table scans in `search` |
 | 2 | Precompute `validateRequired` required-field sets, `queueTriggers` proxy edges, and trigger targets into `Registry` | Eliminate repeated field traversal and full-table scans on writes |
 | 3 | Merge incremental declarations for the same model in `dynamicDefs`, or implement incremental `compose` | Reduce generation-switch cost from O(cumulative changes) to O(affected models) |
 | 4 | Push domain and `rank`/`order` down to SQL `WHERE` / `ORDER BY` in `JdbcStore` | Avoid fetching all primary keys via `ids()` followed by per-row `SELECT` |

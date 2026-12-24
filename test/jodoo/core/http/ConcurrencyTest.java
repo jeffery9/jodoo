@@ -86,12 +86,12 @@ public class ConcurrencyTest {
         }
     }
 
-    @Test("get returns a mutable defensive copy isolated from stored rows")
+    @Test("get returns an immutable snapshot isolated from stored rows")
     public void defensiveRowCopy() {
         Store store = new MemoryStore();
         store.put("bench.item", 1, Map.of("name", "a"));
-        Map<String, Object> copy = store.get("bench.item", 1);
-        copy.put("name", "b");
+        Map<String, Object> snapshot = store.get("bench.item", 1);
+        throwsOf(UnsupportedOperationException.class, () -> snapshot.put("name", "b"));
         eq(store.get("bench.item", 1).get("name"), "a");
     }
 
