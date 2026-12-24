@@ -124,4 +124,5 @@ Known semantic boundaries (no Python translator, no HTTP authentication/TLS/sess
 jodoo and its bundled addons (`addons/base`, `addons/todo`, `addons/web`) are licensed under the
 GNU Affero General Public License, version 3 (AGPL-3.0); see [LICENSE](./LICENSE) for the full text.
 New addons scaffolded by `skills/jodoo-addon-dev-assistant` inherit `AGPL-3` by default.
+All code contributors must sign the [CLA](./CLA.md) with `git commit -s`; see [CONTRIBUTING.md](./CONTRIBUTING.md) and the CI workflow in `.github/workflows/ci.yml`.
 
