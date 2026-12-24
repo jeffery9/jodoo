@@ -408,7 +408,9 @@ Full suite: 652 Java / 96 JS PASS.
   and no per-model DDL. jodoo-mem uses a `HashMap` and is not durable.
 * **Auth overhead**: Odoo requests validate a `session_id` cookie and resolve
   `res.users` context per call; jodoo `/jsonrpc` accepts an optional caller uid
-  with no session lookup. This favours jodoo in absolute numbers.
+  with no session lookup. This favours jodoo in absolute numbers. The realtime
+  bus (`bus.enabled=false` by default) and WebSocket listener are also off during
+  benchmark runs, so no notification fan-out cost is included.
 * **Workload scope**: 3-field dynamic model, 300 rows, single sequential client,
   no concurrency, no attachments, no mail/tracking/compute/inherited models,
   no UI/network payload rendering, no Odoo middleware caches warmed by a

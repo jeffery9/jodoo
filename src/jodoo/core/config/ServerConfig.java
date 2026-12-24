@@ -12,6 +12,12 @@ public final class ServerConfig {
     public static final int DEFAULT_MAX_BODY_BYTES = 4 * 1024 * 1024;
     public static final String DEFAULT_AUTH_MODE = "none";
     public static final long DEFAULT_SESSION_TIMEOUT_MILLIS = 1_800_000L;
+    public static final boolean DEFAULT_BUS_ENABLED = false;
+    public static final int DEFAULT_BUS_PORT = 0;
+    public static final int DEFAULT_BUS_MAX_CONNECTIONS = 64;
+    public static final int DEFAULT_BUS_MAX_FRAME_BYTES = 65_536;
+    public static final long DEFAULT_BUS_PING_INTERVAL_MILLIS = 30_000L;
+    public static final long DEFAULT_BUS_LONGPOLL_TIMEOUT_MILLIS = 30_000L;
 
     private final String host;
     private final int port;
@@ -29,6 +35,12 @@ public final class ServerConfig {
     private final boolean tlsEnabled;
     private final String tlsKeystore;
     private final String tlsKeystorePassword;
+    private final boolean busEnabled;
+    private final int busPort;
+    private final int busMaxConnections;
+    private final int busMaxFrameBytes;
+    private final long busPingIntervalMillis;
+    private final long busLongPollTimeoutMillis;
 
     private ServerConfig(Builder b) { this.host = b.host; this.port = b.port; this.maxConnections = b.maxConnections;
         this.maxRequests = b.maxRequests; this.permitWaitMillis = b.permitWaitMillis;
@@ -37,7 +49,11 @@ public final class ServerConfig {
         this.directDispatch = b.directDispatch; this.httpEnabled = b.httpEnabled;
         this.authMode = b.authMode; this.sessionTimeoutMillis = b.sessionTimeoutMillis;
         this.tlsEnabled = b.tlsEnabled; this.tlsKeystore = b.tlsKeystore;
-        this.tlsKeystorePassword = b.tlsKeystorePassword; }
+        this.tlsKeystorePassword = b.tlsKeystorePassword;
+        this.busEnabled = b.busEnabled; this.busPort = b.busPort;
+        this.busMaxConnections = b.busMaxConnections; this.busMaxFrameBytes = b.busMaxFrameBytes;
+        this.busPingIntervalMillis = b.busPingIntervalMillis;
+        this.busLongPollTimeoutMillis = b.busLongPollTimeoutMillis; }
 
     public static ServerConfig defaults() { return new Builder().build(); }
     public static Builder builder() { return new Builder(); }
@@ -58,6 +74,12 @@ public final class ServerConfig {
     public boolean tlsEnabled() { return tlsEnabled; }
     public String tlsKeystore() { return tlsKeystore; }
     public String tlsKeystorePassword() { return tlsKeystorePassword; }
+    public boolean busEnabled() { return busEnabled; }
+    public int busPort() { return busPort; }
+    public int busMaxConnections() { return busMaxConnections; }
+    public int busMaxFrameBytes() { return busMaxFrameBytes; }
+    public long busPingIntervalMillis() { return busPingIntervalMillis; }
+    public long busLongPollTimeoutMillis() { return busLongPollTimeoutMillis; }
 
     public Builder toBuilder() {
         return new Builder().host(host).port(port).maxConnections(maxConnections)
@@ -66,7 +88,10 @@ public final class ServerConfig {
                 .maxBodyBytes(maxBodyBytes).workers(workers).directDispatch(directDispatch)
                 .httpEnabled(httpEnabled).authMode(authMode).sessionTimeoutMillis(sessionTimeoutMillis)
                 .tlsEnabled(tlsEnabled).tlsKeystore(tlsKeystore)
-                .tlsKeystorePassword(tlsKeystorePassword);
+                .tlsKeystorePassword(tlsKeystorePassword)
+                .busEnabled(busEnabled).busPort(busPort).busMaxConnections(busMaxConnections)
+                .busMaxFrameBytes(busMaxFrameBytes).busPingIntervalMillis(busPingIntervalMillis)
+                .busLongPollTimeoutMillis(busLongPollTimeoutMillis);
     }
 
     public static final class Builder {
@@ -86,6 +111,12 @@ public final class ServerConfig {
         private boolean tlsEnabled = false;
         private String tlsKeystore = "";
         private String tlsKeystorePassword = "";
+        private boolean busEnabled = DEFAULT_BUS_ENABLED;
+        private int busPort = DEFAULT_BUS_PORT;
+        private int busMaxConnections = DEFAULT_BUS_MAX_CONNECTIONS;
+        private int busMaxFrameBytes = DEFAULT_BUS_MAX_FRAME_BYTES;
+        private long busPingIntervalMillis = DEFAULT_BUS_PING_INTERVAL_MILLIS;
+        private long busLongPollTimeoutMillis = DEFAULT_BUS_LONGPOLL_TIMEOUT_MILLIS;
 
         public Builder host(String v) { host = v; return this; }
         public Builder port(int v) { port = v; return this; }
@@ -103,6 +134,12 @@ public final class ServerConfig {
         public Builder tlsEnabled(boolean v) { tlsEnabled = v; return this; }
         public Builder tlsKeystore(String v) { tlsKeystore = v; return this; }
         public Builder tlsKeystorePassword(String v) { tlsKeystorePassword = v; return this; }
+        public Builder busEnabled(boolean v) { busEnabled = v; return this; }
+        public Builder busPort(int v) { busPort = v; return this; }
+        public Builder busMaxConnections(int v) { busMaxConnections = v; return this; }
+        public Builder busMaxFrameBytes(int v) { busMaxFrameBytes = v; return this; }
+        public Builder busPingIntervalMillis(long v) { busPingIntervalMillis = v; return this; }
+        public Builder busLongPollTimeoutMillis(long v) { busLongPollTimeoutMillis = v; return this; }
 
         public ServerConfig build() {
             if (host == null || host.isBlank()) throw new IllegalArgumentException("host must not be blank");
@@ -117,6 +154,11 @@ public final class ServerConfig {
                 throw new IllegalArgumentException("sessionTimeoutMillis must be >= 1000");
             if (tlsEnabled && (tlsKeystore == null || tlsKeystore.isBlank()))
                 throw new IllegalArgumentException("tlsKeystore is required when tlsEnabled");
+            if (busPort < 0 || busPort > 65535) throw new IllegalArgumentException("invalid busPort: " + busPort);
+            if (busMaxConnections < 1 || busMaxFrameBytes < 64)
+                throw new IllegalArgumentException("bus connection and frame limits are too small");
+            if (busPingIntervalMillis < 1_000 || busLongPollTimeoutMillis < 0)
+                throw new IllegalArgumentException("bus timeouts must be positive");
             return new ServerConfig(this);
         }
     }

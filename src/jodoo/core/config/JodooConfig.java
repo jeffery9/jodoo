@@ -34,6 +34,8 @@ public final class JodooConfig {
             "server.maxBodyBytes", "server.workers", "server.directDispatch", "server.httpEnabled",
             "server.authMode", "server.sessionTimeoutMillis", "server.tlsEnabled",
             "server.tlsKeystore", "server.tlsKeystorePassword",
+            "bus.enabled", "bus.port", "bus.maxConnections", "bus.maxFrameBytes",
+            "bus.pingIntervalMillis", "bus.longPollTimeoutMillis",
             "worker.ownerId", "worker.instances", "worker.maxWorkers", "worker.maxPerKind",
             "worker.pollIntervalMillis",
             "worker.leaseMillis", "worker.maxAttempts", "worker.backoffBaseMillis",
@@ -120,6 +122,12 @@ public final class JodooConfig {
         p.setProperty("server.tlsEnabled", String.valueOf(server.tlsEnabled()));
         p.setProperty("server.tlsKeystore", server.tlsKeystore());
         p.setProperty("server.tlsKeystorePassword", server.tlsKeystorePassword());
+        p.setProperty("bus.enabled", String.valueOf(server.busEnabled()));
+        p.setProperty("bus.port", String.valueOf(server.busPort()));
+        p.setProperty("bus.maxConnections", String.valueOf(server.busMaxConnections()));
+        p.setProperty("bus.maxFrameBytes", String.valueOf(server.busMaxFrameBytes()));
+        p.setProperty("bus.pingIntervalMillis", String.valueOf(server.busPingIntervalMillis()));
+        p.setProperty("bus.longPollTimeoutMillis", String.valueOf(server.busLongPollTimeoutMillis()));
         p.setProperty("worker.ownerId", worker.ownerId());
         p.setProperty("worker.instances", String.valueOf(worker.instances()));
         p.setProperty("worker.maxWorkers", String.valueOf(worker.maxWorkers()));
@@ -196,6 +204,12 @@ public final class JodooConfig {
                 .tlsEnabled(boolVal(merged, "server.tlsEnabled"))
                 .tlsKeystore(str(merged, "server.tlsKeystore"))
                 .tlsKeystorePassword(str(merged, "server.tlsKeystorePassword"))
+                .busEnabled(boolVal(merged, "bus.enabled"))
+                .busPort(intVal(merged, "bus.port"))
+                .busMaxConnections(intVal(merged, "bus.maxConnections"))
+                .busMaxFrameBytes(intVal(merged, "bus.maxFrameBytes"))
+                .busPingIntervalMillis(longVal(merged, "bus.pingIntervalMillis"))
+                .busLongPollTimeoutMillis(longVal(merged, "bus.longPollTimeoutMillis"))
                 .build();
         WorkerConfig worker = WorkerConfig.builder()
                 .ownerId(str(merged, "worker.ownerId"))

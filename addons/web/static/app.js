@@ -13,6 +13,7 @@
   /* --- Composition root: semantic services, stores and runtime shell UI --- */
   const services = sdk.services;
   const bus = new sdk.EventBus();
+  let realtimeBus = null;
   const client = new sdk.RPCClient({ uid: initialUid });
   const session = new sdk.SessionManager(client, bus, { storage: localStorage });
   const actions = new sdk.ActionManager(client, { services: services, name: "jodoo" });
@@ -29,6 +30,7 @@
   const notifications = new runtime.NotificationCenter(50);
   services.register("gate", () => gate);
   services.register("bus", () => bus);
+  services.register("realtimeBus", () => realtimeBus);
   services.register("rpc", () => client);
   services.register("session", () => session);
   services.register("actions", () => actions);
@@ -234,6 +236,24 @@
     get(tag) { return components[tag] || null; }
   };
 
+  function startRealtimeBus(info) {
+    const port = Number(info && info.busPort) || 0;
+    if (!port || realtimeBus) return;
+    realtimeBus = new sdk.RealtimeBus({
+      uid: session.uid,
+      busPort: port,
+      channels: [["res.users", session.uid], "database"],
+      eventBus: bus,
+      wsFactory: window.WebSocket ? (url) => new WebSocket(url) : null,
+      onNotification: (payload) => {
+        if (payload && (payload.kind === "record_update" || payload.kind === "reload")) {
+          if (ui) ui.renderActiveView();
+        }
+      }
+    });
+    realtimeBus.connect();
+  }
+
   function applySessionInfo(sess) {
     const info = runtime.extractSessionState(sess);
     state.session = sess || {};
@@ -247,6 +267,7 @@
       avatar.textContent = String(label).slice(0, 1).toUpperCase();
       avatar.title = label;
     }
+    startRealtimeBus(sess);
     return info;
   }
   function noteGeneration(gen) {

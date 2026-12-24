@@ -47,6 +47,12 @@ public final class JdbcStore implements Store {
     /** Payload identifying this store so its own notifications do not clear local caches. */
     private final String notifyPayload = "j" + ProcessHandle.current().pid()
             + Integer.toHexString(System.identityHashCode(this));
+    /** Coalesced cross-process bus signal and its peer listeners. */
+    private static final String BUS_NOTIFY_CHANNEL = "jodoo_bus_message";
+    private volatile boolean busNotifyPending;
+    private final java.util.concurrent.CopyOnWriteArrayList<java.util.function.Consumer<String>> busListeners =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+    private volatile jodoo.core.bus.BusSignal busSignal;
 
     public JdbcStore(ConnectionPool pool) {
         this.pool = java.util.Objects.requireNonNull(pool, "pool");
@@ -55,6 +61,23 @@ public final class JdbcStore implements Store {
     }
 
     public ConnectionPool pool() { return pool; }
+
+    /** Returns the PostgreSQL LISTEN/NOTIFY bridge used by {@link jodoo.core.bus.BusService}. */
+    public jodoo.core.bus.BusSignal busSignal() {
+        jodoo.core.bus.BusSignal s = busSignal;
+        if (s == null) {
+            synchronized (this) {
+                if (busSignal == null) busSignal = new jodoo.core.bus.BusSignal() {
+                    @Override public void publish(String payload) { busNotifyPending = true; }
+                    @Override public void listen(java.util.function.Consumer<String> listener) {
+                        if (listener != null) busListeners.addIfAbsent(listener);
+                    }
+                };
+                s = busSignal;
+            }
+        }
+        return s;
+    }
 
     /** Clears cached rows for a model before any local write touches it. */
     private void invalidate(String model) {
@@ -95,9 +118,14 @@ public final class JdbcStore implements Store {
             listen.setAutoCommit(true);
             Statement st = listen.createStatement();
             st.execute("LISTEN jodoo_store_change");
+            st.execute("LISTEN " + BUS_NOTIFY_CHANNEL);
             Class<?> pg = Class.forName("org.postgresql.PGConnection");
             Method notifications = pg.getMethod("getNotifications");
             Method payload = Class.forName("org.postgresql.PGNotification").getMethod("getParameter");
+            Method channelNameMethod;
+            try { channelNameMethod = Class.forName("org.postgresql.PGNotification").getMethod("getName"); }
+            catch (NoSuchMethodException e) { channelNameMethod = null; }
+            final Method channelName = channelNameMethod;
             Object driverConn = listen.unwrap(pg);
             Connection pinned = listen;
             cacheEnabled = true;
@@ -105,9 +133,11 @@ public final class JdbcStore implements Store {
                 try {
                     while (!Thread.currentThread().isInterrupted()) {
                         Thread.sleep(5);
-                        if (notifyPending) {
+                        if (notifyPending || busNotifyPending) {
                             notifyPending = false;
+                            busNotifyPending = false;
                             st.execute("NOTIFY jodoo_store_change, '" + notifyPayload + "'");
+                            st.execute("NOTIFY " + BUS_NOTIFY_CHANNEL + ", '" + notifyPayload + "'");
                         } else {
                             try (ResultSet rs = st.executeQuery("SELECT 1")) { /* drains socket */ }
                         }
@@ -115,7 +145,13 @@ public final class JdbcStore implements Store {
                         if (pending instanceof Object[] arr) {
                             for (Object n : arr) {
                                 Object sender = payload.invoke(n);
-                                if (sender == null || !notifyPayload.equals(sender.toString())) {
+                                Object name = channelName == null ? null : channelName.invoke(n);
+                                boolean remote = sender == null || !notifyPayload.equals(sender.toString());
+                                if (BUS_NOTIFY_CHANNEL.equals(name)) {
+                                    if (remote)
+                                        for (java.util.function.Consumer<String> l : busListeners)
+                                            l.accept(sender == null ? "" : sender.toString());
+                                } else if (remote) {
                                     cache.clear();
                                     revisions.clear();
                                     break;

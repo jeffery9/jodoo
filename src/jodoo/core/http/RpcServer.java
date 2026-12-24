@@ -2,6 +2,8 @@ package jodoo.core.http;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import jodoo.core.bus.BusDefs;
+import jodoo.core.bus.BusService;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.Model;
 import jodoo.core.meta.ModelDef;
@@ -27,6 +29,7 @@ import jodoo.core.res.ResAdmin;
 import jodoo.core.meta.BootstrapLedger;
 import jodoo.core.orm.CrudMethods;
 import jodoo.core.store.Json;
+import jodoo.core.store.JdbcStore;
 import jodoo.core.store.MemoryStore;
 import jodoo.core.runtime.RegistrySync;
 import jodoo.core.store.Store;
@@ -44,6 +47,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /** Minimal Odoo-style JSON-RPC + online model administration over pure JDK HTTP. */
 public final class RpcServer {
@@ -79,6 +84,9 @@ public final class RpcServer {
     private final WebApp webApp;
     private final AddonRouter addonRouter;
     private final OnchangeService onchange;
+    private BusService bus;
+    private int busPort;
+    private long busLongPollTimeoutMillis = 30_000L;
     private SessionStore sessions;
     private String authMode = "none";
     private HttpServer server;
@@ -164,12 +172,34 @@ public final class RpcServer {
 
     public String authMode() { return authMode; }
     public SessionStore sessions() { return sessions; }
+    public BusService bus() { return bus; }
+
+    /** Enables the notification bus, registering {@code bus.bus} in the active registry. */
+    public BusService enableBus() {
+        if (bus == null) {
+            for (ModelDef def : BusDefs.defs())
+                if (manager.current().model(def.name) == null) manager.addModel(def);
+            bus = new BusService(manager.current(), store);
+            if (store instanceof JdbcStore jdbc) bus.withSignal(jdbc.busSignal());
+        }
+        return bus;
+    }
+
+    public RpcServer withBusLongPollTimeout(long millis) {
+        if (millis < 0) throw new IllegalArgumentException("timeout must be >= 0");
+        busLongPollTimeoutMillis = millis;
+        return this;
+    }
+
+    public RpcServer withBusPort(int port) { busPort = port; return this; }
+    public int busPort() { return busPort; }
 
     public int start(int port) throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         server.createContext("/jsonrpc", ex -> respond(ex, handleJsonRpc(body(ex), cookie(ex))));
         server.createContext("/admin", ex -> respond(ex, handleAdmin(body(ex), cookie(ex))));
         server.createContext("/health", ex -> respond(ex, handleHealth()));
+        server.createContext("/longpolling", ex -> respond(ex, handleLongPoll(body(ex), cookie(ex))));
         server.createContext("/web", ex -> respond(ex, handleWeb(
                 ex.getRequestMethod(), ex.getRequestURI().getPath(),
                 ex.getRequestURI().getRawQuery(), body(ex), cookie(ex))));
@@ -230,6 +260,56 @@ public final class RpcServer {
         return new Reply(401, Json.stringify(Map.of("error", "authentication required")));
     }
 
+    /** Odoo-compatible {@code /longpolling/poll} with channel authorization and bounded wait. */
+    public Reply handleLongPoll(String body, String cookie) {
+        return handleLongPoll(body, cookie, busLongPollTimeoutMillis);
+    }
+
+    public Reply handleLongPoll(String body, String cookie, long maxTimeoutMillis) {
+        if (bus == null) return new Reply(404, Json.stringify(Map.of("error", "bus not enabled")));
+        try {
+            Map<String, Object> req = Json.object(body == null ? "{}" : body);
+            Map<String, Object> params = asMap(req.get("params"));
+            if (params.isEmpty()) params = req;
+            Integer authUid = authorize("/longpolling/poll", cookie);
+            if (authUid != null) {
+                if (authUid < 0) return unauthorized();
+                if (params.get("uid") instanceof Number n && n.intValue() != authUid) return unauthorized();
+            }
+            int uid = authUid != null ? authUid : callerUid(params);
+            Object rawChannels = params.get("channels");
+            List<String> channels = rawChannels instanceof String s
+                    ? List.of(s) : strings(rawChannels);
+            long last = params.get("last") instanceof Number n ? n.longValue() : 0L;
+            long timeout = params.get("timeout") instanceof Number n ? n.longValue() : 0L;
+            long wait = Math.max(0L, Math.min(timeout, maxTimeoutMillis));
+            Env env = new Env(manager.current(), store, uid, acl);
+            CountDownLatch latch = new CountDownLatch(1);
+            BusService.Subscriber waiter = new BusService.Subscriber() {
+                @Override public int uid() { return uid; }
+                @Override public void accept(BusService.BusMessage m) { latch.countDown(); }
+            };
+            bus.subscribe(waiter);
+            List<BusService.BusMessage> messages;
+            try {
+                messages = bus.poll(env, channels, last, BusService.MAX_POLL_LIMIT);
+                if (messages.isEmpty() && wait > 0) {
+                    latch.await(wait, TimeUnit.MILLISECONDS);
+                    messages = bus.poll(env, channels, last, BusService.MAX_POLL_LIMIT);
+                }
+            } finally {
+                bus.unsubscribe(waiter);
+            }
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (BusService.BusMessage m : messages) out.add(m.toMap());
+            return new Reply(200, Json.stringify(out));
+        } catch (SecurityException e) {
+            return new Reply(403, Json.stringify(Map.of("error", e.getMessage())));
+        } catch (Exception e) {
+            return new Reply(400, Json.stringify(Map.of("error", String.valueOf(e.getMessage()))));
+        }
+    }
+
     private static boolean publicWebPath(String path) {
         return path.startsWith("/web/sdk/") || path.startsWith("/web/runtime/")
                 || path.startsWith("/web/wasm/") || path.startsWith("/web/addons/")
@@ -286,6 +366,7 @@ public final class RpcServer {
         if (s == null) return unauthorized();
         Map<String, Object> result = new LinkedHashMap<>(s.context());
         result.put("session_id", s.id());
+        if (bus != null && busPort > 0) result.put("busPort", busPort);
         return new Reply(200, Json.stringify(Map.of("jsonrpc", "2.0", "result", result)));
     }
 

@@ -1,7 +1,7 @@
 # jodoo startup configuration (UTF-8 .properties)
 # Copy to jodoo.properties and adjust; JODOO_* environment variables and
 # -D system properties / --set options override these values.
-# Full 29-key reference: docs/CONFIGURATION.md
+# Full 40-key reference: docs/CONFIGURATION.md
 
 server.host = 127.0.0.1
 server.port = 8069
@@ -14,6 +14,20 @@ server.maxBodyBytes = 4194304
 server.workers = 8
 server.directDispatch = false
 server.httpEnabled = true
+# Opt-in HTTP authentication and TLS (default authMode=none preserves benchmark parity)
+server.authMode = none
+server.sessionTimeoutMillis = 1800000
+server.tlsEnabled = false
+server.tlsKeystore =
+server.tlsKeystorePassword =
+
+# Opt-in Odoo-style realtime bus (bus.bus + WebSocket + /longpolling/poll)
+bus.enabled = false
+bus.port = 0
+bus.maxConnections = 64
+bus.maxFrameBytes = 65536
+bus.pingIntervalMillis = 30000
+bus.longPollTimeoutMillis = 30000
 
 worker.instances = 2
 worker.maxWorkers = 4

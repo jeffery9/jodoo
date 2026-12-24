@@ -4,6 +4,8 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
+import jodoo.core.bus.BusService;
+import jodoo.core.bus.WebSocketServer;
 import jodoo.core.config.ServerConfig;
 import jodoo.core.store.Json;
 import jodoo.core.http.RpcServer;
@@ -67,6 +69,7 @@ public final class JodooServer implements WorkerRole {
     private final AtomicLong timedOut = new AtomicLong();
     private final Object drainLock = new Object();
     private HttpServer http;
+    private WebSocketServer websocket;
     private int port;
 
     public JodooServer(RpcServer rpc) { this(rpc, ServerConfig.defaults(), null); }
@@ -78,6 +81,10 @@ public final class JodooServer implements WorkerRole {
         this.rpc = rpc.withAuth("user".equals(config.authMode())
                 ? new SessionStore(config.sessionTimeoutMillis(), config.tlsEnabled()) : null,
                 config.authMode());
+        if (config.busEnabled()) {
+            this.rpc.enableBus();
+            this.rpc.withBusLongPollTimeout(config.busLongPollTimeoutMillis());
+        }
         this.config = config;
         this.worker = worker;
         this.workerAdmin = worker == null ? null : new WorkerAdmin(worker);
@@ -126,13 +133,23 @@ public final class JodooServer implements WorkerRole {
             http.createContext("/health/live", this::accept);
             http.createContext("/health/ready", this::accept);
             http.createContext("/web", this::accept);
+            http.createContext("/longpolling", this::accept);
             http.createContext("/", this::accept);
+            if (config.busEnabled()) {
+                BusService bus = rpc.bus();
+                websocket = new WebSocketServer(bus, rpc.sessions(), config.authMode(),
+                        config.host(), config.busPort(), config.busMaxConnections(),
+                        config.busMaxFrameBytes(), config.busPingIntervalMillis());
+                websocket.start();
+                rpc.withBusPort(websocket.port());
+            }
             if (worker != null) worker.start();
             http.start();
             port = http.getAddress().getPort();
             state.set(State.RUNNING);
             return port;
         } catch (IOException | RuntimeException e) {
+            if (websocket != null) websocket.stop();
             http = null;
             if (worker != null) worker.stop();
             state.set(State.STOPPED);
@@ -158,6 +175,7 @@ public final class JodooServer implements WorkerRole {
 
     @Override public String kind() { return WorkerRole.HTTP; }
     public int port() { return port; }
+    public int busPort() { return websocket == null ? 0 : websocket.port(); }
     public State state() { return state.get(); }
     public ServerConfig config() { return config; }
 
@@ -180,6 +198,7 @@ public final class JodooServer implements WorkerRole {
             }
         }
         if (http != null) http.stop(0);
+        if (websocket != null) websocket.stop();
         acceptPool.shutdownNow();
         dispatchPool.shutdownNow();
         if (worker != null) worker.stop();
@@ -205,6 +224,11 @@ public final class JodooServer implements WorkerRole {
         out.put("rejected", rejected.get());
         out.put("timedOut", timedOut.get());
         if (worker != null) out.put("worker", worker.stats());
+        if (config.busEnabled()) {
+            out.put("busEnabled", true);
+            out.put("busPort", busPort());
+            out.put("busConnections", websocket == null ? 0 : websocket.connectionCount());
+        }
         return out;
     }
 
@@ -251,6 +275,18 @@ public final class JodooServer implements WorkerRole {
             try {
                 String path = ex.getRequestURI().getPath();
                 String cookie = ex.getRequestHeaders().getFirst("Cookie");
+                if (path.startsWith("/longpolling")) {
+                    if (!config.busEnabled()) {
+                        error(ex, responded, 404, "bus not enabled");
+                        return;
+                    }
+                    String body = "POST".equalsIgnoreCase(ex.getRequestMethod())
+                            ? readBody(ex, responded) : null;
+                    if (!responded.get())
+                        reply(ex, responded, rpc.handleLongPoll(body, cookie,
+                                config.busLongPollTimeoutMillis()));
+                    return;
+                }
                 if (path.startsWith("/web")) {
                     String body = "POST".equalsIgnoreCase(ex.getRequestMethod())
                             ? readBody(ex, responded) : null;
