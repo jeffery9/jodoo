@@ -1,8 +1,8 @@
 package jodoo.core.expr;
 
-import jodoo.core.FieldDef;
-import jodoo.core.FieldType;
-import jodoo.core.Model;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.FieldType;
+import jodoo.core.meta.Model;
 
 import java.util.ArrayList;
 import java.util.Collection;

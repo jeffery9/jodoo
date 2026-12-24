@@ -1,8 +1,8 @@
 package jodoo.core.ir;
 
-import jodoo.core.FieldDef;
-import jodoo.core.FieldType;
-import jodoo.core.ModelDef;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.FieldType;
+import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.MetaModelDefs;
 import jodoo.core.res.ResDefs;
 

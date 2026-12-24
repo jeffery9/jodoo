@@ -1,8 +1,8 @@
 package jodoo.core.ir;
 
-import jodoo.core.FieldDef;
-import jodoo.core.FieldType;
-import jodoo.core.ModelDef;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.FieldType;
+import jodoo.core.meta.ModelDef;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -10,7 +10,7 @@ import java.util.List;
 /**
  * Declarative Odoo module catalog metadata: ir.module.category, ir.module.module,
  * ir.module.module.dependency and ir.module.module.exclusion. Opt-in together
- * with {@link IrDefs} via {@link jodoo.core.RegistryManager#withIrModels}.
+ * with {@link IrDefs} via {@link jodoo.core.meta.RegistryManager#withIrModels}.
  */
 public final class IrModuleDefs {
     public static final String IR_MODULE_CATEGORY = "ir.module.category";

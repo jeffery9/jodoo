@@ -2,7 +2,7 @@ package jodoo.core.module;
 
 import jodoo.core.runtime.Call;
 import jodoo.core.expr.Expr;
-import jodoo.core.Method;
+import jodoo.core.meta.Method;
 import jodoo.core.expr.Values;
 import jodoo.core.orm.AccessControl;
 import jodoo.core.orm.Env;

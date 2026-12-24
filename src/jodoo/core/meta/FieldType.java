@@ -1,4 +1,4 @@
-package jodoo.core;
+package jodoo.core.meta;
 
 /** Minimal Odoo field types supported by the core. */
 public enum FieldType {

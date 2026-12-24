@@ -1,7 +1,7 @@
 package jodoo.core.runtime;
 
-import jodoo.core.RegistryManager;
-import jodoo.core.RpcServer;
+import jodoo.core.meta.RegistryManager;
+import jodoo.core.http.RpcServer;
 import jodoo.core.runtime.Store;
 import jodoo.core.config.JodooConfig;
 import jodoo.core.http.JodooServer;

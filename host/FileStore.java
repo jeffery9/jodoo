@@ -1,6 +1,6 @@
 package jodoo.host;
 
-import jodoo.core.Json;
+import jodoo.core.http.Json;
 import jodoo.core.runtime.Store;
 
 import java.io.IOException;

@@ -1,6 +1,6 @@
 package jodoo.core.runtime;
 
-import jodoo.core.Model;
+import jodoo.core.meta.Model;
 
 import jodoo.core.orm.Env;
 
@@ -89,7 +89,7 @@ public final class Call {
     }
 
     public Object invokeSuper(Object... args) throws Exception {
-        List<jodoo.core.Method> chain = model.methodLayers(method);
+        List<jodoo.core.meta.Method> chain = model.methodLayers(method);
         if (depth > 0 && depth - 1 < chain.size())
             return chain.get(depth - 1).invoke(
                     new Call(env, model, ids, method, depth - 1, args), args);

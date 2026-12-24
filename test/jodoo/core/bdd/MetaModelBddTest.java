@@ -1,6 +1,6 @@
 package jodoo.core.bdd;
 
-import jodoo.core.FieldType;
+import jodoo.core.meta.FieldType;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.MetaModelDefs;
 import jodoo.core.orm.Env;

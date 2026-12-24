@@ -1,8 +1,8 @@
 package jodoo.core.res;
 
-import jodoo.core.FieldDef;
-import jodoo.core.FieldType;
-import jodoo.core.ModelDef;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.FieldType;
+import jodoo.core.meta.ModelDef;
 import jodoo.core.orm.Env;
 
 import java.util.ArrayList;
@@ -12,7 +12,7 @@ import java.util.Map;
 /**
  * Declarative Odoo base res.* models: partners, companies, users, groups and
  * the reference/system models shipped in Odoo's base module. Opt-in via
- * {@link jodoo.core.RegistryManager#withResModels}.
+ * {@link jodoo.core.meta.RegistryManager#withResModels}.
  */
 public final class ResDefs {
     public static final String RES_PARTNER = "res.partner";

@@ -212,7 +212,7 @@ public final class AttachmentService {
         if (id != null && (model == null || model.isBlank()))
             throw new IllegalArgumentException("ir.attachment.res_id requires res_model");
         if (model == null || model.isBlank()) return null;
-        jodoo.core.Model target = env.reg.model(model);
+        jodoo.core.meta.Model target = env.reg.model(model);
         if (target == null || target.abstractModel)
             throw new IllegalArgumentException("unknown ir.attachment.res_model: " + model);
         if (id == null) return null;

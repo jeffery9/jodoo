@@ -1,8 +1,8 @@
 package jodoo.core.worker;
 
-import jodoo.core.Json;
+import jodoo.core.http.Json;
 import jodoo.core.runtime.MemoryStore;
-import jodoo.core.RegistryManager;
+import jodoo.core.meta.RegistryManager;
 import jodoo.core.runtime.Store;
 import jodoo.core.orm.Env;
 import jodoo.core.test.After;
@@ -283,7 +283,7 @@ public class WorkerTest {
     public void generationIsolation() throws Exception {
         Env pinned = new Env(mgr.current(), store);
         long before = mgr.generation();
-        mgr.addField("sale.order", jodoo.core.FieldDef.of("x_new", jodoo.core.FieldType.CHAR).build());
+        mgr.addField("sale.order", jodoo.core.meta.FieldDef.of("x_new", jodoo.core.meta.FieldType.CHAR).build());
         isTrue(mgr.generation() > before);
         eq(pinned.reg.generation, before);
         isNull(pinned.reg.model("sale.order").fields.get("x_new"));

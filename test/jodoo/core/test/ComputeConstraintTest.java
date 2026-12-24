@@ -1,9 +1,9 @@
 package jodoo.core.test;
 
 import jodoo.core.orm.Env;
-import jodoo.core.FieldDef;
-import jodoo.core.FieldType;
-import jodoo.core.ModelDef;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.FieldType;
+import jodoo.core.meta.ModelDef;
 
 import java.util.List;
 import java.util.Map;
@@ -76,7 +76,7 @@ public class ComputeConstraintTest {
                 })
                 .constraint(List.of("doubled"), "_small")
                 .build();
-        Fixtures.Runtime rt = new Fixtures.Runtime(new jodoo.core.RegistryManager(List.of(def)),
+        Fixtures.Runtime rt = new Fixtures.Runtime(new jodoo.core.meta.RegistryManager(List.of(def)),
                 new jodoo.core.runtime.MemoryStore(), null);
         Env env = new Env(rt.reg(), rt.store());
         int id = env.create("t.guard", Map.of("qty", 4));
@@ -110,7 +110,7 @@ public class ComputeConstraintTest {
     @Test("invokeSuper from the base layer fails with no super layer")
     public void noSuperLayer() throws Exception {
         Fixtures.Runtime rt = new Fixtures.Runtime(
-                new jodoo.core.RegistryManager(List.of(ModelDef.define("t", "t.leaf")
+                new jodoo.core.meta.RegistryManager(List.of(ModelDef.define("t", "t.leaf")
                         .method("act", (c, a) -> c.invokeSuper(a)).build())),
                 new jodoo.core.runtime.MemoryStore(), null);
         Env env = new Env(rt.reg(), rt.store());
@@ -120,7 +120,7 @@ public class ComputeConstraintTest {
 
     @Test("Call exposes an Odoo-style self facade for recordset CRUD and vals delegation")
     public void callSelfFacade() throws Exception {
-        jodoo.core.RegistryManager mgr = new jodoo.core.RegistryManager(List.of(
+        jodoo.core.meta.RegistryManager mgr = new jodoo.core.meta.RegistryManager(List.of(
                 ModelDef.define("t", "t.self")
                         .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
                         .field(FieldDef.of("qty", FieldType.INTEGER).defaultValue(1).build())

@@ -1,9 +1,9 @@
 package jodoo.core.meta;
 
-import jodoo.core.FieldDef;
-import jodoo.core.ModelDef;
-import jodoo.core.Registry;
-import jodoo.core.RegistryManager;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.ModelDef;
+import jodoo.core.meta.Registry;
+import jodoo.core.meta.RegistryManager;
 import jodoo.core.runtime.Store;
 
 import java.util.ArrayList;
@@ -177,7 +177,7 @@ public final class MetaModelMutations {
             if (!target.equals(d.target())) continue;
             boolean removed = false;
             ModelDef.Builder b = d.rebuild().clearConstraints();
-            for (jodoo.core.Constraint c : d.constraints) {
+            for (jodoo.core.meta.Constraint c : d.constraints) {
                 String k = String.join(",", c.fields()) + ":" + c.method();
                 if (k.equals(key)) removed = true;
                 else b.constraint(c.fields(), c.method());

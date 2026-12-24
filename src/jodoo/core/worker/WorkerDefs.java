@@ -1,8 +1,8 @@
 package jodoo.core.worker;
 
-import jodoo.core.FieldDef;
-import jodoo.core.FieldType;
-import jodoo.core.ModelDef;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.FieldType;
+import jodoo.core.meta.ModelDef;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -10,7 +10,7 @@ import java.util.List;
 /**
  * Declarative models for the worker subsystem: {@code ir.cron} (scheduling
  * definitions) and {@code jodoo.job} (durable job queue). Opt-in via
- * {@link jodoo.core.RegistryManager#withWorkerModels(List)}.
+ * {@link jodoo.core.meta.RegistryManager#withWorkerModels(List)}.
  */
 public final class WorkerDefs {
     public static final String IR_CRON = "ir.cron";

@@ -1,10 +1,10 @@
 package jodoo.core.web;
 
 import jodoo.core.expr.Expr;
-import jodoo.core.FieldDef;
-import jodoo.core.Json;
-import jodoo.core.Model;
-import jodoo.core.RegistryManager;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.http.Json;
+import jodoo.core.meta.Model;
+import jodoo.core.meta.RegistryManager;
 import jodoo.core.runtime.Store;
 import jodoo.core.expr.Values;
 import jodoo.core.meta.ModelIntrospector;

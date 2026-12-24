@@ -1,6 +1,6 @@
 package jodoo.core.res;
 
-import jodoo.core.RegistryManager;
+import jodoo.core.meta.RegistryManager;
 import jodoo.core.runtime.Store;
 import jodoo.core.expr.Values;
 import jodoo.core.orm.Env;

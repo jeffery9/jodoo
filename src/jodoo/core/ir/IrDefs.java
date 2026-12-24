@@ -1,8 +1,8 @@
 package jodoo.core.ir;
 
-import jodoo.core.FieldDef;
-import jodoo.core.FieldType;
-import jodoo.core.ModelDef;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.FieldType;
+import jodoo.core.meta.ModelDef;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -11,7 +11,7 @@ import java.util.Map;
 /**
  * Declarative Odoo IR infrastructure models: ir.ui.view, ir.ui.menu and the
  * ir.actions* family. Like ir.model*, these are core ORM infrastructure rather
- * than business models; they are opt-in via {@link jodoo.core.RegistryManager#withIrModels}.
+ * than business models; they are opt-in via {@link jodoo.core.meta.RegistryManager#withIrModels}.
  */
 public final class IrDefs {
     public static final String IR_UI_VIEW = "ir.ui.view";

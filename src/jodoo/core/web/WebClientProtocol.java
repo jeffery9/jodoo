@@ -1,8 +1,8 @@
 package jodoo.core.web;
 
 import jodoo.core.runtime.CrudMethods;
-import jodoo.core.Json;
-import jodoo.core.RegistryManager;
+import jodoo.core.http.Json;
+import jodoo.core.meta.RegistryManager;
 import jodoo.core.runtime.Store;
 import jodoo.core.expr.Values;
 import jodoo.core.ir.ActionService;

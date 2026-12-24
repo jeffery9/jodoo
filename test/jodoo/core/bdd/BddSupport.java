@@ -1,7 +1,7 @@
 package jodoo.core.bdd;
 
 import jodoo.core.runtime.MemoryStore;
-import jodoo.core.RegistryManager;
+import jodoo.core.meta.RegistryManager;
 import jodoo.core.runtime.Store;
 import jodoo.core.ir.IrAdmin;
 import jodoo.core.ir.IrDefs;

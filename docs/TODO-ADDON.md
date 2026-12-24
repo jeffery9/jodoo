@@ -115,7 +115,7 @@ so a standard installation does not load demo records, while
 ## 3. Model Method Layers
 
 `TodoModels.methods()` returns `AddonCode.MethodSpec` entries; each binds a Java
-`jodoo.core.Method` body to a model and is appended as an outermost
+`jodoo.core.meta.Method` body to a model and is appended as an outermost
 `ModelDef.extendFor` layer attributed to `todo`, so it is callable through
 `Env.invoke`, JSON-RPC `call_kw`, `/web/dataset/call_kw`, controller routes, and
 `Call.invokeSuper`. The framework still supports declarative `AddonMethod`

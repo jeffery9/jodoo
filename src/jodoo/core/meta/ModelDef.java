@@ -1,4 +1,4 @@
-package jodoo.core;
+package jodoo.core.meta;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

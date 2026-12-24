@@ -1,11 +1,11 @@
 package jodoo.core.bdd;
 
-import jodoo.core.FieldDef;
-import jodoo.core.FieldType;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.FieldType;
 import jodoo.core.runtime.MemoryStore;
-import jodoo.core.ModelDef;
-import jodoo.core.RegistryManager;
-import jodoo.core.RpcServer;
+import jodoo.core.meta.ModelDef;
+import jodoo.core.meta.RegistryManager;
+import jodoo.core.http.RpcServer;
 import jodoo.core.runtime.Store;
 import jodoo.core.config.JodooConfig;
 import jodoo.core.config.RegistrySyncConfig;
@@ -225,12 +225,12 @@ public class RegistrySyncBddTest {
                 false, false, false, syncB);
         RpcServer.Reply status = rpc.handleAdmin("{\"action\":\"registry_sync_status\"}");
         eq(status.status(), 200);
-        Map<String, Object> statusMap = jodoo.core.Json.object(status.json());
+        Map<String, Object> statusMap = jodoo.core.http.Json.object(status.json());
         eq(statusMap.get("nodeId"), "node-b");
         numEq(statusMap.get("generation"), 1);
         RpcServer.Reply now = rpc.handleAdmin("{\"action\":\"registry_sync_now\"}");
         eq(now.status(), 200);
-        Map<String, Object> nowMap = jodoo.core.Json.object(now.json());
+        Map<String, Object> nowMap = jodoo.core.http.Json.object(now.json());
         numEq(nowMap.get("appliedNow"), 1);
         eq(nodeB.generation(), syncA.journal().head());
     }

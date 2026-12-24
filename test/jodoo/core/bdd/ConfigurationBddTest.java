@@ -1,8 +1,8 @@
 package jodoo.core.bdd;
 
 import jodoo.core.runtime.MemoryStore;
-import jodoo.core.RegistryManager;
-import jodoo.core.RpcServer;
+import jodoo.core.meta.RegistryManager;
+import jodoo.core.http.RpcServer;
 import jodoo.core.config.JodooConfig;
 import jodoo.core.http.JodooServer;
 import jodoo.core.http.ServerConfig;

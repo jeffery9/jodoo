@@ -256,7 +256,7 @@ public final class FakeJdbc {
                     continue;
                 }
                 String field = str(params[1]);
-                Object val = jodoo.core.Json.object(e.getValue()).get(field);
+                Object val = jodoo.core.http.Json.object(e.getValue()).get(field);
                 boolean match;
                 if (sql.contains("regexp_replace")) {
                     double expected = ((Number) params[3]).doubleValue();

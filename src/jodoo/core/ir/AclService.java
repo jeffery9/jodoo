@@ -1,9 +1,9 @@
 package jodoo.core.ir;
 
 import jodoo.core.expr.Domain;
-import jodoo.core.FieldDef;
-import jodoo.core.Json;
-import jodoo.core.Model;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.http.Json;
+import jodoo.core.meta.Model;
 import jodoo.core.expr.Values;
 import jodoo.core.meta.MetaModelDefs;
 import jodoo.core.orm.AccessControl;

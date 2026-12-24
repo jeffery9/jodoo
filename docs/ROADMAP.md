@@ -35,7 +35,7 @@ Recommendations are prioritized along three dimensions rather than by feature co
 | R8 | Apply `ondelete` cascading cleanup of user data on module uninstall | Semantics | P2 | Closed | `ModuleManager.java` `uninstall`, `features/modules.feature`, `ModulesBddTest.uninstallPropagatesOndeleteToExternalReferences` | Medium |
 | R9 | Define the insertion point and boundaries for ACL / record rules | Semantics | P2 | Closed | `AGENTS.md` §3 invariant 22; `features/access_control.feature`; `AclService.java`, `AccessControlBddTest.java`, `AclServiceTest.java` | High |
 | R10 | Define cooperative semantics between `Env` and JDBC transactions | Semantics | P2 | Partially addressed | `Store.java` `Tx`/`openTransaction`, `Env.java` `begin`/`commit`/`rollback`, `JdbcStore.java` `JdbcTx`, `ConnectionPool.java`, `PooledConnection.java`, `features/orm.feature`, `ConnectionPoolTest.jdbcTransactionIsolationWithEnv`, `OrmBddTest.ormJdbcTransactionBoundary` | High |
-| R11 | Complete the target package migration in `AGENTS.md` §6.1 and remove transitional bidirectional coupling | Engineering | P2 | Partially addressed | `AGENTS.md` §6.1, `src/jodoo/core/expr/` (`Expr`, `Domain`, `Values`, `Reader`), `src/jodoo/core/runtime/` (`Call`, `CrudMethods`, `Store`, `MemoryStore`, `BootstrapLedger`), `Model.methodLayers`, `Env implements Reader` | Medium |
+| R11 | Complete the target package migration in `AGENTS.md` §6.1 and remove transitional bidirectional coupling | Engineering | P2 | Partially addressed | `AGENTS.md` §6.1; empty `src/jodoo/core/` root; `expr.Reader`, `Model.methodLayers`, `Store.Tx`; remaining SPI couplings in `meta.MetaModel`/`RegistryManager` | Medium |
 | R12 | Add repeatable in-repo performance regression cases (mechanism document set complete) | Engineering | P3 | Closed | `PerformanceRegressionTest.java`, `TestSuite.java`, `BENCHMARK.md`, `scripts/bench_vs_odoo.py`; `docs/README.md` §3 empty | Low |
 
 ---
@@ -135,9 +135,9 @@ Remaining gaps below are explicitly documented in `AGENTS.md` §5. R6 and R9 are
 
 ### R11 Target Package Migration and Coupling Removal (P2, Partially Addressed)
 
-- **Current state**: `Expr`, `Domain`, `Values` and the read-only `Reader` contract live in `jodoo.core.expr` (`Env implements Reader`, so `expr` never imports `orm`); `Call`, `CrudMethods`, `Store`, `MemoryStore` and `BootstrapLedger` live in `jodoo.core.runtime` with `Model.methodLayers` and a public `Call` constructor replacing package-private `Model.Layer` access. The root-package `Registry`/`RegistryManager`, `FieldType`/`FieldDef`/`ModelDef`/`Model`/`Constraint`/`Method`, and `Json`/`RpcServer` have not migrated; `MetaModel` calling `orm.Env` remains a legacy coupling (`AGENTS.md` §6.1).
-- **Evidence**: `./run-tests.sh` passes with 648 Java / 96 JS cases and 0 failures after each incremental package rewrite across `src/`, `test/`, `addons/` and `host/`; `AGENTS.md` §2 and §6.1 class maps and dependency directions updated.
-- **Remaining**: migrate `meta` root classes with an SPI replacing `MetaModel → orm.Env`, then `http` (`Json`/`RpcServer`), running a full regression after each step.
+- **Current state**: the flat `src/jodoo/core/` root package is empty — all 102 production classes now live in `meta`, `orm`, `expr`, `runtime`, `http`, `worker`, `config`, `module`, `ir`, `res`, `web`. `expr.Reader` inverted `expr → orm`, `Model.methodLayers` + public `Call` constructor decoupled method-chain dispatch, and `Store.Tx` inverted JDBC transaction control to `Env`.
+- **Evidence**: four incremental migrations (`expr`, `runtime`, `http`, `meta`) each followed by `./run-tests.sh` — 648 Java / 96 JS PASS, 0 FAIL; `AGENTS.md` §2 and §6.1 class maps and dependency directions updated.
+- **Remaining**: eliminate the documented transitional SPI couplings — `meta.MetaModel`/`MetaAdmin` → `orm.Env` (inject a `meta.RecordOps` factory from `http.RpcServer`), `meta.Registry`/`RegistryManager` → `ir`/`res`/`worker` declaration defs, and `runtime.Call`/`CrudMethods` → `orm.Env`/`Query` — so every package dependency is one-way.
 
 ### R12 Repeatable In-Repo Performance Regression Cases (P3, Closed)
 

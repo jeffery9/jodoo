@@ -1,6 +1,6 @@
 package jodoo.core.module;
 
-import jodoo.core.Method;
+import jodoo.core.meta.Method;
 import jodoo.core.test.Test;
 
 import java.util.List;

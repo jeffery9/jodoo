@@ -1,6 +1,6 @@
 package jodoo.core.bdd;
 
-import jodoo.core.RpcServer;
+import jodoo.core.http.RpcServer;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.orm.Env;
 import jodoo.core.res.ResDefs;

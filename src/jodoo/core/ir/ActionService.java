@@ -126,7 +126,7 @@ public final class ActionService {
             throw new IllegalArgumentException("invalid view_mode: " + vm);
         Object resModel = merged.get("res_model");
         if (resModel != null) {
-            jodoo.core.Model target = env.reg.model(str(resModel));
+            jodoo.core.meta.Model target = env.reg.model(str(resModel));
             if (target == null || target.abstractModel)
                 throw new IllegalArgumentException("unknown res_model: " + resModel);
         }

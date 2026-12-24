@@ -1,9 +1,9 @@
 package jodoo.core.orm;
 
-import jodoo.core.FieldDef;
-import jodoo.core.FieldType;
-import jodoo.core.ModelDef;
-import jodoo.core.Registry;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.FieldType;
+import jodoo.core.meta.ModelDef;
+import jodoo.core.meta.Registry;
 import jodoo.core.runtime.Store;
 import jodoo.core.test.Before;
 import jodoo.core.test.Fixtures;

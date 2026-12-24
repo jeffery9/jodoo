@@ -1,9 +1,9 @@
 package jodoo.core.module;
 
 import jodoo.core.runtime.MemoryStore;
-import jodoo.core.ModelDef;
-import jodoo.core.Registry;
-import jodoo.core.RegistryManager;
+import jodoo.core.meta.ModelDef;
+import jodoo.core.meta.Registry;
+import jodoo.core.meta.RegistryManager;
 import jodoo.core.orm.Env;
 import jodoo.core.test.Test;
 
@@ -81,7 +81,7 @@ public class AddonExtensionsTest {
     @Test("Declarative addon methods participate in the ordered method layer chain with super")
     public void methodLayerChainAndSuper() throws Exception {
         ModelDef base = ModelDef.define("demo")
-                .field(jodoo.core.FieldDef.of("name", jodoo.core.FieldType.CHAR).build())
+                .field(jodoo.core.meta.FieldDef.of("name", jodoo.core.meta.FieldType.CHAR).build())
                 .method("action", (call, args) -> "base:" + call.get("name"))
                 .build();
         AddonMethod extension = AddonMethod.fromMap(Map.of(

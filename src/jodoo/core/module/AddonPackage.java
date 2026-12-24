@@ -1,7 +1,7 @@
 package jodoo.core.module;
 
-import jodoo.core.Json;
-import jodoo.core.ModelDef;
+import jodoo.core.http.Json;
+import jodoo.core.meta.ModelDef;
 import jodoo.core.ir.ServerActionHandler;
 import jodoo.core.module.ModuleManifest.DataRow;
 import org.w3c.dom.Document;

@@ -1,9 +1,9 @@
 package jodoo.core.meta;
 
-import jodoo.core.FieldDef;
-import jodoo.core.Model;
-import jodoo.core.Registry;
-import jodoo.core.RegistryManager;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.Model;
+import jodoo.core.meta.Registry;
+import jodoo.core.meta.RegistryManager;
 
 import java.util.LinkedHashMap;
 import java.util.Locale;

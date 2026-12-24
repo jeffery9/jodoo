@@ -3,7 +3,7 @@ package jodoo.core.test;
 import jodoo.core.expr.Domain;
 import jodoo.core.orm.Env;
 import jodoo.core.expr.Expr;
-import jodoo.core.Registry;
+import jodoo.core.meta.Registry;
 
 import java.util.List;
 import java.util.Map;

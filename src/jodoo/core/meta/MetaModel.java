@@ -1,10 +1,10 @@
 package jodoo.core.meta;
 
 import jodoo.core.orm.Env;
-import jodoo.core.FieldDef;
-import jodoo.core.ModelDef;
-import jodoo.core.Registry;
-import jodoo.core.RegistryManager;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.ModelDef;
+import jodoo.core.meta.Registry;
+import jodoo.core.meta.RegistryManager;
 import jodoo.core.runtime.Store;
 
 import java.util.ArrayList;
@@ -49,7 +49,7 @@ public final class MetaModel {
                 row.put("model", d.target());
                 out.add(row);
             }
-            for (jodoo.core.Constraint c : d.constraints) {
+            for (jodoo.core.meta.Constraint c : d.constraints) {
                 Map<String, Object> row = MetaModelCodec.encodeConstraintRow(-1, c.fields(), c.method());
                 row.put("model", d.target());
                 out.add(row);
@@ -131,7 +131,7 @@ public final class MetaModel {
         }
         Map<Integer, Set<String>> expected = new LinkedHashMap<>();
         for (ModelDef d : defs)
-            for (jodoo.core.Constraint c : d.constraints)
+            for (jodoo.core.meta.Constraint c : d.constraints)
                 expected.computeIfAbsent(modelIds.get(d.target()), k -> new LinkedHashSet<>())
                         .add(String.join(",", c.fields()) + ":" + c.method());
         for (Map.Entry<Integer, Set<String>> entry : expected.entrySet()) {

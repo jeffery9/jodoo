@@ -1,6 +1,6 @@
 package jodoo.core.module;
 
-import jodoo.core.ModelDef;
+import jodoo.core.meta.ModelDef;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;

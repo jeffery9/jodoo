@@ -1,6 +1,6 @@
 package jodoo.core.orm;
 
-import jodoo.core.FieldDef;
+import jodoo.core.meta.FieldDef;
 import jodoo.core.expr.Values;
 
 import java.util.ArrayList;

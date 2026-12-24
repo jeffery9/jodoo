@@ -1,4 +1,4 @@
-package jodoo.core;
+package jodoo.core.meta;
 
 import jodoo.core.runtime.Call;
 

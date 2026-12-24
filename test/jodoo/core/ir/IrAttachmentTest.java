@@ -1,7 +1,7 @@
 package jodoo.core.ir;
 
 import jodoo.core.runtime.MemoryStore;
-import jodoo.core.RegistryManager;
+import jodoo.core.meta.RegistryManager;
 import jodoo.core.runtime.Store;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.MetaModelDefs;
@@ -34,7 +34,7 @@ public class IrAttachmentTest {
 
     @Test("ir.attachment declares all Odoo core fields with required name and binary default")
     public void declarations() {
-        jodoo.core.Model m = mgr.current().model(IrDefs.IR_ATTACHMENT);
+        jodoo.core.meta.Model m = mgr.current().model(IrDefs.IR_ATTACHMENT);
         Assert.notNull(m);
         Assert.eq(m.recName, "name");
         Assert.isTrue(IrDefs.isIrModel(IrDefs.IR_ATTACHMENT));

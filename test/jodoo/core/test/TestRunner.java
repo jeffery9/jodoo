@@ -1,6 +1,6 @@
 package jodoo.core.test;
 
-import jodoo.core.Json;
+import jodoo.core.http.Json;
 
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;

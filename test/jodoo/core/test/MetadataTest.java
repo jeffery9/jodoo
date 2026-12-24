@@ -1,10 +1,10 @@
 package jodoo.core.test;
 
-import jodoo.core.FieldDef;
-import jodoo.core.FieldType;
-import jodoo.core.Model;
-import jodoo.core.ModelDef;
-import jodoo.core.Registry;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.FieldType;
+import jodoo.core.meta.Model;
+import jodoo.core.meta.ModelDef;
+import jodoo.core.meta.Registry;
 
 import java.util.List;
 import java.util.Map;
@@ -186,7 +186,7 @@ public class MetadataTest {
                         .constraint(List.of("price"), "_c").build()
         ));
         eq(reg.model("m").constraints().size(), 2);
-        eq(reg.model("m").constraints().get(0), new jodoo.core.Constraint(List.of("qty"), "_c"));
-        eq(reg.model("m").constraints().get(1), new jodoo.core.Constraint(List.of("price"), "_c"));
+        eq(reg.model("m").constraints().get(0), new jodoo.core.meta.Constraint(List.of("qty"), "_c"));
+        eq(reg.model("m").constraints().get(1), new jodoo.core.meta.Constraint(List.of("price"), "_c"));
     }
 }

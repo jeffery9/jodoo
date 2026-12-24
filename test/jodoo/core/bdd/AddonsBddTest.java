@@ -1,11 +1,11 @@
 package jodoo.core.bdd;
 
 import jodoo.core.runtime.CrudMethods;
-import jodoo.core.FieldType;
-import jodoo.core.Json;
+import jodoo.core.meta.FieldType;
+import jodoo.core.http.Json;
 import jodoo.core.runtime.MemoryStore;
-import jodoo.core.RegistryManager;
-import jodoo.core.RpcServer;
+import jodoo.core.meta.RegistryManager;
+import jodoo.core.http.RpcServer;
 import jodoo.core.runtime.Store;
 import jodoo.core.ir.AclDefs;
 import jodoo.core.ir.AclService;
@@ -344,7 +344,7 @@ public class AddonsBddTest {
         eq(env.read("todo.task", id, "priority"), "high");
         AddonRouter.Result summary = router.dispatch("GET", "/todo/board/summary", null, null);
         eq(summary.status(), 200);
-        isTrue(jodoo.core.Json.object(summary.body()).get("result").toString().contains("by_state"));
+        isTrue(jodoo.core.http.Json.object(summary.body()).get("result").toString().contains("by_state"));
     }
 
     @Test("Given a runtime with the todo addon installed and ACL enabled; when I uninstall the todo addon and inspect the registry and router; then the Java-defined models, method layers and controller routes are withdrawn atomically")

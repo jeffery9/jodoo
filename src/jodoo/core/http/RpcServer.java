@@ -1,7 +1,12 @@
-package jodoo.core;
+package jodoo.core.http;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.Model;
+import jodoo.core.meta.ModelDef;
+import jodoo.core.meta.Registry;
+import jodoo.core.meta.RegistryManager;
 import jodoo.core.ir.AclDefs;
 import jodoo.core.ir.AclService;
 import jodoo.core.ir.IrAdmin;

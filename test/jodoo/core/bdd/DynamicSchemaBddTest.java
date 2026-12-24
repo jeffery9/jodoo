@@ -1,7 +1,7 @@
 package jodoo.core.bdd;
 
-import jodoo.core.FieldDef;
-import jodoo.core.FieldType;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.FieldType;
 import jodoo.core.orm.Env;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;

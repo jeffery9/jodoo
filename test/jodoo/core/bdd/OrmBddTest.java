@@ -55,15 +55,15 @@ public class OrmBddTest {
             + "when I remove one tag, write the inverse side, abort a transaction and unlink the document; "
             + "then both sides stay symmetric and rollback restores the previous links")
     public void ormSymmetricMany2ManyInverse() throws Exception {
-        jodoo.core.Registry reg = jodoo.core.Registry.compose(1L, List.of(
-                jodoo.core.ModelDef.define("t", "t.tag")
-                        .field(jodoo.core.FieldDef.of("name", jodoo.core.FieldType.CHAR).build())
-                        .field(jodoo.core.FieldDef.of("doc_ids", jodoo.core.FieldType.MANY2MANY)
+        jodoo.core.meta.Registry reg = jodoo.core.meta.Registry.compose(1L, List.of(
+                jodoo.core.meta.ModelDef.define("t", "t.tag")
+                        .field(jodoo.core.meta.FieldDef.of("name", jodoo.core.meta.FieldType.CHAR).build())
+                        .field(jodoo.core.meta.FieldDef.of("doc_ids", jodoo.core.meta.FieldType.MANY2MANY)
                                 .comodel("t.doc").inverse("tag_ids").build())
                         .build(),
-                jodoo.core.ModelDef.define("t", "t.doc")
-                        .field(jodoo.core.FieldDef.of("name", jodoo.core.FieldType.CHAR).build())
-                        .field(jodoo.core.FieldDef.of("tag_ids", jodoo.core.FieldType.MANY2MANY)
+                jodoo.core.meta.ModelDef.define("t", "t.doc")
+                        .field(jodoo.core.meta.FieldDef.of("name", jodoo.core.meta.FieldType.CHAR).build())
+                        .field(jodoo.core.meta.FieldDef.of("tag_ids", jodoo.core.meta.FieldType.MANY2MANY)
                                 .comodel("t.tag").inverse("doc_ids").build())
                         .build()));
         jodoo.core.orm.Env env = new jodoo.core.orm.Env(reg, new jodoo.core.runtime.MemoryStore());
@@ -106,7 +106,7 @@ public class OrmBddTest {
                         .evictionPeriodMs(0).build())) {
             jodoo.core.runtime.Store store = new jodoo.core.runtime.JdbcStore(pool);
             jodoo.core.orm.Env env = new jodoo.core.orm.Env(
-                    new jodoo.core.RegistryManager(Fixtures.baseModels()).current(), store);
+                    new jodoo.core.meta.RegistryManager(Fixtures.baseModels()).current(), store);
             int committed = env.inTransaction(() -> {
                 int p = Fixtures.partner(env, "Committed");
                 Fixtures.partner(env, "Committed-2");

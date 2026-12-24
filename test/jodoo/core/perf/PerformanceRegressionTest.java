@@ -1,11 +1,11 @@
 package jodoo.core.perf;
 
 import jodoo.core.runtime.BootstrapLedger;
-import jodoo.core.FieldDef;
-import jodoo.core.FieldType;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.FieldType;
 import jodoo.core.runtime.MemoryStore;
-import jodoo.core.Registry;
-import jodoo.core.RegistryManager;
+import jodoo.core.meta.Registry;
+import jodoo.core.meta.RegistryManager;
 import jodoo.core.runtime.Store;
 import jodoo.core.runtime.ConnectionPool;
 import jodoo.core.runtime.FakeJdbc;

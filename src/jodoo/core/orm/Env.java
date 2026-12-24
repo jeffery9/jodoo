@@ -2,15 +2,15 @@ package jodoo.core.orm;
 
 import jodoo.core.runtime.BootstrapLedger;
 import jodoo.core.runtime.Call;
-import jodoo.core.Constraint;
+import jodoo.core.meta.Constraint;
 import jodoo.core.runtime.CrudMethods;
 import jodoo.core.expr.Domain;
 import jodoo.core.expr.Expr;
 import jodoo.core.expr.Reader;
-import jodoo.core.FieldDef;
-import jodoo.core.FieldType;
-import jodoo.core.Model;
-import jodoo.core.Registry;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.FieldType;
+import jodoo.core.meta.Model;
+import jodoo.core.meta.Registry;
 import jodoo.core.runtime.Store;
 import jodoo.core.expr.Values;
 
