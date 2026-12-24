@@ -108,3 +108,30 @@ Feature: Model, field and record access control
     Given a model ACL granting read to the named reader group
     When the unprivileged user attempts to read documents
     Then the AccessError message lists the reader group name
+
+  Scenario: Company-dependent creation defaults company_id from allowed_company_ids
+    Given a multi-company runtime with a company-bound document model and company record rules
+    When a user with allowed_company_ids Beta and Alpha creates a document without company_id
+    Then the document is created with company_id Beta
+    And default_get returns Beta for company_id
+
+  Scenario: allowed_company_ids must be a non-empty subset of the user's company_ids
+    Given a user allowed only for company Alpha
+    When the user sets allowed_company_ids to Alpha and Beta, or to an empty list
+    Then the context is rejected without changing the registry generation
+
+  Scenario: Switching allowed_company_ids changes record-rule results
+    Given a company-scoped record rule over documents in Alpha and Beta
+    When the multi-company user switches allowed_company_ids from Alpha to Beta to both
+    Then the user reads only Alpha documents, then only Beta documents, then both
+
+  Scenario: check_company rejects cross-company references and company changes
+    Given a company-bound document referencing another company-bound model
+    When a user allowed for Alpha references a Beta record or writes a company outside allowed_company_ids
+    Then the write is rejected as a cross-company or out-of-scope company error
+    And check_company false in context permits the write explicitly
+
+  Scenario: sudo bypasses company consistency checks
+    Given a company-bound document created by a user allowed for Alpha
+    When the user's sudo environment writes company Beta and a Beta reference
+    Then the write succeeds and the rows remain consistent

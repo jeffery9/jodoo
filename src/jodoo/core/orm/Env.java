@@ -12,6 +12,8 @@ import jodoo.core.meta.FieldType;
 import jodoo.core.meta.Model;
 import jodoo.core.meta.OnDelete;
 import jodoo.core.meta.Registry;
+import jodoo.core.res.CompanyService;
+import jodoo.core.res.ResDefs;
 import jodoo.core.store.Cursor;
 import jodoo.core.store.Store;
 import jodoo.core.expr.Values;
@@ -243,7 +245,10 @@ public final class Env implements Reader, CallContext {
     public Env withContext(Map<String, Object> values) {
         Map<String, Object> merged = new LinkedHashMap<>(context);
         if (values != null) merged.putAll(values);
-        return new Env(reg, store, uid, acl, state, Map.copyOf(merged));
+        Env view = new Env(reg, store, uid, acl, state, Map.copyOf(merged));
+        if (view.context.containsKey("allowed_company_ids") && reg.model(ResDefs.RES_USERS) != null)
+            CompanyService.allowedCompanyIds(view);
+        return view;
     }
 
     @Override public Map<String, Object> context() { return context; }
@@ -273,7 +278,19 @@ public final class Env implements Reader, CallContext {
             if (model.fields.containsKey(field) && !out.containsKey(field))
                 out.put(field, e.getValue());
         }
+        if (shouldDefaultCompany(model) && !out.containsKey("company_id")) {
+            int company = CompanyService.currentCompany(this);
+            if (company > 0) out.put("company_id", company);
+        }
         return out;
+    }
+
+    /** Odoo company default on company-bound models for non-superusers or explicit allowed_company_ids. */
+    private boolean shouldDefaultCompany(Model model) {
+        return (uid != SUPERUSER_ID || context.containsKey("allowed_company_ids"))
+                && reg.model(ResDefs.RES_COMPANY) != null
+                && model.fields.containsKey("company_id")
+                && !model.isProxyField("company_id");
     }
 
     private boolean enforced() { return acl != null && uid != SUPERUSER_ID; }
@@ -491,6 +508,7 @@ public final class Env implements Reader, CallContext {
         Map<String, Object> input = withDefaultContext(target, vals);
         checkModel(model, "create");
         checkFields(model, localFieldNames(target, input.keySet()), "create");
+        if (enforced()) CompanyService.checkCompany(this, model, input, null);
         begin();
         try {
             Split split = splitDelegated(model, input);
@@ -548,6 +566,8 @@ public final class Env implements Reader, CallContext {
         try {
             List<Integer> target = List.copyOf(ids);
             Split split = splitDelegated(model, vals);
+            if (enforced()) for (int id : target)
+                CompanyService.checkCompany(this, model, split.local, id);
             Set<String> changed = new LinkedHashSet<>();
             Map<Integer, Map<String, Object>> pending = new LinkedHashMap<>();
             Map<Integer, Map<String, Object>> oldSnapshots = new LinkedHashMap<>();
@@ -794,6 +814,8 @@ public final class Env implements Reader, CallContext {
             if (f == null || m.isProxyField(name)) continue;
             Object def = context.get("default_" + name);
             if (def == null) def = f.defaultValue;
+            if (def == null && "company_id".equals(name) && shouldDefaultCompany(m))
+                def = CompanyService.currentCompany(this);
             if (def != null) out.put(name, validate(model, f, Values.coerce(f, def), null, null));
         }
         return out;

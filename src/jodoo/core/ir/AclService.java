@@ -9,6 +9,7 @@ import jodoo.core.meta.MetaModelDefs;
 import jodoo.core.orm.AccessControl;
 import jodoo.core.orm.AccessError;
 import jodoo.core.orm.Env;
+import jodoo.core.res.CompanyService;
 import jodoo.core.res.ResDefs;
 
 import java.util.ArrayList;
@@ -29,9 +30,16 @@ import java.util.regex.Pattern;
 public final class AclService implements AccessControl {
     private static final Pattern SINGLE_QUOTED = Pattern.compile("'([^'\\\\]*)'");
     private static final Pattern COMPANY_IDS_VAR = Pattern.compile("(?<=,\\s*)company_ids(?=\\s*[,)\\]])");
+    private static final Pattern ALLOWED_COMPANY_IDS_VAR =
+            Pattern.compile("(?<=,\\s*)allowed_company_ids(?=\\s*[,)\\]])");
 
     /** Immutable evaluation context for Odoo-style domain_force expressions. */
-    public record Context(int uid, int companyId, List<Integer> companyIds, List<Integer> groupIds) {}
+    public record Context(int uid, int companyId, List<Integer> companyIds, List<Integer> groupIds,
+                          List<Integer> allowedCompanyIds) {
+        public Context(int uid, int companyId, List<Integer> companyIds, List<Integer> groupIds) {
+            this(uid, companyId, companyIds, groupIds, companyIds);
+        }
+    }
 
     /** Parses an Odoo single-quoted or JSON domain_force using the given context values. */
     public static Object parseDomain(String expr, Context ctx) {
@@ -42,6 +50,8 @@ public final class AclService implements AccessControl {
                 .replace("user.id", String.valueOf(ctx.uid()))
                 .replace("user.all_group_ids", Json.stringify(ctx.groupIds()));
         s = COMPANY_IDS_VAR.matcher(s).replaceAll(Matcher.quoteReplacement(Json.stringify(ctx.companyIds())));
+        s = ALLOWED_COMPANY_IDS_VAR.matcher(s)
+                .replaceAll(Matcher.quoteReplacement(Json.stringify(ctx.allowedCompanyIds())));
         if (s.contains("user.") || s.contains("time."))
             throw new IllegalArgumentException("unsupported domain_force expression: " + expr);
         Matcher m = SINGLE_QUOTED.matcher(s);
@@ -111,19 +121,21 @@ public final class AclService implements AccessControl {
             for (int next : Values.idsOf(row.get("implied_ids"))) collectGroup(root, next, out);
     }
 
-    private static Context context(Env root, int uid) {
-        Set<Integer> groups = userGroups(root, uid);
-        Map<String, Object> user = root.store.get(ResDefs.RES_USERS, uid);
+    private static Context context(Env root, Env env) {
+        Set<Integer> groups = userGroups(root, env.uid);
+        Map<String, Object> user = root.store.get(ResDefs.RES_USERS, env.uid);
         int companyId = 1;
         List<Integer> companyIds = new ArrayList<>();
         if (user != null) {
             List<Integer> ids = Values.idsOf(user.get("company_ids"));
-            if (!ids.isEmpty()) companyIds.addAll(ids);
+            if (!ids.isEmpty()) companyIds.addAll(new LinkedHashSet<>(ids));
             List<Integer> single = Values.idsOf(user.get("company_id"));
             if (!single.isEmpty()) companyId = single.get(0);
         }
         if (companyIds.isEmpty()) companyIds.add(companyId);
-        return new Context(uid, companyId, companyIds, new ArrayList<>(groups));
+        List<Integer> allowed = CompanyService.allowedCompanyIds(env);
+        if (!allowed.isEmpty()) companyId = allowed.get(0);
+        return new Context(env.uid, companyId, companyIds, new ArrayList<>(groups), allowed);
     }
 
     private static Set<String> groupXmlIds(Env root, Set<Integer> groupIds) {
@@ -228,7 +240,7 @@ public final class AclService implements AccessControl {
         if (root.store.ids(AclDefs.IR_RULE).isEmpty()) return List.of();
         int modelId = modelRowId(root, model);
         if (modelId == 0) return List.of();
-        Context ctx = context(root, env.uid);
+        Context ctx = context(root, env);
         Set<Integer> userGroups = new LinkedHashSet<>(ctx.groupIds());
         List<List<Object>> globalDomains = new ArrayList<>();
         List<List<Object>> groupDomains = new ArrayList<>();
