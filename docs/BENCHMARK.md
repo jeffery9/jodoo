@@ -132,58 +132,64 @@ Reproduce by applying `ALTER DATABASE bench SET synchronous_commit=off;` on
 `jodoo-bench-pg` and restarting the jodoo server so pooled sessions inherit it;
 Odoo's `jodoo-bench-odoo-db` stays at `synchronous_commit=on`.
 
-Median of three 10-round aggregates (`out-test/bench-returning-trial-1.json` …
-`trial-3.json`):
+Median of three 10-round aggregates with the current committed async-coalesced
+notification (`out-test/bench-async-final-1.json` … `trial-3.json`):
 
 | Operation | jodoo-postgresql median ms | Odoo 19 median ms | Speedup |
 | :--- | ---: | ---: | ---: |
-| `create_single` | 0.352 | 3.586 | 10.19x |
-| `read_batch_100` | 0.198 | 1.993 | 10.07x |
-| `search_read_limit_100` | 0.202 | 1.903 | 9.42x |
-| `search_read_state_open` | 0.202 | 1.943 | 9.62x |
-| `search_read_point_lookup` | 0.116 | 1.724 | 14.86x |
-| `search_count` | 0.115 | 1.567 | 13.63x |
-| `write_batch_100` | 0.211 | 4.887 | 23.16x |
-| `unlink_batch_10` | 0.631 | 4.269 | 6.76x |
+| `create_single` | 0.310 | 3.285 | 10.60x |
+| `read_batch_100` | 0.182 | 1.953 | 10.73x |
+| `search_read_limit_100` | 0.197 | 1.894 | 9.61x |
+| `search_read_state_open` | 0.199 | 1.845 | 9.27x |
+| `search_read_point_lookup` | 0.117 | 1.548 | 13.23x |
+| `search_count` | 0.113 | 1.502 | 13.29x |
+| `write_batch_100` | 0.259 | 4.175 | 16.12x |
+| `unlink_batch_10` | 0.553 | 3.821 | 6.91x |
 
-On a clean low-noise 10-round trial (`out-test/bench-returning-trial-3.json`),
-**7 of 8 operations are ≥10x** (`create_single` 14.10x through `write_batch_100`
-26.51x); `unlink_batch_10` is 0.595 vs 4.766 ms = 8.01x. Earlier four-trial median
-with the CTE delete (`out-test/bench-jdbc-authoritative.json` …) measured 7/8 ≥10x
-with `unlink_batch_10` at 0.714 vs 3.849 ms = 5.39x.
+On a clean low-noise 10-round trial (`out-test/bench-async-trial-3.json`),
+**7 of 8 operations are ≥10x** (`create_single` 11.26x through `write_batch_100`
+31.07x); `unlink_batch_10` is 0.510 vs 4.582 ms = 8.98x. The previous
+`RETURNING pg_notify(...)` implementation (`out-test/bench-returning-trial-1.json` …
+`trial-3.json`) measured 7/8 ≥10x with `unlink_batch_10` 0.595 vs 4.766 ms = 8.01x
+on its clean trial and a 3-trial median of 6.76x; the CTE delete measured 5.39x.
 
 **Honest 10x status**: `jodoo-postgresql` has not reached 10x on all 8 operations in
-either configuration. `unlink_batch_10` is the single remaining bottleneck, bounded by
-one 10-row PostgreSQL `DELETE` plus JSON/HTTP round trip (~0.35–0.41 ms SQL,
-~0.14 ms HTTP/RPC/JSON under `synchronous_commit=off`). PK `(model, id)` already gives
-an index scan; `EXPLAIN (ANALYZE, BUFFERS, WAL)` confirms the cost is mostly planning
-and WAL/notification, not a sequential scan. Experiments measured and reverted because
-they gave no stable gain: per-connection `PreparedStatement` caching (pgjdbc closes
-cached statements across pooled borrows), multi-event and DELETE-only statement
-triggers for `pg_notify` (PL/pgSQL overhead cancels the CTE saving), `ANY(?::integer[])`
-instead of `IN (?,...)`, an asynchronous notifier thread, and replacing `pg_notify`
-with 5–20 ms WAL-LSN polling (`pg_current_wal_lsn()`, `out-test/bench-lsn-trial-1.json`
-and `trial-2.json`: polling invalidates the row cache during active write batches and
-regressed `write_batch_100` to 0.512–1.095 ms). `RETURNING pg_notify(...)`
-on the plain `DELETE` (`out-test/prof/PgDelNotify.java`) measured 0.225–0.317 ms vs
-0.344–0.437 ms for the CTE in isolation and is the currently committed implementation.
+either configuration. `unlink_batch_10` is the single remaining bottleneck: in-process
+profiling (`out-test/prof/UnlinkProf.java`) breaks the current 0.372 ms `unlink` RPC
+into ~0.249 ms for the single plain `DELETE ... IN (10 ids)` statement and ~0.12 ms
+`Env.unlink` + JSON/RPC, plus ~0.15 ms HTTP transport in the end-to-end benchmark.
+PK `(model, id)` already gives an index scan; `EXPLAIN (ANALYZE, BUFFERS, WAL)` confirms
+the cost is mostly planning and WAL, not a sequential scan. Experiments measured and
+reverted because they gave no stable gain: per-connection `PreparedStatement` caching
+(pgjdbc closes cached statements across pooled borrows), multi-event and DELETE-only
+statement triggers for `pg_notify` (PL/pgSQL overhead cancels the CTE saving),
+`ANY(?::integer[])` instead of `IN (?,...)`, `UNLOGGED` tables, and replacing
+`LISTEN/NOTIFY` with 5–20 ms WAL-LSN polling (`pg_current_wal_lsn()`,
+`out-test/bench-lsn-trial-1.json` and `trial-2.json`: polling invalidates the row cache
+during active write batches and regressed `write_batch_100` to 0.512–1.095 ms).
+The currently committed implementation issues plain `DELETE`/`INSERT`/`UPDATE` SQL
+with no notification statement on the write path; cross-process invalidation is
+coalesced in the LISTEN thread (5 ms loop, `NOTIFY jodoo_store_change` with a
+per-store payload so a store ignores its own notifications), scheduled only after
+the write commits or the JDBC transaction commits. Verified cross-process create
+and unlink visibility within 5 ms.
 
 Key optimizations behind the fair DB result:
 
 * `JdbcStore` read-through cache of committed PostgreSQL row snapshots, invalidated
-  locally on every write and across processes via a single coalesced `pg_notify` per
-  statement; `LISTEN jodoo_store_change` drains notifications on a dedicated pooled
-  connection. Verified cross-process create/delete visibility within 20 ms.
+  locally on every write and across processes via one coalesced `NOTIFY` from the
+  LISTEN thread; `LISTEN` is established synchronously at construction so the native
+  sequence and fallback id allocation never mix within one process. Verified
+  cross-process create/delete visibility within 5 ms.
 * `Store.getAllOfModel` loads one model in one SQL statement, `Env.search` /
   `searchCount` / `searchRead` reuse the compiled domain and prefetched rows.
 * `Store.putAllIfRevision` + `Env.write` batch 100 conditional updates into one
   `UPDATE ... FROM (VALUES ...)` statement with a local revision cache (removes 100
-  redundant `revision` SELECTs while keeping `WHERE rev=?` optimistic checks) and
-  emit `pg_notify` on the same borrowed connection instead of a separate round trip.
+  redundant `revision` SELECTs while keeping `WHERE rev=?` optimistic checks).
 * `Store.insertNew` allocates ids from a PostgreSQL-native per-model sequence in a
-  single atomic statement; `Store.deleteBatch` coalesces delete and `pg_notify` into
-  one statement (`DELETE ... RETURNING pg_notify(...)`) and skips undo snapshots when
-  no store transaction is active.
+  single atomic statement; `Store.deleteBatch` issues one plain `DELETE ... IN (...)`
+  statement with no notification SQL and skips undo snapshots when no store
+  transaction is active.
 * `PoolConfig.testOnBorrow` defaults to `false` (idle eviction + fatal SQLState
   eviction), restoring the old probe with `JODOO_POOL_TEST_ON_BORROW=true`.
 
