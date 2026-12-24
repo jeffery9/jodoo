@@ -5,13 +5,13 @@ import jodoo.core.meta.RegistryManager;
 import jodoo.core.http.RpcServer;
 import jodoo.core.config.JodooConfig;
 import jodoo.core.http.JodooServer;
-import jodoo.core.http.ServerConfig;
+import jodoo.core.config.ServerConfig;
 import jodoo.core.test.After;
 import jodoo.core.test.Before;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
 import jodoo.core.worker.Worker;
-import jodoo.core.worker.WorkerConfig;
+import jodoo.core.config.WorkerConfig;
 
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;

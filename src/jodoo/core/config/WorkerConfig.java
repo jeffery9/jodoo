@@ -1,4 +1,4 @@
-package jodoo.core.worker;
+package jodoo.core.config;
 
 import java.util.UUID;
 

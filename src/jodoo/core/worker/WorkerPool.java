@@ -1,5 +1,6 @@
 package jodoo.core.worker;
 
+import jodoo.core.config.WorkerConfig;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.runtime.Store;
 

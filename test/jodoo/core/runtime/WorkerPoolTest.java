@@ -3,13 +3,14 @@ package jodoo.core.runtime;
 import jodoo.core.runtime.MemoryStore;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.http.RpcServer;
+import jodoo.core.http.WorkerSupervisor;
 import jodoo.core.runtime.Store;
 import jodoo.core.config.JodooConfig;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
 import jodoo.core.worker.JobQueue;
 import jodoo.core.worker.Worker;
-import jodoo.core.worker.WorkerConfig;
+import jodoo.core.config.WorkerConfig;
 import jodoo.core.worker.WorkerPool;
 
 import java.util.List;

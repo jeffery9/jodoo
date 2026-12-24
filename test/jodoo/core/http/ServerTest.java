@@ -1,5 +1,6 @@
 package jodoo.core.http;
 
+import jodoo.core.config.ServerConfig;
 import jodoo.core.runtime.Json;
 import jodoo.core.runtime.MemoryStore;
 import jodoo.core.meta.RegistryManager;

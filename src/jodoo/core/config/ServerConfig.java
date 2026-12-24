@@ -1,4 +1,4 @@
-package jodoo.core.http;
+package jodoo.core.config;
 
 /** Immutable admission and lifecycle limits for {@link JodooServer}. */
 public final class ServerConfig {

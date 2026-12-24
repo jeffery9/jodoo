@@ -1,5 +1,6 @@
 package jodoo.core.http;
 
+import jodoo.core.config.ServerConfig;
 import jodoo.core.runtime.Json;
 import jodoo.core.runtime.MemoryStore;
 import jodoo.core.meta.RegistryManager;
@@ -8,7 +9,7 @@ import jodoo.core.runtime.Store;
 import jodoo.core.config.JodooConfig;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
-import jodoo.core.worker.WorkerConfig;
+import jodoo.core.config.WorkerConfig;
 
 import java.net.URI;
 import java.net.http.HttpClient;

@@ -20,7 +20,7 @@ import jodoo.core.meta.RegistryManager;
 import jodoo.core.http.RpcServer;
 import jodoo.core.runtime.Store;
 import jodoo.core.http.JodooServer;
-import jodoo.core.http.ServerConfig;
+import jodoo.core.config.ServerConfig;
 import jodoo.core.ir.AclDefs;
 import jodoo.core.ir.AclService;
 import jodoo.core.ir.IrAdmin;

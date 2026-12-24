@@ -7,7 +7,7 @@ import jodoo.core.http.RpcServer;
 import jodoo.core.runtime.Store;
 import jodoo.core.config.JodooConfig;
 import jodoo.core.http.JodooServer;
-import jodoo.core.http.ServerConfig;
+import jodoo.core.config.ServerConfig;
 import jodoo.core.runtime.WorkerRole;
 import jodoo.core.http.WorkerSupervisor;
 import jodoo.core.test.After;
@@ -16,7 +16,7 @@ import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
 import jodoo.core.worker.JobQueue;
 import jodoo.core.worker.Worker;
-import jodoo.core.worker.WorkerConfig;
+import jodoo.core.config.WorkerConfig;
 import jodoo.core.worker.WorkerPool;
 
 import java.net.URI;

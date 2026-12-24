@@ -1,7 +1,7 @@
 package jodoo.core.config;
 
-import jodoo.core.http.ServerConfig;
-import jodoo.core.worker.WorkerConfig;
+import jodoo.core.config.ServerConfig;
+import jodoo.core.config.WorkerConfig;
 
 import java.io.IOException;
 import java.io.InputStream;
