@@ -48,6 +48,17 @@ Recommendations are prioritized along three dimensions rather than by feature co
 | **Engineering** | | | | | | |
 | R11 | Complete the target package migration in `AGENTS.md` §6.1 and remove transitional bidirectional coupling | Engineering | P2 | Closed | `AGENTS.md` §6.1; empty `src/jodoo/core/` root; dependency-free `store`/`config` leaves; `meta.Call`/`meta.CallContext`/`meta.ServerActionHandler`/`meta.BootstrapLedger` SPIs; `http.RegistryPresets`; 0 inter-package cycles verified by import audit | Medium |
 | R12 | Add repeatable in-repo performance regression cases (mechanism document set complete) | Engineering | P3 | Closed | `PerformanceRegressionTest.java`, `TestSuite.java`, `BENCHMARK.md`, `scripts/bench_vs_odoo.py`; `docs/README.md` §3 empty | Low |
+| **Odoo platform and semantics expansion** | | | | | | |
+| R22 | HTTP authentication, sessions, password hashing and TLS | Platform | P1 | Open | `RpcServer.java`, `WebApp.java`, `AGENTS.md` §5 | High |
+| R23 | `active` archiving and `active_test` context | Semantics | P1 | Open | `Env.java`, `Query.java`, `CallContext.java` | Low–Medium |
+| R24 | Server-side `onchange`, `default_get` and naming RPCs | Semantics | P1 | Open | `RpcServer.java`, `CrudMethods.java`, `addons/web/` | Medium |
+| R25 | `read_group` and `child_of` / `parent_of` hierarchical domains | Semantics/Perf | P1 | Open | `Env.java`, `Domain.java`, `Query.java`, `PerformanceRegressionTest.java` | Medium |
+| R26 | `mail.thread`, chatter, followers and activities | Business | P1 | Open | `AGENTS.md` §5 and invariant 6; `addons/` | High |
+| R30 | HTTP realtime / WebSocket bus with long-polling fallback | Platform | P1 | Open | `JodooServer.java`, `ServerConfig.java`, `JdbcStore.java` (`LISTEN/NOTIFY`), `AGENTS.md` §5 | High |
+| R27 | `ir.sequence` formal numbering (prefix/suffix/padding/date range) | Business | P2 | Open | `Store.java` `nextId`, `JdbcStore.java`, `MemoryStore.java` | Medium |
+| R28 | Internationalization (`res.lang`, `ir.translation`, catalogs) | Platform | P2 | Open | `ResDefs.java`, `AGENTS.md` §5 | High |
+| R29 | CSV import/export and `base.automation` | Business | P2 | Open | `IrAdmin.java`, `ServerActionService.java`, `AGENTS.md` §5 | High |
+| R31 | Attachment filestore, IR metadata, currency rate, webclient pipeline and runtime ops | Completeness | P2 | Open | `AttachmentService.java`, `IrDefs.java`, `JodooConfig.java`, `AGENTS.md` §5 | Medium–High |
 | **AI agent runtime** | | | | | | |
 | R21 | Built-in LLM-agnostic agent runtime with typed tool registry and bounded loop | AI | P2 | Open | `Env.java`, `meta.Call`, `AclService.java`, `ServerActionService.java`, `JodooConfig.java`, `ServerConfig.java`; `AGENTS.md` §3/§5 | High |
 
@@ -112,7 +123,7 @@ The architecture itself is not the bottleneck: a 1-layer method call takes **44 
 
 ## 3. Database Layer and Odoo Runtime Compatibility (P1–P2)
 
-These items close Odoo 19 runtime contracts that the current core does not provide. All are **Open recommendations** and must follow the unified gates in §8; none is a verified capability.
+These items close Odoo 19 runtime contracts that the current core does not provide. All are **Open recommendations** and must follow the unified gates in §9; none is a verified capability.
 
 ### R14 Odoo `decimal.precision` (`dp`) and Rounded Numeric Fields (P1, Open)
 
@@ -151,7 +162,83 @@ These items close Odoo 19 runtime contracts that the current core does not provi
 
 ---
 
-## 4. AI Agent Runtime (P2)
+## 4. Odoo Platform and Semantics Expansion (P1–P2)
+
+These are **Open recommendations** derived from `AGENTS.md` §5 and the Odoo 19 feature surface; none is an implemented or verified capability. All follow the unified gates in §9.
+
+### R22 HTTP Authentication, Sessions and TLS (P1, Open)
+
+- **Current state**: `RpcServer` and `WebApp` take the caller uid from `params.context.uid`, `params.uid`, or `/web/session` `set_uid`; there is no `/web/session/authenticate`, no `session_id` cookie, no password hashing, no TLS, and no per-route `auth` mode (`AGENTS.md` §5). Odoo validates a session on every request, so the current benchmark favours jodoo on auth overhead.
+- **Recommendation**: add `res.users` password hashing (PBKDF2-HMAC-SHA256 with per-user salt and constant-time comparison), a `SessionStore` with server-side `session_id` cookies and expiry, `/web/session/authenticate`, `/web/session/get_session_info`, `/web/session/destroy`, and `ir.http`-style route authentication (`auth='user'|'public'|'none'`) enforced before `Env.bootstrap` in `JodooServer`; make TLS configurable via `JodooConfig` (`server.tls.*`) with opt-in keystore loading.
+- **Constraints**: no third-party libraries (invariant 5); no implicit permission elevation — `AclService` (invariant 22) still uses the authenticated uid; no session bypass via `/admin` or `/jsonrpc`; `docs/BENCHMARK.md` must be updated to reflect the new per-request auth cost.
+- **Acceptance**: `.feature` scenarios for login/logout, invalid/expired/forged session rejection, public vs user routes, uid propagation into `AclService`, password hash verification, TLS startup configuration, and full `./run-tests.sh` PASS.
+
+### R23 `active` Archiving and `active_test` Context (P1, Open)
+
+- **Current state**: `Env.search` / `searchRead` / `searchCount` and webclient list/search do not apply Odoo's implicit `active = true` filter; there is no `active` field convention, no `active_test` context flag, and no `with_context` handling on `Env` or `CallContext`.
+- **Recommendation**: honour Odoo's `active` field on models declaring it (default `true`), inject `[['active', '=', True]]` into `search`/`searchCount`/`searchRead`/`name_search` when `active_test` is not `false`, add `active_test` to `CallContext` / RPC `context` and `Env.withContext`, and ensure archive/unarchive through `write` respects `AclService` and triggers compute/constraint rules.
+- **Constraints**: no implicit permission filtering outside `AclService` (invariant 22); `Env` domain compilation and `JdbcStore` candidate lookup must stay equivalent (`PerformanceRegressionTest.jdbcAndMemoryDomainEquivalence`); `active_test=False` must not bypass record rules.
+- **Acceptance**: `.feature` scenarios for default active filtering, `active_test=False` explicit lookup, `sudo()`/context propagation, archiving and restoring a record, relationship/display-name behaviour, and unchanged `generation` on failure.
+
+### R24 Server-Side `onchange`, `default_get` and Naming RPCs (P1, Open)
+
+- **Current state**: `RpcServer.dispatch` covers CRUD and IR/action services; the webclient evaluates modifiers and onchange client-side from view arch (`AGENTS.md` §5: no server-side `onchange` RPC pipeline), and there is no Odoo `default_get`, `name_get`, `name_search`, or `name_create` semantic RPC.
+- **Recommendation**: implement `onchange(model, res_id, vals, field_name, field_onchange)` returning `{value, warning, domain}` via `Expr` compute dependencies and required-field defaults; add `default_get(fields)`, `name_get(ids)`, `name_search(name, args, operator, limit)` using `rec_name` / `_rec_names_search` and `active_test`, and `name_create(name)`; wire the webclient form to call `onchange` after server-side `create`/`write` when declared.
+- **Constraints**: pure `Expr` DSL, no Python `safe_eval`; every RPC runs through `Env.bootstrap` + `AclService` with the caller's uid; result shaping must not leak fields hidden by `ir.model.fields.groups`.
+- **Acceptance**: `.feature` scenarios for `onchange` computed values/warnings/domains, `default_get` with context defaults, `name_get`/`name_search` equivalence with `rec_name`, `name_create`, ACL-denied calls, and webclient integration tests.
+
+### R25 `read_group` and Hierarchical Domains (P1, Open)
+
+- **Current state**: `Query` supports `groupBy` in `Env.readGroup` but the benchmark/RPC surface and `Domain` operator set lack `child_of` / `parent_of` (`PerformanceRegressionTest.jdbcAndMemoryDomainEquivalence` explicitly notes `child_of` is not supported), and generic models have no `parent_path` / `_parent_name` hierarchy machinery.
+- **Recommendation**: expose Odoo `read_group(domain, fields, groupby, offset, limit, orderby, lazy)` with count and aggregate values (`sum`, `avg`, `min`, `max`, `count`) and `__domain`/`__context` groups; add `child_of` / `parent_of` domain operators over a maintained `parent_path` (materialized via `_parent_store`, optional `_parent_name`), and push `read_group` / hierarchy predicates into `JdbcStore` SQL where equivalent (extends R4).
+- **Constraints**: `parent_path` maintenance must stay inside `Env` undo/commit (invariant 9) and keep `JdbcStore` cache coherent; `child_of` respects `active_test` and `AclService` record rules; memory/JDBC domain equivalence matrix extended.
+- **Acceptance**: `.feature` scenarios for multi-level `read_group` with aggregates, `child_of`/`parent_of` inclusive and exclusive boundaries, parent reassignment updating `parent_path`, record-rule filtering, and `PerformanceRegressionTest.jdbcAndMemoryDomainEquivalence` coverage.
+
+### R26 `mail.thread`, Chatter and Activities (P1, Open)
+
+- **Current state**: no `mail.*` models, no message/follower/activity subsystem, no `_track_` field-change recording, and no notification bus (`AGENTS.md` §5).
+- **Recommendation**: declare `mail.message`, `mail.followers`, `mail.activity`, `mail.activity.type`, `mail.template` and a `mail.thread` abstract mixin in `addons/mail` (business-facing per invariant 6); record tracked field diffs on `create`/`write` via `Env` triggers, expose `message_post` / `message_subscribe` / `message_unsubscribe` / `activity_schedule` methods, and render the chatter widget in the webclient form view.
+- **Constraints**: no filestore or SMTP dependency in the core; posting a message must participate in `Env` undo/commit; follower visibility respects `AclService` and `res.users`/`res.partner` identities once R22 lands; no Python template evaluation (use `Expr` formulas).
+- **Acceptance**: `.feature` scenarios for tracked field changes, message posting with subtype, follower subscription/unsubscription, activity scheduling and completion, rollback of chatter writes, and form chatter rendering.
+
+### R27 `ir.sequence` Formal Numbering (P2, Open)
+
+- **Current state**: `JdbcStore` allocates ids from PostgreSQL-native per-model sequences (`jodoo_seq_<hash>`) and `MemoryStore` from in-memory counters; there is no Odoo `ir.sequence` with `prefix`, `suffix`, `padding`, `number_increment`, `number_next_actual`, `use_date_range`, or `company_id`.
+- **Recommendation**: declare `ir.sequence` and `ir.sequence.date_range` models with `next_by_code(code)` / `next_by_id(id)` semantic RPCs in `jodoo.core.ir` (or `addons/base`), allocating numbers atomically through `Store.nextSequence` on both `MemoryStore` and `JdbcStore` with cross-process atomicity matching `JdbcStore.nextId`, plus date-range and company scoping.
+- **Constraints**: gap-preserving non-transactional allocation like PostgreSQL sequences; `SqlInjectionBddTest` sequence-name validation; no per-model DDL; `Env` rollback must not reuse an allocated number.
+- **Acceptance**: `.feature` scenarios for prefix/suffix/padding formatting, increment, date-range rollover, company scoping, cross-process uniqueness, and rollback gap behaviour.
+
+### R28 Internationalization (`res.lang`, `ir.translation`) (P2, Open)
+
+- **Current state**: `ResDefs` declares `res.lang` metadata with no translation loading or field-level translation; there is no `ir.translation` model, no `_()` catalog runtime, and the webclient has no active-language switching (`AGENTS.md` §5: no language translation).
+- **Recommendation**: add `ir.translation` (`type`, `name`, `res_id`, `lang`, `src`, `value`, `state`), implement `Env.withContext(lang=...)` resolution for translated `CHAR`/`TEXT`/`HTML`/`SELECTION` fields and `_()` message catalogs loaded from `addons/*/i18n/*.json` or `.po`-compatible data, expose `load_lang` / `export_terms`, and pass `lang` from the webclient session.
+- **Constraints**: pure JDK catalog parser (no third-party i18n library); translated values live in `Store` via `Env` so cache invalidation stays coherent; English remains the fallback language for all code, comments, and labels.
+- **Acceptance**: `.feature` scenarios for language fallback, translated field reads/writes, selection label translation, catalog reload on generation change, and unchanged ACL/field-group visibility.
+
+### R29 Import/Export and Automated Actions (P2, Open)
+
+- **Current state**: no `base_import` CSV/XLSX import/export RPCs, no `base.automation` model or create/write/unlink-triggered server actions; `ir.actions.server` executes compiled handlers, model methods, or `Expr` formulas only.
+- **Recommendation**: add CSV import/export (RFC 4180, UTF-8, delimiter/quote options, xmlid columns, dry-run validation with `Env` rollback) and `base.automation` rules (`trigger`, `trigger_field_ids`, `ir.actions.server` chain) evaluated inside `Env` after `create`/`write`/`unlink` with cycle/reentry bounds.
+- **Constraints**: no third-party CSV/XLSX library; XLSX only if a minimal pure-JDK ZIP+XML reader is added; automation runs through `Env` and `AclService` (no implicit `sudo()`), bounded rerun depth, and no Python `state=code` execution.
+- **Acceptance**: `.feature` scenarios for CSV dry-run/commit/rollback, required-field and type errors, xmlid matching, automation on create/write/unlink, recursion bound, and ACL-denied automation actions.
+
+### R30 HTTP Realtime / WebSocket Bus (P1, Open)
+
+- **Current state**: `JodooServer` uses `com.sun.net.httpserver.HttpServer` with no WebSocket upgrade, long-polling, or push channel; `AGENTS.md` §5 records "no WebSocket, or long-polling bus" and `WebApp` has no realtime endpoint. `JdbcStore` already maintains a `LISTEN/NOTIFY` invalidation channel, which is not exposed to clients.
+- **Recommendation**: implement an Odoo-style realtime bus in two layers: (1) a `bus.bus` / notification record store and `BusService` with `bus.send_message(channel, message)` / `bus.send_notification(users, notification)` targeting `res.users`, `res.partner`, and `database` channels, fanned out across processes via bounded `LISTEN/NOTIFY` (reusing the R19 per-database connection scope); (2) a realtime transport offering RFC 6455 WebSocket upgrade plus an HTTP long-polling fallback (`/longpolling/poll`), bound to authentication from R22 (`ir.websocket`-equivalent channel authorization), with dedicated `ServerConfig` limits (`bus.port` or a dedicated `ServerSocket` listener, `bus.maxConnections`, `bus.maxFrameBytes`, `bus.pingIntervalMillis`) because JDK `HttpServer` does not expose raw sockets for upgrade.
+- **Constraints**: invariant 5 (pure JDK server-side RFC 6455 handshake, masking, framing, ping/pong, close — `java.net.http.WebSocket` is client-only); no third-party WebSocket library; per-user channel authorization via `AclService`/session uid, no cross-user or cross-database subscription; bounded connection/frame/memory limits and hostile frame rejection; `./run-tests.sh` must use in-process loopback or fake transport with no external dependency; single-db startup unchanged when `bus.enabled=false`.
+- **Acceptance**: `.feature` scenarios for WebSocket handshake and subscribe/notify/unsubscribe, long-polling fallback, multi-process fan-out via `NOTIFY`, channel authorization (including cross-user denial), ping/pong and stale-connection cleanup, oversized/invalid frame rejection, and webclient bus integration for record-update notifications.
+
+### R31 Additional P2 Completeness Gaps (Open)
+
+- **Attachment filestore and serving**: `addons/base` `ir.attachment` filestore storage, SHA-1 collision GC, `checklist` cleanup, `ir.http` streaming, `public`/group access filtering, and HTTP upload (`_from_request_file`).
+- **IR metadata completeness**: `ir.ui.menu` `res.groups` visibility and `web_icon_data`, `ir.ui.view` `arch_fs`/translation/postprocess, and `ir.model.fields.groups` as an M2M relation instead of comma-separated text.
+- **Currency and webclient pipeline**: `res.currency.rate` conversion with date/company scoping and company currency fallback; server-side QWeb asset pipeline, `type="action"`/`type="url"` buttons, and attachment upload/download in the webclient.
+- **Runtime operations**: cross-process `JobQueue` claiming with `FOR NO KEY UPDATE SKIP LOCKED` (also R10 remaining), `JodooConfig` hot reload, CLI argument parser, YAML/JSON/TOML config formats, and secret masking.
+
+---
+
+## 5. AI Agent Runtime (P2)
 
 ### R21 Built-in LLM-Agnostic Agent Runtime (P2, Open)
 
@@ -166,7 +253,7 @@ These items close Odoo 19 runtime contracts that the current core does not provi
 
 ---
 
-## 5. Semantic Gap Recommendations (P1–P2)
+## 6. Semantic Gap Recommendations (P1–P2)
 
 Remaining gaps below are explicitly documented in `AGENTS.md` §5. R6 and R9 are closed and retained here as completed baselines. The recommended sequence is "close the boundaries of already-declared contracts first, then introduce new security/transaction semantics".
 
@@ -216,7 +303,7 @@ Remaining gaps below are explicitly documented in `AGENTS.md` §5. R6 and R9 are
 
 ---
 
-## 6. Engineering Recommendations (P2–P3)
+## 7. Engineering Recommendations (P2–P3)
 
 ### R11 Target Package Migration and Coupling Removal (P2, Closed)
 
@@ -232,7 +319,7 @@ Remaining gaps below are explicitly documented in `AGENTS.md` §5. R6 and R9 are
 
 ---
 
-## 7. Directions Explicitly Not Recommended
+## 8. Directions Explicitly Not Recommended
 
 The following directions conflict with the project's positioning or existing invariants and **are not evolution options**:
 
@@ -244,13 +331,13 @@ The following directions conflict with the project's positioning or existing inv
 
 ---
 
-## 8. Staged Rollout and Gates
+## 9. Staged Rollout and Gates
 
 | Stage | Content | Exit Criteria |
 | :--- | :--- | :--- |
 | Stage A (P0, closed) | R13, R2, R1 | `Env.bootstrap` store-call count and JdbcStore per-RPC latency materially reduced in `docs/BENCHMARK.md`; 8/8 benchmark operations ≥10x in the tuned profile; read/write path magnitudes reduced; full `./run-tests.sh` PASS plus concurrency, backfill, precomputation-consistency and immutable-row cases |
-| Stage B (P1, closed + open) | R3, R12 (closed), R4 (partially addressed); **R14, R15, R16, R17 (open)** | Domain-evaluation and SQL-pushdown equivalence comparisons pass, including `SqlInjectionBddTest` and `PerformanceRegressionTest.jdbcAndMemoryDomainEquivalence`; deterministic store-call regressions pass in `PerformanceRegressionTest.storeCallBounds`; new P1 items each start with `.feature` scenarios plus TDD cases and full `./run-tests.sh` PASS |
-| Stage C (P2, closed + open) | R10, R5 (partially addressed); R11, R7, R8, R9 (closed); **R18, R19, R20, R21 (open)** | Each item starts with a `.feature` specification and invariant where needed, then follows the TDD red→green→refactor loop; package migration has 0 cycles and passes full regression; multi-db and `dbfilter` keep single-db startup unchanged; the agent runtime stays disabled by default and never makes network calls in tests |
+| Stage B (P1, closed + open) | R3, R12 (closed), R4 (partially addressed); **R14, R15, R16, R17, R22, R23, R24, R25, R26, R30 (open)** | Domain-evaluation and SQL-pushdown equivalence comparisons pass, including `SqlInjectionBddTest` and `PerformanceRegressionTest.jdbcAndMemoryDomainEquivalence`; deterministic store-call regressions pass in `PerformanceRegressionTest.storeCallBounds`; new P1 items each start with `.feature` scenarios plus TDD cases and full `./run-tests.sh` PASS; auth/session and realtime bus stay disabled by default and benchmark docs are updated for auth overhead |
+| Stage C (P2, closed + open) | R10, R5 (partially addressed); R11, R7, R8, R9 (closed); **R18, R19, R20, R21, R27, R28, R29, R31 (open)** | Each item starts with a `.feature` specification and invariant where needed, then follows the TDD red→green→refactor loop; package migration has 0 cycles and passes full regression; multi-db and `dbfilter` keep single-db startup unchanged; the agent runtime stays disabled by default and never makes network calls in tests |
 | Stage D (P3, closed) | R12 (closed) | `docs/README.md` §3 stays empty and §2 registers the complete mechanism document set; repeatable performance-regression cases and `docs/BENCHMARK.md` remain current |
 
 **Unified gates** (following `AGENTS.md` §4.1):
@@ -262,7 +349,7 @@ The following directions conflict with the project's positioning or existing inv
 
 ---
 
-## 9. Evidence Index
+## 10. Evidence Index
 
 | Topic | Source |
 | :--- | :--- |
@@ -277,5 +364,5 @@ The following directions conflict with the project's positioning or existing inv
 | Three-layer access control | `AGENTS.md` §3 invariant 22, `src/jodoo/core/ir/AclService.java`, `features/access_control.feature`, `test/jodoo/core/bdd/AccessControlBddTest.java`, `test/jodoo/core/ir/AclServiceTest.java` |
 | Webclient, OWCS identity surfaces and security hardening | `addons/web/`, `src/jodoo/core/web/`, `features/webclient.feature`, `test/jodoo/core/bdd/WebClientBddTest.java`, `test/js/` |
 | Deterministic store-call bounds and JDBC/MemoryStore domain equivalence (R12) | `test/jodoo/core/perf/PerformanceRegressionTest.java`, `test/jodoo/core/test/TestSuite.java` |
-| Current baseline for R14–R21 (`decimal.precision`, cursor, test pool/cursor, transient models, multi-company, multi-database, `dbfilter`, built-in agent runtime) | `src/jodoo/core/meta/FieldType.java`, `src/jodoo/core/meta/FieldDef.java`, `src/jodoo/core/meta/ModelDef.java`, `src/jodoo/core/meta/Call.java`, `src/jodoo/core/config/ServerConfig.java`, `src/jodoo/core/config/JodooConfig.java`, `src/jodoo/core/store/ConnectionPool.java`, `src/jodoo/core/orm/Env.java`, `src/jodoo/core/ir/AclService.java`, `src/jodoo/core/ir/ServerActionService.java`, `src/jodoo/core/res/CompanyService.java`, `src/jodoo/core/res/ResDefs.java`, `src/jodoo/core/http/RpcServer.java`, `host/JodooServerMain.java`, `test/jodoo/core/runtime/FakeJdbc.java`, `features/sql_injection.feature` |
+| Current baseline for R14–R31 (`decimal.precision`, cursor, test pool/cursor, transient models, multi-company, multi-database, `dbfilter`, agent runtime, auth/session, archiving, onchange/naming RPCs, `read_group`/`child_of`, chatter, `ir.sequence`, i18n, import/automation, realtime bus, completeness gaps) | `src/jodoo/core/meta/FieldType.java`, `src/jodoo/core/meta/FieldDef.java`, `src/jodoo/core/meta/ModelDef.java`, `src/jodoo/core/meta/Call.java`, `src/jodoo/core/config/ServerConfig.java`, `src/jodoo/core/config/JodooConfig.java`, `src/jodoo/core/store/ConnectionPool.java`, `src/jodoo/core/orm/Env.java`, `src/jodoo/core/expr/Domain.java`, `src/jodoo/core/orm/Query.java`, `src/jodoo/core/ir/AclService.java`, `src/jodoo/core/ir/IrDefs.java`, `src/jodoo/core/ir/ServerActionService.java`, `src/jodoo/core/http/RpcServer.java`, `src/jodoo/core/res/CompanyService.java`, `src/jodoo/core/res/ResDefs.java`, `src/jodoo/core/web/WebApp.java`, `host/JodooServerMain.java`, `test/jodoo/core/runtime/FakeJdbc.java`, `features/sql_injection.feature`, `AGENTS.md` §5 |
 | Verification entry point | `./run-tests.sh`, `features/*.feature`, `test/jodoo/core/bdd/*BddTest.java` |
