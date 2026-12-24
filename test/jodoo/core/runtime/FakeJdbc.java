@@ -258,7 +258,15 @@ public final class FakeJdbc {
                 String field = str(params[1]);
                 Object val = jodoo.core.http.Json.object(e.getValue()).get(field);
                 boolean match;
-                if (sql.contains("regexp_replace")) {
+                if (sql.contains("IN (")) {
+                    List<Double> expected = new ArrayList<>();
+                    for (Object p : params) if (p instanceof Number n) expected.add(n.doubleValue());
+                    match = val instanceof Number || val instanceof Boolean || val instanceof String;
+                    if (match) {
+                        double actual = jodoo.core.expr.Values.num(val);
+                        match = expected.stream().anyMatch(v -> Double.compare(actual, v) == 0);
+                    }
+                } else if (sql.contains("regexp_replace")) {
                     double expected = ((Number) params[3]).doubleValue();
                     match = val instanceof Number || val instanceof Boolean || val instanceof String;
                     if (match) match = Double.compare(jodoo.core.expr.Values.num(val), expected) == 0;

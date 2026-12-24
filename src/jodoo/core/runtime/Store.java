@@ -2,7 +2,9 @@ package jodoo.core.runtime;
 
 import jodoo.core.expr.Values;
 
+import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -63,6 +65,22 @@ public interface Store {
      * Callers must still evaluate the full domain against returned candidates.
      */
     default Set<Integer> indexLookup(String model, String field, Object value) { return null; }
+
+    /**
+     * Returns a superset of ids whose indexed {@code field} matches any of the given
+     * canonical keys, or {@code null} if any key is not indexed. Stores with batched
+     * query support override this to avoid one query per key in cascade checks.
+     */
+    default Set<Integer> indexLookupAny(String model, String field, Collection<Object> values) {
+        if (values == null || values.isEmpty()) return Set.of();
+        Set<Integer> out = new LinkedHashSet<>();
+        for (Object v : values) {
+            Set<Integer> found = indexLookup(model, field, v);
+            if (found == null) return null;
+            out.addAll(found);
+        }
+        return out;
+    }
 
     /**
      * Optional database transaction attached to an {@code Env} transaction boundary.

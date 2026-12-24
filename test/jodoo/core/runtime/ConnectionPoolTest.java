@@ -430,4 +430,49 @@ public final class ConnectionPoolTest {
         }
         eq(db.active.get(), 0);
     }
+
+    @Test("JdbcStore batches cascade candidate lookups across multi-id unlink")
+    public void jdbcBatchedCascadeLookup() throws Exception {
+        String u = url("batch-cascade");
+        FakeJdbc.Database db = FakeJdbc.db(u);
+        try (ConnectionPool pool = new ConnectionPool(u, "", "",
+                PoolConfig.builder().minIdle(1).maxSize(3).evictionPeriodMs(0).build())) {
+            Store store = new JdbcStore(pool);
+            RegistryManager mgr = new RegistryManager(Fixtures.baseModels());
+            Env env = Env.bootstrap(mgr.current(), store);
+            int partner = env.create("res.partner", Map.of("name", "Acme"));
+            List<Integer> orders = new ArrayList<>();
+            for (int i = 0; i < 5; i++) {
+                int order = env.create("sale.order", Map.of("name", "SO-" + i, "partner_id", partner));
+                orders.add(order);
+                env.create("sale.order.line", Map.of("order_id", order, "qty", 1, "price", 2.0));
+                env.create("sale.order.line", Map.of("order_id", order, "qty", 2, "price", 3.0));
+            }
+            db.calls().clear();
+            env.unlink("sale.order", orders);
+            long candidateQueries = db.calls().stream()
+                    .filter(c -> c.sql().startsWith("SELECT id FROM jodoo_record WHERE model=? AND ("))
+                    .count();
+            isTrue("cascade lookups are batched across ids: " + candidateQueries,
+                    candidateQueries <= 2);
+            size(store.ids("sale.order"), 0);
+            size(store.ids("sale.order.line"), 0);
+            eq(store.ids("res.partner"), List.of(partner));
+
+            int keep = env.create("res.partner", Map.of("name", "Keep"));
+            int order = env.create("sale.order", Map.of("name", "SO-R", "partner_id", keep));
+            env.create("sale.order.line", Map.of("order_id", order, "qty", 1, "price", 1.0));
+            throwsOf(IllegalArgumentException.class, () -> env.inTransaction(() -> {
+                env.unlink("res.partner", List.of(partner, keep));
+                env.create("sale.order.line", Map.of("order_id", 9999, "qty", -1, "price", 1.0));
+                return null;
+            }));
+            eq("batched cascade rollback restores both partners", store.ids("res.partner"),
+                    List.of(partner, keep));
+            eq("set-null cascade is undone on rollback", env.read("sale.order", order, "partner_id"),
+                    keep);
+            size(store.ids("sale.order.line"), 1);
+        }
+        eq(db.active.get(), 0);
+    }
 }

@@ -537,7 +537,7 @@ public final class Env implements Reader {
             state.beginBatch();
             try {
                 Set<String> visited = new HashSet<>();
-                for (int id : ids) unlinkCascade(model, id, visited);
+                unlinkCascade(model, ids, visited);
             } finally {
                 state.endBatch();
             }
@@ -546,9 +546,16 @@ public final class Env implements Reader {
         } catch (RuntimeException e) { abort(); throw e; }
     }
 
-    private void unlinkCascade(String model, int id, Set<String> visited) {
-        if (!visited.add(model + "#" + id)) return;
+    private void unlinkCascade(String model, Collection<Integer> ids, Set<String> visited) {
+        List<Integer> batch = new ArrayList<>();
+        for (int id : ids) if (visited.add(model + "#" + id)) batch.add(id);
+        if (batch.isEmpty()) return;
         Model m = requireConcrete(model);
+        Set<Integer> batchSet = new LinkedHashSet<>(batch);
+        Map<String, List<Integer>> cascades = new LinkedHashMap<>();
+        List<Object> keys = new ArrayList<>(batch.size());
+        for (int id : batch) keys.add(Store.indexKey(id));
+
         // Own o2m fields take precedence over the child's m2o set-null (Odoo cascade).
         for (FieldDef f : m.fields.values()) {
             if (f.type != FieldType.ONE2MANY || f.inverse == null || f.comodel == null) continue;
@@ -556,16 +563,20 @@ public final class Env implements Reader {
             if (childModel == null || childModel.abstractModel
                     || !childModel.fields.containsKey(f.inverse)) continue;
             OnDelete action = f.ondelete != null ? f.ondelete : OnDelete.CASCADE;
-            Set<Integer> indexed = store.indexLookup(f.comodel, f.inverse, Store.indexKey(id));
+            Set<Integer> indexed = store.indexLookupAny(f.comodel, f.inverse, keys);
             List<Integer> childIds = indexed == null ? store.ids(f.comodel) : new ArrayList<>(indexed);
             prefetch(f.comodel, childIds);
             for (int cid : childIds) {
                 Map<String, Object> row = state.cached(f.comodel, cid);
-                if (row == null || !Values.idsOf(row.get(f.inverse)).contains(id)) continue;
+                if (row == null) continue;
+                List<Integer> parentIds = Values.idsOf(row.get(f.inverse));
+                parentIds.retainAll(batchSet);
+                if (parentIds.isEmpty()) continue;
                 switch (action) {
                     case RESTRICT -> throw new IllegalArgumentException(
-                            "cannot delete " + model + "#" + id + ": has " + f.comodel + " children");
-                    case CASCADE -> unlinkCascade(f.comodel, cid, visited);
+                            "cannot delete " + model + "#" + parentIds.get(0) + ": has "
+                                    + f.comodel + " children");
+                    case CASCADE -> cascades.computeIfAbsent(f.comodel, k -> new ArrayList<>()).add(cid);
                     case SET_NULL -> {
                         Map<String, Object> updated = new LinkedHashMap<>(row);
                         updated.put(f.inverse, null);
@@ -580,23 +591,24 @@ public final class Env implements Reader {
             FieldDef f = ref.field();
             String owner = ref.model();
             OnDelete action = f.ondelete != null ? f.ondelete : OnDelete.SET_NULL;
-            Set<Integer> indexed = store.indexLookup(owner, f.name, Store.indexKey(id));
+            Set<Integer> indexed = store.indexLookupAny(owner, f.name, keys);
             List<Integer> otherIds = indexed == null ? store.ids(owner) : new ArrayList<>(indexed);
             prefetch(owner, otherIds);
             for (int oid : otherIds) {
                 Map<String, Object> row = state.cached(owner, oid);
                 if (row == null) continue;
-                Object v = row.get(f.name);
-                List<Integer> refs = Values.idsOf(v);
-                if (!refs.contains(id)) continue;
+                List<Integer> refs = Values.idsOf(row.get(f.name));
+                List<Integer> hit = new ArrayList<>(refs);
+                hit.retainAll(batchSet);
+                if (hit.isEmpty()) continue;
                 switch (action) {
                     case RESTRICT -> throw new IllegalArgumentException(
-                            "cannot delete " + model + "#" + id + ": referenced by "
+                            "cannot delete " + model + "#" + hit.get(0) + ": referenced by "
                                     + owner + "." + f.name);
-                    case CASCADE -> unlinkCascade(owner, oid, visited);
+                    case CASCADE -> cascades.computeIfAbsent(owner, k -> new ArrayList<>()).add(oid);
                     case SET_NULL -> {
                         List<Integer> remaining = new ArrayList<>(refs);
-                        remaining.remove(Integer.valueOf(id));
+                        remaining.removeAll(batchSet);
                         Map<String, Object> updated = new LinkedHashMap<>(row);
                         updated.put(f.name, f.type == FieldType.MANY2ONE ? null : remaining);
                         put(owner, oid, updated);
@@ -605,7 +617,9 @@ public final class Env implements Reader {
                 }
             }
         }
-        delete(model, id);
+        for (Map.Entry<String, List<Integer>> e : cascades.entrySet())
+            unlinkCascade(e.getKey(), e.getValue(), visited);
+        for (int id : batch) delete(model, id);
     }
 
     public List<Integer> search(String model, List<Object> domain) {

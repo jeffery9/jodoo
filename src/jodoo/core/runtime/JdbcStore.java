@@ -9,6 +9,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -143,8 +144,64 @@ public final class JdbcStore implements Store {
                 List.of(model, field, field, canonical.toString()));
     }
 
-    private static final String NUMERIC_PATTERN =
+    /**
+     * Batched variant of {@link #indexLookup} for multi-id cascade checks: one
+     * parameterised SQL statement per chunk instead of one statement per id.
+     */
+    @Override
+    public Set<Integer> indexLookupAny(String model, String field, Collection<Object> values) {
+        if (values == null || values.isEmpty()) return Set.of();
+        if (!declaredFields.contains(model + "\0" + field)) return null;
+        List<Object> canonical = new ArrayList<>(values.size());
+        boolean numeric = true;
+        for (Object v : values) {
+            Object key = Store.indexKey(v);
+            if (!(key instanceof Double d) || !Double.isFinite(d) || d == 0.0) {
+                numeric = false;
+                break;
+            }
+            canonical.add(d);
+        }
+        Set<Integer> out = new LinkedHashSet<>();
+        for (int start = 0; start < canonical.size(); start += BATCH_SIZE) {
+            List<Object> chunk = canonical.subList(start,
+                    Math.min(canonical.size(), start + BATCH_SIZE));
+            if (numeric) out.addAll(queryNumericAny(model, field, chunk));
+            else {
+                for (Object key : chunk) {
+                    Set<Integer> found = indexLookup(model, field, key);
+                    if (found == null) return null;
+                    out.addAll(found);
+                }
+            }
+        }
+        return out;
+    }
+
+    private Set<Integer> queryNumericAny(String model, String field, List<Object> numbers) {
+        StringBuilder in = new StringBuilder("?");
+        for (int i = 1; i < numbers.size(); i++) in.append(",?");
+        String sql = "SELECT id FROM jodoo_record WHERE model=? AND ("
+                + "(jsonb_typeof(data::jsonb -> ?) = 'number' "
+                + "AND (data::jsonb ->> ?)::double precision IN (" + in + ")) OR "
+                + "(jsonb_typeof(data::jsonb -> ?) = 'boolean' "
+                + "AND CASE WHEN (data::jsonb ->> ?) = 'true' THEN 1.0 ELSE 0.0 END IN (" + in + ")) OR "
+                + "(jsonb_typeof(data::jsonb -> ?) = 'string' "
+                + "AND (data::jsonb ->> ?) ~ '" + NUMERIC_REGEX + "' "
+                + "AND regexp_replace(data::jsonb ->> ?, '[dDfF]$', '')::double precision IN ("
+                + in + "))"
+                + ")";
+        List<Object> params = new ArrayList<>();
+        params.add(model);
+        params.add(field); params.add(field); params.addAll(numbers);
+        params.add(field); params.add(field); params.addAll(numbers);
+        params.add(field); params.add(field); params.add(field); params.addAll(numbers);
+        return queryIndex(model, field, sql, params);
+    }
+
+    private static final String NUMERIC_REGEX =
             "^\\s*[-+]?(NaN|Infinity|[0-9]*\\.?[0-9]+([eE][-+]?[0-9]+)?[dDfF]?)\\s*$";
+    private static final String NUMERIC_PATTERN = NUMERIC_REGEX;
 
     private Set<Integer> queryIndex(String model, String field, String sql, List<Object> params) {
         Set<Integer> ids = new LinkedHashSet<>();
