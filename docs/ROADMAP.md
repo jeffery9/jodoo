@@ -18,6 +18,49 @@ Recommendations are prioritized along three dimensions rather than by feature co
 2. **Evidence strength**: prioritize deterministic issues backed by measurements (`docs/ARCHITECTURE.md` §3.2, `docs/BENCHMARK.md` §3) or explicitly recorded in `AGENTS.md` §5; avoid unsupported performance or security claims.
 3. **Benefit / risk ratio**: eliminate architecture-independent naive implementation bottlenecks first, then close semantic loops, then tidy engineering structure.
 
+### AI-era positioning and architectural pillars
+
+**Goal**: make jodoo the application infrastructure for the AI era — a deterministic,
+embeddable, Odoo-compatible business substrate where AI agents are first-class callers
+rather than screen scrapers. Every business capability is exposed as a typed,
+identity-scoped, transactional, auditable tool over the same `Registry` and `Env`
+that the human webclient uses. This is a **positioning statement for the R1–R31
+recommendations**, not a claim that the vision is implemented.
+
+**Why the current architecture fits**: pure JDK 17 with zero third-party runtime
+dependencies (invariant 5); a generation-immutable `Registry` and declarative
+`ir.model*` meta-model that make the application schema machine-readable at runtime;
+`Expr` DSL, compiled `Domain`, and rank-ordered compute settlement that give
+deterministic semantics without a Python interpreter or `safe_eval` (invariants 1/5);
+`Env` undo log, `Store.Tx`, and `rev`-guarded optimistic writes that make tool calls
+atomic and rollback-safe (invariant 9); three-layer `AclService` with `CallContext`
+that scopes every call to an authenticated identity (invariant 22); a WASM kernel
+for browser-side domain evaluation; and an 8/8 ≥10x fair-DB benchmark giving
+agents a high iteration budget per unit of latency.
+
+| Pillar | What AI-era infrastructure requires | Roadmap items |
+| :--- | :--- | :--- |
+| Agent-native contract surface | Typed tools derived from `Registry`, semantic RPCs (`onchange`, `default_get`, `name_get`, `read_group`), exact decimal precision, hierarchy domains | R14, R21, R24, R25 |
+| Identity, tenancy and isolation | Session authentication, per-database and per-company isolation, `dbfilter`, active-record visibility, ACL-bound tools with no implicit `sudo()` | R18, R19, R20, R22, R23 |
+| Transactional determinism and audit | Cursor bound to `Env`, savepoint/rollback test harness, persisted agent transcript, gap-safe formal numbering, model output treated as untrusted data only | R10, R15, R16, R21, R27 |
+| Realtime and event fabric | `bus.bus` with WebSocket + long-polling fallback, cross-process `LISTEN/NOTIFY` fan-out, chatter and automation events for agent-human handoff | R26, R29, R30 |
+| Shared human/agent UX | Odoo Select → Act semantics used by both human and agent, transient wizard models, server-side `onchange`, realtime form updates | R17, R24, R30, R31 |
+| Verifiable operations | Gherkin/TDD-only promotion, deterministic `FakeJdbc` and test cursor, CI + CLA enforcement, repeatable benchmark, i18n | R11, R12, R16, R28, `.github/workflows/ci.yml` |
+
+**Sequencing**: Stage A/B establish the low-latency DB foundation, exact numeric
+semantics, identity/session, and the realtime bus; Stage C adds multi-tenant
+isolation, the built-in agent runtime, and business-event models; Stage D keeps the
+verification and benchmark discipline current. Non-goals remain §8: no Python
+interpreter, no generated model classes, no third-party runtime dependencies, no
+implicit permission elevation, and no uncontrolled agent code execution or network
+egress.
+
+**Success criterion**: an external AI agent can authenticate, discover its typed
+tool surface from `Registry`, execute a multi-step business transaction under
+`AclService` and `Env` rollback, receive realtime bus notifications, and replay a
+persisted transcript — on pure JDK with zero third-party runtime dependencies,
+full `./run-tests.sh` PASS, and the tuned 8/8 ≥10x benchmark preserved.
+
 ---
 
 ## 1. Recommendations at a Glance
