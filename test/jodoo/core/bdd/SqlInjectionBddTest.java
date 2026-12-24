@@ -31,6 +31,14 @@ import static jodoo.core.test.Assert.*;
 public class SqlInjectionBddTest {
     private static final String HOSTILE_MODEL = "sale.order' OR 1=1; DROP TABLE jodoo_record; --";
     private static final String HOSTILE_VALUE = "Robert'); DROP TABLE jodoo_seq; --";
+    private static final String ATOMIC_INSERT =
+            "WITH seq AS (INSERT INTO jodoo_seq (model, last_id) VALUES (?, 1) "
+            + "ON CONFLICT (model) DO UPDATE SET last_id = jodoo_seq.last_id + 1 "
+            + "RETURNING last_id) "
+            + "INSERT INTO jodoo_record (model, id, data, rev) "
+            + "SELECT ?, seq.last_id, "
+            + "(jsonb_set(?::jsonb, '{id}', to_jsonb(seq.last_id)))::text, 1 "
+            + "FROM seq RETURNING id";
 
     @Before
     public void reset() { FakeJdbc.resetAll(); }
@@ -46,7 +54,12 @@ public class SqlInjectionBddTest {
                             && !call.sql().contains("--") && !call.sql().contains("';"),
                     "hostile SQL payload embedded in statement: " + call.sql());
             isTrue(call.sql().startsWith("CREATE TABLE ")
+                            || call.sql().startsWith("CREATE OR REPLACE FUNCTION jodoo_record_notify()")
+                            || call.sql().startsWith("DROP TRIGGER IF EXISTS jodoo_record_change ")
+                            || call.sql().startsWith("CREATE TRIGGER jodoo_record_change ")
+                            || call.sql().equals("LISTEN jodoo_store_change")
                             || call.sql().equals("ALTER TABLE jodoo_record ADD COLUMN rev BIGINT NOT NULL DEFAULT 0")
+                            || call.sql().equals(ATOMIC_INSERT)
                             || call.sql().startsWith("SELECT ")
                             || call.sql().startsWith("UPDATE ") || call.sql().startsWith("INSERT INTO ")
                             || call.sql().startsWith("DELETE FROM "),

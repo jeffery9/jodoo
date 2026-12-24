@@ -24,6 +24,12 @@ public interface Store {
         return out;
     }
 
+    /**
+     * Loads all rows of a model in a single query, or returns {@code null} when
+     * unsupported. Returned rows follow the same snapshot rules as {@link #getAll}.
+     */
+    default Map<Integer, Map<String, Object>> getAllOfModel(String model) { return null; }
+
     /** Reads a single field without requiring callers to materialise the whole row. */
     default Object getField(String model, int id, String field) {
         Map<String, Object> row = get(model, id);
@@ -119,6 +125,40 @@ public interface Store {
      * or returns {@code null} when the store has no database transaction support.
      */
     default Tx openTransaction() { return null; }
+
+    /** Atomically allocates the next id and inserts {@code row}, returning the new id. */
+    default int insertNew(String model, Map<String, Object> row) {
+        int id = nextId(model);
+        row.put("id", id);
+        put(model, id, row);
+        return id;
+    }
+
+    /** Batch delete returning the deleted row snapshots so {@code Env} can undo them. */
+    default Map<Integer, Map<String, Object>> deleteAll(String model, Collection<Integer> ids) {
+        Map<Integer, Map<String, Object>> out = new LinkedHashMap<>();
+        for (int id : ids) {
+            Map<String, Object> old = get(model, id);
+            delete(model, id);
+            if (old != null) out.put(id, old);
+        }
+        return out;
+    }
+
+    /** Batch delete without returning snapshots, for autocommit unlinks. */
+    default void deleteBatch(String model, Collection<Integer> ids) {
+        for (int id : ids) delete(model, id);
+    }
+
+    /** Conditional batch write; returns the new revision per id, or -1 on conflict. */
+    default Map<Integer, Long> putAllIfRevision(String model, Map<Integer, Long> expected,
+                                                Map<Integer, Map<String, Object>> rows) {
+        Map<Integer, Long> out = new LinkedHashMap<>();
+        for (Map.Entry<Integer, Map<String, Object>> e : rows.entrySet())
+            out.put(e.getKey(), putIfRevision(model, e.getKey(),
+                    expected.getOrDefault(e.getKey(), 0L), e.getValue()));
+        return out;
+    }
 
     void put(String model, int id, Map<String, Object> data);
     int nextId(String model);

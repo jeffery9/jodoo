@@ -58,7 +58,8 @@ public final class PoolConfig {
         private int validationTimeoutSec = 2;
         private long evictionPeriodMs = 30_000;
         private String validationQuery;
-        private boolean testOnBorrow = true;
+        /** Idle eviction and fatal SQLState eviction handle stale connections without a per-borrow probe. */
+        private boolean testOnBorrow = false;
         private boolean testOnReturn;
         private boolean testWhileIdle = true;
         private boolean fair = true;

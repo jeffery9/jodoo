@@ -10,6 +10,7 @@ import jodoo.core.ir.AclService;
 import jodoo.core.module.AddonPackage;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.store.ConnectionPool;
+import jodoo.core.store.PoolConfig;
 import jodoo.core.store.JdbcStore;
 import jodoo.core.runtime.PgRegistrySignal;
 import jodoo.core.runtime.PollRegistrySignal;
@@ -136,9 +137,12 @@ public final class JodooServerMain {
         String effectiveJdbcUrl = firstNonBlank(jdbcUrl, System.getenv("JODOO_JDBC_URL"));
         String effectiveJdbcUser = firstNonBlank(jdbcUser, System.getenv("JODOO_JDBC_USER"));
         String effectiveJdbcPassword = firstNonBlank(jdbcPassword, System.getenv("JODOO_JDBC_PASSWORD"));
+        PoolConfig.Builder poolConfig = PoolConfig.builder();
+        if ("true".equalsIgnoreCase(System.getenv("JODOO_POOL_TEST_ON_BORROW")))
+            poolConfig.testOnBorrow(true);
         ConnectionPool pool = effectiveJdbcUrl == null ? null
                 : new ConnectionPool(effectiveJdbcUrl, effectiveJdbcUser == null ? "" : effectiveJdbcUser,
-                        effectiveJdbcPassword == null ? "" : effectiveJdbcPassword);
+                        effectiveJdbcPassword == null ? "" : effectiveJdbcPassword, poolConfig.build());
         Store store = pool != null ? new JdbcStore(pool)
                 : (storeDir == null ? new MemoryStore() : new FileStore(Path.of(storeDir)));
         RegistrySignal signal = config.registry().notifyMode() == RegistrySyncConfig.NotifyMode.PG_NOTIFY

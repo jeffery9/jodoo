@@ -46,6 +46,12 @@ public final class MemoryStore implements Store {
     }
 
     @Override
+    public Map<Integer, Map<String, Object>> getAllOfModel(String model) {
+        ConcurrentHashMap<Integer, Map<String, Object>> table = data.get(model);
+        return table == null ? new HashMap<>() : new HashMap<>(table);
+    }
+
+    @Override
     public boolean immutableRows() { return true; }
 
     @Override

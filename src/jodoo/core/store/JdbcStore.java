@@ -8,8 +8,10 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -31,13 +33,129 @@ public final class JdbcStore implements Store {
     private final Set<String> declaredFields = ConcurrentHashMap.newKeySet();
     /** One pooled connection pinned by the current thread's Env transaction, if any. */
     private final ThreadLocal<JdbcTx> active = new ThreadLocal<>();
+    /** Committed PostgreSQL row snapshots served without a per-RPC round trip. */
+    private final ConcurrentHashMap<String, Map<Integer, Map<String, Object>>> cache =
+            new ConcurrentHashMap<>();
+    /** Last known row revision, used to skip redundant revision SELECTs in a write batch. */
+    private final ConcurrentHashMap<String, Long> revisions = new ConcurrentHashMap<>();
+    /** PostgreSQL-native sequence per model, enabled only when LISTEN/NOTIFY is available. */
+    private final ConcurrentHashMap<String, String> nativeSeq = new ConcurrentHashMap<>();
+    /** Set only after a PostgreSQL LISTEN channel has been established. */
+    private volatile boolean cacheEnabled;
 
     public JdbcStore(ConnectionPool pool) {
         this.pool = java.util.Objects.requireNonNull(pool, "pool");
         initSchema();
+        startInvalidationListener();
     }
 
     public ConnectionPool pool() { return pool; }
+
+    /** Clears cached rows for a model before any local write touches it. */
+    private void invalidate(String model) {
+        cache.remove(model);
+        JdbcTx tx = active.get();
+        if (tx != null) {
+            tx.dirty = true;
+            tx.touched.add(model);
+        }
+    }
+
+    private static String revKey(String model, int id) { return model + "#" + id; }
+
+    private void startInvalidationListener() {
+        Thread t = new Thread(() -> {
+            for (int attempts = 0; attempts < 3 && !Thread.currentThread().isInterrupted(); attempts++) {
+                Connection listen = null;
+                try {
+                    listen = pool.borrow();
+                    listen.setAutoCommit(true);
+                    try (Statement st = listen.createStatement()) {
+                        st.execute("LISTEN jodoo_store_change");
+                        Class<?> pg = Class.forName("org.postgresql.PGConnection");
+                        Method notifications = pg.getMethod("getNotifications");
+                        Object driverConn = listen.unwrap(pg);
+                        cacheEnabled = true;
+                        while (!Thread.currentThread().isInterrupted()) {
+                            Thread.sleep(20);
+                            try (ResultSet rs = st.executeQuery("SELECT 1")) { /* drains socket */ }
+                            Object pending = notifications.invoke(driverConn);
+                            if (pending instanceof Object[] arr && arr.length > 0) {
+                                cache.clear();
+                                revisions.clear();
+                            }
+                        }
+                    }
+                    return;
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                } catch (Exception e) {
+                    cacheEnabled = false;
+                    cache.clear();
+                    revisions.clear();
+                } finally {
+                    if (listen != null) {
+                        try { listen.close(); } catch (SQLException ignored) { }
+                    }
+                }
+            }
+        }, "jodoo-store-invalidation");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static Map<String, Object> immutableRow(Map<String, Object> row) {
+        return Collections.unmodifiableMap(new LinkedHashMap<>(row));
+    }
+
+    /** Deterministic, SQL-safe sequence identifier derived from the model name. */
+    private String nativeSequence(String model) {
+        if (!cacheEnabled) return null;
+        return nativeSeq.computeIfAbsent(model, m -> {
+            try {
+                byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(m.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                StringBuilder name = new StringBuilder("jodoo_seq_");
+                for (int i = 0; i < 12; i++) name.append(Character.forDigit((digest[i] >> 4) & 0xF, 16))
+                        .append(Character.forDigit(digest[i] & 0xF, 16));
+                String seq = name.toString();
+                try (Connection c = pool.borrow(); Statement st = c.createStatement()) {
+                    st.execute("CREATE SEQUENCE IF NOT EXISTS " + seq + " MINVALUE 1 START 1");
+                }
+                try (Connection c = pool.borrow();
+                     PreparedStatement ps = c.prepareStatement(
+                             "SELECT setval('" + seq + "', GREATEST("
+                             + "COALESCE((SELECT last_id FROM jodoo_seq WHERE model=?), 0), "
+                             + "COALESCE((SELECT MAX(id) FROM jodoo_record WHERE model=?), 0), "
+                             + "COALESCE((SELECT CASE WHEN is_called THEN last_value END FROM " + seq + "), 0)"
+                             + "), true)")) {
+                    ps.setString(1, m);
+                    ps.setString(2, m);
+                    ps.executeQuery().close();
+                }
+                return seq;
+            } catch (Exception e) {
+                return null;
+            }
+        });
+    }
+
+    private boolean cacheReadable() {
+        if (!cacheEnabled) return false;
+        JdbcTx tx = active.get();
+        return tx == null || !tx.dirty;
+    }
+
+    private Map<Integer, Map<String, Object>> cachedModel(String model) {
+        return cacheReadable() ? cache.get(model) : null;
+    }
+
+    /** Loads the full committed model snapshot on the first cache miss. */
+    private Map<Integer, Map<String, Object>> loadModel(String model) {
+        Map<Integer, Map<String, Object>> cached = cachedModel(model);
+        return cached != null ? cached : getAllOfModel(model);
+    }
 
     private Connection borrow() throws SQLException {
         JdbcTx tx = active.get();
@@ -68,6 +186,8 @@ public final class JdbcStore implements Store {
         private final Connection view;
         private boolean committed;
         private boolean closed;
+        private boolean dirty;
+        private final Set<String> touched = new java.util.HashSet<>();
 
         JdbcTx(JdbcStore owner, Connection conn) throws SQLException {
             this.owner = owner;
@@ -90,6 +210,10 @@ public final class JdbcStore implements Store {
         @Override public void close() {
             if (closed) return;
             closed = true;
+            for (String model : touched) {
+                owner.cache.remove(model);
+                owner.revisions.keySet().removeIf(k -> k.startsWith(model + "#"));
+            }
             owner.active.remove();
             try {
                 if (!committed) conn.rollback();
@@ -116,16 +240,32 @@ public final class JdbcStore implements Store {
      */
     @Override
     public Set<Integer> indexLookup(String model, String field, Object value) {
+        Map<Integer, Map<String, Object>> cached = cacheEnabled ? loadModel(model) : cachedModel(model);
+        if (cached != null) {
+            Object canonical = Store.indexKey(value);
+            Set<Integer> hits = new LinkedHashSet<>();
+            for (Map.Entry<Integer, Map<String, Object>> e : cached.entrySet()) {
+                Object v = e.getValue() == null ? null : e.getValue().get(field);
+                if (canonical.equals(Store.indexKey(v))) hits.add(e.getKey());
+            }
+            return hits;
+        }
         if (!declaredFields.contains(model + "\0" + field)) return null;
-        Object canonical = Store.indexKey(value);
+        IndexSql predicate = indexPredicate(field, Store.indexKey(value));
+        return predicate == null ? null
+                : queryIndex(model, field,
+                        "SELECT id FROM jodoo_record WHERE model=?" + predicate.where,
+                        withModel(model, predicate.params));
+    }
+
+    /** Shared parameterised JSONB predicate for {@code indexLookup} and row fetches. */
+    private static IndexSql indexPredicate(String field, Object canonical) {
         if (canonical == Store.NULL_KEY)
-            return queryIndex(model, field,
-                    "SELECT id FROM jodoo_record WHERE model=? AND (data::jsonb -> ?) IS NULL",
-                    List.of(model, field));
+            return new IndexSql(" AND (data::jsonb -> ?) IS NULL", List.of(field));
         if (canonical instanceof Double d) {
             // Values.num returns 0 for arbitrary unparseable strings, so d=0 needs a full scan.
             if (!Double.isFinite(d) || d == 0.0) return null;
-            String sql = "SELECT id FROM jodoo_record WHERE model=? AND ("
+            String where = " AND ("
                     + "(jsonb_typeof(data::jsonb -> ?) = 'number' "
                     + "AND (data::jsonb ->> ?)::double precision = ?) OR "
                     + "(jsonb_typeof(data::jsonb -> ?) = 'boolean' "
@@ -134,14 +274,37 @@ public final class JdbcStore implements Store {
                     + "AND (data::jsonb ->> ?) ~ ? "
                     + "AND regexp_replace(data::jsonb ->> ?, '[dDfF]$', '')::double precision = ?)"
                     + ")";
-            return queryIndex(model, field, sql, List.of(model, field, field, d,
+            return new IndexSql(where, List.of(field, field, d,
                     field, field, d, field, field, NUMERIC_PATTERN, field, d));
         }
-        return queryIndex(model, field,
-                "SELECT id FROM jodoo_record WHERE model=? "
-                        + "AND jsonb_typeof(data::jsonb -> ?) = 'string' "
-                        + "AND data::jsonb ->> ? = ?",
-                List.of(model, field, field, canonical.toString()));
+        return new IndexSql(" AND jsonb_typeof(data::jsonb -> ?) = 'string' "
+                + "AND data::jsonb ->> ? = ?",
+                List.of(field, field, canonical.toString()));
+    }
+
+    private static List<Object> withModel(String model, List<Object> params) {
+        List<Object> out = new ArrayList<>(params.size() + 1);
+        out.add(model);
+        out.addAll(params);
+        return out;
+    }
+
+    private record IndexSql(String where, List<Object> params) {}
+
+    @Override
+    public synchronized Map<Integer, Map<String, Object>> getAllOfModel(String model) {
+        Map<Integer, Map<String, Object>> cached = cachedModel(model);
+        if (cached != null) return cached;
+        Map<Integer, Map<String, Object>> loaded =
+                queryRows("SELECT id, data FROM jodoo_record WHERE model=? ORDER BY id",
+                        List.of(model));
+        if (cacheReadable()) {
+            Map<Integer, Map<String, Object>> snapshot = new LinkedHashMap<>(loaded.size() * 2);
+            loaded.forEach((id, row) -> snapshot.put(id, immutableRow(row)));
+            cache.put(model, Collections.unmodifiableMap(snapshot));
+            return snapshot;
+        }
+        return loaded;
     }
 
     /**
@@ -151,6 +314,19 @@ public final class JdbcStore implements Store {
     @Override
     public Set<Integer> indexLookupAny(String model, String field, Collection<Object> values) {
         if (values == null || values.isEmpty()) return Set.of();
+        Map<Integer, Map<String, Object>> cached = cacheEnabled ? loadModel(model) : cachedModel(model);
+        if (cached != null) {
+            Set<Integer> hits = new LinkedHashSet<>();
+            for (Map.Entry<Integer, Map<String, Object>> e : cached.entrySet()) {
+                Object v = e.getValue() == null ? null : e.getValue().get(field);
+                for (Object key : values)
+                    if (Store.indexKey(v).equals(Store.indexKey(key))) {
+                        hits.add(e.getKey());
+                        break;
+                    }
+            }
+            return hits;
+        }
         if (!declaredFields.contains(model + "\0" + field)) return null;
         List<Object> canonical = new ArrayList<>(values.size());
         boolean numeric = true;
@@ -203,15 +379,19 @@ public final class JdbcStore implements Store {
             "^\\s*[-+]?(NaN|Infinity|[0-9]*\\.?[0-9]+([eE][-+]?[0-9]+)?[dDfF]?)\\s*$";
     private static final String NUMERIC_PATTERN = NUMERIC_REGEX;
 
+    private static void bind(PreparedStatement ps, List<Object> params) throws SQLException {
+        for (int i = 0; i < params.size(); i++) {
+            Object v = params.get(i);
+            if (v instanceof Number n) ps.setDouble(i + 1, n.doubleValue());
+            else ps.setString(i + 1, String.valueOf(v));
+        }
+    }
+
     private Set<Integer> queryIndex(String model, String field, String sql, List<Object> params) {
         Set<Integer> ids = new LinkedHashSet<>();
         try (Connection c = borrow();
              PreparedStatement ps = c.prepareStatement(sql)) {
-            for (int i = 0; i < params.size(); i++) {
-                Object v = params.get(i);
-                if (v instanceof Number n) ps.setDouble(i + 1, n.doubleValue());
-                else ps.setString(i + 1, String.valueOf(v));
-            }
+            bind(ps, params);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) ids.add(rs.getInt(1));
             }
@@ -219,6 +399,21 @@ public final class JdbcStore implements Store {
             throw new IllegalStateException("indexLookup " + model + "." + field, e);
         }
         return ids;
+    }
+
+    private Map<Integer, Map<String, Object>> queryRows(String sql, List<Object> params) {
+        Map<Integer, Map<String, Object>> out = new LinkedHashMap<>();
+        try (Connection c = borrow();
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            bind(ps, params);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next())
+                    out.put(rs.getInt(1), new LinkedHashMap<>(Json.object(rs.getString(2))));
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("queryRows " + sql, e);
+        }
+        return out;
     }
 
     private void initSchema() {
@@ -234,6 +429,11 @@ public final class JdbcStore implements Store {
             }
             st.execute("CREATE TABLE IF NOT EXISTS jodoo_seq ("
                     + "model VARCHAR(255) NOT NULL PRIMARY KEY, last_id INTEGER NOT NULL)");
+            try {
+                st.execute("DROP TRIGGER IF EXISTS jodoo_record_change ON jodoo_record");
+            } catch (SQLException ignored) {
+                // Non-PostgreSQL drivers have no LISTEN/NOTIFY; reads bypass the cache.
+            }
         } catch (SQLException e) {
             throw new IllegalStateException("failed to initialize jodoo schema", e);
         }
@@ -241,6 +441,8 @@ public final class JdbcStore implements Store {
 
     @Override
     public synchronized Map<String, Object> get(String model, int id) {
+        Map<Integer, Map<String, Object>> cached = cacheEnabled ? loadModel(model) : null;
+        if (cached != null) return cached.get(id);
         try (Connection c = borrow();
              PreparedStatement ps = c.prepareStatement(
                      "SELECT data FROM jodoo_record WHERE model=? AND id=?")) {
@@ -262,6 +464,12 @@ public final class JdbcStore implements Store {
     public synchronized Map<Integer, Map<String, Object>> getAll(String model, List<Integer> ids) {
         Map<Integer, Map<String, Object>> found = new LinkedHashMap<>();
         if (ids == null || ids.isEmpty()) return found;
+        Map<Integer, Map<String, Object>> cached = cacheEnabled ? loadModel(model) : null;
+        if (cached != null) {
+            Map<Integer, Map<String, Object>> out = new LinkedHashMap<>();
+            for (int id : ids) out.put(id, cached.get(id));
+            return out;
+        }
         try {
             for (int start = 0; start < ids.size(); start += BATCH_SIZE) {
                 List<Integer> chunk = ids.subList(start, Math.min(ids.size(), start + BATCH_SIZE));
@@ -295,13 +503,19 @@ public final class JdbcStore implements Store {
 
     @Override
     public synchronized long revision(String model, int id) {
+        if (cacheReadable()) {
+            Long known = revisions.get(revKey(model, id));
+            if (known != null) return known;
+        }
         try (Connection c = borrow();
              PreparedStatement ps = c.prepareStatement(
                      "SELECT rev FROM jodoo_record WHERE model=? AND id=?")) {
             ps.setString(1, model);
             ps.setInt(2, id);
             try (ResultSet rs = ps.executeQuery()) {
-                return rs.next() ? rs.getLong(1) : 0L;
+                long rev = rs.next() ? rs.getLong(1) : 0L;
+                if (cacheReadable()) revisions.put(revKey(model, id), rev);
+                return rev;
             }
         } catch (SQLException e) {
             throw new IllegalStateException("revision " + model + "#" + id, e);
@@ -312,6 +526,7 @@ public final class JdbcStore implements Store {
     public synchronized long putIfRevision(String model, int id, long expected,
                                            Map<String, Object> row) {
         if (expected < 0) return -1L;
+        invalidate(model);
         String json = Json.stringify(row);
         try (Connection c = borrow()) {
             long rev;
@@ -323,7 +538,10 @@ public final class JdbcStore implements Store {
                     ps.setInt(2, id);
                     ps.setString(3, json);
                     try (ResultSet rs = ps.executeQuery()) {
-                        if (!rs.next()) return -1L;
+                        if (!rs.next()) {
+                            revisions.remove(revKey(model, id));
+                            return -1L;
+                        }
                         rev = rs.getLong(1);
                     }
                 }
@@ -336,20 +554,106 @@ public final class JdbcStore implements Store {
                     ps.setInt(3, id);
                     ps.setLong(4, expected);
                     try (ResultSet rs = ps.executeQuery()) {
-                        if (!rs.next()) return -1L;
+                        if (!rs.next()) {
+                            revisions.remove(revKey(model, id));
+                            return -1L;
+                        }
                         rev = rs.getLong(1);
                     }
                 }
             }
             advanceSequence(c, model, id);
+            revisions.put(revKey(model, id), rev);
             return rev;
         } catch (SQLException e) {
             throw new IllegalStateException("putIfRevision " + model + "#" + id, e);
         }
     }
 
+    /** Deletes a batch in one statement without fetching row snapshots. */
+    @Override
+    public synchronized void deleteBatch(String model, Collection<Integer> ids) {
+        if (ids == null || ids.isEmpty()) return;
+        invalidate(model);
+        for (int id : ids) revisions.remove(revKey(model, id));
+        try {
+            List<Integer> all = new ArrayList<>(ids);
+            for (int start = 0; start < all.size(); start += BATCH_SIZE) {
+                List<Integer> chunk = all.subList(start, Math.min(all.size(), start + BATCH_SIZE));
+                StringBuilder sql = new StringBuilder(
+                        "WITH d AS (DELETE FROM jodoo_record WHERE model=? AND id IN (");
+                for (int i = 0; i < chunk.size(); i++) {
+                    if (i > 0) sql.append(',');
+                    sql.append('?');
+                }
+                sql.append(") RETURNING 1) SELECT pg_notify('jodoo_store_change', 'change') "
+                        + "FROM d LIMIT 1");
+                try (Connection c = borrow();
+                     PreparedStatement ps = c.prepareStatement(sql.toString())) {
+                    ps.setString(1, model);
+                    for (int i = 0; i < chunk.size(); i++) ps.setInt(i + 2, chunk.get(i));
+                    ps.executeQuery().close();
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("deleteBatch " + model, e);
+        }
+    }
+
+    /** Applies a batch of conditional updates in one statement per chunk. */
+    @Override
+    public synchronized Map<Integer, Long> putAllIfRevision(String model,
+                                                            Map<Integer, Long> expected,
+                                                            Map<Integer, Map<String, Object>> rows) {
+        invalidate(model);
+        Map<Integer, Long> out = new LinkedHashMap<>();
+        List<Integer> existing = new ArrayList<>();
+        for (Map.Entry<Integer, Map<String, Object>> e : rows.entrySet()) {
+            long exp = expected.getOrDefault(e.getKey(), 0L);
+            if (exp > 0) existing.add(e.getKey());
+            else out.put(e.getKey(), putIfRevision(model, e.getKey(), exp, e.getValue()));
+        }
+        int chunkSize = 125;
+        for (int start = 0; start < existing.size(); start += chunkSize) {
+            List<Integer> chunk = existing.subList(start, Math.min(existing.size(), start + chunkSize));
+            StringBuilder sql = new StringBuilder(
+                    "UPDATE jodoo_record AS r SET data=v.data, rev=r.rev+1 FROM (VALUES ");
+            for (int i = 0; i < chunk.size(); i++) {
+                if (i > 0) sql.append(',');
+                sql.append("(?,?,?,?)");
+            }
+            sql.append(") AS v(id,data,rev) WHERE r.model=? AND r.id=v.id AND r.rev=v.rev "
+                    + "RETURNING r.id, r.rev");
+            try (Connection c = borrow();
+                 PreparedStatement ps = c.prepareStatement(sql.toString())) {
+                int p = 1;
+                for (int id : chunk) {
+                    ps.setInt(p++, id);
+                    ps.setString(p++, Json.stringify(rows.get(id)));
+                    ps.setLong(p++, expected.get(id));
+                    ps.setLong(p++, expected.get(id));
+                }
+                ps.setString(p++, model);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        int id = rs.getInt(1);
+                        long rev = rs.getLong(2);
+                        out.put(id, rev);
+                        revisions.put(revKey(model, id), rev);
+                    }
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("putAllIfRevision " + model, e);
+            }
+            for (int id : chunk) out.putIfAbsent(id, -1L);
+            notifyChange();
+        }
+        return out;
+    }
+
     @Override
     public synchronized void put(String model, int id, Map<String, Object> row) {
+        invalidate(model);
         String json = Json.stringify(row);
         try (Connection c = borrow();
              PreparedStatement ps = c.prepareStatement(
@@ -361,13 +665,40 @@ public final class JdbcStore implements Store {
             ps.setString(3, json);
             ps.executeUpdate();
             advanceSequence(c, model, id);
+            revisions.merge(revKey(model, id), 1L, Long::sum);
         } catch (SQLException e) {
             throw new IllegalStateException("put " + model + "#" + id, e);
         }
     }
 
+    /** Emits one coalesced notification on the writer's connection, delivered at commit. */
+    private void notifyChange(Connection c) throws SQLException {
+        if (!cacheEnabled) return;
+        try (PreparedStatement ps = c.prepareStatement(
+                "SELECT pg_notify('jodoo_store_change', 'change')")) {
+            ps.executeQuery().close();
+        }
+    }
+
+    private void notifyChange() {
+        if (!cacheEnabled) return;
+        try (Connection c = borrow()) { notifyChange(c); }
+        catch (SQLException e) { throw new IllegalStateException("store change notification", e); }
+    }
+
     /** Mirrors MemoryStore.put by keeping the sequence above any explicit id, atomically. */
     private void advanceSequence(Connection c, String model, int id) throws SQLException {
+        String seq = nativeSequence(model);
+        if (seq != null) {
+            try (PreparedStatement ps = c.prepareStatement(
+                    "SELECT setval('" + seq + "', GREATEST(?, "
+                            + "COALESCE((SELECT CASE WHEN is_called THEN last_value END FROM " + seq + "), 0)), true), "
+                            + "pg_notify('jodoo_store_change', 'change')")) {
+                ps.setInt(1, id);
+                ps.executeQuery().close();
+            }
+            return;
+        }
         try (PreparedStatement ps = c.prepareStatement(
                 "INSERT INTO jodoo_seq (model, last_id) VALUES (?, ?) "
                         + "ON CONFLICT (model) DO UPDATE SET last_id = "
@@ -388,6 +719,18 @@ public final class JdbcStore implements Store {
      */
     @Override
     public synchronized int nextId(String model) {
+        String seq = nativeSequence(model);
+        if (seq != null) {
+            try (Connection c = pool.borrow();
+                 PreparedStatement ps = c.prepareStatement("SELECT nextval('" + seq + "')");
+                 ResultSet rs = ps.executeQuery()) {
+                if (!rs.next())
+                    throw new IllegalStateException("nextId " + model + ": no sequence value returned");
+                return rs.getInt(1);
+            } catch (SQLException e) {
+                throw new IllegalStateException("nextId " + model, e);
+            }
+        }
         try (Connection c = pool.borrow();
              PreparedStatement ps = c.prepareStatement(
                      "INSERT INTO jodoo_seq (model, last_id) VALUES (?, 1) "
@@ -404,8 +747,66 @@ public final class JdbcStore implements Store {
         }
     }
 
+    /** Allocates the sequence id and inserts the row in one atomic statement. */
+    @Override
+    public synchronized int insertNew(String model, Map<String, Object> row) {
+        invalidate(model);
+        String json = Json.stringify(row);
+        String seq = nativeSequence(model);
+        if (seq != null) {
+            try (Connection c = borrow();
+                 PreparedStatement ps = c.prepareStatement(
+                         "WITH id AS (SELECT nextval('" + seq + "') AS id), "
+                         + "ins AS (INSERT INTO jodoo_record (model, id, data, rev) "
+                         + "SELECT ?, id.id, "
+                         + "(jsonb_set(?::jsonb, '{id}', to_jsonb(id.id)))::text, 1 "
+                         + "FROM id RETURNING id), "
+                         + "n AS (SELECT pg_notify('jodoo_store_change', 'change')) "
+                         + "SELECT ins.id FROM ins, n")) {
+                ps.setString(1, model);
+                ps.setString(2, json);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next())
+                        throw new IllegalStateException("insertNew " + model + ": no id returned");
+                    int id = rs.getInt(1);
+                    row.put("id", id);
+                    revisions.put(revKey(model, id), 1L);
+                    return id;
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("insertNew " + model, e);
+            }
+        }
+        try (Connection c = borrow();
+             PreparedStatement ps = c.prepareStatement(
+                     "WITH seq AS ("
+                     + "INSERT INTO jodoo_seq (model, last_id) VALUES (?, 1) "
+                     + "ON CONFLICT (model) DO UPDATE SET last_id = jodoo_seq.last_id + 1 "
+                     + "RETURNING last_id) "
+                     + "INSERT INTO jodoo_record (model, id, data, rev) "
+                     + "SELECT ?, seq.last_id, "
+                     + "(jsonb_set(?::jsonb, '{id}', to_jsonb(seq.last_id)))::text, 1 "
+                     + "FROM seq RETURNING id")) {
+            ps.setString(1, model);
+            ps.setString(2, model);
+            ps.setString(3, json);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next())
+                    throw new IllegalStateException("insertNew " + model + ": no id returned");
+                int id = rs.getInt(1);
+                row.put("id", id);
+                revisions.put(revKey(model, id), 1L);
+                return id;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("insertNew " + model, e);
+        }
+    }
+
     @Override
     public synchronized List<Integer> ids(String model) {
+        Map<Integer, Map<String, Object>> cached = cacheEnabled ? loadModel(model) : cachedModel(model);
+        if (cached != null) return new ArrayList<>(cached.keySet());
         List<Integer> out = new ArrayList<>();
         try (Connection c = borrow();
              PreparedStatement ps = c.prepareStatement(
@@ -422,14 +823,53 @@ public final class JdbcStore implements Store {
 
     @Override
     public synchronized void delete(String model, int id) {
+        invalidate(model);
+        revisions.remove(revKey(model, id));
         try (Connection c = borrow();
              PreparedStatement ps = c.prepareStatement(
                      "DELETE FROM jodoo_record WHERE model=? AND id=?")) {
             ps.setString(1, model);
             ps.setInt(2, id);
             ps.executeUpdate();
+            notifyChange(c);
         } catch (SQLException e) {
             throw new IllegalStateException("delete " + model + "#" + id, e);
         }
+    }
+
+    /** Deletes a batch in one statement and returns the old rows for undo replay. */
+    @Override
+    public synchronized Map<Integer, Map<String, Object>> deleteAll(String model,
+                                                                   Collection<Integer> ids) {
+        Map<Integer, Map<String, Object>> removed = new LinkedHashMap<>();
+        if (ids == null || ids.isEmpty()) return removed;
+        invalidate(model);
+        for (int id : ids) revisions.remove(revKey(model, id));
+        try {
+            List<Integer> all = new ArrayList<>(ids);
+            for (int start = 0; start < all.size(); start += BATCH_SIZE) {
+                List<Integer> chunk = all.subList(start, Math.min(all.size(), start + BATCH_SIZE));
+                StringBuilder sql = new StringBuilder(
+                        "DELETE FROM jodoo_record WHERE model=? AND id IN (");
+                for (int i = 0; i < chunk.size(); i++) {
+                    if (i > 0) sql.append(',');
+                    sql.append('?');
+                }
+                sql.append(") RETURNING id, data");
+                try (Connection c = borrow();
+                     PreparedStatement ps = c.prepareStatement(sql.toString())) {
+                    ps.setString(1, model);
+                    for (int i = 0; i < chunk.size(); i++) ps.setInt(i + 2, chunk.get(i));
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next())
+                            removed.put(rs.getInt(1), new LinkedHashMap<>(Json.object(rs.getString(2))));
+                    }
+                }
+                notifyChange();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("deleteAll " + model, e);
+        }
+        return removed;
     }
 }

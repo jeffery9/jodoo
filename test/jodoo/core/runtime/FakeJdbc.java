@@ -233,6 +233,25 @@ public final class FakeJdbc {
     private static List<List<String>> query(Database db, String sql, Object[] params, TxState tx)
             throws SQLException {
         invalidValidation(db, sql);
+        if (sql.startsWith("WITH seq AS (INSERT INTO jodoo_seq")) {
+            String model = str(params[0]);
+            int next = tx == null ? allocateSeq(db, model)
+                    : Math.max(1, visibleSeq(db, tx, model) + 1);
+            if (tx != null) writeSeq(db, tx, model, next);
+            Map<String, Object> data = new java.util.LinkedHashMap<>(
+                    jodoo.core.store.Json.object(str(params[2])));
+            data.put("id", next);
+            writeCell(db, tx, model, next, jodoo.core.store.Json.stringify(data));
+            return List.of(List.of(String.valueOf(next)));
+        }
+        if (sql.startsWith("WITH d AS (DELETE FROM jodoo_record WHERE model=? AND id IN (")) {
+            String model = str(params[0]);
+            for (int i = 1; i < params.length; i++) {
+                int id = num(params[i]);
+                if (visibleCell(db, tx, model, id) != null) writeCell(db, tx, model, id, null);
+            }
+            return List.of();
+        }
         if (sql.startsWith("SELECT data FROM jodoo_record")) {
             String data = visibleCell(db, tx, str(params[0]), num(params[1]));
             return data == null ? List.of() : List.of(List.of(data));
@@ -249,6 +268,23 @@ public final class FakeJdbc {
             writeCell(db, tx, model, id, str(params[2]));
             return List.of(List.of(String.valueOf(visibleRev(db, tx, model, id))));
         }
+        if (sql.startsWith("UPDATE jodoo_record AS r SET data=v.data, rev=r.rev+1 FROM (VALUES ")) {
+            String model = str(params[params.length - 1]);
+            int count = (params.length - 1) / 4;
+            List<List<String>> out = new ArrayList<>();
+            for (int i = 0; i < count; i++) {
+                int id = num(params[i * 4]);
+                String data = str(params[i * 4 + 1]);
+                long expected = num(params[i * 4 + 2]);
+                if (visibleCell(db, tx, model, id) != null
+                        && visibleRev(db, tx, model, id) == expected) {
+                    writeCell(db, tx, model, id, data);
+                    out.add(List.of(String.valueOf(id),
+                            String.valueOf(visibleRev(db, tx, model, id))));
+                }
+            }
+            return out;
+        }
         if (sql.startsWith("UPDATE jodoo_record SET data=?, rev=rev+1 "
                 + "WHERE model=? AND id=? AND rev=? RETURNING rev")) {
             String model = str(params[1]);
@@ -258,6 +294,20 @@ public final class FakeJdbc {
                     || visibleRev(db, tx, model, id) != expected) return List.of();
             writeCell(db, tx, model, id, str(params[0]));
             return List.of(List.of(String.valueOf(visibleRev(db, tx, model, id))));
+        }
+        if (sql.startsWith("DELETE FROM jodoo_record WHERE model=? AND id IN (")
+                && sql.endsWith(" RETURNING id, data")) {
+            String model = str(params[0]);
+            List<List<String>> out = new ArrayList<>();
+            for (int i = 1; i < params.length; i++) {
+                int id = num(params[i]);
+                String data = visibleCell(db, tx, model, id);
+                if (data != null) {
+                    writeCell(db, tx, model, id, null);
+                    out.add(List.of(String.valueOf(id), data));
+                }
+            }
+            return out;
         }
         if (sql.startsWith("SELECT id, data FROM jodoo_record WHERE model=? AND id IN (")) {
             Map<Integer, String> table = visibleTable(db, tx, str(params[0]));
@@ -279,40 +329,53 @@ public final class FakeJdbc {
             if (tx != null) writeSeq(db, tx, model, next);
             return List.of(List.of(String.valueOf(next)));
         }
+        if (sql.startsWith("SELECT id, data FROM jodoo_record WHERE model=? AND ")
+                || sql.startsWith("SELECT id, data FROM jodoo_record WHERE model=? ORDER BY id")) {
+            Map<Integer, String> table = visibleTable(db, tx, str(params[0]));
+            List<List<String>> out = new ArrayList<>();
+            boolean all = sql.contains("ORDER BY id");
+            for (Map.Entry<Integer, String> e : table.entrySet()) {
+                Object val = all ? null
+                        : jodoo.core.store.Json.object(e.getValue()).get(str(params[1]));
+                if (!all && !matchesFakeIndexSql(sql, params, val)) continue;
+                out.add(List.of(String.valueOf(e.getKey()), e.getValue()));
+            }
+            return out;
+        }
         if (sql.startsWith("SELECT id FROM jodoo_record")) {
             Map<Integer, String> table = visibleTable(db, tx, str(params[0]));
             List<List<String>> out = new ArrayList<>();
             for (Map.Entry<Integer, String> e : table.entrySet()) {
-                if (sql.contains("ORDER BY id") || params.length < 2) {
-                    out.add(List.of(String.valueOf(e.getKey())));
-                    continue;
-                }
-                String field = str(params[1]);
-                Object val = jodoo.core.store.Json.object(e.getValue()).get(field);
-                boolean match;
-                if (sql.contains("IN (")) {
-                    List<Double> expected = new ArrayList<>();
-                    for (Object p : params) if (p instanceof Number n) expected.add(n.doubleValue());
-                    match = val instanceof Number || val instanceof Boolean || val instanceof String;
-                    if (match) {
-                        double actual = jodoo.core.expr.Values.num(val);
-                        match = expected.stream().anyMatch(v -> Double.compare(actual, v) == 0);
-                    }
-                } else if (sql.contains("regexp_replace")) {
-                    double expected = ((Number) params[3]).doubleValue();
-                    match = val instanceof Number || val instanceof Boolean || val instanceof String;
-                    if (match) match = Double.compare(jodoo.core.expr.Values.num(val), expected) == 0;
-                } else if (sql.contains("IS NULL")) {
-                    match = val == null;
-                } else {
-                    match = val instanceof String && val.equals(str(params[3]));
-                }
-                if (match) out.add(List.of(String.valueOf(e.getKey())));
+                Object val = (sql.contains("ORDER BY id") || params.length < 2) ? null
+                        : jodoo.core.store.Json.object(e.getValue()).get(str(params[1]));
+                if (!matchesFakeIndexSql(sql, params, val)) continue;
+                out.add(List.of(String.valueOf(e.getKey())));
             }
             return out;
         }
         if (sql.equals("SELECT 1")) return List.of(List.of("1"));
         throw new SQLException("unsupported query: " + sql);
+    }
+
+    private static boolean matchesFakeIndexSql(String sql, Object[] params, Object val) {
+        if (sql.contains("ORDER BY id") || params.length < 2) return true;
+        if (sql.contains("IN (")) {
+            List<Double> expected = new ArrayList<>();
+            for (Object p : params) if (p instanceof Number n) expected.add(n.doubleValue());
+            boolean match = val instanceof Number || val instanceof Boolean || val instanceof String;
+            if (match) {
+                double actual = jodoo.core.expr.Values.num(val);
+                match = expected.stream().anyMatch(v -> Double.compare(actual, v) == 0);
+            }
+            return match;
+        }
+        if (sql.contains("regexp_replace")) {
+            double expected = ((Number) params[3]).doubleValue();
+            boolean match = val instanceof Number || val instanceof Boolean || val instanceof String;
+            return match && Double.compare(jodoo.core.expr.Values.num(val), expected) == 0;
+        }
+        if (sql.contains("IS NULL")) return val == null;
+        return val instanceof String && val.equals(str(params[3]));
     }
 
     private static int run(Database db, String sql, Object[] params, TxState tx) throws SQLException {
@@ -355,10 +418,15 @@ public final class FakeJdbc {
         }
         if (cmd.startsWith("DELETE FROM jodoo_record")) {
             String model = str(params[0]);
-            int id = num(params[1]);
-            if (visibleCell(db, tx, model, id) == null) return 0;
-            writeCell(db, tx, model, id, null);
-            return 1;
+            int count = 0;
+            for (int i = 1; i < params.length; i++) {
+                int id = num(params[i]);
+                if (visibleCell(db, tx, model, id) != null) {
+                    writeCell(db, tx, model, id, null);
+                    count++;
+                }
+            }
+            return count;
         }
         if (cmd.equals("SELECT 1")) return 0;
         throw new SQLException("unsupported statement: " + sql);

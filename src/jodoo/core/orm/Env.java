@@ -79,11 +79,15 @@ public final class Env implements Reader, CallContext {
             if (loaded.isEmpty()) return;
             Map<Integer, Map<String, Object>> table = rows.get(model);
             if (table == null) {
-                table = loaded;
+                table = new LinkedHashMap<>(loaded);
                 rows.put(model, table);
             } else table.putAll(loaded);
             lastModel = model;
             lastTable = table;
+        }
+
+        void cache(String model, int id, Map<String, Object> row) {
+            cache(model, Map.of(id, row));
         }
 
         void forget(String model, int id) {
@@ -146,13 +150,15 @@ public final class Env implements Reader, CallContext {
     }
 
     private void putWithOld(String model, int id, Map<String, Object> row, Map<String, Object> old) {
+        if (state.txDepth == 0) begin();
         // Snapshot the old row unless the store already publishes immutable views.
         Map<String, Object> snapshot = undoSnapshot(old);
         state.undo.add(() -> {
             if (snapshot == null) store.delete(model, id);
             else store.put(model, id, snapshot);
         });
-        long expected = store.optimisticWrites() ? store.revision(model, id) : 0L;
+        long expected = old == null ? 0L
+                : (store.optimisticWrites() ? store.revision(model, id) : 0L);
         long rev = store.putIfRevision(model, id, expected, row);
         if (rev < 0)
             throw new IllegalStateException(model + "#" + id + ": concurrent write conflict");
@@ -176,6 +182,7 @@ public final class Env implements Reader, CallContext {
     }
 
     private void commit() {
+        if (state.txDepth == 0) return;
         if (--state.txDepth == 0) {
             Store.Tx tx = state.tx;
             state.tx = null;
@@ -334,11 +341,29 @@ public final class Env implements Reader, CallContext {
         state.beginBatch();
         try {
             prefetch(model, ids);
+            boolean plain = !enforced();
+            if (plain) {
+                for (String f : cols) {
+                    if (f.equals("id")) continue;
+                    FieldDef fd = m.fields.get(f);
+                    if (fd == null || m.proxyOf(f) != null || fd.compute != null
+                            || (fd.inverse != null && fd.comodel != null
+                                && (fd.type == FieldType.ONE2MANY || fd.type == FieldType.MANY2MANY))) {
+                        plain = false;
+                        break;
+                    }
+                }
+            }
             List<Map<String, Object>> out = new ArrayList<>();
             for (int id : ids) {
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("id", id);
-                for (String f : cols) if (!f.equals("id")) row.put(f, read(model, id, f));
+                if (plain) {
+                    Map<String, Object> cached = state.cached(model, id);
+                    for (String f : cols) if (!f.equals("id")) row.put(f, cached == null ? null : cached.get(f));
+                } else {
+                    for (String f : cols) if (!f.equals("id")) row.put(f, read(model, id, f));
+                }
                 out.add(row);
             }
             return out;
@@ -436,7 +461,6 @@ public final class Env implements Reader, CallContext {
                 }
             }
             Map<String, Object> row = new LinkedHashMap<>();
-            row.put("id", store.nextId(model));
             for (FieldDef f : reg.model(model).fields.values()) {
                 if (reg.model(model).isProxyField(f.name)) continue;
                 if (f.defaultValue != null && !local.containsKey(f.name))
@@ -448,8 +472,9 @@ public final class Env implements Reader, CallContext {
                 row.put(f.name, validate(f, e.getValue()));
             }
             validateRequired(model, row);
-            int id = (Integer) row.get("id");
-            put(model, id, row);
+            int id = store.insertNew(model, row);
+            state.undo.add(() -> store.delete(model, id));
+            state.forget(model, id);
             for (FieldDef f : reg.model(model).fields.values())
                 if (f.type == FieldType.MANY2MANY)
                     syncMany2ManyInverse(model, id, f, List.of(), Values.idsOf(row.get(f.name)));
@@ -473,6 +498,8 @@ public final class Env implements Reader, CallContext {
             List<Integer> target = List.copyOf(ids);
             Split split = splitDelegated(model, vals);
             Set<String> changed = new LinkedHashSet<>();
+            Map<Integer, Map<String, Object>> pending = new LinkedHashMap<>();
+            Map<Integer, Map<String, Object>> oldSnapshots = new LinkedHashMap<>();
             state.beginBatch();
             try {
                 for (Map.Entry<String, Object> e : split.local.entrySet()) {
@@ -486,7 +513,9 @@ public final class Env implements Reader, CallContext {
                         if (!java.util.Objects.equals(row.get(f.name), v)) {
                             Map<String, Object> updated = new LinkedHashMap<>(row);
                             updated.put(f.name, v);
-                            putWithOld(model, id, updated, row);
+                            state.cache(model, id, updated);
+                            oldSnapshots.putIfAbsent(id, undoSnapshot(row));
+                            pending.put(id, updated);
                             if (f.type == FieldType.MANY2MANY)
                                 syncMany2ManyInverse(model, id, f,
                                         Values.idsOf(row.get(f.name)),
@@ -497,6 +526,23 @@ public final class Env implements Reader, CallContext {
                 }
             } finally {
                 state.endBatch();
+            }
+            if (!pending.isEmpty()) {
+                Map<Integer, Long> expected = new LinkedHashMap<>();
+                for (int id : pending.keySet())
+                    expected.put(id, store.optimisticWrites() ? store.revision(model, id) : 0L);
+                Map<Integer, Long> revs = store.putAllIfRevision(model, expected, pending);
+                for (Map.Entry<Integer, Long> e : revs.entrySet()) {
+                    int id = e.getKey();
+                    if (e.getValue() < 0)
+                        throw new IllegalStateException(model + "#" + id + ": concurrent write conflict");
+                    Map<String, Object> snapshot = oldSnapshots.get(id);
+                    state.undo.add(() -> {
+                        if (snapshot == null) store.delete(model, id);
+                        else store.put(model, id, snapshot);
+                    });
+                    state.forget(model, id);
+                }
             }
             for (Map.Entry<String, Map<String, Object>> de : split.delegated.entrySet()) {
                 String delegate = de.getKey();
@@ -550,12 +596,14 @@ public final class Env implements Reader, CallContext {
         requireConcrete(model);
         checkModel(model, "unlink");
         checkRecords(model, ids, "unlink");
-        begin();
+        boolean tx = needsUnlinkTx(model);
+        if (tx) begin();
+        else state.undo.clear();
         try {
             state.beginBatch();
             try {
                 Set<String> visited = new HashSet<>();
-                unlinkCascade(model, ids, visited);
+                unlinkCascade(model, ids, visited, tx);
             } finally {
                 state.endBatch();
             }
@@ -564,7 +612,31 @@ public final class Env implements Reader, CallContext {
         } catch (RuntimeException e) { abort(); throw e; }
     }
 
-    private void unlinkCascade(String model, Collection<Integer> ids, Set<String> visited) {
+    /** True when cascade propagation can write (SET_NULL) and therefore needs a store transaction. */
+    private boolean needsUnlinkTx(String model) {
+        Set<String> seen = new HashSet<>();
+        java.util.Deque<String> queue = new java.util.ArrayDeque<>();
+        queue.add(model);
+        while (!queue.isEmpty()) {
+            String m = queue.poll();
+            if (!seen.add(m)) continue;
+            Model def = reg.model(m);
+            if (def == null) continue;
+            for (FieldDef f : def.fields.values())
+                if (f.type == FieldType.ONE2MANY && f.inverse != null && f.comodel != null) {
+                    if (f.ondelete == OnDelete.SET_NULL) return true;
+                    if (f.ondelete == null || f.ondelete == OnDelete.CASCADE) queue.add(f.comodel);
+                }
+            for (Registry.IncomingRef ref : reg.incomingReferences(m)) {
+                OnDelete action = ref.field().ondelete;
+                if (action == OnDelete.SET_NULL) return true;
+                if (action == null || action == OnDelete.CASCADE) queue.add(ref.model());
+            }
+        }
+        return false;
+    }
+
+    private void unlinkCascade(String model, Collection<Integer> ids, Set<String> visited, boolean tx) {
         List<Integer> batch = new ArrayList<>();
         for (int id : ids) if (visited.add(model + "#" + id)) batch.add(id);
         if (batch.isEmpty()) return;
@@ -636,8 +708,18 @@ public final class Env implements Reader, CallContext {
             }
         }
         for (Map.Entry<String, List<Integer>> e : cascades.entrySet())
-            unlinkCascade(e.getKey(), e.getValue(), visited);
-        for (int id : batch) delete(model, id);
+            unlinkCascade(e.getKey(), e.getValue(), visited, tx);
+        if (tx) {
+            Map<Integer, Map<String, Object>> removed = store.deleteAll(model, batch);
+            for (Map.Entry<Integer, Map<String, Object>> e : removed.entrySet()) {
+                int id = e.getKey();
+                Map<String, Object> snapshot = undoSnapshot(e.getValue());
+                state.undo.add(() -> store.put(model, id, snapshot));
+            }
+        } else {
+            store.deleteBatch(model, batch);
+        }
+        for (int id : batch) state.forget(model, id);
     }
 
     public List<Integer> search(String model, List<Object> domain) {
@@ -654,8 +736,7 @@ public final class Env implements Reader, CallContext {
         state.beginBatch();
         try {
             List<Object> eff = q.effectiveDomain(model, reg);
-            Collection<Integer> allIds = candidateIds(store, model, eff);
-            prefetch(model, allIds);
+            Collection<Integer> allIds = candidateRows(model, eff);
             Domain.Compiled compiled = Domain.compile(evalEnv, model, eff);
             Domain.Compiled ruleCompiled = rule.isEmpty() ? null : Domain.compile(evalEnv, model, rule);
             List<Integer> matched = new ArrayList<>();
@@ -679,8 +760,7 @@ public final class Env implements Reader, CallContext {
         state.beginBatch();
         try {
             List<Object> eff = q.effectiveDomain(model, reg);
-            Collection<Integer> allIds = candidateIds(store, model, eff);
-            prefetch(model, allIds);
+            Collection<Integer> allIds = candidateRows(model, eff);
             Domain.Compiled compiled = Domain.compile(evalEnv, model, eff);
             Domain.Compiled ruleCompiled = rule.isEmpty() ? null : Domain.compile(evalEnv, model, rule);
             int count = 0;
@@ -698,6 +778,18 @@ public final class Env implements Reader, CallContext {
     private static Collection<Integer> candidateIds(Store store, String model, List<Object> domain) {
         Set<Integer> candidates = Domain.candidates(store, model, domain);
         return candidates == null ? store.ids(model) : candidates;
+    }
+
+    /** Loads all rows in one store query when supported, avoiding separate ids + getAll round trips. */
+    private Collection<Integer> candidateRows(String model, List<Object> eff) {
+        Map<Integer, Map<String, Object>> loaded = store.getAllOfModel(model);
+        if (loaded != null) {
+            state.cache(model, loaded);
+            return loaded.keySet();
+        }
+        Collection<Integer> candidates = candidateIds(store, model, eff);
+        prefetch(model, candidates);
+        return candidates;
     }
 
     public List<Map<String, Object>> searchRead(String model, List<Object> domain, List<String> fields) {
@@ -729,8 +821,7 @@ public final class Env implements Reader, CallContext {
         state.beginBatch();
         try {
             List<Object> eff = q.effectiveDomain(model, reg);
-            Collection<Integer> allIds = candidateIds(store, model, eff);
-            prefetch(model, allIds);
+            Collection<Integer> allIds = candidateRows(model, eff);
             Domain.Compiled compiled = Domain.compile(evalEnv, model, eff);
             Domain.Compiled ruleCompiled = rule.isEmpty() ? null : Domain.compile(evalEnv, model, rule);
             List<Integer> matched = new ArrayList<>();
