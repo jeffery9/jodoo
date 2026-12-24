@@ -61,6 +61,25 @@ public interface Store {
      * Callers must still evaluate the full domain against returned candidates.
      */
     default Set<Integer> indexLookup(String model, String field, Object value) { return null; }
+
+    /**
+     * Optional database transaction attached to an {@code Env} transaction boundary.
+     * While open, all {@code Store} operations issued by the owning thread share one
+     * connection; {@link #commit()} makes them durable and {@link #close()} rolls them
+     * back and releases the connection. Stores that do not support database
+     * transactions return {@code null} and rely on {@code Env}'s undo log alone.
+     */
+    interface Tx extends AutoCloseable {
+        void commit() throws Exception;
+        @Override void close() throws Exception;
+    }
+
+    /**
+     * Opens a transaction for the current {@code Env} transaction boundary,
+     * or returns {@code null} when the store has no database transaction support.
+     */
+    default Tx openTransaction() { return null; }
+
     void put(String model, int id, Map<String, Object> data);
     int nextId(String model);
     List<Integer> ids(String model);

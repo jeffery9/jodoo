@@ -45,6 +45,8 @@ public final class Env {
         /** Rows loaded by a batch prefetch; invalidated on every Env write or rollback. */
         final Map<String, Map<Integer, Map<String, Object>>> rows = new HashMap<>();
         final List<Runnable> undo = new ArrayList<>();
+        /** Optional store-level transaction bound to this undo-log boundary. */
+        Store.Tx tx;
         int txDepth = 0;
         int batchDepth = 0;
 
@@ -145,11 +147,34 @@ public final class Env {
         state.forget(model, id);
     }
 
-    private void begin() { if (state.txDepth++ == 0) state.undo.clear(); }
-    private void commit() { if (--state.txDepth == 0) state.undo.clear(); }
-    private void abort() { if (--state.txDepth == 0) rollback(); }
+    private void begin() {
+        if (state.txDepth++ == 0) {
+            state.undo.clear();
+            state.tx = store.openTransaction();
+        }
+    }
+
+    private void commit() {
+        if (--state.txDepth == 0) {
+            Store.Tx tx = state.tx;
+            state.tx = null;
+            state.undo.clear();
+            if (tx != null) {
+                try { tx.commit(); }
+                catch (Exception e) { throw new IllegalStateException("commit store transaction", e); }
+            }
+        }
+    }
+
+    private void abort() { if (state.txDepth > 0 && --state.txDepth == 0) rollback(); }
 
     private void rollback() {
+        Store.Tx tx = state.tx;
+        state.tx = null;
+        if (tx != null) {
+            try { tx.close(); }
+            catch (Exception e) { throw new IllegalStateException("rollback store transaction", e); }
+        }
         for (int i = state.undo.size() - 1; i >= 0; i--) state.undo.get(i).run();
         state.undo.clear();
         state.todo.clear();
@@ -222,36 +247,41 @@ public final class Env {
                     : new Env(reg, store, uid, acl);
         Env e = new Env(reg, store);
         e.begin();
-        for (Model m : reg.models.values()) {
-            if (m.abstractModel) continue; // abstract models have no records
-            for (FieldDef f : m.fields.values())
-                if (!m.isProxyField(f.name) && f.store && canIndex(f.type))
-                    store.indexField(m.name, f.name);
-            List<Integer> ids = store.ids(m.name);
-            if (ids.isEmpty()) continue;
-            boolean hasDefaults = false;
-            for (FieldDef f : m.fields.values())
-                if (!m.isProxyField(f.name) && f.defaultValue != null) { hasDefaults = true; break; }
-            Map<Integer, Map<String, Object>> rows = hasDefaults ? store.getAll(m.name, ids) : Map.of();
-            for (FieldDef f : m.fields.values()) {
-                if (m.isProxyField(f.name)) continue;
-                if (f.defaultValue != null) {
-                    for (int id : ids) {
-                        Map<String, Object> row = rows.get(id);
-                        if (row != null && !row.containsKey(f.name)) {
-                            Map<String, Object> updated = new LinkedHashMap<>(row);
-                            updated.put(f.name, Values.coerce(f, f.defaultValue));
-                            e.putWithOld(m.name, id, updated, row);
+        try {
+            for (Model m : reg.models.values()) {
+                if (m.abstractModel) continue; // abstract models have no records
+                for (FieldDef f : m.fields.values())
+                    if (!m.isProxyField(f.name) && f.store && canIndex(f.type))
+                        store.indexField(m.name, f.name);
+                List<Integer> ids = store.ids(m.name);
+                if (ids.isEmpty()) continue;
+                boolean hasDefaults = false;
+                for (FieldDef f : m.fields.values())
+                    if (!m.isProxyField(f.name) && f.defaultValue != null) { hasDefaults = true; break; }
+                Map<Integer, Map<String, Object>> rows = hasDefaults ? store.getAll(m.name, ids) : Map.of();
+                for (FieldDef f : m.fields.values()) {
+                    if (m.isProxyField(f.name)) continue;
+                    if (f.defaultValue != null) {
+                        for (int id : ids) {
+                            Map<String, Object> row = rows.get(id);
+                            if (row != null && !row.containsKey(f.name)) {
+                                Map<String, Object> updated = new LinkedHashMap<>(row);
+                                updated.put(f.name, Values.coerce(f, f.defaultValue));
+                                e.putWithOld(m.name, id, updated, row);
+                            }
                         }
                     }
-                }
-                if (f.compute != null && f.store) {
-                    e.state.todo.computeIfAbsent(
-                            new Registry.FieldKey(m.name, f.name), k -> new LinkedHashSet<>()).addAll(ids);
+                    if (f.compute != null && f.store) {
+                        e.state.todo.computeIfAbsent(
+                                new Registry.FieldKey(m.name, f.name), k -> new LinkedHashSet<>()).addAll(ids);
+                    }
                 }
             }
+            e.flush();
+        } catch (Exception ex) {
+            e.abort();
+            throw ex;
         }
-        e.flush();
         e.commit();
         if (ledger != null) ledger.markSettled(reg, store);
         return uid == SUPERUSER_ID && acl == null ? e : e.withUser(uid).withAcl(acl);

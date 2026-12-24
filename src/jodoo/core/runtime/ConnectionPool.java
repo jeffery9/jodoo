@@ -143,7 +143,13 @@ public final class ConnectionPool implements AutoCloseable {
         try {
             if (!active.remove(e)) return;
             returnCount++;
-            if (broken || e.broken || closed
+            boolean autocommit = true;
+            try {
+                if (!e.conn.getAutoCommit()) e.conn.setAutoCommit(true);
+            } catch (SQLException ex) {
+                autocommit = false;
+            }
+            if (broken || e.broken || !autocommit || closed
                     || e.expiredLifetime(cfg.maxLifetimeMs, System.nanoTime())
                     || (cfg.testOnReturn && !validate(e.conn))) {
                 destroyLocked(e);

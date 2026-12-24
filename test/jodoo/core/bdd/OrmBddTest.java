@@ -94,4 +94,33 @@ public class OrmBddTest {
         eq(env.read("t.tag", t1, "doc_ids"), List.of(d2));
         eq(env.read("t.tag", t2, "doc_ids"), List.of());
     }
+
+    @Test("Given a JdbcStore-backed runtime; when I commit partners in one transaction and abort another "
+            + "transaction with partners; then only committed partners are visible on a separate connection "
+            + "and all borrowed connections are returned")
+    public void ormJdbcTransactionBoundary() throws Exception {
+        String url = jodoo.core.runtime.FakeJdbc.url("bdd-tx-boundary");
+        jodoo.core.runtime.FakeJdbc.Database db = jodoo.core.runtime.FakeJdbc.db(url);
+        try (jodoo.core.runtime.ConnectionPool pool = new jodoo.core.runtime.ConnectionPool(url, "", "",
+                jodoo.core.runtime.PoolConfig.builder().minIdle(1).maxSize(3)
+                        .evictionPeriodMs(0).build())) {
+            jodoo.core.Store store = new jodoo.core.runtime.JdbcStore(pool);
+            jodoo.core.orm.Env env = new jodoo.core.orm.Env(
+                    new jodoo.core.RegistryManager(Fixtures.baseModels()).current(), store);
+            int committed = env.inTransaction(() -> {
+                int p = Fixtures.partner(env, "Committed");
+                Fixtures.partner(env, "Committed-2");
+                return p;
+            });
+            throwsOf(IllegalStateException.class, () -> env.inTransaction(() -> {
+                Fixtures.partner(env, "Aborted-1");
+                Fixtures.partner(env, "Aborted-2");
+                throw new IllegalStateException("abort");
+            }));
+            eq(db.commits(), 1);
+            eq(db.rollbacks(), 1);
+            eq(store.ids("res.partner"), List.of(committed, committed + 1));
+            eq(pool.getStats().active, 0);
+        }
+    }
 }

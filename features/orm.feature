@@ -42,3 +42,8 @@ Feature: ORM queries, computed fields and constraints
     Given two many2many models with explicit inverse fields and a document linked to two tags
     When I remove one tag, write the inverse side, abort a transaction and unlink the document
     Then both sides stay symmetric and rollback restores the previous links
+
+  Scenario: JDBC transactions commit and roll back atomically with the Env undo boundary
+    Given a JdbcStore-backed runtime
+    When I commit partners in one transaction and abort another transaction with partners
+    Then only committed partners are visible on a separate connection and all borrowed connections are returned

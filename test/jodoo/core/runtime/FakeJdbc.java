@@ -64,11 +64,15 @@ public final class FakeJdbc {
         final AtomicInteger created = new AtomicInteger();
         final AtomicInteger closed = new AtomicInteger();
         final AtomicInteger active = new AtomicInteger();
+        final AtomicInteger commits = new AtomicInteger();
+        final AtomicInteger rollbacks = new AtomicInteger();
         volatile boolean valid = true;
         volatile String fatalMessage;
 
         public List<SqlCall> calls() { return calls; }
         public Map<String, Map<Integer, String>> records() { return records; }
+        public int commits() { return commits.get(); }
+        public int rollbacks() { return rollbacks.get(); }
 
         void reset() {
             records.clear();
@@ -77,6 +81,8 @@ public final class FakeJdbc {
             created.set(0);
             closed.set(0);
             active.set(0);
+            commits.set(0);
+            rollbacks.set(0);
             valid = true;
             fatalMessage = null;
         }
@@ -100,8 +106,16 @@ public final class FakeJdbc {
         @Override public Logger getParentLogger() { return Logger.getGlobal(); }
     }
 
+    /** Uncommitted writes buffered by one fake connection while autoCommit is false. */
+    private static final class TxState {
+        final Map<String, Map<Integer, String>> records = new java.util.HashMap<>();
+        final Map<String, Integer> seq = new java.util.HashMap<>();
+    }
+
     private static Connection connection(Database db) {
         AtomicBoolean isClosed = new AtomicBoolean();
+        boolean[] autoCommit = {true};
+        TxState[] tx = {null};
         return proxy(Connection.class, (p, m, args) -> {
             String name = m.getName();
             switch (name) {
@@ -115,30 +129,51 @@ public final class FakeJdbc {
                 case "isValid": return db.valid && !isClosed.get();
                 case "unwrap": return m.getReturnType().cast(p);
                 case "isWrapperFor": return false;
+                case "getAutoCommit": return autoCommit[0];
+                case "setAutoCommit": {
+                    boolean next = (Boolean) args[0];
+                    if (!next && autoCommit[0]) tx[0] = new TxState();
+                    else if (next && !autoCommit[0]) {
+                        commit(db, tx[0]);
+                        tx[0] = null;
+                    }
+                    autoCommit[0] = next;
+                    return null;
+                }
+                case "commit":
+                    ensure(db, isClosed);
+                    commit(db, tx[0]);
+                    tx[0] = null;
+                    return null;
+                case "rollback":
+                    ensure(db, isClosed);
+                    if (tx[0] != null) db.rollbacks.incrementAndGet();
+                    tx[0] = null;
+                    return null;
                 case "prepareStatement":
                     ensure(db, isClosed);
-                    return prepared(db, (String) args[0], isClosed);
-                case "createStatement": return statement(db, isClosed);
+                    return prepared(db, (String) args[0], isClosed, tx);
+                case "createStatement": return statement(db, isClosed, tx);
                 case "toString": return "FakeConnection[" + db.created.get() + "]";
                 default: return stub(m);
             }
         });
     }
 
-    private static Statement statement(Database db, AtomicBoolean closed) {
+    private static Statement statement(Database db, AtomicBoolean closed, TxState[] tx) {
         return proxy(Statement.class, (p, m, args) -> {
             switch (m.getName()) {
                 case "execute":
                     ensure(db, closed);
                     invalidValidation(db, (String) args[0]);
                     db.calls.add(new SqlCall((String) args[0], new Object[0]));
-                    run(db, (String) args[0], new Object[0]);
+                    run(db, (String) args[0], new Object[0], tx[0]);
                     return false;
                 case "executeUpdate":
                     ensure(db, closed);
                     invalidValidation(db, (String) args[0]);
                     db.calls.add(new SqlCall((String) args[0], new Object[0]));
-                    return run(db, (String) args[0], new Object[0]);
+                    return run(db, (String) args[0], new Object[0], tx[0]);
                 case "executeQuery":
                     ensure(db, closed);
                     String sql = (String) args[0];
@@ -152,7 +187,7 @@ public final class FakeJdbc {
         });
     }
 
-    private static PreparedStatement prepared(Database db, String sql, AtomicBoolean closed) {
+    private static PreparedStatement prepared(Database db, String sql, AtomicBoolean closed, TxState[] tx) {
         List<Object> params = new ArrayList<>();
         return proxy(PreparedStatement.class, (p, m, args) -> {
             switch (m.getName()) {
@@ -169,12 +204,12 @@ public final class FakeJdbc {
                     ensure(db, closed);
                     Object[] bound = params.toArray();
                     db.calls.add(new SqlCall(sql, bound));
-                    return run(db, sql, bound);
+                    return run(db, sql, bound, tx[0]);
                 case "executeQuery":
                     ensure(db, closed);
                     Object[] queryBound = params.toArray();
                     db.calls.add(new SqlCall(sql, queryBound));
-                    return result(query(db, sql, queryBound));
+                    return result(query(db, sql, queryBound, tx[0]));
                 case "close": return null;
                 case "isClosed": return closed.get();
                 default: return stub(m);
@@ -192,30 +227,29 @@ public final class FakeJdbc {
             throw new SQLException("validation query failed", "08006");
     }
 
-    private static List<List<String>> query(Database db, String sql, Object[] params) throws SQLException {
+    private static List<List<String>> query(Database db, String sql, Object[] params, TxState tx)
+            throws SQLException {
         invalidValidation(db, sql);
         if (sql.startsWith("SELECT data FROM jodoo_record")) {
-            String data = db.records.getOrDefault(str(params[0]), new LinkedHashMap<>()).get(num(params[1]));
+            String data = visibleCell(db, tx, str(params[0]), num(params[1]));
             return data == null ? List.of() : List.of(List.of(data));
         }
         if (sql.startsWith("SELECT id, data FROM jodoo_record WHERE model=? AND id IN (")) {
-            Map<Integer, String> table = db.records.get(str(params[0]));
+            Map<Integer, String> table = visibleTable(db, tx, str(params[0]));
             List<List<String>> out = new ArrayList<>();
-            if (table != null)
-                for (int i = 1; i < params.length; i++) {
-                    String data = table.get(num(params[i]));
-                    if (data != null) out.add(List.of(str(params[i]), data));
-                }
+            for (int i = 1; i < params.length; i++) {
+                String data = table.get(num(params[i]));
+                if (data != null) out.add(List.of(str(params[i]), data));
+            }
             return out;
         }
         if (sql.startsWith("SELECT last_id FROM jodoo_seq")) {
-            AtomicInteger v = db.seq.get(str(params[0]));
-            return v == null ? List.of() : List.of(List.of(String.valueOf(v.get())));
+            int last = visibleSeq(db, tx, str(params[0]));
+            return last == 0 ? List.of() : List.of(List.of(String.valueOf(last)));
         }
         if (sql.startsWith("SELECT id FROM jodoo_record")) {
-            Map<Integer, String> table = db.records.get(str(params[0]));
+            Map<Integer, String> table = visibleTable(db, tx, str(params[0]));
             List<List<String>> out = new ArrayList<>();
-            if (table == null) return out;
             for (Map.Entry<Integer, String> e : table.entrySet()) {
                 if (sql.contains("ORDER BY id") || params.length < 2) {
                     out.add(List.of(String.valueOf(e.getKey())));
@@ -241,37 +275,101 @@ public final class FakeJdbc {
         throw new SQLException("unsupported query: " + sql);
     }
 
-    private static int run(Database db, String sql, Object[] params) throws SQLException {
+    private static int run(Database db, String sql, Object[] params, TxState tx) throws SQLException {
         String suffix = " ON CONFLICT DO NOTHING";
         String cmd = sql.endsWith(suffix) ? sql.substring(0, sql.length() - suffix.length()) : sql;
         if (cmd.startsWith("CREATE TABLE")) return 0;
         if (cmd.startsWith("UPDATE jodoo_record SET data=?")) {
-            Map<Integer, String> table = db.records.get(str(params[1]));
-            if (table == null || !table.containsKey(num(params[2]))) return 0;
-            table.put(num(params[2]), str(params[0]));
+            String model = str(params[1]);
+            int id = num(params[2]);
+            if (visibleCell(db, tx, model, id) == null) return 0;
+            writeCell(db, tx, model, id, str(params[0]));
             return 1;
         }
         if (cmd.startsWith("INSERT INTO jodoo_record")) {
-            db.records.computeIfAbsent(str(params[0]), k -> new LinkedHashMap<>())
-                    .put(num(params[1]), str(params[2]));
+            writeCell(db, tx, str(params[0]), num(params[1]), str(params[2]));
             return 1;
         }
         if (cmd.startsWith("INSERT INTO jodoo_seq")) {
-            db.seq.put(str(params[0]), new AtomicInteger(num(params[1])));
+            writeSeq(db, tx, str(params[0]), num(params[1]));
             return 1;
         }
         if (cmd.startsWith("UPDATE jodoo_seq SET last_id=?")) {
-            AtomicInteger v = db.seq.get(str(params[1]));
-            if (v == null) return 0;
-            v.set(num(params[0]));
+            String model = str(params[1]);
+            if (visibleSeq(db, tx, model) == 0) return 0;
+            writeSeq(db, tx, model, num(params[0]));
             return 1;
         }
         if (cmd.startsWith("DELETE FROM jodoo_record")) {
-            Map<Integer, String> table = db.records.get(str(params[0]));
-            return table == null || table.remove(num(params[1])) == null ? 0 : 1;
+            String model = str(params[0]);
+            int id = num(params[1]);
+            if (visibleCell(db, tx, model, id) == null) return 0;
+            writeCell(db, tx, model, id, null);
+            return 1;
         }
         if (cmd.equals("SELECT 1")) return 0;
         throw new SQLException("unsupported statement: " + sql);
+    }
+
+    private static String visibleCell(Database db, TxState tx, String model, int id) {
+        if (tx != null) {
+            Map<Integer, String> staged = tx.records.get(model);
+            if (staged != null && staged.containsKey(id)) return staged.get(id);
+        }
+        Map<Integer, String> table = db.records.get(model);
+        return table == null ? null : table.get(id);
+    }
+
+    private static Map<Integer, String> visibleTable(Database db, TxState tx, String model) {
+        Map<Integer, String> committed = db.records.get(model);
+        Map<Integer, String> out = new LinkedHashMap<>();
+        if (committed != null) out.putAll(committed);
+        if (tx != null) {
+            Map<Integer, String> staged = tx.records.get(model);
+            if (staged != null)
+                for (Map.Entry<Integer, String> e : staged.entrySet())
+                    if (e.getValue() == null) out.remove(e.getKey());
+                    else out.put(e.getKey(), e.getValue());
+        }
+        return out;
+    }
+
+    private static int visibleSeq(Database db, TxState tx, String model) {
+        if (tx != null && tx.seq.containsKey(model)) return tx.seq.get(model);
+        AtomicInteger v = db.seq.get(model);
+        return v == null ? 0 : v.get();
+    }
+
+    private static void writeCell(Database db, TxState tx, String model, int id, String data) {
+        if (tx == null) {
+            if (data == null) {
+                Map<Integer, String> table = db.records.get(model);
+                if (table != null) table.remove(id);
+            } else {
+                db.records.computeIfAbsent(model, k -> new LinkedHashMap<>()).put(id, data);
+            }
+        } else {
+            tx.records.computeIfAbsent(model, k -> new java.util.HashMap<>()).put(id, data);
+        }
+    }
+
+    private static void writeSeq(Database db, TxState tx, String model, int value) {
+        if (tx == null) db.seq.put(model, new AtomicInteger(value));
+        else tx.seq.put(model, value);
+    }
+
+    private static void commit(Database db, TxState tx) {
+        if (tx == null) return;
+        db.commits.incrementAndGet();
+        for (Map.Entry<String, Map<Integer, String>> e : tx.records.entrySet())
+            for (Map.Entry<Integer, String> row : e.getValue().entrySet())
+                writeCell(db, null, e.getKey(), row.getKey(), row.getValue());
+        for (Map.Entry<String, Integer> e : tx.seq.entrySet()) {
+            AtomicInteger cur = db.seq.get(e.getKey());
+            if (cur == null || cur.get() < e.getValue()) writeSeq(db, null, e.getKey(), e.getValue());
+        }
+        tx.records.clear();
+        tx.seq.clear();
     }
 
     private static String str(Object o) { return o == null ? null : String.valueOf(o); }

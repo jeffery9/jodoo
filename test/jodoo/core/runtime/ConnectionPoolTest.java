@@ -8,6 +8,8 @@ import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
@@ -365,5 +367,67 @@ public final class ConnectionPoolTest {
             eq(store.ids("t.note"), List.of(7));
             eq(store.nextId("t.note"), 9);
         }
+    }
+
+    @Test("JdbcStore binds one JDBC transaction to the Env undo boundary with cross-connection isolation")
+    public void jdbcTransactionIsolationWithEnv() throws Exception {
+        String u = url("tx-isolation");
+        FakeJdbc.Database db = FakeJdbc.db(u);
+        try (ConnectionPool pool = new ConnectionPool(u, "", "",
+                PoolConfig.builder().minIdle(1).maxSize(3).evictionPeriodMs(0).build())) {
+            Store store = new JdbcStore(pool);
+            Env env = new Env(new RegistryManager(Fixtures.baseModels()).current(), store);
+            int base = env.create("res.partner", Map.of("name", "Base"));
+
+            throwsOf(IllegalStateException.class, () -> env.inTransaction(() -> {
+                env.create("res.partner", Map.of("name", "Pending"));
+                eq("own transaction sees pending row", store.ids("res.partner"), List.of(base, base + 1));
+                try (Connection other = pool.borrow();
+                     PreparedStatement ps = other.prepareStatement(
+                             "SELECT id FROM jodoo_record WHERE model=? ORDER BY id")) {
+                    ps.setString(1, "res.partner");
+                    try (ResultSet rs = ps.executeQuery()) {
+                        isTrue("another connection sees the committed base row", rs.next());
+                        eq(rs.getInt(1), base);
+                        isFalse("another connection cannot see uncommitted rows", rs.next());
+                    }
+                }
+                throw new IllegalStateException("abort");
+            }));
+            eq("undo boundary rolls back JDBC writes", store.ids("res.partner"), List.of(base));
+            eq(db.rollbacks.get(), 1);
+            eq(pool.getStats().active, 0);
+
+            int commitsBefore = db.commits();
+            int committed = env.inTransaction(() -> env.inTransaction(() ->
+                    env.create("res.partner", Map.of("name", "Committed"))));
+            eq("nested inTransaction commits once at outermost depth", db.commits(), commitsBefore + 1);
+            eq(store.ids("res.partner"), List.of(base, committed));
+            eq(pool.getStats().active, 0);
+            isTrue("pinned connection is returned to the pool with autoCommit restored",
+                    db.created.get() <= 3);
+
+            throwsOf(IllegalArgumentException.class, () -> env.inTransaction(() -> {
+                Fixtures.partner(env, "Doomed");
+                env.create("sale.order.line", Map.of("order_id", 9999, "qty", -1, "price", 1.0));
+                return null;
+            }));
+            eq("constraint failure rolls back every JDBC write", db.rollbacks.get(), 2);
+            eq(store.ids("res.partner"), List.of(base, committed));
+            eq(pool.getStats().active, 0);
+
+            db.fatalMessage = "connection reset";
+            throwsOf(IllegalStateException.class, () -> env.inTransaction(() -> {
+                Fixtures.partner(env, "Broken");
+                return null;
+            }));
+            db.fatalMessage = null;
+            int recovered = Fixtures.partner(env, "Recovered");
+            isTrue("broken transaction connection is evicted on return",
+                    pool.getStats().evictionCount >= 1);
+            eq(env.read("res.partner", recovered, "name"), "Recovered");
+            eq(pool.getStats().active, 0);
+        }
+        eq(db.active.get(), 0);
     }
 }

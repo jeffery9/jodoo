@@ -6,6 +6,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -38,6 +39,16 @@ final class PooledConnection {
                     Class<?> wrapped = (Class<?>) args[0];
                     if (wrapped.isInstance(proxy) || wrapped.isInstance(physical)) return true;
                     return method.invoke(physical, args);
+                case "prepareStatement":
+                case "createStatement":
+                    try {
+                        Object stmt = method.invoke(physical, args);
+                        return stmt == null ? null : statementProxy(stmt, method.getReturnType(), onBroken);
+                    } catch (InvocationTargetException e) {
+                        Throwable cause = e.getCause();
+                        if (cause instanceof SQLException se && isFatal(se)) onBroken.run();
+                        throw cause;
+                    }
                 case "toString":
                     return "PooledConnection[" + physical + "]";
                 case "equals":
@@ -56,6 +67,20 @@ final class PooledConnection {
         };
         return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(),
                 new Class<?>[]{Connection.class}, handler);
+    }
+
+    /** Delegates a statement so fatal SQLState errors also recycle its borrowed connection. */
+    private static Statement statementProxy(Object stmt, Class<?> iface, Runnable onBroken) {
+        return (Statement) Proxy.newProxyInstance(iface.getClassLoader(), new Class<?>[]{iface},
+                (p, m, args) -> {
+                    try {
+                        return m.invoke(stmt, args);
+                    } catch (InvocationTargetException e) {
+                        Throwable cause = e.getCause();
+                        if (cause instanceof SQLException se && isFatal(se)) onBroken.run();
+                        throw cause;
+                    }
+                });
     }
 
     /** Detects SQLState 08xxx and driver-level disconnect messages. */

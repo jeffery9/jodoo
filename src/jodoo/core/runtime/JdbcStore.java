@@ -20,13 +20,16 @@ import java.util.concurrent.ConcurrentHashMap;
  * JDBC-backed {@link Store} for dynamic models without DDL per model.
  * Each record is stored as a JSON text row keyed by (model, id), so any
  * JDBC database with VARCHAR/TEXT support can host arbitrary runtime models.
- * All writes go through {@link ConnectionPool}; {@code Env} undo logs remain
- * the transaction boundary, so rollback replays inverse store operations.
+ * All writes go through {@link ConnectionPool}; {@code Env} owns the transaction
+ * boundary and binds a single non-auto-commit connection to each transaction,
+ * so commit and rollback are atomic with the undo-log settlement.
  */
 public final class JdbcStore implements Store {
     private final ConnectionPool pool;
     /** Local stored fields declared by the current generation; gates JSONB lookups. */
     private final Set<String> declaredFields = ConcurrentHashMap.newKeySet();
+    /** One pooled connection pinned by the current thread's Env transaction, if any. */
+    private final ThreadLocal<JdbcTx> active = new ThreadLocal<>();
 
     public JdbcStore(ConnectionPool pool) {
         this.pool = java.util.Objects.requireNonNull(pool, "pool");
@@ -34,6 +37,71 @@ public final class JdbcStore implements Store {
     }
 
     public ConnectionPool pool() { return pool; }
+
+    private Connection borrow() throws SQLException {
+        JdbcTx tx = active.get();
+        return tx == null ? pool.borrow() : tx.view();
+    }
+
+    /** Pins one pooled connection to the current Env undo boundary. */
+    @Override
+    public Store.Tx openTransaction() {
+        Connection c = null;
+        try {
+            c = pool.borrow();
+            JdbcTx tx = new JdbcTx(this, c);
+            active.set(tx);
+            return tx;
+        } catch (SQLException e) {
+            if (c != null) {
+                try { c.close(); } catch (SQLException ignored) { }
+            }
+            throw new IllegalStateException("open JDBC transaction", e);
+        }
+    }
+
+    private static final class JdbcTx implements Store.Tx {
+        private final JdbcStore owner;
+        private final Connection conn;
+        /** Non-closing view handed to individual Store operations while this tx is active. */
+        private final Connection view;
+        private boolean committed;
+        private boolean closed;
+
+        JdbcTx(JdbcStore owner, Connection conn) throws SQLException {
+            this.owner = owner;
+            this.conn = conn;
+            conn.setAutoCommit(false);
+            this.view = PooledConnection.wrap(conn, () -> {}, () -> {});
+        }
+
+        Connection view() { return view; }
+
+        @Override public void commit() throws SQLException {
+            try {
+                conn.commit();
+                committed = true;
+            } finally {
+                close();
+            }
+        }
+
+        @Override public void close() {
+            if (closed) return;
+            closed = true;
+            owner.active.remove();
+            try {
+                if (!committed) conn.rollback();
+            } catch (SQLException ignored) {
+                // A broken connection is discarded by ConnectionPool on release.
+            } finally {
+                try { conn.setAutoCommit(true); }
+                catch (SQLException ignored) { /* validation on return discards broken connections */ }
+                try { conn.close(); }
+                catch (SQLException ignored) { /* pooled proxy always returns its entry */ }
+            }
+        }
+    }
 
     @Override
     public void indexField(String model, String field) {
@@ -80,7 +148,7 @@ public final class JdbcStore implements Store {
 
     private Set<Integer> queryIndex(String model, String field, String sql, List<Object> params) {
         Set<Integer> ids = new LinkedHashSet<>();
-        try (Connection c = pool.borrow();
+        try (Connection c = borrow();
              PreparedStatement ps = c.prepareStatement(sql)) {
             for (int i = 0; i < params.size(); i++) {
                 Object v = params.get(i);
@@ -97,7 +165,7 @@ public final class JdbcStore implements Store {
     }
 
     private void initSchema() {
-        try (Connection c = pool.borrow(); Statement st = c.createStatement()) {
+        try (Connection c = borrow(); Statement st = c.createStatement()) {
             st.execute("CREATE TABLE IF NOT EXISTS jodoo_record ("
                     + "model VARCHAR(255) NOT NULL, id INTEGER NOT NULL, "
                     + "data TEXT NOT NULL, PRIMARY KEY (model, id))");
@@ -110,7 +178,7 @@ public final class JdbcStore implements Store {
 
     @Override
     public synchronized Map<String, Object> get(String model, int id) {
-        try (Connection c = pool.borrow();
+        try (Connection c = borrow();
              PreparedStatement ps = c.prepareStatement(
                      "SELECT data FROM jodoo_record WHERE model=? AND id=?")) {
             ps.setString(1, model);
@@ -141,7 +209,7 @@ public final class JdbcStore implements Store {
                     sql.append('?');
                 }
                 sql.append(')');
-                try (Connection c = pool.borrow();
+                try (Connection c = borrow();
                      PreparedStatement ps = c.prepareStatement(sql.toString())) {
                     ps.setString(1, model);
                     for (int i = 0; i < chunk.size(); i++) ps.setInt(i + 2, chunk.get(i));
@@ -162,7 +230,7 @@ public final class JdbcStore implements Store {
     @Override
     public synchronized void put(String model, int id, Map<String, Object> row) {
         String json = Json.stringify(row);
-        try (Connection c = pool.borrow()) {
+        try (Connection c = borrow()) {
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE jodoo_record SET data=? WHERE model=? AND id=?")) {
                 ps.setString(1, json);
@@ -210,7 +278,7 @@ public final class JdbcStore implements Store {
 
     @Override
     public synchronized int nextId(String model) {
-        try (Connection c = pool.borrow()) {
+        try (Connection c = borrow()) {
             int last;
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT last_id FROM jodoo_seq WHERE model=?")) {
@@ -244,7 +312,7 @@ public final class JdbcStore implements Store {
     @Override
     public synchronized List<Integer> ids(String model) {
         List<Integer> out = new ArrayList<>();
-        try (Connection c = pool.borrow();
+        try (Connection c = borrow();
              PreparedStatement ps = c.prepareStatement(
                      "SELECT id FROM jodoo_record WHERE model=? ORDER BY id")) {
             ps.setString(1, model);
@@ -259,7 +327,7 @@ public final class JdbcStore implements Store {
 
     @Override
     public synchronized void delete(String model, int id) {
-        try (Connection c = pool.borrow();
+        try (Connection c = borrow();
              PreparedStatement ps = c.prepareStatement(
                      "DELETE FROM jodoo_record WHERE model=? AND id=?")) {
             ps.setString(1, model);

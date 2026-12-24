@@ -13,8 +13,9 @@
 | `todo` | `Map<Registry.FieldKey, Set<Integer>>` | Stored computed fields pending settlement, keyed by `(model, field)` |
 | `checks` | `Map<String, Set<Integer>>` | Fields pending constraint invocation, keyed by `"model.field"` |
 | `compiled` | `Map<Registry.FieldKey, Expr.Node>` | Per-`Env` cache of parsed compute expression ASTs (`Env.java:34`) |
-| `undo` | `List<Runnable>` | Inverse operations replayed in reverse on rollback (`Env.java:35`) |
-| `txDepth` | `int` | Nesting counter for `begin()`/`commit()`/`abort()` (`Env.java:54`) |
+| `undo` | `List<Runnable>` | Inverse operations replayed in reverse on rollback |
+| `tx` | `Store.Tx` | Optional store-level transaction bound to the outermost `Env` transaction (`Store.java`) |
+| `txDepth` | `int` | Nesting counter for `begin()`/`commit()`/`abort()` |
 
 `Registry` supplies the immutable precomputed tables consumed by `Env`: `rank`, `triggers`, `reverseTriggers`, and `proxyEdges` (`src/jodoo/core/Registry.java:32-35,389-400`). Abstract models (mixins) are rejected by `requireConcrete` before any record operation (`Env.java:451-457`).
 
@@ -29,11 +30,11 @@ Every `Store` mutation is recorded before it is applied:
 - `put(model, id, row)` captures the previous row via `store.get` and appends an undo action that either deletes the row (if it did not exist) or restores the previous row (`Env.java:37-44`).
 - `delete(model, id)` captures the previous row and appends an undo action that restores it (`Env.java:46-52`).
 
-`rollback()` executes `undo` in reverse order (`for (int i = undo.size() - 1; i >= 0; i--)`), then clears `undo`, `todo`, and `checks` (`Env.java:60-65`). This is an in-memory undo log, **not** a database transaction; see §10 and `AGENTS.md` §5.
+`rollback()` first closes (rolls back) an active `Store.Tx` if the store supplied one, then executes `undo` in reverse order, and finally clears `undo`, `todo`, `checks` and the batch row cache. The undo log remains the authoritative compensation mechanism (invariant 4); for JDBC stores, the database transaction makes abort atomic with it.
 
 ### 1.2 Nesting and Atomic Boundaries
 
-`begin()` clears `undo` only when `txDepth` transitions from 0 to 1; `commit()` clears it when returning to 0; `abort()` triggers `rollback()` when returning to 0 (`Env.java:56-58`). Because `create`, `write`, and `unlink` each call `begin()` at entry and wrap their body in `try { ... commit(); } catch (Exception e) { abort(); throw e; }`, nested calls (such as `_inherits` parent creation or `ondelete` cascades) share the outer transaction and failures roll back the entire unit (`Env.java:173-214,216-262,278-286`).
+`begin()` clears `undo` and calls `store.openTransaction()` only when `txDepth` transitions from 0 to 1; `commit()` commits the store transaction and clears `undo` when returning to 0; `abort()` triggers `rollback()` when returning to 0 (and guards against negative depth when a commit itself fails). `JdbcStore` pins one non-auto-commit pooled connection per active thread transaction via a `ThreadLocal`, hands statement operations a non-closing view of that connection, commits once at the outermost depth, and on close rolls back, restores `autoCommit=true` and returns the connection to the pool. `ConnectionPool.release` also restores `autoCommit` defensively and statement-level fatal SQLState errors mark the borrowed connection broken for eviction. `MemoryStore` and other stores returning `null` from `openTransaction()` continue to rely on the undo log alone. Because `create`, `write`, and `unlink` each call `begin()` at entry and wrap their body in `try { ... commit(); } catch (Exception e) { abort(); throw e; }`, nested calls (such as `_inherits` parent creation or `ondelete` cascades) share the outer transaction and failures roll back the entire unit (`Env.java:173-214,216-262,278-286`).
 
 `inTransaction(TxWork<T>)` exposes the same boundary explicitly for compound operations (`Env.java:264-275`). Note that `unlink` catches `RuntimeException` specifically (`Env.java:285`), whereas `create`/`write`/`inTransaction` catch `Exception`.
 
@@ -179,7 +180,7 @@ All leaf operators compare against the **list** of values returned by `Values.pa
 | 8. Referential integrity and transactions | §5: two-pass `ondelete` propagation with `RESTRICT` rollback |
 | 12. External identifier stability | §7: `XmlIds` uniqueness, `noupdate` protection, `env.ref` target check |
 
-Boundaries retained from `AGENTS.md` §5: the undo log is not a database transaction; `JdbcStore` uses same-JVM `synchronized` without database-level upsert for cross-process concurrency; cross-model dot-path dependency triggering is limited; `MANY2MANY` lacks relation-table symmetry; no ACL/record rules; no Python translator.
+Boundaries retained from `AGENTS.md` §5: `Env` drives a store-level JDBC transaction per undo boundary, but cross-process concurrency still needs database-level upsert/sequence; cross-model dot-path dependency triggering is limited; `MANY2MANY` inverse synchronization covers explicitly declared inverse fields only; no Python translator.
 
 ---
 
