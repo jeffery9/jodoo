@@ -32,6 +32,8 @@ public final class JodooConfig {
             "server.host", "server.port", "server.maxConnections", "server.maxRequests",
             "server.permitWaitMillis", "server.requestTimeoutMillis", "server.drainTimeoutMillis",
             "server.maxBodyBytes", "server.workers", "server.directDispatch", "server.httpEnabled",
+            "server.authMode", "server.sessionTimeoutMillis", "server.tlsEnabled",
+            "server.tlsKeystore", "server.tlsKeystorePassword",
             "worker.ownerId", "worker.instances", "worker.maxWorkers", "worker.maxPerKind",
             "worker.pollIntervalMillis",
             "worker.leaseMillis", "worker.maxAttempts", "worker.backoffBaseMillis",
@@ -99,7 +101,7 @@ public final class JodooConfig {
         return resolve(props, false);
     }
 
-    /** Serializes the effective values of all 29 known keys. */
+    /** Serializes the effective values of all known keys. */
     public Properties toProperties() {
         Properties p = new Properties();
         p.setProperty("server.host", server.host());
@@ -113,6 +115,11 @@ public final class JodooConfig {
         p.setProperty("server.workers", String.valueOf(server.workers()));
         p.setProperty("server.directDispatch", String.valueOf(server.directDispatch()));
         p.setProperty("server.httpEnabled", String.valueOf(server.httpEnabled()));
+        p.setProperty("server.authMode", server.authMode());
+        p.setProperty("server.sessionTimeoutMillis", String.valueOf(server.sessionTimeoutMillis()));
+        p.setProperty("server.tlsEnabled", String.valueOf(server.tlsEnabled()));
+        p.setProperty("server.tlsKeystore", server.tlsKeystore());
+        p.setProperty("server.tlsKeystorePassword", server.tlsKeystorePassword());
         p.setProperty("worker.ownerId", worker.ownerId());
         p.setProperty("worker.instances", String.valueOf(worker.instances()));
         p.setProperty("worker.maxWorkers", String.valueOf(worker.maxWorkers()));
@@ -184,6 +191,11 @@ public final class JodooConfig {
                 .workers(intVal(merged, "server.workers"))
                 .directDispatch(boolVal(merged, "server.directDispatch"))
                 .httpEnabled(boolVal(merged, "server.httpEnabled"))
+                .authMode(str(merged, "server.authMode"))
+                .sessionTimeoutMillis(longVal(merged, "server.sessionTimeoutMillis"))
+                .tlsEnabled(boolVal(merged, "server.tlsEnabled"))
+                .tlsKeystore(str(merged, "server.tlsKeystore"))
+                .tlsKeystorePassword(str(merged, "server.tlsKeystorePassword"))
                 .build();
         WorkerConfig worker = WorkerConfig.builder()
                 .ownerId(str(merged, "worker.ownerId"))
@@ -226,9 +238,11 @@ public final class JodooConfig {
             if (!KEYS.contains(name))
                 throw new IllegalArgumentException("unknown " + layer + " config key: " + name);
             String v = source.getProperty(name);
-            if (v == null || v.isBlank())
+            boolean optional = "server.tlsKeystore".equals(name)
+                    || "server.tlsKeystorePassword".equals(name);
+            if ((v == null || v.isBlank()) && !optional)
                 throw new IllegalArgumentException("blank " + layer + " config value for: " + name);
-            out.setProperty(name, v.trim());
+            out.setProperty(name, v == null ? "" : v.trim());
         }
         return out;
     }

@@ -135,3 +135,14 @@ Feature: Model, field and record access control
     Given a company-bound document created by a user allowed for Alpha
     When the user's sudo environment writes company Beta and a Beta reference
     Then the write succeeds and the rows remain consistent
+
+  Scenario: PBKDF2 password hashing and session lifecycle
+    Given res.users with a PBKDF2-HMAC-SHA256 password hash
+    When I authenticate with valid and invalid passwords, inspect session info and destroy the session
+    Then only the valid login returns an opaque HttpOnly cookie, and expiry or destroy invalidates it
+
+  Scenario: Session authentication enforces route access and blocks uid elevation
+    Given a JodooServer with authMode user and an ACL-protected partner model
+    When protected web, JSON-RPC and admin routes are called without a session or with a forged uid
+    Then every unauthenticated or elevated request is rejected with 401
+    And an authenticated session propagates its uid into AclService

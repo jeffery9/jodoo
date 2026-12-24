@@ -2,6 +2,8 @@ package jodoo.core.http;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsServer;
 import jodoo.core.config.ServerConfig;
 import jodoo.core.store.Json;
 import jodoo.core.http.RpcServer;
@@ -10,11 +12,16 @@ import jodoo.core.worker.WorkerAdmin;
 import jodoo.core.worker.WorkerControl;
 
 import java.io.ByteArrayOutputStream;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -68,7 +75,9 @@ public final class JodooServer implements WorkerRole {
     /** Attaches a worker or worker pool whose lifecycle is started and drained with the server. */
     public JodooServer(RpcServer rpc, ServerConfig config, WorkerControl worker) {
         if (rpc == null || config == null) throw new IllegalArgumentException("rpc and config are required");
-        this.rpc = rpc;
+        this.rpc = rpc.withAuth("user".equals(config.authMode())
+                ? new SessionStore(config.sessionTimeoutMillis(), config.tlsEnabled()) : null,
+                config.authMode());
         this.config = config;
         this.worker = worker;
         this.workerAdmin = worker == null ? null : new WorkerAdmin(worker);
@@ -96,8 +105,12 @@ public final class JodooServer implements WorkerRole {
     public synchronized int start() throws IOException {
         if (state.get() != State.NEW) throw new IllegalStateException("server already started: " + state.get());
         try {
-            http = HttpServer.create(new InetSocketAddress(config.host(), config.port()),
-                    config.maxConnections());
+            http = config.tlsEnabled()
+                    ? HttpsServer.create(new InetSocketAddress(config.host(), config.port()),
+                            config.maxConnections())
+                    : HttpServer.create(new InetSocketAddress(config.host(), config.port()),
+                            config.maxConnections());
+            if (config.tlsEnabled()) configureTls((HttpsServer) http);
             if (config.directDispatch()) {
                 http.setExecutor(task -> {
                     try { acceptPool.execute(task); }
@@ -124,6 +137,22 @@ public final class JodooServer implements WorkerRole {
             if (worker != null) worker.stop();
             state.set(State.STOPPED);
             throw e;
+        }
+    }
+
+    private void configureTls(HttpsServer https) throws IOException {
+        try {
+            KeyStore ks = KeyStore.getInstance("PKCS12");
+            try (InputStream in = new FileInputStream(config.tlsKeystore())) {
+                ks.load(in, config.tlsKeystorePassword().toCharArray());
+            }
+            KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+            kmf.init(ks, config.tlsKeystorePassword().toCharArray());
+            SSLContext ctx = SSLContext.getInstance("TLS");
+            ctx.init(kmf.getKeyManagers(), null, null);
+            https.setHttpsConfigurator(new HttpsConfigurator(ctx));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("failed to initialize TLS keystore " + config.tlsKeystore(), e);
         }
     }
 
@@ -221,16 +250,17 @@ public final class JodooServer implements WorkerRole {
             }
             try {
                 String path = ex.getRequestURI().getPath();
+                String cookie = ex.getRequestHeaders().getFirst("Cookie");
                 if (path.startsWith("/web")) {
                     String body = "POST".equalsIgnoreCase(ex.getRequestMethod())
                             ? readBody(ex, responded) : null;
                     if (body == null && !responded.get()) {
                         // GET/HEAD or an already-rejected oversized POST body.
                         reply(ex, responded, rpc.handleWeb(
-                                ex.getRequestMethod(), path, ex.getRequestURI().getRawQuery(), null));
+                                ex.getRequestMethod(), path, ex.getRequestURI().getRawQuery(), null, cookie));
                     } else if (body != null) {
                         reply(ex, responded, rpc.handleWeb(
-                                ex.getRequestMethod(), path, ex.getRequestURI().getRawQuery(), body));
+                                ex.getRequestMethod(), path, ex.getRequestURI().getRawQuery(), body, cookie));
                     }
                     return;
                 }
@@ -240,7 +270,7 @@ public final class JodooServer implements WorkerRole {
                             ? readBody(ex, responded) : null;
                     if (!responded.get()) {
                         reply(ex, responded, rpc.handleController(
-                                ex.getRequestMethod(), path, ex.getRequestURI().getRawQuery(), body));
+                                ex.getRequestMethod(), path, ex.getRequestURI().getRawQuery(), body, cookie));
                     }
                     return;
                 }
@@ -265,7 +295,8 @@ public final class JodooServer implements WorkerRole {
                     // High-throughput mode: execute on the accept worker with no Future/get handoff.
                     // Soft request cancellation is disabled; admission permits still bound concurrency.
                     try {
-                        RpcServer.Reply r = path.equals("/jsonrpc") ? rpc.handleJsonRpc(body) : admin(body);
+                        RpcServer.Reply r = path.equals("/jsonrpc")
+                                ? rpc.handleJsonRpc(body, cookie) : admin(body, cookie);
                         reply(ex, responded, r);
                     } catch (Exception e) {
                         failed.incrementAndGet();
@@ -273,7 +304,7 @@ public final class JodooServer implements WorkerRole {
                     }
                 } else {
                     Callable<RpcServer.Reply> task = path.equals("/jsonrpc")
-                            ? () -> rpc.handleJsonRpc(body) : () -> admin(body);
+                            ? () -> rpc.handleJsonRpc(body, cookie) : () -> admin(body, cookie);
                     Future<RpcServer.Reply> future = dispatchPool.submit(task);
                     try {
                         RpcServer.Reply reply = future.get(config.requestTimeoutMillis(), TimeUnit.MILLISECONDS);
@@ -326,7 +357,13 @@ public final class JodooServer implements WorkerRole {
         };
     }
 
-    private RpcServer.Reply admin(String body) {
+    private RpcServer.Reply admin(String body, String cookie) {
+        if ("user".equals(config.authMode())) {
+            SessionStore.Session s = rpc.sessions() == null ? null
+                    : rpc.sessions().get(SessionStore.sessionId(cookie));
+            if (s == null || s.uid() != jodoo.core.orm.Env.SUPERUSER_ID)
+                return new RpcServer.Reply(401, Json.stringify(Map.of("error", "authentication required")));
+        }
         Map<String, Object> req = null;
         try { req = Json.object(body); }
         catch (Exception ignored) { }
@@ -350,7 +387,7 @@ public final class JodooServer implements WorkerRole {
                 return new RpcServer.Reply(400, Json.stringify(Map.of("error", String.valueOf(e.getMessage()))));
             }
         }
-        return rpc.handleAdmin(body);
+        return rpc.handleAdmin(body, cookie);
     }
 
     private String readBody(HttpExchange ex, AtomicBoolean responded) throws IOException {

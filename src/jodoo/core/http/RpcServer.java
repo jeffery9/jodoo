@@ -79,6 +79,8 @@ public final class RpcServer {
     private final WebApp webApp;
     private final AddonRouter addonRouter;
     private final OnchangeService onchange;
+    private SessionStore sessions;
+    private String authMode = "none";
     private HttpServer server;
 
     public RpcServer(RegistryManager manager, Store store) {
@@ -149,38 +151,162 @@ public final class RpcServer {
         this.onchange = new OnchangeService(manager, store, this.acl);
     }
 
+    /** Enables Odoo-style session authentication ("user") or leaves routes open ("none"). */
+    public RpcServer withAuth(SessionStore sessions, String authMode) {
+        if (!"none".equals(authMode) && !"user".equals(authMode))
+            throw new IllegalArgumentException("authMode must be none or user: " + authMode);
+        if ("user".equals(authMode) && sessions == null)
+            throw new IllegalArgumentException("SessionStore is required for authMode user");
+        this.sessions = sessions;
+        this.authMode = authMode;
+        return this;
+    }
+
+    public String authMode() { return authMode; }
+    public SessionStore sessions() { return sessions; }
+
     public int start(int port) throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
-        server.createContext("/jsonrpc", ex -> respond(ex, handleJsonRpc(body(ex))));
-        server.createContext("/admin", ex -> respond(ex, handleAdmin(body(ex))));
+        server.createContext("/jsonrpc", ex -> respond(ex, handleJsonRpc(body(ex), cookie(ex))));
+        server.createContext("/admin", ex -> respond(ex, handleAdmin(body(ex), cookie(ex))));
         server.createContext("/health", ex -> respond(ex, handleHealth()));
         server.createContext("/web", ex -> respond(ex, handleWeb(
                 ex.getRequestMethod(), ex.getRequestURI().getPath(),
-                ex.getRequestURI().getRawQuery(), body(ex))));
+                ex.getRequestURI().getRawQuery(), body(ex), cookie(ex))));
         server.createContext("/", ex -> respond(ex, handleController(
                 ex.getRequestMethod(), ex.getRequestURI().getPath(),
-                ex.getRequestURI().getRawQuery(), body(ex))));
+                ex.getRequestURI().getRawQuery(), body(ex), cookie(ex))));
         server.start();
         return server.getAddress().getPort();
     }
 
     public void stop() { if (server != null) server.stop(0); }
 
+    private static String cookie(HttpExchange ex) {
+        return ex.getRequestHeaders().getFirst("Cookie");
+    }
+
     /** Serves the web application shell, assets and metadata endpoints. */
     public Reply handleWeb(String method, String path, String query) {
-        return handleWeb(method, path, query, null);
+        return handleWeb(method, path, query, null, null);
     }
 
     /** Serves the web application shell, assets and protocol endpoints with an optional body. */
     public Reply handleWeb(String method, String path, String query, String body) {
+        return handleWeb(method, path, query, body, null);
+    }
+
+    /** Serves web routes with session authentication when authMode is user. */
+    public Reply handleWeb(String method, String path, String query, String body, String cookie) {
+        if (sessions != null && path != null) {
+            if ("/web/session/authenticate".equals(path))
+                return authenticate(body);
+            if ("/web/session/get_session_info".equals(path))
+                return sessionInfo(cookie);
+            if ("/web/session/destroy".equals(path))
+                return destroySession(cookie);
+        }
+        Integer uid = null;
+        if ("user".equals(authMode) && !publicWebPath(path == null ? "" : path)) {
+            uid = authorize(path, cookie);
+            if (uid == null || uid < 0) return unauthorized();
+        }
+        if (uid != null)
+            query = (query == null || query.isBlank() ? "" : query + "&") + "uid=" + uid;
         if (webApp == null)
             return new Reply(404, Json.stringify(Map.of("error", "web application not installed")));
         WebApp.Response r = webApp.handle(method, path, query, body);
         return new Reply(r.status(), r.body(), r.contentType(), r.raw(), r.headers());
     }
 
+    /** Returns the authenticated uid, or null when authMode is none, or -1 when unauthorized. */
+    private Integer authorize(String path, String cookie) {
+        if (!"user".equals(authMode)) return null;
+        SessionStore.Session s = sessions.get(SessionStore.sessionId(cookie));
+        return s == null ? -1 : s.uid();
+    }
+
+    private static Reply unauthorized() {
+        return new Reply(401, Json.stringify(Map.of("error", "authentication required")));
+    }
+
+    private static boolean publicWebPath(String path) {
+        return path.startsWith("/web/sdk/") || path.startsWith("/web/runtime/")
+                || path.startsWith("/web/wasm/") || path.startsWith("/web/addons/")
+                || "/web".equals(path) || "/web/".equals(path)
+                || "/web/app.css".equals(path) || "/web/app.js".equals(path)
+                || "/web/view".equals(path)
+                || "/web/session/authenticate".equals(path)
+                || "/web/session/get_session_info".equals(path);
+    }
+
+    private Reply authenticate(String body) {
+        try {
+            Map<String, Object> params = asMap(Json.object(body == null ? "{}" : body).get("params"));
+            String login = str(params.get("login"));
+            String password = str(params.get("password"));
+            if (login == null || password == null)
+                return new Reply(401, Json.stringify(Map.of("error", "invalid login or password")));
+            Env root = Env.bootstrap(manager.current(), store);
+            int found = 0;
+            if (root.store.ids("res.users") != null) {
+                String needle = login.trim().toLowerCase(java.util.Locale.ROOT);
+                for (int id : root.store.ids("res.users")) {
+                    Object candidate = root.read("res.users", id, "login");
+                    if (candidate != null && needle.equals(
+                            String.valueOf(candidate).trim().toLowerCase(java.util.Locale.ROOT))) {
+                        found = id;
+                        break;
+                    }
+                }
+            }
+            Object encoded = found == 0 ? null : root.read("res.users", found, "password");
+            if (found == 0 || !PasswordHasher.verify(password, encoded == null ? null : String.valueOf(encoded)))
+                return new Reply(401, Json.stringify(Map.of("error", "invalid login or password")));
+            Map<String, Object> ctx = new LinkedHashMap<>();
+            ctx.put("uid", found);
+            Object company = root.read("res.users", found, "company_id");
+            if (company != null) ctx.put("company_id", company);
+            List<Integer> companies = Values.idsOf(root.read("res.users", found, "company_ids"));
+            if (!companies.isEmpty()) ctx.put("allowed_company_ids", companies);
+            SessionStore.Session session = sessions.create(found, ctx);
+            Map<String, Object> result = new LinkedHashMap<>(ctx);
+            result.put("session_id", session.id());
+            result.put("username", login);
+            return new Reply(200, Json.stringify(Map.of("jsonrpc", "2.0", "result", result)),
+                    "application/json; charset=utf-8", null,
+                    Map.of("Set-Cookie", sessions.cookie(session.id())));
+        } catch (Exception e) {
+            return new Reply(400, Json.stringify(Map.of("error", String.valueOf(e.getMessage()))));
+        }
+    }
+
+    private Reply sessionInfo(String cookie) {
+        SessionStore.Session s = sessions.get(SessionStore.sessionId(cookie));
+        if (s == null) return unauthorized();
+        Map<String, Object> result = new LinkedHashMap<>(s.context());
+        result.put("session_id", s.id());
+        return new Reply(200, Json.stringify(Map.of("jsonrpc", "2.0", "result", result)));
+    }
+
+    private Reply destroySession(String cookie) {
+        String sid = SessionStore.sessionId(cookie);
+        if (sid == null || !sessions.destroy(sid)) return unauthorized();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("uid", null);
+        return new Reply(200, Json.stringify(Map.of("jsonrpc", "2.0", "result", result)),
+                "application/json; charset=utf-8", null, Map.of("Set-Cookie", sessions.clearCookie()));
+    }
+
     /** Dispatches addon controller routes; returns 404 when no installed addon matches. */
     public Reply handleController(String method, String path, String query, String body) {
+        return handleController(method, path, query, body, null);
+    }
+
+    /** Dispatches addon controller routes with session authentication when authMode is user. */
+    public Reply handleController(String method, String path, String query, String body, String cookie) {
+        Integer uid = authorize("/controller" + (path == null ? "" : path), cookie);
+        if (uid != null && uid < 0) return unauthorized();
         AddonRouter.Result result = addonRouter.dispatch(method, path, query, body);
         if (result == null)
             return new Reply(404, Json.stringify(Map.of("error", "unknown route")));
@@ -194,10 +320,25 @@ public final class RpcServer {
         return new Reply(200, Json.stringify(out));
     }
 
-    public Reply handleJsonRpc(String body) {
+    public Reply handleJsonRpc(String body) { return handleJsonRpc(body, null); }
+
+    /** Handles JSON-RPC with session authentication and uid propagation when authMode is user. */
+    public Reply handleJsonRpc(String body, String cookie) {
         try {
             Map<String, Object> req = Json.object(body);
             Map<String, Object> params = asMap(req.get("params"));
+            Integer authUid = authorize("/jsonrpc", cookie);
+            if (authUid != null) {
+                if (authUid < 0) return unauthorized();
+                Map<String, Object> ctx = asMap(params.get("context"));
+                if (ctx.get("uid") instanceof Number n && n.intValue() != authUid) return unauthorized();
+                if (params.get("uid") instanceof Number n && n.intValue() != authUid) return unauthorized();
+                Map<String, Object> context = new LinkedHashMap<>(ctx);
+                context.put("uid", authUid);
+                params = new LinkedHashMap<>(params);
+                params.put("context", context);
+                params.remove("uid");
+            }
             String model = str(params.get("model"));
             String method = str(params.get("method"));
             List<?> args = params.get("args") instanceof List<?> l ? l : List.of();
@@ -384,7 +525,14 @@ public final class RpcServer {
         };
     }
 
-    public Reply handleAdmin(String body) {
+    public Reply handleAdmin(String body) { return handleAdmin(body, null); }
+
+    /** Handles online administration; requires a superuser session when authMode is user. */
+    public Reply handleAdmin(String body, String cookie) {
+        if ("user".equals(authMode)) {
+            Integer uid = authorize("/admin", cookie);
+            if (uid == null || uid < 0 || uid != Env.SUPERUSER_ID) return unauthorized();
+        }
         try {
             Map<String, Object> req = Json.object(body);
             String action = str(req.get("action"));
@@ -497,17 +645,24 @@ public final class RpcServer {
     }
 
     private static void respond(HttpExchange ex, Reply reply) throws IOException {
-        respond(ex, reply.status(), reply.json(), reply.contentType());
+        respond(ex, reply.status(), reply.json(), reply.contentType(), reply.headers());
     }
 
     private static void respond(HttpExchange ex, int code, String json) throws IOException {
-        respond(ex, code, json, "application/json; charset=utf-8");
+        respond(ex, code, json, "application/json; charset=utf-8", Map.of());
     }
 
     private static void respond(HttpExchange ex, int code, String json, String contentType)
             throws IOException {
+        respond(ex, code, json, contentType, Map.of());
+    }
+
+    private static void respond(HttpExchange ex, int code, String json, String contentType,
+                                Map<String, String> headers) throws IOException {
         byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
         ex.getResponseHeaders().set("Content-Type", contentType);
+        for (Map.Entry<String, String> e : headers.entrySet())
+            ex.getResponseHeaders().set(e.getKey(), e.getValue());
         ex.sendResponseHeaders(code, bytes.length);
         try (OutputStream os = ex.getResponseBody()) { os.write(bytes); }
     }

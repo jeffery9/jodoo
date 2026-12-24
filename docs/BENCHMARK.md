@@ -17,6 +17,7 @@ browser time, installation, or full ERP workloads.
 | Durability | Equal-durable baseline: both instances `synchronous_commit=on`. Tuned profile: `jodoo-bench-pg` `synchronous_commit=off`, Odoo instance left at default `on` (see §3 for the durability caveat) |
 | Odoo | `odoo:19.0`, server version `19.0-20261102`, container `jodoo-bench-odoo`, `127.0.0.1:8191`, `HOST=jodoo-bench-odoo-db`, `-i base --without-demo=all` |
 | JDBC driver | `org.postgresql:postgresql:42.7.4` (runtime only, not bundled) |
+| Authentication | jodoo benchmark runs use `server.authMode=none` (default); Odoo uses an authenticated `session_id` cookie. Enabling `server.authMode=user` adds one in-memory `SessionStore` lookup per request plus PBKDF2-HMAC-SHA256 verification at login (R22); those numbers are not included in the reported §3 timings. |
 
 Both DB targets use PostgreSQL 16 on the same host, but **not** the same PostgreSQL
 container: `jodoo-postgresql` connects to `jodoo-bench-pg`, Odoo 19 connects to
