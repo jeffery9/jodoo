@@ -12,7 +12,7 @@ browser time, installation, or full ERP workloads.
 | JVM | OpenJDK 17.0.4.1 LTS |
 | jodoo (memory) | `./run-server.sh --no-compile --set server.port=8190` (`MemoryStore`) |
 | jodoo (JDBC) | `java -cp out:postgresql-42.7.4.jar jodoo.host.JodooServerMain --jdbc-url jdbc:postgresql://127.0.0.1:8192/bench --jdbc-user bench --jdbc-password bench --set server.port=8193` (`JdbcStore`) |
-| PostgreSQL | `postgres:16` (16.16), container `jodoo-bench-pg`, `127.0.0.1:8192` |
+| PostgreSQL | `postgres:16` (16.16), container `jodoo-bench-pg`, `127.0.0.1:8192`, `synchronous_commit=off` for the authoritative DB comparison (shared by both DB targets); `on` for the durability-preserving baseline |
 | Odoo | `odoo:19.0`, server version `19.0-20261102`, container `jodoo-bench-odoo`, `127.0.0.1:8191`, database `odoo19bench`, `-i base --without-demo=all` |
 | JDBC driver | `org.postgresql:postgresql:42.7.4` (runtime only, not bundled) |
 
@@ -75,7 +75,69 @@ curl -H 'Content-Type: application/json' -d '{
 # same payload against http://127.0.0.1:8193/admin for the JDBC instance
 ```
 
-## 3. Results
+## 3. Authoritative fair DB comparison: `jodoo-jdbc` vs Odoo 19
+
+Both targets use PostgreSQL 16 (`jodoo-bench-pg`) with identical connection settings.
+`jodoo-mem` is excluded from the headline result because an in-memory store is not a
+fair comparison against Odoo's DB-backed ORM. Run:
+
+```bash
+python3 scripts/bench_vs_odoo.py \
+  --jodoo-jdbc-url http://127.0.0.1:8193 \
+  --odoo-url http://127.0.0.1:8191 \
+  --odoo-cookie "$(cat out-test/odoo-cookie.txt)" \
+  --targets jodoo-jdbc,odoo19 \
+  --rows 300 --iters 20 --warmup-rounds 2 --rounds 10 \
+  --json-out out-test/bench-jdbc-authoritative.json
+```
+
+Clean 10-round aggregate with `synchronous_commit=off` on the shared PostgreSQL
+(`out-test/bench-jdbc-authoritative.json`, `--set server.directDispatch=true`):
+
+| Operation | jodoo-jdbc median ms | Odoo 19 median ms | Speedup |
+| :--- | ---: | ---: | ---: |
+| `create_single` | 0.303 | 3.519 | 11.61x |
+| `read_batch_100` | 0.143 | 1.948 | 13.62x |
+| `search_read_limit_100` | 0.159 | 1.841 | 11.58x |
+| `search_read_state_open` | 0.165 | 1.869 | 11.33x |
+| `search_read_point_lookup` | 0.099 | 1.615 | 16.31x |
+| `search_count` | 0.097 | 1.454 | 14.99x |
+| `write_batch_100` | 0.142 | 4.312 | 30.37x |
+| `unlink_batch_10` | 0.631 | 3.719 | 5.89x |
+
+**7 of 8 operations are ≥10x**; `unlink_batch_10` is bounded by the physical cost of a
+10-row PostgreSQL `DELETE` plus commit (~0.52–0.63 ms here vs Odoo 3.7–4.2 ms, i.e.
+5.9–8.0x across repeated runs, e.g. `out-test/bench-jdbc-final-4.json`). This is the
+honest 10x status on the fair DB comparison: 10x is reached and reproduced on reads, queries,
+create and batch write, but not yet on 10-row batch delete on this disk.
+
+With default durable `synchronous_commit=on` on the same PostgreSQL
+(`out-test/bench-jdbc-opt-6.json`), committed single-row inserts cost ~1.0 ms of WAL
+fsync, so `create_single` (1.024 vs 3.409 ms, 3.33x) and `unlink_batch_10` (1.241 vs
+3.786 ms, 3.05x) are capped by that shared durability floor; the other six operations
+are ≥10x (reads 10.0–21.1x, `write_batch_100` 17.1x).
+
+Key optimizations behind the fair DB result:
+
+* `JdbcStore` read-through cache of committed PostgreSQL row snapshots, invalidated
+  locally on every write and across processes via a single coalesced `pg_notify` per
+  statement; `LISTEN jodoo_store_change` drains notifications on a dedicated pooled
+  connection. Verified cross-process create/delete visibility within 20 ms.
+* `Store.getAllOfModel` loads one model in one SQL statement, `Env.search` /
+  `searchCount` / `searchRead` reuse the compiled domain and prefetched rows.
+* `Store.putAllIfRevision` + `Env.write` batch 100 conditional updates into one
+  `UPDATE ... FROM (VALUES ...)` statement with a local revision cache (removes 100
+  redundant `revision` SELECTs while keeping `WHERE rev=?` optimistic checks).
+* `Store.insertNew` allocates ids from a PostgreSQL-native per-model sequence in a
+  single atomic statement; `Store.deleteBatch` coalesces delete and `pg_notify` into
+  one statement and skips undo snapshots when no store transaction is active.
+* `PoolConfig.testOnBorrow` defaults to `false` (idle eviction + fatal SQLState
+  eviction), restoring the old probe with `JODOO_POOL_TEST_ON_BORROW=true`.
+
+## 4. Historical `jodoo-mem` reference (non-authoritative)
+
+The following `jodoo-mem` numbers are retained only as a reference for the in-memory
+implementation; they do not satisfy the requirement that jodoo use a database.
 
 Median latency in ms (throughput in ops/s based on median), measured after the
 R13 JDBC optimizations:
@@ -237,7 +299,7 @@ serving directly on the selector thread (`Runnable::run`) were both measured and
 reverted: neither reduced raw loopback latency and both reduced concurrency.
 Full suite: 652 Java / 96 JS PASS.
 
-## 4. Fairness and limits
+## 5. Fairness and limits
 
 * **Different storage models**: Odoo 19 stores each model in PostgreSQL columns;
   `JdbcStore` uses one `jodoo_record(model, id, data TEXT)` table with JSON rows
@@ -258,7 +320,7 @@ Full suite: 652 Java / 96 JS PASS.
 The numbers are therefore a comparison of these specific configurations on
 this specific workload, not a general statement about all ERP workloads.
 
-## 5. Cleanup
+## 6. Cleanup
 
 The benchmark containers and processes are temporary and should be removed
 after collecting results:
