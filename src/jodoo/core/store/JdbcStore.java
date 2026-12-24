@@ -72,7 +72,7 @@ public final class JdbcStore implements Store {
     }
 
     /** Clears all cached rows after a direct cursor write bypassing Env operations. */
-    private void invalidateAll() {
+    public void invalidateAll() {
         cache.clear();
         revisions.clear();
         notifyPending = true;

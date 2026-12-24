@@ -98,3 +98,9 @@ Feature: ORM queries, computed fields and constraints
     Given a JdbcStore-backed runtime
     When I run cursor queries, fetch rows as lists and dicts, and write a row directly through the cursor
     Then cursor close returns the connection to the pool and direct writes invalidate the cached row
+
+  Scenario: TestCursor pins one connection and rolls back nested savepoints and the outer transaction
+    Given a test-scoped connection pool with a pinned TestCursor and a seeded partner
+    When I insert rows inside nested savepoints, roll back one savepoint, and close the cursor
+    Then only the inner savepoint rows are rolled back before close
+    And outer teardown rollback leaves no row leakage for the next test

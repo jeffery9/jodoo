@@ -113,6 +113,32 @@ public final class FakeJdbc {
         final Map<String, Map<Integer, String>> records = new java.util.HashMap<>();
         final Map<String, Long> revs = new java.util.HashMap<>();
         final Map<String, Integer> seq = new java.util.HashMap<>();
+        final List<Snapshot> savepoints = new ArrayList<>();
+    }
+
+    private static final class Snapshot {
+        final String name;
+        final Map<String, Map<Integer, String>> records = new java.util.HashMap<>();
+        final Map<String, Long> revs;
+        final Map<String, Integer> seq;
+
+        Snapshot(String name, TxState tx) {
+            this.name = name;
+            for (Map.Entry<String, Map<Integer, String>> e : tx.records.entrySet())
+                records.put(e.getKey(), new LinkedHashMap<>(e.getValue()));
+            revs = new java.util.HashMap<>(tx.revs);
+            seq = new java.util.HashMap<>(tx.seq);
+        }
+
+        void restore(TxState tx) {
+            tx.records.clear();
+            for (Map.Entry<String, Map<Integer, String>> e : records.entrySet())
+                tx.records.put(e.getKey(), new LinkedHashMap<>(e.getValue()));
+            tx.revs.clear();
+            tx.revs.putAll(revs);
+            tx.seq.clear();
+            tx.seq.putAll(seq);
+        }
     }
 
     private static Connection connection(Database db) {
@@ -387,6 +413,26 @@ public final class FakeJdbc {
         String suffix = " ON CONFLICT DO NOTHING";
         String cmd = sql.endsWith(suffix) ? sql.substring(0, sql.length() - suffix.length()) : sql;
         if (cmd.startsWith("CREATE TABLE")) return 0;
+        if (cmd.startsWith("SAVEPOINT ")) {
+            if (tx != null)
+                tx.savepoints.add(new Snapshot(cmd.substring("SAVEPOINT ".length()).trim(), tx));
+            return 0;
+        }
+        if (cmd.startsWith("ROLLBACK TO SAVEPOINT ") || cmd.startsWith("RELEASE SAVEPOINT ")) {
+            boolean rollback = cmd.startsWith("ROLLBACK TO");
+            String prefix = rollback ? "ROLLBACK TO SAVEPOINT " : "RELEASE SAVEPOINT ";
+            String name = cmd.substring(prefix.length()).trim();
+            if (tx != null) {
+                for (int i = tx.savepoints.size() - 1; i >= 0; i--) {
+                    if (!tx.savepoints.get(i).name.equals(name)) continue;
+                    if (rollback) tx.savepoints.get(i).restore(tx);
+                    while (tx.savepoints.size() > i)
+                        tx.savepoints.remove(tx.savepoints.size() - 1);
+                    break;
+                }
+            }
+            return 0;
+        }
         if (cmd.startsWith("UPDATE jodoo_record SET data=?")) {
             String model = str(params[1]);
             int id = num(params[2]);

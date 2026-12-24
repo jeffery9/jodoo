@@ -29,6 +29,12 @@ public final class Cursor implements AutoCloseable {
     private int rowcount;
     private boolean closed;
 
+    /** Wraps a borrowed JDBC connection; callers own its close lifecycle. */
+    public static Cursor of(Connection conn, boolean ownsConnection, Runnable onWrite) {
+        if (conn == null) throw new IllegalArgumentException("connection is required");
+        return new Cursor(conn, ownsConnection, onWrite);
+    }
+
     Cursor(Connection conn, boolean ownsConnection, Runnable onWrite) {
         this.conn = conn;
         this.ownsConnection = ownsConnection;
