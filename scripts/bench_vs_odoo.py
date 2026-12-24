@@ -161,6 +161,8 @@ def main():
     p.add_argument("--odoo-password", default="admin")
     p.add_argument("--rows", type=int, default=300)
     p.add_argument("--iters", type=int, default=20)
+    p.add_argument("--warmup-rounds", type=int, default=0)
+    p.add_argument("--rounds", type=int, default=1)
     p.add_argument("--json-out", default="")
     p.add_argument("--targets", default="jodoo-mem,odoo19")
     args = p.parse_args()
@@ -178,7 +180,24 @@ def main():
         if name == "odoo19" and not target.cookie:
             server_version = target.authenticate(args.odoo_db, args.odoo_user, args.odoo_password)
         try:
-            out.append(run(target, args.rows, args.iters))
+            for _ in range(args.warmup_rounds):
+                run(target, args.rows, args.iters)
+            rounds = [run(target, args.rows, args.iters) for _ in range(max(1, args.rounds))]
+            ops = list(rounds[0]["operations"].keys())
+            aggregated = {}
+            for op in ops:
+                stats = [r["operations"][op] for r in rounds]
+                med = statistics.median([s["median_ms"] for s in stats])
+                aggregated[op] = {
+                    "iterations": args.iters * len(stats),
+                    "median_ms": round(med, 3),
+                    "mean_ms": round(statistics.mean([s["mean_ms"] for s in stats]), 3),
+                    "p95_ms": round(statistics.median([s["p95_ms"] for s in stats]), 3),
+                    "min_ms": round(min(s["min_ms"] for s in stats), 3),
+                    "max_ms": round(max(s["max_ms"] for s in stats), 3),
+                    "ops_per_sec": round(1000.0 / med, 2),
+                }
+            out.append({"name": name, "rows": args.rows, "operations": aggregated})
         finally:
             target.close()
     ops = list(out[0]["operations"].keys())

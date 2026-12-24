@@ -206,7 +206,8 @@ Raw HTTP loopback over one reused socket (`out-test/prof/measure_socket.py`):
 ~0.16 ms fixed per-call floor to both targets.
 
 Aligned 10-round aggregated medians (`out-test/bench-long-*.json`, 300 rows,
-20 iterations per round, `server.directDispatch=true`):
+20 iterations per round, `server.directDispatch=true`; reproduce with
+`--warmup-rounds 2 --rounds 10`):
 
 | Operation | jodoo-mem median ms | Odoo 19 median ms | Speedup |
 | :--- | ---: | ---: | ---: |
