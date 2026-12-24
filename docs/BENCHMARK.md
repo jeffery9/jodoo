@@ -161,7 +161,10 @@ and WAL/notification, not a sequential scan. Experiments measured and reverted b
 they gave no stable gain: per-connection `PreparedStatement` caching (pgjdbc closes
 cached statements across pooled borrows), multi-event and DELETE-only statement
 triggers for `pg_notify` (PL/pgSQL overhead cancels the CTE saving), `ANY(?::integer[])`
-instead of `IN (?,...)`, and an asynchronous notifier thread. `RETURNING pg_notify(...)`
+instead of `IN (?,...)`, an asynchronous notifier thread, and replacing `pg_notify`
+with 5–20 ms WAL-LSN polling (`pg_current_wal_lsn()`, `out-test/bench-lsn-trial-1.json`
+and `trial-2.json`: polling invalidates the row cache during active write batches and
+regressed `write_batch_100` to 0.512–1.095 ms). `RETURNING pg_notify(...)`
 on the plain `DELETE` (`out-test/prof/PgDelNotify.java`) measured 0.225–0.317 ms vs
 0.344–0.437 ms for the CTE in isolation and is the currently committed implementation.
 
