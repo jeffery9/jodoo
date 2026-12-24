@@ -78,6 +78,9 @@ public final class ModelIntrospector {
         if (m.proxyOf(f.name) != null)
             meta.put("related", m.proxyOf(f.name)[1] + "." + m.proxyOf(f.name)[2]);
         if (f.defaultValue != null) meta.put("default", f.defaultValue);
+        if (f.digits >= 0) meta.put("digits", f.digits);
+        if (f.precision != null) meta.put("precision", f.precision);
+        if (f.currencyField != null) meta.put("currency_field", f.currencyField);
         if (f.inverse != null) meta.put("inverse", f.inverse);
         if (!f.selection.isEmpty()) meta.put("selection", f.selection);
     }

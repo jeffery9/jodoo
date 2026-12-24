@@ -268,7 +268,14 @@ public final class Registry {
                         next.depends.isEmpty() ? prev.depends.toArray(String[]::new)
                                 : next.depends.toArray(String[]::new))
                 .store(next.store)
-                .ondelete(next.ondelete != null ? next.ondelete : prev.ondelete);
+                .ondelete(next.ondelete != null ? next.ondelete : prev.ondelete)
+                .currencyField(next.currencyField != null ? next.currencyField : prev.currencyField);
+        if (next.digits >= 0) b.digits(next.digits);
+        else if (next.precision != null) b.precision(next.precision);
+        else {
+            if (prev.digits >= 0) b.digits(prev.digits);
+            b.precision(prev.precision);
+        }
         if (!prev.selection.isEmpty()) b.selection(prev.selection.toArray(String[]::new));
         if (!next.selection.isEmpty()) b.selection(next.selection.toArray(String[]::new));
         return b.build();
@@ -303,10 +310,13 @@ public final class Registry {
                 if (link == null || link.type != FieldType.MANY2ONE || !delegateName.equals(link.comodel))
                     throw new IllegalArgumentException("invalid delegation link " + m.name + "." + m2o);
                 for (FieldDef f : delegate.fields.values()) {
-                    if (m.fields.putIfAbsent(f.name, FieldDef.of(f.name, f.type)
+                    FieldDef.Builder fb = FieldDef.of(f.name, f.type)
                             .label(f.label).required(f.required).readonly(f.readonly)
                             .comodel(f.comodel).inverse(f.inverse)
-                            .selection(f.selection.toArray(String[]::new)).build()) == null) {
+                            .selection(f.selection.toArray(String[]::new))
+                            .precision(f.precision).currencyField(f.currencyField);
+                    if (f.digits >= 0) fb.digits(f.digits);
+                    if (m.fields.putIfAbsent(f.name, fb.build()) == null) {
                         m.proxyFields.put(f.name, new String[]{delegateName, m2o, f.name});
                     }
                 }

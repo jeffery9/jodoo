@@ -21,10 +21,19 @@ public final class FieldDef {
     public final List<String> depends;
     public final boolean store;
     public final OnDelete ondelete;
+    /** Optional Odoo digits (decimal places, -1 when unset), named precision and currency field. */
+    public final int digits;
+    public final String precision;
+    public final String currencyField;
     /** Odoo field-level groups attribute: group xmlids (or ids) permitted to access this field. */
     public final List<String> groups;
 
     private FieldDef(Builder b) {
+        if ((b.digits >= 0 || b.precision != null)
+                && b.type != FieldType.FLOAT && b.type != FieldType.MONETARY)
+            throw new IllegalArgumentException("digits/precision requires float or monetary: " + b.name);
+        if (b.currencyField != null && b.type != FieldType.MONETARY)
+            throw new IllegalArgumentException("currency_field requires monetary: " + b.name);
         this.name = b.name;
         this.type = b.type;
         this.label = b.label != null ? b.label : b.name;
@@ -38,6 +47,9 @@ public final class FieldDef {
         this.depends = List.copyOf(b.depends);
         this.store = b.store;
         this.ondelete = b.ondelete != null ? b.ondelete : OnDelete.defaultFor(type.name());
+        this.digits = b.digits;
+        this.precision = b.precision;
+        this.currencyField = b.currencyField;
         this.groups = List.copyOf(b.groups);
     }
 
@@ -60,6 +72,14 @@ public final class FieldDef {
         if (f.containsKey("compute"))
             b.compute(str(f.get("compute")), strs(f.get("depends")).toArray(String[]::new));
         if (f.containsKey("groups")) b.groups(strs(f.get("groups")).toArray(String[]::new));
+        if (f.containsKey("digits")) {
+            Object d = f.get("digits");
+            if (d instanceof Number n) b.digits(n.intValue());
+            else if (d instanceof List<?> l && l.size() == 2) b.digits(((Number) l.get(1)).intValue());
+            else if (d != null) b.precision(str(d));
+        }
+        if (f.containsKey("precision")) b.precision(str(f.get("precision")));
+        if (f.containsKey("currency_field")) b.currencyField(str(f.get("currency_field")));
         return b.build();
     }
 
@@ -93,6 +113,9 @@ public final class FieldDef {
         private final List<String> depends = new ArrayList<>();
         private boolean store = true;
         private OnDelete ondelete;
+        private int digits = -1;
+        private String precision;
+        private String currencyField;
         private final List<String> groups = new ArrayList<>();
 
         private Builder(String name, FieldType type) {
@@ -118,6 +141,25 @@ public final class FieldDef {
         public Builder store(boolean v) { store = v; return this; }
         public Builder ondelete(OnDelete v) { ondelete = v; return this; }
         public Builder ondelete(String v) { ondelete = OnDelete.parse(v); return this; }
+        /** Inline decimal places (0..18); Odoo digits=(total, decimal) passes the decimal part. */
+        public Builder digits(int decimalPlaces) {
+            if (decimalPlaces < 0 || decimalPlaces > 18)
+                throw new IllegalArgumentException("digits out of range 0..18: " + decimalPlaces);
+            digits = decimalPlaces;
+            precision = null;
+            return this;
+        }
+        /** Named decimal.precision entry (Odoo digits="Product Price"). */
+        public Builder digits(String name) { return precision(name); }
+        public Builder precision(String name) {
+            if (name != null && name.isBlank())
+                throw new IllegalArgumentException("empty decimal precision name");
+            precision = name;
+            if (name != null) digits = -1;
+            return this;
+        }
+        /** Many2one field on the same model supplying currency decimal_places for MONETARY. */
+        public Builder currencyField(String name) { currencyField = name; return this; }
         /** Restricts field access to the listed group xmlids (comma-separated entries are split). */
         public Builder groups(String... v) {
             for (String s : v) groups.addAll(strs(s));

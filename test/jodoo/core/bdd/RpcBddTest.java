@@ -6,7 +6,9 @@ import jodoo.core.store.Json;
 import jodoo.core.http.RpcServer;
 import jodoo.core.store.Store;
 import jodoo.core.module.ModuleManager;
+import jodoo.core.orm.Env;
 import jodoo.core.orm.XmlIds;
+import jodoo.core.res.DecimalPrecisionDefs;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
 
@@ -209,5 +211,25 @@ public class RpcBddTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> result = (Map<String, Object>) Json.object(changed.json()).get("result");
         isTrue("onchange returns value", result.containsKey("value"));
+    }
+
+    @Test("Given a res-enabled server with a decimal.precision row; when I call precision_get; then configured digits and error for unknown names are returned")
+    public void rpcPrecisionGet() throws Exception {
+        Fixtures.Runtime r = res();
+        Env env = resEnv(r);
+        env.create(DecimalPrecisionDefs.MODEL, Map.of("name", "Account", "digits", 4));
+        RpcServer srv = new RpcServer(r.mgr(), r.store(),
+                new ModuleManager(r.mgr(), r.store()), false);
+        RpcServer.Reply ok = srv.handleJsonRpc("{\"jsonrpc\":\"2.0\",\"method\":\"call\",\"params\":{"
+                + "\"model\":\"decimal.precision\",\"method\":\"precision_get\","
+                + "\"args\":[[],\"Account\"]}}");
+        eq(ok.status(), 200);
+        eq(Json.object(ok.json()).get("result"), 4);
+
+        RpcServer.Reply missing = srv.handleJsonRpc("{\"jsonrpc\":\"2.0\",\"method\":\"call\",\"params\":{"
+                + "\"model\":\"decimal.precision\",\"method\":\"precision_get\","
+                + "\"args\":[\"Unknown Precision\"]}}");
+        eq(missing.status(), 400);
+        isTrue(String.valueOf(Json.object(missing.json()).get("error")).contains("unknown decimal precision"));
     }
 }

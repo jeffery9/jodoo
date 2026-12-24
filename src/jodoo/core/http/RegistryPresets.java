@@ -6,6 +6,7 @@ import jodoo.core.ir.IrModuleDefs;
 import jodoo.core.meta.MetaModelDefs;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.RegistryManager;
+import jodoo.core.res.DecimalPrecisionDefs;
 import jodoo.core.res.ResDefs;
 import jodoo.core.worker.WorkerDefs;
 
@@ -42,6 +43,7 @@ public final class RegistryPresets {
         all.addAll(IrDefs.defs());
         all.addAll(IrModuleDefs.defs());
         all.addAll(ResDefs.defs());
+        all.addAll(DecimalPrecisionDefs.defs());
         all.addAll(AclDefs.defs());
         all.addAll(base);
         return new RegistryManager(all);

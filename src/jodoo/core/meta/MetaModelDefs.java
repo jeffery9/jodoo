@@ -78,6 +78,9 @@ public final class MetaModelDefs {
                 .field(FieldDef.of("depends", FieldType.TEXT).build())
                 .field(FieldDef.of("selection", FieldType.TEXT).build())
                 .field(FieldDef.of("default_value", FieldType.CHAR).build())
+                .field(FieldDef.of("digits", FieldType.INTEGER).build())
+                .field(FieldDef.of("precision", FieldType.CHAR).build())
+                .field(FieldDef.of("currency_field", FieldType.CHAR).build())
                 .field(FieldDef.of("groups", FieldType.TEXT).build())
                 .build());
         out.add(ModelDef.define("base", IR_MODEL_CONSTRAINT)

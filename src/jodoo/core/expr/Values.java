@@ -4,6 +4,8 @@ import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
 import jodoo.core.meta.Model;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -94,11 +96,27 @@ public final class Values {
         return new String[]{model, id};
     }
 
+    /** Odoo float_round semantics: exact decimal quantize with HALF_UP. */
+    public static double round(double value, int digits) {
+        if (digits < 0 || digits > 18)
+            throw new IllegalArgumentException("digits out of range 0..18: " + digits);
+        if (!Double.isFinite(value))
+            throw new IllegalArgumentException("non-finite numeric value: " + value);
+        return BigDecimal.valueOf(value).setScale(digits, RoundingMode.HALF_UP).doubleValue();
+    }
+
     public static Object coerce(FieldDef f, Object v) {
         if (v == null) return null;
         return switch (f.type) {
             case INTEGER -> ((Number) v).intValue();
-            case FLOAT -> ((Number) v).doubleValue();
+            case FLOAT -> {
+                double d = ((Number) v).doubleValue();
+                yield f.digits >= 0 ? round(d, f.digits) : d;
+            }
+            case MONETARY -> {
+                double d = ((Number) v).doubleValue();
+                yield f.digits >= 0 ? round(d, f.digits) : d;
+            }
             case BOOLEAN -> Values.bool(v);
             case CHAR, TEXT, HTML, DATE, DATETIME, SELECTION, BINARY, IMAGE -> v.toString();
             case JSON -> v;
@@ -120,7 +138,7 @@ public final class Values {
     public static boolean compatible(FieldType t, Object v) {
         if (v == null) return true;
         return switch (t) {
-            case INTEGER, FLOAT -> v instanceof Number;
+            case INTEGER, FLOAT, MONETARY -> v instanceof Number;
             case BOOLEAN -> v instanceof Boolean;
             case CHAR, TEXT, HTML, DATE, DATETIME, SELECTION, BINARY, IMAGE -> v instanceof String;
             case JSON -> true;

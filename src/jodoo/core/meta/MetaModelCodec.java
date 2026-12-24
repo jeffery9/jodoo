@@ -50,6 +50,9 @@ public final class MetaModelCodec {
         row.put("depends", String.join(",", f.depends));
         row.put("selection", String.join(",", f.selection));
         row.put("default_value", f.defaultValue == null ? null : Json.stringify(f.defaultValue));
+        row.put("digits", f.digits >= 0 ? f.digits : null);
+        row.put("precision", f.precision);
+        row.put("currency_field", f.currencyField);
         row.put("groups", String.join(",", f.groups));
         return row;
     }
@@ -109,6 +112,11 @@ public final class MetaModelCodec {
         if (!selection.isEmpty()) b.selection(selection.toArray(String[]::new));
         if (row.get("default_value") != null) b.defaultValue(decodeJson(row.get("default_value")));
         else if (row.get("default") != null) b.defaultValue(row.get("default"));
+        if (row.get("digits") instanceof Number n) b.digits(n.intValue());
+        else if (row.get("digits") instanceof String s && s.matches("\\d+")) b.digits(Integer.parseInt(s));
+        else if (row.get("digits") != null) b.precision(str(row.get("digits")));
+        if (row.get("precision") != null) b.precision(str(row.get("precision")));
+        if (row.get("currency_field") != null) b.currencyField(str(row.get("currency_field")));
         String compute = str(row.get("compute"));
         if (compute != null && !compute.isEmpty())
             b.compute(compute, parseList(row.get("depends")).toArray(String[]::new));

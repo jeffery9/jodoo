@@ -75,3 +75,21 @@ Feature: ORM queries, computed fields and constraints
     When I create a four-level hierarchy and a cycle back to the root
     Then child_of returns the root and all descendants and parent_of returns ancestors
     And non-relational child_of domains are rejected
+
+  Scenario: Named decimal precision lookup, fallback and validation
+    Given a decimal precision model with rounded numeric and monetary fields
+    When I look up named precisions and register an invalid precision digits value
+    Then named precision uses the decimal.precision row or Odoo base default
+    And unknown precision names and invalid digits are rejected without changing generation
+
+  Scenario: Half-up rounding applies on create, write and compute without retroactive rewrite
+    Given a decimal precision model with rounded numeric and monetary fields
+    When I create, write and compute rounded values and later change a precision row
+    Then FLOAT and MONETARY values are rounded half-up at write and compute time
+    And changing a precision row does not rewrite previously stored values
+
+  Scenario: Monetary fields resolve digits against their currency_id precision
+    Given a decimal precision model with rounded numeric and monetary fields
+    When I create monetary values with three-decimal and zero-decimal currencies
+    Then each value is rounded to its currency decimal_places
+    And a later currency decimal_places change affects only new writes

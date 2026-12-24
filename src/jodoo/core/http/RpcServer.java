@@ -20,6 +20,7 @@ import jodoo.core.module.ModuleMetaAdmin;
 import jodoo.core.expr.Values;
 import jodoo.core.orm.AccessControl;
 import jodoo.core.orm.Env;
+import jodoo.core.orm.PrecisionService;
 import jodoo.core.orm.Query;
 import jodoo.core.orm.XmlIds;
 import jodoo.core.res.ResAdmin;
@@ -312,6 +313,14 @@ public final class RpcServer {
             }
             case "default_get" -> env.defaultGet(model, args.isEmpty() ? List.of() : strings(args.get(0)));
             case "name_create" -> env.nameCreate(model, str(args.get(0)));
+            case "precision_get", "get_precision" -> {
+                Object name = kw.get("name");
+                if (name == null && args.size() >= 2 && args.get(0) instanceof List<?> l && l.isEmpty())
+                    name = args.get(1);
+                else if (name == null && !args.isEmpty() && !(args.get(0) instanceof List<?>))
+                    name = args.get(0);
+                yield PrecisionService.getPrecision(env, name == null ? null : str(name));
+            }
             case "onchange" -> onchange.evaluate(env, model,
                     args.isEmpty() ? Map.of() : asMap(args.get(0)),
                     args.size() > 1 ? str(args.get(1)) : null,

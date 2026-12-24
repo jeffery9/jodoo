@@ -428,7 +428,8 @@ public final class Env implements Reader, CallContext {
         if (f != null && f.compute != null && !f.store) {
             Expr.Node node = state.compiled.computeIfAbsent(new Registry.FieldKey(model, field),
                     k -> Expr.parse(f.compute));
-            return Values.coerce(f, node.eval(this, model, id));
+            return PrecisionService.round(this, f, model, Values.coerce(f, node.eval(this, model, id)),
+                    null, id);
         }
         Object raw = readRaw(model, id, field);
         if (raw == null && f != null && f.inverse != null && f.comodel != null
@@ -507,7 +508,7 @@ public final class Env implements Reader, CallContext {
             for (Map.Entry<String, Object> e : local.entrySet()) {
                 FieldDef f = requireField(model, e.getKey());
                 if (f.readonly && f.compute != null) continue;
-                row.put(f.name, validate(f, e.getValue()));
+                row.put(f.name, validate(model, f, e.getValue(), local, null));
             }
             validateRequired(model, row);
             int id = store.insertNew(model, row);
@@ -543,7 +544,8 @@ public final class Env implements Reader, CallContext {
                 for (Map.Entry<String, Object> e : split.local.entrySet()) {
                     FieldDef f = requireField(model, e.getKey());
                     if (f.readonly && f.compute != null) continue;
-                    Object v = validate(f, e.getValue());
+                    Object v = validate(model, f, e.getValue(), split.local,
+                            target.isEmpty() ? null : target.get(0));
                     prefetch(model, target);
                     for (int id : target) {
                         Map<String, Object> row = state.cached(model, id);
@@ -780,7 +782,7 @@ public final class Env implements Reader, CallContext {
             if (f == null || m.isProxyField(name)) continue;
             Object def = context.get("default_" + name);
             if (def == null) def = f.defaultValue;
-            if (def != null) out.put(name, validate(f, Values.coerce(f, def)));
+            if (def != null) out.put(name, validate(model, f, Values.coerce(f, def), null, null));
         }
         return out;
     }
@@ -1078,9 +1080,16 @@ public final class Env implements Reader, CallContext {
     }
 
     private Object validate(FieldDef f, Object value) {
+        return validate(null, f, value, null, null);
+    }
+
+    private Object validate(String model, FieldDef f, Object value,
+                            Map<String, Object> row, Integer recordId) {
         if (!Values.compatible(f.type, value))
             throw new IllegalArgumentException("bad type for " + f.name + ": " + f.type);
         Object v = Values.coerce(f, value);
+        if (f.type == FieldType.FLOAT || f.type == FieldType.MONETARY)
+            v = PrecisionService.round(this, f, model, v, row, recordId);
         if (f.type == FieldType.SELECTION && v != null && !f.selection.contains(v.toString()))
             throw new IllegalArgumentException("invalid selection value " + v + " for " + f.name);
         if (f.type.isRelational() && v != null) {
@@ -1200,7 +1209,8 @@ public final class Env implements Reader, CallContext {
                 if (!f.store) continue; // non-stored computed fields are evaluated on read
                 Expr.Node node = state.compiled.computeIfAbsent(key, k -> Expr.parse(f.compute));
                 for (int id : batch) {
-                    Object value = Values.coerce(f, node.eval(this, key.model(), id));
+                    Object value = PrecisionService.round(this, f, key.model(),
+                            Values.coerce(f, node.eval(this, key.model(), id)), null, id);
                     Map<String, Object> row = store.get(key.model(), id);
                     if (row == null || java.util.Objects.equals(row.get(key.field()), value)) continue;
                     Map<String, Object> updated = new LinkedHashMap<>(row);

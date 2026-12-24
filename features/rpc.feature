@@ -40,3 +40,8 @@ Feature: JSON-RPC and admin endpoints
     Given a server with a partner model
     When I call default_get with context default_vip, name_create and onchange
     Then default_get merges field defaults with context, name_create returns id and display name, and onchange returns value
+
+  Scenario: JSON-RPC exposes decimal precision_get
+    Given a res-enabled server with a decimal.precision row for Account
+    When I call precision_get for Account and for an unknown name
+    Then Account returns the configured digits and the unknown name returns an error
