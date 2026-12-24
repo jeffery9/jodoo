@@ -139,9 +139,21 @@ public class PerformanceRegressionTest {
                     List.of(List.of("name", "=?", false)),
                     List.of(List.of("name", "=?", true)),
                     List.of(List.of("name", "=", "5")),
+                    List.of(List.of("name", "<>", "Acme")),
+                    List.of(List.of("name", "=ilike", "acme")),
+                    List.of(List.of("name", ">", "Beta")),
+                    List.of(List.of("name", ">=", "Beta")),
+                    List.of(List.of("name", "<", "Beta")),
+                    List.of(List.of("name", "<=", "Beta")),
+                    List.of(List.of("id", ">", 2)),
+                    List.of(List.of("id", "in", List.of(1, 3))),
                     List.of("&", List.of("active", "=", true), List.of("name", "ilike", "a")),
                     List.of("|", List.of("name", "=", "Acme"), List.of("name", "=", "Beta")),
-                    List.of("!", List.of("name", "=", "Acme")));
+                    List.of("!", List.of("name", "=", "Acme")),
+                    List.of("&", "|", List.of("name", "=", "Acme"),
+                            List.of("name", "=", "Beta"), "!", List.of("vip", "=", true)),
+                    List.of("|", "&", List.of("active", "=", true),
+                            List.of("name", ">=", "Beta"), List.of("id", "<=", 2)));
             for (List<Object> domain : domains) {
                 eq("res.partner search " + domain,
                         memEnv.search("res.partner", domain),
@@ -153,11 +165,28 @@ public class PerformanceRegressionTest {
             List<List<Object>> orderDomains = List.of(
                     List.of(List.of("state", "=", "draft")),
                     List.of(List.of("partner_id.name", "ilike", "acme")),
-                    List.of(List.of("amount_total", ">=", 10)));
-            for (List<Object> domain : orderDomains)
+                    List.of(List.of("partner_id.name", ">=", "Beta")),
+                    List.of(List.of("partner_id.name", "<", "Beta")),
+                    List.of(List.of("amount_total", ">=", 10)),
+                    List.of(List.of("amount_total", ">", 14)),
+                    List.of(List.of("amount_total", "<=", 14)),
+                    List.of("|", List.of("state", "=", "draft"),
+                            List.of("partner_id.name", "=", "Acme")));
+            for (List<Object> domain : orderDomains) {
                 eq("sale.order search " + domain,
                         memEnv.search("sale.order", domain),
                         jdbcEnv.search("sale.order", domain));
+                eq("sale.order count " + domain,
+                        memEnv.searchCount("sale.order", Query.of().domain(domain)),
+                        jdbcEnv.searchCount("sale.order", Query.of().domain(domain)));
+            }
+            for (String order : List.of("amount_total desc, name asc",
+                    "partner_id.name asc, name desc", "state asc, id desc")) {
+                Query q = Query.of().order(order).offset(0).limit(10);
+                eq("sale.order searchRead order " + order,
+                        memEnv.searchRead("sale.order", q, List.of("name", "state", "amount_total")),
+                        jdbcEnv.searchRead("sale.order", q, List.of("name", "state", "amount_total")));
+            }
             isTrue("FakeJdbc executed candidate lookups", db.calls().size() > 0);
         }
     }
