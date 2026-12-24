@@ -42,6 +42,11 @@ public final class JdbcStore implements Store {
     private final ConcurrentHashMap<String, String> nativeSeq = new ConcurrentHashMap<>();
     /** Set only after a PostgreSQL LISTEN channel has been established. */
     private volatile boolean cacheEnabled;
+    /** Coalesced cross-process invalidation flag, drained by the listener thread. */
+    private volatile boolean notifyPending;
+    /** Payload identifying this store so its own notifications do not clear local caches. */
+    private final String notifyPayload = "j" + ProcessHandle.current().pid()
+            + Integer.toHexString(System.identityHashCode(this));
 
     public JdbcStore(ConnectionPool pool) {
         this.pool = java.util.Objects.requireNonNull(pool, "pool");
@@ -61,48 +66,70 @@ public final class JdbcStore implements Store {
         }
     }
 
+    /** Schedules one coalesced notification after a committed write is visible. */
+    private void scheduleNotify() {
+        if (active.get() == null) notifyPending = true;
+    }
+
     private static String revKey(String model, int id) { return model + "#" + id; }
 
+    /** Establishes LISTEN synchronously before any inserts, then drains notifications in the background. */
     private void startInvalidationListener() {
-        Thread t = new Thread(() -> {
-            for (int attempts = 0; attempts < 3 && !Thread.currentThread().isInterrupted(); attempts++) {
-                Connection listen = null;
+        Connection listen = null;
+        try {
+            listen = pool.borrow();
+            listen.setAutoCommit(true);
+            Statement st = listen.createStatement();
+            st.execute("LISTEN jodoo_store_change");
+            Class<?> pg = Class.forName("org.postgresql.PGConnection");
+            Method notifications = pg.getMethod("getNotifications");
+            Method payload = Class.forName("org.postgresql.PGNotification").getMethod("getParameter");
+            Object driverConn = listen.unwrap(pg);
+            Connection pinned = listen;
+            cacheEnabled = true;
+            Thread t = new Thread(() -> {
                 try {
-                    listen = pool.borrow();
-                    listen.setAutoCommit(true);
-                    try (Statement st = listen.createStatement()) {
-                        st.execute("LISTEN jodoo_store_change");
-                        Class<?> pg = Class.forName("org.postgresql.PGConnection");
-                        Method notifications = pg.getMethod("getNotifications");
-                        Object driverConn = listen.unwrap(pg);
-                        cacheEnabled = true;
-                        while (!Thread.currentThread().isInterrupted()) {
-                            Thread.sleep(20);
+                    while (!Thread.currentThread().isInterrupted()) {
+                        Thread.sleep(5);
+                        if (notifyPending) {
+                            notifyPending = false;
+                            st.execute("NOTIFY jodoo_store_change, '" + notifyPayload + "'");
+                        } else {
                             try (ResultSet rs = st.executeQuery("SELECT 1")) { /* drains socket */ }
-                            Object pending = notifications.invoke(driverConn);
-                            if (pending instanceof Object[] arr && arr.length > 0) {
-                                cache.clear();
-                                revisions.clear();
+                        }
+                        Object pending = notifications.invoke(driverConn);
+                        if (pending instanceof Object[] arr) {
+                            for (Object n : arr) {
+                                Object sender = payload.invoke(n);
+                                if (sender == null || !notifyPayload.equals(sender.toString())) {
+                                    cache.clear();
+                                    revisions.clear();
+                                    break;
+                                }
                             }
                         }
                     }
-                    return;
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
-                    return;
                 } catch (Exception e) {
                     cacheEnabled = false;
                     cache.clear();
                     revisions.clear();
                 } finally {
-                    if (listen != null) {
-                        try { listen.close(); } catch (SQLException ignored) { }
-                    }
+                    try { st.close(); } catch (SQLException ignored) { }
+                    try { pinned.close(); } catch (SQLException ignored) { }
                 }
+            }, "jodoo-store-invalidation");
+            t.setDaemon(true);
+            t.start();
+        } catch (Exception e) {
+            cacheEnabled = false;
+            cache.clear();
+            revisions.clear();
+            if (listen != null) {
+                try { listen.close(); } catch (SQLException ignored) { }
             }
-        }, "jodoo-store-invalidation");
-        t.setDaemon(true);
-        t.start();
+        }
     }
 
     private static Map<String, Object> immutableRow(Map<String, Object> row) {
@@ -202,6 +229,7 @@ public final class JdbcStore implements Store {
             try {
                 conn.commit();
                 committed = true;
+                owner.notifyPending = true;
             } finally {
                 close();
             }
@@ -564,6 +592,7 @@ public final class JdbcStore implements Store {
             }
             advanceSequence(c, model, id);
             revisions.put(revKey(model, id), rev);
+            scheduleNotify();
             return rev;
         } catch (SQLException e) {
             throw new IllegalStateException("putIfRevision " + model + "#" + id, e);
@@ -586,19 +615,18 @@ public final class JdbcStore implements Store {
                     if (i > 0) sql.append(',');
                     sql.append('?');
                 }
-                sql.append(") RETURNING pg_notify('jodoo_store_change', 'change')");
+                sql.append(')');
                 try (Connection c = borrow();
                      PreparedStatement ps = c.prepareStatement(sql.toString())) {
                     ps.setString(1, model);
                     for (int i = 0; i < chunk.size(); i++) ps.setInt(i + 2, chunk.get(i));
-                    try (ResultSet rs = ps.executeQuery()) {
-                        while (rs.next()) { /* drain notifications */ }
-                    }
+                    ps.executeUpdate();
                 }
             }
         } catch (SQLException e) {
             throw new IllegalStateException("deleteBatch " + model, e);
         }
+        scheduleNotify();
     }
 
     /** Applies a batch of conditional updates in one statement per chunk. */
@@ -643,12 +671,12 @@ public final class JdbcStore implements Store {
                         revisions.put(revKey(model, id), rev);
                     }
                 }
-                if (cacheEnabled) notifyChange(c);
             } catch (SQLException e) {
                 throw new IllegalStateException("putAllIfRevision " + model, e);
             }
             for (int id : chunk) out.putIfAbsent(id, -1L);
         }
+        scheduleNotify();
         return out;
     }
 
@@ -667,24 +695,10 @@ public final class JdbcStore implements Store {
             ps.executeUpdate();
             advanceSequence(c, model, id);
             revisions.merge(revKey(model, id), 1L, Long::sum);
+            scheduleNotify();
         } catch (SQLException e) {
             throw new IllegalStateException("put " + model + "#" + id, e);
         }
-    }
-
-    /** Emits one coalesced notification on the writer's connection, delivered at commit. */
-    private void notifyChange(Connection c) throws SQLException {
-        if (!cacheEnabled) return;
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT pg_notify('jodoo_store_change', 'change')")) {
-            ps.executeQuery().close();
-        }
-    }
-
-    private void notifyChange() {
-        if (!cacheEnabled) return;
-        try (Connection c = borrow()) { notifyChange(c); }
-        catch (SQLException e) { throw new IllegalStateException("store change notification", e); }
     }
 
     /** Mirrors MemoryStore.put by keeping the sequence above any explicit id, atomically. */
@@ -693,8 +707,7 @@ public final class JdbcStore implements Store {
         if (seq != null) {
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT setval('" + seq + "', GREATEST(?, "
-                            + "COALESCE((SELECT CASE WHEN is_called THEN last_value END FROM " + seq + "), 0)), true), "
-                            + "pg_notify('jodoo_store_change', 'change')")) {
+                            + "COALESCE((SELECT CASE WHEN is_called THEN last_value END FROM " + seq + "), 0)), true)")) {
                 ps.setInt(1, id);
                 ps.executeQuery().close();
             }
@@ -757,13 +770,11 @@ public final class JdbcStore implements Store {
         if (seq != null) {
             try (Connection c = borrow();
                  PreparedStatement ps = c.prepareStatement(
-                         "WITH id AS (SELECT nextval('" + seq + "') AS id), "
-                         + "ins AS (INSERT INTO jodoo_record (model, id, data, rev) "
+                         "WITH id AS (SELECT nextval('" + seq + "') AS id) "
+                         + "INSERT INTO jodoo_record (model, id, data, rev) "
                          + "SELECT ?, id.id, "
                          + "(jsonb_set(?::jsonb, '{id}', to_jsonb(id.id)))::text, 1 "
-                         + "FROM id RETURNING id), "
-                         + "n AS (SELECT pg_notify('jodoo_store_change', 'change')) "
-                         + "SELECT ins.id FROM ins, n")) {
+                         + "FROM id RETURNING id")) {
                 ps.setString(1, model);
                 ps.setString(2, json);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -772,6 +783,7 @@ public final class JdbcStore implements Store {
                     int id = rs.getInt(1);
                     row.put("id", id);
                     revisions.put(revKey(model, id), 1L);
+                    scheduleNotify();
                     return id;
                 }
             } catch (SQLException e) {
@@ -832,10 +844,10 @@ public final class JdbcStore implements Store {
             ps.setString(1, model);
             ps.setInt(2, id);
             ps.executeUpdate();
-            notifyChange(c);
         } catch (SQLException e) {
             throw new IllegalStateException("delete " + model + "#" + id, e);
         }
+        scheduleNotify();
     }
 
     /** Deletes a batch in one statement and returns the old rows for undo replay. */
@@ -866,11 +878,11 @@ public final class JdbcStore implements Store {
                             removed.put(rs.getInt(1), new LinkedHashMap<>(Json.object(rs.getString(2))));
                     }
                 }
-                notifyChange();
             }
         } catch (SQLException e) {
             throw new IllegalStateException("deleteAll " + model, e);
         }
+        scheduleNotify();
         return removed;
     }
 }
