@@ -3,6 +3,7 @@ package jodoo.core.http;
 import jodoo.core.ir.AclDefs;
 import jodoo.core.ir.IrDefs;
 import jodoo.core.ir.IrModuleDefs;
+import jodoo.core.ir.SequenceDefs;
 import jodoo.core.meta.MetaModelDefs;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.RegistryManager;
@@ -33,6 +34,7 @@ public final class RegistryPresets {
         List<ModelDef> all = new ArrayList<>(MetaModelDefs.defs());
         all.addAll(IrDefs.defs());
         all.addAll(IrModuleDefs.defs());
+        all.addAll(SequenceDefs.defs());
         all.addAll(base);
         return new RegistryManager(all);
     }
@@ -42,6 +44,7 @@ public final class RegistryPresets {
         List<ModelDef> all = new ArrayList<>(MetaModelDefs.defs());
         all.addAll(IrDefs.defs());
         all.addAll(IrModuleDefs.defs());
+        all.addAll(SequenceDefs.defs());
         all.addAll(ResDefs.defs());
         all.addAll(DecimalPrecisionDefs.defs());
         all.addAll(AclDefs.defs());

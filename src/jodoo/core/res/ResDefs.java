@@ -100,6 +100,7 @@ public final class ResDefs {
         out.add(changePasswordUser());
         out.add(changePasswordOwn());
         out.add(attachmentCompany());
+        out.add(sequenceCompany());
         return out;
     }
 
@@ -109,6 +110,15 @@ public final class ResDefs {
                 .inherit("ir.attachment")
                 .field(FieldDef.of("company_id", FieldType.MANY2ONE)
                         .comodel(RES_COMPANY).ondelete("set_null").build())
+                .build();
+    }
+
+    /** Odoo base extension making ir.sequence company-scoped when res.* is enabled. */
+    private static ModelDef sequenceCompany() {
+        return ModelDef.define("base", jodoo.core.ir.SequenceService.MODEL)
+                .inherit(jodoo.core.ir.SequenceService.MODEL)
+                .field(FieldDef.of("company_id", FieldType.MANY2ONE)
+                        .comodel(RES_COMPANY).ondelete("cascade").build())
                 .build();
     }
 

@@ -98,7 +98,7 @@ full `./run-tests.sh` PASS, and the tuned 8/8 ≥10x benchmark preserved.
 | R25 | `read_group` and `child_of` / `parent_of` hierarchical domains | Semantics/Perf | P1 | Partially addressed | `Env.java` `readGroup`, `ReadGroup.java`, `Domain.java` `child_of`/`parent_of`, `Reader.java` `ids`, `features/orm.feature`, `ExprDomainTest.java` | Medium |
 | R26 | `mail.thread`, chatter, followers and activities | Business | P1 | Open | `AGENTS.md` §5 and invariant 6; `addons/` | High |
 | R30 | HTTP realtime / WebSocket bus with long-polling fallback | Platform | P1 | Open | `JodooServer.java`, `ServerConfig.java`, `JdbcStore.java` (`LISTEN/NOTIFY`), `AGENTS.md` §5 | High |
-| R27 | `ir.sequence` formal numbering (prefix/suffix/padding/date range) | Business | P2 | Open | `Store.java` `nextId`, `JdbcStore.java`, `MemoryStore.java` | Medium |
+| R27 | `ir.sequence` formal numbering (prefix/suffix/padding/date range) | Business | P2 | Closed | `src/jodoo/core/ir/SequenceDefs.java`, `SequenceService.java`, `Store.java` `nextSequence`, `JdbcStore.java`, `MemoryStore.java`, `RpcServer.java`, `ResDefs.java`, `features/orm.feature`, `IrSequenceBddTest.java` | Medium |
 | R28 | Internationalization (`res.lang`, `ir.translation`, catalogs) | Platform | P2 | Open | `ResDefs.java`, `AGENTS.md` §5 | High |
 | R29 | CSV import/export and `base.automation` | Business | P2 | Open | `IrAdmin.java`, `ServerActionService.java`, `AGENTS.md` §5 | High |
 | R31 | Attachment filestore, IR metadata, currency rate, webclient pipeline and runtime ops | Completeness | P2 | Open | `AttachmentService.java`, `IrDefs.java`, `JodooConfig.java`, `AGENTS.md` §5 | Medium–High |
@@ -239,12 +239,11 @@ These are **Open recommendations** derived from `AGENTS.md` §5 and the Odoo 19 
 - **Constraints**: no filestore or SMTP dependency in the core; posting a message must participate in `Env` undo/commit; follower visibility respects `AclService` and `res.users`/`res.partner` identities once R22 lands; no Python template evaluation (use `Expr` formulas).
 - **Acceptance**: `.feature` scenarios for tracked field changes, message posting with subtype, follower subscription/unsubscription, activity scheduling and completion, rollback of chatter writes, and form chatter rendering.
 
-### R27 `ir.sequence` Formal Numbering (P2, Open)
+### R27 `ir.sequence` Formal Numbering (P2, Closed)
 
-- **Current state**: `JdbcStore` allocates ids from PostgreSQL-native per-model sequences (`jodoo_seq_<hash>`) and `MemoryStore` from in-memory counters; there is no Odoo `ir.sequence` with `prefix`, `suffix`, `padding`, `number_increment`, `number_next_actual`, `use_date_range`, or `company_id`.
-- **Recommendation**: declare `ir.sequence` and `ir.sequence.date_range` models with `next_by_code(code)` / `next_by_id(id)` semantic RPCs in `jodoo.core.ir` (or `addons/base`), allocating numbers atomically through `Store.nextSequence` on both `MemoryStore` and `JdbcStore` with cross-process atomicity matching `JdbcStore.nextId`, plus date-range and company scoping.
-- **Constraints**: gap-preserving non-transactional allocation like PostgreSQL sequences; `SqlInjectionBddTest` sequence-name validation; no per-model DDL; `Env` rollback must not reuse an allocated number.
-- **Acceptance**: `.feature` scenarios for prefix/suffix/padding formatting, increment, date-range rollover, company scoping, cross-process uniqueness, and rollback gap behaviour.
+- **Implemented state**: `SequenceDefs` declares `ir.sequence` and `ir.sequence.date_range` (registered via `RegistryPresets.withIrModels`/`withResModels`), with `company_id` attached by `ResDefs.sequenceCompany()` when res.* is enabled. `SequenceService` implements `next_by_code` / `next_by_id` with prefix/suffix date placeholders (`%(year)s`, `%(y)s`, `%(month)s`, `%(day)s`, `%(doy)s`), zero padding, `number_increment`, company-scoped code selection via R18 `allowed_company_ids`, and automatic yearly `ir.sequence.date_range` creation. Invalid definitions are rejected by `_check_sequence` before changing `generation`. `Store.nextSequence(name, increment)` allocates atomically on `JdbcStore` via one `jodoo_named_seq` upsert on a dedicated auto-commit connection and on `MemoryStore` via `AtomicLong`; `number_next_actual` is reflected as a monotonic display field. `RpcServer.dispatch` exposes `next_by_code` / `next_by_id`.
+- **Constraints respected**: gap-preserving non-transactional allocation matching `JdbcStore.nextId` (rolled-back `Env` work never reuses a number); bound SQL parameters and no per-sequence DDL; no change to `SqlInjectionBddTest` sequence-name validation.
+- **Evidence**: `features/orm.feature` (three `ir.sequence` scenarios), `IrSequenceBddTest.java` (formatting/increment, definition validation, year rollover, company scoping, two-JdbcStore concurrent uniqueness + rollback gap, JSON-RPC `next_by_code`) registered in `TestSuite.CLASSES`; full suite **681 Java / 96 JS PASS**.
 
 ### R28 Internationalization (`res.lang`, `ir.translation`) (P2, Open)
 

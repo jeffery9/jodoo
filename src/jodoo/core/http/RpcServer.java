@@ -313,6 +313,10 @@ public final class RpcServer {
             }
             case "default_get" -> env.defaultGet(model, args.isEmpty() ? List.of() : strings(args.get(0)));
             case "name_create" -> env.nameCreate(model, str(args.get(0)));
+            case "next_by_code" -> jodoo.core.ir.SequenceService.nextByCode(env,
+                    args.isEmpty() ? str(kw.get("code")) : str(args.get(0)));
+            case "next_by_id" -> jodoo.core.ir.SequenceService.nextById(env,
+                    ((Number) (args.isEmpty() ? kw.get("id") : args.get(0))).intValue());
             case "precision_get", "get_precision" -> {
                 Object name = kw.get("name");
                 if (name == null && args.size() >= 2 && args.get(0) instanceof List<?> l && l.isEmpty())

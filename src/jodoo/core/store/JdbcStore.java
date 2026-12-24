@@ -471,6 +471,8 @@ public final class JdbcStore implements Store {
             }
             st.execute("CREATE TABLE IF NOT EXISTS jodoo_seq ("
                     + "model VARCHAR(255) NOT NULL PRIMARY KEY, last_id INTEGER NOT NULL)");
+            st.execute("CREATE TABLE IF NOT EXISTS jodoo_named_seq ("
+                    + "name VARCHAR(255) NOT NULL PRIMARY KEY, last_value BIGINT NOT NULL)");
             try {
                 st.execute("DROP TRIGGER IF EXISTS jodoo_record_change ON jodoo_record");
             } catch (SQLException ignored) {
@@ -772,6 +774,27 @@ public final class JdbcStore implements Store {
             }
         } catch (SQLException e) {
             throw new IllegalStateException("nextId " + model, e);
+        }
+    }
+
+    /** Atomically allocates a named sequence block on a dedicated auto-commit connection. */
+    @Override
+    public synchronized long nextSequence(String name, int increment) {
+        if (increment < 1) throw new IllegalArgumentException("sequence increment must be >= 1");
+        try (Connection c = pool.borrow();
+             PreparedStatement ps = c.prepareStatement(
+                     "INSERT INTO jodoo_named_seq (name, last_value) VALUES (?, ?) "
+                             + "ON CONFLICT (name) DO UPDATE SET last_value = "
+                             + "jodoo_named_seq.last_value + excluded.last_value RETURNING last_value")) {
+            ps.setString(1, name);
+            ps.setInt(2, increment);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next())
+                    throw new IllegalStateException("nextSequence " + name + ": no value returned");
+                return rs.getLong(1) - increment + 1;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("nextSequence " + name, e);
         }
     }
 

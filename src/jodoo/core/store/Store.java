@@ -169,6 +169,16 @@ public interface Store {
 
     void put(String model, int id, Map<String, Object> data);
     int nextId(String model);
+
+    /**
+     * Atomically allocates a numbered block from a named sequence, returning the
+     * first number of the block. Like PostgreSQL sequences, allocation is
+     * non-transactional: rolled-back work may leave a gap, never a duplicate.
+     */
+    default long nextSequence(String name, int increment) {
+        throw new UnsupportedOperationException(
+                "named sequences are not supported by " + getClass().getSimpleName());
+    }
     List<Integer> ids(String model);
     void delete(String model, int id);
 }

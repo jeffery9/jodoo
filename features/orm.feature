@@ -114,3 +114,20 @@ Feature: ORM queries, computed fields and constraints
     When I run age and count vacuum and abort a failing vacuum transaction
     Then aged wizard rows and their lines are removed, count limit keeps the newest rows
     And normal models remain untouched and a failed vacuum rolls back all deletions
+
+  Scenario: ir.sequence formats prefix, suffix, date placeholders, padding and increment
+    Given an ir.sequence with prefix, suffix, padding 5 and increment 3
+    When I allocate two numbers on 2026-12-22
+    Then the numbers are zero padded, carry the date placeholders and advance by 3
+
+  Scenario: ir.sequence validates definitions and rolls date ranges over years
+    Given an ir.sequence using date ranges
+    When I allocate across 2025-12-31, 2026-01-01 and 2026-01-02
+    Then each year starts its own range at 1
+    And invalid padding, increment or date placeholders are rejected without changing generation
+
+  Scenario: ir.sequence next_by_code respects company scope and assignment stays unique across stores
+    Given global and company-specific sequences sharing one code, and two stores on one database
+    When users in different allowed_company_ids call next_by_code and two stores allocate concurrently
+    Then each scope selects its own sequence and every allocated number is unique
+    And a rolled-back transaction leaves a number gap rather than reusing a number

@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
@@ -62,6 +63,7 @@ public final class FakeJdbc {
         final Map<String, Map<Integer, String>> records = new ConcurrentHashMap<>();
         final Map<String, Long> revs = new ConcurrentHashMap<>();
         final Map<String, AtomicInteger> seq = new ConcurrentHashMap<>();
+        final Map<String, AtomicLong> namedSeq = new ConcurrentHashMap<>();
         final List<SqlCall> calls = new CopyOnWriteArrayList<>();
         final AtomicInteger created = new AtomicInteger();
         final AtomicInteger closed = new AtomicInteger();
@@ -359,6 +361,12 @@ public final class FakeJdbc {
                     : Math.max(1, visibleSeq(db, tx, model) + 1);
             if (tx != null) writeSeq(db, tx, model, next);
             return List.of(List.of(String.valueOf(next)));
+        }
+        if (sql.startsWith("INSERT INTO jodoo_named_seq") && sql.contains("RETURNING last_value")) {
+            AtomicLong cur = db.namedSeq.computeIfAbsent(str(params[0]), k -> new AtomicLong(0));
+            long last;
+            synchronized (cur) { last = cur.addAndGet(num(params[1])); }
+            return List.of(List.of(String.valueOf(last)));
         }
         if (sql.startsWith("SELECT id, data FROM jodoo_record WHERE model=? AND ")
                 || sql.startsWith("SELECT id, data FROM jodoo_record WHERE model=? ORDER BY id")) {

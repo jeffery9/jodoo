@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Lock-free in-memory {@link Store} built on per-model {@link ConcurrentHashMap} tables
@@ -24,6 +25,7 @@ public final class MemoryStore implements Store {
     private final ConcurrentHashMap<String, ConcurrentHashMap<Integer, Map<String, Object>>> data =
             new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, AtomicInteger> seq = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, AtomicLong> namedSeq = new ConcurrentHashMap<>();
     /** Declared local stored fields per model, indexed by canonical value. */
     private final ConcurrentHashMap<String, Set<String>> indexedFields = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<FieldKey, ConcurrentHashMap<Object, Set<Integer>>> indexes =
@@ -121,6 +123,12 @@ public final class MemoryStore implements Store {
     @Override
     public int nextId(String model) {
         return seq.computeIfAbsent(model, k -> new AtomicInteger()).incrementAndGet();
+    }
+
+    @Override
+    public long nextSequence(String name, int increment) {
+        if (increment < 1) throw new IllegalArgumentException("sequence increment must be >= 1");
+        return namedSeq.computeIfAbsent(name, k -> new AtomicLong()).getAndAdd(increment) + 1;
     }
 
     @Override
