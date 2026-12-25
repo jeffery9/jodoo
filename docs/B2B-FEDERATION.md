@@ -204,6 +204,48 @@ the counterparty's account.
 
 Agents are **company employees**, not network-wide supervisors.
 
+### 7.1 Autonomous role
+
+An agent is a company employee acting under a delegated mandate, not a network-wide
+supervisor. Its autonomy is the ability to sense, propose, decide within budget and
+recover from exceptions on behalf of its own company, without crossing the company's
+sovereignty boundary.
+
+| Autonomous duty | What the agent does | Boundary |
+| :--- | :--- | :--- |
+| Sense and interpret | Read its own company's `Env` (orders, stock, commitments, reconciliation items); translate counterparty proposals, changes and disputes into bounded `peer.propose` / `peer.change_request` payloads | Local read only; model output is untrusted data |
+| Propose and negotiate | Issue and answer proposals, amendments and counter-proposals through the allowlisted `ToolRegistry` tools in §7.2 | No cross-company `create` / `write` / `unlink`; cannot advance the counterparty's state machine |
+| Local execution | Invoke deterministic `ServerAction` / `Env` transactions to create purchase orders, reserve stock or schedule replenishment within policy budgets | R18 company scope, R22 ACL/record rules, R35 masking, R34 neutralization; no `sudo()` elevation |
+| Exception and recovery | Classify `revision_conflict`, `transport_timeout`, `peer.dispute` and reconciliation differences; poll `peer.document_status`, propose compensation or escalate to a human | Never speculatively re-apply a business state change or amendment |
+
+```
+Company A Env (own DB, own Store.Tx, own AgentLoop)
+  observed state + policy budget + immutable revision ledger
+        |
+        +--> local deterministic action (ServerAction / Env tx)
+        +--> outbox (same tx) --> peer.propose / peer.propose_change
+                                       |
+                                       v
+                         Company B: own ACL / policy / approval
+                                       |
+        <--- peer.change_ack / peer.document_status / peer.dispute
+```
+
+**Non-delegable invariants.** Sovereignty, commitment, ledger and compensation belong
+to the company and its deterministic state machine, never to the model:
+
+- Single-writer ownership stays intact; an agent may only propose changes to documents
+  its company owns and request changes on counterparty documents.
+- No `safe_eval`, no dynamic class loading and no arbitrary ORM operation names derived
+  from model output; iteration, timeout, turn, message-size and diff-field budgets are
+  bounded (R21).
+- High-risk transitions require the `TransientModel` human approval gate before the
+  outbound message is written to the outbox.
+- Every decision, approval, proposal and receipt is persisted in `ai_agent_run`,
+  `ir.message.delivery` and `mail.message` for replay and non-repudiation.
+
+### 7.2 Protocol and hard boundaries
+
 - An agent runs on its own company's `Env` only, under a declared role
   (`procurement`, `sales`, `logistics`, `finance`) and a policy budget (spend cap,
   allowed document kinds, approval threshold, iteration/timeout limits from R21).
@@ -221,6 +263,20 @@ Agents are **company employees**, not network-wide supervisors.
   outbox.
 - Transcript, proposal, approval and delivery receipt are all persisted for
   non-repudiation in each company's own database.
+
+### 7.3 Autonomy levels
+
+| Level | Delegated authority | Typical actions |
+| :--- | :--- | :--- |
+| L1 Read-only advice | All outbound messages require human approval | Draft proposals, anomaly summaries, reconciliation findings |
+| L2 Bounded auto-handling | Auto-execute low-risk actions inside policy budgets | `peer.document_status`, small quantity/date changes, idempotent replay, advisory reconciliation |
+| L3 Bounded negotiation | Auto-negotiate with a turn cap; committing still requires human signature | `peer.propose` / `peer.propose_change` / `peer.respond_change`, counter-proposals, compensation proposals |
+| L4 Cross-company autonomous write | **Forbidden** | Any remote `create` / `write` / `unlink`, 2PC or remote state-machine advancement |
+
+The level is a per-company policy setting scoped by role (`procurement`, `sales`,
+`logistics`, `finance`) and document kind; R34 neutralization disables it along with all
+external federation I/O, and R22 ACL still gates every local action. Exact auto-approval
+thresholds are resolved by §10 questions 3 and 7.
 
 ## 8. Reliability and Evidence
 
