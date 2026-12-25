@@ -156,7 +156,20 @@
       ? (names.get(comodel, id) || "#" + id) : "#" + id;
     const field = escapeHtml(name);
     const tags = opts.widget === "many2many_tags";
-    const rows = ids.map((id) => '<li class="o_x2many_row' + (tags ? " o_tag" : "") + '" data-id="' + id + '">'
+    const ordered = meta.type === "one2many";
+    const rows = ids.map((id, i) => '<li class="o_x2many_row' + (tags ? " o_tag" : "") + '" data-id="' + id + '">'
+      + (!ro && ordered
+        ? '<span class="o_x2many_handle">'
+          + '<button type="button" class="o_x2many_move" data-action="x2many-move"'
+          + ' data-direction="up" data-field="' + field + '" data-id="' + id + '"'
+          + (i === 0 ? " disabled" : "")
+          + ' aria-label="Move ' + escapeHtml(label(id)) + ' up">\u25B2</button>'
+          + '<button type="button" class="o_x2many_move" data-action="x2many-move"'
+          + ' data-direction="down" data-field="' + field + '" data-id="' + id + '"'
+          + (i === ids.length - 1 ? " disabled" : "")
+          + ' aria-label="Move ' + escapeHtml(label(id)) + ' down">\u25BC</button>'
+          + "</span>"
+        : "")
       + '<span class="o_x2many_label">' + escapeHtml(label(id)) + "</span>"
       + (ro ? "" : '<button type="button" class="o_x2many_remove"'
         + ' data-action="x2many-remove" data-field="' + field + '" data-id="' + id + '"'

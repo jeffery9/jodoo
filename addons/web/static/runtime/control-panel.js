@@ -51,11 +51,16 @@
       const offset = Number(search.offset) || 0;
       const from = total ? offset + 1 : 0;
       const to = offset + Math.min(limit, Math.max(0, total - offset));
-      return '<span class="o_pager_value">' + from + "-" + to + " / " + total + "</span>"
+      const lastOffset = Math.max(0, Math.floor((total - 1) / limit) * limit);
+      return '<button type="button" class="o_pager_button o_pager_first" data-action="cp-page-first"'
+        + (offset <= 0 ? " disabled" : "") + ' aria-label="First page">\u00ab</button>'
         + '<button type="button" class="o_pager_button" data-action="cp-page-prev"'
         + (offset <= 0 ? " disabled" : "") + ' aria-label="Previous page">\u2039</button>'
+        + '<span class="o_pager_value">' + from + "-" + to + " / " + total + "</span>"
         + '<button type="button" class="o_pager_button" data-action="cp-page-next"'
-        + (offset + limit >= total ? " disabled" : "") + ' aria-label="Next page">\u203a</button>';
+        + (offset + limit >= total ? " disabled" : "") + ' aria-label="Next page">\u203a</button>'
+        + '<button type="button" class="o_pager_button o_pager_last" data-action="cp-page-last"'
+        + (offset >= lastOffset ? " disabled" : "") + ' aria-label="Last page">\u00bb</button>';
     }
 
     /** Odoo read mode shows Create/Edit; edit mode shows Save/Discard. */
@@ -125,9 +130,15 @@
       }
       const search = this.props.search;
       if (!search) return;
-      if (action === "cp-page-prev") search.setOffset(Math.max(0, search.offset - search.limit));
+      if (action === "cp-page-first") search.setOffset(0);
+      else if (action === "cp-page-prev") search.setOffset(Math.max(0, search.offset - search.limit));
       else if (action === "cp-page-next") search.setOffset(search.offset + search.limit);
-      else return;
+      else if (action === "cp-page-last") {
+        const total = Number(this.props.store && this.props.store.get
+          ? this.props.store.get("total") : 0) || 0;
+        const limit = Number(search.limit) || 20;
+        search.setOffset(Math.max(0, Math.floor((total - 1) / limit) * limit));
+      } else return;
       if (typeof this.props.renderActiveView === "function") this.props.renderActiveView();
     }
 

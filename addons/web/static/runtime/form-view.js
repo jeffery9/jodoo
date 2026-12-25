@@ -440,6 +440,26 @@
         this.loadRelationalOptions();
         return;
       }
+      if (action === "x2many-move") {
+        const field = target.dataset.field;
+        const box = target.closest ? target.closest(".o_x2many") : null;
+        const hidden = box && box.querySelector('input[type="hidden"][name]');
+        if (!hidden) return;
+        const spec = this.layout.fields.find((f) => f.name === field);
+        const meta = spec ? this.fieldMeta(spec) : (this.fields[field] || {});
+        const current = runtime.widgets.read(hidden, meta);
+        const index = current.indexOf(Number(target.dataset.id));
+        const nextIndex = index + (target.dataset.direction === "down" ? 1 : -1);
+        if (index < 0 || nextIndex < 0 || nextIndex >= current.length) return;
+        const next = current.slice();
+        const moved = next[index];
+        next[index] = next[nextIndex];
+        next[nextIndex] = moved;
+        hidden.value = JSON.stringify(next);
+        this.onAction("field-change", event, hidden);
+        this.render();
+        return;
+      }
       if (action === "priority-set" || action === "color-set") {
         const box = target.closest ? target.closest(action === "priority-set" ? ".o_priority" : ".o_color_picker") : null;
         const hidden = box && box.querySelector('input[type="hidden"][name]');

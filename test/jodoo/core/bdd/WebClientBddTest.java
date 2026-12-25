@@ -2077,6 +2077,29 @@ public class WebClientBddTest {
                 "browser suite must lock Odoo form widgets and persisted values");
     }
 
+    @Test("Given the webclient source tree and the executable browser application harness; when I reorder an inline one2many row and navigate to the last page of a list; then the x2many line shows accessible move controls and persists the reordered id list, and the control panel pager exposes first, previous, next and last page buttons")
+    public void odooLineHandlesAndPagerNavigation() throws Exception {
+        String widgets = get("/web/runtime/widgets.js", null).body();
+        isTrue(widgets.contains("o_x2many_handle") && widgets.contains("o_x2many_move")
+                && widgets.contains("data-action=\"x2many-move\"") && widgets.contains("ordered = meta.type === \"one2many\""),
+                "one2many rows must expose Odoo-style reorder handles");
+        String form = get("/web/runtime/form-view.js", null).body();
+        isTrue(form.contains("action === \"x2many-move\"") && form.contains("nextIndex"),
+                "form view must persist reordered x2many line ids");
+        String panel = get("/web/runtime/control-panel.js", null).body();
+        for (String token : List.of("cp-page-first", "cp-page-prev", "cp-page-next",
+                "cp-page-last", "lastOffset"))
+            isTrue(panel.contains(token), "missing Odoo pager action: " + token);
+        String css = get("/web/app.css", null).body();
+        isTrue(css.contains(".o_x2many_handle{") && css.contains(".o_x2many_move{")
+                && css.contains(".o_pager_button.o_pager_first"),
+                "missing Odoo handle or pager style");
+        String composition = Files.readString(Path.of("test/js/composition.test.js"));
+        isTrue(composition.contains("one2many rows expose Odoo handle controls for reordering")
+                && composition.contains("Control panel pager provides Odoo first, previous, next and last page controls"),
+                "browser suite must lock line reordering and pager navigation");
+    }
+
     private static void irFieldNames(Map<String, Object> node, List<String> out) {
         @SuppressWarnings("unchecked")
         Map<String, Object> attrs = (Map<String, Object>) node.get("attrs");

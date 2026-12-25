@@ -565,3 +565,9 @@ Feature: Web application module and complete webclient protocol
     When I inspect form widgets, chart and map SVG markup and the stylesheet
     Then boolean_toggle, priority and color widgets expose Odoo field markup and persist typed values
     And graph and map views use theme CSS variables instead of hardcoded non-Odoo colours
+
+  Scenario: One-to-many lines expose Odoo reorder handles and the pager offers first and last pages
+    Given the webclient source tree and the executable browser application harness
+    When I reorder an inline one2many row and navigate to the last page of a list
+    Then the x2many line shows accessible move controls and persists the reordered id list
+    And the control panel pager exposes first, previous, next and last page buttons

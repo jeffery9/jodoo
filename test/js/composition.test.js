@@ -644,11 +644,18 @@ test("FormView edits one2many and many2many fields as inline Odoo relation lists
   assert.equal(afterRemove.querySelector('input[type="hidden"][name="line_ids"]').value, "[1,3]");
   assert.equal(afterRemove.querySelectorAll(".o_x2many_row").length, 2);
 
+  const moveDown = afterRemove.querySelector('.o_x2many_move[data-direction="down"][data-id="1"]');
+  assert.ok(moveDown, "one2many rows expose Odoo handle controls for reordering");
+  moveDown.click();
+  const afterMove = h.byId("content").querySelector('[data-x2many="line_ids"]');
+  assert.equal(afterMove.querySelector('input[type="hidden"][name="line_ids"]').value, "[3,1]",
+    "handle controls reorder lines while preserving ids");
+
   form.save();
   await new Promise((resolve) => setTimeout(resolve, 20));
   const update = writes.find((w) => w[1] === "write");
   assert.ok(update, "saving the form writes the parent record");
-  assert.equal(JSON.stringify(update[2][1].line_ids), "[1,3]",
+  assert.equal(JSON.stringify(update[2][1].line_ids), "[3,1]",
     "x2many values are saved as integer id lists, not strings");
 });
 
@@ -734,4 +741,25 @@ test("Odoo form widgets expose boolean_toggle, priority and color pickers with s
   assert.ok(update, "saving the form writes the parent record");
   assert.equal(update[2][1].priority, 3);
   assert.equal(update[2][1].color, 5);
+});
+
+test("Control panel pager provides Odoo first, previous, next and last page controls", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const env = { bus: { emit: () => {}, on: () => () => {} } };
+  const search = { offset: 0, limit: 20, setOffset: (v) => { search.offset = v; } };
+  const panel = new runtime.ControlPanel({
+    store: new runtime.Store({ total: 45 }), search, title: "Tasks",
+    renderActiveView: () => panel.render()
+  }, env);
+  panel.mount(h.byId("content"));
+  assert.match(h.html("content"), /o_pager_value">1-20 \/ 45/);
+  const last = h.byId("content").querySelector('[data-action="cp-page-last"]');
+  assert.ok(last, "pager exposes a last-page control");
+  last.click();
+  assert.equal(search.offset, 40, "last page aligns to the page stride");
+  assert.match(h.html("content"), /o_pager_value">41-45 \/ 45/);
+  assert.notEqual(h.byId("content").querySelector('[data-action="cp-page-next"]').getAttribute("disabled"), null);
+  h.byId("content").querySelector('[data-action="cp-page-first"]').click();
+  assert.equal(search.offset, 0, "first page returns to the first record");
 });
