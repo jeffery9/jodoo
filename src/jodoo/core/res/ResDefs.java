@@ -102,7 +102,17 @@ public final class ResDefs {
         out.add(attachmentCompany());
         out.add(sequenceCompany());
         out.add(menuGroups());
+        out.add(fieldGroups());
         return out;
+    }
+
+    /** Odoo base extension attaching group visibility to ir.model.fields when res.* is enabled. */
+    private static ModelDef fieldGroups() {
+        return ModelDef.define("base", "ir.model.fields")
+                .inherit("ir.model.fields")
+                .field(FieldDef.of("groups_id", FieldType.MANY2MANY)
+                        .comodel(RES_GROUPS).build())
+                .build();
     }
 
     /** Odoo base extension attaching a company to ir.attachment when res.* is enabled. */

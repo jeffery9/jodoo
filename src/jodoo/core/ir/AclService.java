@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
 
 /**
  * Odoo three-layer access control: model ACLs (ir.model.access), field groups
- * (FieldDef.groups / ir.model.fields.groups) and record rules (ir.rule).
+ * (FieldDef.groups / ir.model.fields.groups_id M2M and legacy groups text) and record rules (ir.rule).
  * All rule/metadata reads use an internal root Env so ACL evaluation never
  * recurses into itself and is never blocked by the caller's own permissions.
  */
@@ -150,16 +150,39 @@ public final class AclService implements AccessControl {
         return out;
     }
 
-    private static boolean fieldAllowed(FieldDef f, Set<String> xmlIds, Set<Integer> groupIds) {
-        if (f.groups.isEmpty()) return true;
-        for (String g : f.groups) {
-            if (g.matches("\\d+")) {
-                if (groupIds.contains(Integer.parseInt(g))) return true;
-            } else if (xmlIds.contains(g)) {
-                return true;
+    private static boolean fieldAllowed(FieldDef f, Set<String> xmlIds, Set<Integer> groupIds,
+                                        Collection<Integer> m2mGroups) {
+        if ((f == null || f.groups.isEmpty()) && (m2mGroups == null || m2mGroups.isEmpty()))
+            return true;
+        if (f != null) {
+            for (String g : f.groups) {
+                if (g.matches("\\d+")) {
+                    if (groupIds.contains(Integer.parseInt(g))) return true;
+                } else if (xmlIds.contains(g)) {
+                    return true;
+                }
             }
         }
+        if (m2mGroups != null) for (int gid : m2mGroups) if (groupIds.contains(gid)) return true;
         return false;
+    }
+
+    /** Group ids declared through the {@code ir.model.fields.groups_id} M2M relation. */
+    private static Map<String, List<Integer>> fieldM2mGroups(Env root, String model) {
+        Model def = root.reg.model(MetaModelDefs.IR_MODEL_FIELD);
+        if (def == null || !def.fields.containsKey("groups_id")) return Map.of();
+        int modelId = modelRowId(root, model);
+        if (modelId == 0) return Map.of();
+        Map<String, List<Integer>> out = new java.util.HashMap<>();
+        for (int id : root.store.ids(MetaModelDefs.IR_MODEL_FIELD)) {
+            Map<String, Object> row = root.store.get(MetaModelDefs.IR_MODEL_FIELD, id);
+            if (row == null) continue;
+            Object mid = row.get("model_id");
+            if (mid == null || ((Number) mid).intValue() != modelId) continue;
+            List<Integer> gids = Values.idsOf(row.get("groups_id"));
+            if (!gids.isEmpty()) out.put(String.valueOf(row.get("name")), gids);
+        }
+        return out;
     }
 
     private static List<String> groupNamesWithAccess(Env root, int modelId, String mode) {
@@ -205,11 +228,13 @@ public final class AclService implements AccessControl {
         Env root = root(env);
         Set<String> xmlIds = groupXmlIds(root, userGroups(root, env.uid));
         Set<Integer> groups = userGroups(root, env.uid);
+        Map<String, List<Integer>> m2m = fieldM2mGroups(root, model);
         for (String name : fields) {
             if ("id".equals(name)) continue;
             FieldDef f = m.fields.get(name);
-            if (f != null && !fieldAllowed(f, xmlIds, groups))
-                throw new AccessError(model, mode, env.uid, f.groups);
+            if (!fieldAllowed(f, xmlIds, groups, m2m.get(name)))
+                throw new AccessError(model, mode, env.uid,
+                        f == null ? List.of() : f.groups);
         }
     }
 
@@ -225,8 +250,9 @@ public final class AclService implements AccessControl {
         Env root = root(env);
         Set<Integer> groups = userGroups(root, env.uid);
         Set<String> xmlIds = groupXmlIds(root, groups);
+        Map<String, List<Integer>> m2m = fieldM2mGroups(root, model);
         for (FieldDef f : m.fields.values())
-            if (fieldAllowed(f, xmlIds, groups)) out.add(f.name);
+            if (fieldAllowed(f, xmlIds, groups, m2m.get(f.name))) out.add(f.name);
         return out;
     }
 

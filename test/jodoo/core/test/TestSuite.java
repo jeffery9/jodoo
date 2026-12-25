@@ -51,6 +51,7 @@ public final class TestSuite {
             jodoo.core.bdd.JobQueueLockingBddTest.class,
             jodoo.core.bdd.JdbcPushdownBddTest.class,
             jodoo.core.bdd.IrUiViewArchBddTest.class,
+            jodoo.core.bdd.IrModelFieldsGroupsBddTest.class,
             MetadataTest.class,
             ValuesJsonTest.class,
             ExprDomainTest.class,
