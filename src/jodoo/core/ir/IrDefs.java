@@ -27,6 +27,8 @@ public final class IrDefs {
     public static final String IR_ACTIONS_REPORT = "ir.actions.report";
     public static final String IR_ACTIONS_TODO = "ir.actions.todo";
     public static final String IR_ATTACHMENT = "ir.attachment";
+    public static final String IR_CONFIG_PARAMETER = "ir.config_parameter";
+    public static final String IR_NEUTRALIZATION_LOG = "ir.neutralization.log";
 
     /** Odoo 19 view modes; 'tree' is retained as the legacy alias of 'list'. */
     public static final List<String> VIEW_TYPES = List.of(
@@ -42,7 +44,7 @@ public final class IrDefs {
         return List.of(IR_UI_VIEW, IR_UI_MENU, IR_ACTIONS_ACTIONS, IR_ACTIONS_ACT_WINDOW,
                 IR_ACTIONS_ACT_WINDOW_VIEW, IR_ACTIONS_ACT_WINDOW_CLOSE, IR_ACTIONS_ACT_URL,
                 IR_ACTIONS_CLIENT, IR_ACTIONS_SERVER, IR_ACTIONS_REPORT, IR_ACTIONS_TODO,
-                IR_ATTACHMENT);
+                IR_ATTACHMENT, IR_CONFIG_PARAMETER, IR_NEUTRALIZATION_LOG);
     }
 
     public static boolean isIrModel(String name) { return name != null && names().contains(name); }
@@ -61,6 +63,8 @@ public final class IrDefs {
         out.add(report());
         out.add(todo());
         out.add(attachment());
+        out.add(configParameter());
+        out.add(neutralizationLog());
         return out;
     }
 
@@ -289,6 +293,27 @@ public final class IrDefs {
                         Env.of(c.env), a.length > 0 ? jodoo.core.expr.Values.idsOf(a[0]) : c.ids))
                 .method("create_unique", (c, a) -> AttachmentService.createUnique(
                         Env.of(c.env), a.length > 0 ? asMap(a[0]) : java.util.Map.of()))
+                .build();
+    }
+
+    private static ModelDef configParameter() {
+        return ModelDef.define("base", IR_CONFIG_PARAMETER)
+                .recName("key")
+                .field(FieldDef.of("key", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("value", FieldType.TEXT).build())
+                .field(FieldDef.of("write_uid", FieldType.INTEGER).readonly(true).build())
+                .field(FieldDef.of("write_date", FieldType.CHAR).readonly(true).build())
+                .build();
+    }
+
+    private static ModelDef neutralizationLog() {
+        return ModelDef.define("base", IR_NEUTRALIZATION_LOG)
+                .recName("actor")
+                .field(FieldDef.of("actor", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("previous_state", FieldType.BOOLEAN).required(true).build())
+                .field(FieldDef.of("new_state", FieldType.BOOLEAN).required(true).build())
+                .field(FieldDef.of("timestamp", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("boundary", FieldType.CHAR).build())
                 .build();
     }
 

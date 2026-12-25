@@ -80,6 +80,7 @@ public final class PgRegistrySignal implements RegistrySignal {
 
     @Override
     public void publish(long generation, String node) {
+        jodoo.core.integration.Neutralization.assertEgressAllowedConfig("registry.signal");
         String payload = generation + ":" + (node == null ? "" : node);
         try (Connection c = factory.create();
              PreparedStatement ps = c.prepareStatement("SELECT pg_notify(?, ?)")) {

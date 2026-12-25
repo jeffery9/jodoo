@@ -42,6 +42,7 @@ public final class AgentLoop {
             throw new IllegalArgumentException("provider and tools are required");
         if (maxIterations < 1 || maxIterations > 64)
             throw new IllegalArgumentException("invalid maxIterations: " + maxIterations);
+        jodoo.core.integration.Neutralization.assertEgressAllowed(env, "ai.provider");
         long deadline = System.nanoTime() + Math.max(100, timeoutMillis) * 1_000_000L;
         // Audit transcript is system-maintained; tool calls below always run on caller's Env.
         Env audit = env.sudo();

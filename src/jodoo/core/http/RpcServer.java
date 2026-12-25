@@ -16,6 +16,7 @@ import jodoo.core.ir.AclDefs;
 import jodoo.core.ir.AclService;
 import jodoo.core.ir.IrAdmin;
 import jodoo.core.ir.IrModuleDefs;
+import jodoo.core.integration.Neutralization;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.ModelIntrospector;
 import jodoo.core.module.AddonRouter;
@@ -426,6 +427,7 @@ public final class RpcServer {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("generation", manager.generation());
         out.put("models", manager.current().models.size());
+        out.put("is_neutralized", Neutralization.isNeutralized(new Env(manager.current(), store)));
         return new Reply(200, Json.stringify(out));
     }
 
@@ -705,6 +707,10 @@ public final class RpcServer {
                 Map<String, Object> irResult = irAdmin.handle(action, req);
                 if (irResult != null) return new Reply(200, Json.stringify(irResult));
             }
+            Map<String, Object> neutralizationResult = Neutralization.handleAdmin(
+                    action, req, new Env(manager.current(), store, Env.SUPERUSER_ID));
+            if (neutralizationResult != null)
+                return new Reply(200, Json.stringify(neutralizationResult));
             if (resAdmin != null) {
                 Map<String, Object> resResult = resAdmin.handle(action, req);
                 if (resResult != null) return new Reply(200, Json.stringify(resResult));

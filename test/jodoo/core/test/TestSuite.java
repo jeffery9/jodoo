@@ -53,6 +53,7 @@ public final class TestSuite {
             jodoo.core.bdd.AttachmentMaintenanceBddTest.class,
             jodoo.core.bdd.JobQueueLockingBddTest.class,
             jodoo.core.bdd.JdbcPushdownBddTest.class,
+            jodoo.core.bdd.DatabaseNeutralizationBddTest.class,
             jodoo.core.bdd.IrUiViewArchBddTest.class,
             jodoo.core.bdd.IrModelFieldsGroupsBddTest.class,
             jodoo.core.bdd.QwebAssetsBddTest.class,
