@@ -498,14 +498,31 @@ The three-layer boundary is strict: `sdk` never touches `document`, `DOMParser`,
 and hydration. `test/js/composition.test.js` and `test/js/app-contract.test.js`
 execute these contracts in the zero-dependency DOM harness.
 
-**Reports (`ir.actions.report`)**: `ReportService` renders `ir.ui.view` `qweb` templates
+(**`ir.actions.report`**): `ReportService` renders `ir.ui.view` `qweb` templates
 over real records from `ir.actions.report` actions (or a template name/xmlid), supporting
 `t-esc`, `t-field`, `t-if` with comparisons, `t-foreach="docs"` / `"records"`, `t-as` and
 `t-att-*`, plus HTML escaping, selection labels and `print_report_name` evaluation
-(`'Task - %s' % (object.name)`). Output formats are `qweb-pdf` (a pure-JDK minimal PDF
-1.4 document), `qweb-html` and `qweb-text`; `attachment_use` persists generated documents
-as `ir.attachment` rows bound to the source record. The `/web/action/report` JSON route
-returns `{ url, filename, mimetype, size }` for the SDK `ActionManager` and cog Print
-group, and raw documents are served from `/report/{pdf,html,text}/{report_name}?ids=...`
-with `Content-Disposition` headers. `addons/todo/data/todo_reports.xml` binds QWeb PDF
-and HTML report actions to `todo.task` through `binding_type=report`.
+(`'Task - %s' % (object.name)`). Output formats are `qweb-pdf`, `qweb-html` and
+`qweb-text`; `attachment_use` persists generated documents as `ir.attachment` rows bound
+to the source record. The `/web/action/report` JSON route returns `{ url, filename,
+mimetype, size }` for the SDK `ActionManager` and cog Print group, and raw documents are
+served from `/report/{pdf,html,text}/{report_name}?ids=...` with `Content-Disposition`
+headers. `addons/todo/data/todo_reports.xml` binds QWeb PDF and HTML report actions to
+`todo.task` through `binding_type=report`.
+
+**PDF rendering (`PdfRenderer`)**: matching Odoo's split between QWeb report generation
+and PDF conversion, `ReportService` resolves a `PdfRenderer` SPI instead of writing PDF
+bytes inline. `WkHtmlToPdfRenderer` drives patched `wkhtmltopdf` (the same external engine
+Odoo uses) over stdin/stdout with no temp files, `--disable-javascript`,
+`--disable-local-file-access`, `--disable-external-links`, bounded HTML/PDF/stderr sizes
+and a 30 s process timeout, so HTML/CSS format, table layout, `@media print`,
+`page-break-*` and header/footer page numbering are honoured. `MinimalJdkPdfRenderer`
+keeps a zero-dependency plain-text PDF 1.4 fallback so the core runs without an engine.
+Selection is controlled by the `ir.config_parameter` `report.pdf.renderer` (or system
+property `jodoo.report.pdf_renderer`, override path `jodoo.report.wkhtmltopdf`): `auto`
+(default) prefers `wkhtmltopdf` when available and falls back to `jdk-minimal`,
+`wkhtmltopdf` requires the engine explicitly, and `jdk-minimal` forces the fallback.
+Neutralized databases (R34) always use `jdk-minimal` and never spawn an external process.
+`report.paperformat` and `ir.actions.report.paperformat_id` carry page size (`A3`/`A4`/
+`A5`/`Letter`/`Legal`/`Tabloid`), orientation, margins, header/footer text and
+`print_background`; values are allowlisted and bounded before reaching the CLI.

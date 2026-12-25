@@ -23,7 +23,9 @@ import java.util.regex.Pattern;
 /**
  * Odoo-style {@code ir.actions.report} execution: QWeb template rendering over
  * real records, filename evaluation, attachment persistence and PDF/HTML/text
- * output using only the JDK (no third-party rendering engine).
+ * output. PDF uses the configured {@link PdfRenderer} (patched
+ * {@code wkhtmltopdf} when available, mirroring Odoo, with a zero-dependency
+ * JDK fallback for environments without an external renderer).
  */
 public final class ReportService {
     private static final Pattern FORMAT_NAME = Pattern.compile(
@@ -32,7 +34,6 @@ public final class ReportService {
             "\\b(?:object|doc|record|o)\\s*\\.\\s*([A-Za-z_][A-Za-z0-9_]*)");
     private static final Pattern COMPARISON = Pattern.compile(
             "^\\s*(.+?)\\s*(==|!=)\\s*(.+?)\\s*$");
-    private static final int PDF_LINES_PER_PAGE = 54;
 
     public record Rendered(byte[] content, String mimetype, String filename) {
         public String text() { return new String(content, StandardCharsets.UTF_8); }
@@ -100,6 +101,8 @@ public final class ReportService {
             template.put("attachment_use", report.get("attachment_use"));
         if (template.get("report_type") == null) template.put("report_type", report.get("report_type"));
         if (template.get("model") == null) template.put("model", report.get("model"));
+        if (template.get("paperformat_id") == null)
+            template.put("paperformat_id", report.get("paperformat_id"));
     }
 
     /** Finds a report action whose report_name or xmlid matches the requested template name. */
@@ -141,7 +144,11 @@ public final class ReportService {
             case "qweb-html" -> htmlDocument(str(row.get("name")), body)
                     .getBytes(StandardCharsets.UTF_8);
             case "qweb-text" -> plainText(body).getBytes(StandardCharsets.UTF_8);
-            default -> pdf(plainText(body), str(row.get("name")));
+            default -> {
+                String html = htmlDocument(str(row.get("name")), body);
+                PdfPageFormat page = PdfPageFormat.from(env, row.get("paperformat_id"));
+                yield PdfRenderer.resolve(env).render(html, page, str(row.get("name")));
+            }
         };
         String mimetype = switch (fmt) {
             case "qweb-html" -> "text/html; charset=utf-8";
@@ -377,12 +384,18 @@ public final class ReportService {
     private static String htmlDocument(String title, String body) {
         return "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\">"
                 + "<title>" + escape(title == null ? "Report" : title) + "</title>"
-                + "<style>body{font:13px/1.5 Arial,sans-serif;color:#222;margin:28px}"
-                + "table{border-collapse:collapse;width:100%}th,td{border:1px solid #ddd;padding:6px 8px;text-align:left}"
-                + "th{background:#f5f5f5}</style></head><body>" + body + "</body></html>";
+                + "<style>body{font:13px/1.5 Arial,Helvetica,sans-serif;color:#222;margin:0}"
+                + "h1{font-size:20px;margin:0 0 12px}"
+                + "table{border-collapse:collapse;width:100%;table-layout:fixed}"
+                + "thead{display:table-header-group}"
+                + "tr{page-break-inside:avoid;break-inside:avoid}"
+                + "th,td{border:1px solid #ddd;padding:6px 8px;text-align:left;vertical-align:top;"
+                + "word-wrap:break-word}"
+                + "th{background:#f5f5f5;font-weight:bold}</style></head><body>" + body
+                + "</body></html>";
     }
 
-    private static String plainText(String html) {
+    static String plainText(String html) {
         return unescape(html.replaceAll("(?is)<(br|/tr|/p|/div|/h[1-6])\\s*/?>", "\n")
                 .replaceAll("(?s)<[^>]+>", " "))
                 .replaceAll("[ \\t]+", " ").replaceAll("\\n\\s*\\n+", "\n").trim();
@@ -404,84 +417,8 @@ public final class ReportService {
         return value instanceof Number n ? n.intValue() : Integer.parseInt(String.valueOf(value));
     }
 
-    /** Emits a minimal valid multi-page PDF 1.4 document with WinAnsi Helvetica text. */
+    /** Delegates plain-text PDF generation to the zero-dependency fallback renderer. */
     static byte[] pdf(String text, String title) throws java.io.IOException {
-        List<List<String>> pages = new ArrayList<>();
-        List<String> current = new ArrayList<>();
-        for (String raw : text.split("\\r?\\n")) {
-            String line = raw.trim();
-            if (line.isEmpty()) continue;
-            while (line.length() > 92) {
-                if (current.size() >= PDF_LINES_PER_PAGE) { pages.add(current); current = new ArrayList<>(); }
-                current.add(line.substring(0, 92));
-                line = line.substring(92);
-            }
-            if (current.size() >= PDF_LINES_PER_PAGE) { pages.add(current); current = new ArrayList<>(); }
-            current.add(line);
-        }
-        if (!current.isEmpty() || pages.isEmpty()) pages.add(current);
-
-        List<byte[]> streams = new ArrayList<>();
-        for (List<String> lines : pages) {
-            StringBuilder content = new StringBuilder("BT /F1 11 Tf 50 795 Td 14 TL\n");
-            for (String line : lines)
-                content.append('(').append(pdfEscape(line)).append(") Tj T*\n");
-            content.append("ET");
-            streams.add(content.toString().getBytes(StandardCharsets.ISO_8859_1));
-        }
-        int catalog = 1, pagesObj = 2, fontObj = 3, infoObj = 4;
-        int objectCount = 4 + 2 * pages.size();
-        StringBuilder kids = new StringBuilder();
-        for (int i = 0; i < pages.size(); i++) {
-            if (i > 0) kids.append(' ');
-            kids.append(5 + 2 * i).append(" 0 R");
-        }
-        // PDF 1.4 binary comment makes the file recognizable to macOS Preview and QuickLook.
-        StringBuilder body = new StringBuilder("%PDF-1.4\n%\u00E2\u00E3\u00CF\u00D3\n");
-        int[] offsets = new int[objectCount + 1];
-        offsets[catalog] = body.length();
-        body.append(catalog).append(" 0 obj\n<< /Type /Catalog /Pages ").append(pagesObj)
-                .append(" 0 R >>\nendobj\n");
-        offsets[pagesObj] = body.length();
-        body.append(pagesObj).append(" 0 obj\n<< /Type /Pages /Kids [").append(kids)
-                .append("] /Count ").append(pages.size()).append(" >>\nendobj\n");
-        offsets[fontObj] = body.length();
-        body.append(fontObj).append(" 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n");
-        offsets[infoObj] = body.length();
-        body.append(infoObj).append(" 0 obj\n<< /Title (").append(pdfEscape(title == null ? "Report" : title))
-                .append(") /Producer (jodoo) >>\nendobj\n");
-        for (int i = 0; i < pages.size(); i++) {
-            int pageId = 5 + 2 * i, contentId = pageId + 1;
-            offsets[pageId] = body.length();
-            body.append(pageId).append(" 0 obj\n<< /Type /Page /Parent ").append(pagesObj)
-                    .append(" 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ")
-                    .append(fontObj).append(" 0 R >> >> /Contents ").append(contentId)
-                    .append(" 0 R >>\nendobj\n");
-            byte[] stream = streams.get(i);
-            offsets[contentId] = body.length();
-            body.append(contentId).append(" 0 obj\n<< /Length ").append(stream.length)
-                    .append(" >>\nstream\n")
-                    .append(new String(stream, StandardCharsets.ISO_8859_1))
-                    .append("\nendstream\nendobj\n");
-        }
-        int xref = body.length();
-        body.append("xref\n0 ").append(objectCount + 1).append("\n0000000000 65535 f \n");
-        for (int i = 1; i <= objectCount; i++)
-            body.append(String.format(java.util.Locale.ROOT, "%010d 00000 n \n", offsets[i]));
-        body.append("trailer\n<< /Size ").append(objectCount + 1)
-                .append(" /Root ").append(catalog).append(" 0 R /Info ").append(infoObj)
-                .append(" 0 R >>\nstartxref\n")
-                .append(xref).append("\n%%EOF\n");
-        return body.toString().getBytes(StandardCharsets.ISO_8859_1);
-    }
-
-    private static String pdfEscape(String line) {
-        StringBuilder out = new StringBuilder();
-        for (int i = 0; i < line.length(); i++) {
-            char c = line.charAt(i);
-            if (c == '\\' || c == '(' || c == ')') out.append('\\').append(c);
-            else out.append(c < 32 || c > 126 ? '?' : c);
-        }
-        return out.toString();
+        return MinimalJdkPdfRenderer.render(text, title);
     }
 }

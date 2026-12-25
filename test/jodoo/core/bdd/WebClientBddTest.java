@@ -26,6 +26,10 @@ import jodoo.core.ir.AclService;
 import jodoo.core.ir.IrAdmin;
 import jodoo.core.ir.IrDefs;
 import jodoo.core.ir.MenuService;
+import jodoo.core.ir.PdfPageFormat;
+import jodoo.core.ir.PdfRenderer;
+import jodoo.core.ir.WkHtmlToPdfRenderer;
+import jodoo.core.integration.Neutralization;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.MetaModelDefs;
 import jodoo.core.module.AddonPackage;
@@ -2249,6 +2253,7 @@ public class WebClientBddTest {
     /** Installs a QWeb template and a bound ir.actions.report over real partner rows. */
     private void reportFixtures() throws Exception {
         partnerFixtures();
+        setPdfRenderer(PdfRenderer.JDK_MINIMAL);
         String arch = "<t><h1>Partners</h1><table><tbody>"
                 + "<t t-foreach=\"docs\" t-as=\"doc\">"
                 + "<tr t-att-data-id=\"doc.id\"><td t-esc=\"doc.name\"/>"
@@ -2382,6 +2387,7 @@ public class WebClientBddTest {
     @Test("Given a QWeb report with more than one page of lines; when I render PDF; then every xref offset, stream length and page count is valid")
     public void irActionsReportMultiPagePdfIsValid() throws Exception {
         partnerFixtures();
+        setPdfRenderer(PdfRenderer.JDK_MINIMAL);
         StringBuilder arch = new StringBuilder("<t>");
         for (int i = 0; i < 130; i++) arch.append("<p>Report line ").append(i).append("</p>");
         arch.append("</t>");
@@ -2398,6 +2404,18 @@ public class WebClientBddTest {
         assertValidPdf(r.bytes(), 3);
         isTrue(new String(r.bytes(), java.nio.charset.StandardCharsets.ISO_8859_1)
                 .contains("(Report line 129) Tj"));
+    }
+
+    private void setPdfRenderer(String value) throws Exception {
+        List<Map<String, Object>> rows = root.searchRead(IrDefs.IR_CONFIG_PARAMETER,
+                List.of(List.of("key", "=", PdfRenderer.PARAMETER)), List.of());
+        if (rows.isEmpty()) {
+            IrAdmin.validateAndCreate(root, IrDefs.IR_CONFIG_PARAMETER,
+                    Map.of("key", PdfRenderer.PARAMETER, "value", value));
+        } else {
+            IrAdmin.validateAndWrite(root, IrDefs.IR_CONFIG_PARAMETER,
+                    List.of(((Number) rows.get(0).get("id")).intValue()), Map.of("value", value));
+        }
     }
 
     private static void assertValidPdf(byte[] bytes, int expectedPages) {
@@ -2435,6 +2453,121 @@ public class WebClientBddTest {
             int b = bytes[i] & 0xFF;
             boolean binaryComment = i >= 10 && i <= 13;
             isTrue(binaryComment || b <= 126, "PDF must stay ASCII-safe outside the binary comment");
+        }
+    }
+
+    @Test("Given report.pdf.renderer and neutralization; when the PDF renderer is resolved; then Odoo wkhtmltopdf is preferred only when allowed and available")
+    public void pdfRendererResolutionFollowsSettingAndNeutralization() throws Exception {
+        partnerFixtures();
+        eq(PdfRenderer.setting(root), PdfRenderer.AUTO);
+        setPdfRenderer(PdfRenderer.JDK_MINIMAL);
+        eq(PdfRenderer.resolve(root).name(), PdfRenderer.JDK_MINIMAL);
+        setPdfRenderer("unknown-engine");
+        eq(PdfRenderer.setting(root), PdfRenderer.AUTO);
+        setPdfRenderer(PdfRenderer.AUTO);
+        boolean engine = new WkHtmlToPdfRenderer().available();
+        eq(PdfRenderer.resolve(root).name(),
+                engine ? PdfRenderer.WKHTMLTOPDF : PdfRenderer.JDK_MINIMAL);
+        Neutralization.setNeutralized(root, true, "bdd");
+        eq(PdfRenderer.resolve(root).name(), PdfRenderer.JDK_MINIMAL);
+        Neutralization.setNeutralized(root, false, "bdd");
+        try {
+            WkHtmlToPdfRenderer.setExecutable("/nonexistent/jodoo-wkhtmltopdf-bdd");
+            setPdfRenderer(PdfRenderer.WKHTMLTOPDF);
+            PdfRenderer.resolve(root);
+            throw new AssertionError("explicit wkhtmltopdf setting must fail when executable is missing");
+        } catch (IllegalStateException expected) {
+            isTrue(expected.getMessage().contains("unavailable"),
+                    "expected unavailable diagnostic: " + expected.getMessage());
+        } finally {
+            WkHtmlToPdfRenderer.setExecutable(null);
+        }
+    }
+
+    @Test("Given a paperformat and CSS page-break rules; when wkhtmltopdf renders the QWeb report; then layout, header/footer and pagination are honoured")
+    public void wkhtmltopdfRendererHonoursCssLayoutAndPaperFormat() throws Exception {
+        partnerFixtures();
+        setPdfRenderer(PdfRenderer.WKHTMLTOPDF);
+        WkHtmlToPdfRenderer renderer = new WkHtmlToPdfRenderer();
+        if (!renderer.available()) {
+            isTrue(!renderer.available(), "no engine configured in this environment");
+            return;
+        }
+        Map<String, Object> formatVals = new LinkedHashMap<>();
+        formatVals.put("name", "Landscape A5");
+        formatVals.put("format", "A5");
+        formatVals.put("orientation", "Landscape");
+        formatVals.put("margin_top", 12.0);
+        formatVals.put("margin_bottom", 12.0);
+        formatVals.put("margin_left", 12.0);
+        formatVals.put("margin_right", 12.0);
+        formatVals.put("display_header", true);
+        formatVals.put("header", "Company Header");
+        formatVals.put("display_footer", true);
+        formatVals.put("footer", "Page [page] of [toPage]");
+        formatVals.put("print_background", true);
+        int paper = IrAdmin.validateAndCreate(root, IrDefs.REPORT_PAPERFORMAT, formatVals);
+        String arch = "<t><style>@media print{.page-break{page-break-before:always}}"
+                + "table{width:100%}td{width:50%}</style>"
+                + "<h1>First Page</h1><table><tr><td>Alpha Cell</td><td>Beta Cell</td></tr></table>"
+                + "<div class=\"page-break\"/><h1>Second Page</h1></t>";
+        IrAdmin.validateAndCreate(root, IrDefs.IR_UI_VIEW,
+                Map.of("name", "CSS Report", "key", "web.css_report",
+                        "model", ResDefs.RES_PARTNER, "type", "qweb", "mode", "primary",
+                        "arch", arch));
+        IrAdmin.validateAndCreate(root, IrDefs.IR_ACTIONS_REPORT,
+                Map.of("name", "CSS PDF", "model", ResDefs.RES_PARTNER,
+                        "report_name", "web.css_report", "report_type", "qweb-pdf",
+                        "paperformat_id", paper));
+        WebApp.Response r = getUrl("/report/pdf/web.css_report?ids=" + partnerA + "&uid=1");
+        eq(r.status(), 200);
+        eq(r.contentType(), "application/pdf");
+        String pdf = new String(r.bytes(), java.nio.charset.StandardCharsets.ISO_8859_1);
+        isTrue(pdf.startsWith("%PDF-1.4") && pdf.trim().endsWith("%%EOF"), "invalid PDF envelope");
+        isTrue(pdf.contains("/MediaBox [0 0 595 420]"), "A5 Landscape paperformat was not applied");
+        String text = externalPdfText(r.bytes());
+        if (text != null) {
+            isTrue(text.contains("Company Header"), "missing paperformat header: " + text);
+            isTrue(text.contains("First Page") && text.contains("Second Page"),
+                    "CSS page-break did not produce two pages: " + text);
+            isTrue(text.contains("Alpha Cell") && text.contains("Beta Cell"),
+                    "table layout was not rendered: " + text);
+            isTrue(text.contains("Page 1 of 2") && text.contains("Page 2 of 2"),
+                    "missing per-page footer numbering: " + text);
+        }
+    }
+
+    @Test("Given hostile paperformat values; when a PdfPageFormat is resolved; then geometry and header text stay bounded")
+    public void paperformatRejectsHostileGeometry() {
+        PdfPageFormat fmt = PdfPageFormat.from(Map.of(
+                "format", "../../etc/passwd", "orientation", "landscape",
+                "margin_top", 999999, "margin_bottom", -5,
+                "margin_left", "12.5", "margin_right", "not-a-number",
+                "display_header", true, "header", "<script>alert(1)</script>"));
+        eq(fmt.pageSize(), "A4");
+        eq(fmt.orientation(), "Landscape");
+        eq(fmt.marginTop(), 10.0);
+        eq(fmt.marginBottom(), 10.0);
+        eq(fmt.marginLeft(), 12.5);
+        eq(fmt.marginRight(), 10.0);
+        isTrue(!fmt.headerText().contains("<script>"), "header markup must be stripped");
+    }
+
+    /** Extracts text with poppler when available; returns null in minimal environments. */
+    private static String externalPdfText(byte[] pdf) {
+        try {
+            Process p = new ProcessBuilder("pdftotext", "-", "-").start();
+            try (java.io.OutputStream out = p.getOutputStream()) {
+                out.write(pdf);
+            } catch (java.io.IOException ignored) {
+                // Fall through to waitFor and treat failure as unavailable.
+            }
+            String text = new String(p.getInputStream().readAllBytes(),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            return p.waitFor(15, java.util.concurrent.TimeUnit.SECONDS) && p.exitValue() == 0
+                    ? text : null;
+        } catch (Exception unavailable) {
+            return null;
         }
     }
 

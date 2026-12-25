@@ -25,6 +25,7 @@ public final class IrDefs {
     public static final String IR_ACTIONS_CLIENT = "ir.actions.client";
     public static final String IR_ACTIONS_SERVER = "ir.actions.server";
     public static final String IR_ACTIONS_REPORT = "ir.actions.report";
+    public static final String REPORT_PAPERFORMAT = "report.paperformat";
     public static final String IR_ACTIONS_TODO = "ir.actions.todo";
     public static final String IR_ATTACHMENT = "ir.attachment";
     public static final String IR_CONFIG_PARAMETER = "ir.config_parameter";
@@ -44,7 +45,8 @@ public final class IrDefs {
     public static List<String> names() {
         return List.of(IR_UI_VIEW, IR_UI_MENU, IR_ACTIONS_ACTIONS, IR_ACTIONS_ACT_WINDOW,
                 IR_ACTIONS_ACT_WINDOW_VIEW, IR_ACTIONS_ACT_WINDOW_CLOSE, IR_ACTIONS_ACT_URL,
-                IR_ACTIONS_CLIENT, IR_ACTIONS_SERVER, IR_ACTIONS_REPORT, IR_ACTIONS_TODO,
+                IR_ACTIONS_CLIENT, IR_ACTIONS_SERVER, IR_ACTIONS_REPORT, REPORT_PAPERFORMAT,
+                IR_ACTIONS_TODO,
                 IR_ATTACHMENT, IR_CONFIG_PARAMETER, IR_NEUTRALIZATION_LOG, IR_MESSAGE_DELIVERY);
     }
 
@@ -62,6 +64,7 @@ public final class IrDefs {
         out.add(client());
         out.add(server());
         out.add(report());
+        out.add(paperformat());
         out.add(todo());
         out.add(attachment());
         out.add(configParameter());
@@ -257,6 +260,31 @@ public final class IrDefs {
                 .field(FieldDef.of("attachment_use", FieldType.BOOLEAN).defaultValue(false).build())
                 .field(FieldDef.of("multi", FieldType.BOOLEAN).defaultValue(false).build())
                 .field(FieldDef.of("domain", FieldType.TEXT).build())
+                .field(FieldDef.of("paperformat_id", FieldType.MANY2ONE)
+                        .comodel(REPORT_PAPERFORMAT).build())
+                .build();
+    }
+
+    /** Odoo-style {@code report.paperformat}: page geometry and header/footer for PDF output. */
+    private static ModelDef paperformat() {
+        return ModelDef.define("base", REPORT_PAPERFORMAT)
+                .recName("name")
+                .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("format", FieldType.SELECTION)
+                        .selection("A3", "A4", "A5", "Letter", "Legal", "Tabloid")
+                        .defaultValue("A4").build())
+                .field(FieldDef.of("orientation", FieldType.SELECTION)
+                        .selection("Portrait", "Landscape").defaultValue("Portrait").build())
+                .field(FieldDef.of("margin_top", FieldType.FLOAT).defaultValue(10.0).build())
+                .field(FieldDef.of("margin_bottom", FieldType.FLOAT).defaultValue(10.0).build())
+                .field(FieldDef.of("margin_left", FieldType.FLOAT).defaultValue(10.0).build())
+                .field(FieldDef.of("margin_right", FieldType.FLOAT).defaultValue(10.0).build())
+                .field(FieldDef.of("header_spacing", FieldType.FLOAT).defaultValue(3.0).build())
+                .field(FieldDef.of("display_header", FieldType.BOOLEAN).defaultValue(false).build())
+                .field(FieldDef.of("display_footer", FieldType.BOOLEAN).defaultValue(false).build())
+                .field(FieldDef.of("header", FieldType.CHAR).build())
+                .field(FieldDef.of("footer", FieldType.CHAR).build())
+                .field(FieldDef.of("print_background", FieldType.BOOLEAN).defaultValue(false).build())
                 .build();
     }
 

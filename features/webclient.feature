@@ -623,3 +623,18 @@ Feature: Web application module and complete webclient protocol
     Given a QWeb report with more than one page of lines
     When I render PDF
     Then every xref offset, stream length and page count is valid
+
+  Scenario: PDF renderer resolution follows report.pdf.renderer and neutralization
+    Given report.pdf.renderer and neutralization
+    When the PDF renderer is resolved
+    Then Odoo wkhtmltopdf is preferred only when allowed and available
+
+  Scenario: wkhtmltopdf honours CSS layout, paperformat and pagination
+    Given a paperformat and CSS page-break rules
+    When wkhtmltopdf renders the QWeb report
+    Then layout, header/footer and pagination are honoured
+
+  Scenario: Hostile paperformat values stay bounded
+    Given hostile paperformat values
+    When a PdfPageFormat is resolved
+    Then geometry and header text stay bounded
