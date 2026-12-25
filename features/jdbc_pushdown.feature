@@ -64,3 +64,11 @@ Feature: JDBC prefix-domain query pushdown
     Given a JDBC store with 40 items
     When I count exact and widening domains
     Then exact domains use one parameterised SQL COUNT, widening domains fall back to candidate evaluation, and both match an in-memory store
+
+  Scenario: Dot-path expression ordering is pushed into correlated SQL ORDER BY subqueries
+    Given a JDBC store with sale orders, order lines and partners
+    When I search with one-hop and two-hop dot-path order terms
+    Then the candidate SQL contains correlated scalar subqueries in ORDER BY with bound model and field parameters
+    And no LIMIT clause is pushed for dot-path ordering
+    And no whole-model row scan is executed
+    And the results match an in-memory store

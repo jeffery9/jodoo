@@ -1228,7 +1228,8 @@ public final class Env implements Reader, CallContext {
         }
         if (spec != null) {
             List<Store.OrderBy> order = pushdownOrder(model, q);
-            boolean exact = spec.exact() && order.size() == q.orderTerms().size();
+            boolean exact = spec.exact() && order.size() == q.orderTerms().size()
+                    && order.stream().allMatch((Store.OrderBy o) -> o.path().isEmpty());
             // Record rules are always evaluated again in Java; keep LIMIT off when
             // rules apply so an unexpected rule domain can never drop visible rows.
             Integer limit = allowPaging && exact && rule.isEmpty() ? q.limit : null;
@@ -1272,7 +1273,10 @@ public final class Env implements Reader, CallContext {
         List<Store.OrderBy> out = new ArrayList<>();
         for (Query.OrderTerm t : q.orderTerms()) {
             String path = t.path();
-            if (path.indexOf('.') >= 0) return List.of();
+            if (path.indexOf('.') >= 0) {
+                Store.OrderBy dotted = Domain.dotPathOrder(sudo(), model, path, t.desc());
+                return dotted == null ? List.of() : List.of(dotted);
+            }
             if ("id".equals(path)) {
                 out.add(new Store.OrderBy("id", t.desc(), true));
                 continue;

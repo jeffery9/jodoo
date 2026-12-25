@@ -475,7 +475,7 @@ public final class FakeJdbc {
             int[] cursor = { orderParam };
             int result = 0;
             for (String term : terms) {
-                result = compareOrder(term, params, cursor, a, b);
+                result = compareOrder(term, params, cursor, db, tx, a, b);
                 if (result != 0) break;
             }
             return result != 0 ? result : Integer.compare(a.getKey(), b.getKey());
@@ -515,11 +515,35 @@ public final class FakeJdbc {
     }
 
     private static int compareOrder(String term, Object[] params, int[] cursor,
+                                    Database db, TxState tx,
                                     Map.Entry<Integer, Map<String, Object>> a,
                                     Map.Entry<Integer, Map<String, Object>> b) {
         boolean desc = term.contains(" DESC");
         int descending = desc ? -1 : 1;
         if (term.startsWith("id ")) return Integer.compare(a.getKey(), b.getKey()) * descending;
+        if (term.startsWith("(SELECT ")) {
+            boolean numeric = term.contains("CASE WHEN");
+            String field = str(params[cursor[0]++]);
+            if (numeric) cursor[0] += 6;
+            int hops = 0;
+            int from = term.indexOf(" FROM jodoo_record");
+            for (int i = from; i < term.length(); i++) if (term.startsWith(".model = ?", i)) hops++;
+            Map<String, Object> ra = a.getValue(), rb = b.getValue();
+            for (int i = 0; i < hops; i++) {
+                String comodel = str(params[cursor[0]++]);
+                String hop = str(params[cursor[0]++]);
+                ra = resolveHop(db, tx, comodel, ra, hop);
+                rb = resolveHop(db, tx, comodel, rb, hop);
+            }
+            Object va = ra == null ? null : ra.get(field);
+            Object vb = rb == null ? null : rb.get(field);
+            if (va == null && vb == null) return 0;
+            if (va == null) return 1;
+            if (vb == null) return -1;
+            return (numeric
+                    ? Double.compare(jodoo.core.expr.Values.num(va), jodoo.core.expr.Values.num(vb))
+                    : textValue(va).compareTo(textValue(vb))) * descending;
+        }
         if (term.startsWith("(data::jsonb ->> ?) COLLATE")) {
             String field = str(params[cursor[0]++]);
             String va = textValue(a.getValue().get(field));
@@ -541,6 +565,18 @@ public final class FakeJdbc {
                     jodoo.core.expr.Values.num(vb)) * descending;
         }
         throw new IllegalStateException("unsupported candidate order: " + term);
+    }
+
+    private static Map<String, Object> resolveHop(Database db, TxState tx, String comodel,
+                                                  Map<String, Object> row, String hop) {
+        if (row == null) return null;
+        Object id = row.get(hop);
+        if (id == null) return null;
+        int target;
+        try { target = (int) Double.parseDouble(String.valueOf(id)); }
+        catch (NumberFormatException e) { return null; }
+        String data = visibleTable(db, tx, comodel).get(target);
+        return data == null ? null : jodoo.core.store.Json.object(data);
     }
 
     private static String textValue(Object v) {

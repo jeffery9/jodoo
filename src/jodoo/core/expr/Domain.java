@@ -554,6 +554,43 @@ public final class Domain {
                         false, List.copyOf(path), List.copyOf(comodels));
     }
 
+    /**
+     * Resolves a dotted order path over stored {@code many2one} hops into a
+     * correlated-subquery ORDER BY term; returns {@code null} when the path is
+     * not a stored local scalar expression so Java ordering stays authoritative.
+     */
+    public static Store.OrderBy dotPathOrder(Reader env, String model, String path, boolean desc) {
+        String[] parts = path == null ? new String[0] : path.split("\\.", -1);
+        if (parts.length < 2 || parts.length - 1 > MAX_DOT_HOPS) return null;
+        for (String part : parts) if (part == null || part.isBlank()) return null;
+        List<String> hops = new ArrayList<>();
+        List<String> comodels = new ArrayList<>();
+        Model current = env.model(model);
+        if (current == null) return null;
+        for (int i = 0; i < parts.length - 1; i++) {
+            String hop = parts[i];
+            FieldDef hf = current.fields.get(hop);
+            if (hf == null || hf.type != FieldType.MANY2ONE || hf.comodel == null
+                    || (hf.compute != null && !hf.store) || current.proxyOf(hop) != null)
+                return null;
+            Model next = env.model(hf.comodel);
+            if (next == null) return null;
+            hops.add(hop);
+            comodels.add(hf.comodel);
+            current = next;
+        }
+        String leafField = parts[parts.length - 1];
+        FieldDef f = current.fields.get(leafField);
+        if (f == null || f.type.isRelational() || "id".equals(leafField)
+                || (f.compute != null && !f.store) || current.proxyOf(leafField) != null)
+            return null;
+        boolean numeric = switch (f.type) {
+            case INTEGER, FLOAT, MONETARY, BOOLEAN -> true;
+            default -> false;
+        };
+        return new Store.OrderBy(leafField, desc, numeric, List.copyOf(hops), List.copyOf(comodels));
+    }
+
     /** Bounding-box candidate for a spatial leaf; never exact enough to drive LIMIT pushdown. */
     private static Store.Leaf spatialCandidate(FieldDef f, String op, Object expected) {
         jodoo.core.geo.SpatialOps.Operand operand;

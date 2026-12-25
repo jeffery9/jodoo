@@ -172,8 +172,17 @@ public interface Store {
         }
     }
 
-    /** One ORDER BY term for candidate pushdown; {@code numeric} selects JSONB numeric coercion. */
-    record OrderBy(String field, boolean desc, boolean numeric) {}
+    /**
+     * One ORDER BY term for candidate pushdown; {@code numeric} selects JSONB numeric
+     * coercion. A non-empty {@code path} orders by a stored {@code many2one} expression
+     * via correlated subqueries with bound hop comodels and field names.
+     */
+    record OrderBy(String field, boolean desc, boolean numeric,
+                   List<String> path, List<String> comodels) {
+        public OrderBy(String field, boolean desc, boolean numeric) {
+            this(field, desc, numeric, List.of(), List.of());
+        }
+    }
 
     /**
      * Optional parameterised candidate-id pushdown over a single query instead of

@@ -626,8 +626,10 @@ public final class JdbcStore implements Store {
     }
 
     private static String orderClause(Store.OrderBy term, List<Object> params) {
-        if ("id".equals(term.field())) return "id " + (term.desc() ? "DESC" : "ASC");
+        if ("id".equals(term.field()) && term.path().isEmpty())
+            return "id " + (term.desc() ? "DESC" : "ASC");
         String dir = term.desc() ? "DESC" : "ASC";
+        if (!term.path().isEmpty()) return dotPathOrderClause(term, params);
         if (term.numeric()) {
             params.add(term.field());
             String expr = numExprSql(term.field(), params, "data::jsonb");
@@ -636,6 +638,46 @@ public final class JdbcStore implements Store {
         }
         params.add(term.field());
         return "(data::jsonb ->> ?) COLLATE \"C\" " + dir + " NULLS LAST";
+    }
+
+    /**
+     * Correlated scalar subquery ordering over stored {@code many2one} hops.
+     * All comodel names, hop names and leaf field names are bound parameters.
+     */
+    private static String dotPathOrderClause(Store.OrderBy term, List<Object> params) {
+        List<String> path = term.path();
+        List<String> comodels = term.comodels();
+        if (path.isEmpty() || path.size() > 3 || comodels == null || comodels.size() != path.size()
+                || !validField(term.field())) return null;
+        for (String hop : path) if (!validField(hop)) return null;
+        for (String model : comodels)
+            if (model == null || !model.matches("[a-z][a-z0-9_.]*")) return null;
+        String finalCol = "r" + path.size() + ".data::jsonb";
+        StringBuilder sql = new StringBuilder("(SELECT ");
+        if (term.numeric()) {
+            params.add(term.field());
+            sql.append("(CASE WHEN (").append(finalCol).append(" -> ?) IS NULL THEN NULL ELSE ");
+            sql.append(numExprSql(term.field(), params, finalCol)).append(" END)");
+        } else {
+            params.add(term.field());
+            sql.append('(').append(finalCol).append(" ->> ?)");
+        }
+        sql.append(" FROM jodoo_record r1");
+        for (int i = 1; i < path.size(); i++) sql.append(", jodoo_record r").append(i + 1);
+        sql.append(" WHERE ");
+        String prevCol = "data::jsonb";
+        for (int i = 0; i < path.size(); i++) {
+            String alias = "r" + (i + 1);
+            if (i > 0) sql.append(" AND ");
+            sql.append(alias).append(".model = ? AND ").append(alias)
+                    .append(".id::text = (").append(prevCol).append(" ->> ?)");
+            params.add(comodels.get(i));
+            params.add(path.get(i));
+            prevCol = alias + ".data::jsonb";
+        }
+        sql.append(')');
+        if (!term.numeric()) sql.append(" COLLATE \"C\"");
+        return sql.append(' ').append(term.desc() ? "DESC" : "ASC").append(" NULLS LAST").toString();
     }
 
     private static PredicateSql leafPredicate(Store.Leaf leaf) {
