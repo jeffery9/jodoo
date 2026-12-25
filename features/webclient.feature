@@ -559,3 +559,9 @@ Feature: Web application module and complete webclient protocol
     Then the navbar shows the active application as o_menu_brand beside the nine-dot app switcher
     And menu sections mark the active item with aria-current and render nested submenus that close on Escape
     And the app drawer provides a search filter over applications
+
+  Scenario: Form widgets and SVG views use the Odoo community purple design language
+    Given the webclient source tree and the executable browser application harness
+    When I inspect form widgets, chart and map SVG markup and the stylesheet
+    Then boolean_toggle, priority and color widgets expose Odoo field markup and persist typed values
+    And graph and map views use theme CSS variables instead of hardcoded non-Odoo colours

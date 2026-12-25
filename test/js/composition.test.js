@@ -683,3 +683,55 @@ test("Form arch widget attribute selects the Odoo many2many_tags chip widget", a
   assert.match(box.textContent, /Urgent/);
   assert.equal(box.querySelector('input[type="hidden"]').value, "[4,5]");
 });
+
+test("Odoo form widgets expose boolean_toggle, priority and color pickers with saved values", async () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sandbox.jodooSDK;
+  const runtime = h.sandbox.jodooRuntime;
+  const writes = [];
+  const dataset = {
+    searchRead: () => Promise.resolve({
+      records: [{ id: 7, active: true, priority: 2, color: 3 }], total: 1
+    }),
+    callKw: (model, method, args) => { writes.push([model, method, args]); return Promise.resolve(true); }
+  };
+  const env = {
+    session: { uid: 1, context: () => ({}) },
+    onchange: { run: () => Promise.resolve(null) }, notify: () => {}
+  };
+  const arch = '<form><group><field name="active" widget="boolean_toggle"/>'
+    + '<field name="priority" widget="priority"/><field name="color" widget="color"/></group></form>';
+  const form = new runtime.FormView({
+    model: "todo.task", resId: 7, inline: true, dialog: false,
+    fields: {
+      active: { type: "boolean", string: "Active" },
+      priority: { type: "integer", string: "Priority" },
+      color: { type: "integer", string: "Color" }
+    },
+    irByType: { form: sdk.ArchCompiler.compile(arch, null) },
+    dataset, client: { callKw: dataset.callKw }
+  }, env);
+  form.mount(h.byId("content"));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const root = h.byId("content");
+  const toggle = root.querySelector(".o_boolean_toggle input");
+  assert.ok(toggle && toggle.checked, "boolean_toggle renders a checked Odoo switch");
+  assert.ok(root.querySelector(".o_boolean_toggle .o_switch"), "boolean_toggle renders the switch track");
+  assert.equal(root.querySelectorAll(".o_priority_star").length, 4, "priority defaults to four stars");
+  assert.equal(root.querySelectorAll(".o_priority_star.active").length, 2);
+  assert.equal(root.querySelectorAll(".o_color_dot").length, 12, "color renders the Odoo 12-color palette");
+  assert.equal(root.querySelector('.o_color_dot[data-value="3"]').getAttribute("aria-pressed"), "true");
+
+  root.querySelector('.o_priority_star[data-value="3"]').click();
+  assert.equal(root.querySelector('input[type="hidden"][name="priority"]').value, "3",
+    "clicking a star updates the hidden priority value");
+  root.querySelector('.o_color_dot[data-value="5"]').click();
+  assert.equal(root.querySelector('input[type="hidden"][name="color"]').value, "5",
+    "clicking a color dot updates the hidden color value");
+  form.save();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const update = writes.find((w) => w[1] === "write");
+  assert.ok(update, "saving the form writes the parent record");
+  assert.equal(update[2][1].priority, 3);
+  assert.equal(update[2][1].color, 5);
+});

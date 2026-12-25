@@ -30,15 +30,15 @@
       const max = Math.max(1, ...rows.map((r) => Number(this.aggregateValue(r)) || 0));
       const label = this.search.aggregate === "__count" ? "Count" : this.search.aggregate;
       let svg = '<svg viewBox="0 0 640 260" class="chart" role="img" aria-label="Bar chart">';
-      svg += '<rect x="0" y="0" width="640" height="260" fill="#FFFFFF"/>';
+      svg += '<rect x="0" y="0" width="640" height="260" fill="var(--surface)"/>';
       const width = rows.length ? Math.floor(560 / rows.length) : 560;
       rows.forEach((r, i) => {
         const value = Number(this.aggregateValue(r)) || 0;
         const h = Math.round((value / max) * 180);
         const key = groups.map((g) => this.groupLabel(g, r[g])).join(" / ");
-        svg += '<rect x="' + (40 + i * width + 6) + '" y="' + (210 - h)
-          + '" width="' + Math.max(8, width - 12) + '" height="' + h + '" fill="#2563EB"/>';
-        svg += '<text x="' + (40 + i * width + 8) + '" y="235" font-size="11">'
+        svg += '<rect class="o_graph_bar" x="' + (40 + i * width + 6) + '" y="' + (210 - h)
+          + '" width="' + Math.max(8, width - 12) + '" height="' + h + '" fill="var(--odoo-purple)"/>';
+        svg += '<text x="' + (40 + i * width + 8) + '" y="235" font-size="11" fill="var(--muted)">'
           + escapeHtml(key.slice(0, 12)) + "</text>";
       });
       svg += "</svg>";

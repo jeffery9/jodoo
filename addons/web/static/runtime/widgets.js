@@ -176,6 +176,57 @@
   register("many2many", { html: x2manyHtml, read: (el) => parseIds(el.value) });
   register("many2many_tags", { html: x2manyHtml, read: (el) => parseIds(el.value) });
 
+  /** Odoo boolean_toggle switch widget. */
+  register("boolean_toggle", {
+    html(name, meta, value, ro, req, placeholder, options) {
+      const checked = value === true || value === "true" || value === 1;
+      return '<label class="o_boolean_toggle' + (ro ? " disabled" : "") + '">'
+        + '<input type="checkbox" name="' + escapeHtml(name) + '"' + actionAttr(options)
+        + (checked ? " checked" : "") + ro + '>'
+        + '<span class="o_switch" aria-hidden="true"></span></label>';
+    },
+    read(el) { return el.checked; }
+  });
+
+  /** Odoo star priority widget backed by a bounded integer value. */
+  register("priority", {
+    html(name, meta, value, ro, req, placeholder, options) {
+      const max = Math.max(1, Math.min(10, Number(meta.priority) || 4));
+      const current = Math.max(0, Math.min(max, Number(value) || 0));
+      let stars = "";
+      for (let i = 1; i <= max; i++)
+        stars += '<button type="button" class="o_priority_star'
+          + (i <= current ? " active" : "") + '" data-action="priority-set" data-field="'
+          + escapeHtml(name) + '" data-value="' + i + '"' + (ro ? " disabled" : "")
+          + ' aria-label="Priority ' + i + '" aria-pressed="'
+          + (i <= current ? "true" : "false") + '">\u2605</button>';
+      return '<div class="o_priority" data-priority="' + escapeHtml(name) + '">' + stars
+        + '<input type="hidden" name="' + escapeHtml(name) + '" data-action="field-change"'
+        + ' value="' + current + '"></div>';
+    },
+    read(el) { return Number(el.value) || 0; }
+  });
+
+  /** Odoo 12-color integer palette picker widget. */
+  const COLOR_PALETTE = ["#FFFFFF", "#F0B429", "#E86F51", "#F18EAA", "#B45AAF", "#8C75D2",
+    "#5C8DD6", "#4FB3A3", "#58B96C", "#A2B86B", "#8D6E63", "#7C7B7A"];
+  register("color", {
+    html(name, meta, value, ro, req, placeholder, options) {
+      const current = Math.max(0, Math.min(COLOR_PALETTE.length - 1, Number(value) || 0));
+      let dots = "";
+      for (let i = 0; i < COLOR_PALETTE.length; i++)
+        dots += '<button type="button" class="o_color_dot' + (i === current ? " active" : "") + '"'
+          + ' data-action="color-set" data-field="' + escapeHtml(name) + '" data-value="' + i + '"'
+          + ' style="background:' + COLOR_PALETTE[i] + '"' + (ro ? " disabled" : "")
+          + ' aria-label="Color ' + i + '" aria-pressed="'
+          + (i === current ? "true" : "false") + '"></button>';
+      return '<div class="o_color_picker" data-color="' + escapeHtml(name) + '">' + dots
+        + '<input type="hidden" name="' + escapeHtml(name) + '" data-action="field-change"'
+        + ' value="' + current + '"></div>';
+    },
+    read(el) { return Number(el.value) || 0; }
+  });
+
   /* --- OWCS §13.1 field_format_registry: canonical formatter exports and 22 keys --- */
   const formatters = Object.create(null);
 

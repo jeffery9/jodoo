@@ -440,6 +440,16 @@
         this.loadRelationalOptions();
         return;
       }
+      if (action === "priority-set" || action === "color-set") {
+        const box = target.closest ? target.closest(action === "priority-set" ? ".o_priority" : ".o_color_picker") : null;
+        const hidden = box && box.querySelector('input[type="hidden"][name]');
+        if (!hidden) return;
+        const value = Number(target.dataset.value);
+        hidden.value = String(action === "priority-set" && Number(hidden.value) === value ? 0 : value);
+        this.onAction("field-change", event, hidden);
+        this.render();
+        return;
+      }
       if (action === "cancel") return this.close();
       if (action === "save") return this.save();
       if (action === "delete") {

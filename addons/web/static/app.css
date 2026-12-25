@@ -237,6 +237,24 @@ th[data-sort]:hover{color:var(--accent-ink)}
 .field input,.field textarea,.field select{padding:6px 9px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);font-size:13px}
 .field input:focus,.field textarea:focus,.field select:focus{border-color:var(--odoo-purple);outline:none}
 .field input:disabled,.field select:disabled,.field textarea:disabled{background:var(--surface-alt);color:var(--muted)}
+/* Odoo form widgets: boolean_toggle switch, priority stars and 12-color palette */
+.o_boolean_toggle{position:relative;display:inline-flex;align-items:center;min-height:22px;cursor:pointer}
+.o_boolean_toggle input{position:absolute;width:1px;height:1px;margin:0;padding:0;border:0;opacity:0}
+.o_switch{display:inline-block;width:34px;height:18px;border-radius:9px;background:var(--border);position:relative;transition:background .15s ease}
+.o_switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--surface);box-shadow:var(--shadow);transition:transform .15s ease}
+.o_boolean_toggle input:checked+.o_switch{background:var(--odoo-purple)}
+.o_boolean_toggle input:checked+.o_switch::after{transform:translateX(16px)}
+.o_boolean_toggle input:focus-visible+.o_switch{outline:2px solid var(--odoo-purple);outline-offset:2px}
+.o_boolean_toggle.disabled,.o_boolean_toggle input:disabled+.o_switch{opacity:.55;cursor:default}
+.o_priority{display:inline-flex;align-items:center;gap:1px}
+.o_priority_star{border:0;background:transparent;color:var(--border);font-size:17px;line-height:1;padding:0 2px;cursor:pointer}
+.o_priority_star.active,.o_priority_star:hover:not(:disabled){color:var(--odoo-gold)}
+.o_priority_star:disabled{cursor:default;opacity:.7}
+.o_color_picker{display:inline-flex;flex-wrap:wrap;gap:4px;max-width:220px}
+.o_color_dot{width:18px;height:18px;border:1px solid var(--border);border-radius:3px;padding:0;cursor:pointer}
+.o_color_dot:hover:not(:disabled){outline:1px solid var(--odoo-purple);outline-offset:1px}
+.o_color_dot.active{outline:2px solid var(--odoo-purple);outline-offset:1px;box-shadow:0 0 0 1px var(--surface) inset}
+.o_color_dot:disabled{cursor:default;opacity:.75}
 .card-meta{font-size:11px;color:var(--muted);margin-top:3px}
 .o_form_sheet{padding:4px 0}
 .o_form_sheet_container{padding:0 0 24px;background:var(--bg)}
@@ -302,6 +320,8 @@ th[data-sort]:hover{color:var(--accent-ink)}
 .empty-state strong{color:var(--ink);font-size:15px}
 .empty-state p{margin:0;font-size:13px}
 .chart{display:block;width:100%;max-width:640px;height:auto;border:1px solid var(--border);border-radius:var(--radius)}
+.o_graph_bar{transition:fill .15s ease}
+.o_graph_bar:hover{fill:var(--odoo-purple-dark)}
 .calendar{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:6px}
 .day{min-height:80px;border:1px solid var(--border);border-radius:var(--radius);padding:6px;background:var(--panel)}
 .day span{font-size:12px;font-weight:700;color:var(--muted)}

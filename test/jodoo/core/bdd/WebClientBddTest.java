@@ -2049,6 +2049,34 @@ public class WebClientBddTest {
                 "browser suite must lock active menu and brand in the booted shell");
     }
 
+    @Test("Given the webclient source tree and the executable browser application harness; when I inspect form widgets, chart and map SVG markup and the stylesheet; then boolean_toggle, priority and color widgets expose Odoo field markup and persist typed values, and graph and map views use theme CSS variables instead of hardcoded non-Odoo colours")
+    public void odooWidgetAndThemeAlignment() throws Exception {
+        String widgets = get("/web/runtime/widgets.js", null).body();
+        for (String token : List.of("register(\"boolean_toggle\"", "register(\"priority\"",
+                "register(\"color\"", "o_boolean_toggle", "o_switch", "o_priority_star",
+                "o_color_picker", "o_color_dot", "COLOR_PALETTE"))
+            isTrue(widgets.contains(token), "missing Odoo widget: " + token);
+        String form = get("/web/runtime/form-view.js", null).body();
+        isTrue(form.contains("priority-set") && form.contains("color-set"),
+                "form view must handle priority and color widget actions");
+        String css = get("/web/app.css", null).body();
+        for (String token : List.of(".o_boolean_toggle input:checked+.o_switch{",
+                ".o_switch::after{", ".o_priority_star.active", ".o_color_dot.active",
+                ".o_graph_bar:hover{"))
+            isTrue(css.contains(token), "missing Odoo widget style: " + token);
+        String chart = get("/web/runtime/chart-view.js", null).body();
+        isTrue(chart.contains("o_graph_bar") && chart.contains("fill=\"var(--odoo-purple)\"")
+                && !chart.contains("#2563EB"),
+                "graph view must use Odoo theme variables instead of hardcoded blue");
+        String map = get("/web/runtime/map-view.js", null).body();
+        isTrue(map.contains("var(--odoo-purple-soft)") && map.contains("var(--surface-alt)")
+                && map.contains("stroke=\"var(--odoo-purple)\"") && !map.contains("#2563EB"),
+                "map view must use Odoo theme variables instead of hardcoded blue");
+        String composition = Files.readString(Path.of("test/js/composition.test.js"));
+        isTrue(composition.contains("Odoo form widgets expose boolean_toggle, priority and color pickers with saved values"),
+                "browser suite must lock Odoo form widgets and persisted values");
+    }
+
     private static void irFieldNames(Map<String, Object> node, List<String> out) {
         @SuppressWarnings("unchecked")
         Map<String, Object> attrs = (Map<String, Object>) node.get("attrs");

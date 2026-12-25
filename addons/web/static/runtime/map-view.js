@@ -118,19 +118,19 @@
       const bounds = { minX, minY, maxX, maxY };
       const width = 640, height = 360;
       let svg = '<svg viewBox="0 0 ' + width + " " + height + '" class="map-view" role="img" aria-label="Map view">';
-      svg += '<rect x="0" y="0" width="' + width + '" height="' + height + '" fill="#F5F8FA"/>';
+      svg += '<rect x="0" y="0" width="' + width + '" height="' + height + '" fill="var(--surface-alt)"/>';
       for (let x = 40; x < width; x += 80)
-        svg += '<line x1="' + x + '" y1="0" x2="' + x + '" y2="' + height + '" stroke="#E4E9EE"/>';
+        svg += '<line x1="' + x + '" y1="0" x2="' + x + '" y2="' + height + '" stroke="var(--border)"/>';
       for (let y = 40; y < height; y += 80)
-        svg += '<line x1="0" y1="' + y + '" x2="' + width + '" y2="' + y + '" stroke="#E4E9EE"/>';
+        svg += '<line x1="0" y1="' + y + '" x2="' + width + '" y2="' + y + '" stroke="var(--border)"/>';
       for (const item of items) {
         const shape = projected(item.geom, bounds, width, height);
-        const fill = item.geom.kind === "polygon" ? "rgba(37, 99, 235, 0.22)" : "none";
+        const fill = item.geom.kind === "polygon" ? "var(--odoo-purple-soft)" : "none";
         for (const d of shape.paths)
-          svg += '<path d="' + escapeHtml(d) + '" fill="' + fill + '" stroke="#2563EB" stroke-width="2"/>';
+          svg += '<path d="' + escapeHtml(d) + '" fill="' + fill + '" stroke="var(--odoo-purple)" stroke-width="2"/>';
         if (item.geom.kind === "point" || item.geom.kind === "multipoint")
           svg += '<circle cx="' + shape.center[0].toFixed(2) + '" cy="' + shape.center[1].toFixed(2)
-            + '" r="5" fill="#2563EB"/>';
+            + '" r="5" fill="var(--odoo-purple)"/>';
         const title = item.record[opt.nameField] || ("#" + item.record.id);
         svg += '<title>' + escapeHtml(title) + "</title>";
       }
