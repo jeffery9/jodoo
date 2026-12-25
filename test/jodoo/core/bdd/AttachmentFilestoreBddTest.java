@@ -163,4 +163,21 @@ public class AttachmentFilestoreBddTest {
                 || res.headers().get("Content-Disposition").contains("\"bad\""));
         eq(new String(res.bytes(), StandardCharsets.UTF_8), "<script>alert(1)</script>");
     }
+
+    @Test("Given a private attachment with an access token; when I request /web/content with valid, wrong, blank or missing tokens; then only the exact token grants access")
+    public void accessTokenRejectsWrongAndBlankValues() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = r.env();
+        int id = AttachmentServing.upload(e, "secret.txt", null, null,
+                "secret".getBytes(StandardCharsets.UTF_8), "text/plain", null);
+        e.write(IrDefs.IR_ATTACHMENT, List.of(id), Map.of("access_token", "s3cr3t-t0ken"));
+        WebApp web = app(r.mgr(), r.store(), null);
+        WebApp.Response ok = web.handle("GET", "/web/content/" + id,
+                "uid=0&token=s3cr3t-t0ken", null);
+        eq(ok.status(), 200);
+        eq(new String(ok.bytes(), StandardCharsets.UTF_8), "secret");
+        eq(web.handle("GET", "/web/content/" + id, "uid=0&token=s3cr3t-t0ke", null).status(), 403);
+        eq(web.handle("GET", "/web/content/" + id, "uid=0&token=", null).status(), 403);
+        eq(web.handle("GET", "/web/content/" + id, "uid=0", null).status(), 403);
+    }
 }

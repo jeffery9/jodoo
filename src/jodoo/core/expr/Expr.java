@@ -24,8 +24,10 @@ public final class Expr {
     }
 
     private static final class Parser {
+        private static final int MAX_DEPTH = 128;
         private final List<String> tok = new ArrayList<>();
         private int p = 0;
+        private int depth = 0;
 
         Parser(String s) {
             int i = 0;
@@ -67,15 +69,22 @@ public final class Expr {
         private String next() { return tok.get(p++); }
         private boolean eat(String s) { if (peek().equals(s)) { p++; return true; } return false; }
         private boolean eatWord(String w) { if (peek().equals("ID:" + w)) { p++; return true; } return false; }
+        private void enter() {
+            if (++depth > MAX_DEPTH) throw new IllegalArgumentException("expression nesting too deep");
+        }
+        private void exit() { depth--; }
 
         Node parseOr() {
-            Node left = parseAnd();
-            while (eatWord("or") || eat("||")) {
-                Node r = parseAnd();
-                Node l = left;
-                left = (env, m, id) -> Values.bool(l.eval(env, m, id)) || Values.bool(r.eval(env, m, id));
-            }
-            return left;
+            enter();
+            try {
+                Node left = parseAnd();
+                while (eatWord("or") || eat("||")) {
+                    Node r = parseAnd();
+                    Node l = left;
+                    left = (env, m, id) -> Values.bool(l.eval(env, m, id)) || Values.bool(r.eval(env, m, id));
+                }
+                return left;
+            } finally { exit(); }
         }
 
         Node parseAnd() {
@@ -90,8 +99,11 @@ public final class Expr {
 
         Node parseNot() {
             if (eatWord("not")) {
-                Node inner = parseNot();
-                return (env, m, id) -> !Values.bool(inner.eval(env, m, id));
+                enter();
+                try {
+                    Node inner = parseNot();
+                    return (env, m, id) -> !Values.bool(inner.eval(env, m, id));
+                } finally { exit(); }
             }
             return parseCmp();
         }
@@ -141,8 +153,11 @@ public final class Expr {
 
         Node parseUnary() {
             if (eat("-")) {
-                Node inner = parseUnary();
-                return (env, m, id) -> -Values.num(inner.eval(env, m, id));
+                enter();
+                try {
+                    Node inner = parseUnary();
+                    return (env, m, id) -> -Values.num(inner.eval(env, m, id));
+                } finally { exit(); }
             }
             return parsePrimary();
         }

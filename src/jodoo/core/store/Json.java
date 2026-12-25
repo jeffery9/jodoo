@@ -7,9 +7,11 @@ import java.util.Map;
 
 /** Minimal JSON codec using only the JDK. */
 public final class Json {
+    private static final int MAX_DEPTH = 64;
     private Json() {}
 
     public static Object parse(String s) {
+        if (s == null) throw new IllegalArgumentException("JSON input is null");
         Parser p = new Parser(s);
         Object v = p.value();
         p.ws();
@@ -30,7 +32,10 @@ public final class Json {
         return sb.toString();
     }
 
-    private static void write(Object v, StringBuilder sb) {
+    private static void write(Object v, StringBuilder sb) { write(v, sb, 0); }
+
+    private static void write(Object v, StringBuilder sb, int depth) {
+        if (depth > MAX_DEPTH) throw new IllegalArgumentException("JSON nesting too deep");
         if (v == null) sb.append("null");
         else if (v instanceof String s) {
             sb.append('"');
@@ -59,9 +64,9 @@ public final class Json {
             for (Map.Entry<?, ?> e : m.entrySet()) {
                 if (!first) sb.append(',');
                 first = false;
-                write(String.valueOf(e.getKey()), sb);
+                write(String.valueOf(e.getKey()), sb, depth);
                 sb.append(':');
-                write(e.getValue(), sb);
+                write(e.getValue(), sb, depth + 1);
             }
             sb.append('}');
         } else if (v instanceof Iterable<?> it) {
@@ -70,7 +75,7 @@ public final class Json {
             for (Object o : it) {
                 if (!first) sb.append(',');
                 first = false;
-                write(o, sb);
+                write(o, sb, depth + 1);
             }
             sb.append(']');
         } else sb.append('"').append(v).append('"');
@@ -79,12 +84,17 @@ public final class Json {
     private static final class Parser {
         final String s;
         int i = 0;
+        int depth = 0;
         Parser(String s) { this.s = s; }
         void ws() { while (i < s.length() && Character.isWhitespace(s.charAt(i))) i++; }
         char peek() {
             if (i < s.length() && s.charAt(i) > ' ') return s.charAt(i);
             ws();
             return i < s.length() ? s.charAt(i) : '\0';
+        }
+
+        private void enter() {
+            if (++depth > MAX_DEPTH) throw new IllegalArgumentException("JSON nesting too deep");
         }
 
         Object value() {
@@ -107,33 +117,39 @@ public final class Json {
         }
 
         Map<String, Object> object() {
-            i++; // {
-            Map<String, Object> m = new LinkedHashMap<>();
-            if (peek() == '}') { i++; return m; }
-            while (true) {
-                if (peek() != '"') throw new IllegalArgumentException("expected key at " + i);
-                String k = str();
-                if (peek() != ':') throw new IllegalArgumentException("expected ':' at " + i);
-                i++;
-                m.put(k, value());
-                char c = peek();
-                if (c == ',') { i++; continue; }
-                if (c == '}') { i++; return m; }
-                throw new IllegalArgumentException("expected ',' or '}' at " + i);
-            }
+            enter();
+            try {
+                i++; // {
+                Map<String, Object> m = new LinkedHashMap<>();
+                if (peek() == '}') { i++; return m; }
+                while (true) {
+                    if (peek() != '"') throw new IllegalArgumentException("expected key at " + i);
+                    String k = str();
+                    if (peek() != ':') throw new IllegalArgumentException("expected ':' at " + i);
+                    i++;
+                    m.put(k, value());
+                    char c = peek();
+                    if (c == ',') { i++; continue; }
+                    if (c == '}') { i++; return m; }
+                    throw new IllegalArgumentException("expected ',' or '}' at " + i);
+                }
+            } finally { depth--; }
         }
 
         List<Object> array() {
-            i++; // [
-            List<Object> out = new ArrayList<>();
-            if (peek() == ']') { i++; return out; }
-            while (true) {
-                out.add(value());
-                char c = peek();
-                if (c == ',') { i++; continue; }
-                if (c == ']') { i++; return out; }
-                throw new IllegalArgumentException("expected ',' or ']' at " + i);
-            }
+            enter();
+            try {
+                i++; // [
+                List<Object> out = new ArrayList<>();
+                if (peek() == ']') { i++; return out; }
+                while (true) {
+                    out.add(value());
+                    char c = peek();
+                    if (c == ',') { i++; continue; }
+                    if (c == ']') { i++; return out; }
+                    throw new IllegalArgumentException("expected ',' or ']' at " + i);
+                }
+            } finally { depth--; }
         }
 
         String str() {

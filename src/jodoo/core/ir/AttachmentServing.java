@@ -5,6 +5,8 @@ import jodoo.core.orm.AccessControl;
 import jodoo.core.orm.AccessError;
 import jodoo.core.orm.Env;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.HashSet;
@@ -37,7 +39,10 @@ public final class AttachmentServing {
         Map<String, Object> row = found.get(0);
         boolean publicAttachment = Values.bool(row.get("public"));
         String accessToken = str(row.get("access_token"));
-        boolean tokenOk = token != null && !token.isBlank() && token.equals(accessToken);
+        boolean tokenOk = token != null && !token.isBlank() && accessToken != null
+                && !accessToken.isBlank()
+                && MessageDigest.isEqual(token.getBytes(StandardCharsets.UTF_8),
+                        accessToken.getBytes(StandardCharsets.UTF_8));
         boolean superuser = callerUid == Env.SUPERUSER_ID;
         if (!publicAttachment && !tokenOk && !superuser) {
             if (callerUid <= 0) throw denied(callerUid);

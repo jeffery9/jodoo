@@ -128,4 +128,20 @@ public class ValuesJsonTest {
         throwsOf(IllegalArgumentException.class, () -> Json.parse("["));
         throwsOf(IllegalArgumentException.class, () -> Json.parse("xyz"));
     }
+
+    @Test("JSON parse and stringify bound container nesting to prevent stack exhaustion")
+    public void jsonDepthLimit() {
+        String ok = "[".repeat(64) + "]".repeat(64);
+        eq(Json.parse(ok), Json.parse(Json.stringify(Json.parse(ok))));
+        throwsOf(IllegalArgumentException.class,
+                () -> Json.parse("[".repeat(65) + "]".repeat(65)));
+        throwsOf(IllegalArgumentException.class,
+                () -> Json.parse("{\"a\":".repeat(65) + "1" + "}".repeat(65)));
+        Object[] deep = new Object[1];
+        deep[0] = "1";
+        for (int i = 0; i < 65; i++) deep[0] = java.util.List.of(deep[0]);
+        Object tooDeep = deep[0];
+        throwsOf(IllegalArgumentException.class, () -> Json.stringify(tooDeep));
+        throwsOf(IllegalArgumentException.class, () -> Json.parse(null));
+    }
 }

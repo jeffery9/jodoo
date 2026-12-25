@@ -473,20 +473,21 @@
 
   /** Loads CSS and JS assets declared by installed addons in install order. */
   function loadAssets(assets) {
-    const list = assets || [];
+    const list = (assets || []).filter((a) => runtime.safeAssetPath(a));
     for (const a of list) {
       if (a.kind !== "css") continue;
       const link = document.createElement("link");
       link.rel = "stylesheet";
-      link.href = a.path;
+      link.href = runtime.safeAssetPath(a);
       document.head.appendChild(link);
     }
     return list.filter((a) => a.kind === "js").reduce((chain, a) =>
       chain.then(() => new Promise((resolve, reject) => {
+        const path = runtime.safeAssetPath(a);
         const script = document.createElement("script");
-        script.src = a.path;
+        script.src = path;
         script.onload = resolve;
-        script.onerror = () => reject(new Error("cannot load addon asset: " + a.path));
+        script.onerror = () => reject(new Error("cannot load addon asset: " + path));
         document.body.appendChild(script);
       })), Promise.resolve());
   }

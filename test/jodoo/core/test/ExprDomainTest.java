@@ -8,6 +8,7 @@ import jodoo.core.meta.FieldType;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.Registry;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -350,5 +351,24 @@ public class ExprDomainTest {
         eq(e.search("sale.order", List.of("|",
                 List.of("state", "=", "done"), List.of("name", "=", "SO-2"))), List.of(o2));
         eq(e.search("sale.order", List.of(List.of("partner_id.name", "=", "Beta"))), List.of(o2));
+    }
+
+    @Test("deep expressions and domains are rejected before recursive parsing exhausts the stack")
+    public void nestingLimits() {
+        throwsOf(IllegalArgumentException.class,
+                () -> Expr.parse("(".repeat(200) + "1" + ")".repeat(200)));
+        throwsOf(IllegalArgumentException.class,
+                () -> Expr.parse("not ".repeat(200) + "true"));
+        throwsOf(IllegalArgumentException.class,
+                () -> Expr.parse("-".repeat(200) + "1"));
+        eq(eval("(".repeat(10) + "1" + ")".repeat(10)), 1);
+
+        List<Object> deep = new ArrayList<>();
+        for (int i = 0; i < 200; i++) deep.add("!");
+        deep.add(List.of("name", "=", "SO-1"));
+        throwsOf(IllegalArgumentException.class, () -> Domain.compile(env, "sale.order", deep));
+        throwsOf(IllegalArgumentException.class, () -> Domain.match(env, "sale.order", order, deep));
+        isNull(Domain.candidateSpec(env, "sale.order", deep));
+        eq(Domain.match(env, "sale.order", order, List.of("!", List.of("name", "=", "NOPE"))), true);
     }
 }

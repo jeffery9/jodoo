@@ -360,3 +360,24 @@ test("findByAttr and patchHtml handle hostile attribute values without selector 
   host.patchHtml('<div data-region="' + runtime.escapeHtml(hostile) + '"><b>second</b></div>');
   assert.equal(runtime.findByAttr(root, "data-region", hostile).textContent, "second");
 });
+
+test("safeAssetPath admits only same-origin addon assets and rejects traversal or external URLs", () => {
+  const h = createHarness({ deferApp: true });
+  const safe = h.sandbox.jodooRuntime.safeAssetPath;
+  assert.equal(safe({ kind: "css", path: "/web/addons/web/static/app.css" }),
+    "/web/addons/web/static/app.css");
+  assert.equal(safe({ kind: "js", path: "/web/addons/my_addon/static/src/a.js" }),
+    "/web/addons/my_addon/static/src/a.js");
+  const hostile = [
+    "https://evil.example/x.js", "//evil.example/x.js", "javascript:alert(1)",
+    "/web/addons/web/../../etc/passwd", "/web/addons/web/static/%2e%2e/a.js",
+    "/web/addons/web/static/a.js?x=1", "/web/addons/web/static/a.js#x",
+    "/web/assets/web.assets_backend/1.js", "/web/addons/../web/static/a.js",
+    "/web/addons/web/static/a.css", null, undefined, 42
+  ];
+  for (const path of hostile)
+    assert.equal(safe({ kind: "js", path }), null, "must reject asset path: " + path);
+  assert.equal(safe({ kind: "css", path: "/web/addons/web/static/a.js" }), null);
+  assert.equal(safe({ kind: "js", path: "/web/addons/web/static/a.css" }), null);
+  assert.equal(safe(null), null);
+});

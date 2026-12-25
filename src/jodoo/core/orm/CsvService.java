@@ -63,13 +63,25 @@ public final class CsvService {
         return rows;
     }
 
-    /** Formats rows as RFC 4180 CSV. */
+    /** Formats rows as RFC 4180 CSV, neutralizing spreadsheet formula payloads by default. */
     public static String format(List<List<String>> rows, char delimiter) {
+        return format(rows, delimiter, true);
+    }
+
+    /**
+     * Formats rows as RFC 4180 CSV. When {@code neutralizeFormulas} is true, text cells
+     * that a spreadsheet would interpret as formulas ({@code =}, {@code +}, {@code -},
+     * {@code @}, including after leading whitespace) are prefixed with {@code '};
+     * numeric literals such as negative amounts are left untouched.
+     */
+    public static String format(List<List<String>> rows, char delimiter,
+                                boolean neutralizeFormulas) {
         StringBuilder out = new StringBuilder();
         for (List<String> row : rows) {
             for (int i = 0; i < row.size(); i++) {
                 if (i > 0) out.append(delimiter);
                 String s = row.get(i) == null ? "" : row.get(i);
+                if (neutralizeFormulas) s = neutralizeFormula(s);
                 boolean quote = s.indexOf(delimiter) >= 0 || s.indexOf('"') >= 0
                         || s.indexOf('\n') >= 0 || s.indexOf('\r') >= 0;
                 if (quote) out.append('"');
@@ -83,6 +95,19 @@ public final class CsvService {
             out.append("\r\n");
         }
         return out.toString();
+    }
+
+    private static String neutralizeFormula(String s) {
+        if (s.isEmpty() || isNumericLiteral(s)) return s;
+        int i = 0;
+        while (i < s.length() && (s.charAt(i) == ' ' || s.charAt(i) == '\t')) i++;
+        if (i < s.length() && "=+-@".indexOf(s.charAt(i)) >= 0) return "'" + s;
+        return s;
+    }
+
+    private static boolean isNumericLiteral(String s) {
+        try { Double.parseDouble(s); return true; }
+        catch (NumberFormatException e) { return false; }
     }
 
     /**

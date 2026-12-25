@@ -24,6 +24,8 @@ public final class Domain {
             ANY_ILIKE = 10, NONE_ILIKE = 11, BOOL_OR_EQ = 12,
             CHILD_OF = 13, PARENT_OF = 14, UNSUPPORTED = -1;
 
+    private static final int MAX_TERM_DEPTH = 128;
+
     private Domain() {}
 
     public static boolean match(Reader env, String model, int id, List<Object> tokens) {
@@ -81,32 +83,33 @@ public final class Domain {
      * is {@code ['&', '|', A, B, C]}; implicit AND binds outermost.
      */
     private static ResNode parseDomain(Reader env, String model, List<Object> t, int pos) {
-        ResNode first = parseTerm(env, model, t, pos);
+        ResNode first = parseTerm(env, model, t, pos, 0);
         Node node = first.node();
         int next = first.next();
         while (next < t.size()) {
-            ResNode more = parseTerm(env, model, t, next);
+            ResNode more = parseTerm(env, model, t, next, 0);
             node = new And(node, more.node());
             next = more.next();
         }
         return new ResNode(node, next);
     }
 
-    private static ResNode parseTerm(Reader env, String model, List<Object> t, int pos) {
+    private static ResNode parseTerm(Reader env, String model, List<Object> t, int pos, int depth) {
         if (pos >= t.size()) throw new IllegalArgumentException("unexpected end of domain");
+        if (depth > MAX_TERM_DEPTH) throw new IllegalArgumentException("domain nesting too deep");
         Object head = t.get(pos);
         if ("&".equals(head)) {
-            ResNode a = parseTerm(env, model, t, pos + 1);
-            ResNode b = parseTerm(env, model, t, a.next);
+            ResNode a = parseTerm(env, model, t, pos + 1, depth + 1);
+            ResNode b = parseTerm(env, model, t, a.next, depth + 1);
             return new ResNode(new And(a.node(), b.node()), b.next());
         }
         if ("|".equals(head)) {
-            ResNode a = parseTerm(env, model, t, pos + 1);
-            ResNode b = parseTerm(env, model, t, a.next);
+            ResNode a = parseTerm(env, model, t, pos + 1, depth + 1);
+            ResNode b = parseTerm(env, model, t, a.next, depth + 1);
             return new ResNode(new Or(a.node(), b.node()), b.next());
         }
         if ("!".equals(head)) {
-            ResNode a = parseTerm(env, model, t, pos + 1);
+            ResNode a = parseTerm(env, model, t, pos + 1, depth + 1);
             return new ResNode(new Not(a.node()), a.next());
         }
         if (!(head instanceof Collection<?> leaf) || leaf.size() != 3)
@@ -393,12 +396,12 @@ public final class Domain {
     }
 
     private static SpecRes parseCandidateSpec(Reader env, String model, List<Object> t, int pos) {
-        SpecRes first = parseCandidateTerm(env, model, t, pos);
+        SpecRes first = parseCandidateTerm(env, model, t, pos, 0);
         List<List<Store.Leaf>> branches = first.branches;
         boolean exact = first.exact;
         int next = first.next;
         while (next < t.size()) {
-            SpecRes more = parseCandidateTerm(env, model, t, next);
+            SpecRes more = parseCandidateTerm(env, model, t, next, 0);
             branches = andBranches(branches, more.branches);
             exact &= more.exact && !widening(branches);
             next = more.next;
@@ -406,23 +409,25 @@ public final class Domain {
         return new SpecRes(branches, exact, next);
     }
 
-    private static SpecRes parseCandidateTerm(Reader env, String model, List<Object> t, int pos) {
+    private static SpecRes parseCandidateTerm(Reader env, String model, List<Object> t,
+                                              int pos, int depth) {
         if (pos >= t.size()) throw new IllegalArgumentException("unexpected end of domain");
+        if (depth > MAX_TERM_DEPTH) throw new IllegalArgumentException("domain nesting too deep");
         Object head = t.get(pos);
         if ("&".equals(head)) {
-            SpecRes a = parseCandidateTerm(env, model, t, pos + 1);
-            SpecRes b = parseCandidateTerm(env, model, t, a.next);
+            SpecRes a = parseCandidateTerm(env, model, t, pos + 1, depth + 1);
+            SpecRes b = parseCandidateTerm(env, model, t, a.next, depth + 1);
             List<List<Store.Leaf>> branches = andBranches(a.branches, b.branches);
             return new SpecRes(branches, a.exact && b.exact && !widening(branches), b.next);
         }
         if ("|".equals(head)) {
-            SpecRes a = parseCandidateTerm(env, model, t, pos + 1);
-            SpecRes b = parseCandidateTerm(env, model, t, a.next);
+            SpecRes a = parseCandidateTerm(env, model, t, pos + 1, depth + 1);
+            SpecRes b = parseCandidateTerm(env, model, t, a.next, depth + 1);
             List<List<Store.Leaf>> branches = orBranches(a.branches, b.branches);
             return new SpecRes(branches, a.exact && b.exact && !widening(branches), b.next);
         }
         if ("!".equals(head))
-            return new SpecRes(WIDEN, false, skip(t, pos));
+            return new SpecRes(WIDEN, false, skip(t, pos, depth + 1));
         if (!(head instanceof Collection<?> leaf) || leaf.size() != 3)
             throw new IllegalArgumentException("invalid domain term: " + head);
         Object[] arr = leaf.toArray();
@@ -467,27 +472,29 @@ public final class Domain {
     }
 
     private static Res2 parseDomainCandidates(Store store, String model, List<Object> t, int pos) {
-        Res2 first = parseCandidateTerm(store, model, t, pos);
+        Res2 first = parseCandidateTerm(store, model, t, pos, 0);
         Set<Integer> ids = first.ids;
         int next = first.next();
         while (next < t.size()) {
-            Res2 more = parseCandidateTerm(store, model, t, next);
+            Res2 more = parseCandidateTerm(store, model, t, next, 0);
             ids = intersect(ids, more.ids);
             next = more.next();
         }
         return new Res2(ids, next);
     }
 
-    private static Res2 parseCandidateTerm(Store store, String model, List<Object> t, int pos) {
+    private static Res2 parseCandidateTerm(Store store, String model, List<Object> t,
+                                           int pos, int depth) {
         if (pos >= t.size()) throw new IllegalArgumentException("unexpected end of domain");
+        if (depth > MAX_TERM_DEPTH) throw new IllegalArgumentException("domain nesting too deep");
         Object head = t.get(pos);
         if ("&".equals(head)) {
-            Res2 a = parseCandidateTerm(store, model, t, pos + 1);
-            Res2 b = parseCandidateTerm(store, model, t, a.next());
+            Res2 a = parseCandidateTerm(store, model, t, pos + 1, depth + 1);
+            Res2 b = parseCandidateTerm(store, model, t, a.next(), depth + 1);
             return new Res2(intersect(a.ids, b.ids), b.next());
         }
         if ("|".equals(head) || "!".equals(head))
-            return new Res2(null, skip(t, pos));
+            return new Res2(null, skip(t, pos, depth + 1));
         if (!(head instanceof Collection<?> leaf) || leaf.size() != 3)
             throw new IllegalArgumentException("invalid domain term: " + head);
         Object[] arr = leaf.toArray();
@@ -495,14 +502,15 @@ public final class Domain {
                 String.valueOf(arr[0]), String.valueOf(arr[1]), arr[2]), pos + 1);
     }
 
-    private static int skip(List<Object> t, int pos) {
+    private static int skip(List<Object> t, int pos, int depth) {
         if (pos >= t.size()) throw new IllegalArgumentException("unexpected end of domain");
+        if (depth > MAX_TERM_DEPTH) throw new IllegalArgumentException("domain nesting too deep");
         Object head = t.get(pos);
         if ("&".equals(head) || "|".equals(head)) {
-            int a = skip(t, pos + 1);
-            return skip(t, a);
+            int a = skip(t, pos + 1, depth + 1);
+            return skip(t, a, depth + 1);
         }
-        if ("!".equals(head)) return skip(t, pos + 1);
+        if ("!".equals(head)) return skip(t, pos + 1, depth + 1);
         if (!(head instanceof Collection<?> leaf) || leaf.size() != 3)
             throw new IllegalArgumentException("invalid domain term: " + head);
         return pos + 1;

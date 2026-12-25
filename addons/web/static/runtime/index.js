@@ -17,6 +17,18 @@
       sdk.SearchManager.setStorage(localStorage);
   }
 
+  /** Only same-origin addon static paths may be loaded as CSS or JS assets. */
+  runtime.safeAssetPath = function safeAssetPath(asset) {
+    if (!asset || typeof asset !== "object") return null;
+    const kind = asset.kind;
+    const path = asset.path;
+    if ((kind !== "css" && kind !== "js") || typeof path !== "string") return null;
+    if (!/^\/web\/addons\/[A-Za-z0-9_][A-Za-z0-9_.-]*\/[A-Za-z0-9_./-]+\.(css|js)$/.test(path))
+      return null;
+    if (path.includes("..") || path.includes("//") || !path.endsWith("." + kind)) return null;
+    return path;
+  };
+
   /** Convenience factory creating a ViewBuilder bound to the shell service container. */
   runtime.createViewBuilder = function createViewBuilder(env, gate) {
     return new runtime.ViewBuilder(env, gate);

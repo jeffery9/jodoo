@@ -226,4 +226,23 @@ public class ImportAutomationBddTest {
         eq(r.store.ids(DOC).size(), 0);
         eq(r.store.ids(SECRET).size(), 0);
     }
+
+    @Test("Given tabular rows with spreadsheet formula payloads and numeric literals; when formatted as CSV; then formula cells are neutralized while numeric cells stay numeric")
+    public void csvFormatNeutralizesFormulaPayloads() {
+        List<List<String>> rows = List.of(
+                List.of("name", "amount"),
+                List.of("=cmd|'/C calc'!A0", "-12.5"),
+                List.of(" \t@SUM(A1)", "+1+1"),
+                List.of("-evil", "plain"));
+        List<List<String>> parsed = CsvService.parse(CsvService.format(rows, ','), ',');
+        eq(parsed.get(1).get(0), "'=cmd|'/C calc'!A0");
+        eq(parsed.get(1).get(1), "-12.5");
+        eq(parsed.get(2).get(0), "' \t@SUM(A1)");
+        eq(parsed.get(2).get(1), "'+1+1");
+        eq(parsed.get(3).get(0), "'-evil");
+        eq(parsed.get(3).get(1), "plain");
+        String raw = CsvService.format(rows, ',', false);
+        isTrue(raw.contains("=cmd|'/C calc'!A0"));
+        isTrue(CsvService.format(rows, ',').contains("'=cmd|'/C calc'!A0"));
+    }
 }
