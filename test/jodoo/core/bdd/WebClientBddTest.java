@@ -1205,6 +1205,8 @@ public class WebClientBddTest {
             isTrue(ssr.contains(token), "missing Odoo SSR markup: " + token);
         isTrue(!ssr.contains("</div data-ssr=") && !ssr.contains("</nav data-ssr="),
                 "SSR must inject data-ssr into the opening tag");
+        isTrue(ssr.contains("id=\"crumb\" class=\"crumb o_breadcrumb o_menu_brand\""),
+                "SSR crumb must keep the Odoo app brand identity");
     }
 
     @Test("Given the webclient source tree and the executable browser application harness; when I boot a model action in the real shell; then the action container owns the active action, view switching and view lifecycle")
@@ -2025,6 +2027,9 @@ public class WebClientBddTest {
         String shell = get("/web", null).body();
         isTrue(shell.contains("id=\"crumb\" class=\"crumb o_breadcrumb o_menu_brand\""),
                 "navbar must expose Odoo's o_menu_brand active application title");
+        isTrue(shell.indexOf("id=\"apps-toggle\"") < shell.indexOf("id=\"crumb\"")
+                && shell.indexOf("id=\"crumb\"") < shell.indexOf("id=\"nav\""),
+                "the active application title must follow the grid and precede menu sections");
         isTrue(shell.contains("o_app_switcher_dots") && shell.contains("id=\"nav\"")
                 && shell.contains("aria-controls=\"apps\""),
                 "navbar must keep the nine-dot switcher and menu sections");

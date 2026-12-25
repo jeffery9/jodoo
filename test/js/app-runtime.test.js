@@ -136,6 +136,10 @@ test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets 
   const doc = h.document;
   assert.ok(doc.querySelector(".o_main_navbar .o_app_switcher_dots"));
   assert.ok(doc.querySelector("#crumb.o_menu_brand"));
+  const navbarOrder = doc.querySelector(".o_main_navbar").children.map((el) => el.id);
+  assert.ok(navbarOrder.indexOf("apps-toggle") < navbarOrder.indexOf("crumb")
+    && navbarOrder.indexOf("crumb") < navbarOrder.indexOf("nav"),
+    "the active application title must sit between the grid switcher and menu sections");
   assert.ok(doc.querySelector("#apps.o_app_drawer"));
   assert.ok(doc.querySelector("#apps input.o_app_drawer_search"));
   assert.ok(doc.querySelector(".o_main_navbar > #nav.o_menu_sections_list"));

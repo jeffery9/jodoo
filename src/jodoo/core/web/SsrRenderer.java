@@ -144,7 +144,7 @@ public final class SsrRenderer {
             case "nav" -> injectRegion(html, NAV_OPEN, fragment, "</nav>");
             case "content" -> injectRegion(html, CONTENT_OPEN, fragment, "</div>");
             case "crumb" -> html.replace(CRUMB,
-                    "<span id=\"crumb\" class=\"crumb o_breadcrumb\">" + fragment + "</span>");
+                    "<span id=\"crumb\" class=\"crumb o_breadcrumb o_menu_brand\">" + fragment + "</span>");
             case "status" -> html.replace(STATUS,
                     "<span id=\"status\" class=\"status\" role=\"status\" aria-live=\"polite\""
                             + " data-shell-surface=\"chrome.status_bar\">" + fragment + "</span>");
