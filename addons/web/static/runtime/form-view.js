@@ -163,7 +163,7 @@
         + escapeHtml(spec.string || this.fieldLabel(spec.name))
         + (required ? " *" : "") + "</label>"
         + runtime.widgets.html(spec.name, meta, this.record.get(spec.name), readonly, required,
-          { placeholder: spec.placeholder, action: "field-change" })
+          { placeholder: spec.placeholder, action: "field-change", names: this.names })
         + "</div>";
     }
 
@@ -221,7 +221,7 @@
 
     loadRelationalOptions() {
       if (!this.el) return [];
-      return Array.from(this.el.querySelectorAll("select[data-relational]")).map((el) => {
+      const jobs = Array.from(this.el.querySelectorAll("select[data-relational]")).map((el) => {
         const comodel = el.dataset.relational;
         if (!comodel) return Promise.resolve();
         return this.dataset.searchRead(comodel, [], [], "", 100, 0).then((d) => {
@@ -235,6 +235,27 @@
               ? option(current, "#" + current) : "");
         }).catch(() => null);
       });
+      for (const box of this.el.querySelectorAll(".o_x2many")) {
+        const field = box.dataset.x2many;
+        const comodel = box.dataset.comodel;
+        const meta = this.fields[field] || {};
+        const ids = Array.isArray(this.record.get(field)) ? this.record.get(field) : [];
+        if (comodel && ids.length && this.names && typeof this.names.load === "function")
+          jobs.push(this.names.load(comodel, ids).then(() => {
+            if (this.mounted) this.render();
+          }).catch(() => null));
+        const add = box.querySelector("select.o_x2many_add");
+        if (!add || !comodel) continue;
+        jobs.push(this.dataset.searchRead(comodel, [], [], "", 100, 0).then((d) => {
+          const selected = new Set(ids.map(Number));
+          const option = (v, label) => '<option value="' + escapeHtml(v) + '">'
+            + escapeHtml(label) + "</option>";
+          add.innerHTML = '<option value="">Add line...</option>' + (d.records || [])
+            .filter((r) => !selected.has(Number(r.id)))
+            .map((r) => option(r.id, r.display_name || r.name || "#" + r.id)).join("");
+        }).catch(() => null));
+      }
+      return Promise.all(jobs);
     }
 
     /** Odoo chatter-style attachment list with safe download links and upload input. */
@@ -377,6 +398,28 @@
       if (action === "field-change") {
         const meta = this.fields[target.name] || {};
         this.record.set(target.name, runtime.widgets.read(target, meta));
+        return;
+      }
+      if (action === "x2many-add" || action === "x2many-remove") {
+        const field = target.dataset.field;
+        const box = target.closest ? target.closest(".o_x2many") : null;
+        const hidden = box && box.querySelector('input[type="hidden"][name]');
+        if (!hidden) return;
+        const current = runtime.widgets.read(hidden, this.fields[field] || {});
+        let next;
+        if (action === "x2many-add") {
+          const id = Number(target.value);
+          next = Number.isSafeInteger(id) && id > 0 && !current.includes(id)
+            ? current.concat([id]) : current;
+          target.value = "";
+        } else {
+          const id = Number(target.dataset.id);
+          next = current.filter((v) => v !== id);
+        }
+        hidden.value = JSON.stringify(next);
+        this.onAction("field-change", event, hidden);
+        this.render();
+        this.loadRelationalOptions();
         return;
       }
       if (action === "cancel") return this.close();

@@ -1975,6 +1975,27 @@ public class WebClientBddTest {
                 "browser suite must lock control-panel-owned inline form actions");
     }
 
+    @Test("Given the webclient source tree and the executable browser application harness; when I render a form with x2many fields, add a related line and remove another; then x2many widgets render labelled relation rows with add-line and remove controls, and saving the form writes integer id lists rather than string values")
+    public void inlineX2manyRelationEditing() throws Exception {
+        String widgets = get("/web/runtime/widgets.js", null).body();
+        isTrue(widgets.contains("register(\"one2many\"") && widgets.contains("register(\"many2many\""),
+                "x2many fields must not fall back to the char input widget");
+        for (String token : List.of("o_x2many_list", "o_x2many_row", "o_x2many_add",
+                "o_x2many_remove", "data-x2many", "parseIds"))
+            isTrue(widgets.contains(token), "missing Odoo x2many widget semantics: " + token);
+        String form = get("/web/runtime/form-view.js", null).body();
+        for (String token : List.of("x2many-add", "x2many-remove", "names: this.names"))
+            isTrue(form.contains(token), "missing inline x2many form integration: " + token);
+        String css = get("/web/app.css", null).body();
+        isTrue(css.contains(".o_x2many_row{") && css.contains(".o_x2many_add{"),
+                "inline x2many controls must be styled");
+        String composition = Files.readString(Path.of("test/js/composition.test.js"));
+        isTrue(composition.contains("FormView edits one2many and many2many fields as inline Odoo relation lists"),
+                "browser suite must lock inline x2many editing");
+        isTrue(composition.contains("x2many values are saved as integer id lists, not strings"),
+                "browser suite must lock x2many id-list persistence");
+    }
+
     private static void irFieldNames(Map<String, Object> node, List<String> out) {
         @SuppressWarnings("unchecked")
         Map<String, Object> attrs = (Map<String, Object>) node.get("attrs");

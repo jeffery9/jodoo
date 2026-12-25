@@ -300,6 +300,12 @@ th[data-sort]:hover{color:var(--accent-ink)}
 .day{min-height:80px;border:1px solid var(--border);border-radius:var(--radius);padding:6px;background:var(--panel)}
 .day span{font-size:12px;font-weight:700;color:var(--muted)}
 .day p{margin:4px 0 0;font-size:11px;background:var(--surface);border-radius:3px;padding:2px 4px;overflow:hidden;text-overflow:ellipsis}
+.o_x2many{border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);padding:6px 8px}
+.o_x2many_list{list-style:none;margin:0 0 6px;padding:0;display:flex;flex-direction:column;gap:3px}
+.o_x2many_row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:3px 6px;border-radius:3px;background:var(--surface);font-size:13px}
+.o_x2many_remove{border:0;background:transparent;color:var(--muted);font-size:15px;line-height:1;cursor:pointer}
+.o_x2many_remove:hover{color:var(--danger,#c00)}
+.o_x2many_add{max-width:100%}
 .o_attachments{margin-top:18px;padding-top:14px;border-top:1px solid var(--border)}
 .o_attachments h4{margin:0 0 8px;font-size:13px;font-weight:700;color:var(--muted)}
 .o_attachment_list{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:4px}

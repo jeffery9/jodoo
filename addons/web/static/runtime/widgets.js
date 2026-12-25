@@ -125,6 +125,50 @@
     read(el) { return el.value === "" ? null : Number(el.value); }
   });
 
+  /** Parses [1,2] / JSON / scalar ids from an x2many control without eval. */
+  function parseIds(value) {
+    if (Array.isArray(value))
+      return value.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0);
+    if (typeof value === "number")
+      return Number.isSafeInteger(value) && value > 0 ? [value] : [];
+    if (typeof value === "string" && value.trim()) {
+      try {
+        const parsed = JSON.parse(value);
+        return Array.isArray(parsed)
+          ? parsed.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0) : [];
+      } catch (e) { return []; }
+    }
+    return [];
+  }
+
+  /** Odoo x2many inline list: labelled rows, add-line selector and remove buttons. */
+  function x2manyHtml(name, meta, value, ro, req, placeholder, options) {
+    const opts = options || {};
+    const ids = parseIds(value);
+    const names = opts.names;
+    const comodel = meta.comodel || "";
+    const label = (id) => names && typeof names.get === "function"
+      ? (names.get(comodel, id) || "#" + id) : "#" + id;
+    const field = escapeHtml(name);
+    const rows = ids.map((id) => '<li class="o_x2many_row" data-id="' + id + '">'
+      + '<span class="o_x2many_label">' + escapeHtml(label(id)) + "</span>"
+      + (ro ? "" : '<button type="button" class="o_x2many_remove"'
+        + ' data-action="x2many-remove" data-field="' + field + '" data-id="' + id + '"'
+        + ' aria-label="Remove ' + escapeHtml(label(id)) + '">\u00d7</button>')
+      + "</li>").join("");
+    const add = ro ? "" : '<select class="o_x2many_add" data-action="x2many-add"'
+      + ' data-field="' + field + '" data-comodel="' + escapeHtml(comodel) + '"'
+      + ' aria-label="Add ' + escapeHtml(meta.string || name) + '">'
+      + '<option value="">Add line...</option></select>';
+    return '<div class="o_x2many" data-x2many="' + field + '"'
+      + ' data-comodel="' + escapeHtml(comodel) + '"><ul class="o_x2many_list">'
+      + rows + "</ul>" + add
+      + '<input type="hidden" name="' + field + '" data-action="field-change"'
+      + ' value="' + escapeHtml(JSON.stringify(ids)) + '"></div>';
+  }
+  register("one2many", { html: x2manyHtml, read: (el) => parseIds(el.value) });
+  register("many2many", { html: x2manyHtml, read: (el) => parseIds(el.value) });
+
   /* --- OWCS §13.1 field_format_registry: canonical formatter exports and 22 keys --- */
   const formatters = Object.create(null);
 

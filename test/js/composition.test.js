@@ -539,3 +539,71 @@ test("Odoo UX semantics: Archived filter, breadcrumb return and select-all indet
   assert.equal(all.checked, true);
   assert.equal(all.indeterminate, false);
 });
+
+test("FormView edits one2many and many2many fields as inline Odoo relation lists", async () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sandbox.jodooSDK;
+  const runtime = h.sandbox.jodooRuntime;
+  const lines = [
+    { id: 1, display_name: "Line A" },
+    { id: 2, display_name: "Line B" },
+    { id: 3, display_name: "Line C" }
+  ];
+  const writes = [];
+  const dataset = {
+    searchRead: (model) => Promise.resolve({
+      records: model === "sale.order" ? [{ id: 7, line_ids: [1, 2] }] : lines,
+      total: model === "sale.order" ? 1 : lines.length
+    }),
+    callKw: (model, method, args) => { writes.push([model, method, args]); return Promise.resolve(true); }
+  };
+  const client = {
+    callKw: dataset.callKw,
+    searchRead: () => Promise.resolve([])
+  };
+  const names = new sdk.DisplayNames({
+    callKw: () => Promise.resolve(lines.map((l) => [l.id, l.display_name]))
+  });
+  const env = {
+    session: { uid: 1, context: () => ({}) },
+    onchange: { run: () => Promise.resolve(null) },
+    notify: () => {}
+  };
+  const form = new runtime.FormView({
+    model: "sale.order", resId: 7, inline: true, dialog: false,
+    fields: { line_ids: { type: "one2many", comodel: "sale.order.line", string: "Lines" } },
+    irByType: { form: sdk.ArchCompiler.compile('<form><group><field name="line_ids"/></group></form>', null) },
+    names, dataset, client
+  }, env);
+  form.mount(h.byId("content"));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const box = h.byId("content").querySelector('[data-x2many="line_ids"]');
+  assert.ok(box, "one2many renders an inline relation widget");
+  assert.equal(box.querySelectorAll(".o_x2many_row").length, 2);
+  assert.match(box.textContent, /Line A/);
+  assert.match(box.textContent, /Line B/);
+  const hidden = box.querySelector('input[type="hidden"][name="line_ids"]');
+  assert.equal(hidden.value, "[1,2]");
+
+  const add = box.querySelector("select.o_x2many_add");
+  assert.ok(add, "editable x2many exposes an add-line selector");
+  add.value = "3";
+  add.fireChange();
+  const afterAdd = h.byId("content").querySelector('[data-x2many="line_ids"]');
+  assert.equal(afterAdd.querySelector('input[type="hidden"][name="line_ids"]').value, "[1,2,3]");
+  assert.equal(afterAdd.querySelectorAll(".o_x2many_row").length, 3);
+
+  const remove = afterAdd.querySelector('button.o_x2many_remove[data-id="2"]');
+  assert.ok(remove, "editable x2many exposes per-row remove buttons");
+  remove.click();
+  const afterRemove = h.byId("content").querySelector('[data-x2many="line_ids"]');
+  assert.equal(afterRemove.querySelector('input[type="hidden"][name="line_ids"]').value, "[1,3]");
+  assert.equal(afterRemove.querySelectorAll(".o_x2many_row").length, 2);
+
+  form.save();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const update = writes.find((w) => w[1] === "write");
+  assert.ok(update, "saving the form writes the parent record");
+  assert.equal(JSON.stringify(update[2][1].line_ids), "[1,3]",
+    "x2many values are saved as integer id lists, not strings");
+});

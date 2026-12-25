@@ -540,3 +540,9 @@ Feature: Web application module and complete webclient protocol
     Then models with an active field expose an Archived filter that sets active_test to false
     And breadcrumb parents navigate back to the action while inline form Save and Discard live only in the control panel
     And select-all uses indeterminate state, Archive and Unarchive are mutually exclusive, and browser tests lock these semantics
+
+  Scenario: Form views edit one2many and many2many fields as inline Odoo relation lists
+    Given the webclient source tree and the executable browser application harness
+    When I render a form with x2many fields, add a related line and remove another
+    Then x2many widgets render labelled relation rows with add-line and remove controls
+    And saving the form writes integer id lists rather than string values
