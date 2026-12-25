@@ -28,21 +28,25 @@ public final class IrAdmin {
 
     /** Validates IR semantics before delegating create to Env. */
     public static int validateAndCreate(Env env, String model, Map<String, Object> vals) throws Exception {
+        Map<String, Object> effective = IrDefs.IR_UI_VIEW.equals(model)
+                ? ViewService.normalizeViewVals(vals) : vals;
         if (IrDefs.IR_ATTACHMENT.equals(model))
-            return AttachmentService.validateAndCreate(env, vals);
-        validateCreate(env, model, vals);
-        return env.create(model, vals);
+            return AttachmentService.validateAndCreate(env, effective);
+        validateCreate(env, model, effective);
+        return env.create(model, effective);
     }
 
     /** Validates IR semantics before delegating write to Env. */
     public static void validateAndWrite(Env env, String model, Collection<Integer> ids,
                                         Map<String, Object> vals) throws Exception {
+        Map<String, Object> effective = IrDefs.IR_UI_VIEW.equals(model)
+                ? ViewService.normalizeViewVals(vals) : vals;
         if (IrDefs.IR_ATTACHMENT.equals(model)) {
-            AttachmentService.validateAndWrite(env, ids, vals);
+            AttachmentService.validateAndWrite(env, ids, effective);
             return;
         }
-        validateWrite(env, model, ids, vals);
-        env.write(model, ids, vals);
+        validateWrite(env, model, ids, effective);
+        env.write(model, ids, effective);
     }
 
     private static void validateCreate(Env env, String model, Map<String, Object> vals) {
@@ -97,9 +101,16 @@ public final class IrAdmin {
                 env.unlink(model, ints(args.get(0)));
                 yield true;
             }
-            case "get_view" -> ViewService.getView(env, str(args.get(0)),
-                    args.size() > 1 ? str(args.get(1)) : "form",
-                    args.size() > 2 ? intOrNull(args.get(2)) : null);
+            case "get_view" -> {
+                String lang = args.size() > 3 && args.get(3) != null ? str(args.get(3)) : null;
+                boolean postprocess = args.size() > 4
+                        ? jodoo.core.expr.Values.bool(args.get(4)) : true;
+                yield ViewService.getView(env, str(args.get(0)),
+                        args.size() > 1 ? str(args.get(1)) : "form",
+                        args.size() > 2 ? intOrNull(args.get(2)) : null,
+                        lang == null ? jodoo.core.orm.I18nService.activeLang(env) : lang,
+                        postprocess);
+            }
             case "combined_arch" -> ViewService.combinedArch(env, ints(args.get(0)).get(0));
             case "load_menus" -> MenuService.loadMenus(env);
             case "get_action" -> args.size() >= 2 && args.get(0) instanceof String s

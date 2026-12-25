@@ -68,7 +68,7 @@ public final class ViewService {
         List<Integer> chain = chainToRoot(env, viewId);
         int rootId = chain.get(chain.size() - 1);
         Map<String, Object> root = requireView(env, rootId);
-        Document doc = parseArch(str(root.get("arch")));
+        Document doc = parseArch(archOf(root));
 
         // All active extension views transitively inheriting from root, ordered by
         // inheritance depth (root-level specs first), then priority, name and id.
@@ -98,15 +98,26 @@ public final class ViewService {
                 .thenComparingInt(c -> num(c.get("priority")))
                 .thenComparing(c -> str(c.get("name")))
                 .thenComparingInt(c -> num(c.get("id"))));
-        for (Map<String, Object> spec : specs) applySpecs(doc, str(spec.get("arch")));
+        for (Map<String, Object> spec : specs) applySpecs(doc, archOf(spec));
         // Odoo primary inheritance mode: resolve the closest primary view, then own specs.
         if (viewId != rootId && "primary".equals(str(row.get("mode"))))
-            applySpecs(doc, str(row.get("arch")));
+            applySpecs(doc, archOf(row));
         return serialize(doc);
     }
 
     /** Odoo get_view: resolves the view id, combines inheritance and returns a descriptor. */
     public static Map<String, Object> getView(Env env, String model, String viewType, Integer viewId) {
+        return getView(env, model, viewType, viewId,
+                jodoo.core.orm.I18nService.activeLang(env), true);
+    }
+
+    /**
+     * Odoo get_view with explicit language and postprocess options. Translation uses
+     * the existing catalog (no {@code ir.translation} table); postprocess strips
+     * elements whose {@code groups} attribute denies the caller access.
+     */
+    public static Map<String, Object> getView(Env env, String model, String viewType,
+                                              Integer viewId, String lang, boolean postprocess) {
         int id = viewId == null || viewId == 0 ? defaultView(env, model, viewType) : viewId;
         if (id == 0)
             throw new IllegalArgumentException("no default view for " + model + "." + viewType);
@@ -118,12 +129,133 @@ public final class ViewService {
         out.put("model", row.get("model"));
         out.put("priority", row.get("priority"));
         out.put("mode", row.get("mode"));
+        out.put("arch_fs", row.get("arch_fs"));
+        out.put("postprocess", row.get("postprocess"));
+        String rawRoot = archOf(rootOf(env, id));
+        out.put("arch_prev", rawRoot);
         String arch = combinedArch(env, id);
+        arch = translateArch(env, arch, lang);
+        arch = postprocessArch(env, arch, postprocess && Values.bool(row.get("postprocess")));
         out.put("arch", arch);
         out.put("ir", ViewIrCompiler.compile(arch));
         if (env.reg.model(XmlIds.MODEL) != null)
             out.put("xmlid", XmlIds.externalId(env, IrDefs.IR_UI_VIEW, id));
         return out;
+    }
+
+    private static Map<String, Object> rootOf(Env env, int viewId) {
+        List<Integer> chain = chainToRoot(env, viewId);
+        return requireView(env, chain.get(chain.size() - 1));
+    }
+
+    /** Effective arch: canonical {@code arch_db}, legacy {@code arch}, or classpath {@code arch_fs}. */
+    public static String archOf(Map<String, Object> row) {
+        String db = str(row.get("arch_db"));
+        if (db != null && !db.isBlank()) return db;
+        String legacy = str(row.get("arch"));
+        if (legacy != null && !legacy.isBlank()) return legacy;
+        String fs = str(row.get("arch_fs"));
+        return fs == null || fs.isBlank() ? null : loadArchFs(fs);
+    }
+
+    private static final java.util.regex.Pattern ARCH_FS = java.util.regex.Pattern.compile(
+            "^[a-z][a-z0-9_]*\\/([A-Za-z0-9_.-]+\\/)*[A-Za-z0-9_.-]+\\.xml$");
+
+    /** Validates {@code <addon>/<relative.xml>} and reads the arch from the classpath. */
+    public static String validateArchFs(String path) {
+        if (path == null || path.isBlank()) throw new IllegalArgumentException("invalid arch_fs path");
+        if (!ARCH_FS.matcher(path).matches() || path.contains("..") || path.contains("\\"))
+            throw new IllegalArgumentException("invalid arch_fs path: " + path);
+        return path;
+    }
+
+    private static String loadArchFs(String path) {
+        validateArchFs(path);
+        String resource = "/addons/" + path;
+        try (java.io.InputStream in = ViewService.class.getResourceAsStream(resource)) {
+            if (in == null) throw new IllegalArgumentException("missing arch_fs resource: " + path);
+            String content = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            Element root = parseArch(content).getDocumentElement();
+            if ("record".equals(root.getTagName()) || "data".equals(root.getTagName())
+                    || "odoo".equals(root.getTagName())) {
+                NodeList fields = root.getElementsByTagName("field");
+                for (int i = 0; i < fields.getLength(); i++) {
+                    Element f = (Element) fields.item(i);
+                    if ("arch_db".equals(f.getAttribute("name")) || "arch".equals(f.getAttribute("name")))
+                        return innerXml(f);
+                }
+            }
+            return content;
+        } catch (java.io.IOException e) {
+            throw new IllegalStateException("cannot read arch_fs resource: " + path, e);
+        }
+    }
+
+    /** Mirrors {@code arch} and {@code arch_db}, validates {@code arch_fs}/{@code postprocess}. */
+    public static Map<String, Object> normalizeViewVals(Map<String, Object> vals) {
+        Map<String, Object> out = new LinkedHashMap<>(vals);
+        Object db = out.get("arch_db");
+        Object legacy = out.get("arch");
+        if (db != null && !out.containsKey("arch")) out.put("arch", db);
+        if (legacy != null && !out.containsKey("arch_db")) out.put("arch_db", legacy);
+        if (out.containsKey("arch_fs") && out.get("arch_fs") != null) {
+            String fs = validateArchFs(String.valueOf(out.get("arch_fs")));
+            out.put("arch_fs", fs);
+            if (!hasText(out.get("arch_db")) && !hasText(out.get("arch"))) {
+                String loaded = loadArchFs(fs);
+                out.put("arch", loaded);
+                out.put("arch_db", loaded);
+            }
+        }
+        if (out.containsKey("postprocess")) out.put("postprocess", Values.bool(out.get("postprocess")));
+        return out;
+    }
+
+    private static boolean hasText(Object o) { return o != null && !String.valueOf(o).isBlank(); }
+
+    /** Translates user-visible arch attributes using the active language catalog. */
+    public static String translateArch(Env env, String arch, String lang) {
+        if (arch == null || arch.isBlank() || lang == null || lang.isBlank()
+                || jodoo.core.orm.I18nService.isEnglish(lang)) return arch;
+        Env localized = env.withContext(Map.of("lang", lang));
+        Document doc = parseArch(arch);
+        NodeList all = doc.getElementsByTagName("*");
+        for (int i = 0; i < all.getLength(); i++) {
+            Element el = (Element) all.item(i);
+            for (String attr : List.of("string", "help", "placeholder", "title", "confirm",
+                    "sum", "avg", "tooltip")) {
+                if (!el.hasAttribute(attr)) continue;
+                String src = el.getAttribute(attr);
+                if (!src.isBlank()) el.setAttribute(attr,
+                        jodoo.core.orm.I18nService.gettext(localized, src));
+            }
+        }
+        return serialize(doc);
+    }
+
+    /** Odoo view postprocess: removes elements denied to the caller by {@code groups}. */
+    public static String postprocessArch(Env env, String arch, boolean enabled) {
+        if (!enabled || arch == null || arch.isBlank() || env.uid == Env.SUPERUSER_ID) return arch;
+        if (env.reg.model(jodoo.core.res.ResDefs.RES_GROUPS) == null) return arch;
+        Document doc = parseArch(arch);
+        NodeList all = doc.getElementsByTagName("*");
+        List<Element> denied = new ArrayList<>();
+        for (int i = 0; i < all.getLength(); i++) {
+            Element el = (Element) all.item(i);
+            String groups = el.getAttribute("groups");
+            if (groups.isBlank()) continue;
+            boolean allowed = false;
+            for (String xmlid : groups.split(",")) {
+                String key = xmlid.trim();
+                if (!key.isEmpty() && jodoo.core.res.GroupService.hasGroup(env, env.uid, key)) {
+                    allowed = true;
+                    break;
+                }
+            }
+            if (!allowed) denied.add(el);
+        }
+        for (Element el : denied) el.getParentNode().removeChild(el);
+        return denied.isEmpty() ? arch : serialize(doc);
     }
 
     /** Validates arch XML well-formedness, root tag, duplicate ids and xpath expressions. */
@@ -178,9 +310,10 @@ public final class ViewService {
         String type = vals.containsKey("type")
                 ? str(vals.get("type"))
                 : (selfId == null ? null : str(env.read(IrDefs.IR_UI_VIEW, selfId, "type")));
-        Object arch = vals.containsKey("arch")
-                ? vals.get("arch")
-                : (selfId == null ? null : env.read(IrDefs.IR_UI_VIEW, selfId, "arch"));
+        Map<String, Object> effective = new LinkedHashMap<>(vals);
+        effective.put("arch", vals.containsKey("arch")
+                ? vals.get("arch") : (selfId == null ? null : env.read(IrDefs.IR_UI_VIEW, selfId, "arch_db")));
+        Object arch = archOf(effective);
         validateArch(arch == null ? null : String.valueOf(arch), type,
                 inheritId != null || "extension".equals(mode));
     }
@@ -362,6 +495,31 @@ public final class ViewService {
             return b.parse(new InputSource(new StringReader(arch)));
         } catch (Exception e) {
             throw new IllegalArgumentException("invalid arch: " + e.getMessage(), e);
+        }
+    }
+
+    private static String innerXml(Element el) {
+        StringBuilder out = new StringBuilder();
+        NodeList children = el.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE) out.append(serializeNode(child));
+            else if (child.getNodeType() == Node.TEXT_NODE || child.getNodeType() == Node.CDATA_SECTION_NODE)
+                out.append(child.getTextContent());
+        }
+        return out.toString();
+    }
+
+    private static String serializeNode(Node node) {
+        try {
+            Transformer t = TransformerFactory.newInstance().newTransformer();
+            t.setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, "yes");
+            t.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
+            StringWriter w = new StringWriter();
+            t.transform(new DOMSource(node), new StreamResult(w));
+            return w.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException("cannot serialize node", e);
         }
     }
 
