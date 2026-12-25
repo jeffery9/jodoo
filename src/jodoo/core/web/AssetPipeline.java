@@ -36,6 +36,9 @@ public final class AssetPipeline {
     private static final Pattern VERSION = Pattern.compile("^[a-f0-9]{16}$");
     private static final Pattern ADDON = Pattern.compile("^[a-z][a-z0-9_]*$");
     private static final Pattern RESOURCE = Pattern.compile("^[A-Za-z0-9_./-]+$");
+    private static final Pattern MODULE = Pattern.compile("^[A-Za-z_][A-Za-z0-9_./-]*$");
+    private static final int MAX_MODULES = 2048;
+    private static final int MAX_DEPTH = 64;
 
     private AssetPipeline() {}
 
@@ -43,7 +46,27 @@ public final class AssetPipeline {
         public String url() { return "/web/addons/" + addon + "/" + resource; }
     }
 
-    public record Bundle(String name, String version, List<Asset> assets) {
+    public record ModuleEntry(String name, List<String> deps, String resource) {
+        public Map<String, Object> descriptor() {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("name", name);
+            out.put("deps", deps);
+            out.put("resource", resource);
+            return out;
+        }
+    }
+
+    public record ModuleManifest(String bundle, List<ModuleEntry> modules, List<String> order) {
+        public Map<String, Object> descriptor() {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("bundle", bundle);
+            out.put("modules", modules.stream().map(ModuleEntry::descriptor).toList());
+            out.put("order", order);
+            return out;
+        }
+    }
+
+    public record Bundle(String name, String version, List<Asset> assets, ModuleManifest manifest) {
         public List<String> css() {
             return assets.stream().filter(a -> "css".equals(a.kind())).map(Asset::url).toList();
         }
@@ -56,6 +79,7 @@ public final class AssetPipeline {
             out.put("version", version);
             out.put("css", css());
             out.put("js", js());
+            out.put("modules", manifest.descriptor());
             return out;
         }
         public String tags() {
@@ -106,7 +130,128 @@ public final class AssetPipeline {
                 throw new IllegalStateException("cannot parse assets of " + addon, e);
             }
         }
-        return new Bundle(bundle, version(assets), List.copyOf(assets));
+        return new Bundle(bundle, version(assets), List.copyOf(assets), moduleManifest(modules, bundle));
+    }
+
+    /**
+     * Validates the declared {@code data-module} / {@code data-deps} attributes of
+     * {@code assets.xml} as an addon-scoped module manifest: duplicate names,
+     * unknown dependencies, cycles and declaration order that violates dependency
+     * order are all rejected with module names.
+     */
+    public static ModuleManifest moduleManifest(ModuleManager modules, String bundle) {
+        if (bundle == null || !NAME.matcher(bundle).matches())
+            throw new IllegalArgumentException("invalid asset bundle: " + bundle);
+        List<ModuleEntry> entries = new ArrayList<>();
+        for (String addon : modules.installed()) {
+            if (!AddonPackage.exists(addon, ASSET_FILE)) continue;
+            try {
+                Document doc = parse(AddonPackage.text(addon, ASSET_FILE));
+                NodeList templates = doc.getElementsByTagName("template");
+                for (int i = 0; i < templates.getLength(); i++) {
+                    Element t = (Element) templates.item(i);
+                    String id = t.getAttribute("id").isEmpty() ? t.getAttribute("t-name") : t.getAttribute("id");
+                    if (!bundle.equals(id)) continue;
+                    NodeList children = t.getChildNodes();
+                    for (int j = 0; j < children.getLength(); j++) {
+                        if (!(children.item(j) instanceof Element el) || !"script".equals(el.getTagName())) continue;
+                        String raw = el.getAttribute("data-module");
+                        String rawDeps = el.getAttribute("data-deps");
+                        if (raw.isBlank()) {
+                            if (!rawDeps.isBlank())
+                                throw new IllegalArgumentException("data-deps requires data-module in " + addon);
+                            continue;
+                        }
+                        if (!MODULE.matcher(raw).matches())
+                            throw new IllegalArgumentException("invalid module name: " + raw);
+                        String name = addon + "." + raw;
+                        List<String> deps = new ArrayList<>();
+                        if (!rawDeps.isBlank()) {
+                            for (String part : rawDeps.split(",")) {
+                                String dep = part.trim();
+                                if (dep.isEmpty()) continue;
+                                if (!MODULE.matcher(dep).matches())
+                                    throw new IllegalArgumentException("invalid module dependency: " + dep);
+                                deps.add(dep);
+                            }
+                        }
+                        String src = el.getAttribute("src");
+                        String prefix = "/web/addons/" + addon + "/";
+                        if (!src.startsWith(prefix) || src.contains("..") || src.contains("\\"))
+                            throw new IllegalArgumentException("invalid asset reference: " + src);
+                        entries.add(new ModuleEntry(name, List.copyOf(deps),
+                                src.substring(prefix.length())));
+                    }
+                }
+            } catch (IllegalArgumentException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalStateException("cannot parse assets of " + addon, e);
+            }
+        }
+        if (entries.size() > MAX_MODULES)
+            throw new IllegalArgumentException("module manifest limit exceeded");
+        Map<String, ModuleEntry> byName = new LinkedHashMap<>();
+        for (ModuleEntry entry : entries) {
+            if (byName.putIfAbsent(entry.name(), entry) != null)
+                throw new IllegalArgumentException("duplicate module: " + entry.name());
+        }
+        List<ModuleEntry> resolved = new ArrayList<>();
+        for (ModuleEntry entry : entries) {
+            List<String> deps = new ArrayList<>();
+            for (String rawDep : entry.deps()) {
+                String dep = resolveDep(entry.name(), rawDep, byName.keySet());
+                deps.add(dep);
+            }
+            resolved.add(new ModuleEntry(entry.name(), List.copyOf(deps), entry.resource()));
+        }
+        for (ModuleEntry entry : resolved) {
+            for (String dep : entry.deps()) {
+                if (!byName.containsKey(dep))
+                    throw new IllegalArgumentException("unknown dependency " + dep + " in " + entry.name());
+            }
+        }
+        Map<String, ModuleEntry> finalEntries = new LinkedHashMap<>();
+        for (ModuleEntry entry : resolved) finalEntries.put(entry.name(), entry);
+        Map<String, Integer> state = new LinkedHashMap<>();
+        List<String> order = new ArrayList<>();
+        for (String name : finalEntries.keySet()) visit(name, finalEntries, state, order, new ArrayList<>(), 0);
+        if (!order.equals(new ArrayList<>(finalEntries.keySet()))) {
+            for (int i = 0; i < order.size(); i++) {
+                if (!order.get(i).equals(resolved.get(i).name()))
+                    throw new IllegalArgumentException("asset order violates module dependency: " + order.get(i));
+            }
+            throw new IllegalArgumentException("asset order violates module dependency");
+        }
+        return new ModuleManifest(bundle, List.copyOf(resolved), List.copyOf(order));
+    }
+
+    /** Resolves bare and addon-relative dependency names against declared module names. */
+    private static String resolveDep(String name, String dep, java.util.Set<String> declared) {
+        if (declared.contains(dep)) return dep;
+        String prefix = name.contains(".") ? name.substring(0, name.lastIndexOf('.') + 1) : "";
+        String candidate = prefix + dep;
+        if (declared.contains(candidate)) return candidate;
+        String addon = name.contains(".") ? name.substring(0, name.indexOf('.')) : "";
+        candidate = addon + "." + dep;
+        if (declared.contains(candidate)) return candidate;
+        return dep;
+    }
+
+    private static void visit(String name, Map<String, ModuleEntry> byName,
+                              Map<String, Integer> state, List<String> order,
+                              List<String> path, int depth) {
+        if (depth > MAX_DEPTH) throw new IllegalArgumentException("module dependency depth exceeded: " + name);
+        int s = state.getOrDefault(name, 0);
+        if (s == 2) return;
+        if (s == 1) throw new IllegalArgumentException("circular dependency involving " + name
+                + ": " + String.join(" -> ", path.subList(path.indexOf(name), path.size())) + " -> " + name);
+        state.put(name, 1);
+        path.add(name);
+        for (String dep : byName.get(name).deps()) visit(dep, byName, state, order, path, depth + 1);
+        path.remove(path.size() - 1);
+        state.put(name, 2);
+        order.add(name);
     }
 
     /** Serves a bundle asset by validated version and index, or returns null when absent. */

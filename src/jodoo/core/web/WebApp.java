@@ -162,7 +162,9 @@ public final class WebApp {
                         : path != null && path.startsWith("/web/sdk/")
                             ? sdkAsset(method, path)
                         : path != null && path.startsWith("/web/runtime/")
-                            ? runtimeAsset(method, path) : addonAsset(method, path);
+                            ? runtimeAsset(method, path)
+                        : path != null && path.startsWith("/web/esm/")
+                            ? esmBundle(method, path) : addonAsset(method, path);
         };
         return withHeaders(response, path);
     }
@@ -176,10 +178,11 @@ public final class WebApp {
         Map<String, String> headers = ("/web".equals(p) || "/web/".equals(p))
                 ? SHELL_HEADERS
                 : p.startsWith("/web/sdk/") || p.startsWith("/web/runtime/")
+                    || p.startsWith("/web/esm/")
                     || p.equals("/web/app.js") || p.equals("/web/app.css")
                     || p.equals("/web/wasm/domain.wasm") || p.startsWith("/web/addons/")
                         ? STATIC_HEADERS : API_HEADERS;
-        if (p.startsWith("/web/content") || p.startsWith("/web/assets/")) {
+        if (p.startsWith("/web/content") || p.startsWith("/web/assets/") || p.startsWith("/web/esm/")) {
             Map<String, String> merged = new java.util.LinkedHashMap<>(headers);
             merged.putAll(response.headers());
             headers = merged;
@@ -225,6 +228,29 @@ public final class WebApp {
             return json(404, Map.of("error", "unknown sdk module"));
         return readOnly(method, () -> new Response(200, JS,
                 AddonPackage.text(WebBackend.NAME, "static/sdk/" + file)));
+    }
+
+    /** Serves deterministic native ES-module bundles and the AMD-to-ESM bridge. */
+    private Response esmBundle(String method, String path) {
+        if (EsModuleBundler.BRIDGE_ROUTE.equals(path))
+            return readOnly(method, () -> new Response(200, JS, EsModuleBundler.bridgeSource(),
+                    null, Map.of("X-Content-Type-Options", "nosniff",
+                            "Cache-Control", "public, max-age=31536000, immutable")));
+        String rest = path.substring("/web/esm/".length());
+        String[] parts = rest.split("/");
+        if (parts.length != 2 || !parts[1].matches("[a-f0-9]{16}\\.js"))
+            return json(404, Map.of("error", "unknown ES module bundle"));
+        String version = parts[1].substring(0, 16);
+        try {
+            String source = EsModuleBundler.content(modules, parts[0], version);
+            if (source == null) return json(404, Map.of("error", "unknown ES module bundle"));
+            return readOnly(method, () -> new Response(200, JS, source, null,
+                    Map.of("ETag", "\"" + version + "\"",
+                            "X-Content-Type-Options", "nosniff",
+                            "Cache-Control", "public, max-age=31536000, immutable")));
+        } catch (IllegalArgumentException e) {
+            return json(400, Map.of("error", e.getMessage()));
+        }
     }
 
     /** Serves framework-free runtime component and view modules from a strict whitelist. */

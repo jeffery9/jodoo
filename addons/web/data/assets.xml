@@ -2,41 +2,42 @@
 <odoo>
   <template id="web.assets_backend">
     <link rel="stylesheet" href="/web/addons/web/static/app.css"/>
-    <script src="/web/addons/web/static/sdk/bus.js"/>
-    <script src="/web/addons/web/static/sdk/expr.js"/>
-    <script src="/web/addons/web/static/sdk/domain.js"/>
-    <script src="/web/addons/web/static/sdk/modifiers.js"/>
-    <script src="/web/addons/web/static/sdk/arch.js"/>
-    <script src="/web/addons/web/static/sdk/rpc.js"/>
-    <script src="/web/addons/web/static/sdk/session.js"/>
-    <script src="/web/addons/web/static/sdk/orm.js"/>
-    <script src="/web/addons/web/static/sdk/onchange.js"/>
-    <script src="/web/addons/web/static/sdk/action.js"/>
-    <script src="/web/addons/web/static/sdk/registry.js"/>
-    <script src="/web/addons/web/static/sdk/search.js"/>
-    <script src="/web/addons/web/static/sdk/shell.js"/>
-    <script src="/web/addons/web/static/sdk/wasm.js"/>
-    <script src="/web/addons/web/static/sdk/loader.js"/>
-    <script src="/web/addons/web/static/sdk/attachment.js"/>
-    <script src="/web/addons/web/static/runtime/component.js"/>
-    <script src="/web/addons/web/static/runtime/registry.js"/>
-    <script src="/web/addons/web/static/runtime/store.js"/>
-    <script src="/web/addons/web/static/runtime/widgets.js"/>
-    <script src="/web/addons/web/static/runtime/view.js"/>
-    <script src="/web/addons/web/static/runtime/shell.js"/>
-    <script src="/web/addons/web/static/runtime/menu.js"/>
-    <script src="/web/addons/web/static/runtime/chrome.js"/>
-    <script src="/web/addons/web/static/runtime/navbar.js"/>
-    <script src="/web/addons/web/static/runtime/cog.js"/>
-    <script src="/web/addons/web/static/runtime/control-panel.js"/>
-    <script src="/web/addons/web/static/runtime/action-container.js"/>
-    <script src="/web/addons/web/static/runtime/search-view.js"/>
-    <script src="/web/addons/web/static/runtime/list-view.js"/>
-    <script src="/web/addons/web/static/runtime/form-view.js"/>
-    <script src="/web/addons/web/static/runtime/kanban-view.js"/>
-    <script src="/web/addons/web/static/runtime/chart-view.js"/>
-    <script src="/web/addons/web/static/runtime/bridge.js"/>
-    <script src="/web/addons/web/static/runtime/index.js"/>
-    <script src="/web/addons/web/static/app.js"/>
+    <script src="/web/addons/web/static/sdk/bus.js" data-module="sdk.bus"/>
+    <script src="/web/addons/web/static/sdk/expr.js" data-module="sdk.expr"/>
+    <script src="/web/addons/web/static/sdk/domain.js" data-module="sdk.domain" data-deps="expr"/>
+    <script src="/web/addons/web/static/sdk/wasm.js" data-module="sdk.wasm"/>
+    <script src="/web/addons/web/static/sdk/modifiers.js" data-module="sdk.modifiers" data-deps="expr,domain"/>
+    <script src="/web/addons/web/static/sdk/arch.js" data-module="sdk.arch" data-deps="modifiers"/>
+    <script src="/web/addons/web/static/sdk/rpc.js" data-module="sdk.rpc"/>
+    <script src="/web/addons/web/static/sdk/session.js" data-module="sdk.session" data-deps="rpc"/>
+    <script src="/web/addons/web/static/sdk/orm.js" data-module="sdk.orm" data-deps="rpc,session"/>
+    <script src="/web/addons/web/static/sdk/onchange.js" data-module="sdk.onchange" data-deps="rpc,session"/>
+    <script src="/web/addons/web/static/sdk/action.js" data-module="sdk.action" data-deps="rpc"/>
+    <script src="/web/addons/web/static/sdk/registry.js" data-module="sdk.registry"/>
+    <script src="/web/addons/web/static/sdk/search.js" data-module="sdk.search" data-deps="domain,session"/>
+    <script src="/web/addons/web/static/sdk/shell.js" data-module="sdk.shell" data-deps="registry"/>
+    <script src="/web/addons/web/static/sdk/loader.js" data-module="sdk.loader"/>
+    <script src="/web/addons/web/static/sdk/attachment.js" data-module="sdk.attachment" data-deps="rpc,session"/>
+    <script src="/web/addons/web/static/runtime/component.js" data-module="runtime.component"/>
+    <script src="/web/addons/web/static/runtime/registry.js" data-module="runtime.registry" data-deps="component,sdk.registry"/>
+    <script src="/web/addons/web/static/runtime/store.js" data-module="runtime.store" data-deps="component"/>
+    <script src="/web/addons/web/static/runtime/widgets.js" data-module="runtime.widgets" data-deps="component,runtime.registry"/>
+    <script src="/web/addons/web/static/runtime/view.js" data-module="runtime.view" data-deps="component,widgets"/>
+    <script src="/web/addons/web/static/runtime/shell.js" data-module="runtime.shell" data-deps="component,store"/>
+    <script src="/web/addons/web/static/runtime/menu.js" data-module="runtime.menu" data-deps="component"/>
+    <script src="/web/addons/web/static/runtime/chrome.js" data-module="runtime.chrome" data-deps="component,menu"/>
+    <script src="/web/addons/web/static/runtime/navbar.js" data-module="runtime.navbar" data-deps="component,sdk.registry"/>
+    <script src="/web/addons/web/static/runtime/cog.js" data-module="runtime.cog" data-deps="component"/>
+    <script src="/web/addons/web/static/runtime/control-panel.js" data-module="runtime.control-panel" data-deps="component"/>
+    <script src="/web/addons/web/static/runtime/action-container.js" data-module="runtime.action-container" data-deps="component,control-panel,view"/>
+    <script src="/web/addons/web/static/runtime/search-view.js" data-module="runtime.search-view" data-deps="component,sdk.search"/>
+    <script src="/web/addons/web/static/runtime/list-view.js" data-module="runtime.list-view" data-deps="component,widgets"/>
+    <script src="/web/addons/web/static/runtime/form-view.js" data-module="runtime.form-view" data-deps="component,widgets"/>
+    <script src="/web/addons/web/static/runtime/kanban-view.js" data-module="runtime.kanban-view" data-deps="component,widgets"/>
+    <script src="/web/addons/web/static/runtime/chart-view.js" data-module="runtime.chart-view" data-deps="component"/>
+    <script src="/web/addons/web/static/runtime/map-view.js" data-module="runtime.map-view" data-deps="component"/>
+    <script src="/web/addons/web/static/runtime/bridge.js" data-module="runtime.bridge" data-deps="component,runtime.registry"/>
+    <script src="/web/addons/web/static/runtime/index.js" data-module="runtime.index" data-deps="component,bridge"/>
+    <script src="/web/addons/web/static/app.js" data-module="app" data-deps="runtime.index"/>
   </template>
 </odoo>

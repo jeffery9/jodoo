@@ -63,6 +63,7 @@ public final class TestSuite {
             jodoo.core.bdd.IrUiViewArchBddTest.class,
             jodoo.core.bdd.IrModelFieldsGroupsBddTest.class,
             jodoo.core.bdd.QwebAssetsBddTest.class,
+            jodoo.core.bdd.ModuleSystemBddTest.class,
             jodoo.core.bdd.WebclientAttachmentsBddTest.class,
             MetadataTest.class,
             ValuesJsonTest.class,

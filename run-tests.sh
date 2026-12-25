@@ -15,6 +15,7 @@ if [ -d addons ]; then
 fi
 javac -d out -cp out host/*.java
 java -cp out jodoo.host.WasmBuild
+java -cp out jodoo.host.EsmBuild
 javac -d out-test -cp out $(find test -name '*.java')
 java -cp out:out-test jodoo.core.test.TestRunner "$@"
 ./run-js-tests.sh
