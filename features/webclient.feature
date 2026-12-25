@@ -571,3 +571,9 @@ Feature: Web application module and complete webclient protocol
     When I reorder an inline one2many row and navigate to the last page of a list
     Then the x2many line shows accessible move controls and persists the reordered id list
     And the control panel pager exposes first, previous, next and last page buttons
+
+  Scenario: Typed Odoo form widgets render monetary, percentage, contact, url and image fields safely
+    Given the webclient source tree and the executable browser application harness
+    When I render typed form fields with currency, percentage, contact, url and image widgets
+    Then fields show Odoo prefixes, suffixes and semantic input types using defined theme tokens
+    And unsafe url protocols and image sources are never rendered as active links or images

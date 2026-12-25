@@ -2100,6 +2100,23 @@ public class WebClientBddTest {
                 "browser suite must lock line reordering and pager navigation");
     }
 
+    @Test("Given the webclient source tree and the executable browser application harness; when I render typed form fields with currency, percentage, contact, url and image widgets; then fields show Odoo prefixes, suffixes and semantic input types using defined theme tokens, and unsafe url protocols and image sources are never rendered as active links or images")
+    public void odooTypedFieldWidgets() throws Exception {
+        String widgets = get("/web/runtime/widgets.js", null).body();
+        for (String token : List.of("register(\"monetary\"", "register(\"percentage\"",
+                "register(\"email\"", "register(\"phone\"", "register(\"url\"", "register(\"image\"",
+                "safeHttpUrl(", "safeImageUrl(", "o_currency_symbol", "o_percentage_symbol",
+                "o_field_email", "o_field_phone", "o_field_url_link", "noopener noreferrer"))
+            isTrue(widgets.contains(token), "missing Odoo typed widget: " + token);
+        String css = get("/web/app.css", null).body();
+        for (String token : List.of("--link:#714B67", "--primary:#714B67", "--danger:#C62828",
+                ".o_field_monetary,.o_field_percentage{", ".o_field_image img{"))
+            isTrue(css.contains(token), "missing Odoo typed widget theme token or style: " + token);
+        String composition = Files.readString(Path.of("test/js/composition.test.js"));
+        isTrue(composition.contains("Odoo typed form widgets render safe monetary, percentage, contact, url and image controls"),
+                "browser suite must lock typed widgets and safe URL handling");
+    }
+
     private static void irFieldNames(Map<String, Object> node, List<String> out) {
         @SuppressWarnings("unchecked")
         Map<String, Object> attrs = (Map<String, Object>) node.get("attrs");

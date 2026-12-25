@@ -763,3 +763,30 @@ test("Control panel pager provides Odoo first, previous, next and last page cont
   h.byId("content").querySelector('[data-action="cp-page-first"]').click();
   assert.equal(search.offset, 0, "first page returns to the first record");
 });
+
+test("Odoo typed form widgets render safe monetary, percentage, contact, url and image controls", () => {
+  const h = createHarness({ deferApp: true });
+  const widgets = h.sandbox.jodooRuntime.widgets;
+  const options = { action: "field-change" };
+  const monetary = widgets.html("price", { type: "monetary", symbol: "$" }, "12.5", false, false, options);
+  assert.match(monetary, /o_field_monetary/);
+  assert.match(monetary, /o_currency_symbol">\$</);
+  assert.equal(widgets.read({ value: "12.5" }, { type: "monetary" }), 12.5);
+  const percentage = widgets.html("rate", { type: "percentage" }, "7.5", false, false, options);
+  assert.match(percentage, /o_field_percentage/);
+  assert.match(percentage, /o_percentage_symbol/);
+  assert.equal(widgets.read({ value: "7.5" }, { type: "percentage" }), 7.5);
+  assert.match(widgets.html("email", { type: "email" }, "a@b.com", false, false, options),
+    /type="email" class="o_field_email"/);
+  assert.match(widgets.html("phone", { type: "phone" }, "+1", false, false, options),
+    /type="tel" class="o_field_phone"/);
+  const url = widgets.html("website", { type: "url" }, "https://example.com", false, false, options);
+  assert.match(url, /o_field_url_link" href="https:\/\/example\.com"/);
+  assert.match(url, /rel="noopener noreferrer"/);
+  assert.ok(!widgets.html("website", { type: "url" }, "javascript:alert(1)", false, false, options)
+    .includes("<a"), "url widget must not turn unsafe protocols into links");
+  const image = widgets.html("avatar", { type: "image" }, "/web/content/7", false, false, options);
+  assert.match(image, /<img src="\/web\/content\/7"/);
+  assert.ok(!widgets.html("avatar", { type: "image" }, '"><script>alert(1)</script>', false, false, options)
+    .includes("<img"), "image widget must only render same-origin attachment URLs");
+});

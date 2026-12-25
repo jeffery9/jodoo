@@ -240,6 +240,76 @@
     read(el) { return Number(el.value) || 0; }
   });
 
+  register("monetary", {
+    html(name, meta, value, ro, req, placeholder, options) {
+      const symbol = meta && meta.symbol ? String(meta.symbol) : "";
+      return '<div class="o_field_monetary">'
+        + (symbol ? '<span class="o_currency_symbol">' + escapeHtml(symbol) + "</span>" : "")
+        + '<input type="number" step="any" name="' + escapeHtml(name) + '"'
+        + actionAttr(options) + ' value="' + escapeHtml(value) + '"' + ro + req + placeholder + ">"
+        + "</div>";
+    },
+    read(el) { return el.value === "" ? null : Number(el.value); }
+  });
+  register("percentage", {
+    html(name, meta, value, ro, req, placeholder, options) {
+      return '<div class="o_field_percentage">'
+        + '<input type="number" step="any" name="' + escapeHtml(name) + '"'
+        + actionAttr(options) + ' value="' + escapeHtml(value) + '"' + ro + req + placeholder + ">"
+        + '<span class="o_percentage_symbol" aria-hidden="true">%</span></div>';
+    },
+    read(el) { return el.value === "" ? null : Number(el.value); }
+  });
+  register("email", {
+    html(name, meta, value, ro, req, placeholder, options) {
+      return '<input type="email" class="o_field_email" name="' + escapeHtml(name) + '"'
+        + actionAttr(options) + ' value="' + escapeHtml(value) + '"' + ro + req + placeholder + ">";
+    },
+    read(el) { return el.value; }
+  });
+  register("phone", {
+    html(name, meta, value, ro, req, placeholder, options) {
+      return '<input type="tel" class="o_field_phone" name="' + escapeHtml(name) + '"'
+        + actionAttr(options) + ' value="' + escapeHtml(value) + '"' + ro + req + placeholder + ">";
+    },
+    read(el) { return el.value; }
+  });
+
+  /** Only http(s) and same-origin relative URLs are rendered as clickable links. */
+  function safeHttpUrl(raw) {
+    const value = String(raw == null ? "" : raw).trim();
+    if (/^https?:\/\//i.test(value) || /^\/(?!\/)/.test(value)) return value;
+    return "";
+  }
+  register("url", {
+    html(name, meta, value, ro, req, placeholder, options) {
+      const href = safeHttpUrl(value);
+      return '<div class="o_field_url">'
+        + '<input type="text" name="' + escapeHtml(name) + '"' + actionAttr(options)
+        + ' value="' + escapeHtml(value) + '"' + ro + req + placeholder + ">"
+        + (href ? '<a class="o_field_url_link" href="' + escapeHtml(href)
+          + '" target="_blank" rel="noopener noreferrer">Open link</a>' : "") + "</div>";
+    },
+    read(el) { return el.value; }
+  });
+
+  /** Only same-origin /web/content and /web/image attachment URLs render as images. */
+  function safeImageUrl(raw) {
+    const value = String(raw == null ? "" : raw).trim();
+    return /^\/web\/(content|image)\/[A-Za-z0-9_=.-]+$/.test(value) ? value : "";
+  }
+  register("image", {
+    html(name, meta, value, ro, req, placeholder, options) {
+      const src = safeImageUrl(value);
+      return '<div class="o_field_image">'
+        + (src ? '<img src="' + escapeHtml(src) + '" alt="' + escapeHtml((meta && meta.string) || name) + '">'
+          : '<span class="o_image_empty" aria-hidden="true">\u25A3</span>')
+        + '<input type="hidden" name="' + escapeHtml(name) + '" data-action="field-change"'
+        + ' value="' + escapeHtml(value) + '"></div>';
+    },
+    read(el) { return el.value; }
+  });
+
   /* --- OWCS §13.1 field_format_registry: canonical formatter exports and 22 keys --- */
   const formatters = Object.create(null);
 

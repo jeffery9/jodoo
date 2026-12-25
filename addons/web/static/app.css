@@ -5,6 +5,7 @@
   --surface:#FFFFFF;--surface-alt:#F8F9FA;--bg:#F8F9FA;--panel:#F8F9FA;
   --border:#DFDFDF;--ink:#4C4C4C;--muted:#7C7B7A;
   --accent:#714B67;--accent-soft:#F3EBF1;--accent-ink:#5E3D56;
+  --primary:#714B67;--link:#714B67;--danger:#C62828;
   --ok:#008000;--ok-bg:#E9F7EF;--warn:#B45309;--warn-bg:#FFF8E6;
   --error:#C62828;--error-bg:#FDECEA;
   --radius:4px;--shadow:0 1px 3px rgba(0,0,0,.06);--shadow-lg:0 12px 32px rgba(0,0,0,.18);
@@ -15,6 +16,7 @@
   --surface:#23232A;--surface-alt:#2B2B33;--bg:#1A1A1F;--panel:#2B2B33;
   --border:#3E3E48;--ink:#E8E8EC;--muted:#A6A6B0;
   --accent:#A77FA0;--accent-soft:#3A2C38;--accent-ink:#F0E2ED;
+  --primary:#A77FA0;--link:#C6A3BF;--danger:#F28B82;
   --ok:#56D68A;--ok-bg:#193B2B;--warn:#F5C451;--warn-bg:#423318;
   --error:#F28B82;--error-bg:#472224;
   --shadow:0 1px 3px rgba(0,0,0,.4);--shadow-lg:0 12px 32px rgba(0,0,0,.55)
@@ -256,6 +258,16 @@ th[data-sort]:hover{color:var(--accent-ink)}
 .o_color_dot:hover:not(:disabled){outline:1px solid var(--odoo-purple);outline-offset:1px}
 .o_color_dot.active{outline:2px solid var(--odoo-purple);outline-offset:1px;box-shadow:0 0 0 1px var(--surface) inset}
 .o_color_dot:disabled{cursor:default;opacity:.75}
+.o_field_monetary,.o_field_percentage{display:flex;align-items:center;gap:4px}
+.o_field_monetary input,.o_field_percentage input{min-width:0;flex:1}
+.o_currency_symbol,.o_percentage_symbol{font-size:12px;font-weight:700;color:var(--muted)}
+.o_field_url{display:flex;flex-direction:column;align-items:flex-start;gap:3px}
+.o_field_url input{width:100%}
+.o_field_url_link{color:var(--link);font-size:12px;text-decoration:none}
+.o_field_url_link:hover{text-decoration:underline}
+.o_field_image{display:flex;align-items:center;gap:8px}
+.o_field_image img{max-width:96px;max-height:96px;object-fit:contain;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-alt)}
+.o_image_empty{display:inline-flex;align-items:center;justify-content:center;width:64px;height:64px;border:1px dashed var(--border);border-radius:var(--radius);color:var(--muted);font-size:22px}
 .card-meta{font-size:11px;color:var(--muted);margin-top:3px}
 .o_form_sheet{padding:4px 0}
 .o_form_sheet_container{padding:0 0 24px;background:var(--bg)}
