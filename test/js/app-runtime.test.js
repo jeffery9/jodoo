@@ -151,6 +151,13 @@ test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets 
   assert.match(h.html("apps"), /o_app_icon/);
   assert.match(h.html("nav"), /o_menu_section/);
 
+  assert.ok(doc.querySelector(".o_web_client.o_app_drawer_open"));
+  assert.equal(h.byId("apps-toggle").getAttribute("aria-expanded"), "true");
+  assert.equal(h.byId("apps-toggle").getAttribute("data-hotkey"), "h");
+  assert.equal(h.byId("crumb").hidden, true, "Odoo CE hides the brand on Home");
+  h.byId("apps-toggle").click();
+  assert.equal(doc.querySelector(".o_web_client.o_app_drawer_open"), null,
+    "Home Menu toggle closes the app drawer like Odoo CE");
   h.byId("apps-toggle").click();
   assert.ok(doc.querySelector(".o_web_client.o_app_drawer_open"));
   assert.equal(h.byId("apps-toggle").getAttribute("aria-expanded"), "true");
@@ -161,6 +168,7 @@ test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets 
   await h.settle();
   assert.equal(doc.querySelector(".o_web_client.o_app_drawer_open"), null);
   assert.equal(h.byId("apps-toggle").getAttribute("aria-expanded"), "false");
+  assert.equal(h.byId("crumb").hidden, false);
   assert.equal(h.byId("crumb").textContent, "Todo",
     "navbar must show the active application, not the action title");
   assert.ok(h.byId("nav").querySelector('button[data-menu="1"].active[aria-current="page"]'),

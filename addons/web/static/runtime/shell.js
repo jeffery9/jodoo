@@ -518,15 +518,27 @@
     showApps() {
       const cfg = this.cfg;
       this.setFormMode("read");
-      cfg.state.activeApp = null;
-      cfg.state.action = null;
-      cfg.state.actionName = null;
       this.$("apps").hidden = false;
       this.setAppDrawer(true);
-      if (typeof cfg.setNavbarTitle === "function") cfg.setNavbarTitle();
       cfg.actionContainer.setAction(null, "Applications");
       cfg.chrome.refresh();
       cfg.history.replaceState(null, "", cfg.location.pathname + cfg.location.search);
+    }
+
+    closeApps() {
+      const cfg = this.cfg;
+      this.$("apps").hidden = true;
+      this.setAppDrawer(false);
+      const app = cfg.state.activeApp;
+      cfg.actionContainer.setAction(cfg.state.action,
+        cfg.state.actionName || (app && (app.shortDesc || app.name)) || "Applications");
+      cfg.chrome.refresh();
+    }
+
+    toggleApps() {
+      const layout = this.cfg.document.querySelector(".o_web_client.o_app_drawer_open");
+      if (layout) this.closeApps();
+      else this.showApps();
     }
 
     selectApp(app) {
@@ -763,7 +775,7 @@
         const el = $(id);
         if (el) el.addEventListener(type, handler);
       };
-      bind("apps-toggle", "click", () => this.showApps());
+      bind("apps-toggle", "click", () => this.toggleApps());
       bind("command-open", "click", () => cfg.palette.open());
       bind("theme-toggle", "click", () => cfg.theme.toggle());
       bind("notification-open", "click", () => this.showNotifications());
@@ -803,6 +815,18 @@
         } else if (e.key === "Escape") {
           cfg.palette.close();
           cfg.drawer.close();
+          if (cfg.document.querySelector(".o_web_client.o_app_drawer_open")) this.closeApps();
+        } else if (e.altKey && !e.ctrlKey && !e.metaKey) {
+          const key = String(e.key || "").toLowerCase();
+          if (key === "alt") {
+            if (cfg.document.body) cfg.document.body.classList.add("o_alt_hotkeys");
+          } else if (key === "h" || /^[1-9]$/.test(key)) {
+            const el = cfg.document.querySelector('[data-hotkey="' + key + '"]');
+            if (el) {
+              e.preventDefault();
+              el.click();
+            }
+          }
         } else if (cfg.palette.isOpen() && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
           e.preventDefault();
           cfg.palette.move(e.key === "ArrowDown" ? 1 : -1);
@@ -811,6 +835,13 @@
           cfg.palette.execute();
         }
       });
+      const clearHotkeys = () => {
+        if (cfg.document.body) cfg.document.body.classList.remove("o_alt_hotkeys");
+      };
+      cfg.document.addEventListener("keyup", (e) => {
+        if (e.key === "Alt") clearHotkeys();
+      });
+      cfg.window.addEventListener("blur", clearHotkeys);
     }
   }
 

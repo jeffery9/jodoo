@@ -26,19 +26,32 @@
     }
 
     html() {
+      const store = this.props.store;
+      const menus = store.get("menus") || {};
+      const active = store.get("activeApp");
+      const activeId = active && (active.menuId != null ? active.menuId : active.id);
       return '<div data-region="apps-search" class="o_app_drawer_search_container">'
         + '<input type="search" class="o_app_drawer_search" data-action="app-search"'
         + ' placeholder="Search apps..." aria-label="Search applications" value="'
         + escapeHtml(this.query) + '"></div>'
         + '<div data-region="apps" class="o_app_drawer_list">'
-        + this.filteredApps().map(({ app, i }) =>
-          '<div class="card o_app_card" data-action="select-app" data-app="' + i + '">'
-          + '<div class="o_app_icon" aria-hidden="true">'
-          + escapeHtml(String(app.shortDesc || app.name || "?").slice(0, 1).toUpperCase()) + "</div>"
-          + '<div class="o_app_meta"><h3 class="o_app_name">'
-          + escapeHtml(app.shortDesc || app.name)
-          + '</h3><p class="o_app_summary">' + escapeHtml(app.summary || app.category || "")
-          + "</p></div></div>").join("") + "</div>";
+        + this.filteredApps().map(({ app, i }) => {
+          const root = menus[String(app.menuId != null ? app.menuId : app.id)];
+          const current = activeId != null
+            && String(app.menuId != null ? app.menuId : app.id) === String(activeId);
+          const xmlid = root && root.xmlid
+            ? ' data-menu-xmlid="' + escapeHtml(root.xmlid) + '"' : "";
+          const section = root ? ' data-section="' + escapeHtml(root.id) + '"' : "";
+          return '<div class="card o_app_card' + (current ? " focus" : "") + '"'
+            + ' data-action="select-app" data-app="' + i + '"'
+            + (current ? ' aria-current="page"' : "") + xmlid + section + ">"
+            + '<div class="o_app_icon" aria-hidden="true">'
+            + escapeHtml(String(app.shortDesc || app.name || "?").slice(0, 1).toUpperCase()) + "</div>"
+            + '<div class="o_app_meta"><h3 class="o_app_name">'
+            + escapeHtml(app.shortDesc || app.name)
+            + '</h3><p class="o_app_summary">' + escapeHtml(app.summary || app.category || "")
+            + "</p></div></div>";
+        }).join("") + "</div>";
     }
 
     onAction(action, event, target) {
@@ -57,6 +70,7 @@
     constructor(props, env) {
       super(props, env);
       this.openMenuId = null;
+      this.moreOpen = false;
     }
 
     entryHtml(m, menus, activeId, depth, position, section) {
@@ -76,10 +90,11 @@
         + (active ? " active" : "");
       const indent = depth > 0 ? ' style="padding-left:' + (20 + (depth - 1) * 12) + 'px"' : "";
       const tag = depth === 0 || subs.length ? "button" : "a";
+      const typeAttr = tag === "button" ? ' type="button"' : "";
       const openAttr = subs.length
         ? ' aria-haspopup="true" aria-expanded="' + (open ? "true" : "false") + '"'
         : "";
-      const head = '<' + tag + ' type="button" class="' + cls + '"'
+      const head = '<' + tag + typeAttr + ' class="' + cls + '"'
         + ' data-action="' + (subs.length ? "toggle-menu" : "open-menu") + '"'
         + ' data-menu="' + escapeHtml(m.id) + '"'
         + xmlid + sectionAttr + hotkeyAttr + href + openAttr + indent
@@ -119,9 +134,10 @@
         for (const m of visible.slice(shown.length))
           extra += this.entryHtml(m, menus, activeId, 1, 0, section);
         extra += "</div>";
-        html += '<div class="o_menu_sections_more">'
+        html += '<div class="o_menu_sections_more' + (this.moreOpen ? " open" : "") + '">'
           + '<button type="button" class="o_menu_section_link has-dropdown"'
-          + ' data-action="toggle-more" aria-haspopup="true" aria-expanded="false"'
+          + ' data-action="toggle-more" aria-haspopup="true" aria-expanded="'
+          + (this.moreOpen ? "true" : "false") + '"'
           + ' title="More Menu" aria-label="More Menu">+</button>'
           + extra + "</div>";
       }
@@ -152,6 +168,7 @@
 
     closeDropdowns() {
       this.openMenuId = null;
+      this.moreOpen = false;
       if (this.el) this.render();
     }
 
@@ -167,15 +184,31 @@
       this._escape = (event) => {
         if (event.key === "Escape") this.closeDropdowns();
       };
+      // Odoo CE Dropdown: hovering another entry switches only while a dropdown
+      // in the same navbar group is already open.
+      this._hover = (event) => {
+        if (this.openMenuId === null || !event.target || !event.target.closest) return;
+        const item = event.target.closest(".o_menu_section_item");
+        if (!item || !this.el.contains(item)) return;
+        const link = item.querySelector(".o_menu_section_link");
+        const id = link && link.dataset.menu;
+        if (id && id !== String(this.openMenuId)) {
+          this.openMenuId = id;
+          this.render();
+        }
+      };
       document.addEventListener("click", this._outside);
       document.addEventListener("keydown", this._escape);
+      this.el.addEventListener("mouseover", this._hover);
     }
 
     onWillUnmount() {
       if (this._outside) document.removeEventListener("click", this._outside);
       if (this._escape) document.removeEventListener("keydown", this._escape);
+      if (this._hover && this.el) this.el.removeEventListener("mouseover", this._hover);
       this._outside = null;
       this._escape = null;
+      this._hover = null;
     }
 
     onAction(action, event, target) {
@@ -185,20 +218,15 @@
         const id = String(target.dataset.menu);
         if (this.openMenuId === id) this.closeDropdowns();
         else {
+          this.moreOpen = false;
           this.openMenuId = id;
           this.render();
         }
         return;
       }
       if (action === "toggle-more") {
-        const box = target.parentElement;
-        const open = box && box.classList.contains("open");
-        this.closeDropdowns();
-        if (!open) {
-          if (box) box.classList.add("open");
-          target.setAttribute("aria-expanded", "true");
-          this.openMenuId = "__more__";
-        }
+        this.moreOpen = !this.moreOpen;
+        this.render();
         return;
       }
       if (action !== "open-menu") return;

@@ -2123,8 +2123,23 @@ public class WebClientBddTest {
         isTrue(ssr.contains("Odoo CE home has no app sections in the navbar"),
                 "SSR home navbar must keep sections empty like Odoo CE");
         String menuSpec = Files.readString(Path.of("test/js/composition.test.js"));
-        isTrue(menuSpec.contains("Odoo CE home has no app sections in the navbar"),
-                "browser suite must lock empty home sections");
+        isTrue(menuSpec.contains("Odoo CE home has no app sections in the navbar")
+                && menuSpec.contains("Odoo CE Home Menu toggles and restores app state"),
+                "browser suite must lock empty home sections and Home Menu UX");
+        isTrue(shell.contains("data-hotkey=\"h\""),
+                "Home Menu toggle must expose Odoo's h hotkey");
+        String ui = Files.readString(Path.of("addons/web/static/runtime/shell.js"));
+        for (String token : List.of("toggleApps()", "closeApps()", "o_alt_hotkeys",
+                "e.key === \"Escape\"", "key === \"h\""))
+            isTrue(ui.contains(token), "missing Odoo CE Home Menu keyboard semantics: " + token);
+        for (String token : List.of("moreOpen", "o_app_card' + (current ? \" focus\"",
+                "mouseover", "data-menu-xmlid", "data-section"))
+            isTrue(chrome.contains(token), "missing Odoo CE Home/Menu metadata: " + token);
+        isTrue(app.contains("crumb.hidden = !app"),
+                "Odoo CE brand must be hidden without an active application");
+        for (String token : List.of(".crumb[hidden]{display:none}", ".o_app_card.focus{",
+                "body.o_alt_hotkeys [data-hotkey]", ".o_menu_section_item.open>.o_menu_section_link{"))
+            isTrue(css.contains(token), "missing Odoo CE Home/Menu style: " + token);
     }
 
     @Test("Given the webclient source tree and the executable browser application harness; when I inspect form widgets, chart and map SVG markup and the stylesheet; then boolean_toggle, priority and color widgets expose Odoo field markup and persist typed values, and graph and map views use theme CSS variables instead of hardcoded non-Odoo colours")

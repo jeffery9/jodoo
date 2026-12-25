@@ -101,6 +101,7 @@
     const crumb = $("crumb");
     const label = (app && (app.shortDesc || app.name || app.summary)) || "Applications";
     if (crumb) {
+      crumb.hidden = !app;
       crumb.textContent = label;
       crumb.setAttribute("href", "#menu_id=" + (appId != null ? appId : 1));
       crumb.setAttribute("data-menu", String(appId != null ? appId : 1));
@@ -607,6 +608,7 @@
     state.generation = Number(payload.generation) || 0;
     session.generation = state.generation;
     $("status").textContent = "UID " + session.uid + " / generation " + state.generation;
+    syncNavbarTitle();
     if (payload.model) {
       ui.setAppDrawer(false);
       $("apps").hidden = true;
@@ -624,7 +626,6 @@
       }
       if (state.ir.search) search.setSearchIR(state.ir.search);
       runtime.enrichSearchSpec(search, state.fields);
-      syncNavbarTitle();
       actionContainer.setAction(null, state.model);
       controlPanel.update({ model: state.model, mode: "read", title: state.model,
         total: Number(payload.total) || 0 });

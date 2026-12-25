@@ -221,6 +221,60 @@ test("Odoo shell navigation marks active menu, renders nested submenus, closes o
   assert.match(cards[0].textContent, /Inventory/);
 });
 
+test("Odoo CE Home Menu toggles and restores app state, exposes hotkeys, active app metadata and More Menu", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  const doc = h.document;
+  assert.equal(h.byId("apps-toggle").getAttribute("data-hotkey"), "h");
+  assert.equal(h.byId("crumb").hidden, true, "brand is hidden on Home");
+
+  h.openApp();
+  await h.settle();
+  assert.equal(h.byId("crumb").hidden, false);
+  assert.equal(h.app.state.model, "todo.task");
+
+  h.byId("apps-toggle").click();
+  assert.equal(doc.querySelector(".o_web_client.o_app_drawer_open") !== null, true);
+  const focused = h.byId("apps").querySelector(".o_app_card.focus");
+  assert.ok(focused, "Home Menu marks the current application");
+  assert.equal(focused.getAttribute("aria-current"), "page");
+
+  h.sandbox.document.dispatch("keydown", { key: "Escape" });
+  assert.equal(doc.querySelector(".o_web_client.o_app_drawer_open"), null,
+    "Escape closes the Home Menu like Odoo CE");
+  assert.equal(h.app.state.model, "todo.task", "closing Home Menu restores the active action");
+  assert.equal(h.byId("crumb").hidden, false);
+
+  h.sandbox.document.dispatch("keydown", { altKey: true, key: "Alt" });
+  assert.equal(doc.body.classList.contains("o_alt_hotkeys"), true);
+  h.sandbox.document.dispatch("keydown", { altKey: true, key: "h" });
+  assert.equal(doc.querySelector(".o_web_client.o_app_drawer_open") !== null, true,
+    "Alt+h opens the Home Menu");
+  h.sandbox.document.dispatch("keyup", { key: "Alt" });
+  assert.equal(doc.body.classList.contains("o_alt_hotkeys"), false);
+
+  const runtime = h.sandbox.jodooRuntime;
+  const manyMenus = { root: { children: ["100"] }, "100": { id: "100", name: "Big App", children: [] } };
+  for (let i = 1; i <= 12; i++) {
+    manyMenus[String(i)] = { id: String(i), name: "Section " + i, children: [] };
+    manyMenus["100"].children.push(String(i));
+  }
+  const nav = new runtime.MenuNav({
+    store: new runtime.Store({ menus: manyMenus, activeApp: { id: "100", menuId: "100" } },
+      {}), onOpenMenu: () => {}
+  }, {});
+  nav.mount(h.byId("content"));
+  const more = h.byId("content").querySelector('button[data-action="toggle-more"]');
+  assert.ok(more, "More Menu folds sections beyond the Odoo CE limit");
+  more.click();
+  assert.equal(h.byId("content").querySelector(".o_menu_sections_more.open") !== null, true);
+  nav.render();
+  assert.equal(h.byId("content").querySelector(".o_menu_sections_more.open") !== null, true,
+    "More Menu state survives chrome re-renders");
+  assert.equal(h.byId("content")
+    .querySelector('button[data-action="toggle-more"]').getAttribute("aria-expanded"), "true");
+});
+
 test("ViewBuilder isolates per-view records and shares one async gate with onchange", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();
