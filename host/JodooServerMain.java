@@ -4,6 +4,7 @@ import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.http.RpcServer;
 import jodoo.core.store.Store;
+import jodoo.core.config.ConfigCodec;
 import jodoo.core.config.JodooConfig;
 import jodoo.core.config.RegistrySyncConfig;
 import jodoo.core.db.DatabaseCatalog;
@@ -137,10 +138,17 @@ public final class JodooServerMain {
                 set(arg.substring("--set=".length()));
                 continue;
             }
+            if (arg.startsWith("--") && arg.indexOf('=') > 2) {
+                int eq = arg.indexOf('=');
+                String key = arg.substring(2, eq).trim();
+                if (JodooConfig.KEYS.contains(key)) {
+                    System.setProperty(key, arg.substring(eq + 1).trim());
+                    continue;
+                }
+            }
             throw new IllegalArgumentException("unknown argument: " + arg);
         }
 
-        String source = configPath == null ? DEFAULT_CONFIG : configPath;
         JodooConfig config = configPath == null
                 ? JodooConfig.loadIfExists(Path.of(DEFAULT_CONFIG))
                 : JodooConfig.load(Path.of(configPath));
@@ -190,7 +198,7 @@ public final class JodooServerMain {
                 + ", models=" + manager.current().models.size() + ")");
         System.out.println("  roles: " + String.join(", ",
                 supervisor.roles().stream().map(r -> r.kind()).toList()));
-        System.out.println("  config: " + source);
+        System.out.println("  config: " + (configPath == null ? DEFAULT_CONFIG : configPath));
         if (storeDir != null) System.out.println("  store: " + storeDir);
         if (effectiveJdbcUrl != null) System.out.println("  store: jdbc (JdbcStore)");
         if (sync != null) {
@@ -281,7 +289,7 @@ public final class JodooServerMain {
                 + ", channel=" + config.registry().notifyChannel() + ")" : "disabled"));
         System.out.println("generation: " + manager.generation()
                 + ", models: " + manager.current().models.size());
-        Properties effective = config.toProperties();
+        Properties effective = ConfigCodec.mask(config.toProperties());
         for (String key : new TreeSet<>(effective.stringPropertyNames()))
             System.out.println("  " + key + "=" + effective.getProperty(key));
     }
@@ -317,12 +325,13 @@ public final class JodooServerMain {
                 JodooConfig (defaults -> jodoo.properties -> JODOO_* env -> -D system props).
 
                 Options:
-                  --config <file>        Load an explicit UTF-8 .properties file (required if present)
+                  --config <file>        Load an explicit .properties, .json, .toml or .yaml file (required if present)
                   --store-dir <dir>      Share a pure-JDK file-backed Store across OS processes
                   --jdbc-url <url>       Share a JDBC database Store (e.g. PostgreSQL)
                   --jdbc-user <user>     JDBC user (or JODOO_JDBC_USER)
                   --jdbc-password <pwd>  JDBC password (or JODOO_JDBC_PASSWORD)
                   --set <key=value>      Override one of the 50 JodooConfig keys (highest precedence)
+                  --<key>=<value>        Override any JodooConfig key directly, e.g. --server.port=8069
                   --check                Print effective configuration and roles, then exit
                   --no-compile           Skip javac of src/ (script option)
                   -h, --help             Show this help

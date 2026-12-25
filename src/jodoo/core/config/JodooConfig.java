@@ -70,11 +70,15 @@ public final class JodooConfig {
         return resolve(new Properties(), true);
     }
 
-    /** Loads a required UTF-8 properties file, then applies environment and system overrides. */
+    /** Loads a required UTF-8 properties, JSON, TOML or YAML file, then applies env and system overrides. */
     public static JodooConfig load(Path path) throws IOException {
         if (path == null) throw new IllegalArgumentException("path is required");
         if (!Files.isRegularFile(path))
             throw new IllegalArgumentException("config file not found: " + path);
+        String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
+        if (name.endsWith(".json") || name.endsWith(".toml")
+                || name.endsWith(".yaml") || name.endsWith(".yml"))
+            return resolve(ConfigCodec.load(path), true);
         try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
             return fromReader(reader, "config file " + path);
         }
