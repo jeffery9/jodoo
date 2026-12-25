@@ -520,6 +520,12 @@ function createHarness(options) {
     sdk: sandbox.jodooSDK, app: sandbox.jodoo,
     byId(id) { return document.getElementById(id); },
     html(id) { const el = document.getElementById(id); return el ? el.innerHTML : ""; },
+    openApp(index) {
+      const cards = document.querySelectorAll('#apps [data-action="select-app"]');
+      const card = cards[index || 0];
+      if (!card) throw new Error("no application card at index " + (index || 0));
+      card.click();
+    },
     async settle(rounds) {
       for (let i = 0; i < (rounds || 8); i++)
         await new Promise((resolve) => setImmediate(resolve));

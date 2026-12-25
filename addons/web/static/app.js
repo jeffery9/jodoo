@@ -92,9 +92,61 @@
     setNavbarTitle: () => syncNavbarTitle()
   };
   /** Odoo navbar shows the active application; the action title lives in the control panel. */
+  function appRootId(app) {
+    return app && (app.menuId != null ? app.menuId : app.id);
+  }
   function syncNavbarTitle() {
     const app = state.activeApp;
-    $("crumb").textContent = (app && (app.shortDesc || app.name || app.summary)) || "Web";
+    const appId = appRootId(app);
+    const crumb = $("crumb");
+    const label = (app && (app.shortDesc || app.name || app.summary)) || "Applications";
+    if (crumb) {
+      crumb.textContent = label;
+      crumb.setAttribute("href", "#menu_id=" + (appId != null ? appId : 1));
+      crumb.setAttribute("data-menu", String(appId != null ? appId : 1));
+      crumb.setAttribute("title", label);
+      const root = appId != null && state.menus[String(appId)];
+      if (root && root.xmlid) crumb.setAttribute("data-menu-xmlid", root.xmlid);
+      else crumb.removeAttribute("data-menu-xmlid");
+      if (root) crumb.setAttribute("data-section", String(root.id));
+      else crumb.removeAttribute("data-section");
+    }
+    const bc = $("navbar-breadcrumbs");
+    if (bc) {
+      const menu = state.activeMenuId && state.menus[String(state.activeMenuId)];
+      const root = appId != null && state.menus[String(appId)];
+      const show = menu && root && String(menu.parent_id) === String(root.id)
+        && String(menu.id) !== String(root.id);
+      bc.textContent = "";
+      if (show) {
+        const sep = document.createElement("span");
+        sep.className = "o_navbar_breadcrumb_separator";
+        sep.textContent = "/";
+        const item = document.createElement("button");
+        item.setAttribute("type", "button");
+        item.className = "o_navbar_breadcrumb_item";
+        item.textContent = String(menu.name);
+        bc.appendChild(sep);
+        bc.appendChild(item);
+      }
+    }
+  }
+  if ($("crumb")) {
+    $("crumb").addEventListener("click", (event) => {
+      event.preventDefault();
+      const root = appRootId(state.activeApp) != null
+        && state.menus[String(appRootId(state.activeApp))];
+      if (root && chrome) chrome.props.onOpenMenu(root);
+      else ui.showApps();
+    });
+  }
+  if ($("navbar-breadcrumbs")) {
+    $("navbar-breadcrumbs").addEventListener("click", (event) => {
+      event.preventDefault();
+      const root = appRootId(state.activeApp) != null
+        && state.menus[String(appRootId(state.activeApp))];
+      if (root && chrome) chrome.props.onOpenMenu(root);
+    });
   }
   const ui = new runtime.ShellUi(uiConfig);
   const notify = (m, l) => ui.notify(m, l);
@@ -145,7 +197,7 @@
   /** Odoo NavBar identity: systray registry consumption and user menu items. */
   const navbarEnv = { services: services, bus: bus };
   const navbar = new runtime.NavBar({ store: shellStore }, navbarEnv);
-  const userMenuHost = $("user-menu") && $("user-menu").querySelector(".o_dropdown_menu");
+  const userMenuHost = $("user-menu") && $("user-menu").querySelector(".o_user_menu_items_host");
   navbar.mount({ systray: $("systray"), userMenu: userMenuHost });
 
   let actionContainer = null;
@@ -281,6 +333,8 @@
       avatar.textContent = String(label).slice(0, 1).toUpperCase();
       avatar.title = label;
     }
+    if (document.body && document.body.classList)
+      document.body.classList.toggle("o_is_superuser", session.uid === 1);
     startRealtimeBus(sess);
     return info;
   }
@@ -415,7 +469,8 @@
     const p = new URLSearchParams();
     if (state.action) p.set("action", state.action);
     if (state.model) p.set("model", state.model);
-    if (state.activeApp && state.activeApp.menuId) p.set("menu_id", String(state.activeApp.menuId));
+    if (appRootId(state.activeApp) != null)
+      p.set("menu_id", String(appRootId(state.activeApp)));
     if (state.viewType) p.set("view", state.viewType);
     const s = search.serialize();
     if (s.text) p.set("text", s.text);

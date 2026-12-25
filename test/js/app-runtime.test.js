@@ -10,7 +10,8 @@ test("app boots from the real index.html shell and renders applications", async 
   assert.equal(h.app.state.generation, 3);
   assert.equal(h.byId("status").textContent, "UID 1 / generation 3");
   assert.match(h.html("apps"), /Todo/);
-  assert.match(h.html("nav"), /data-menu="1"/);
+  assert.equal(h.byId("nav").querySelector("[data-menu]"), null,
+    "Odoo CE home shows no root application sections in the navbar");
   assert.equal(h.calls.some((c) => c.route === "/web/session"), true);
   assert.equal(h.calls.some((c) => c.route === "/web/bootstrap"), true);
 });
@@ -18,7 +19,7 @@ test("app boots from the real index.html shell and renders applications", async 
 test("app opens a menu action, loads views and renders list records", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();
-  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  h.openApp();
   await h.settle();
   assert.equal(h.app.state.model, "todo.task");
   assert.match(h.html("content"), /Task A/);
@@ -32,7 +33,7 @@ test("app opens a menu action, loads views and renders list records", async () =
 test("app opens a form and saves edited values through dataset call_kw", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();
-  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  h.openApp();
   await h.settle();
   h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
   await h.settle();
@@ -61,7 +62,7 @@ test("app opens a form and saves edited values through dataset call_kw", async (
 test("form edits trigger onchange and update dependent controls without recursion", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();
-  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  h.openApp();
   await h.settle();
   h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
   await h.settle();
@@ -117,7 +118,7 @@ test("app applies field defaults when opening a new record form", async () => {
   });
   const h = createHarness({ handlers: backend });
   await h.settle();
-  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  h.openApp();
   await h.settle();
   h.byId("search-bar").querySelector('[data-action="cp-create"]').click();
   await h.settle();
@@ -156,11 +157,11 @@ test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets 
   assert.equal(h.byId("apps").querySelector("button[data-menu]"), null,
     "app switcher must open the app drawer without popping up the app menu");
   assert.ok(doc.querySelector(".o_main_navbar > #nav.o_menu_sections_list"));
-  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  h.openApp();
   await h.settle();
   assert.equal(doc.querySelector(".o_web_client.o_app_drawer_open"), null);
   assert.equal(h.byId("apps-toggle").getAttribute("aria-expanded"), "false");
-  assert.equal(h.byId("crumb").textContent, "Web",
+  assert.equal(h.byId("crumb").textContent, "Todo",
     "navbar must show the active application, not the action title");
   assert.ok(h.byId("nav").querySelector('button[data-menu="1"].active[aria-current="page"]'),
     "active menu section must be marked like Odoo");
@@ -223,7 +224,7 @@ test("control panel derives Odoo-style filters and group-bys from field metadata
   });
   const h = createHarness({ handlers: backend });
   await h.settle();
-  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  h.openApp();
   await h.settle();
   const filters = h.byId("search-bar").querySelectorAll('[data-action="filter"]');
   assert.equal(filters.length, 2);
@@ -242,7 +243,7 @@ test("app routes actions through the action container, control panel and cog men
   await h.settle();
   const { actionContainer, controlPanel, cog, runtime } = h.app;
   assert.ok(actionContainer && controlPanel && cog);
-  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  h.openApp();
   await h.settle();
   assert.equal(h.app.state.model, "todo.task");
   assert.equal(actionContainer.current().viewType, "list");
@@ -279,7 +280,7 @@ test("app routes actions through the action container, control panel and cog men
 test("select-then-act gates control panel edit and cog without a duplicate list toolbar", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();
-  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  h.openApp();
   await h.settle();
   const content = h.byId("content");
   assert.equal(content.querySelector(".o_list_buttons"), null,
@@ -341,7 +342,7 @@ test("computed fields are read-only and react to onchange", async () => {
   });
   const h = createHarness({ handlers: backend });
   await h.settle();
-  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  h.openApp();
   await h.settle();
   h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
   await h.settle();
@@ -380,7 +381,7 @@ test("form save displays backend-computed values returned by search_read", async
   };
   const h = createHarness({ handlers: backend });
   await h.settle();
-  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  h.openApp();
   await h.settle();
   h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
   await h.settle();
@@ -447,7 +448,7 @@ test("My Profile menu opens and saves the current user's profile", async () => {
 test("view switching excludes the search view", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();
-  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  h.openApp();
   await h.settle();
   const modes = Array.from(h.byId("view-switcher").querySelectorAll("[data-view]"))
     .map((el) => el.dataset.view);
@@ -465,7 +466,7 @@ test("view switching excludes the search view", async () => {
 test("navigating from an inline form sheet to another action clears inline form state", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();
-  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  h.openApp();
   await h.settle();
   h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
   await h.settle();
@@ -480,7 +481,7 @@ test("navigating from an inline form sheet to another action clears inline form 
 test("control panel create/edit and save/discard follow the form mode and favorites persist", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();
-  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  h.openApp();
   await h.settle();
   const panel = () => h.byId("search-bar");
   assert.equal(panel().querySelector('[data-action="cp-save"]'), null);
@@ -534,7 +535,7 @@ test("Hostile menu, record and notification strings render as escaped text only"
   });
   const h = createHarness({ handlers: backend });
   await h.settle();
-  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  h.openApp();
   await h.settle();
   h.app.notify(payload, "warn");
   await h.settle();

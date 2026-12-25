@@ -128,7 +128,7 @@ test("OWCS WCR-VIEW-004 WCR-VIEW-005 WCR-VIEW-006 View resolves js_class descrip
 test("OWCS WCR-VIEW-006 ViewBuilder mounts through the canonical View / WithSearch stack", async () => {
   const h = createHarness({ handlers: require("./mocks").mockBackend() });
   await h.settle();
-  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  h.openApp();
   await h.settle();
   const current = h.app.viewBuilder.current();
   assert.equal(current !== null, true);

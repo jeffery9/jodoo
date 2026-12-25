@@ -133,12 +133,18 @@ test("MenuTree normalizes Odoo load_menus envelopes for shell navigation", async
   }) });
   await h.settle();
   assert.deepEqual(JSON.parse(JSON.stringify(h.app.state.menus.root)), menus.menus.root);
-  assert.match(h.html("nav"), /button\[data-menu="2"\]|data-menu="2"/);
+  assert.equal(h.byId("nav").querySelector("[data-menu]"), null,
+    "home navbar leaves sections empty until an application is selected");
+  h.openApp();
   assert.match(h.html("nav"), /data-menu="4"/);
   h.byId("nav").querySelector('button[data-menu="4"]').click();
   await h.settle();
   assert.equal(h.app.state.model, "todo.task");
   assert.match(h.html("content"), /Task A/);
+  assert.match(h.html("nav"), /data-menu="4"/,
+    "selecting a child menu must keep the active app's navbar sections");
+  assert.equal(h.byId("crumb").textContent, "To-Do",
+    "selecting a child menu must keep the active app brand");
 });
 
 test("Shell surfaces use progressive takeover gate and addon bridge flushes queued registrations", () => {
@@ -172,7 +178,7 @@ test("Application installs the bridge, exports CSV and renders notification cent
   assert.equal(h.sandbox.jodooBridge._ready, true);
   assert.equal(h.app.bridge.shell.missingCore().length, 0);
 
-  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  h.openApp();
   await h.settle();
   const downloads = [];
   h.app.bus.on("download", (file) => downloads.push(file));
@@ -311,7 +317,7 @@ test("Application boot gate, view fallback and notification center actions respo
   h.app.runtime.registerCoreShellSurfaces();
   h.app.shellOutlets.refresh();
 
-  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  h.openApp();
   await h.settle();
   h.app.state.viewType = "map";
   h.app.renderActiveView();

@@ -523,7 +523,7 @@
       cfg.state.actionName = null;
       this.$("apps").hidden = false;
       this.setAppDrawer(true);
-      this.$("crumb").textContent = "Applications";
+      if (typeof cfg.setNavbarTitle === "function") cfg.setNavbarTitle();
       cfg.actionContainer.setAction(null, "Applications");
       cfg.chrome.refresh();
       cfg.history.replaceState(null, "", cfg.location.pathname + cfg.location.search);
@@ -532,15 +532,17 @@
     selectApp(app) {
       const cfg = this.cfg;
       cfg.state.activeApp = app;
-      this.$("apps").hidden = true;
-      this.setAppDrawer(false);
-      this.$("crumb").textContent = app.name;
-      cfg.actionContainer.setAction(null, app.name);
-      cfg.chrome.refresh();
+      const appId = app.menuId != null ? app.menuId : app.id;
       const tree = cfg.menuTree();
-      const parsed = tree.apps.find((a) => String(a.id) === String(app.menuId)
+      const parsed = tree.apps.find((a) => String(a.id) === String(appId)
         || a.name === app.name);
       const item = tree.firstActionableItem(parsed);
+      cfg.state.activeMenuId = String((item && item.id) || appId || "");
+      this.$("apps").hidden = true;
+      this.setAppDrawer(false);
+      if (typeof cfg.setNavbarTitle === "function") cfg.setNavbarTitle();
+      cfg.actionContainer.setAction(null, app.shortDesc || app.name);
+      cfg.chrome.refresh();
       if (item && item.action) this.openMenuAction(item.action, item.name);
     }
 

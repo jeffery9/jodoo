@@ -89,16 +89,20 @@ test("ShellChrome child components render and drive core shell regions from the 
   assert.equal(chrome.mounted, true);
   assert.equal(chrome.children.length, 4);
   assert.match(h.html("apps"), /Todo/);
-  assert.match(h.html("nav"), /data-menu="1"/);
+  assert.equal(h.byId("nav").querySelector("[data-menu]"), null,
+    "home has no navbar sections before an application is selected");
   assert.match(h.html("view-switcher"), /data-region="view-switcher"/);
 
+  const selectApp = chrome.props.onSelectApp;
   let selected = null;
   chrome.props.onSelectApp = (app) => { selected = app; };
   h.byId("apps").querySelector('[data-action="select-app"]').click();
   assert.equal(selected && selected.name, "Todo");
 
-  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  chrome.props.onSelectApp = selectApp;
+  h.openApp();
   await h.settle();
+  assert.match(h.html("nav"), /data-menu="1"/);
   assert.equal(h.app.state.model, "todo.task");
   assert.match(h.html("view-switcher"), /data-view="form"/);
   assert.match(h.html("view-switcher"), /data-view="list"/);
@@ -119,28 +123,39 @@ test("MenuNav opens dropdowns on click and ViewSwitcher renders Odoo icon button
   const store = new runtime.Store({
     menus: {
       root: { children: ["3"] },
-      "3": { id: "3", name: "To-Do", children: ["5"] },
-      "5": { id: "5", name: "All Tasks",
-        action: { action_model: "ir.actions.act_window", action_id: 3 } }
+      "3": { id: "3", name: "To-Do", children: ["5", "9"] },
+      "5": { id: "5", name: "Tasks", children: ["6"] },
+      "6": { id: "6", name: "All Tasks",
+        action: { action_model: "ir.actions.act_window", action_id: 3 } },
+      "9": { id: "9", name: "Projects",
+        action: { action_model: "ir.actions.act_window", action_id: 4 } }
     },
-    activeApp: null, views: { list: {}, form: {} }, viewType: "list"
+    activeApp: { id: "3", name: "To-Do", menuId: "3" },
+    views: { list: {}, form: {} }, viewType: "list"
   });
   const opened = [];
   const nav = new runtime.MenuNav({ store: store, onOpenMenu: (m) => opened.push(m.name) }, {});
   nav.mount(h.byId("content"));
+  const emptyHome = new runtime.MenuNav({
+    store: new runtime.Store({ menus: store.get("menus"), activeApp: null }, {}),
+    onOpenMenu: () => {}
+  }, {});
+  emptyHome.mount(h.byId("apps"));
+  assert.equal(h.byId("apps").querySelector("[data-menu]"), null,
+    "Odoo CE home has no app sections in the navbar");
   const toggle = h.byId("content").querySelector('button[data-action="toggle-menu"]');
-  assert.ok(toggle, "parent app menu must toggle its dropdown on click");
+  assert.ok(toggle, "parent app section must toggle its dropdown on click");
   toggle.click();
   let fresh = h.byId("content").querySelector('button[data-action="toggle-menu"]');
   assert.equal(fresh.closest(".o_menu_section_item").classList.contains("open"), true);
   assert.equal(fresh.getAttribute("aria-expanded"), "true");
-  assert.deepEqual(opened, ["To-Do"]);
+  assert.deepEqual(opened, []);
   nav.render();
   fresh = h.byId("content").querySelector('button[data-action="toggle-menu"]');
   assert.equal(fresh.getAttribute("aria-expanded"), "true",
     "re-rendering the shell chrome preserves the open dropdown");
-  h.byId("content").querySelector('button[data-action="open-menu"]').click();
-  assert.deepEqual(opened, ["To-Do", "All Tasks"]);
+  h.byId("content").querySelector('[data-action="open-menu"][data-menu="6"]').click();
+  assert.deepEqual(opened, ["All Tasks"]);
   assert.equal(h.byId("content").querySelector(".o_menu_section_item.open"), null);
 
   const switches = [];
@@ -159,11 +174,13 @@ test("Odoo shell navigation marks active menu, renders nested submenus, closes o
     menus: {
       root: { children: ["3"] },
       "3": { id: "3", name: "Sales", children: ["5"] },
-      "5": { id: "5", name: "Orders", children: ["6"] },
-      "6": { id: "6", name: "Quotations" }
+      "5": { id: "5", name: "Orders", children: ["7"] },
+      "7": { id: "7", name: "Sales Orders", children: ["6"] },
+      "6": { id: "6", name: "Quotations",
+        action: { action_model: "ir.actions.act_window", action_id: 1 } }
     },
     activeMenuId: "6",
-    activeApp: null,
+    activeApp: { id: "3", name: "Sales", menuId: "3" },
     apps: [
       { name: "Sales", summary: "Quotations and orders" },
       { name: "Inventory", summary: "Warehouse movements" }
@@ -171,7 +188,7 @@ test("Odoo shell navigation marks active menu, renders nested submenus, closes o
   });
   const nav = new runtime.MenuNav({ store: store, onOpenMenu: () => {} }, {});
   nav.mount(h.byId("content"));
-  const active = h.byId("content").querySelector('button[aria-current="page"]');
+  const active = h.byId("content").querySelector('[aria-current="page"]');
   assert.ok(active, "active menu item carries aria-current");
   assert.equal(active.dataset.menu, "6");
   assert.equal(active.classList.contains("active"), true);
@@ -207,7 +224,7 @@ test("Odoo shell navigation marks active menu, renders nested submenus, closes o
 test("ViewBuilder isolates per-view records and shares one async gate with onchange", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();
-  h.byId("nav").querySelector('button[data-menu="1"]').click();
+  h.openApp();
   await h.settle();
   const shellState = h.app.state;
   const viewStore = h.app.viewStore;

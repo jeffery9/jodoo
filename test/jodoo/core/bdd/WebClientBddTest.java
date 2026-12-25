@@ -2102,6 +2102,29 @@ public class WebClientBddTest {
         isTrue(runtime.contains("active menu section must be marked like Odoo")
                 && runtime.contains("#crumb.o_menu_brand"),
                 "browser suite must lock active menu and brand in the booted shell");
+        // Odoo CE navbar.xml: home has no app sections, brand is a clickable
+        // DropdownItem, and the current app's children become the sections.
+        isTrue(shell.contains("id=\"navbar-breadcrumbs\" class=\"o_navbar_breadcrumbs\"")
+                && shell.contains("class=\"o_menu_systray\"")
+                && shell.contains("<a id=\"crumb\" class=\"crumb o_breadcrumb o_menu_brand\""),
+                "shell must provide Odoo CE brand anchor, breadcrumbs and systray");
+        for (String token : List.of("MAX_TOP_SECTIONS", "o_menu_sections_more",
+                "dropdown-menu_group dropdown-header", "data-hotkey", "data-menu-xmlid",
+                "chosenKids", "o_nav_entry"))
+            isTrue(chrome.contains(token), "missing Odoo CE navbar menu semantics: " + token);
+        isTrue(app.contains("appRootId") && app.contains("data-menu-xmlid")
+                && app.contains("o_navbar_breadcrumb_item"),
+                "app must maintain Odoo CE brand metadata and navbar breadcrumbs");
+        for (String token : List.of(".o_menu_systray{", "body.o_is_superuser .o_menu_systray{",
+                "rgba(0,0,0,.08)", ".o_app_drawer_open .o_main_navbar #crumb",
+                ".o_navbar_breadcrumb_item"))
+            isTrue(css.contains(token), "missing Odoo CE navbar style: " + token);
+        String ssr = Files.readString(Path.of("src/jodoo/core/web/SsrRenderer.java"));
+        isTrue(ssr.contains("Odoo CE home has no app sections in the navbar"),
+                "SSR home navbar must keep sections empty like Odoo CE");
+        String menuSpec = Files.readString(Path.of("test/js/composition.test.js"));
+        isTrue(menuSpec.contains("Odoo CE home has no app sections in the navbar"),
+                "browser suite must lock empty home sections");
     }
 
     @Test("Given the webclient source tree and the executable browser application harness; when I inspect form widgets, chart and map SVG markup and the stylesheet; then boolean_toggle, priority and color widgets expose Odoo field markup and persist typed values, and graph and map views use theme CSS variables instead of hardcoded non-Odoo colours")

@@ -31,7 +31,7 @@ public final class SsrRenderer {
     private static final String APPS_OPEN = "<div id=\"apps\" class=\"apps o_app_drawer\" aria-label=\"Applications\" data-shell-surface=\"chrome.app_switcher\"></div>";
     private static final String NAV_OPEN = "<nav id=\"nav\" class=\"o_menu_sections_list\" aria-label=\"Application menus\"></nav>";
     private static final String CONTENT_OPEN = "<div id=\"content\" class=\"content o_content\" aria-live=\"polite\" data-shell-surface=\"chrome.workspace\"></div>";
-    private static final String CRUMB = "<span id=\"crumb\" class=\"crumb o_breadcrumb o_menu_brand\">Applications</span>";
+    private static final String CRUMB = "<a id=\"crumb\" class=\"crumb o_breadcrumb o_menu_brand\" href=\"#menu_id=1\" data-menu=\"1\" title=\"Applications\">Applications</a>";
     private static final String STATUS = "<span id=\"status\" class=\"status\" role=\"status\" aria-live=\"polite\" data-shell-surface=\"chrome.status_bar\"></span>";
     private static final String SDK_START = "<script src=\"/web/sdk/bus.js\" defer></script>";
     private static final String HYDRATION_OPEN =
@@ -151,7 +151,9 @@ public final class SsrRenderer {
             case "nav" -> injectRegion(html, NAV_OPEN, fragment, "</nav>");
             case "content" -> injectRegion(html, CONTENT_OPEN, fragment, "</div>");
             case "crumb" -> html.replace(CRUMB,
-                    "<span id=\"crumb\" class=\"crumb o_breadcrumb o_menu_brand\">" + fragment + "</span>");
+                    "<a id=\"crumb\" class=\"crumb o_breadcrumb o_menu_brand\""
+                            + " href=\"#menu_id=1\" data-menu=\"1\" title=\"Applications\">"
+                            + fragment + "</a>");
             case "status" -> html.replace(STATUS,
                     "<span id=\"status\" class=\"status\" role=\"status\" aria-live=\"polite\""
                             + " data-shell-surface=\"chrome.status_bar\">" + fragment + "</span>");
@@ -180,39 +182,10 @@ public final class SsrRenderer {
     }
 
     @SuppressWarnings("unchecked")
+    /** Odoo CE home has no app sections in the navbar; the client fills them per active app. */
     private static String renderNav(Object raw, boolean ssr) {
-        Map<String, Object> menus = raw instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
-        if (menus.get("root") instanceof String && menus.get("menus") instanceof Map<?, ?> nested)
-            menus = (Map<String, Object>) nested;
-        Map<String, Object> root = menus.get("root") instanceof Map<?, ?> r
-                ? (Map<String, Object>) r : Map.of();
-        List<Object> children = root.get("children") instanceof List<?> l ? (List<Object>) l : List.of();
-        StringBuilder sb = new StringBuilder("<section class=\"o_menu_section\">"
-                + "<div class=\"o_menu_section_entries\">");
-        for (Object cid : children) {
-            Map<String, Object> node = menus.get(String.valueOf(cid)) instanceof Map<?, ?> m
-                    ? (Map<String, Object>) m : null;
-            if (node == null) continue;
-            sb.append("<div class=\"o_menu_section_item\">")
-                    .append("<button type=\"button\" class=\"o_menu_section_link\" data-menu=\"")
-                    .append(escape(String.valueOf(node.get("id"))))
-                    .append("\">").append(escape(String.valueOf(node.get("name")))).append("</button>");
-            if (node.get("children") instanceof List<?> subs && !subs.isEmpty()) {
-                sb.append("<div class=\"o_menu_section_dropdown\">");
-                for (Object subId : subs) {
-                    Map<String, Object> sub = menus.get(String.valueOf(subId)) instanceof Map<?, ?> m
-                            ? (Map<String, Object>) m : null;
-                    if (sub == null) continue;
-                    sb.append("<button type=\"button\" data-menu=\"")
-                            .append(escape(String.valueOf(sub.get("id"))))
-                            .append("\" class=\"o_menu_section_link sub\">")
-                            .append(escape(String.valueOf(sub.get("name")))).append("</button>");
-                }
-                sb.append("</div>");
-            }
-            sb.append("</div>");
-        }
-        return sb.append("</div></section>").toString();
+        return "<div data-region=\"nav\"><section class=\"o_menu_section\">"
+                + "<div class=\"o_menu_section_entries\"></div></section></div>";
     }
 
     private static String renderContent(String model, Map<String, Object> fields,

@@ -29,29 +29,33 @@ button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--odoo-purple);outline-offset:2px}
 
-/* Main navbar: Odoo purple bar with 9-dot app switcher */
-.topbar{display:flex;align-items:center;gap:12px;height:var(--topbar-h);padding:0 12px;background:var(--odoo-purple);color:#FFFFFF;border-bottom:1px solid var(--odoo-purple-dark);position:sticky;top:0;z-index:20}
-.brand{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border:0;border-radius:var(--radius);background:transparent;color:#FFFFFF;padding:0}
-.brand:hover{background:rgba(255,255,255,.14)}
+/* Main navbar: Odoo CE $o-community-color bar with 9-dot Home Menu toggle */
+.topbar.o_main_navbar{display:flex;align-items:center;height:var(--topbar-h);padding:0;background:var(--odoo-purple);color:#FFFFFF;border-bottom:1px solid var(--odoo-purple-dark);position:sticky;top:0;z-index:20}
+.brand{display:inline-flex;align-items:center;justify-content:center;width:42px;height:var(--topbar-h);border:0;background:transparent;color:#FFFFFF;padding:0 12px 0 14px}
+.brand:hover{background:rgba(0,0,0,.08)}
 .o_app_switcher_dots{display:block;width:16px;height:16px;background-image:radial-gradient(circle,#FFFFFF 1.7px,transparent 2px);background-size:6px 6px;background-position:0 0}
-.crumb{display:none;font-size:15px;font-weight:700;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#FFFFFF}
-.o_menu_brand{display:inline-block;flex:0 1 auto;max-width:220px;padding:0 6px;font-size:15px;font-weight:700;color:#FFFFFF;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.status{font-size:11px;color:rgba(255,255,255,.78)}
-.uid-label{font-size:11px;color:rgba(255,255,255,.85);display:inline-flex;align-items:center;gap:4px}
-.uid-label input{width:52px;padding:2px 5px;border:1px solid rgba(255,255,255,.4);border-radius:3px;background:rgba(255,255,255,.12);color:#FFFFFF;font-size:12px}
-.uid-label input option{color:var(--ink)}
-.command-trigger,#notification-open{margin-left:auto}
-.command-trigger,.theme-toggle{border:1px solid rgba(255,255,255,.22);border-radius:var(--radius);background:rgba(255,255,255,.08);color:#FFFFFF;padding:4px 8px;font-size:0;line-height:1;min-width:28px;height:28px}
-.command-trigger::before{content:"\2315";font-size:14px}
-#notification-open::before{content:"\2709";font-size:14px}
-#theme-toggle::before{content:"\263D";font-size:14px}
-.command-trigger:hover,.theme-toggle:hover{background:rgba(255,255,255,.2)}
+.crumb{display:none;font-size:1.2em;font-weight:400;flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:rgba(255,255,255,.9)}
+.o_menu_brand{display:inline-flex;align-items:center;height:var(--topbar-h);max-width:260px;padding:0 9px 0 0;text-decoration:none;color:rgba(255,255,255,.9);cursor:pointer}
+.o_menu_brand:hover{color:#FFFFFF;background:none}
+.o_navbar_breadcrumbs{display:inline-flex;align-items:center;gap:6px;color:rgba(255,255,255,.9);font-size:14px;white-space:nowrap}
+.o_navbar_breadcrumb_separator{opacity:.6}
+.o_navbar_breadcrumb_item{border:0;background:inherit;color:inherit;font:inherit;padding:0 .3em;cursor:pointer}
+.o_navbar_breadcrumb_item:hover{background:rgba(0,0,0,.08);color:#FFFFFF}
+.status{font-size:11px;color:var(--muted);padding:4px 10px}
+.uid-label{font-size:11px;color:var(--ink);display:inline-flex;align-items:center;gap:4px;padding:2px 10px 6px}
+.uid-label input{width:52px;padding:2px 5px;border:1px solid var(--border);border-radius:3px;background:var(--surface);color:var(--ink);font-size:12px}
+.o_menu_systray{display:flex;align-items:center;gap:2px;flex-shrink:0;margin-left:auto;height:var(--topbar-h);background:inherit}
+body.o_is_superuser .o_menu_systray{border-image:repeating-linear-gradient(135deg,#d9b904,#d9b904 10px,#373435 10px,#373435 20px) 2;border-image-width:2px}
+.command-trigger,.theme-toggle{border:0;border-radius:0;background:transparent;color:rgba(255,255,255,.9);padding:0 9px;font-size:0;line-height:1;min-width:34px;height:var(--topbar-h)}
+.command-trigger::before{content:"\2315";font-size:15px}
+#notification-open::before{content:"\2709";font-size:15px}
+#theme-toggle::before{content:"\263D";font-size:15px}
+.command-trigger:hover,.theme-toggle:hover{background:rgba(0,0,0,.08);color:#FFFFFF}
 #notification-count{display:inline-block;min-width:16px;padding:0 4px;border-radius:9px;background:var(--odoo-gold);color:#3B2A06;font-size:10px;font-weight:700;text-align:center;margin-left:3px}
-.uid-label{font-size:0;gap:0}
-.uid-label input{width:40px;font-size:12px}
-.o_systray{display:inline-flex;align-items:center;gap:6px}
-.o_systray_item{display:inline-flex;align-items:center}
+.o_systray{display:inline-flex;align-items:center;height:var(--topbar-h)}
+.o_systray_item{display:inline-flex;align-items:center;height:var(--topbar-h)}
 .o_user_menu_items{display:flex;flex-direction:column}
+.o_user_menu_menu .status,.o_user_menu_menu .uid-label{display:flex}
 
 /* Action tabs strip (hidden for a single action, like Odoo's breadcrumb history) */
 .tabs{display:flex;align-items:stretch;gap:2px;min-height:28px;padding:0 10px;border-bottom:1px solid var(--border);background:var(--surface-alt);overflow-x:auto}
@@ -70,40 +74,45 @@ button{cursor:pointer}
 /* Odoo app drawer (app switcher) */
 .apps{display:block;margin:0;padding:26px;min-height:calc(100vh - var(--topbar-h) - 32px)}
 .apps[hidden]{display:none}
-.apps [data-region="apps"]{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,190px));justify-content:center;gap:16px;align-content:start;max-width:1100px;margin:0 auto}
-.o_app_drawer_search_container{display:flex;justify-content:center;margin:0 0 18px}
+.apps [data-region="apps"]{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,190px));justify-content:center;gap:18px;align-content:start;max-width:1200px;margin:0 auto}
+.o_app_drawer_search_container{display:flex;justify-content:center;margin:0 0 20px}
 .o_app_drawer_search{width:min(360px,100%);padding:9px 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--ink);font-size:13px}
 .o_app_drawer_open .workspace > :not(#apps){display:none}
+.o_app_drawer_open .o_main_navbar #crumb,.o_app_drawer_open .o_main_navbar #navbar-breadcrumbs,.o_app_drawer_open .o_main_navbar #nav{display:none}
 .o_app_drawer_open .apps{background:var(--surface);border-top:1px solid var(--border)}
 .card{display:flex;flex-direction:column;justify-content:center;gap:6px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:18px 16px;cursor:pointer;min-height:104px;transition:border-color .12s,box-shadow .12s}
 .card:hover{border-color:var(--accent);box-shadow:var(--shadow)}
 .card h3{margin:0;font-size:15px;font-weight:700;color:var(--ink)}
 .card p{margin:0;color:var(--muted);font-size:12px}
 .card:focus-visible{outline:2px solid var(--odoo-purple)}
-.o_app_card{align-items:center;text-align:center;gap:10px;padding:20px 12px;min-height:136px}
-.o_app_icon{display:flex;align-items:center;justify-content:center;flex:0 0 64px;width:64px;height:64px;border-radius:8px;background:var(--odoo-purple);color:#FFFFFF;font-size:24px;font-weight:700;box-shadow:var(--shadow)}
+.o_app_card{align-items:center;text-align:center;gap:10px;padding:18px 12px;min-height:152px}
+.o_app_icon{display:flex;align-items:center;justify-content:center;flex:0 0 72px;width:72px;height:72px;border-radius:8px;background:var(--odoo-purple);color:#FFFFFF;font-size:28px;font-weight:700;box-shadow:var(--shadow)}
 .o_app_card:nth-child(6n+2) .o_app_icon{background:var(--odoo-purple-dark)}
 .o_app_card:nth-child(6n+3) .o_app_icon{background:var(--odoo-purple);opacity:.9}
 .o_app_card:nth-child(6n+4) .o_app_icon{background:var(--odoo-purple-dark)}
 .o_app_card:nth-child(6n+5) .o_app_icon{background:var(--odoo-purple)}
 .o_app_card:nth-child(6n+6) .o_app_icon{background:var(--odoo-purple-dark)}
 .o_app_meta{min-width:0}
-/* Odoo navbar menu sections: horizontal app menus with hover/focus dropdowns */
-#nav.o_menu_sections_list{display:flex;align-items:stretch;gap:2px;height:100%;flex:0 1 auto;min-width:0;overflow:visible}
+/* Odoo navbar menu sections: horizontal app sections with rgba(0,0,0,.08) active/hover */
+#nav.o_menu_sections_list{display:flex;align-items:stretch;height:100%;flex:1 1 auto;min-width:0;overflow:visible}
 .o_menu_section{display:flex;align-items:stretch;margin:0}
-.o_menu_section_entries{display:flex;align-items:stretch;gap:2px}
+.o_menu_section_entries{display:flex;align-items:stretch}
 .o_menu_section_item{position:relative;display:inline-flex;align-items:stretch}
-.o_menu_section_link{border:0;border-bottom:2px solid transparent;background:transparent;color:#FFFFFF;padding:0 12px;height:100%;font-size:13px;font-weight:700;white-space:nowrap}
-.o_menu_section_link:hover,.o_menu_section_item:hover>.o_menu_section_link,.o_menu_section_item:focus-within>.o_menu_section_link{background:rgba(255,255,255,.14);border-bottom-color:#FFFFFF}
-.o_menu_section_dropdown{display:none;position:absolute;top:100%;left:0;z-index:30;min-width:190px;flex-direction:column;gap:2px;padding:6px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-lg)}
+.o_menu_section_link{display:inline-flex;align-items:center;height:var(--topbar-h);border:0;background:inherit;color:rgba(255,255,255,.9);padding:0 .63em;font-size:14px;font-weight:400;text-decoration:none;white-space:nowrap}
+.o_menu_section_link:hover,.o_menu_section_item:hover>.o_menu_section_link,.o_menu_section_item:focus-within>.o_menu_section_link{background:rgba(0,0,0,.08);color:#FFFFFF}
+.o_menu_section_link.active{background:rgba(0,0,0,.08);color:#FFFFFF}
+.o_menu_section_link.has-dropdown::after{content:" \25BE";font-size:10px;opacity:.85;margin-left:3px}
+.o_menu_section_dropdown{display:none;position:absolute;top:100%;left:0;z-index:30;min-width:200px;flex-direction:column;padding:5px 0;background:var(--surface);border:1px solid var(--border);border-radius:0 0 var(--radius) var(--radius);box-shadow:var(--shadow-lg)}
 .o_menu_section_item:hover>.o_menu_section_dropdown,.o_menu_section_item:focus-within>.o_menu_section_dropdown{display:flex}
-.o_menu_section_link.sub{height:auto;width:100%;min-height:32px;padding:6px 10px;border:0;border-radius:3px;text-align:left;color:var(--ink);font-size:13px;font-weight:400}
-.o_menu_section_link.has-dropdown::after{content:" \25BE";font-size:10px;opacity:.85}
 .o_menu_section_item.open>.o_menu_section_dropdown{display:flex}
-.o_menu_section_link.active{border-bottom-color:#FFFFFF}
+.o_menu_section_link.sub{height:auto;width:100%;min-height:32px;padding:6px 20px;border:0;border-radius:0;text-align:left;color:var(--ink);font-size:13px;font-weight:400}
+.o_menu_section_link.sub::after{content:none}
 .o_menu_section_dropdown .o_menu_section_dropdown{top:0;left:100%;margin-left:-1px}
+.dropdown-menu_group.dropdown-header{font-weight:700;color:var(--ink);padding:8px 20px 4px;border-top:1px solid var(--border);margin-top:4px}
 .o_menu_section_item.open>.o_menu_section_link.sub{background:var(--accent-soft);color:var(--accent)}
 .o_menu_section_link.sub:hover,.o_menu_section_link.sub:focus-visible{background:var(--accent-soft);color:var(--accent)}
+.o_menu_sections_more{position:relative;display:inline-flex;align-items:stretch}
+.o_menu_sections_more>.o_menu_section_dropdown{top:100%;left:auto;right:0}
 
 /* Control panel: breadcrumb, buttons, pager, search facets and view switcher */
 .o_action_container{display:flex;flex-direction:column;min-width:0}
@@ -170,9 +179,10 @@ details.o_dropdown:not([open])>.o_dropdown_menu,details.o_dropdown:not([open])>.
 .o_cog_button::after{content:none!important}
 .o_action_menu .o_menu_item,.o_user_menu .o_menu_item{display:flex;align-items:center;gap:8px;width:100%;border:0;border-radius:3px;background:transparent;padding:7px 10px;font-size:12px;color:var(--ink);text-align:left}
 .o_action_menu .o_menu_item:hover,.o_user_menu .o_menu_item:hover{background:var(--accent-soft);color:var(--accent)}
-.o_user_menu{margin-left:4px}
-.o_user_menu .o_dropdown_menu{left:auto;right:0;min-width:200px}
-.o_user_avatar{width:32px!important;height:32px!important;padding:0!important;justify-content:center;border-radius:50%!important;background:var(--odoo-purple)!important;color:#fff!important;font-weight:700;font-size:13px!important}
+.o_user_menu{margin-left:6px;display:inline-flex;align-items:center;height:var(--topbar-h)}
+.o_user_menu .o_dropdown_menu{top:calc(100% - 2px);left:auto;right:0;min-width:220px;padding:6px 0}
+.o_user_menu_menu .o_user_menu_items_host{display:flex;flex-direction:column}
+.o_user_avatar{width:32px!important;height:32px!important;padding:0!important;justify-content:center;border:1px solid rgba(255,255,255,.4)!important;border-radius:50%!important;background:rgba(255,255,255,.22)!important;color:#FFFFFF!important;font-weight:700;font-size:13px!important}
 .o_user_avatar::after{display:none}
 .o_menu_item_icon{display:inline-flex;align-items:center;justify-content:center;width:16px;color:var(--muted);font-size:13px}
 .o_menu_item_label{flex:1}
