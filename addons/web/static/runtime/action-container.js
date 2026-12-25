@@ -13,6 +13,7 @@
       this.hosts = {};
       this.action = null;
       this.inlineForm = false;
+      this.formResId = null;
       this.token = 0;
     }
 
@@ -154,7 +155,7 @@
       return this.renderActiveView();
     }
 
-    /** Odoo inline form sheet: replaces the workspace content, keeping the control panel. */
+    /** Odoo inline form sheet: existing records open readonly, new records open editable. */
     openForm(model, id) {
       const props = this.props;
       const content = this.hosts.content;
@@ -162,10 +163,12 @@
       if (this.inlineForm) this.closeForm(false);
       const store = props.store;
       const ctx = typeof props.viewContext === "function" ? props.viewContext() : {};
+      const readonly = id != null && id !== "" && !ctx.forceEdit;
       ctx.model = model || (store && store.get("model"));
       ctx.resId = id || null;
       ctx.inline = true;
       ctx.dialog = false;
+      ctx.readonly = readonly;
       ctx.onFormClose = () => this.closeForm(false);
       ctx.onFormTitle = (title) => {
         if (!this.inlineForm || !this.controlPanel || !title) return;
@@ -175,22 +178,35 @@
       content.classList.add("o_form_sheet_container");
       if (props.viewBuilder) props.viewBuilder.destroy();
       this.inlineForm = true;
+      this.formResId = id == null || id === "" ? null : Number(id);
       if (store) {
-        store.set("formMode", "edit");
-        store.set("formResId", id || null);
+        store.set("formMode", readonly ? "read" : "edit");
+        store.set("formResId", this.formResId);
       }
       if (this.controlPanel) this.controlPanel.update({
-        mode: "edit",
+        mode: readonly ? "read" : "edit",
         form: true,
         title: (store && store.get("actionName")) || ctx.model || ""
       });
       return props.formBuilder.mount("form", ctx, content);
     }
 
+    /** Switches an open inline form from Odoo readonly mode into edit mode. */
+    editForm() {
+      if (!this.inlineForm) return null;
+      const store = this.props.store;
+      if (store) store.set("formMode", "edit");
+      if (this.controlPanel) this.controlPanel.update({ mode: "edit" });
+      const form = this.props.formBuilder ? this.props.formBuilder.current() : null;
+      if (form && typeof form.setReadonly === "function") form.setReadonly(false);
+      return form;
+    }
+
     /** Leaves inline form mode without touching the modal dialog used by target=new actions. */
     closeForm(rerender) {
       if (!this.inlineForm) return null;
       this.inlineForm = false;
+      this.formResId = null;
       if (this.props.formBuilder) this.props.formBuilder.destroy();
       if (this.hosts.content) this.hosts.content.classList.remove("o_form_sheet_container");
       const store = this.props.store;

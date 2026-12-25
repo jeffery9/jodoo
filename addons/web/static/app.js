@@ -152,9 +152,15 @@
   const controlPanel = new runtime.ControlPanel({
     store: shellStore, search, env: services, state, client, dataset,
     searchView: searchView,
-    getSelectedIds: () => actionContainer ? actionContainer.selectedIds() : [],
+    getSelectedIds: () => actionContainer
+      ? (actionContainer.inlineForm
+        ? (actionContainer.formResId ? [actionContainer.formResId] : []) : actionContainer.selectedIds())
+      : [],
     onNew: () => ui.openForm(state.model, null),
-    onEdit: (id) => ui.openForm(state.model, id),
+    onEdit: (id) => {
+      if (actionContainer && actionContainer.inlineForm) actionContainer.editForm();
+      else ui.openForm(state.model, id);
+    },
     onBreadcrumb: () => uiConfig.onFormClose(),
     onSave: () => {
       const form = formBuilder.current();

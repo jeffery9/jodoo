@@ -485,7 +485,7 @@ Feature: Web application module and complete webclient protocol
     Given the webclient source tree and the executable browser application harness
     When I open a record or create a new record in a model action
     Then the form renders in the workspace as an o_form_sheet with statusbar actions instead of a modal dialog
-    And the control panel shows the record breadcrumb and Save and Discard while hiding the pager
+    And the control panel shows the record breadcrumb, Edit in read mode and Save and Discard in edit mode while hiding the pager
     And discarding or saving returns to the underlying list view
     And target=new dialogs such as My Profile still open in the modal dialog
     And the stylesheet uses Odoo Community Edition brand purple without Enterprise teal accents
@@ -546,3 +546,9 @@ Feature: Web application module and complete webclient protocol
     When I render a form with x2many fields and arch widget attributes, add a related line and remove another
     Then x2many widgets render labelled relation rows, add-line and remove controls, and many2many_tags chips
     And saving the form writes integer id lists rather than string values
+
+  Scenario: Existing inline forms open in Odoo readonly mode and switch to edit mode from the control panel
+    Given the webclient source tree and the executable browser application harness
+    When I open an existing record from a list and choose Edit in the control panel
+    Then the form renders o_form_readonly with disabled controls until Edit is chosen
+    And the control panel exposes Edit in read mode and Save and Discard in edit mode

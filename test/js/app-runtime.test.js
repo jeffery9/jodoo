@@ -38,6 +38,10 @@ test("app opens a form and saves edited values through dataset call_kw", async (
   await h.settle();
   assert.equal(h.byId("modal").hidden, true, "standard forms render inline, not in a modal");
   assert.equal(h.byId("content").classList.contains("o_form_sheet_container"), true);
+  assert.match(h.html("content"), /o_form_view o_form_readonly/);
+  assert.match(h.html("search-bar"), /data-action="cp-edit"/);
+  h.byId("search-bar").querySelector('[data-action="cp-edit"]').click();
+  assert.match(h.html("content"), /o_form_view o_form_editable/);
   assert.match(h.html("content"), /o_form_sheet_bg/);
   assert.match(h.html("content"), /o_form_sheet/);
   assert.match(h.html("search-bar"), /o_breadcrumb_link/);
@@ -170,16 +174,19 @@ test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets 
   await h.settle();
   assert.equal(h.byId("modal").hidden, true);
   assert.equal(h.html("modal"), "");
-  assert.match(h.html("content"), /o_form_view o_form_editable/);
+  assert.match(h.html("content"), /o_form_view o_form_readonly/);
   assert.match(h.html("content"), /o_form_sheet_bg/);
   assert.match(h.html("content"), /o_form_sheet_title/);
   assert.match(h.html("content"), /o_form_statusbar/);
   assert.match(h.html("content"), /o_statusbar_pill/);
   assert.equal(h.html("content").includes('data-action="save"'), false,
     "inline form statusbar does not duplicate control panel Save/Discard");
-  assert.match(h.html("search-bar"), /data-action="cp-discard"/);
+  assert.match(h.html("search-bar"), /data-action="cp-edit"/);
   assert.equal(h.html("search-bar").includes("o_control_panel_pager_value"), false,
     "pager is hidden while the inline form sheet is active");
+  h.byId("search-bar").querySelector('[data-action="cp-edit"]').click();
+  assert.match(h.html("content"), /o_form_view o_form_editable/);
+  assert.equal(h.byId("content").querySelector('[name="state"]').disabled, false);
   h.byId("content").querySelector('.o_statusbar_pill[data-value="done"]').click();
   await h.settle();
   assert.equal(h.byId("content").querySelector('[name="state"]').value, "done");
@@ -362,8 +369,11 @@ test("form save displays backend-computed values returned by search_read", async
   h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
   await h.settle();
   const input = h.byId("content").querySelector('[name="name"]');
-  input.value = "Saved";
-  input.fireInput();
+  assert.equal(input.disabled, true, "inline form opens readonly before Edit is chosen");
+  h.byId("search-bar").querySelector('[data-action="cp-edit"]').click();
+  const editable = h.byId("content").querySelector('[name="name"]');
+  editable.value = "Saved";
+  editable.fireInput();
   await h.settle();
   assert.equal(h.byId("content").querySelector('[name="summary"]').value, "Stale Preview");
   h.byId("search-bar").querySelector('[data-action="cp-save"]').click();

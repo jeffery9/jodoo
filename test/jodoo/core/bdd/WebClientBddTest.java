@@ -2001,6 +2001,25 @@ public class WebClientBddTest {
                 "browser suite must lock arch widget dispatch");
     }
 
+    @Test("Given the webclient source tree and the executable browser application harness; when I open an existing record from a list and choose Edit in the control panel; then the form renders o_form_readonly with disabled controls until Edit is chosen, and the control panel exposes Edit in read mode and Save and Discard in edit mode")
+    public void inlineFormReadonlyAndEditModes() throws Exception {
+        String container = get("/web/runtime/action-container.js", null).body();
+        isTrue(container.contains("const readonly = id != null && id !== \"\" && !ctx.forceEdit")
+                && container.contains("editForm()") && container.contains("formResId"),
+                "inline forms must open existing records readonly and expose editForm");
+        String form = get("/web/runtime/form-view.js", null).body();
+        isTrue(form.contains("o_form_readonly") && form.contains("setReadonly(flag)")
+                && form.contains("this.readonly || mods.readonly"),
+                "form view must honour readonly mode for controls and statusbar semantics");
+        String app = WebBackend.js();
+        isTrue(app.contains("actionContainer.editForm()")
+                && app.contains("actionContainer.formResId"),
+                "app must route control panel Edit to the open inline form");
+        String runtime = Files.readString(Path.of("test/js/app-runtime.test.js"));
+        isTrue(runtime.contains("inline form opens readonly before Edit is chosen"),
+                "browser suite must lock readonly-to-edit form mode");
+    }
+
     private static void irFieldNames(Map<String, Object> node, List<String> out) {
         @SuppressWarnings("unchecked")
         Map<String, Object> attrs = (Map<String, Object>) node.get("attrs");

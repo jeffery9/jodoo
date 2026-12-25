@@ -136,7 +136,7 @@
       const buttons = this.props.dialog ? this.formButtonsHtml() : "";
       if (!this.props.dialog) {
         // Odoo inline form sheet: statusbar actions live here; Save/Discard belong to the control panel.
-        return '<div class="o_form_view o_form_editable">'
+        return '<div class="o_form_view ' + (this.readonly ? "o_form_readonly" : "o_form_editable") + '">'
           + this.statusbarHtml(buttons)
           + '<div class="o_form_sheet_bg"><div class="o_form_sheet">'
           + '<div class="o_form_sheet_title"><h2>' + escapeHtml(title) + "</h2></div>"
@@ -151,6 +151,15 @@
         + '<div class="actions o_form_actions">' + buttons + "</div></div>";
     }
 
+    get readonly() { return !!this.props.readonly; }
+
+    setReadonly(flag) {
+      this.props.readonly = !!flag;
+      this.render();
+      this.refreshModifiers();
+      return this;
+    }
+
     fieldMeta(spec) {
       const meta = this.fields[spec.name] || {};
       return spec && spec.widget ? Object.assign({}, meta, { widget: spec.widget }) : meta;
@@ -159,7 +168,7 @@
     fieldHtml(spec) {
       const meta = this.fieldMeta(spec);
       const mods = sdk.Modifier.evaluate(spec.modifiers, this.record, this.modifierEnv(this.record));
-      const readonly = mods.readonly || spec.readonly || meta.readonly
+      const readonly = this.readonly || mods.readonly || spec.readonly || meta.readonly
         || (meta.compute && !meta.inverse);
       const required = mods.required || spec.required;
       const invisible = mods.invisible || spec.invisible;
@@ -208,7 +217,7 @@
         wrap.classList.toggle("is-hidden", !!(mods.invisible || spec.invisible));
         const el = wrap.querySelector("[name]");
         if (el) {
-          el.disabled = !!(mods.readonly || spec.readonly || meta.readonly
+          el.disabled = !!(this.readonly || mods.readonly || spec.readonly || meta.readonly
             || (meta.compute && !meta.inverse));
           el.required = !!(mods.required || spec.required) && !el.disabled;
         }
