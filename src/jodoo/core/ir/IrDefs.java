@@ -103,6 +103,7 @@ public final class IrDefs {
                         .compute("if(parent_id, parent_id.complete_name + ' / ' + name, name)")
                         .store(false).build())
                 .field(FieldDef.of("web_icon", FieldType.CHAR).build())
+                .field(FieldDef.of("web_icon_data", FieldType.BINARY).build())
                 .field(FieldDef.of("action", FieldType.REFERENCE).build())
                 .method("load_menus", (c, a) -> MenuService.loadMenus(Env.of(c.env)))
                 .build();

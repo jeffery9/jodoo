@@ -71,4 +71,44 @@ public class IrUiMenuBddTest {
                 () -> e.unlink(IrDefs.IR_UI_MENU, List.of(sales)));
         isTrue(err.getMessage().contains("restricted") || err.getMessage().contains("children"));
     }
+
+    @Test("Given a res-enabled runtime with a group-restricted menu hierarchy and web_icon_data; when I load menus for different users; then groups filter the tree, web_icon_data is exposed and superuser sees all")
+    public void irUiMenuGroupsAndIconData() throws Exception {
+        Fixtures.Runtime r = res();
+        Env e = r.env();
+        int company = resCompany(e, "Acme", resCurrency(e, "USD", "$"));
+        int group = resGroup(e, "Sales User", null);
+        jodoo.core.res.GroupService.sync(e);
+        BddSupport.resUser(e, "admin", "Admin", company, List.of(group));
+        int allowed = BddSupport.resUser(e, "alice", "Alice", company, List.of(group));
+        int denied = BddSupport.resUser(e, "bob", "Bob", company, List.of());
+        int sales = irMenu(e, "Sales", null, null);
+        e.write(IrDefs.IR_UI_MENU, List.of(sales),
+                Map.of("web_icon_data", java.util.Base64.getEncoder().encodeToString("icon".getBytes())));
+        int restricted = irMenu(e, "Restricted", sales, null);
+        e.write(IrDefs.IR_UI_MENU, List.of(restricted), Map.of("groups_id", List.of(group)));
+        int hiddenChild = irMenu(e, "Deep", restricted, null);
+        int publicChild = irMenu(e, "Public", sales, null);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> allowedMenus = (Map<String, Object>)
+                MenuService.loadMenus(e.withUser(allowed)).get("menus");
+        isTrue(allowedMenus.containsKey(String.valueOf(restricted))
+                && allowedMenus.containsKey(String.valueOf(hiddenChild))
+                && allowedMenus.containsKey(String.valueOf(publicChild)));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> salesNode = (Map<String, Object>) allowedMenus.get(String.valueOf(sales));
+        eq(salesNode.get("web_icon_data"),
+                java.util.Base64.getEncoder().encodeToString("icon".getBytes()));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> deniedMenus = (Map<String, Object>)
+                MenuService.loadMenus(e.withUser(denied)).get("menus");
+        isFalse(deniedMenus.containsKey(String.valueOf(restricted)));
+        isFalse(deniedMenus.containsKey(String.valueOf(hiddenChild)));
+        isTrue(deniedMenus.containsKey(String.valueOf(publicChild)));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> suMenus = (Map<String, Object>)
+                MenuService.loadMenus(e.withUser(Env.SUPERUSER_ID)).get("menus");
+        isTrue(suMenus.containsKey(String.valueOf(restricted))
+                && suMenus.containsKey(String.valueOf(hiddenChild)));
+    }
 }

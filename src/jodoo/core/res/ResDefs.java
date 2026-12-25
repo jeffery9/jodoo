@@ -101,6 +101,7 @@ public final class ResDefs {
         out.add(changePasswordOwn());
         out.add(attachmentCompany());
         out.add(sequenceCompany());
+        out.add(menuGroups());
         return out;
     }
 
@@ -110,6 +111,15 @@ public final class ResDefs {
                 .inherit("ir.attachment")
                 .field(FieldDef.of("company_id", FieldType.MANY2ONE)
                         .comodel(RES_COMPANY).ondelete("set_null").build())
+                .build();
+    }
+
+    /** Odoo base extension attaching group visibility to ir.ui.menu when res.* is enabled. */
+    private static ModelDef menuGroups() {
+        return ModelDef.define("base", "ir.ui.menu")
+                .inherit("ir.ui.menu")
+                .field(FieldDef.of("groups_id", FieldType.MANY2MANY)
+                        .comodel(RES_GROUPS).build())
                 .build();
     }
 

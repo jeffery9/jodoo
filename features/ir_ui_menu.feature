@@ -32,3 +32,12 @@ Feature: ir.ui.menu
     And a child menu "Orders" under "Sales"
     When I unlink "Sales"
     Then the operation fails with "restricted"
+
+  Scenario: res.groups visibility filters the menu tree and web_icon_data is exposed
+    Given a res-enabled runtime with a group-restricted menu hierarchy and web_icon_data
+    When I load menus as a user in the allowed group
+    Then the restricted menu and its children are visible with web_icon_data
+    When I load menus as a user without the group
+    Then the restricted menu and its children are hidden while public menus stay visible
+    When I load menus as superuser
+    Then every menu is visible
