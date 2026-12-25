@@ -335,26 +335,56 @@ public final class Domain {
             return new Store.CandidateSpec(List.of(), true);
         try {
             SpecRes res = parseCandidateSpec(env, model, tokens, 0);
-            return new Store.CandidateSpec(res.leaves, res.exact && res.next == tokens.size());
+            boolean exact = res.exact && res.next == tokens.size();
+            List<List<Store.Leaf>> branches = res.branches;
+            List<Store.Leaf> conjuncts = branches.size() == 1 ? branches.get(0) : List.of();
+            return new Store.CandidateSpec(conjuncts, exact, branches);
         } catch (IllegalArgumentException e) {
             return null;
         }
     }
 
-    private record SpecRes(List<Store.Leaf> leaves, boolean exact, int next) {}
+    private static final int MAX_CANDIDATE_BRANCHES = 32;
+
+    private record SpecRes(List<List<Store.Leaf>> branches, boolean exact, int next) {}
+
+    private static List<List<Store.Leaf>> andBranches(List<List<Store.Leaf>> a,
+                                                       List<List<Store.Leaf>> b) {
+        List<List<Store.Leaf>> out = new ArrayList<>();
+        for (List<Store.Leaf> x : a) {
+            for (List<Store.Leaf> y : b) {
+                if (x.isEmpty()) { out.add(y); continue; }
+                if (y.isEmpty()) { out.add(x); continue; }
+                List<Store.Leaf> merged = new ArrayList<>(x);
+                merged.addAll(y);
+                out.add(List.copyOf(merged));
+            }
+            if (out.size() > MAX_CANDIDATE_BRANCHES) return List.of(List.of());
+        }
+        return out;
+    }
+
+    private static List<List<Store.Leaf>> orBranches(List<List<Store.Leaf>> a,
+                                                      List<List<Store.Leaf>> b) {
+        for (List<Store.Leaf> x : a) if (x.isEmpty()) return List.of(List.of());
+        for (List<Store.Leaf> y : b) if (y.isEmpty()) return List.of(List.of());
+        List<List<Store.Leaf>> out = new ArrayList<>(a);
+        out.addAll(b);
+        return out.size() > MAX_CANDIDATE_BRANCHES ? List.of(List.of()) : out;
+    }
 
     private static SpecRes parseCandidateSpec(Reader env, String model, List<Object> t, int pos) {
         SpecRes first = parseCandidateTerm(env, model, t, pos);
-        List<Store.Leaf> leaves = new ArrayList<>(first.leaves);
+        List<List<Store.Leaf>> branches = first.branches;
         boolean exact = first.exact;
         int next = first.next;
         while (next < t.size()) {
             SpecRes more = parseCandidateTerm(env, model, t, next);
-            leaves.addAll(more.leaves);
+            branches = andBranches(branches, more.branches);
             exact &= more.exact;
             next = more.next;
         }
-        return new SpecRes(leaves, exact, next);
+        return new SpecRes(branches, exact, next);
     }
 
     private static SpecRes parseCandidateTerm(Reader env, String model, List<Object> t, int pos) {
@@ -363,18 +393,21 @@ public final class Domain {
         if ("&".equals(head)) {
             SpecRes a = parseCandidateTerm(env, model, t, pos + 1);
             SpecRes b = parseCandidateTerm(env, model, t, a.next);
-            List<Store.Leaf> leaves = new ArrayList<>(a.leaves);
-            leaves.addAll(b.leaves);
-            return new SpecRes(leaves, a.exact && b.exact, b.next);
+            return new SpecRes(andBranches(a.branches, b.branches), a.exact && b.exact, b.next);
         }
-        if ("|".equals(head) || "!".equals(head))
-            return new SpecRes(List.of(), false, skip(t, pos));
+        if ("|".equals(head)) {
+            SpecRes a = parseCandidateTerm(env, model, t, pos + 1);
+            SpecRes b = parseCandidateTerm(env, model, t, a.next);
+            return new SpecRes(orBranches(a.branches, b.branches), a.exact && b.exact, b.next);
+        }
+        if ("!".equals(head))
+            return new SpecRes(List.of(List.of()), false, skip(t, pos));
         if (!(head instanceof Collection<?> leaf) || leaf.size() != 3)
             throw new IllegalArgumentException("invalid domain term: " + head);
         Object[] arr = leaf.toArray();
         Store.Leaf converted = candidateLeaf(env, model,
                 String.valueOf(arr[0]), String.valueOf(arr[1]), arr[2]);
-        return new SpecRes(converted == null ? List.of() : List.of(converted),
+        return new SpecRes(converted == null ? List.of(List.of()) : List.of(List.of(converted)),
                 converted != null && converted.exact(), pos + 1);
     }
 

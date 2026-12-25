@@ -511,12 +511,31 @@ public final class JdbcStore implements Store {
         List<Object> params = new ArrayList<>();
         params.add(model);
         boolean exactSql = spec.exact();
-        for (Store.Leaf leaf : spec.conjuncts()) {
-            PredicateSql p = leafPredicate(leaf);
-            if (p == null) { exactSql = false; continue; }
-            sql.append(" AND ").append(p.where);
-            params.addAll(p.params);
+        List<String> branchSql = new ArrayList<>();
+        for (List<Store.Leaf> branch : spec.branches()) {
+            StringBuilder conjuncts = new StringBuilder();
+            List<Object> branchParams = new ArrayList<>();
+            boolean sound = true;
+            for (Store.Leaf leaf : branch) {
+                PredicateSql p = leafPredicate(leaf);
+                if (p == null) { sound = false; break; }
+                if (conjuncts.length() > 0) conjuncts.append(" AND ");
+                conjuncts.append(p.where);
+                branchParams.addAll(p.params);
+            }
+            if (!sound) {
+                exactSql = false;
+                branchSql.clear();
+                break;
+            }
+            if (conjuncts.length() > 0) {
+                branchSql.add("(" + conjuncts + ")");
+                params.addAll(branchParams);
+            }
         }
+        if (branchSql.size() == 1) sql.append(" AND ").append(branchSql.get(0));
+        else if (branchSql.size() > 1)
+            sql.append(" AND (").append(String.join(" OR ", branchSql)).append(")");
         StringBuilder orderSql = new StringBuilder();
         List<Object> orderParams = new ArrayList<>();
         boolean exactOrder = true;

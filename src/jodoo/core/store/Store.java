@@ -120,7 +120,18 @@ public interface Store {
      * to the domain; otherwise skipped OR/NOT or unsupported leaves make this a
      * superset of the domain matches. Callers always apply the exact domain afterwards.
      */
-    record CandidateSpec(List<Leaf> conjuncts, boolean exact) {}
+    /**
+     * Candidate query specification: a disjunction of AND branches (DNF).
+     * An empty conjunct list means TRUE (widening branch); {@code exact=false}
+     * forbids pushing LIMIT/OFFSET even when SQL predicates are emitted.
+     */
+    record CandidateSpec(List<Leaf> conjuncts, boolean exact, List<List<Leaf>> orBranches) {
+        public CandidateSpec(List<Leaf> conjuncts, boolean exact) { this(conjuncts, exact, null); }
+
+        public List<List<Leaf>> branches() {
+            return orBranches == null ? List.of(conjuncts) : orBranches;
+        }
+    }
 
     /** One ORDER BY term for candidate pushdown; {@code numeric} selects JSONB numeric coercion. */
     record OrderBy(String field, boolean desc, boolean numeric) {}

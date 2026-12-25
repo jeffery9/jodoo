@@ -106,8 +106,8 @@ public class JdbcPushdownBddTest {
         }
     }
 
-    @Test("Given a JDBC store with 40 items and a disjunctive domain; when I search with an order and a limit; then the candidate SQL has no LIMIT clause and the selected rows match an in-memory store")
-    public void disjunctionWidensWithoutLimitPushdown() throws Exception {
+    @Test("Given a JDBC store with 40 items and a disjunctive domain; when I search with an order and a limit; then the candidate SQL contains OR branches and LIMIT, no whole-model row scan is executed, and the selected rows match an in-memory store")
+    public void exactDisjunctionPushesOrderAndLimit() throws Exception {
         RegistryManager mgr = manager();
         String url = FakeJdbc.url("pushdown-or");
         FakeJdbc.Database db = FakeJdbc.db(url);
@@ -129,7 +129,38 @@ public class JdbcPushdownBddTest {
                     mem.searchRead("t.item", q, List.of("name", "qty")));
             List<FakeJdbc.SqlCall> queries = candidates(db);
             size(queries, 1);
-            isTrue("OR domain never pushes LIMIT", !queries.get(0).sql().contains("LIMIT ?"));
+            isTrue("OR branches and LIMIT are pushed down",
+                    queries.get(0).sql().contains(" OR ") && queries.get(0).sql().contains("LIMIT ?"));
+            isTrue("no whole-model row scan", db.calls().stream().noneMatch(c ->
+                    c.sql().startsWith("SELECT id, data FROM jodoo_record WHERE model=? ORDER BY id")));
+        }
+    }
+
+    @Test("Given a JDBC store with 40 items and a widening domain; when I search with an order and a limit; then the candidate SQL has no LIMIT clause and the selected rows match an in-memory store")
+    public void wideningDomainNeverPushesLimit() throws Exception {
+        RegistryManager mgr = manager();
+        String url = FakeJdbc.url("pushdown-widen");
+        FakeJdbc.Database db = FakeJdbc.db(url);
+        try (ConnectionPool pool = new ConnectionPool(url, "", "",
+                PoolConfig.builder().minIdle(1).maxSize(3).evictionPeriodMs(0).build())) {
+            Env mem = Env.bootstrap(mgr.current(), new MemoryStore());
+            Env jdbc = Env.bootstrap(mgr.current(), new JdbcStore(pool));
+            seed("pushdown-widen", mem);
+            seed("pushdown-widen", jdbc);
+
+            List<List<Object>> domains = List.of(
+                    List.of("!", List.of("name", "=", "Item-1")),
+                    List.of(List.of("partner_id.name", "=", "Acme")));
+            for (List<Object> domain : domains) {
+                Query q = Query.of().domain(domain).order("qty desc, name asc").limit(5);
+                db.calls().clear();
+                eq("widening page matches memory " + domain,
+                        jdbc.searchRead("t.item", q, List.of("name", "qty")),
+                        mem.searchRead("t.item", q, List.of("name", "qty")));
+                List<FakeJdbc.SqlCall> queries = candidates(db);
+                size(queries, 1);
+                isTrue("widening domain never pushes LIMIT", !queries.get(0).sql().contains("LIMIT ?"));
+            }
         }
     }
 

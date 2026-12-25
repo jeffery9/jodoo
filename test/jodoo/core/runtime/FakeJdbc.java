@@ -591,26 +591,41 @@ public final class FakeJdbc {
             return out;
         }
 
+        boolean atGroupEnd() {
+            ws();
+            return p >= s.length() || s.charAt(p) == ')';
+        }
+        int balanceAt(int pos) {
+            int depth = 0;
+            for (int i = 0; i < pos; i++) {
+                char c = s.charAt(i);
+                if (c == '(') depth++;
+                else if (c == ')') depth--;
+            }
+            return depth;
+        }
         boolean parseOr() {
             boolean v = parseAnd();
-            while (eat("OR")) v |= parseAnd();
+            while (!atGroupEnd() && eat("OR")) v |= parseAnd();
             return v;
         }
         boolean parseAnd() {
             boolean v = parseTerm();
-            while (eat("AND")) v &= parseTerm();
+            while (!atGroupEnd() && eat("AND")) v &= parseTerm();
             return v;
         }
         boolean parseTerm() {
             if (eat("NOT")) return !parseTerm();
             if (eat("(")) {
+                int opened = balanceAt(p);
                 boolean v = parseOr();
-                eat(")");
+                // parseAtom may already have consumed the parentheses of a
+                // scalar expression; only close a group that is still open.
+                if (balanceAt(p) == opened && p < s.length() && s.charAt(p) == ')') p++;
                 return v;
             }
             return parseAtom();
         }
-
         boolean parseAtom() {
             ws();
             if (s.startsWith("1=1", p)) { p += 3; return true; }

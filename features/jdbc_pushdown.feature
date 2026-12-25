@@ -13,8 +13,15 @@ Feature: JDBC prefix-domain query pushdown
     Then the candidate SQL contains bound numeric predicates, ORDER BY and LIMIT
     And the selected rows match an in-memory store
 
-  Scenario: OR, NOT and dot-path terms widen the candidate set without pushing LIMIT
+  Scenario: Exact disjunctive domains are pushed into candidate SQL with ORDER BY and LIMIT
     Given a JDBC store with 40 items and a disjunctive domain
+    When I search with an order and a limit
+    Then the candidate SQL contains OR branches and LIMIT
+    And no whole-model row scan is executed
+    And the selected rows match an in-memory store
+
+  Scenario: NOT and dot-path terms widen the candidate set without pushing LIMIT
+    Given a JDBC store with 40 items and a widening domain
     When I search with an order and a limit
     Then the candidate SQL has no LIMIT clause
     And the selected rows match an in-memory store
