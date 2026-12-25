@@ -115,6 +115,8 @@ public final class WebApp {
         this.protocol = new WebClientProtocol(manager, store, modules, acl);
     }
 
+    public ModuleManager modules() { return modules; }
+
     public WebApp(RegistryManager manager, Store store, ModuleManager modules) {
         this(manager, store, modules,
                 manager.current().model(AclDefs.IR_MODEL_ACCESS) != null
@@ -155,8 +157,10 @@ public final class WebApp {
             default -> path != null && ("/web/content".equals(path)
                     || path.startsWith("/web/content/"))
                     ? content(method, path, query)
-                    : path != null && path.startsWith("/web/sdk/")
-                        ? sdkAsset(method, path)
+                    : path != null && path.startsWith("/web/assets/")
+                        ? assetBundle(method, path)
+                        : path != null && path.startsWith("/web/sdk/")
+                            ? sdkAsset(method, path)
                         : path != null && path.startsWith("/web/runtime/")
                             ? runtimeAsset(method, path) : addonAsset(method, path);
         };
@@ -175,13 +179,43 @@ public final class WebApp {
                     || p.equals("/web/app.js") || p.equals("/web/app.css")
                     || p.equals("/web/wasm/domain.wasm") || p.startsWith("/web/addons/")
                         ? STATIC_HEADERS : API_HEADERS;
-        if (p.startsWith("/web/content")) {
+        if (p.startsWith("/web/content") || p.startsWith("/web/assets/")) {
             Map<String, String> merged = new java.util.LinkedHashMap<>(headers);
             merged.putAll(response.headers());
             headers = merged;
         }
         return new Response(response.status(), response.contentType(), response.body(),
                 response.raw(), headers);
+    }
+
+    /** Serves Odoo-style QWeb asset bundles with content-addressed versions. */
+    private Response assetBundle(String method, String path) {
+        String rest = path.substring("/web/assets/".length());
+        String[] parts = rest.split("/");
+        if (parts.length != 2 && parts.length != 3)
+            return json(404, Map.of("error", "unknown asset bundle"));
+        try {
+            AssetPipeline.Bundle bundle = AssetPipeline.resolve(modules, parts[0]);
+            if (parts.length == 2) {
+                if (!"manifest.json".equals(parts[1]))
+                    return json(404, Map.of("error", "unknown asset bundle"));
+                return readOnly(method, () -> json(200, bundle.descriptor()));
+            }
+            String[] file = parts[2].split("\\.");
+            if (file.length != 2 || !file[0].matches("[0-9]+"))
+                return json(404, Map.of("error", "invalid asset reference"));
+            int index = Integer.parseInt(file[0]);
+            String content = AssetPipeline.content(modules, parts[0], parts[1], index, file[1]);
+            if (content == null)
+                return json(404, Map.of("error", "unknown asset"));
+            String contentType = "css".equals(file[1]) ? CSS : JS;
+            return readOnly(method, () -> new Response(200, contentType, content, null,
+                    Map.of("ETag", "\"" + bundle.version() + "\"",
+                            "X-Content-Type-Options", "nosniff",
+                            "Cache-Control", "public, max-age=31536000, immutable")));
+        } catch (IllegalArgumentException e) {
+            return json(400, Map.of("error", e.getMessage()));
+        }
     }
 
     /** Serves the layered semantic SDK modules of the web addon from a strict whitelist. */

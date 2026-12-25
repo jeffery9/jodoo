@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+  <template id="web.assets_backend">
+    <link rel="stylesheet" href="/web/addons/web/static/app.css"/>
+    <script src="/web/addons/web/static/sdk/bus.js"/>
+    <script src="/web/addons/web/static/sdk/expr.js"/>
+    <script src="/web/addons/web/static/sdk/domain.js"/>
+    <script src="/web/addons/web/static/sdk/modifiers.js"/>
+    <script src="/web/addons/web/static/sdk/arch.js"/>
+    <script src="/web/addons/web/static/sdk/rpc.js"/>
+    <script src="/web/addons/web/static/sdk/session.js"/>
+    <script src="/web/addons/web/static/sdk/orm.js"/>
+    <script src="/web/addons/web/static/sdk/onchange.js"/>
+    <script src="/web/addons/web/static/sdk/action.js"/>
+    <script src="/web/addons/web/static/sdk/registry.js"/>
+    <script src="/web/addons/web/static/sdk/search.js"/>
+    <script src="/web/addons/web/static/sdk/shell.js"/>
+    <script src="/web/addons/web/static/sdk/wasm.js"/>
+    <script src="/web/addons/web/static/sdk/loader.js"/>
+    <script src="/web/addons/web/static/runtime/component.js"/>
+    <script src="/web/addons/web/static/runtime/registry.js"/>
+    <script src="/web/addons/web/static/runtime/store.js"/>
+    <script src="/web/addons/web/static/runtime/widgets.js"/>
+    <script src="/web/addons/web/static/runtime/view.js"/>
+    <script src="/web/addons/web/static/runtime/shell.js"/>
+    <script src="/web/addons/web/static/runtime/menu.js"/>
+    <script src="/web/addons/web/static/runtime/chrome.js"/>
+    <script src="/web/addons/web/static/runtime/navbar.js"/>
+    <script src="/web/addons/web/static/runtime/cog.js"/>
+    <script src="/web/addons/web/static/runtime/control-panel.js"/>
+    <script src="/web/addons/web/static/runtime/action-container.js"/>
+    <script src="/web/addons/web/static/runtime/search-view.js"/>
+    <script src="/web/addons/web/static/runtime/list-view.js"/>
+    <script src="/web/addons/web/static/runtime/form-view.js"/>
+    <script src="/web/addons/web/static/runtime/kanban-view.js"/>
+    <script src="/web/addons/web/static/runtime/chart-view.js"/>
+    <script src="/web/addons/web/static/runtime/bridge.js"/>
+    <script src="/web/addons/web/static/runtime/index.js"/>
+    <script src="/web/addons/web/static/app.js"/>
+  </template>
+</odoo>
