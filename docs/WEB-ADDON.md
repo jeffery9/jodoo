@@ -526,3 +526,15 @@ Neutralized databases (R34) always use `jdk-minimal` and never spawn an external
 `report.paperformat` and `ir.actions.report.paperformat_id` carry page size (`A3`/`A4`/
 `A5`/`Letter`/`Legal`/`Tabloid`), orientation, margins, header/footer text and
 `print_background`; values are allowlisted and bounded before reaching the CLI.
+
+**Client actions (`ir.actions.client`)**: `ActionService` validates `tag`, `context`,
+`params` and `res_model` and exposes `params` as a parsed dict in `/web/action/load`
+and `/web/action/bindings` descriptors (alongside Odoo's `target`, `context` string,
+`tag`, `res_model`, `help` and `path`). `ActionManager.executeClientAction` resolves
+the tag through `registry.category("actions")` (`contains`/`get`, OWCS WCR-ACTION-005),
+normalizes `context` and parses bounded `params` (dropping prototype keys), and passes
+the resolved component through the dispatcher context. `app.js` mounts registered
+components (`window.jodooComponents.register`) with the normalized dicts and honours
+Odoo `target`: `current` (tab), `new` (Odoo dialog in `#modal`), `fullscreen` (hides
+navbar/tabs/control panel via `o_client_fullscreen`) and `main` (replaces the tab
+stack); unknown tags hand off to the shell fallback surface.

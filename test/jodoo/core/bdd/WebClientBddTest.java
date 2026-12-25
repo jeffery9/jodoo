@@ -1693,6 +1693,41 @@ public class WebClientBddTest {
                 Map.of("model", ResDefs.RES_PARTNER))))).status(), 400);
     }
 
+    @Test("Given an ir.actions.client with xmlid, path, params and a model binding; when I load it over HTTP; then the descriptor carries a parsed params dict")
+    @SuppressWarnings("unchecked")
+    public void irActionsClientHttpDescriptorAndBindings() throws Exception {
+        partnerFixtures();
+        int meta = BddSupport.modelId(root, ResDefs.RES_PARTNER);
+        int client = IrAdmin.validateAndCreate(root, IrDefs.IR_ACTIONS_CLIENT,
+                Map.of("name", "Partner Board", "tag", "web.partner_board",
+                        "path", "partner_board", "target", "current",
+                        "res_model", ResDefs.RES_PARTNER,
+                        "context", "{\"default_name\": \"Board\"}",
+                        "params", Map.of("groupBy", "state", "limit", 20),
+                        "binding_model_id", meta, "binding_type", "action"));
+        XmlIds.register(root, "web.action_partner_board", IrDefs.IR_ACTIONS_CLIENT, client, false);
+        for (String ref : List.of("web.action_partner_board", "partner_board")) {
+            WebApp.Response r = get("/web/action/load", "action_id=" + ref + "&uid=1");
+            eq(r.status(), 200);
+            Map<String, Object> desc = (Map<String, Object>) json(r);
+            eq(desc.get("type"), "ir.actions.client");
+            eq(desc.get("tag"), "web.partner_board");
+            eq(desc.get("target"), "current");
+            eq(desc.get("res_model"), ResDefs.RES_PARTNER);
+            eq(desc.get("context"), "{\"default_name\": \"Board\"}");
+            eq(desc.get("params"), Map.of("groupBy", "state", "limit", 20));
+        }
+        WebApp.Response byId = get("/web/action/load", "action_id=" + client
+                + "&action_model=ir.actions.client&uid=1");
+        eq(byId.status(), 200);
+        eq(json(byId).get("tag"), "web.partner_board");
+        List<Map<String, Object>> bound = (List<Map<String, Object>>) json(get(
+                "/web/action/bindings", "model=res.partner&binding_type=action&uid=1")).get("actions");
+        isTrue(bound.stream().anyMatch(a -> "web.partner_board".equals(a.get("tag"))
+                && Map.of("groupBy", "state", "limit", 20).equals(a.get("params"))));
+        eq(post("/web/action/load", "{}").status(), 405);
+    }
+
     @Test("Given the base addon; when I install it and load menus; then meta models appear under their own root menu with views and actions")
     @SuppressWarnings("unchecked")
     public void baseMetaModelRootMenu() throws Exception {

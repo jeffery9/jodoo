@@ -405,6 +405,7 @@ th[data-sort]:hover{color:var(--accent-ink)}
 .o_chatter_composer{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 .o_chatter_composer textarea{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--ink);font:inherit;font-size:13px}
 .o_chatter_composer button{padding:5px 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--primary);color:#fff;font-size:12px;font-weight:600;cursor:pointer}
+body.o_client_fullscreen .topbar,body.o_client_fullscreen .tabs,body.o_client_fullscreen .search-bar,body.o_client_fullscreen .view-switcher{display:none}
 .hidden-sm{display:inline}
 @media (max-width:900px){
   .workspace{padding:0}

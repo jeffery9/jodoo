@@ -43,3 +43,13 @@ Feature: ir.actions family
     And I create a server action for res.partner
     And I create a report action for res.partner
     Then the action registry contains all four action types
+
+  Scenario: ir.actions.client validates tag, context, params and res_model
+    Given an ir.actions.client with context, params and target
+    When I create and validate it
+    Then the descriptor exposes a dict and hostile values are rejected
+
+  Scenario: ir.actions.client resolves by xmlid and path
+    Given an ir.actions.client with xmlid and path
+    When I resolve it
+    Then the webclient receives a structured descriptor

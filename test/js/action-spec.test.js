@@ -140,6 +140,20 @@ test("OWCS WCR-ACTION-005 client actions resolve their tag through the actions r
     /unknown client action tag/);
 });
 
+test("ir.actions.client normalizes context and params dicts through the actions registry", async () => {
+  const { sdk, manager, calls } = makeManager();
+  const component = { mount() {} };
+  sdk.registry.category("actions").add("web.dashboard", component);
+  await manager.doAction({ type: "ir.actions.client", tag: "web.dashboard",
+    name: "Dashboard", context: '{"active_test": false, "lang": "en_US"}',
+    params: '{"__proto__": 1, "panel": "sales"}' });
+  assert.equal(calls[0].ctx.component, component);
+  assert.equal(calls[0].ctx.params.panel, "sales");
+  assert.equal(Object.prototype.hasOwnProperty.call(calls[0].ctx.params, "__proto__"), false);
+  assert.equal(JSON.stringify(calls[0].act.context), '{"active_test":false,"lang":"en_US"}');
+  assert.equal(JSON.stringify(calls[0].act.params), '{"panel":"sales"}');
+});
+
 test("OWCS WCR-ACTION-006 extension action types route through actionHandlersRegistry", async () => {
   const { sdk, manager } = makeManager();
   const seen = [];

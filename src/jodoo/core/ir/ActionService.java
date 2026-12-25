@@ -4,6 +4,7 @@ import jodoo.core.expr.Values;
 import jodoo.core.meta.MetaModelDefs;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.XmlIds;
+import jodoo.core.store.Json;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -19,6 +20,12 @@ import java.util.Set;
  * discovery and action descriptors for the webclient.
  */
 public final class ActionService {
+    private static final int MAX_TAG_LENGTH = 128;
+    private static final int MAX_CONTEXT_LENGTH = 4096;
+    private static final int MAX_PARAMS_LENGTH = 16384;
+    private static final java.util.regex.Pattern CLIENT_TAG = java.util.regex.Pattern.compile(
+            "[A-Za-z0-9_.:/-]+");
+
     private ActionService() {}
 
     /** Odoo act_window._compute_views: view_ids, then view_id mode, then remaining view_mode. */
@@ -76,7 +83,10 @@ public final class ActionService {
                 out.put("views", views(env, actionId));
             }
             case IrDefs.IR_ACTIONS_ACT_URL -> copyIfPresent(out, row, "url", "target");
-            case IrDefs.IR_ACTIONS_CLIENT -> copyIfPresent(out, row, "tag", "params", "res_model");
+            case IrDefs.IR_ACTIONS_CLIENT -> {
+                copyIfPresent(out, row, "tag", "res_model");
+                out.put("params", clientObject(row.get("params"), MAX_PARAMS_LENGTH, "params"));
+            }
             case IrDefs.IR_ACTIONS_SERVER -> {
                 copyIfPresent(out, row, "state", "code", "method", "value");
                 out.put("model_name", env.read(IrDefs.IR_ACTIONS_SERVER, actionId, "model_name"));
@@ -130,6 +140,57 @@ public final class ActionService {
             if (target == null || target.abstractModel)
                 throw new IllegalArgumentException("unknown res_model: " + resModel);
         }
+    }
+
+    /** Serializes dict-valued client action context/params like Odoo's inverse method. */
+    public static Map<String, Object> normalizeClientVals(Map<String, Object> vals) {
+        Map<String, Object> out = new LinkedHashMap<>(vals);
+        for (String key : List.of("context", "params")) {
+            if (out.get(key) instanceof Map<?, ?>)
+                out.put(key, Json.stringify(out.get(key)));
+        }
+        return out;
+    }
+
+    /** Validates Odoo ir.actions.client tag, context expression, params dict and destination model. */
+    public static void validateClient(Env env, Map<String, Object> vals, Integer selfId) {
+        Map<String, Object> merged = merged(env, IrDefs.IR_ACTIONS_CLIENT, vals, selfId);
+        Object tag = merged.get("tag");
+        String rawTag = str(tag);
+        if (rawTag == null || rawTag.isBlank() || rawTag.length() > MAX_TAG_LENGTH
+                || rawTag.startsWith("__") || !CLIENT_TAG.matcher(rawTag).matches())
+            throw new IllegalArgumentException("invalid client action tag: " + tag);
+        clientObject(merged.get("context"), MAX_CONTEXT_LENGTH, "context");
+        clientObject(merged.get("params"), MAX_PARAMS_LENGTH, "params");
+        Object resModel = merged.get("res_model");
+        if (resModel != null && !str(resModel).isBlank() && env.reg.model(str(resModel)) == null)
+            throw new IllegalArgumentException("unknown res_model: " + resModel);
+    }
+
+    /** Parses a bounded JSON-object payload (Odoo's client action context/params dict). */
+    private static Map<String, Object> clientObject(Object raw, int maxLength, String field) {
+        if (raw == null) return Map.of();
+        if (raw instanceof Map<?, ?> map) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> typed = (Map<String, Object>) map;
+            return typed;
+        }
+        String text = String.valueOf(raw).trim();
+        if (text.isEmpty() || "{}".equals(text)) return Map.of();
+        if (text.length() > maxLength)
+            throw new IllegalArgumentException("client action " + field + " exceeds " + maxLength + " characters");
+        Object parsed;
+        try {
+            parsed = Json.parse(text);
+        } catch (IllegalArgumentException bad) {
+            throw new IllegalArgumentException("invalid client action " + field + ": " + bad.getMessage());
+        }
+        if (!(parsed instanceof Map<?, ?>)) {
+            throw new IllegalArgumentException("client action " + field + " must be a JSON object");
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> out = (Map<String, Object>) parsed;
+        return out;
     }
 
     /** Enforces Odoo's unique (act_window_id, view_mode) constraint on view bindings. */

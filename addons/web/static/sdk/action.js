@@ -17,6 +17,27 @@
     "current_embedded_action_id", "parent_action_embedded_actions",
     "parent_action_id", "from_embedded_action"
   ];
+  const CLIENT_DICT_LIMIT = 16384;
+
+  /** Parses a bounded client action dict (Odoo context/params), stripping prototype keys. */
+  function parseClientDict(raw) {
+    if (!raw) return {};
+    if (typeof raw === "object" && !Array.isArray(raw)) return raw;
+    if (typeof raw !== "string") return {};
+    const text = raw.trim();
+    if (!text || text === "{}" || text.length > CLIENT_DICT_LIMIT) return {};
+    try {
+      const parsed = JSON.parse(text);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+      const out = {};
+      for (const [key, value] of Object.entries(parsed))
+        if (key !== "__proto__" && key !== "constructor" && key !== "prototype")
+          out[key] = value;
+      return out;
+    } catch (e) {
+      return {};
+    }
+  }
 
   /** OWCS §13.2 action_context_keys: forwarded action context filtering. */
   function forwardActionContext(context, options) {
@@ -184,12 +205,20 @@
     /** WCR-ACTION-005: resolve client action tags through the actions registry. */
     executeClientAction(action, options, requestId) {
       const tag = action.tag;
-      if (typeof tag !== "string" || !tag)
+      if (typeof tag !== "string" || !tag || tag.startsWith("__"))
         throw new Error("client action requires a tag");
+      if (!this.actionsRegistry.contains(tag))
+        throw new Error("unknown client action tag: " + tag);
       const component = this.actionsRegistry.get(tag);
       if (!component)
         throw new Error("unknown client action tag: " + tag);
-      return this.open(action, options, requestId, { kind: "client", tag: tag, component: component });
+      const next = Object.assign({}, action, {
+        context: normalizeActionContext(parseClientDict(action.context), options),
+        params: parseClientDict(action.params)
+      });
+      return this.open(next, options, requestId, {
+        kind: "client", tag: tag, component: component, params: next.params
+      });
     }
 
     /** §13.2 action_run_result: falsy result becomes act_window_close. */
@@ -248,6 +277,7 @@
   sdk.ActionManager = ActionManager;
   sdk.BUILTIN_ACTION_TYPES = BUILTIN_ACTION_TYPES;
   sdk.forwardActionContext = forwardActionContext;
+  sdk.parseClientDict = parseClientDict;
   if (window.odoo && typeof window.odoo === "object")
     Object.assign(window.odoo, { ActionManager, BUILTIN_ACTION_TYPES, forwardActionContext });
 })();

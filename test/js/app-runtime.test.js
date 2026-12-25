@@ -16,6 +16,44 @@ test("app boots from the real index.html shell and renders applications", async 
   assert.equal(h.calls.some((c) => c.route === "/web/bootstrap"), true);
 });
 
+test("app mounts ir.actions.client by tag with dict params and Odoo target semantics", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  const mounted = [];
+  h.sandbox.jodooComponents.register("web.client_test", {
+    mount(root, action) {
+      mounted.push(action);
+      root.textContent = "Client " + action.params.panel;
+    }
+  });
+  await h.app.actions.doAction({ type: "ir.actions.client", tag: "web.client_test",
+    name: "Client Test", target: "current",
+    context: '{"active_test": false}', params: '{"panel": "sales"}' });
+  await h.settle();
+  assert.equal(mounted.length, 1);
+  assert.equal(JSON.stringify(mounted[0].params), '{"panel":"sales"}');
+  assert.equal(JSON.stringify(mounted[0].context), '{"active_test":false}');
+  assert.match(h.html("content"), /Client sales/);
+
+  await h.app.actions.doAction({ type: "ir.actions.client", tag: "web.client_test",
+    name: "Dialog Test", target: "new", params: { panel: "dialog" } });
+  assert.equal(h.byId("modal").hidden, false);
+  assert.match(h.html("modal"), /Client dialog/);
+  h.byId("modal").querySelector(".o_dialog_close").click();
+  assert.equal(h.byId("modal").hidden, true);
+
+  await h.app.actions.doAction({ type: "ir.actions.client", tag: "web.client_test",
+    name: "Full Test", target: "fullscreen", params: { panel: "full" } });
+  assert.equal(h.sandbox.document.body.classList.contains("o_client_fullscreen"), true);
+  assert.match(h.html("content"), /Client full/);
+
+  await h.app.actions.doAction({ type: "ir.actions.client", tag: "web.client_test",
+    name: "Main Test", target: "main", params: { panel: "main" } });
+  assert.equal(h.sandbox.document.body.classList.contains("o_client_fullscreen"), false);
+  assert.equal(h.app.state.tabs.length, 1);
+  assert.match(h.html("content"), /Client main/);
+});
+
 test("app opens a menu action, loads views and renders list records", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();

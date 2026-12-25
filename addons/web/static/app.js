@@ -473,6 +473,7 @@
     if (index < 0 || index >= state.tabs.length) return;
     state.tabs.splice(index, 1);
     state.activeTab = state.tabs.length ? Math.min(index, state.tabs.length - 1) : null;
+    document.body.classList.remove("o_client_fullscreen");
     chrome.refresh();
     if (state.activeTab == null) {
       actionContainer.close();
@@ -533,6 +534,42 @@
     $("content").dataset.shellActive = "fallback";
     return runtime.handoffToFallback({ surface, reason });
   }
+  function mountClientAction(action, component, context) {
+    const payload = Object.assign({}, action, {
+      context: sdk.parseClientDict(action.context),
+      params: sdk.parseClientDict(action.params || (context && context.params))
+    });
+    const title = payload.name || payload.tag;
+    state.action = payload.xmlid || (payload.id ? String(payload.id) : payload.tag);
+    state.actionName = title;
+    syncNavbarTitle();
+    const target = payload.target || "current";
+    document.body.classList.remove("o_client_fullscreen");
+    if (target === "new") {
+      const modal = $("modal");
+      if (!modal) return openTab(title, () => component.mount($("content"), payload, window.jodoo));
+      modal.innerHTML = '<div class="panel"><div class="o_dialog_header"><h3></h3>'
+        + '<button type="button" class="o_dialog_close" aria-label="Close">×</button></div>'
+        + '<div class="o_dialog_body"></div></div>';
+      modal.querySelector("h3").textContent = title;
+      const close = () => {
+        modal.hidden = true;
+        modal.innerHTML = "";
+        if (state.activeTab != null) state.tabs[state.activeTab].render();
+      };
+      modal.querySelector(".o_dialog_close").addEventListener("click", close);
+      modal.hidden = false;
+      component.mount(modal.querySelector(".o_dialog_body"), payload, window.jodoo);
+      return null;
+    }
+    if (target === "fullscreen") document.body.classList.add("o_client_fullscreen");
+    if (target === "main") {
+      state.tabs = [];
+      state.activeTab = null;
+    }
+    return openTab(title, () => component.mount($("content"), payload, window.jodoo));
+  }
+
   actions.setUncommittedChangesCheck(() => {
     for (const built of [formBuilder.current(), viewBuilder.current()])
       if (built && built.record && built.record.isDirty) return false;
@@ -558,7 +595,7 @@
           || components[act.tag]
           || (runtime.resolveClientActionSurface(act.tag) || {}).component;
         if (comp && typeof comp.mount === "function")
-          openTab(act.name || act.tag, () => comp.mount($("content"), act, window.jodoo));
+          mountClientAction(act, comp, ctx);
         else renderFallback(runtime.actionSurfaceId(act.tag), "unimplemented-client-action");
         break;
       }

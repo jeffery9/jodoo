@@ -94,4 +94,70 @@ public class IrActionsBddTest {
         eq(ActionService.descriptor(e, IrDefs.IR_ACTIONS_SERVER, server).get("model_name"), "res.partner");
         eq(ActionService.descriptor(e, IrDefs.IR_ACTIONS_REPORT, report).get("report_name"), "base.partner");
     }
+
+    @Test("Given an ir.actions.client with context, params and target; when I create and validate it; then the descriptor exposes a dict and hostile values are rejected")
+    public void irActionsClientDictAndValidation() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        int meta = 0;
+        for (Map<String, Object> row : e.searchRead(MetaModelDefs.IR_MODEL, List.of(), List.of()))
+            if ("res.partner".equals(row.get("model"))) meta = ((Number) row.get("id")).intValue();
+        int client = IrAdmin.validateAndCreate(e, IrDefs.IR_ACTIONS_CLIENT,
+                Map.of("name", "Dashboard", "tag", "web.dashboard", "target", "fullscreen",
+                        "res_model", "res.partner", "context", "{\"active_test\": false}",
+                        "params", Map.of("panel", "sales"),
+                        "binding_model_id", meta, "binding_type", "action"));
+        Map<String, Object> desc = ActionService.descriptor(e, IrDefs.IR_ACTIONS_CLIENT, client);
+        eq(desc.get("type"), "ir.actions.client");
+        eq(desc.get("tag"), "web.dashboard");
+        eq(desc.get("target"), "fullscreen");
+        eq(desc.get("res_model"), "res.partner");
+        eq(desc.get("context"), "{\"active_test\": false}");
+        eq(desc.get("params"), Map.of("panel", "sales"));
+        eq(ActionService.bindings(e, "res.partner", "action").size(), 1);
+
+        for (String badTag : List.of("", "   ", "__proto__", "<script>", "a".repeat(129))) {
+            String label = badTag;
+            isTrue(throwsOf(IllegalArgumentException.class,
+                    () -> IrAdmin.validateAndCreate(e, IrDefs.IR_ACTIONS_CLIENT,
+                            Map.of("name", "Bad", "tag", label)))
+                    .getMessage().contains("tag"), "must reject tag: " + label);
+        }
+        for (String badPayload : List.of("[]", "{bad", "x".repeat(16385))) {
+            String label = badPayload;
+            isTrue(throwsOf(IllegalArgumentException.class,
+                    () -> IrAdmin.validateAndCreate(e, IrDefs.IR_ACTIONS_CLIENT,
+                            Map.of("name", "Bad", "tag", "web.dashboard", "params", label)))
+                    .getMessage().contains("params"), "must reject params");
+        }
+        isTrue(throwsOf(IllegalArgumentException.class,
+                () -> IrAdmin.validateAndCreate(e, IrDefs.IR_ACTIONS_CLIENT,
+                        Map.of("name", "Bad", "tag", "web.dashboard", "context", "[]")))
+                .getMessage().contains("context"));
+        isTrue(throwsOf(IllegalArgumentException.class,
+                () -> IrAdmin.validateAndCreate(e, IrDefs.IR_ACTIONS_CLIENT,
+                        Map.of("name", "Bad", "tag", "web.dashboard", "res_model", "no.such.model")))
+                .getMessage().contains("res_model"));
+        isTrue(throwsOf(IllegalArgumentException.class,
+                () -> IrAdmin.validateAndWrite(e, IrDefs.IR_ACTIONS_CLIENT, List.of(client),
+                        Map.of("tag", "__bad__"))).getMessage().contains("tag"));
+        IrAdmin.validateAndWrite(e, IrDefs.IR_ACTIONS_CLIENT, List.of(client),
+                Map.of("params", Map.of("panel", "inventory")));
+        eq(ActionService.descriptor(e, IrDefs.IR_ACTIONS_CLIENT, client).get("params"),
+                Map.of("panel", "inventory"));
+    }
+
+    @Test("Given an ir.actions.client with xmlid and path; when I resolve it; then the webclient receives a structured descriptor")
+    public void irActionsClientLoadsByXmlidAndPath() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        int client = IrAdmin.validateAndCreate(e, IrDefs.IR_ACTIONS_CLIENT,
+                Map.of("name", "Client Home", "tag", "web.home", "path", "client_home",
+                        "params", "{\"welcome\": true}"));
+        XmlIds.register(e, "base.action_client_home", IrDefs.IR_ACTIONS_CLIENT, client, false);
+        Map<String, Object> byXmlid = ActionService.resolve(e, "base.action_client_home");
+        eq(byXmlid.get("tag"), "web.home");
+        eq(byXmlid.get("params"), Map.of("welcome", true));
+        eq(byXmlid.get("xmlid"), "base.action_client_home");
+    }
 }

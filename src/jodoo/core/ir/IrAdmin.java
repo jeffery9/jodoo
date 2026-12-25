@@ -29,7 +29,9 @@ public final class IrAdmin {
     /** Validates IR semantics before delegating create to Env. */
     public static int validateAndCreate(Env env, String model, Map<String, Object> vals) throws Exception {
         Map<String, Object> effective = IrDefs.IR_UI_VIEW.equals(model)
-                ? ViewService.normalizeViewVals(vals) : vals;
+                ? ViewService.normalizeViewVals(vals)
+                : IrDefs.IR_ACTIONS_CLIENT.equals(model)
+                ? ActionService.normalizeClientVals(vals) : vals;
         if (IrDefs.IR_ATTACHMENT.equals(model))
             return AttachmentService.validateAndCreate(env, effective);
         validateCreate(env, model, effective);
@@ -40,7 +42,9 @@ public final class IrAdmin {
     public static void validateAndWrite(Env env, String model, Collection<Integer> ids,
                                         Map<String, Object> vals) throws Exception {
         Map<String, Object> effective = IrDefs.IR_UI_VIEW.equals(model)
-                ? ViewService.normalizeViewVals(vals) : vals;
+                ? ViewService.normalizeViewVals(vals)
+                : IrDefs.IR_ACTIONS_CLIENT.equals(model)
+                ? ActionService.normalizeClientVals(vals) : vals;
         if (IrDefs.IR_ATTACHMENT.equals(model)) {
             AttachmentService.validateAndWrite(env, ids, effective);
             return;
@@ -55,6 +59,7 @@ public final class IrAdmin {
             case IrDefs.IR_UI_MENU -> MenuService.checkParent(env, intOrNull(vals.get("parent_id")), null);
             case IrDefs.IR_ACTIONS_ACT_WINDOW -> ActionService.validateActWindow(env, vals, null);
             case IrDefs.IR_ACTIONS_ACT_WINDOW_VIEW -> ActionService.validateActWindowView(env, vals, null);
+            case IrDefs.IR_ACTIONS_CLIENT -> ActionService.validateClient(env, vals, null);
             case IrDefs.IR_ACTIONS_SERVER -> ServerActionService.validate(env, vals, null);
             default -> { /* generic Env validation */ }
         }
@@ -80,6 +85,9 @@ public final class IrAdmin {
             }
             case IrDefs.IR_ACTIONS_ACT_WINDOW_VIEW -> {
                 for (int id : targets) ActionService.validateActWindowView(env, vals, id);
+            }
+            case IrDefs.IR_ACTIONS_CLIENT -> {
+                for (int id : targets) ActionService.validateClient(env, vals, id);
             }
             case IrDefs.IR_ACTIONS_SERVER -> {
                 for (int id : targets) ServerActionService.validate(env, vals, id);
