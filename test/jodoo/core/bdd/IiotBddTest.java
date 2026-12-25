@@ -6,6 +6,7 @@ import jodoo.core.http.RegistryPresets;
 import jodoo.core.integration.Neutralization;
 import jodoo.core.iiot.IiotDefs;
 import jodoo.core.iiot.IiotService;
+import jodoo.core.iiot.MqttProtocolAdapter;
 import jodoo.core.iiot.ProtocolAdapter;
 import jodoo.core.iiot.TimeSeriesStore;
 import jodoo.core.ir.AclDefs;
@@ -276,5 +277,61 @@ public class IiotBddTest {
                 new TimeSeriesStore.PostgresTimescaleStore(r.store);
         size("optional timescale SPI falls back to Env store",
                 optional.query(r.root, dev, meas, null, null, 10), 2);
+    }
+
+    @Test("Given an opt-in MQTT 3.1.1 adapter with a configured command topic; when CONNECT and CONNACK frames are validated and QoS 0/1 PUBLISH frames are decoded; then telemetry samples ingest through Env with neutralization gating, and hostile or truncated frames are rejected and outbound commands stay bound to the command topic")
+    public void mqtt311FramesAndNeutralization() throws Exception {
+        Runtime r = setup();
+        int assetId = asset(r, "plant-mqtt");
+        device(r, "sensor-1", assetId);
+        measure(r, "temp", assetId, 1.0, 1);
+        MqttProtocolAdapter mqtt = new MqttProtocolAdapter("mqtt");
+        byte[] connect = MqttProtocolAdapter.connectFrame("jodoo-client", "user", "pass", 30);
+        eq(connect[0] & 0xFF, 0x10);
+        MqttProtocolAdapter.parseConnAck(new byte[] { 0x20, 0x02, 0x00, 0x00 });
+        throwsOf(IllegalArgumentException.class,
+                () -> MqttProtocolAdapter.parseConnAck(new byte[] { 0x20, 0x02, 0x00, 0x05 }));
+        mqtt.connect(r.root, Map.of("client_id", "jodoo-client",
+                "command_topic", "iiot/commands/sensor-1"));
+        isTrue(mqtt.connectFrame().length > 10);
+
+        String body = payload("sensor-1", "temp", "2026-01-03T10:00:00Z", 23.5);
+        byte[] bytes = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] qos0 = MqttProtocolAdapter.publishFrame("iiot/sensor-1/temp", 0, bytes, 0);
+        byte[] qos1 = MqttProtocolAdapter.publishFrame("iiot/sensor-1/temp", 1, bytes, 7);
+        byte[] chunk = new byte[qos0.length + qos1.length];
+        System.arraycopy(qos0, 0, chunk, 0, qos0.length);
+        System.arraycopy(qos1, 0, chunk, qos0.length, qos1.length);
+        List<ProtocolAdapter.TelemetrySample> decoded = mqtt.decode(r.root, chunk);
+        size("QoS 0 and 1 frames decoded", decoded, 2);
+        mqtt.enqueue(r.root, decoded);
+        size("subscribe drains buffered samples", mqtt.subscribe(r.root, 10), 2);
+        size("MQTT samples ingest through Env",
+                r.iiot.ingestDecoded(r.root, mqtt.id(), body, decoded, "mqtt-key").telemetryIds(), 2);
+        eq(mqtt.health().get("protocol"), "mqtt-3.1.1");
+        eq(mqtt.health().get("frames"), 2);
+
+        throwsOf(IllegalArgumentException.class, () -> mqtt.decode(r.root, new byte[] { 0x30, 0x10, 0x00 }));
+        throwsOf(IllegalArgumentException.class,
+                () -> mqtt.decode(r.root, new byte[] { 0x36, 0x02, 0x00, 0x01 }));
+        throwsOf(IllegalArgumentException.class,
+                () -> MqttProtocolAdapter.publishFrame("iiot/+/temp", 0, bytes, 0));
+        MessageEnvelope command = MessageEnvelope.outbound("cmd-1", mqtt.id(),
+                List.of("sensor-1"), "Setpoint", "{\"pct\":50}", "cmd-key-1");
+        DeliveryReceipt receipt = mqtt.publish(r.root, command);
+        eq(receipt.status(), DeliveryReceipt.Status.QUEUED);
+        eq(mqtt.health().get("published"), 1);
+
+        Neutralization.setNeutralized(r.root, true, "iiot-mqtt-bdd");
+        try {
+            throwsOf(Neutralization.NeutralizedException.class,
+                    () -> mqtt.connect(r.root, Map.of("client_id", "blocked")));
+            throwsOf(Neutralization.NeutralizedException.class, () -> mqtt.decode(r.root, qos0));
+            throwsOf(Neutralization.NeutralizedException.class, () -> mqtt.enqueue(r.root, decoded));
+            throwsOf(Neutralization.NeutralizedException.class, () -> mqtt.subscribe(r.root, 5));
+            throwsOf(Neutralization.NeutralizedException.class, () -> mqtt.publish(r.root, command));
+        } finally {
+            Neutralization.setNeutralized(r.root, false, "iiot-mqtt-bdd");
+        }
     }
 }

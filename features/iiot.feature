@@ -36,3 +36,9 @@ Feature: Industrial IoT (IIoT) support
     Given an opt-in HTTP webhook adapter with an HMAC secret and bearer token
     When signed or token-authenticated payloads arrive and invalid signatures arrive
     Then only authenticated payloads are decoded and no listener is opened by default
+
+  Scenario: Minimal MQTT 3.1.1 adapter decodes bounded publish frames and encodes commands without opening sockets
+    Given an opt-in MQTT 3.1.1 adapter with a configured command topic
+    When CONNECT and CONNACK frames are validated and QoS 0/1 PUBLISH frames are decoded
+    Then telemetry samples ingest through Env with neutralization gating
+    And hostile or truncated frames are rejected and outbound commands stay bound to the command topic
