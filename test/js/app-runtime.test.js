@@ -115,6 +115,33 @@ test("form edits trigger onchange and update dependent controls without recursio
   assert.match(h.html("notifications"), /State updated/);
 });
 
+test("form fields are two-way bound between DOM controls and the record proxy", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  h.openApp();
+  await h.settle();
+  h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
+  await h.settle();
+  h.byId("search-bar").querySelector('[data-action="cp-edit"]').click();
+  const form = h.app.formBuilder.current();
+  assert.ok(form && form.binder && form.record, "form must install a FieldBinder");
+  const name = h.byId("content").querySelector('[name="name"]');
+  name.value = "Bound via input";
+  name.fireInput();
+  assert.equal(form.record.get("name"), "Bound via input", "DOM input updates the record");
+
+  form.record.set("name", "Bound from model");
+  assert.equal(h.byId("content").querySelector('[name="name"]').value, "Bound from model",
+    "record.set updates the control without manual syncControls");
+  form.record.setSilent("name", "Bound from server");
+  assert.equal(h.byId("content").querySelector('[name="name"]').value, "Bound from server",
+    "server onchange diffs update the control");
+  form.record.discard();
+  assert.equal(h.byId("content").querySelector('[name="name"]').value, "Task A",
+    "discard restores the pristine control value");
+  await h.settle();
+});
+
 test("app hydrates from the SSR payload without bootstrap RPC", async () => {
   const dom = createHarness({ deferApp: true });
   const script = dom.document.createElement("script");

@@ -29,6 +29,21 @@
       ro, req, placeholder, options);
   }
   function read(el, meta) { return get(meta).read(el, meta); }
+  /** Writes a record value back into a DOM control (record -> view binding). */
+  function write(el, value, meta) {
+    const widget = get(meta);
+    if (typeof widget.write === "function") {
+      widget.write(el, value, meta);
+      return;
+    }
+    if (el.type === "checkbox") {
+      const checked = value === true || value === "true" || value === 1;
+      if (el.checked !== checked) el.checked = checked;
+      return;
+    }
+    const next = value == null ? "" : String(value);
+    if (el.value !== next) el.value = next;
+  }
   /** Accepts both [code, label] pairs and the server's flat selection string lists. */
   function selectionOptions(meta) {
     return (meta && Array.isArray(meta.selection) ? meta.selection : []).map((s) =>
@@ -185,9 +200,13 @@
       + '<input type="hidden" name="' + field + '" data-action="field-change"'
       + ' value="' + escapeHtml(JSON.stringify(ids)) + '"></div>';
   }
-  register("one2many", { html: x2manyHtml, read: (el) => parseIds(el.value) });
-  register("many2many", { html: x2manyHtml, read: (el) => parseIds(el.value) });
-  register("many2many_tags", { html: x2manyHtml, read: (el) => parseIds(el.value) });
+  const x2manyWrite = (el, value) => {
+    const next = JSON.stringify(parseIds(value));
+    if (el.value !== next) el.value = next;
+  };
+  register("one2many", { html: x2manyHtml, read: (el) => parseIds(el.value), write: x2manyWrite });
+  register("many2many", { html: x2manyHtml, read: (el) => parseIds(el.value), write: x2manyWrite });
+  register("many2many_tags", { html: x2manyHtml, read: (el) => parseIds(el.value), write: x2manyWrite });
 
   /** Odoo boolean_toggle switch widget. */
   register("boolean_toggle", {
@@ -399,5 +418,5 @@
   };
 
   runtime.formatters = formatters;
-  runtime.widgets = { register, get, html, read, format };
+  runtime.widgets = { register, get, html, read, write, format };
 })();

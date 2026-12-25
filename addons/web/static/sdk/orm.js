@@ -16,6 +16,7 @@
       this.client = client || null;
       this.fields = fields && typeof fields === "object" ? fields : {};
       this.onchangeHandlers = [];
+      this.observers = new Set();
       this.triggering = false;
     }
 
@@ -46,6 +47,7 @@
             if (entry.fields.includes(field)) entry.handler(this, field);
         } finally { this.triggering = false; }
       }
+      this.notify(field);
     }
 
     /** Applies a server-computed value without dispatching reactive onchange hooks. */
@@ -53,10 +55,25 @@
       const pristine = this._data[field];
       if (pristine === value) delete this._changes[field];
       else this._changes[field] = value;
+      this.notify(field);
+    }
+
+    /** View-level change subscription; fires for both user edits and server diffs. */
+    subscribe(listener) {
+      if (typeof listener !== "function") return () => {};
+      this.observers.add(listener);
+      return () => this.observers.delete(listener);
+    }
+
+    notify(field) {
+      for (const listener of Array.from(this.observers)) listener(this, field);
     }
 
     registerOnchange(fields, handler) { this.onchangeHandlers.push({ fields: fields, handler: handler }); }
-    discard() { this._changes = Object.create(null); }
+    discard() {
+      this._changes = Object.create(null);
+      this.notify(null);
+    }
 
     computedFields() {
       return Object.keys(this.fields).filter((f) => {

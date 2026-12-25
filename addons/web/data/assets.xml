@@ -22,6 +22,7 @@
     <script src="/web/addons/web/static/runtime/registry.js" data-module="runtime.registry" data-deps="component,sdk.registry"/>
     <script src="/web/addons/web/static/runtime/store.js" data-module="runtime.store" data-deps="component"/>
     <script src="/web/addons/web/static/runtime/widgets.js" data-module="runtime.widgets" data-deps="component,runtime.registry"/>
+    <script src="/web/addons/web/static/runtime/binding.js" data-module="runtime.binding" data-deps="widgets"/>
     <script src="/web/addons/web/static/runtime/view.js" data-module="runtime.view" data-deps="component,widgets"/>
     <script src="/web/addons/web/static/runtime/shell.js" data-module="runtime.shell" data-deps="component,store"/>
     <script src="/web/addons/web/static/runtime/menu.js" data-module="runtime.menu" data-deps="component"/>

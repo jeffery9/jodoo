@@ -85,3 +85,20 @@ test("RecordProxy tracks dirty fields, triggers onchange hooks and saves through
   assert.deepEqual(calls[0].args[1], { state: "done" });
   assert.equal(record.isDirty, false);
 });
+
+test("RecordProxy view subscriptions fire on set, setSilent and discard without onchange recursion", () => {
+  const sdk = loadSdk();
+  const record = new sdk.RecordProxy("todo.task", { id: 1, name: "Old" });
+  const seen = [];
+  const onchange = [];
+  const off = record.subscribe((rec, field) => seen.push(field));
+  record.registerOnchange(["name", "state"], (rec, field) => onchange.push(field));
+  record.set("name", "New");
+  record.setSilent("state", "done");
+  record.discard();
+  assert.deepEqual(seen, ["name", "state", null]);
+  assert.deepEqual(onchange, ["name"], "setSilent must not dispatch onchange hooks");
+  off();
+  record.set("name", "Again");
+  assert.equal(seen.length, 3, "unsubscribe must detach the view listener");
+});

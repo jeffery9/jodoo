@@ -490,6 +490,17 @@ child hosts. `runtime/chrome.js` composes `AppsGrid`, `MenuNav`, `TabBar` and
 renders shell chrome with `innerHTML` or rebinds tab and switcher listeners.
 `runtime/widgets.js` accepts `options.action` so form controls declare their
 `data-action` natively instead of relying on regex patching in `FormView`.
+
+**Two-way field binding**: `sdk/orm.js` `RecordProxy.subscribe(listener)` emits
+`(record, field)` on `set`, `setSilent`, `discard` and `read`, while
+`registerOnchange` keeps its narrower server-onchange semantics (no recursion
+from `setSilent`). `runtime/widgets.js` adds `write(el, value, meta)` alongside
+`read` (handling checkboxes, x2many JSON hidden inputs and scalar controls).
+`runtime/binding.js` `FieldBinder` binds a form root to its `RecordProxy`:
+`input`/`change` events write DOM values into the record (with array-equality
+guards), and record notifications write values back into `[name]` controls
+without manual `syncControls()` calls. `FormView` installs one `FieldBinder` per
+mounted record, rebinds after re-renders and disposes it on unmount.
 The three-layer boundary is strict: `sdk` never touches `document`, `DOMParser`,
 `localStorage` or `sessionStorage`; `runtime` owns every DOM component, the OWCS
 `View` / `WithSearch` / `Controller` stack, `ActionContainer` / `ControlPanel` /

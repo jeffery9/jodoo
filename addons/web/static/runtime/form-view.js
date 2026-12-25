@@ -36,6 +36,9 @@
       before.then((row) => {
         this.record = new sdk.RecordProxy(this.model, row, this.client, this.fields);
         this.layout = sdk.ArchCompiler.layout(this.props.irByType.form, "form");
+        this.binder = new runtime.FieldBinder(this.record, this.fields, {
+          onChange: () => this.refreshModifiers()
+        });
         this.ready = true;
         this.render();
         if (typeof this.props.onFormTitle === "function")
@@ -57,6 +60,8 @@
     }
 
     onWillUnmount() {
+      if (this.binder) this.binder.dispose();
+      this.binder = null;
       if (this._keyTarget && this._keydown)
         this._keyTarget.removeEventListener("keydown", this._keydown);
       this._keyTarget = null;
@@ -153,6 +158,12 @@
 
     get readonly() { return !!this.props.readonly; }
 
+    render() {
+      super.render();
+      if (this.binder && this.el) this.binder.bind(this.el);
+      return this;
+    }
+
     setReadonly(flag) {
       this.props.readonly = !!flag;
       this.render();
@@ -191,7 +202,7 @@
         this.refreshModifiers();
         return onchange.run(rec, field, spec).then((result) => {
           if (!result || !this.mounted) return null;
-          this.syncControls();
+          // setSilent notifications already synced controls via FieldBinder.
           this.refreshModifiers();
           return result;
         }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
@@ -199,12 +210,7 @@
     }
 
     syncControls() {
-      if (!this.el || !this.record) return;
-      this.el.querySelectorAll("[name]").forEach((el) => {
-        const value = this.record.get(el.name);
-        if (el.type === "checkbox") el.checked = value === true || value === "true" || value === 1;
-        else el.value = value == null ? "" : String(value);
-      });
+      if (this.binder) this.binder.syncAll();
     }
 
     refreshModifiers() {
