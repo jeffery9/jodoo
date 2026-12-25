@@ -83,7 +83,7 @@ public final class WebApp {
     private static final Set<String> SDK_MODULES = Set.of(
             "bus.js", "expr.js", "domain.js", "modifiers.js", "arch.js",
             "rpc.js", "session.js", "orm.js", "onchange.js", "action.js", "registry.js",
-            "search.js", "shell.js", "wasm.js", "loader.js");
+            "search.js", "shell.js", "wasm.js", "loader.js", "attachment.js");
 
     private static final Set<String> RUNTIME_MODULES = Set.of(
             "component.js", "registry.js", "store.js", "widgets.js", "view.js", "shell.js",
@@ -156,7 +156,7 @@ public final class WebApp {
                     -> protocol.handle(method, path, query, body);
             default -> path != null && ("/web/content".equals(path)
                     || path.startsWith("/web/content/"))
-                    ? content(method, path, query)
+                    ? content(method, path, query, body)
                     : path != null && path.startsWith("/web/assets/")
                         ? assetBundle(method, path)
                         : path != null && path.startsWith("/web/sdk/")
@@ -270,8 +270,40 @@ public final class WebApp {
                 ? safe(action) : json(405, Map.of("error", "method not allowed"));
     }
 
-    /** Serves ir.attachment content with public/token/ACL checks and optional filestore bytes. */
-    private Response content(String method, String path, String query) {
+    /** Serves or uploads ir.attachment content with public/token/ACL checks and optional filestore bytes. */
+    private Response content(String method, String path, String query, String body) {
+        if ("POST".equalsIgnoreCase(method)) {
+            if (path != null && path.startsWith("/web/content/"))
+                return json(405, Map.of("error", "method not allowed"));
+            return safe(() -> {
+                Map<String, Object> vals = jodoo.core.store.Json.object(body == null ? "" : body);
+                String name = vals.get("name") == null ? null : String.valueOf(vals.get("name"));
+                String datas = vals.get("datas") == null ? null : String.valueOf(vals.get("datas"));
+                if (name == null || name.isBlank() || datas == null || datas.isBlank())
+                    throw new IllegalArgumentException("name and base64 datas are required");
+                String resModel = vals.get("res_model") == null ? null
+                        : String.valueOf(vals.get("res_model"));
+                Integer resId = vals.get("res_id") instanceof Number n ? n.intValue()
+                        : (vals.get("res_id") instanceof String s && s.matches("[0-9]+")
+                            ? Integer.parseInt(s) : null);
+                String mimetype = vals.get("mimetype") == null ? null
+                        : String.valueOf(vals.get("mimetype"));
+                byte[] bytes;
+                try {
+                    bytes = java.util.Base64.getMimeDecoder().decode(datas);
+                } catch (IllegalArgumentException e) {
+                    throw new IllegalArgumentException("invalid base64 datas");
+                }
+                int id = jodoo.core.ir.AttachmentServing.upload(env(uid(query)), name,
+                        resModel, resId, bytes, mimetype, filestore);
+                Map<String, Object> out = new LinkedHashMap<>();
+                out.put("id", id);
+                out.put("name", name);
+                out.put("url", "/web/content/" + id);
+                out.put("file_size", bytes.length);
+                return json(200, out);
+            });
+        }
         return readOnly(method, () -> {
             Map<String, String> q = parseQuery(query);
             int callerUid = "0".equals(q.get("uid")) ? 0 : uid(query);
@@ -308,7 +340,7 @@ public final class WebApp {
         }
     }
 
-    Env env(int uid) throws Exception {
+    public Env env(int uid) throws Exception {
         return Env.bootstrap(manager.current(), store, uid, acl, manager.bootstrapLedger());
     }
 

@@ -7,7 +7,7 @@ const vm = require("node:vm");
 const ROOT = path.resolve(__dirname, "../..");
 const STATIC = path.join(ROOT, "addons/web/static");
 const SDK_ORDER = ["bus", "expr", "domain", "wasm", "modifiers", "arch", "rpc",
-  "session", "orm", "onchange", "action", "registry", "search", "shell", "loader"];
+  "session", "orm", "onchange", "action", "registry", "search", "shell", "loader", "attachment"];
 const RUNTIME_ORDER = ["component", "registry", "store", "widgets", "view", "shell", "menu", "chrome",
   "navbar", "cog", "control-panel", "action-container", "search-view", "list-view", "form-view",
   "kanban-view", "chart-view", "bridge", "index"];

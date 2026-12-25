@@ -14,6 +14,9 @@
       this.record = null;
       this.layout = null;
       this.ready = false;
+      this.attachments = [];
+      this.delegate("change", "[data-action='attachment-upload']", (e, target) =>
+        this.onAttachmentUpload(e, target));
     }
 
     onMounted() {
@@ -31,6 +34,7 @@
           this.props.onFormTitle(this.formTitle());
         this.bindReactivity();
         this.loadRelationalOptions();
+        this.loadAttachments();
         this._keyTarget = this.props.dialog
           ? (this.el && this.el.parentNode) : document;
         this._keydown = (e) => {
@@ -127,7 +131,7 @@
           + this.statusbarHtml(buttons)
           + '<div class="o_form_sheet_bg"><div class="o_form_sheet">'
           + '<div class="o_form_sheet_title"><h2>' + escapeHtml(title) + "</h2></div>"
-          + form + "</div></div></div>";
+          + form + this.attachmentsHtml() + "</div></div></div>";
       }
       return '<div class="panel o_form_view">'
         + '<div class="o_dialog_header"><h3>' + escapeHtml(title)
@@ -222,6 +226,61 @@
               ? option(current, "#" + current) : "");
         }).catch(() => null);
       });
+    }
+
+    /** Odoo chatter-style attachment list with safe download links and upload input. */
+    attachmentsHtml() {
+      if (!this.id || !sdk.AttachmentManager) return "";
+      const items = (this.attachments || []).map((row) => {
+        const url = sdk.Attachment.downloadUrl(row.id);
+        if (!url) return "";
+        return '<li class="o_attachment"><a href="' + escapeHtml(url) + '" download="'
+          + escapeHtml(row.name || "attachment") + '">' + escapeHtml(row.name || "attachment")
+          + "</a></li>";
+      }).join("");
+      return '<div class="o_attachments"><h4>Attachments</h4>'
+        + '<ul class="o_attachment_list">' + items + "</ul>"
+        + '<label class="o_attachment_upload">Upload'
+        + '<input type="file" data-action="attachment-upload" class="o_hidden"/></label></div>';
+    }
+
+    loadAttachments() {
+      if (!this.id || !sdk.AttachmentManager || !this.client) return Promise.resolve();
+      const manager = new sdk.AttachmentManager(this.client);
+      return manager.list(this.model, this.id).then((rows) => {
+        if (!this.mounted) return;
+        this.attachments = rows || [];
+        const panel = this.el && this.el.querySelector(".o_attachments");
+        if (panel) this.refreshAttachmentsPanel(panel);
+      }).catch(() => null);
+    }
+
+    refreshAttachmentsPanel(panel) {
+      const list = panel.querySelector(".o_attachment_list");
+      if (!list) return;
+      list.textContent = "";
+      for (const row of this.attachments || []) {
+        const url = sdk.Attachment.downloadUrl(row.id);
+        if (!url) continue;
+        const li = document.createElement("li");
+        li.className = "o_attachment";
+        const a = document.createElement("a");
+        a.setAttribute("href", url);
+        a.setAttribute("download", String(row.name || "attachment"));
+        a.textContent = String(row.name || "attachment");
+        li.appendChild(a);
+        list.appendChild(li);
+      }
+    }
+
+    onAttachmentUpload(event, target) {
+      const file = target && target.files && target.files[0];
+      if (!file || !sdk.AttachmentManager) return;
+      const manager = new sdk.AttachmentManager(this.client);
+      manager.uploadFile(this.model, this.id, file)
+        .then(() => this.loadAttachments())
+        .then(() => this.notify("Attached", "ok"))
+        .catch((e) => this.notify(e && e.message ? e.message : e, "error"));
     }
 
     onAction(action, event, target) {

@@ -112,7 +112,7 @@
       }
       return fetch(url, options).then((r) => r.json().then((data) => {
         if (!r.ok || data.error) throw parseError(r.status, data);
-        return data.result;
+        return data.result !== undefined ? data.result : data;
       }));
     }
   }

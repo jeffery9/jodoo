@@ -17,6 +17,7 @@
     <script src="/web/addons/web/static/sdk/shell.js"/>
     <script src="/web/addons/web/static/sdk/wasm.js"/>
     <script src="/web/addons/web/static/sdk/loader.js"/>
+    <script src="/web/addons/web/static/sdk/attachment.js"/>
     <script src="/web/addons/web/static/runtime/component.js"/>
     <script src="/web/addons/web/static/runtime/registry.js"/>
     <script src="/web/addons/web/static/runtime/store.js"/>
