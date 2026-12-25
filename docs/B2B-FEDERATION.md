@@ -115,6 +115,8 @@ Envelope extensions (in `MessageEnvelope.metadata`, all bounded and validated):
 | `document_model` / `document_uid` | Local semantic document type and globally unique document id |
 | `correlation_id` | Links counterparty documents (PO <-> SO, ASN <-> receipt) |
 | `revision` | Monotonic per-document revision for ordering and conflict detection |
+| `base_revision` / `expected_revision` | Version a change request is based on and the optimistic lock required before applying it |
+| `change_diff` / `reason_code` | Bounded field-level before/after diff and why the change was requested |
 | `state` | Commitment state-machine transition |
 
 Commitment state machine:
@@ -135,6 +137,69 @@ PROPOSED -> ACCEPTED -> RESERVED -> FULFILLED -> RECONCILED
 - **Reconciliation** compares both companies' document states and records differences as
   `peer.dispute` / `supply.reconciliation` items for agent or human resolution.
 
+### 6.1 Document amendments and order changes
+
+Order changes are the normal exception path in a supply chain, not an anomaly to hide
+behind silent overwrites. A confirmed purchase order may change quantity, price, delivery
+date or ship-to address, or be partially/fully cancelled after the counterparty has
+accepted or reserved against it.
+
+**Immutable versions, explicit amendments.** Each document revision is an immutable
+version snapshot owned by its issuing company. An amendment is a new
+`peer.change_request` message correlated to `(correlation_id, base_revision)` with a
+bounded field-level diff (`field`, `old_value`, `new_value`), a `reason_code` and an
+`expected_revision`. The counterparty never edits a remote document in place: it evaluates
+the request locally under its own ACL, masking, pricing, credit and capacity rules, then
+returns `peer.change_ack` carrying `accepted`, `rejected` or `countered`.
+
+```
+v1 PO (ACCEPTED / RESERVED) -- peer.change_request(base_revision=1, diff) --> v2 proposal
+        ^                                                                        |
+        |                 peer.change_ack(accepted | rejected | countered)       v
+        +-----------------------------------------------------------------------+
+                  v2 PO (rev=2) or v1 preserved + dispute/reconciliation
+```
+
+**State gates before acceptance:**
+
+- `PROPOSED` / `ACCEPTED`: a revision bump is sufficient when local policy checks pass;
+  the supplier re-evaluates reservation and price validity before confirming.
+- `RESERVED` / `FULFILLED`: an amendment that reduces quantity, moves the delivery date
+  or cancels requires business compensation first (release reservation, return shipment,
+  credit note) and an explicit human approval step; it is never applied as a silent
+  field write.
+- `RECONCILED` / `COMPENSATED` / `DISPUTED`: terminal for amendments; issue a new
+  document instead of mutating history.
+
+**Concurrency and out-of-order changes:**
+
+- `expected_revision` is an optimistic lock on the sender's own document; a stale request
+  is rejected with `revision_conflict` carrying the current revision.
+- Concurrent amendments from both companies on the same `base_revision` are never merged
+  automatically. A deterministic ordering key (lower `source_company_uuid`) selects which
+  request is evaluated first for fairness only, never for authority; the other receives
+  `peer.change_ack(rejected, reason=concurrent_change)` and a `peer.dispute` item.
+  Single-writer ownership stays intact.
+- Idempotency is keyed by `(source_company_uuid, message_id)`; replay returns the prior
+  receipt without re-applying a revision bump. Diffs are bounded in field count, nesting
+  depth and value size.
+
+**Exception classes and resolution:**
+
+| Class | Trigger | Resolution |
+| :--- | :--- | :--- |
+| `change_request` | Legitimate revision of an accepted or reserved document | Versioned diff + ack; compensate before applying |
+| `change_rejected` | Local policy, price, credit, capacity or ACL refusal | Keep prior version; persist rejection receipt |
+| `counter_proposal` | Counterparty accepts the intent under different terms | New `peer.propose` with its own revision |
+| `revision_conflict` | Stale or concurrent amendment | Reject with current revision; reconcile or dispute |
+| `state_incompatible` | Amendment arrives after fulfilment or reconciliation | Business compensation or a new document |
+| `transport_timeout` | No `peer.ack` within the bounded window | Query `peer.document_status`; never re-apply blindly |
+| `compliance_denied` | R22 ACL/record rule, R35 masking or R34 neutralization | Quarantine or drop inbound; audit in local DB |
+
+Every version snapshot, field-level diff, approval and receipt is persisted in each
+company's own `Env` so both ledgers can reconstruct the negotiation without trusting
+the counterparty's account.
+
 ## 7. Company Agent Protocol
 
 Agents are **company employees**, not network-wide supervisors.
@@ -144,13 +209,16 @@ Agents are **company employees**, not network-wide supervisors.
   allowed document kinds, approval threshold, iteration/timeout limits from R21).
 - Federation tools added to `ToolRegistry` are limited to contract-safe operations:
   `peer.capabilities`, `peer.document_status`, `peer.propose`, `peer.respond`,
-  `peer.reconcile`. **No cross-company `create` / `write` / `unlink` tools.**
+  `peer.propose_change`, `peer.respond_change`, `peer.reconcile`. **No cross-company
+  `create` / `write` / `unlink` tools.**
 - Agent-to-agent negotiation is structured: `intent + constraints + evidence + proposal`,
   bounded turns, deterministic schema/ACL/policy validation on both sides. Model output
-  remains untrusted data (R21 invariant).
-- High-risk transitions (committing a PO, releasing reserved stock, issuing a credit
-  note) require an explicit human approval step through a `TransientModel` wizard before
-  the outbound message is written to the outbox.
+  remains untrusted data (R21 invariant). A counterparty answer of `countered` starts a
+  new bounded negotiation turn rather than a silent update.
+- High-risk transitions (committing a PO, changing a reserved or fulfilled order,
+  releasing reserved stock, issuing a credit note) require an explicit human approval
+  step through a `TransientModel` wizard before the outbound message is written to the
+  outbox.
 - Transcript, proposal, approval and delivery receipt are all persisted for
   non-repudiation in each company's own database.
 
@@ -165,10 +233,12 @@ Agents are **company employees**, not network-wide supervisors.
   receipts (`queued` / `sent` / `delivered` / `failed` / `received`) and
   `ir.message.delivery` audit.
 - **Delivery acknowledgements**: `peer.ack` is a separate message; absence of an ack
-  triggers reconciliation, not speculative re-application of a business state change.
+  triggers `peer.document_status` polling and reconciliation, not speculative
+  re-application of a business state change or an amendment.
 - **Partition behavior**: each company continues local operations; queued outbound
-  documents remain in its outbox; on reconnect, idempotent replay and reconciliation
-  converge both ledgers without a distributed lock.
+  documents and change requests remain in its outbox; on reconnect, idempotent replay,
+  current-revision checks and reconciliation converge both ledgers without a distributed
+  lock.
 
 ## 9. Security and Governance
 
@@ -198,11 +268,16 @@ Agents are **company employees**, not network-wide supervisors.
    trigger bounded agent-to-agent renegotiation?
 6. **Deployment**: what identity/key provisioning process binds a live DB to a legal
    company without operator-managed shared secrets?
+7. **Change authority**: which amendment kinds (quantity, price, date, address,
+   cancellation) are auto-approved under policy budgets, and which always require a human
+   signature or business compensation before acceptance?
 
-Once these are answered and a single contract loop is proven end-to-end with Gherkin
+Once these are answered and a single contract loop (including at least one
+`peer.change_request` / `peer.change_ack` round trip) is proven end-to-end with Gherkin
 scenarios and Java BDD cases inside `./run-tests.sh`, propose R40-R43 as roadmap items:
 
 - **R40** Company identity, peer channel, transactional outbox, inbound idempotency.
-- **R41** Supply-chain document state machine, reservation, compensation, reconciliation.
+- **R41** Supply-chain document state machine, immutable revisions, amendment and order
+  change handling, reservation, compensation, reconciliation and dispute resolution.
 - **R42** Company-scoped agent negotiation protocol with policy and approval gates.
 - **R43** Discovery, partition recovery, `/admin` observability, real HMAC transport.
