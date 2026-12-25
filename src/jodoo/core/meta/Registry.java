@@ -31,6 +31,8 @@ public final class Registry {
     public final Map<String, Model> models = new LinkedHashMap<>();
     /** Immutable compiled Java server action handlers published by installed addons. */
     public final Map<String, ServerActionHandler> serverActions;
+    /** Optional automation hook installed by the composition root (R29). */
+    public AutomationHook automationHook;
     final Map<String, List<ComputedSpec>> triggers = new HashMap<>();
     final Map<String, List<ReverseTrigger>> reverseTriggers = new HashMap<>();
     final Map<String, List<ProxyEdge>> proxyEdges = new HashMap<>();

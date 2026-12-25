@@ -26,10 +26,29 @@ public final class RegistryManager {
     private final AtomicReference<Registry> current;
     private final List<Consumer<Registry>> generationListeners = new CopyOnWriteArrayList<>();
     private final BootstrapLedger bootstrapLedger = new BootstrapLedger();
+    private AutomationHook automationHook;
 
     public RegistryManager(List<ModelDef> base) {
         this.baseDefs = List.copyOf(base);
-        this.current = new AtomicReference<>(Registry.compose(1L, allDefs(moduleDefs, dynamicDefs)));
+        this.current = new AtomicReference<>(compose(1L, allDefs(moduleDefs, dynamicDefs), Map.of()));
+    }
+
+    /** Installs the ORM automation hook on this manager and all future generations. */
+    public RegistryManager automationHook(AutomationHook hook) {
+        automationHook = hook;
+        current.get().automationHook = hook;
+        return this;
+    }
+
+    private Registry compose(long generation, List<ModelDef> defs) {
+        return compose(generation, defs, Map.of());
+    }
+
+    private Registry compose(long generation, List<ModelDef> defs,
+                             Map<String, ? extends ServerActionHandler> handlers) {
+        Registry next = Registry.compose(generation, defs, handlers);
+        next.automationHook = automationHook;
+        return next;
     }
 
     /** Per-store ledger of generations already settled by {@code Env.bootstrap}. */
@@ -58,7 +77,7 @@ public final class RegistryManager {
     public synchronized Registry applySynced(long generation, List<ModelDef> declarativeDefs) {
         if (generation < current.get().generation) return current.get();
         List<ModelDef> candidate = List.copyOf(declarativeDefs);
-        Registry next = Registry.compose(generation, allDefs(candidate, List.of()), moduleHandlers);
+        Registry next = compose(generation, allDefs(candidate, List.of()), moduleHandlers);
         moduleDefs = candidate;
         dynamicDefs.clear();
         current.set(next);
@@ -108,7 +127,7 @@ public final class RegistryManager {
                                                Map<String, ? extends ServerActionHandler> handlers) {
         List<ModelDef> candidate = List.copyOf(nextModuleDefs);
         Map<String, ServerActionHandler> nextHandlers = Map.copyOf(handlers);
-        Registry next = Registry.compose(current.get().generation + 1,
+        Registry next = compose(current.get().generation + 1,
                 allDefs(candidate, dynamicDefs), nextHandlers);
         moduleDefs = candidate;
         moduleHandlers = nextHandlers;
@@ -120,7 +139,7 @@ public final class RegistryManager {
     /** Publishes a new generation with a replaced compiled server action handler table. */
     public synchronized Registry setServerActionHandlers(Map<String, ? extends ServerActionHandler> handlers) {
         Map<String, ServerActionHandler> nextHandlers = Map.copyOf(handlers);
-        Registry next = Registry.compose(current.get().generation + 1,
+        Registry next = compose(current.get().generation + 1,
                 allDefs(moduleDefs, dynamicDefs), nextHandlers);
         moduleHandlers = nextHandlers;
         current.set(next);
@@ -174,7 +193,7 @@ public final class RegistryManager {
         } else {
             candidate.add(delta);
         }
-        Registry next = Registry.compose(current.get().generation + 1,
+        Registry next = compose(current.get().generation + 1,
                 allDefs(moduleDefs, candidate));
         dynamicDefs.clear();
         dynamicDefs.addAll(candidate);
@@ -274,7 +293,7 @@ public final class RegistryManager {
     public synchronized Registry addDeclaration(ModelDef def) {
         List<ModelDef> candidate = new ArrayList<>(dynamicDefs);
         candidate.add(def);
-        Registry next = Registry.compose(current.get().generation + 1,
+        Registry next = compose(current.get().generation + 1,
                 allDefs(moduleDefs, candidate));
         dynamicDefs = candidate;
         current.set(next);
@@ -285,7 +304,7 @@ public final class RegistryManager {
     /** Atomically replaces all module/dynamic declarations in one generation. */
     public synchronized Registry replaceDeclarativeDefs(List<ModelDef> nextDeclarative) {
         List<ModelDef> candidate = List.copyOf(nextDeclarative);
-        Registry next = Registry.compose(current.get().generation + 1,
+        Registry next = compose(current.get().generation + 1,
                 allDefs(candidate, List.of()), moduleHandlers);
         moduleDefs = candidate;
         dynamicDefs.clear();

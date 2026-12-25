@@ -231,6 +231,7 @@ public final class Env implements Reader, CallContext {
     private void abort() { if (state.txDepth > 0 && --state.txDepth == 0) rollback(); }
 
     private void rollback() {
+        state.txDepth = 0;
         Store.Tx tx = state.tx;
         state.tx = null;
         if (tx != null) {
@@ -279,6 +280,11 @@ public final class Env implements Reader, CallContext {
     }
 
     @Override public Map<String, Object> context() { return context; }
+
+    /** Public transaction boundary for atomic multi-operation callers and dry runs. */
+    public void beginTransaction() { begin(); }
+    public void commitTransaction() throws Exception { commit(); }
+    public void rollbackTransaction() { rollback(); }
 
     /** Odoo-style SQL cursor sharing this Env's transaction when one is active. */
     @Override public Cursor cr() {
@@ -645,6 +651,7 @@ public final class Env implements Reader, CallContext {
             changed.addAll(split.proxyFields);
             changed.addAll(localized.keySet());
             queueTriggers(model, changed, List.of(id));
+            fireAutomation("on_create", model, List.of(id), changed);
             flush();
             for (Map.Entry<String, Object> e : localized.entrySet())
                 I18nService.writeField(this, model, id, e.getKey(), e.getValue());
@@ -771,6 +778,7 @@ public final class Env implements Reader, CallContext {
                 state.endBatch();
             }
             queueTriggers(model, changed, target);
+            fireAutomation("on_write", model, target, changed);
             flush();
             commit();
         } catch (Exception e) { abort(); throw e; }
@@ -807,7 +815,10 @@ public final class Env implements Reader, CallContext {
             } finally {
                 state.endBatch();
             }
-            try { flush(); } catch (Exception e) { throw new IllegalStateException(e); }
+            try {
+                fireAutomation("on_unlink", model, List.copyOf(ids), Set.of());
+                flush();
+            } catch (Exception e) { throw new IllegalStateException(e); }
             commit();
         } catch (RuntimeException e) { abort(); throw e; }
     }
@@ -1325,6 +1336,12 @@ public final class Env implements Reader, CallContext {
         for (FieldDef f : reg.requiredFields(model))
             if (row.get(f.name) == null)
                 throw new IllegalArgumentException("missing required field " + model + "." + f.name);
+    }
+
+    private void fireAutomation(String trigger, String model, List<Integer> ids,
+                                Set<String> fields) throws Exception {
+        if (reg.automationHook != null && !Boolean.TRUE.equals(context.get("skip_automation")))
+            reg.automationHook.run(this, trigger, model, ids, fields);
     }
 
     private void queueTriggers(String model, Set<String> changed, List<Integer> ids) {

@@ -1,6 +1,8 @@
 package jodoo.core.http;
 
 import jodoo.core.ir.AclDefs;
+import jodoo.core.ir.AutomationDefs;
+import jodoo.core.ir.AutomationService;
 import jodoo.core.ir.IrDefs;
 import jodoo.core.ir.IrModuleDefs;
 import jodoo.core.ir.SequenceDefs;
@@ -37,8 +39,9 @@ public final class RegistryPresets {
         all.addAll(IrModuleDefs.defs());
         all.addAll(SequenceDefs.defs());
         all.addAll(FlexDefs.defs());
+        all.addAll(AutomationDefs.defs());
         all.addAll(base);
-        return new RegistryManager(all);
+        return new RegistryManager(all).automationHook(AutomationService::run);
     }
 
     /** Creates a manager with meta, IR and Odoo base res.* infrastructure. */
@@ -48,11 +51,12 @@ public final class RegistryPresets {
         all.addAll(IrModuleDefs.defs());
         all.addAll(SequenceDefs.defs());
         all.addAll(FlexDefs.defs());
+        all.addAll(AutomationDefs.defs());
         all.addAll(ResDefs.defs());
         all.addAll(DecimalPrecisionDefs.defs());
         all.addAll(AclDefs.defs());
         all.addAll(base);
-        return new RegistryManager(all);
+        return new RegistryManager(all).automationHook(AutomationService::run);
     }
 
     /** Creates a manager with the worker queue and ir.cron definitions. */

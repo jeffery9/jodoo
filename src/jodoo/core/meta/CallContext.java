@@ -23,6 +23,7 @@ public interface CallContext {
     void checkAccess(String model, String access) throws Exception;
 
     Object read(String model, int id, String field);
+    List<Integer> ids(String model);
     List<Map<String, Object>> read(String model, List<Integer> ids, List<String> fields);
     int create(String model, Map<String, Object> vals) throws Exception;
     void write(String model, Collection<Integer> ids, Map<String, Object> vals) throws Exception;

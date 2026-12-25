@@ -22,6 +22,7 @@ import jodoo.core.module.ModuleMetaAdmin;
 import jodoo.core.expr.Values;
 import jodoo.core.orm.AccessControl;
 import jodoo.core.orm.Env;
+import jodoo.core.orm.CsvService;
 import jodoo.core.orm.I18nService;
 import jodoo.core.orm.PrecisionService;
 import jodoo.core.orm.Query;
@@ -610,6 +611,16 @@ public final class RpcServer {
                     if (visible.contains(e.getKey())) out.put(e.getKey(), e.getValue());
                 yield out;
             }
+            case "csv_import" -> CsvService.importCsv(env, model,
+                    args.size() > 0 ? str(args.get(0)) : str(kw.get("content")),
+                    args.size() > 1 && args.get(1) != null && !str(args.get(1)).isEmpty()
+                            ? str(args.get(1)).charAt(0) : ',',
+                    args.size() > 2 && Values.bool(args.get(2))).toMap();
+            case "csv_export" -> CsvService.exportCsv(env, model,
+                    args.size() > 0 ? ints(args.get(0)) : List.of(),
+                    args.size() > 1 && args.get(1) instanceof List<?> l ? strings(l) : List.of(),
+                    args.size() > 2 && args.get(2) != null && !str(args.get(2)).isEmpty()
+                            ? str(args.get(2)).charAt(0) : ',');
             case "load_lang" -> I18nService.loadLang(env,
                     args.size() > 0 ? str(args.get(0)) : null,
                     args.size() > 1 ? str(args.get(1)) : null);
