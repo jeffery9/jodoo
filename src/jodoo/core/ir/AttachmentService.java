@@ -30,7 +30,8 @@ public final class AttachmentService {
 
     /** Fields maintained by the server, never accepted verbatim from clients. */
     public static final Set<String> DERIVED_FIELDS = Set.of(
-            "res_name", "file_size", "checksum", "mimetype", "index_content", "store_fname");
+            "res_name", "file_size", "checksum", "mimetype", "index_content", "store_fname",
+            "image_width", "image_height");
 
     /** Active content that Odoo downgrades to text/plain without view write access. */
     private static final Set<String> RESTRICTED_MIMETYPES = Set.of(
@@ -198,7 +199,18 @@ public final class AttachmentService {
         byte[] bytes = binaryContent ? decode(content) : null;
         String mime = mimetype(declaredMimetype != null ? declaredMimetype
                 : str(existing.get("mimetype")), name, url);
+        int imageWidth = 0, imageHeight = 0;
         if (bytes != null) {
+            if (hasDatas || hasDbDatas) {
+                AttachmentImageProcessor.Processed processed =
+                        AttachmentImageProcessor.process(bytes, mime);
+                bytes = processed.bytes();
+                imageWidth = processed.width();
+                imageHeight = processed.height();
+            } else {
+                int[] dims = AttachmentImageProcessor.dimensions(bytes, mime);
+                if (dims != null) { imageWidth = dims[0]; imageHeight = dims[1]; }
+            }
             String normalized = Base64.getEncoder().encodeToString(bytes);
             if (hasDatas || hasDbDatas) {
                 out.put("datas", normalized);
@@ -207,6 +219,8 @@ public final class AttachmentService {
             }
             out.put("checksum", checksum(bytes));
             out.put("file_size", bytes.length);
+            out.put("image_width", imageWidth == 0 ? null : imageWidth);
+            out.put("image_height", imageHeight == 0 ? null : imageHeight);
             out.put("index_content", indexContent(bytes, mime));
         } else {
             out.put("datas", null);
@@ -214,6 +228,8 @@ public final class AttachmentService {
             out.put("checksum", null);
             out.put("store_fname", null);
             out.put("file_size", null);
+            out.put("image_width", null);
+            out.put("image_height", null);
             out.put("index_content", null);
         }
         out.put("mimetype", mime);

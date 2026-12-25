@@ -79,6 +79,32 @@ public final class AttachmentFilestore {
         return Files.isRegularFile(target) ? Files.readAllBytes(target) : null;
     }
 
+    /** Lists every valid checksum currently stored on disk. */
+    public Set<String> checksums() throws IOException {
+        Set<String> out = new HashSet<>();
+        if (!Files.isDirectory(root)) return out;
+        try (var buckets = Files.list(root)) {
+            for (Path bucket : buckets.toList()) {
+                if (!Files.isDirectory(bucket)
+                        || !bucket.getFileName().toString().matches("[a-f0-9]{2}")) continue;
+                try (var prefixes = Files.list(bucket)) {
+                    for (Path prefix : prefixes.toList()) {
+                        if (!Files.isDirectory(prefix)
+                                || !prefix.getFileName().toString().matches("[a-f0-9]{2}")) continue;
+                        try (var files = Files.list(prefix)) {
+                            for (Path file : files.toList()) {
+                                String name = file.getFileName().toString();
+                                if (CHECKSUM.matcher(name).matches() && Files.isRegularFile(file))
+                                    out.add(name);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
     /** Removes stored files whose checksum is not in {@code referenced}; returns removal count. */
     public int gc(Collection<String> referenced) throws IOException {
         Set<String> keep = new HashSet<>();

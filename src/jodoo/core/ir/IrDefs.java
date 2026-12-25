@@ -282,6 +282,8 @@ public final class IrDefs {
                 .field(FieldDef.of("file_size", FieldType.INTEGER).readonly(true).build())
                 .field(FieldDef.of("checksum", FieldType.CHAR).readonly(true).build())
                 .field(FieldDef.of("mimetype", FieldType.CHAR).readonly(true).build())
+                .field(FieldDef.of("image_width", FieldType.INTEGER).readonly(true).build())
+                .field(FieldDef.of("image_height", FieldType.INTEGER).readonly(true).build())
                 .field(FieldDef.of("index_content", FieldType.TEXT).readonly(true).build())
                 .method("generate_access_token", (c, a) -> AttachmentService.generateAccessTokens(
                         Env.of(c.env), a.length > 0 ? jodoo.core.expr.Values.idsOf(a[0]) : c.ids))
