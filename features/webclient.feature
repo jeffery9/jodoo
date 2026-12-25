@@ -370,6 +370,12 @@ Feature: Web application module and complete webclient protocol
     And new record forms preselect valid option defaults
     And relation fields carry their comodel for browser widgets
 
+  Scenario: Selection metadata exposes Odoo-style human-readable labels to browser widgets
+    Given an installed todo addon
+    When I request /web/dataset/load_views and /jsonrpc fields_get for todo.task
+    Then selection fields carry [value, label] pairs with Odoo CE display labels
+    And field labels survive meta-model and declarative codec round-trips
+
   Scenario: The browser shell presents Odoo-consistent navigation, control panel and view chrome
     Given the webclient source tree and the executable browser application harness
     When I request GET /web and the stylesheet and boot the real shell

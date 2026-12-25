@@ -381,6 +381,7 @@ public final class Registry {
         }
         if (!prev.selection.isEmpty()) b.selection(prev.selection.toArray(String[]::new));
         if (!next.selection.isEmpty()) b.selection(next.selection.toArray(String[]::new));
+        b.selectionLabels(prev).selectionLabels(next);
         return b.build();
     }
 
@@ -417,6 +418,7 @@ public final class Registry {
                             .label(f.label).required(f.required).readonly(f.readonly)
                             .comodel(f.comodel).inverse(f.inverse)
                             .selection(f.selection.toArray(String[]::new))
+                            .selectionLabels(f)
                             .precision(f.precision).currencyField(f.currencyField);
                     if (f.digits >= 0) fb.digits(f.digits);
                     if (m.fields.putIfAbsent(f.name, fb.build()) == null) {

@@ -6,7 +6,19 @@
     { key: "in_progress", label: "In Progress", next: "done", action: "Complete" },
     { key: "done", label: "Done", next: "todo", action: "Reopen" }
   ];
-  const PRIORITIES = ["low", "normal", "high"];
+  const PRIORITIES = [
+    { key: "low", label: "Low" },
+    { key: "normal", label: "Normal" },
+    { key: "high", label: "High" }
+  ];
+  const STATES = [
+    ...COLUMNS.map((c) => ({ key: c.key, label: c.label })),
+    { key: "cancelled", label: "Cancelled" }
+  ];
+  function labelFor(list, key) {
+    const found = list.find((x) => x.key === key);
+    return found ? found.label : (key || "");
+  }
   const FIELDS = ["name", "description", "state", "priority", "due_date",
     "is_starred", "active", "sequence", "project_id"];
 
@@ -34,7 +46,7 @@
         '<option value="' + esc(p.id) + '"' + (String(view.project) === String(p.id) ? " selected" : "")
         + ">" + esc(p.name) + "</option>").join("");
       const priorityOptions = PRIORITIES.map((p) =>
-        '<option value="' + p + '"' + (view.priority === p ? " selected" : "") + ">" + p + "</option>").join("");
+        '<option value="' + p.key + '"' + (view.priority === p.key ? " selected" : "") + ">" + p.label + "</option>").join("");
       return '<div class="todo-toolbar">'
         + '<input class="todo-search" type="search" placeholder="Search tasks..." value="' + esc(view.text) + '">'
         + '<select class="todo-priority"><option value="">All priorities</option>' + priorityOptions + "</select>"
@@ -54,8 +66,9 @@
         + '<button type="button" class="todo-delete" data-delete="' + esc(t.id) + '" title="Delete">×</button>'
         + "</div>"
         + '<div class="todo-card-meta">'
-        + '<span class="todo-badge priority-' + esc(t.priority || "normal") + '">' + esc(t.priority || "normal") + "</span>"
-        + (t.state === "cancelled" ? '<span class="todo-badge">cancelled</span>' : "")
+        + '<span class="todo-badge priority-' + esc(t.priority || "normal") + '">'
+        + esc(labelFor(PRIORITIES, t.priority || "normal")) + "</span>"
+        + (t.state === "cancelled" ? '<span class="todo-badge">Cancelled</span>' : "")
         + (tag ? '<span class="todo-badge project">' + esc(tag) + "</span>" : "")
         + (t.due_date ? '<span class="todo-due">' + esc(t.due_date) + "</span>" : "")
         + "</div>"
@@ -137,11 +150,12 @@
       const t = id ? view.tasks.find((x) => String(x.id) === String(id)) : null;
       const val = (k, dflt) => esc(t && t[k] != null ? t[k] : (dflt === undefined ? "" : dflt));
       const options = (list, current) => list.map((v) =>
-        '<option value="' + v + '"' + (String(current) === v ? " selected" : "") + ">" + v + "</option>").join("");
+        '<option value="' + v.key + '"' + (String(current) === v.key ? " selected" : "")
+        + ">" + v.label + "</option>").join("");
       const projectOptions = '<option value="">None</option>' + view.projects.map((p) =>
         '<option value="' + esc(p.id) + '"' + (t && String(t.project_id) === String(p.id) ? " selected" : "")
         + ">" + esc(p.name) + "</option>").join("");
-      const stateOptions = options(["todo", "in_progress", "done", "cancelled"], t ? t.state : defaultState);
+      const stateOptions = options(STATES, t ? t.state : defaultState);
       const priorityOptions = options(PRIORITIES, t ? t.priority : "normal");
       modal.innerHTML = '<div class="panel"><h3>' + (t ? "Edit Task" : "New Task") + "</h3>"
         + '<div class="todo-field"><label>Name</label><input name="name" value="' + val("name") + '" required></div>'

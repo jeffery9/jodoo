@@ -49,7 +49,12 @@ public final class MetaModelCodec {
         row.put("inverse", f.inverse);
         row.put("compute", f.compute);
         row.put("depends", String.join(",", f.depends));
-        row.put("selection", String.join(",", f.selection));
+        List<String> selection = new ArrayList<>();
+        for (String key : f.selection) {
+            String label = f.selectionLabels.get(key);
+            selection.add(label == null ? key : key + "=" + label);
+        }
+        row.put("selection", String.join(",", selection));
         row.put("default_value", f.defaultValue == null ? null : Json.stringify(f.defaultValue));
         row.put("digits", f.digits >= 0 ? f.digits : null);
         row.put("precision", f.precision);
@@ -118,7 +123,20 @@ public final class MetaModelCodec {
             throw new IllegalArgumentException("relational field requires comodel: " + fieldName);
         if (row.get("inverse") != null) b.inverse(str(row.get("inverse")));
         List<String> selection = parseList(row.get("selection"));
-        if (!selection.isEmpty()) b.selection(selection.toArray(String[]::new));
+        if (!selection.isEmpty()) {
+            List<String> keys = new ArrayList<>();
+            List<String[]> labels = new ArrayList<>();
+            for (String entry : selection) {
+                int eq = entry.indexOf('=');
+                if (eq > 0) {
+                    String key = entry.substring(0, eq).trim();
+                    keys.add(key);
+                    labels.add(new String[]{key, entry.substring(eq + 1).trim()});
+                } else keys.add(entry);
+            }
+            b.selection(keys.toArray(String[]::new));
+            for (String[] pair : labels) b.selectionLabel(pair[0], pair[1]);
+        }
         if (row.get("default_value") != null) b.defaultValue(decodeJson(row.get("default_value")));
         else if (row.get("default") != null) b.defaultValue(row.get("default"));
         if (row.get("digits") instanceof Number n) b.digits(n.intValue());

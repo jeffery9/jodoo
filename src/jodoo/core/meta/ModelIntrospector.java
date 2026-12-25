@@ -104,11 +104,19 @@ public final class ModelIntrospector {
         if (f.currencyField != null) meta.put("currency_field", f.currencyField);
         if (f.inverse != null) meta.put("inverse", f.inverse);
         if (translate == null) {
-            if (!f.selection.isEmpty()) meta.put("selection", f.selection);
+            if (!f.selection.isEmpty()) {
+                List<Object> pairs = new ArrayList<>();
+                for (String key : f.selection) pairs.add(List.of(key, f.labelFor(key)));
+                meta.put("selection", pairs);
+            }
         } else if (!f.selection.isEmpty()) {
             List<Object> labels = new ArrayList<>();
-            for (String key : f.selection)
-                labels.add(List.of(key, translate.apply("selection:" + m.name + "." + f.name, key)));
+            String scope = "selection:" + m.name + "." + f.name;
+            for (String key : f.selection) {
+                String tr = translate.apply(scope, key);
+                String fallback = f.labelFor(key);
+                labels.add(List.of(key, tr != null && !tr.equals(key) ? tr : fallback));
+            }
             meta.put("selection", labels);
         }
     }

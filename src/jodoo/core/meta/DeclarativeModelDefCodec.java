@@ -70,6 +70,7 @@ public final class DeclarativeModelDefCodec {
             fm.put("comodel", f.comodel);
             fm.put("inverse", f.inverse);
             fm.put("selection", f.selection);
+            fm.put("selectionLabels", f.selectionLabels);
             fm.put("default", f.defaultValue);
             fm.put("compute", f.compute);
             fm.put("depends", f.depends);
@@ -132,6 +133,9 @@ public final class DeclarativeModelDefCodec {
         if (fm.get("inverse") != null) b.inverse(str(fm.get("inverse")));
         List<String> selection = strs(fm.get("selection"));
         if (!selection.isEmpty()) b.selection(selection.toArray(String[]::new));
+        if (fm.get("selectionLabels") instanceof Map<?, ?> labels)
+            for (Map.Entry<?, ?> e : labels.entrySet())
+                b.selectionLabel(String.valueOf(e.getKey()), String.valueOf(e.getValue()));
         if (fm.containsKey("default")) b.defaultValue(fm.get("default"));
         if (fm.get("compute") != null)
             b.compute(str(fm.get("compute")), strs(fm.get("depends")).toArray(String[]::new));

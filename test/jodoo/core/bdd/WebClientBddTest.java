@@ -285,6 +285,39 @@ public class WebClientBddTest {
         eq(project.get("comodel"), "todo.project");
     }
 
+    @Test("Given an installed todo addon; when I request /web/dataset/load_views and /jsonrpc fields_get for todo.task; then selection fields carry [value, label] pairs with Odoo CE display labels and field labels survive meta-model and declarative codec round-trips")
+    @SuppressWarnings("unchecked")
+    public void selectionMetadataExposesOdooDisplayLabels() {
+        AddonPackage.installAuto(modules);
+        WebApp.Response r = get("/web/dataset/load_views",
+                "model=todo.task&views=form,list,search&uid=1");
+        eq(r.status(), 200);
+        Map<String, Object> fields = (Map<String, Object>) json(r).get("fields");
+        Object expectedState = List.of(List.of("todo", "To Do"), List.of("in_progress", "In Progress"),
+                List.of("done", "Done"), List.of("cancelled", "Cancelled"));
+        eq(((Map<?, ?>) fields.get("state")).get("selection"), expectedState);
+        eq(((Map<?, ?>) fields.get("priority")).get("selection"),
+                List.of(List.of("low", "Low"), List.of("normal", "Normal"), List.of("high", "High")));
+        RpcServer rpc = new RpcServer(mgr, store, modules, true, true, true);
+        RpcServer.Reply reply = rpc.handleJsonRpc("{\"jsonrpc\":\"2.0\",\"method\":\"call\","
+                + "\"params\":{\"model\":\"todo.task\",\"method\":\"fields_get\",\"args\":[],"
+                + "\"context\":{\"uid\":1}}}");
+        eq(reply.status(), 200);
+        Map<String, Object> rpcFields = (Map<String, Object>) Json.object(reply.json()).get("result");
+        eq(((Map<?, ?>) rpcFields.get("state")).get("selection"), expectedState);
+
+        FieldDef def = FieldDef.of("stage", FieldType.SELECTION)
+                .selection("todo", "in_progress").selectionLabel("todo", "To Do").build();
+        Map<String, Object> row = jodoo.core.meta.MetaModelCodec.encodeFieldRow(def, 1, null);
+        FieldDef decoded = jodoo.core.meta.MetaModelCodec.decodeField(row, Map.of());
+        eq(decoded.labelFor("todo"), "To Do");
+        eq(decoded.labelFor("in_progress"), "In Progress");
+        ModelDef model = ModelDef.define("todo", "todo.task").field(def).build();
+        List<ModelDef> viaJson = jodoo.core.meta.DeclarativeModelDefCodec.decode(
+                jodoo.core.meta.DeclarativeModelDefCodec.encode(List.of(model)));
+        eq(viaJson.get(0).fields.get(0).labelFor("todo"), "To Do");
+    }
+
     @Test("Given an installed web application; when I request GET /web/view for ir.module.module; then a list view is returned")
     public void viewDescriptor() {
         installWeb();

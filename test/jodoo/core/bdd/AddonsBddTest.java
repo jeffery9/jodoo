@@ -258,7 +258,9 @@ public class AddonsBddTest {
         isTrue(client.contains("loadAssets(bootData.assets)"));
         isTrue(client.contains("components[act.tag]") && client.contains("ir.actions.client"));
         isTrue(client.contains("state.tabs[state.activeTab].render()"));
-        isTrue(board.contains("window.jodooComponents.register(\"todo.board\""));
+        isTrue(board.contains("window.jodooComponents.register(\"todo.board\"")
+                && board.contains("label: \"To Do\"") && board.contains("label: \"Normal\""),
+                "todo board must register its component with human-readable selection labels");
         for (String token : List.of("todo-columns", "todo-card", "todo-search", "todo-new",
                 "todo-star", "data-move", "jodoo.dataset.searchRead", "jodoo.dataset.callKw",
                 "escapeHtml", "in_progress", "cancelled"))

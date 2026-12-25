@@ -41,9 +41,16 @@ public final class TodoModels implements AddonCode {
                         FieldDef.of("description", FieldType.TEXT).label("Description").build(),
                         FieldDef.of("state", FieldType.SELECTION).label("Status")
                                 .selection("todo", "in_progress", "done", "cancelled")
+                                .selectionLabel("todo", "To Do")
+                                .selectionLabel("in_progress", "In Progress")
+                                .selectionLabel("done", "Done")
+                                .selectionLabel("cancelled", "Cancelled")
                                 .defaultValue("todo").build(),
                         FieldDef.of("priority", FieldType.SELECTION).label("Priority")
                                 .selection("low", "normal", "high")
+                                .selectionLabel("low", "Low")
+                                .selectionLabel("normal", "Normal")
+                                .selectionLabel("high", "High")
                                 .defaultValue("normal").build(),
                         FieldDef.of("due_date", FieldType.DATE).label("Due Date").build(),
                         FieldDef.of("is_starred", FieldType.BOOLEAN).label("Starred")

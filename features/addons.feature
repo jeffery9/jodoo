@@ -66,6 +66,7 @@ Feature: External addon packages, Java models, controllers and view integration
     Then the shell loads addon assets from bootstrap before rendering
     And the client exposes a component registry and dispatches ir.actions.client by tag
     And the todo component renders columns, cards, search, create and state transitions
+    And the todo component displays human-readable status and priority labels
 
   Scenario: Uninstalling the todo addon withdraws its models, data and assets
     Given the todo addon is installed

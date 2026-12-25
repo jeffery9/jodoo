@@ -3,6 +3,7 @@ package jodoo.core.meta;
 import jodoo.core.meta.OnDelete;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -16,6 +17,8 @@ public final class FieldDef {
     public final String comodel;
     public final String inverse;
     public final List<String> selection;
+    /** Odoo selection labels keyed by stored value; missing keys fall back to a humanized label. */
+    public final Map<String, String> selectionLabels;
     public final Object defaultValue;
     public final String compute;
     public final List<String> depends;
@@ -72,6 +75,7 @@ public final class FieldDef {
         this.comodel = b.comodel;
         this.inverse = b.inverse;
         this.selection = List.copyOf(b.selection);
+        this.selectionLabels = Map.copyOf(b.selectionLabels);
         this.defaultValue = b.defaultValue;
         this.compute = b.compute;
         this.depends = List.copyOf(b.depends);
@@ -95,6 +99,31 @@ public final class FieldDef {
 
     public static Builder of(String name, FieldType type) { return new Builder(name, type); }
 
+    /** Odoo-style human-readable label for a selection key; explicit labels win over humanization. */
+    public String labelFor(String key) {
+        String explicit = selectionLabels.get(key);
+        if (explicit != null && !explicit.isBlank()) return explicit;
+        return humanize(key);
+    }
+
+    /** Turns snake_case selection keys such as "in_progress" into "In Progress". */
+    public static String humanize(String key) {
+        if (key == null || key.isEmpty()) return "";
+        StringBuilder out = new StringBuilder();
+        boolean upper = true;
+        for (int i = 0; i < key.length(); i++) {
+            char c = key.charAt(i);
+            if (c == '_' || c == '-') {
+                if (out.length() > 0 && out.charAt(out.length() - 1) != ' ') out.append(' ');
+                upper = true;
+                continue;
+            }
+            out.append(upper ? Character.toUpperCase(c) : c);
+            upper = false;
+        }
+        return out.toString().trim();
+    }
+
     /** Builds a field from a JSON/map declaration (shared by /admin and module manifests). */
     @SuppressWarnings("unchecked")
     public static FieldDef fromMap(Map<String, Object> f) {
@@ -108,7 +137,30 @@ public final class FieldDef {
         if (f.containsKey("comodel")) b.comodel(str(f.get("comodel")));
         if (f.containsKey("inverse")) b.inverse(str(f.get("inverse")));
         if (f.containsKey("default")) b.defaultValue(f.get("default"));
-        if (f.containsKey("selection")) b.selection(strs(f.get("selection")).toArray(String[]::new));
+        if (f.containsKey("selection")) {
+            List<String> keys = new ArrayList<>();
+            List<String[]> labels = new ArrayList<>();
+            for (Object x : items(f.get("selection"))) {
+                if (x instanceof List<?> p && p.size() >= 2) {
+                    String k = str(p.get(0));
+                    keys.add(k);
+                    labels.add(new String[]{k, str(p.get(1))});
+                } else if (x instanceof Map<?, ?> m && m.get("value") != null) {
+                    String k = str(m.get("value"));
+                    keys.add(k);
+                    labels.add(new String[]{k, str(m.get("label"))});
+                } else {
+                    String k = str(x);
+                    if (k != null) keys.add(k);
+                }
+            }
+            b.selection(keys.toArray(String[]::new));
+            for (String[] pair : labels) b.selectionLabel(pair[0], pair[1]);
+        }
+        if (f.get("selection_labels") instanceof Map<?, ?> labels) {
+            for (Map.Entry<?, ?> e : labels.entrySet())
+                b.selectionLabel(str(e.getKey()), str(e.getValue()));
+        }
         if (f.containsKey("compute"))
             b.compute(str(f.get("compute")), strs(f.get("depends")).toArray(String[]::new));
         if (f.containsKey("groups")) b.groups(strs(f.get("groups")).toArray(String[]::new));
@@ -134,6 +186,17 @@ public final class FieldDef {
     }
 
     private static String str(Object o) { return o == null ? null : String.valueOf(o); }
+    private static List<Object> items(Object o) {
+        if (o instanceof List<?> l) return new ArrayList<>(l);
+        if (o == null) return List.of();
+        List<Object> out = new ArrayList<>();
+        for (String part : String.valueOf(o).split(",")) {
+            String p = part.trim();
+            if (!p.isEmpty()) out.add(p);
+        }
+        return out;
+    }
+
     private static List<String> strs(Object o) {
         if (o instanceof List<?> l) {
             List<String> out = new ArrayList<>();
@@ -158,6 +221,7 @@ public final class FieldDef {
         private String comodel;
         private String inverse;
         private final List<String> selection = new ArrayList<>();
+        private final Map<String, String> selectionLabels = new LinkedHashMap<>();
         private Object defaultValue;
         private String compute;
         private final List<String> depends = new ArrayList<>();
@@ -188,7 +252,24 @@ public final class FieldDef {
         public Builder readonly(boolean v) { readonly = v; return this; }
         public Builder comodel(String v) { comodel = v; return this; }
         public Builder inverse(String v) { inverse = v; return this; }
-        public Builder selection(String... v) { selection.clear(); selection.addAll(List.of(v)); return this; }
+        public Builder selection(String... v) {
+            selection.clear();
+            selectionLabels.clear();
+            selection.addAll(List.of(v));
+            return this;
+        }
+        /** Odoo selection label for a stored key; leaves key order untouched. */
+        public Builder selectionLabel(String key, String label) {
+            if (key == null || key.isBlank())
+                throw new IllegalArgumentException("empty selection key");
+            selectionLabels.put(key, label == null ? humanize(key) : label);
+            return this;
+        }
+        /** Copies selection labels from another field definition during registry composition. */
+        public Builder selectionLabels(FieldDef source) {
+            if (source != null) selectionLabels.putAll(source.selectionLabels);
+            return this;
+        }
         public Builder defaultValue(Object v) { defaultValue = v; return this; }
         public Builder compute(String expr, String... deps) {
             compute = expr;
