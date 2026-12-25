@@ -56,6 +56,7 @@
       this.beforeLeave = null;
       this.actionsRegistry = sdk.registry.category("actions");
       this.actionHandlersRegistry = sdk.registry.category("actionHandlers");
+      this.reportHandler = null;
       this._seq = 0;
       this.lastRequestId = 0;
       this.executors = {
@@ -86,6 +87,33 @@
       return this;
     }
     setEnv(env) { this.env = env || {}; return this; }
+    /** Installs the host callback that presents a generated /report/... document. */
+    setReportHandler(fn) { this.reportHandler = typeof fn === "function" ? fn : null; return this; }
+
+    /** Builds the /web/action/report payload from an ir.actions.report descriptor. */
+    reportRequest(action, options) {
+      const opt = options || {};
+      const ctx = Object.assign({},
+        action.context && typeof action.context === "object" ? action.context : {},
+        opt.context && typeof opt.context === "object" ? opt.context : {});
+      const rawIds = opt.active_ids || ctx.active_ids
+        || (opt.active_id != null ? [opt.active_id]
+          : ctx.active_id != null ? [ctx.active_id] : []);
+      const ids = Array.isArray(rawIds) ? rawIds : [rawIds];
+      return {
+        report_name: action.id != null ? null : (action.report_name || null),
+        report_type: action.report_type || null,
+        format: opt.format || (action.report_type === "qweb-html" ? "html"
+          : action.report_type === "qweb-text" ? "text"
+          : action.report_type === "qweb-pdf" ? "pdf" : null),
+        action_id: action.id != null ? action.id : null,
+        xmlid: action.xmlid || null,
+        active_ids: ids,
+        active_id: opt.active_id != null ? opt.active_id : ctx.active_id,
+        context: ctx,
+        data: opt.data || null
+      };
+    }
 
     async loadAction(params) {
       // §13.2 action_load_result: a client action registry tag short-circuits the RPC.
@@ -176,8 +204,19 @@
       return result;
     }
 
-    executeReportAction(action, options, requestId) {
-      return this.open(action, options, requestId, { kind: "report" });
+    /** WCR-ACTION-003: generates the report document, then adopts the report action. */
+    async executeReportAction(action, options, requestId) {
+      const payload = this.reportRequest(action, options);
+      let result = null;
+      if (this.client && typeof this.client.request === "function"
+          && (payload.report_name || payload.action_id || payload.xmlid)) {
+        result = await this.client.request("/web/action/report", payload, "POST");
+        if (requestId !== this.lastRequestId) return undefined;
+      }
+      const opened = this.open(action, options, requestId, { kind: "report", report: result });
+      if (result && result.url && typeof this.reportHandler === "function")
+        this.reportHandler(result, action, options);
+      return opened;
     }
 
     async runServerAction(action, options) {

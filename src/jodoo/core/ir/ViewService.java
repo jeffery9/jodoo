@@ -481,7 +481,7 @@ public final class ViewService {
         }
     }
 
-    static Document parseArch(String arch) {
+    public static Document parseArch(String arch) {
         try {
             DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();
             f.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);

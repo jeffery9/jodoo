@@ -329,6 +329,11 @@ public final class JodooServer implements WorkerRole {
                                 config.busLongPollTimeoutMillis()));
                     return;
                 }
+                if (path.startsWith("/report/")) {
+                    reply(ex, responded, web(ex.getRequestMethod(), path,
+                            ex.getRequestURI().getRawQuery(), null, cookie));
+                    return;
+                }
                 if (path.startsWith("/web")) {
                     String body = "POST".equalsIgnoreCase(ex.getRequestMethod())
                             ? readBody(ex, responded) : null;

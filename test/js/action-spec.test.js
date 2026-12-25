@@ -70,6 +70,48 @@ test("OWCS WCR-ACTION-003 all six built-in action types dispatch to their execut
   assert.equal(manager.stack.length, 4, "act_window_close pops the action stack");
 });
 
+test("OWCS WCR-ACTION-003 ir.actions.report generates a document and invokes the host report handler", async () => {
+  const sdk = loadSdk();
+  const requests = [];
+  const client = {
+    async request(path, payload, method) {
+      requests.push({ path, payload, method });
+      return {
+        url: "/report/pdf/todo.report_task?ids=1,2",
+        filename: "Task - Prepare release notes.pdf",
+        mimetype: "application/pdf", size: 912
+      };
+    }
+  };
+  const manager = new sdk.ActionManager(client, {});
+  const opened = [];
+  const shown = [];
+  manager.setDispatcher((act, index, ctx) => opened.push(ctx));
+  manager.setReportHandler((result, action, options) => shown.push({ result, action, options }));
+  await manager.doAction({
+    type: "ir.actions.report", id: 7, name: "Task Report",
+    report_name: "todo.report_task", report_type: "qweb-pdf"
+  }, { active_ids: [1, 2], download: true });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].path, "/web/action/report");
+  assert.equal(requests[0].method, "POST");
+  assert.equal(requests[0].payload.action_id, 7);
+  assert.equal(requests[0].payload.format, "pdf");
+  assert.equal(requests[0].payload.report_name, null);
+  assert.deepEqual(requests[0].payload.active_ids, [1, 2]);
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0].result.url, "/report/pdf/todo.report_task?ids=1,2");
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0].kind, "report");
+  assert.equal(opened[0].report.filename, "Task - Prepare release notes.pdf");
+
+  const bare = manager.reportRequest({ type: "ir.actions.report", report_name: "todo.report_task" },
+    { active_ids: [3] });
+  assert.equal(bare.report_name, "todo.report_task");
+  assert.equal(bare.format, null);
+  assert.deepEqual(bare.active_ids, [3]);
+});
+
 test("OWCS WCR-ACTION-004 uncommitted changes block act_window navigation unless forced or target=new", async () => {
   const { manager, calls } = makeManager();
   let allow = false;

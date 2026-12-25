@@ -27,6 +27,7 @@ import jodoo.core.ir.IrAdmin;
 import jodoo.core.ir.IrDefs;
 import jodoo.core.ir.MenuService;
 import jodoo.core.meta.MetaAdmin;
+import jodoo.core.meta.MetaModelDefs;
 import jodoo.core.module.AddonPackage;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.module.ModuleMetaAdmin;
@@ -119,6 +120,11 @@ public class WebClientBddTest {
 
     private WebApp.Response post(String path, String body) {
         return app.handle("POST", path, null, body);
+    }
+
+    private WebApp.Response getUrl(String raw) {
+        int q = raw.indexOf('?');
+        return q < 0 ? get(raw, null) : get(raw.substring(0, q), raw.substring(q + 1));
     }
 
     @SuppressWarnings("unchecked")
@@ -1933,15 +1939,15 @@ public class WebClientBddTest {
         root = new Env(mgr.current(), store);
         int chat = root.create("wc.chat", Map.of("name", "Support ticket"));
         WebApp.Response threadRead = app.handle("GET", "/web/dataset/search_read",
-                "model=wc.chat&uid=1", null);
+                "model=wc.chat&uid=1");
         eq(threadRead.status(), 200);
         eq(Json.object(threadRead.body()).get("chatter"), true);
         WebApp.Response plainRead = app.handle("GET", "/web/dataset/search_read",
-                "model=" + DOC + "&uid=1", null);
+                "model=" + DOC + "&uid=1");
         eq(plainRead.status(), 200);
         eq(Json.object(plainRead.body()).get("chatter"), false);
         WebApp.Response views = app.handle("GET", "/web/dataset/load_views",
-                "model=wc.chat&views=form&uid=1", null);
+                "model=wc.chat&views=form&uid=1");
         eq(views.status(), 200);
         eq(Json.object(views.body()).get("chatter"), true);
 
@@ -1968,7 +1974,7 @@ public class WebClientBddTest {
         eq(shown.status(), 200);
         eq(((Number) Json.object(shown.body()).get("total")).intValue(), 2);
         WebApp.Response hidden = app.handle("GET", "/web/dataset/search_read",
-                "model=res.partner&uid=1", null);
+                "model=res.partner&uid=1");
         eq(((Number) Json.object(hidden.body()).get("total")).intValue(), 1);
 
         String create = Json.stringify(Map.of("model", "res.partner", "method", "create",
@@ -2236,6 +2242,156 @@ public class WebClientBddTest {
         String composition = Files.readString(Path.of("test/js/composition.test.js"));
         isTrue(composition.contains("Kanban view renders Odoo group counters, colour strips and priority stars"),
                 "browser suite must lock Odoo kanban layout");
+    }
+
+    private int reportView, reportAction;
+
+    /** Installs a QWeb template and a bound ir.actions.report over real partner rows. */
+    private void reportFixtures() throws Exception {
+        partnerFixtures();
+        String arch = "<t><h1>Partners</h1><table><tbody>"
+                + "<t t-foreach=\"docs\" t-as=\"doc\">"
+                + "<tr t-att-data-id=\"doc.id\"><td t-esc=\"doc.name\"/>"
+                + "<td t-if=\"doc.name == 'Alpha'\">VIP</td></tr>"
+                + "</t></tbody></table></t>";
+        reportView = IrAdmin.validateAndCreate(root, IrDefs.IR_UI_VIEW,
+                Map.of("name", "Partner Report QWeb", "key", "web.partner_report",
+                        "model", ResDefs.RES_PARTNER, "type", "qweb", "mode", "primary",
+                        "arch", arch));
+        XmlIds.register(root, "web.partner_report_qweb", IrDefs.IR_UI_VIEW, reportView, false);
+        int meta = 0;
+        for (Map<String, Object> row : root.searchRead(MetaModelDefs.IR_MODEL, List.of(), List.of()))
+            if (ResDefs.RES_PARTNER.equals(row.get("model"))) meta = ((Number) row.get("id")).intValue();
+        reportAction = IrAdmin.validateAndCreate(root, IrDefs.IR_ACTIONS_REPORT,
+                Map.of("name", "Partner PDF", "model", ResDefs.RES_PARTNER,
+                        "report_name", "web.partner_report", "report_type", "qweb-pdf",
+                        "print_report_name", "'Partner - %s' % (object.name)",
+                        "binding_model_id", meta, "binding_type", "report", "multi", true));
+        XmlIds.register(root, "web.action_partner_report", IrDefs.IR_ACTIONS_REPORT, reportAction, false);
+    }
+
+    @Test("Given an ir.actions.report bound to res.partner; when I load the action and cog bindings; then report metadata and binding_type=report are exposed")
+    public void irActionsReportDescriptorAndBindings() throws Exception {
+        reportFixtures();
+        Map<String, Object> desc = json(get("/web/action/load",
+                "xmlid=web.action_partner_report&uid=1"));
+        eq(desc.get("type"), IrDefs.IR_ACTIONS_REPORT);
+        eq(desc.get("report_name"), "web.partner_report");
+        eq(desc.get("model"), ResDefs.RES_PARTNER);
+        eq(desc.get("report_type"), "qweb-pdf");
+        eq(desc.get("print_report_name"), "'Partner - %s' % (object.name)");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> reports = (List<Map<String, Object>>) json(get(
+                "/web/action/bindings", "model=res.partner&binding_type=report&uid=1")).get("actions");
+        isTrue(reports.stream().anyMatch(a -> "Partner PDF".equals(a.get("name"))
+                && "qweb-pdf".equals(a.get("report_type"))));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> actions = (List<Map<String, Object>>) json(get(
+                "/web/action/bindings", "model=res.partner&binding_type=action&uid=1")).get("actions");
+        isTrue(actions.stream().noneMatch(a -> "Partner PDF".equals(a.get("name"))));
+    }
+
+    @Test("Given a QWeb ir.actions.report and real records; when I render PDF, HTML and text; then the documents contain record values and proper headers")
+    public void irActionsReportRenderFormats() throws Exception {
+        reportFixtures();
+        WebApp.Response generated = post("/web/action/report", Json.stringify(
+                Map.of("action_id", reportAction, "active_ids", List.of(partnerA),
+                        "format", "pdf", "uid", 1)));
+        eq(generated.status(), 200);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> result = (Map<String, Object>) json(generated).get("result");
+        eq(result.get("mimetype"), "application/pdf");
+        eq(result.get("filename"), "Partner - Alpha.pdf");
+        eq(((Number) result.get("size")).intValue() > 100, true);
+        String url = String.valueOf(result.get("url"));
+        isTrue(url.startsWith("/report/pdf/web.partner_report?ids=" + partnerA));
+        WebApp.Response pdf = getUrl(url + (url.contains("?") ? "&" : "?") + "uid=1");
+        String pdfText = new String(pdf.bytes(), java.nio.charset.StandardCharsets.ISO_8859_1);
+        eq(pdfText, pdf.status(), 200);
+        eq(pdf.contentType(), "application/pdf");
+        isTrue(pdfText.startsWith("%PDF-1.4"));
+        isTrue(pdfText.contains("Alpha"));
+        isTrue(pdf.headers().get("Content-Disposition").contains("Partner - Alpha.pdf"));
+
+        WebApp.Response html = getUrl("/report/html/web.partner_report?ids=" + partnerA + "," + partnerB + "&uid=1");
+        String htmlText = new String(html.bytes(), java.nio.charset.StandardCharsets.UTF_8);
+        eq(htmlText, html.status(), 200);
+        isTrue(html.contentType().startsWith("text/html"));
+        isTrue(htmlText.contains("Partners"));
+        isTrue(htmlText.contains("Alpha") && htmlText.contains("Beta"));
+        isTrue(htmlText.contains("data-id=\"" + partnerA + "\""));
+        isTrue(htmlText, htmlText.contains("VIP"));
+        WebApp.Response text = getUrl("/report/text/web.partner_report?ids=" + partnerA + "&uid=1");
+        String textBody = new String(text.bytes(), java.nio.charset.StandardCharsets.UTF_8);
+        eq(textBody, text.status(), 200);
+        isTrue(text.contentType().startsWith("text/plain"));
+        isTrue(textBody, textBody.contains("Partners") && textBody.contains("Alpha")
+                && textBody.contains("VIP"));
+        isTrue(!textBody.contains("<table>"));
+
+        int htmlAction = IrAdmin.validateAndCreate(root, IrDefs.IR_ACTIONS_REPORT,
+                Map.of("name", "Partner HTML", "model", ResDefs.RES_PARTNER,
+                        "report_name", "web.partner_report", "report_type", "qweb-html"));
+        WebApp.Response htmlJson = post("/web/action/report", Json.stringify(
+                Map.of("action_id", htmlAction, "active_ids", List.of(partnerA), "uid", 1)));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> htmlResult = (Map<String, Object>) json(htmlJson).get("result");
+        eq(htmlResult.get("mimetype"), "text/html; charset=utf-8");
+        isTrue(String.valueOf(htmlResult.get("url")).startsWith("/report/html/web.partner_report?ids="));
+        eq(String.valueOf(htmlResult.get("filename")), "Partner Report QWeb-" + partnerA + ".html");
+    }
+
+    @Test("Given attachment_use and hostile record text; when I render a report; then the attachment is persisted and HTML is escaped")
+    public void irActionsReportAttachmentAndEscaping() throws Exception {
+        reportFixtures();
+        int hostile = BddSupport.resCreate(root, ResDefs.RES_PARTNER,
+                Map.of("name", "<script>alert(1)</script>"));
+        IrAdmin.validateAndWrite(root, IrDefs.IR_ACTIONS_REPORT, List.of(reportAction),
+                Map.of("attachment_use", true, "attachment", "'Partner - %s' % (object.name)",
+                        "report_type", "qweb-html"));
+        WebApp.Response r = getUrl("/report/html/web.partner_report?ids=" + hostile + "&uid=1");
+        String body = new String(r.bytes(), java.nio.charset.StandardCharsets.UTF_8);
+        eq(body, r.status(), 200);
+        isTrue(body, body.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+        isTrue(!body.contains("<script>alert(1)</script>"));
+        List<Map<String, Object>> attachments = root.searchRead(IrDefs.IR_ATTACHMENT,
+                List.of(List.of("res_model", "=", ResDefs.RES_PARTNER),
+                        List.of("res_id", "=", hostile)), List.of());
+        isTrue(attachments.stream().anyMatch(a -> String.valueOf(a.get("name"))
+                .startsWith("Partner - _script_alert(1)") && a.get("datas") != null));
+    }
+
+    @Test("Given the bounded HTTP server and a QWeb report; when I request /report/html over HTTP; then the raw document is served")
+    public void boundServerServesReportRoute() throws Exception {
+        installWeb();
+        reportFixtures();
+        RpcServer rpc = new RpcServer(mgr, store, modules, true, true, true, null, new AclService(), app);
+        server = new JodooServer(rpc, ServerConfig.defaults());
+        int port = server.start();
+        HttpResponse<String> res = http.send(HttpRequest.newBuilder(
+                        new URI("http://127.0.0.1:" + port
+                                + "/report/html/web.partner_report?ids=" + partnerA + "&uid=1"))
+                        .GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        eq(res.statusCode(), 200);
+        isTrue(res.headers().firstValue("Content-Type").orElse("").startsWith("text/html"));
+        isTrue(res.headers().firstValue("Content-Disposition").orElse("").contains("Partner - Alpha.html"));
+        isTrue(res.body().contains("Alpha"));
+    }
+
+    @Test("Given the todo addon report data; when I inspect its manifest and QWeb template; then PDF and HTML reports are bound to todo.task")
+    public void todoAddonDeclaresReportData() throws Exception {
+        isTrue(AddonPackage.text("todo", "manifest.toml").contains("data/todo_reports.xml"));
+        isTrue(AddonPackage.manifest("todo").data.stream()
+                .anyMatch(d -> IrDefs.IR_ACTIONS_REPORT.equals(d.model())
+                        && "action_report_task_pdf".equals(d.xmlId())));
+        String xml = AddonPackage.text("todo", "data/todo_reports.xml");
+        for (String token : List.of("ir.ui.view", "todo.report_task", "t-foreach=\"docs\"",
+                "ir.actions.report", "qweb-pdf", "qweb-html", "binding_type",
+                "print_report_name", "binding_model_id"))
+            isTrue(xml.contains(token), "missing todo report token: " + token);
+        isTrue(get("/web/sdk/action.js", null).body().contains("/web/action/report"));
+        isTrue(get("/web/app.js", null).body().contains("openReportResult"));
     }
 
     private static void irFieldNames(Map<String, Object> node, List<String> out) {

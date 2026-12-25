@@ -151,11 +151,14 @@ public final class WebApp {
             case "/web/bootstrap" -> readOnly(method, () -> json(200, bootstrap(env(uid(query)))));
             case "/web/view" -> readOnly(method, () -> view(query));
             case "/web/session", "/web/profile", "/web/action/load", "/web/action/run",
-                 "/web/action/load_breadcrumbs", "/web/action/bindings", "/web/dataset/search_read",
+                 "/web/action/load_breadcrumbs", "/web/action/bindings", "/web/action/report",
+                 "/web/dataset/search_read",
                  "/web/dataset/call_kw", "/web/dataset/onchange", "/web/dataset/load_views",
                  "/web/dataset/read_group"
                     -> protocol.handle(method, path, query, body);
-            default -> path != null && ("/web/content".equals(path)
+            default -> path != null && path.startsWith("/report/")
+                    ? protocol.report(method, path, query)
+                    : path != null && ("/web/content".equals(path)
                     || path.startsWith("/web/content/"))
                     ? content(method, path, query, body)
                     : path != null && path.startsWith("/web/assets/")
@@ -183,7 +186,8 @@ public final class WebApp {
                     || p.equals("/web/app.js") || p.equals("/web/app.css")
                     || p.equals("/web/wasm/domain.wasm") || p.startsWith("/web/addons/")
                         ? STATIC_HEADERS : API_HEADERS;
-        if (p.startsWith("/web/content") || p.startsWith("/web/assets/") || p.startsWith("/web/esm/")) {
+        if (p.startsWith("/web/content") || p.startsWith("/web/assets/") || p.startsWith("/web/esm/")
+                || p.startsWith("/report/")) {
             Map<String, String> merged = new java.util.LinkedHashMap<>(headers);
             merged.putAll(response.headers());
             headers = merged;

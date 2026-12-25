@@ -8,6 +8,7 @@ import jodoo.core.expr.Values;
 import jodoo.core.ir.ActionService;
 import jodoo.core.ir.IrDefs;
 import jodoo.core.ir.MenuService;
+import jodoo.core.ir.ReportService;
 import jodoo.core.ir.ServerActionService;
 import jodoo.core.ir.ViewService;
 import jodoo.core.meta.MetaAdmin;
@@ -25,6 +26,7 @@ import java.io.UnsupportedEncodingException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -74,6 +76,8 @@ public final class WebClientProtocol {
             case "/web/action/load_breadcrumbs" -> "POST".equalsIgnoreCase(method)
                     ? safe(() -> actionLoadBreadcrumbs(body)) : methodNotAllowed();
             case "/web/action/bindings" -> readOnly(method, () -> actionBindings(query));
+            case "/web/action/report" -> "POST".equalsIgnoreCase(method)
+                    ? safe(() -> actionReport(body)) : methodNotAllowed();
             case "/web/dataset/search_read" -> readOnly(method, () -> searchRead(query));
             case "/web/dataset/call_kw" -> "POST".equalsIgnoreCase(method)
                     ? safe(() -> callKw(body)) : methodNotAllowed();
@@ -464,6 +468,98 @@ public final class WebClientProtocol {
         }
         return false;
     }
+
+    /** Odoo-style /report/{pdf,html,text}/{report_name}?ids=1,2 raw document route. */
+    public WebApp.Response report(String method, String path, String query) {
+        return readOnly(method, () -> {
+            String[] parts = path.split("/");
+            if (parts.length < 4)
+                throw new IllegalArgumentException("expected /report/<format>/<report_name>");
+            String format = parts[2];
+            String reportName = java.net.URLDecoder.decode(
+                    String.join("/", Arrays.copyOfRange(parts, 3, parts.length)),
+                    StandardCharsets.UTF_8);
+            Map<String, String> q = parseQuery(query);
+            Env env = env(uid(q), q.get("context"));
+            List<Integer> ids = parseIds(q.get("ids"));
+            ReportService.Rendered rendered = ReportService.renderByName(env, reportName, ids, format);
+            Map<String, String> headers = new LinkedHashMap<>();
+            headers.put("Content-Disposition", "inline; filename=\"" + rendered.filename() + "\"");
+            return new WebApp.Response(200, rendered.mimetype(), "", rendered.content(), headers);
+        });
+    }
+
+    /** JSON report action entry point for the webclient SDK. */
+    private WebApp.Response actionReport(String body) throws Exception {
+        Map<String, Object> req = Json.object(body);
+        Env env = env(uidOf(req.get("uid")), req.get("context"));
+        List<Integer> ids = jsonIds(req.get("active_ids"));
+        String name = req.get("report_name") instanceof String s ? s : null;
+        String format = req.get("format") instanceof String s ? s : null;
+        String xmlid = req.get("xmlid") instanceof String s ? s : null;
+        ReportService.Rendered rendered;
+        boolean hasAction = (xmlid != null && !xmlid.isBlank()) || req.get("action_id") != null;
+        if (!hasAction && name != null && !name.isBlank()) {
+            rendered = ReportService.renderByName(env, name, ids, format);
+        } else {
+            int reportId = xmlid != null && !xmlid.isBlank()
+                    ? XmlIds.ref(env, xmlid).resId() : parseIntId(req.get("action_id"), "action_id");
+            rendered = ReportService.render(env, reportId, ids,
+                    req.get("data") instanceof Map<?, ?> m ? Json.object(Json.stringify(m)) : Map.of(),
+                    format);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("url", "/report/" + (rendered.mimetype().contains("html") ? "html"
+                : rendered.mimetype().contains("plain") ? "text" : "pdf") + "/"
+                + nameOf(env, req, name, xmlid) + "?ids=" + joinIds(ids));
+        out.put("filename", rendered.filename());
+        out.put("mimetype", rendered.mimetype());
+        out.put("size", rendered.content().length);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("result", out);
+        result.put("generation", env.reg.generation);
+        return json(200, result);
+    }
+
+    private static String nameOf(Env env, Map<String, Object> req, String name, String xmlid) {
+        if (name != null && !name.isBlank()) return name;
+        if (xmlid != null && !xmlid.isBlank()) return xmlid;
+        Map<String, Object> report = env.store.get(IrDefs.IR_ACTIONS_REPORT,
+                parseIntId(req.get("action_id"), "action_id"));
+        return report == null ? "" : String.valueOf(report.get("report_name"));
+    }
+
+    private static List<Integer> parseIds(String raw) {
+        List<Integer> out = new ArrayList<>();
+        if (raw == null || raw.isBlank()) return out;
+        for (String part : raw.split(",")) {
+            String trimmed = part.trim();
+            if (!trimmed.isEmpty()) out.add(parseIntId(trimmed, "id"));
+        }
+        return out;
+    }
+
+    private static List<Integer> jsonIds(Object raw) {
+        List<Integer> out = new ArrayList<>();
+        if (raw instanceof List<?> list) {
+            for (Object item : list) out.add(parseIntId(item, "id"));
+        } else if (raw != null && !String.valueOf(raw).isBlank()) {
+            for (String part : String.valueOf(raw).split(","))
+                if (!part.trim().isEmpty()) out.add(parseIntId(part.trim(), "id"));
+        }
+        return out;
+    }
+
+    private static String joinIds(List<Integer> ids) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < ids.size(); i++) {
+            if (i > 0) sb.append(',');
+            sb.append(ids.get(i));
+        }
+        return sb.toString();
+    }
+
+    private static String str(Object value) { return value == null ? null : String.valueOf(value); }
 
     /** Executes an ir.actions.server row through compiled Java business code. */
     private WebApp.Response actionRun(String body) throws Exception {

@@ -152,6 +152,28 @@
   const ui = new runtime.ShellUi(uiConfig);
   const notify = (m, l) => ui.notify(m, l);
   const fail = (e) => ui.fail(e);
+  /** Odoo ir.actions.report output: download or open the generated /report/... document. */
+  function openReportResult(result, action, options) {
+    const url = result && typeof result.url === "string" ? result.url : "";
+    if (!/^\/report\/(pdf|html|text)\//.test(url)) {
+      notify("Invalid report URL", "warn");
+      return Promise.resolve(null);
+    }
+    const download = options && options.download !== undefined
+      ? !!options.download : !url.startsWith("/report/html/");
+    const link = document.createElement("a");
+    link.href = new URL(url, window.location.href).href;
+    link.rel = "noopener";
+    if (download) link.download = result.filename || "report.pdf";
+    else link.target = "_blank";
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    notify("Report ready: " + (result.filename || (action && action.name) || "Report"), "ok");
+    return Promise.resolve(result);
+  }
+  actions.setReportHandler((result, action, options) => openReportResult(result, action, options));
   const bridge = runtime.installAddonBridge(window, { bus, actions, client });
 
   const shellOutlets = runtime.installShellOutlets(services, { state });
@@ -238,13 +260,28 @@
       else notify("No exportable view", "warn");
     },
     onPrint: (ctx, report) => {
-      if (report && report.name) notify("Print PDF: " + report.name, "info");
-      try {
-        if (typeof window.print === "function") window.print();
-        else notify("Print PDF requested for " + ctx.ids.length + " record(s)", "info");
-      } catch (e) {
-        notify("Print PDF is unavailable in this browser", "warn");
+      const chosen = report || (cog && Array.isArray(cog.boundReports)
+        ? cog.boundReports.find((r) => r && (!r.model || r.model === ctx.model)) : null);
+      if (!chosen || (chosen.id == null && !chosen.report_name)) {
+        notify("No report configured for " + (ctx.model || "this model"), "warn");
+        return Promise.resolve(null);
       }
+      const context = ctx.search && typeof ctx.search.context === "object"
+        ? ctx.search.context : {};
+      return post("/web/action/report", {
+        action_id: chosen.id != null ? chosen.id : null,
+        report_name: chosen.id != null ? null : chosen.report_name,
+        format: chosen.report_type === "qweb-html" ? "html"
+          : chosen.report_type === "qweb-text" ? "text" : "pdf",
+        active_ids: ctx.ids || [],
+        active_id: ctx.activeId,
+        context: context,
+        uid: session.uid
+      }).then((data) => {
+        const result = data && data.url ? data : (data && data.result);
+        if (!result || !result.url) throw new Error("report generation returned no URL");
+        return openReportResult(result, chosen, { download: true });
+      }).catch(fail);
     },
     onBoundAction: (action, ctx) => post("/web/action/run", Object.assign({}, {
       action_id: action.id, active_model: ctx.model,
@@ -527,6 +564,7 @@
         notify("Server action returned a result", "info");
         break;
       case "ir.actions.report":
+        if (ctx && ctx.report && ctx.report.url) break;
         notify("Report: " + (act.report_name || act.name || ""), "info");
         break;
       default:

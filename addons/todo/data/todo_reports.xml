@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+  <!-- QWeb report template rendered by ReportService over real todo.task records. -->
+  <record id="report_task_qweb" model="ir.ui.view">
+    <field name="name">todo.report_task</field>
+    <field name="key">todo.report_task</field>
+    <field name="model">todo.task</field>
+    <field name="type">qweb</field>
+    <field name="mode">primary</field>
+    <field name="arch"><t>
+      <h1>Tasks</h1>
+      <table>
+        <thead><tr><th>Task</th><th>State</th><th>Priority</th><th>Description</th></tr></thead>
+        <tbody>
+          <t t-foreach="docs" t-as="doc">
+            <tr>
+              <td t-esc="doc.name"/>
+              <td t-esc="doc.state"/>
+              <td t-esc="doc.priority"/>
+              <td t-esc="doc.description"/>
+            </tr>
+          </t>
+        </tbody>
+      </table>
+    </t></field>
+  </record>
+  <record id="action_report_task_pdf" model="ir.actions.report">
+    <field name="name">Task Report (PDF)</field>
+    <field name="model">todo.task</field>
+    <field name="report_name">todo.report_task</field>
+    <field name="report_type">qweb-pdf</field>
+    <field name="print_report_name">'Task - %s' % (object.name)</field>
+    <field name="binding_model_id" ref="todo.model_todo_task"/>
+    <field name="binding_type">report</field>
+    <field name="multi">true</field>
+  </record>
+  <record id="action_report_task_html" model="ir.actions.report">
+    <field name="name">Task Report (HTML)</field>
+    <field name="model">todo.task</field>
+    <field name="report_name">todo.report_task</field>
+    <field name="report_type">qweb-html</field>
+    <field name="print_report_name">'Tasks - %s' % (object.name)</field>
+    <field name="binding_model_id" ref="todo.model_todo_task"/>
+    <field name="binding_type">report</field>
+    <field name="multi">true</field>
+  </record>
+</odoo>

@@ -588,3 +588,33 @@ Feature: Web application module and complete webclient protocol
     Given the webclient source tree and the executable browser application harness
     When I render a grouped kanban view over records with colour and priority fields
     Then each group header shows a record counter and each card carries an Odoo colour strip and priority stars
+
+  Scenario: ir.actions.report exposes report metadata and binding_type=report to the cog
+    Given an ir.actions.report bound to res.partner
+    When I load the action and cog bindings
+    Then report metadata and binding_type=report are exposed
+
+  Scenario: QWeb reports render PDF, HTML and text from real records
+    Given a QWeb ir.actions.report and real records
+    When I render PDF, HTML and text
+    Then the documents contain record values and proper headers
+
+  Scenario: Reports persist attachments when attachment_use is set and escape hostile text
+    Given attachment_use and hostile record text
+    When I render a report
+    Then the attachment is persisted and HTML is escaped
+
+  Scenario: The bounded HTTP server serves raw /report documents
+    Given the bounded HTTP server and a QWeb report
+    When I request /report/html over HTTP
+    Then the raw document is served
+
+  Scenario: The todo addon ships bound QWeb PDF and HTML report actions
+    Given the todo addon report data
+    When I inspect its manifest and QWeb template
+    Then PDF and HTML reports are bound to todo.task
+
+  Scenario: Report actions generate a document URL and invoke the host report handler
+    Given an ir.actions.report action in the semantic SDK
+    When I execute the report action with selected record ids
+    Then the SDK posts /web/action/report and presents the generated document

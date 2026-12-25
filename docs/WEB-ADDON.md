@@ -497,3 +497,15 @@ The three-layer boundary is strict: `sdk` never touches `document`, `DOMParser`,
 `sdk.registry`; `app.js` is limited to instantiation, service assembly, routing
 and hydration. `test/js/composition.test.js` and `test/js/app-contract.test.js`
 execute these contracts in the zero-dependency DOM harness.
+
+**Reports (`ir.actions.report`)**: `ReportService` renders `ir.ui.view` `qweb` templates
+over real records from `ir.actions.report` actions (or a template name/xmlid), supporting
+`t-esc`, `t-field`, `t-if` with comparisons, `t-foreach="docs"` / `"records"`, `t-as` and
+`t-att-*`, plus HTML escaping, selection labels and `print_report_name` evaluation
+(`'Task - %s' % (object.name)`). Output formats are `qweb-pdf` (a pure-JDK minimal PDF
+1.4 document), `qweb-html` and `qweb-text`; `attachment_use` persists generated documents
+as `ir.attachment` rows bound to the source record. The `/web/action/report` JSON route
+returns `{ url, filename, mimetype, size }` for the SDK `ActionManager` and cog Print
+group, and raw documents are served from `/report/{pdf,html,text}/{report_name}?ids=...`
+with `Content-Disposition` headers. `addons/todo/data/todo_reports.xml` binds QWeb PDF
+and HTML report actions to `todo.task` through `binding_type=report`.
