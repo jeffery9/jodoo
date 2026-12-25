@@ -313,6 +313,15 @@ public class QwebAssetsBddTest {
         isTrue(qweb.body().contains("\n  <t t-name=\"todo.Board\""),
                 "XML templates must keep their original whitespace");
         eq("qweb output is a plain concatenation", qweb.body(), AssetBundleCompiler.qweb(bundle));
+        org.w3c.dom.Document qwebDoc = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+                .newDocumentBuilder().parse(new org.xml.sax.InputSource(new java.io.StringReader(qweb.body())));
+        eq("qweb output must be one well-formed XML document",
+                qwebDoc.getDocumentElement().getTagName(), "templates");
+        int named = 0;
+        org.w3c.dom.NodeList nodes = qwebDoc.getElementsByTagName("t");
+        for (int i = 0; i < nodes.getLength(); i++)
+            if (((org.w3c.dom.Element) nodes.item(i)).hasAttribute("t-name")) named++;
+        eq("all named addon templates must be merged", named, 2);
         eq(web.handle("GET", AssetPipeline.QWEB_ROUTE + "0000000000000000", null).status(), 404);
     }
 
@@ -334,5 +343,66 @@ public class QwebAssetsBddTest {
                         "/web/addons/web/static/app.js", "", 1, true)));
         eq("declarative prepend wins over module dependencies",
                 reordered.js().get(0), "/web/addons/web/static/app.js");
+    }
+
+    @Test("Given the web addon declaring its bundles in manifest.toml; when the backend bundle resolves; then manifest bundle keys, globs and include replace XML asset declarations")
+    public void webAddonDeclaresBundlesInItsManifest() throws Exception {
+        WebApp web = app();
+        List<AddonPackage.Asset> declared = AddonPackage.assets("web");
+        isTrue(declared.stream().anyMatch(a -> "web.assets_backend".equals(a.bundle())
+                        && "css".equals(a.kind()) && "static/app.css".equals(a.path())),
+                "web shell assets must come from manifest bundle keys");
+        isTrue(declared.stream().anyMatch(a -> "web.assets_backend".equals(a.bundle())
+                        && "include".equals(a.kind()) && "web.assets_common".equals(a.path())),
+                "manifest must declare nested bundles");
+        isTrue(declared.stream().anyMatch(a -> "web.assets_common".equals(a.bundle())
+                        && "js".equals(a.kind()) && "static/app.js".equals(a.path())),
+                "child bundle must declare app.js");
+        isTrue(declared.stream().filter(a -> "web.assets_backend".equals(a.bundle())
+                        && "js".equals(a.kind())).count() >= 37,
+                "every shell script must be declared in the manifest");
+        AssetPipeline.Bundle bundle = AssetPipeline.resolve(web.modules(), AssetPipeline.BACKEND);
+        eq("the first asset still comes from the manifest css key",
+                bundle.assets().get(0).resource(), "static/app.css");
+        eq("the included bundle still supplies app.js last",
+                bundle.js().get(bundle.js().size() - 1), "/web/addons/web/static/app.js");
+        List<Map<String, Object>> descriptors = AssetPipeline.addonAssetDescriptors(web.modules());
+        isTrue(descriptors.isEmpty(), "shell resources must not be reloaded through bootstrap");
+        Map<String, Object> manifest = (Map<String, Object>) jodoo.core.store.Json.object(
+                web.handle("GET", "/web/assets/" + AssetPipeline.BACKEND + "/manifest.json", null).body());
+        List<Map<String, Object>> files = (List<Map<String, Object>>) manifest.get("files");
+        eq("descriptor files must expose every bundle asset", files.size(), bundle.assets().size());
+        eq(files.get(0).get("route"), "/web/assets/" + AssetPipeline.BACKEND + "/"
+                + bundle.version() + "/0.css");
+    }
+
+    @Test("Given an active ir.asset record; when manifest, versioned, shortcut, qweb and bootstrap routes are requested; then every route resolves the same record-aware bundle")
+    public void irAssetRecordsApplyToEveryBundleRoute() throws Exception {
+        WebApp web = app();
+        jodoo.core.orm.Env env = web.env(jodoo.core.orm.Env.SUPERUSER_ID);
+        env.create(jodoo.core.ir.IrDefs.IR_ASSET, Map.of(
+                "name", "Remove wasm kernel", "bundle", AssetPipeline.BACKEND,
+                "directive", "remove", "path", "/web/addons/web/static/sdk/wasm.js", "sequence", 1));
+        Map<String, Object> descriptor = (Map<String, Object>) jodoo.core.store.Json.object(
+                web.handle("GET", "/web/assets/" + AssetPipeline.BACKEND + "/manifest.json", null).body());
+        String version = String.valueOf(descriptor.get("version"));
+        List<Map<String, Object>> files = (List<Map<String, Object>>) descriptor.get("files");
+        Map<String, Object> bus = files.stream().filter(f -> "static/sdk/bus.js"
+                .equals(String.valueOf(f.get("url")).replace("/web/addons/web/", "")))
+                .findFirst().orElseThrow();
+        WebApp.Response single = web.handle("GET", String.valueOf(bus.get("route")), null);
+        eq("versioned route must use the record-aware bundle", single.status(), 200);
+        eq(single.body(), AddonPackage.text("web", "static/sdk/bus.js"));
+        eq("shortcut route must stay available", web.handle("GET", "/web/sdk/bus.js", null).status(), 200);
+        eq("qweb route must use the same version",
+                web.handle("GET", AssetPipeline.QWEB_ROUTE + version, null).status(), 200);
+        eq("compiled route must use the same version", web.handle("GET", "/web/assets/"
+                + AssetPipeline.BACKEND + "/" + version + "/compiled.css", null).status(), 200);
+        Map<String, Object> boot = (Map<String, Object>) jodoo.core.store.Json.object(
+                web.handle("GET", "/web/bootstrap", "uid=1").body());
+        eq("bootstrap must advertise the same qweb version",
+                boot.get("qweb"), AssetPipeline.QWEB_ROUTE + version);
+        isTrue(!((List<?>) descriptor.get("js")).contains("/web/addons/web/static/sdk/wasm.js"),
+                "the removed asset must be absent from the descriptor");
     }
 }

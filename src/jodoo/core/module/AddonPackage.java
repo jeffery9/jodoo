@@ -44,12 +44,17 @@ import java.util.regex.Pattern;
 public final class AddonPackage {
     public static final String ROOT = "/addons/";
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]*");
+    private static final Pattern ASSET_KEY = Pattern.compile(
+            "^assets\\.(?:\"([a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)*)\"\\.)?"
+                    + "(css|scss|js|xml|include)$");
     private static final Pattern CLASS_NAME = Pattern.compile(
             "[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)*");
     private static final Map<String, AddonCode> CODE_CACHE = new ConcurrentHashMap<>();
 
     /** One browser asset contributed by an installed addon. */
-    public record Asset(String addon, String kind, String path) {}
+    public record Asset(String addon, String kind, String path, String bundle) {
+        public Asset(String addon, String kind, String path) { this(addon, kind, path, ""); }
+    }
 
     /** One row of the Odoo-standard {@code security/ir.model.access.csv} file. */
     public record AccessRow(String id, String name, String modelRef, String groupRef,
@@ -226,20 +231,67 @@ public final class AddonPackage {
         return modules.installAuto();
     }
 
-    /** Returns the browser assets declared by one installed addon. */
+    /**
+     * Returns the browser assets declared by one installed addon. Odoo-style
+     * bundle keys ({@code assets."web.assets_backend".js}) carry their bundle;
+     * flat keys ({@code assets.js}) belong to the default backend bundle and are
+     * assigned by {@code AssetPipeline}. {@code include} names a child bundle.
+     */
     public static List<Asset> assets(String addon) {
         if (!exists(addon)) return List.of();
         Map<String, String> kv = parseToml(text(addon, "manifest.toml"));
+        java.util.LinkedHashSet<String> bundles = new java.util.LinkedHashSet<>();
+        bundles.add("");
+        for (String key : kv.keySet()) {
+            java.util.regex.Matcher m = ASSET_KEY.matcher(key);
+            if (m.matches()) bundles.add(m.group(1) == null ? "" : m.group(1));
+        }
         List<Asset> out = new ArrayList<>();
-        for (String file : parseList(kv.getOrDefault("assets.css", "[]")))
-            out.add(new Asset(addon, "css", file));
-        for (String file : parseList(kv.getOrDefault("assets.scss", "[]")))
-            out.add(new Asset(addon, "scss", file));
-        for (String file : parseList(kv.getOrDefault("assets.js", "[]")))
-            out.add(new Asset(addon, "js", file));
-        for (String file : parseList(kv.getOrDefault("assets.xml", "[]")))
-            out.add(new Asset(addon, "xml", file));
+        for (String bundle : bundles)
+            for (String kind : List.of("css", "scss", "js", "xml", "include")) {
+                String key = bundle.isEmpty() ? "assets." + kind
+                        : "assets.\"" + bundle + "\"" + "." + kind;
+                for (String file : parseList(kv.getOrDefault(key, "[]")))
+                    out.add(new Asset(addon, kind, file, bundle));
+            }
         return out;
+    }
+
+    /**
+     * Expands a manifest asset glob inside an addon's {@code static/} tree in
+     * sorted order. Exact paths pass through; {@code *} and {@code **} are the
+     * only wildcards. Packaged (non-file) classpaths yield no matches.
+     */
+    public static List<String> expandStatic(String addon, String pattern, String kind) {
+        if (pattern == null || !pattern.startsWith("static/") || pattern.contains(".."))
+            return List.of();
+        if (!pattern.contains("*")) return List.of(pattern);
+        StringBuilder regex = new StringBuilder();
+        for (int i = 0; i < pattern.length(); i++) {
+            char c = pattern.charAt(i);
+            if (c == '*') {
+                if (i + 1 < pattern.length() && pattern.charAt(i + 1) == '*') {
+                    regex.append(".*");
+                    i++;
+                } else regex.append("[^/]*");
+            } else regex.append(java.util.regex.Pattern.quote(String.valueOf(c)));
+        }
+        URL url = AddonPackage.class.getResource(ROOT + addon);
+        if (url == null || !"file".equals(url.getProtocol())) return List.of();
+        try {
+            Path root = Path.of(url.toURI());
+            List<String> out = new ArrayList<>();
+            try (var stream = Files.walk(root)) {
+                for (Path p : stream.filter(Files::isRegularFile).toList()) {
+                    String relative = root.relativize(p).toString().replace(java.io.File.separatorChar, '/');
+                    if (relative.matches(regex.toString()) && relative.endsWith("." + kind)) out.add(relative);
+                }
+            }
+            out.sort(Comparator.naturalOrder());
+            return out;
+        } catch (Exception e) {
+            throw new IllegalStateException("cannot expand asset glob of " + addon, e);
+        }
     }
 
     /** Loads the Java business-logic implementations declared by one addon package. */

@@ -359,8 +359,14 @@ odoo.define("todo.field_patch", ["web.fields"], function (fields) {
 });
 ```
 
-Addon assets declared in `manifest.toml` (`assets.css`, `assets.scss`, `assets.js`
-and `assets.xml` for component QWeb templates) are discovered from
+All bundles are declared in `manifest.toml`, including the `web` addon itself:
+`assets."web.assets_backend".css|scss|js|xml`, `include` for child bundles such as
+`web.assets_common`, and flat `assets.css` / `assets.scss` / `assets.js` /
+`assets.xml` keys for addons contributing to `web.assets_backend`. Paths support
+`*` / `**` globs, expanded server-side in sorted order by
+`AddonPackage.expandStatic`. `data/assets.xml` remains the declaration source of
+`data-module` / `data-deps` module metadata and is used for asset children only
+for addons without manifest bundle keys. Addon assets are discovered from
 **installed/enabled addons only** by `AddonPackage.assets` /
 `AssetPipeline.addonManifestAssets`. They join `web.assets_backend` in install order
 as validated `static/` resources, so content-addressed bundle versions,
@@ -373,9 +379,13 @@ is never treated as an executable module.
 
 **Odoo 19 asset declarations and ordering**: `ir.asset` (in `IrDefs`) centrally
 declares `name`, `bundle`, `directive`, `path`, `target`, `sequence` and `active`.
-`AssetPipeline` reads directives from `data/assets.xml` children (`<link>`,
-`<script>` and `<asset>` with `directive` / `target` / `sequence` attributes) and
-collects every active `ir.asset` row for the requested bundle. All **seven**
+`AssetPipeline` reads manifest bundle keys, falls back to `data/assets.xml`
+children (`<link>`, `<script>` and `<asset>` with `directive` / `target`
+attributes) for legacy addons, and collects every active `ir.asset` row for the
+requested bundle. Every route (`manifest.json`, versioned files, `/web/sdk/*`,
+`/web/webclient/qweb/`, `/web/bootstrap`, compiled products) resolves the same
+record-aware bundle; `manifest.json` exposes `files` with the exact versioned
+route and index of each asset. All **seven**
 directives are supported: `append`, `prepend`, `before`, `after`, `include`,
 `remove`, `replace`. `include` nests a child bundle's declarations, e.g.
 `web.assets_common` holds `app.js`. Ordering is purely declarative: module
@@ -395,7 +405,8 @@ changes. URLs carry the checksum (`.../compiled.<kind>?checksum=<hash>`) and
 responses use immutable cache headers; `?debug=assets` serves unminified sources.
 There is no local filesystem asset cache and LESS is not supported. XML is never
 minified: `AssetBundleCompiler.qweb` concatenates the templates verbatim and the
-`/web/webclient/qweb/<version>` controller serves them. `app.js` pulls that route
+`/web/webclient/qweb/<version>` controller serves them as one well-formed
+`<templates>` document. `app.js` pulls that route
 and registers `[t-name]` templates in `jodooRuntime.templates`, loads the compiled
 CSS with its checksum URL, then loads addon JS descriptors so components see
 their templates during registration.

@@ -118,7 +118,11 @@ public class AddonsBddTest {
         isTrue(AddonPackage.assets("todo").stream().anyMatch(a -> a.kind().equals("js")
                 && a.path().equals("static/src/js/todo_board.js")));
         isTrue(AddonPackage.assets("todo").stream().anyMatch(a -> a.kind().equals("css")
-                && a.path().equals("static/src/css/todo_board.css")));
+                && a.path().equals("static/src/css/*.css")), "manifest assets support globs");
+        eq(AddonPackage.expandStatic("todo", "static/src/css/*.css", "css"),
+                List.of("static/src/css/todo_board.css"));
+        eq(AddonPackage.expandStatic("todo", "static/src/**/*.xml", "xml"),
+                List.of("static/src/xml/todo_board.xml"));
     }
 
     @Test("Given a full res-enabled runtime with web installed; when I install the todo addon; then todo.task and todo.project are present and xmlids are registered")

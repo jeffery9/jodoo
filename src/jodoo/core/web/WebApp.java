@@ -199,11 +199,10 @@ public final class WebApp {
         try {
             List<AssetPipeline.Directive> records = assetRecords(parts[0]);
             AssetPipeline.Bundle bundle = AssetPipeline.resolve(modules, parts[0], records);
-            Map<String, AssetAttachmentService.Ref> compiled = AssetAttachmentService.ensure(
-                    env(Env.SUPERUSER_ID), bundle, filestore, debugAssets);
             if (parts.length == 2) {
                 if (!"manifest.json".equals(parts[1]))
                     return json(404, Map.of("error", "unknown asset bundle"));
+                Map<String, AssetAttachmentService.Ref> compiled = ensureCompiled(bundle, debugAssets);
                 return readOnly(method, () -> {
                     Map<String, Object> descriptor = new java.util.LinkedHashMap<>(bundle.descriptor());
                     Map<String, Object> urls = new LinkedHashMap<>();
@@ -221,7 +220,7 @@ public final class WebApp {
             }
             if (parts[2].startsWith("compiled.")) {
                 String kind = parts[2].substring("compiled.".length());
-                AssetAttachmentService.Ref ref = compiled.get(kind);
+                AssetAttachmentService.Ref ref = ensureCompiled(bundle, debugAssets).get(kind);
                 if (ref == null) return json(404, Map.of("error", "unknown compiled asset"));
                 String checksum = q.get("checksum");
                 if (checksum != null && !checksum.equals(ref.checksum()))
@@ -240,7 +239,7 @@ public final class WebApp {
             if (file.length != 2 || !file[0].matches("[0-9]+"))
                 return json(404, Map.of("error", "invalid asset reference"));
             int index = Integer.parseInt(file[0]);
-            String content = AssetPipeline.content(modules, parts[0], parts[1], index, file[1]);
+            String content = AssetPipeline.content(bundle, parts[1], index, file[1]);
             if (content == null)
                 return json(404, Map.of("error", "unknown asset"));
             String contentType = "css".equals(file[1]) ? CSS
@@ -254,6 +253,12 @@ public final class WebApp {
         } catch (Exception e) {
             return json(500, Map.of("error", "asset bundle unavailable"));
         }
+    }
+
+    /** Materializes compiled attachments only for routes that need them. */
+    private Map<String, AssetAttachmentService.Ref> ensureCompiled(AssetPipeline.Bundle bundle,
+                                                                   boolean debugAssets) throws Exception {
+        return AssetAttachmentService.ensure(env(Env.SUPERUSER_ID), bundle, filestore, debugAssets);
     }
 
     /** Concatenates QWeb/OWL templates without minification for the client template library. */
@@ -283,11 +288,12 @@ public final class WebApp {
         String file = path.substring(prefix.length());
         if (file.isEmpty() || file.contains("/") || file.contains(".."))
             return json(404, Map.of("error", "unknown asset"));
-        AssetPipeline.Bundle bundle = AssetPipeline.resolve(modules, AssetPipeline.BACKEND);
+        List<AssetPipeline.Directive> records = assetRecords(AssetPipeline.BACKEND);
+        AssetPipeline.Bundle bundle = AssetPipeline.resolve(modules, AssetPipeline.BACKEND, records);
         int index = bundle.indexOf(WebBackend.NAME, dir + file, "js");
         if (index < 0)
             return json(404, Map.of("error", "unknown asset"));
-        String content = AssetPipeline.content(modules, bundle.name(), bundle.version(), index, "js");
+        String content = AssetPipeline.content(bundle, bundle.version(), index, "js");
         if (content == null)
             return json(404, Map.of("error", "unknown asset"));
         return readOnly(method, () -> new Response(200, JS, content));
@@ -533,12 +539,11 @@ public final class WebApp {
     Map<String, Object> bootstrap(Env env) throws Exception {
         Map<String, Object> out = apps(env);
         out.put("menus", env.reg.model(IrDefs.IR_UI_MENU) != null ? MenuService.loadMenus(env) : Map.of());
-        out.put("assets", AssetPipeline.addonAssetDescriptors(modules));
-        AssetPipeline.Bundle backend = AssetPipeline.resolve(modules, AssetPipeline.BACKEND,
-                assetRecords(AssetPipeline.BACKEND));
+        List<AssetPipeline.Directive> records = assetRecords(AssetPipeline.BACKEND);
+        out.put("assets", AssetPipeline.addonAssetDescriptors(modules, records));
+        AssetPipeline.Bundle backend = AssetPipeline.resolve(modules, AssetPipeline.BACKEND, records);
         out.put("qweb", backend.qwebUrl());
-        Map<String, AssetAttachmentService.Ref> compiled = AssetAttachmentService.ensure(
-                env(Env.SUPERUSER_ID), backend, filestore, false);
+        Map<String, AssetAttachmentService.Ref> compiled = ensureCompiled(backend, false);
         Map<String, Object> compiledOut = new LinkedHashMap<>();
         for (Map.Entry<String, AssetAttachmentService.Ref> e : compiled.entrySet())
             compiledOut.put(e.getKey(), e.getValue().url());

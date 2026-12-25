@@ -46,6 +46,7 @@ public final class AssetPipeline {
     private static final Pattern MODULE = Pattern.compile("^[A-Za-z_][A-Za-z0-9_./-]*$");
     private static final int MAX_MODULES = 2048;
     private static final int MAX_DEPTH = 64;
+    private static final java.util.Map<String, String> SOURCES = new java.util.concurrent.ConcurrentHashMap<>();
 
     private AssetPipeline() {}
 
@@ -102,9 +103,25 @@ public final class AssetPipeline {
             out.put("css", css());
             out.put("js", js());
             out.put("xml", xml());
+            out.put("files", files());
             out.put("qweb", qwebUrl());
             out.put("compiled", compiledUrls());
             out.put("modules", manifest.descriptor());
+            return out;
+        }
+        /** Versioned-route index of every asset, so descriptor lists can be resolved. */
+        public List<Map<String, Object>> files() {
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (int i = 0; i < assets.size(); i++) {
+                Asset a = assets.get(i);
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("index", i);
+                row.put("kind", a.kind());
+                row.put("url", a.url());
+                row.put("route", "/web/assets/" + name + "/" + version + "/" + i + "."
+                        + ("scss".equals(a.kind()) ? "css" : a.kind()));
+                out.add(row);
+            }
             return out;
         }
         /** Content-addressed URLs of the merged and minified js/css bundles. */
@@ -140,13 +157,21 @@ public final class AssetPipeline {
      * bundle must discover them instead of relying on hardcoded module lists.
      */
     public static List<Asset> addonManifestAssets(ModuleManager modules) {
+        return addonManifestAssets(modules, BACKEND);
+    }
+
+    /** Manifest assets declared for one bundle, expanded and validated in install order. */
+    public static List<Asset> addonManifestAssets(ModuleManager modules, String bundle) {
         List<Asset> out = new ArrayList<>();
         for (String addon : modules.installed()) {
-            for (AddonPackage.Asset declared : AddonPackage.assets(addon)) {
-                if (!List.of("css", "scss", "js", "xml").contains(declared.kind())) continue;
-                Asset asset = validateAsset(addon, declared.kind(),
-                        "/web/addons/" + addon + "/" + declared.path());
-                if (!out.contains(asset)) out.add(asset);
+            for (AddonPackage.Asset declared : manifestBundleAssets(addon, bundle)) {
+                if ("include".equals(declared.kind())) continue;
+                for (String path : AddonPackage.expandStatic(addon, declared.path(),
+                        declared.kind())) {
+                    Asset asset = validateAsset(addon, declared.kind(),
+                            "/web/addons/" + addon + "/" + path);
+                    if (!out.contains(asset)) out.add(asset);
+                }
             }
         }
         return out;
@@ -154,15 +179,26 @@ public final class AssetPipeline {
 
     /** Descriptors of manifest-declared css/js assets that are part of the backend bundle. */
     public static List<Map<String, Object>> addonAssetDescriptors(ModuleManager modules) {
-        Bundle bundle = resolve(modules, BACKEND);
+        return addonAssetDescriptors(modules, List.of());
+    }
+
+    /** Like {@link #addonAssetDescriptors(ModuleManager)}, including collected ir.asset records. */
+    public static List<Map<String, Object>> addonAssetDescriptors(ModuleManager modules,
+                                                                  List<Directive> records) {
+        Bundle bundle = resolve(modules, BACKEND, records);
         List<Asset> declared = addonManifestAssets(modules);
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Asset a : bundle.assets()) {
-            if (!declared.contains(a) || "xml".equals(a.kind()) || "scss".equals(a.kind())) continue;
+        for (int i = 0; i < bundle.assets().size(); i++) {
+            Asset a = bundle.assets().get(i);
+            // The web shell loads its own bundle through index.html; descriptors
+            // are for other installed addons' contributions only.
+            if (!declared.contains(a) || WebBackend.NAME.equals(a.addon())
+                    || "xml".equals(a.kind()) || "scss".equals(a.kind())) continue;
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("addon", a.addon());
             row.put("kind", a.kind());
             row.put("path", a.url());
+            row.put("index", i);
             out.add(row);
         }
         return out;
@@ -230,60 +266,109 @@ public final class AssetPipeline {
         return validateAsset(url.substring(prefix.length(), slash), kindOf(url), url);
     }
 
-    /** Reads XML declarations and installed addon manifests as an Odoo ir.asset queue. */
+    /** Reads manifest asset bundles and XML declarations as an Odoo ir.asset queue. */
     private static List<Directive> declaredDirectives(ModuleManager modules, String bundle) {
         List<Directive> out = new ArrayList<>();
         List<String> installed = modules.installed();
-        for (int level = 0; level < installed.size(); level++) {
-            String addon = installed.get(level);
-            if (!AddonPackage.exists(addon, ASSET_FILE)) continue;
-            try {
-                Document doc = parse(AddonPackage.text(addon, ASSET_FILE));
-                NodeList templates = doc.getElementsByTagName("template");
-                for (int i = 0; i < templates.getLength(); i++) {
-                    Element t = (Element) templates.item(i);
-                    String id = t.getAttribute("id").isEmpty() ? t.getAttribute("t-name") : t.getAttribute("id");
-                    if (!bundle.equals(id)) continue;
-                    NodeList children = t.getChildNodes();
-                    for (int j = 0; j < children.getLength(); j++) {
-                        if (!(children.item(j) instanceof Element el)) continue;
-                        String tag = el.getTagName();
-                        String ref = "link".equals(tag) ? el.getAttribute("href")
-                                : "script".equals(tag) ? el.getAttribute("src")
-                                : "asset".equals(tag) ? el.getAttribute("path") : null;
-                        if (ref == null || ref.isBlank()) continue;
-                        if ("link".equals(tag) && !"stylesheet".equals(el.getAttribute("rel")))
-                            throw new IllegalArgumentException("only stylesheet links are allowed: " + ref);
-                        String directive = attribute(el, "directive", "append");
-                        if (!IrDefs.ASSET_DIRECTIVES.contains(directive))
-                            throw new IllegalArgumentException("unknown asset directive: " + directive);
-                        String path;
-                        String target = "";
-                        if ("include".equals(directive)) {
-                            path = ref.trim();
-                            if (!NAME.matcher(path).matches() || path.equals(bundle))
-                                throw new IllegalArgumentException("invalid included asset bundle: " + path);
-                        } else {
-                            Asset asset = validateAsset(addon, kindOf(ref), ref);
-                            path = asset.url();
-                            String raw = attribute(el, "target", "");
-                            if (!raw.isEmpty()) target = assetOf(addonResource(addon, raw)).url();
-                        }
-                        out.add(new Directive(bundle, directive, path, target,
-                                sequence(el), active(el), level));
+        Map<String, Integer> depths = dependencyDepths(modules, installed);
+        for (String addon : installed) {
+            int level = depths.get(addon);
+            List<AddonPackage.Asset> declared = manifestBundleAssets(addon, bundle);
+            if (!declared.isEmpty()) {
+                for (AddonPackage.Asset d : declared) {
+                    if ("include".equals(d.kind())) {
+                        String child = d.path().trim();
+                        if (!NAME.matcher(child).matches() || child.equals(bundle))
+                            throw new IllegalArgumentException("invalid included asset bundle: " + child);
+                        out.add(new Directive(bundle, "include", child, "", 0, true, level));
+                        continue;
+                    }
+                    for (String path : AddonPackage.expandStatic(addon, d.path(), d.kind())) {
+                        Asset asset = validateAsset(addon, d.kind(),
+                                "/web/addons/" + addon + "/" + path);
+                        out.add(new Directive(bundle, "append", asset.url(), "", 0, true, level));
                     }
                 }
-            } catch (IllegalArgumentException e) {
-                throw e;
-            } catch (Exception e) {
-                throw new IllegalStateException("cannot parse assets of " + addon, e);
+                continue;
             }
+            out.addAll(xmlDirectives(addon, bundle, level));
         }
-        if (BACKEND.equals(bundle))
-            for (Asset asset : addonManifestAssets(modules))
-                out.add(new Directive(bundle, "append", asset.url(), "", 10, true,
-                        installed.size()));
         return out;
+    }
+
+    /** Manifest declarations of one bundle; flat keys belong to the backend bundle. */
+    private static List<AddonPackage.Asset> manifestBundleAssets(String addon, String bundle) {
+        return AddonPackage.assets(addon).stream()
+                .filter(a -> bundle.equals(a.bundle().isEmpty() ? BACKEND : a.bundle()))
+                .filter(a -> List.of("css", "scss", "js", "xml", "include").contains(a.kind()))
+                .toList();
+    }
+
+    /** Legacy data/assets.xml declarations for an addon without manifest bundle keys. */
+    private static List<Directive> xmlDirectives(String addon, String bundle, int level) {
+        List<Directive> out = new ArrayList<>();
+        if (!AddonPackage.exists(addon, ASSET_FILE)) return out;
+        try {
+            Document doc = parse(AddonPackage.text(addon, ASSET_FILE));
+            NodeList templates = doc.getElementsByTagName("template");
+            for (int i = 0; i < templates.getLength(); i++) {
+                Element t = (Element) templates.item(i);
+                String id = t.getAttribute("id").isEmpty() ? t.getAttribute("t-name") : t.getAttribute("id");
+                if (!bundle.equals(id)) continue;
+                NodeList children = t.getChildNodes();
+                for (int j = 0; j < children.getLength(); j++) {
+                    if (!(children.item(j) instanceof Element el)) continue;
+                    String tag = el.getTagName();
+                    String ref = "link".equals(tag) ? el.getAttribute("href")
+                            : "script".equals(tag) ? el.getAttribute("src")
+                            : "asset".equals(tag) ? el.getAttribute("path") : null;
+                    if (ref == null || ref.isBlank()) continue;
+                    if ("link".equals(tag) && !"stylesheet".equals(el.getAttribute("rel")))
+                        throw new IllegalArgumentException("only stylesheet links are allowed: " + ref);
+                    String directive = attribute(el, "directive", "append");
+                    if (!IrDefs.ASSET_DIRECTIVES.contains(directive))
+                        throw new IllegalArgumentException("unknown asset directive: " + directive);
+                    String path;
+                    String target = "";
+                    if ("include".equals(directive)) {
+                        path = ref.trim();
+                        if (!NAME.matcher(path).matches() || path.equals(bundle))
+                            throw new IllegalArgumentException("invalid included asset bundle: " + path);
+                    } else {
+                        Asset asset = validateAsset(addon, kindOf(ref), ref);
+                        path = asset.url();
+                        String raw = attribute(el, "target", "");
+                        if (!raw.isEmpty()) target = assetOf(addonResource(addon, raw)).url();
+                    }
+                    out.add(new Directive(bundle, directive, path, target, 0, active(el), level));
+                }
+            }
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("cannot parse assets of " + addon, e);
+        }
+        return out;
+    }
+
+    private static Map<String, Integer> dependencyDepths(ModuleManager modules,
+                                                         List<String> installed) {
+        Map<String, Integer> out = new LinkedHashMap<>();
+        for (String addon : installed) {
+            int depth = 0;
+            try {
+                for (String dep : modules.manifest(addon).depends)
+                    depth = Math.max(depth, out.getOrDefault(dep, 0) + 1);
+            } catch (IllegalArgumentException unknown) {
+                depth = 0;
+            }
+            out.put(addon, depth);
+        }
+        return out;
+    }
+
+    private static int maxDepth(Map<String, Integer> depths) {
+        return depths.values().stream().mapToInt(Integer::intValue).max().orElse(0);
     }
 
     /** XML targets may be declared relative to their addon, like Odoo asset paths. */
@@ -316,7 +401,8 @@ public final class AssetPipeline {
         for (int i = 0; i < queue.size(); i++) indices.add(i);
         indices.sort(java.util.Comparator
                 .comparingInt((Integer i) -> queue.get(i).level())
-                .thenComparingInt(i -> queue.get(i).sequence())
+                .thenComparingInt(i -> queue.get(i).level() >= 1_000_000
+                        ? queue.get(i).sequence() : 0)
                 .thenComparingInt(i -> i));
         for (int idx : indices) {
             Directive d = queue.get(idx);
@@ -326,6 +412,8 @@ public final class AssetPipeline {
                 case "prepend" -> files.add(0, d.path());
                 case "include" -> {
                     String child = d.path();
+                    if (!NAME.matcher(child).matches() || child.equals(bundle))
+                        throw new IllegalArgumentException("invalid included asset bundle: " + child);
                     if (!stack.add(child))
                         throw new IllegalArgumentException("circular asset include: " + child);
                     apply(modules, child, declaredDirectives(modules, child), files, stack, depth + 1);
@@ -433,7 +521,9 @@ public final class AssetPipeline {
         }
         if (bundles.contains(BACKEND)) {
             for (Asset asset : addonManifestAssets(modules)) {
-                if (!"js".equals(asset.kind())) continue;
+                // The web shell declares its modules in data/assets.xml; only
+                // other addons need a synthesized <addon>.app.<slug> entry.
+                if (!"js".equals(asset.kind()) || WebBackend.NAME.equals(asset.addon())) continue;
                 String name = moduleName(asset.addon(), asset);
                 if (!MODULE.matcher(name).matches())
                     throw new IllegalArgumentException("invalid addon module name: " + name);
@@ -501,6 +591,10 @@ public final class AssetPipeline {
         if (depth > MAX_DEPTH || out.contains(bundle)) return;
         out.add(bundle);
         for (String addon : modules.installed()) {
+            for (AddonPackage.Asset declared : manifestBundleAssets(addon, bundle))
+                if ("include".equals(declared.kind())
+                        && NAME.matcher(declared.path().trim()).matches())
+                    collectBundles(modules, declared.path().trim(), out, depth + 1);
             if (!AddonPackage.exists(addon, ASSET_FILE)) continue;
             try {
                 Document doc = parse(AddonPackage.text(addon, ASSET_FILE));
@@ -558,19 +652,35 @@ public final class AssetPipeline {
     /** Serves a bundle asset by validated version and index, or returns null when absent. */
     public static String content(ModuleManager modules, String bundle, String version,
                                  int index, String ext) {
+        return content(modules, bundle, version, index, ext, List.of());
+    }
+
+    /** Like {@link #content(ModuleManager, String, String, int, String)}, with ir.asset records. */
+    public static String content(ModuleManager modules, String bundle, String version,
+                                 int index, String ext, List<Directive> records) {
+        return content(resolve(modules, bundle, records), version, index, ext);
+    }
+
+    /** Serves an asset of an already resolved bundle, avoiding a second full resolve. */
+    public static String content(Bundle bundle, String version, int index, String ext) {
         if (version == null || !VERSION.matcher(version).matches()
                 || ext == null || !List.of("css", "scss", "js", "xml").contains(ext))
             return null;
-        Bundle resolved = resolve(modules, bundle);
-        if (!resolved.version().equals(version) || index < 0 || index >= resolved.assets().size())
+        if (!bundle.version().equals(version) || index < 0 || index >= bundle.assets().size())
             return null;
-        Asset asset = resolved.assets().get(index);
+        Asset asset = bundle.assets().get(index);
         boolean scssAsCss = "css".equals(ext) && "scss".equals(asset.kind());
         if ((!asset.kind().equals(ext) && !scssAsCss)
                 || !AddonPackage.exists(asset.addon(), asset.resource()))
             return null;
-        String source = AddonPackage.text(asset.addon(), asset.resource());
+        String source = source(asset);
         return scssAsCss ? AssetBundleCompiler.scss(source) : source;
+    }
+
+    /** Cached source text of a physical bundle asset; addon resources are immutable at runtime. */
+    public static String source(Asset asset) {
+        return SOURCES.computeIfAbsent(asset.url(),
+                url -> AddonPackage.text(asset.addon(), asset.resource()));
     }
 
     private static Asset validateAsset(String addon, String kind, String ref) {
@@ -594,8 +704,7 @@ public final class AssetPipeline {
             for (Asset asset : assets) {
                 digest.update(asset.url().getBytes(StandardCharsets.UTF_8));
                 digest.update((byte) 0);
-                digest.update(AddonPackage.text(asset.addon(), asset.resource())
-                        .getBytes(StandardCharsets.UTF_8));
+                digest.update(source(asset).getBytes(StandardCharsets.UTF_8));
                 digest.update((byte) 0);
             }
             StringBuilder hex = new StringBuilder();

@@ -1,7 +1,5 @@
 package jodoo.core.web;
 
-import jodoo.core.module.AddonPackage;
-
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,22 +27,33 @@ public final class AssetBundleCompiler {
             boolean style = "css".equals(asset.kind()) || "scss".equals(asset.kind());
             if (!("css".equals(kind) ? style : "js".equals(asset.kind()))) continue;
             out.append("/* ").append(asset.url()).append(" */\n");
-            String source = AddonPackage.text(asset.addon(), asset.resource());
+            String source = AssetPipeline.source(asset);
             if ("scss".equals(asset.kind())) source = scss(source);
             out.append(debugAssets ? source : minify(source, kind)).append('\n');
         }
         return out.toString();
     }
 
-    /** QWeb/OWL templates are concatenated verbatim; they are never minified. */
+    /**
+     * QWeb/OWL templates are concatenated verbatim under one {@code <templates>}
+     * root; they are never minified. A single root keeps the response a valid
+     * {@code application/xml} document when several addons declare templates.
+     */
     public static String qweb(AssetPipeline.Bundle bundle) {
-        StringBuilder out = new StringBuilder();
+        StringBuilder out = new StringBuilder("<templates>\n");
         for (AssetPipeline.Asset asset : bundle.assets()) {
             if (!"xml".equals(asset.kind())) continue;
             out.append("<!-- ").append(asset.url()).append(" -->\n");
-            out.append(AddonPackage.text(asset.addon(), asset.resource())).append('\n');
+            out.append(innerTemplates(AssetPipeline.source(asset))).append('\n');
         }
-        return out.toString();
+        return out.append("</templates>\n").toString();
+    }
+
+    private static String innerTemplates(String source) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(?s)^\\s*<templates[^>]*>(.*)</templates>\\s*$").matcher(source);
+        if (!m.matches()) return source.trim();
+        return m.group(1).replaceFirst("^\\r?\\n", "").replaceAll("\\r?\\n\\s*$", "");
     }
 
     /** Conservative minification: comments and redundant whitespace only, never code rewriting. */
