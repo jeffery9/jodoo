@@ -10,11 +10,14 @@ import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 
 /**
@@ -73,16 +76,28 @@ public final class JodooConfig {
 
     /** Loads a required UTF-8 properties, JSON, TOML or YAML file, then applies env and system overrides. */
     public static JodooConfig load(Path path) throws IOException {
+        return resolve(loadFile(path), true);
+    }
+
+    /** Reads a configuration file strictly as UTF-8 properties, JSON, TOML or YAML. */
+    private static Properties loadFile(Path path) throws IOException {
         if (path == null) throw new IllegalArgumentException("path is required");
         if (!Files.isRegularFile(path))
             throw new IllegalArgumentException("config file not found: " + path);
         String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
         if (name.endsWith(".json") || name.endsWith(".toml")
                 || name.endsWith(".yaml") || name.endsWith(".yml"))
-            return resolve(ConfigCodec.load(path), true);
+            return ConfigCodec.load(path);
+        Properties p = new Properties();
         try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
-            return fromReader(reader, "config file " + path);
+            p.load(reader);
         }
+        return p;
+    }
+
+    /** Creates an atomic reloadable snapshot watching a UTF-8 configuration file. */
+    public static Reloadable reloadable(Path path) throws IOException {
+        return new Reloadable(path, load(path), null, fingerprint(path));
     }
 
     /** Like {@link #load(Path)}, but falls back to defaults when the file does not exist. */
@@ -295,6 +310,109 @@ public final class JodooConfig {
             out.setProperty(name, v == null ? "" : v.trim());
         }
         return out;
+    }
+
+    private static byte[] fingerprint(Path path) throws IOException {
+        if (path == null || !Files.isRegularFile(path)) return null;
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(path));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IOException("SHA-256 unavailable", e);
+        }
+    }
+
+    /**
+     * Atomic, validated hot-reload holder for a file-backed {@link JodooConfig}.
+     *
+     * <p>Each reload revalidates the complete strict key set and value types by
+     * rebuilding {@link ServerConfig}, {@link WorkerConfig} and {@link RegistrySyncConfig}.
+     * A failing parse, unknown key or rejected structural change never publishes a
+     * partial configuration: {@link #current()} keeps returning the last valid snapshot.
+     * Environment variables and system properties remain on top of the file layer.</p>
+     */
+    public static final class Reloadable {
+        public enum Status { UNCHANGED, RELOADED, REJECTED, FAILED }
+        public record Result(Status status, JodooConfig config, String message) {}
+
+        private final Path path;
+        private volatile JodooConfig current;
+        private volatile byte[] fingerprint;
+        private final BiPredicate<JodooConfig, JodooConfig> validator;
+
+        private Reloadable(Path path, JodooConfig current,
+                           BiPredicate<JodooConfig, JodooConfig> validator, byte[] fingerprint) {
+            if (path == null || current == null) throw new IllegalArgumentException("path and config are required");
+            this.path = path;
+            this.current = current;
+            this.validator = validator;
+            this.fingerprint = fingerprint == null ? null : Arrays.copyOf(fingerprint, fingerprint.length);
+        }
+
+        public Path path() { return path; }
+        public JodooConfig current() { return current; }
+
+        /** Returns a copy of this holder with an additional candidate-vs-current approval gate. */
+        public Reloadable withValidator(BiPredicate<JodooConfig, JodooConfig> validator) {
+            return new Reloadable(path, current, validator, fingerprint);
+        }
+
+        /** Reloads only when the file bytes changed since the last successful snapshot. */
+        public synchronized Result reloadIfChanged() {
+            byte[] now;
+            try { now = fingerprint(path); }
+            catch (IOException e) {
+                return new Result(Status.FAILED, current, "cannot read config file: " + path);
+            }
+            if (now != null && Arrays.equals(now, fingerprint)) {
+                String message = now == null ? "config file missing" : "config unchanged";
+                Status status = now == null ? Status.FAILED : Status.UNCHANGED;
+                return new Result(status, current, message);
+            }
+            return reload(now);
+        }
+
+        /** Forces a re-read and validation of the file; keeps the prior snapshot on failure. */
+        public synchronized Result reload() {
+            byte[] now;
+            try { now = fingerprint(path); }
+            catch (IOException e) {
+                return new Result(Status.FAILED, current, "cannot read config file: " + path);
+            }
+            return reload(now);
+        }
+
+        private Result reload(byte[] now) {
+            if (now == null)
+                return new Result(Status.FAILED, current, "config file not found: " + path);
+            JodooConfig previous = current;
+            JodooConfig candidate;
+            try {
+                Properties source = loadFile(path);
+                // Keep process-local identities stable across file reloads;
+                // environment and system overrides still take precedence over these defaults.
+                if (previous != null) {
+                    source.setProperty("registry.nodeId", previous.registry().nodeId());
+                    source.setProperty("worker.ownerId", previous.worker().ownerId());
+                }
+                candidate = resolve(source, true);
+            } catch (Exception e) {
+                return new Result(Status.FAILED, current,
+                        "config rejected: " + (e.getMessage() == null ? "invalid configuration" : e.getMessage()));
+            }
+            if (validator != null) {
+                try {
+                    if (!validator.test(candidate, previous))
+                        return new Result(Status.REJECTED, previous,
+                                "config rejected: structural keys require a restart");
+                } catch (Exception e) {
+                    return new Result(Status.REJECTED, previous,
+                            "config rejected: structural keys require a restart");
+                }
+            }
+            current = candidate;
+            fingerprint = Arrays.copyOf(now, now.length);
+            return new Result(Status.RELOADED, current, "config reloaded");
+        }
     }
 
     private static String str(Properties p, String key) { return p.getProperty(key); }

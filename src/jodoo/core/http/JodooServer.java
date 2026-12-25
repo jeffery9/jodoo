@@ -6,6 +6,7 @@ import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
 import jodoo.core.bus.BusService;
 import jodoo.core.bus.WebSocketServer;
+import jodoo.core.config.JodooConfig;
 import jodoo.core.config.ServerConfig;
 import jodoo.core.store.Json;
 import jodoo.core.http.RpcServer;
@@ -14,18 +15,14 @@ import jodoo.core.worker.WorkerAdmin;
 import jodoo.core.worker.WorkerControl;
 
 import java.io.ByteArrayOutputStream;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.security.GeneralSecurityException;
-import java.security.KeyStore;
-import javax.net.ssl.KeyManagerFactory;
-import javax.net.ssl.SSLContext;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Properties;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -51,9 +48,17 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class JodooServer implements WorkerRole {
     public enum State { NEW, RUNNING, DRAINING, STOPPED }
 
+    /** Request-level keys that can change without restarting ports, TLS, auth or pools. */
+    public static final java.util.Set<String> LIVE_RELOAD_KEYS = java.util.Set.of(
+            "server.permitWaitMillis", "server.requestTimeoutMillis", "server.drainTimeoutMillis",
+            "server.maxBodyBytes", "bus.longPollTimeoutMillis",
+            "ai.enabled", "ai.provider.endpoint", "ai.provider.model", "ai.provider.apiKey",
+            "ai.provider.timeoutMillis", "ai.maxIterations");
+
     private final RpcServer rpc;
     private final DatabaseManager databases;
-    private final ServerConfig config;
+    private volatile ServerConfig config;
+    private volatile JodooConfig.Reloadable reloadable;
     private final WorkerControl worker;
     private final WorkerAdmin workerAdmin;
     private final Semaphore connections;
@@ -172,20 +177,9 @@ public final class JodooServer implements WorkerRole {
         }
     }
 
-    private void configureTls(HttpsServer https) throws IOException {
-        try {
-            KeyStore ks = KeyStore.getInstance("PKCS12");
-            try (InputStream in = new FileInputStream(config.tlsKeystore())) {
-                ks.load(in, config.tlsKeystorePassword().toCharArray());
-            }
-            KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-            kmf.init(ks, config.tlsKeystorePassword().toCharArray());
-            SSLContext ctx = SSLContext.getInstance("TLS");
-            ctx.init(kmf.getKeyManagers(), null, null);
-            https.setHttpsConfigurator(new HttpsConfigurator(ctx));
-        } catch (GeneralSecurityException e) {
-            throw new IllegalStateException("failed to initialize TLS keystore " + config.tlsKeystore(), e);
-        }
+    private void configureTls(HttpsServer https) {
+        jodoo.core.config.TlsCredentials credentials = jodoo.core.config.TlsCredentials.load(config);
+        https.setHttpsConfigurator(new HttpsConfigurator(credentials.sslContext()));
     }
 
     @Override public String kind() { return WorkerRole.HTTP; }
@@ -193,6 +187,38 @@ public final class JodooServer implements WorkerRole {
     public int busPort() { return websocket == null ? 0 : websocket.port(); }
     public State state() { return state.get(); }
     public ServerConfig config() { return config; }
+
+    /** Attaches a reloadable config source; only request-level keys may change live. */
+    public JodooServer withReloadable(JodooConfig.Reloadable reloadable) {
+        if (reloadable == null) throw new IllegalArgumentException("reloadable is required");
+        this.reloadable = reloadable.withValidator(JodooServer::liveSafeChange);
+        return this;
+    }
+
+    /** Publishes a changed file snapshot when all modified keys are live-reloadable. */
+    public JodooConfig.Reloadable.Result reloadConfigIfChanged() {
+        JodooConfig.Reloadable holder = reloadable;
+        if (holder == null) return null;
+        JodooConfig.Reloadable.Result result = holder.reloadIfChanged();
+        if (result.status() == JodooConfig.Reloadable.Status.RELOADED) {
+            config = result.config().server();
+            rpc.withAi(config);
+            rpc.withBusLongPollTimeout(config.busLongPollTimeoutMillis());
+        }
+        return result;
+    }
+
+    private static boolean liveSafeChange(JodooConfig candidate, JodooConfig previous) {
+        if (candidate == null || previous == null) return false;
+        Properties next = candidate.toProperties();
+        Properties old = previous.toProperties();
+        java.util.Set<String> keys = new java.util.LinkedHashSet<>(next.stringPropertyNames());
+        keys.addAll(old.stringPropertyNames());
+        for (String key : keys)
+            if (!java.util.Objects.equals(next.getProperty(key), old.getProperty(key))
+                    && !LIVE_RELOAD_KEYS.contains(key)) return false;
+        return true;
+    }
 
     /** Stops accepting new requests, drains in-flight requests, then stops the attached worker. */
     public void stop() {
@@ -248,6 +274,7 @@ public final class JodooServer implements WorkerRole {
     }
 
     private void accept(HttpExchange ex) throws IOException {
+        if (reloadable != null) reloadConfigIfChanged();
         if (state.get() != State.RUNNING || !connections.tryAcquire()) {
             rejected.incrementAndGet();
             error(ex, 503, "server unavailable or connection limit reached");

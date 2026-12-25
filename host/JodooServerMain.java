@@ -150,9 +150,11 @@ public final class JodooServerMain {
             throw new IllegalArgumentException("unknown argument: " + arg);
         }
 
-        JodooConfig config = configPath == null
+        JodooConfig.Reloadable reloadable = configPath == null ? null
+                : JodooConfig.reloadable(Path.of(configPath));
+        JodooConfig config = reloadable == null
                 ? JodooConfig.loadIfExists(Path.of(DEFAULT_CONFIG))
-                : JodooConfig.load(Path.of(configPath));
+                : reloadable.current();
         if (!config.server().httpEnabled() && !config.worker().enabled())
             throw new IllegalArgumentException(
                     "both http and cron roles are disabled; enable server.httpEnabled or worker.enabled");
@@ -194,6 +196,8 @@ public final class JodooServerMain {
                         filestore)
                 : null;
         WorkerSupervisor supervisor = new WorkerSupervisor(config, manager, store, rpc, sync, databases);
+        if (reloadable != null && supervisor.http() != null)
+            supervisor.http().withReloadable(reloadable);
         Runtime.getRuntime().addShutdownHook(new Thread(supervisor::stop, "jodoo-shutdown"));
 
         supervisor.start();
