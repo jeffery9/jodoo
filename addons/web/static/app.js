@@ -94,7 +94,7 @@
   /** Odoo navbar shows the active application; the action title lives in the control panel. */
   function syncNavbarTitle() {
     const app = state.activeApp;
-    $("crumb").textContent = (app && (app.name || app.summary)) || "Web";
+    $("crumb").textContent = (app && (app.shortDesc || app.name || app.summary)) || "Web";
   }
   const ui = new runtime.ShellUi(uiConfig);
   const notify = (m, l) => ui.notify(m, l);

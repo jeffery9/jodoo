@@ -2020,6 +2020,11 @@ public class WebClientBddTest {
         String runtime = Files.readString(Path.of("test/js/app-runtime.test.js"));
         isTrue(runtime.contains("inline form opens readonly before Edit is chosen"),
                 "browser suite must lock readonly-to-edit form mode");
+        String css = get("/web/app.css", null).body();
+        isTrue(css.contains(".o_form_view .field{display:grid;")
+                && css.contains(".o_form_sheet_bg .o_form_sheet{")
+                && css.contains(".o_form_view .o_form_statusbar{"),
+                "form sheet must use Odoo CE white card and horizontal label grid");
     }
 
     @Test("Given the webclient source tree and the executable browser application harness; when I render the navbar, hierarchical menus and the application drawer; then the navbar shows the active application as o_menu_brand beside the nine-dot app switcher, menu sections mark the active item with aria-current and render nested submenus that close on Escape, and the app drawer provides a search filter over applications")
@@ -2041,9 +2046,12 @@ public class WebClientBddTest {
         String app = WebBackend.js();
         isTrue(app.contains("state.activeMenuId = menu.id") && app.contains("chrome.refresh()"),
                 "app must publish the active menu id to the navbar menu sections");
+        isTrue(app.contains("app.shortDesc || app.name"),
+                "navbar brand must show the Odoo application display name");
         String css = get("/web/app.css", null).body();
         for (String token : List.of(".o_menu_brand{", ".o_app_drawer_search{",
-                ".o_menu_section_link.active{", ".o_menu_section_dropdown .o_menu_section_dropdown{"))
+                ".o_menu_section_link.active{", ".o_menu_section_dropdown .o_menu_section_dropdown{",
+                "details.o_dropdown:not([open])>.o_dropdown_menu,"))
             isTrue(css.contains(token), "missing Odoo shell navigation style: " + token);
         String composition = Files.readString(Path.of("test/js/composition.test.js"));
         isTrue(composition.contains("Odoo shell navigation marks active menu, renders nested submenus, closes on Escape and filters app drawer"),
