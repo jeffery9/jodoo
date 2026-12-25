@@ -110,7 +110,9 @@ public interface Store {
     }
 
     /** One conjunct leaf of a prefix domain, safe for parameterised candidate pushdown. */
-    record Leaf(String field, String op, Object expected) {}
+    record Leaf(String field, String op, Object expected, boolean exact) {
+        public Leaf(String field, String op, Object expected) { this(field, op, expected, true); }
+    }
 
     /**
      * Top-level AND conjuncts extracted from a prefix domain. When {@code exact} is

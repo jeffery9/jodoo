@@ -523,6 +523,21 @@ public final class FakeJdbc {
         return "array";
     }
 
+    /** Interprets a SQL LIKE pattern with ESCAPE '!' using Java regex. */
+    private static boolean likeMatch(String text, String pattern) {
+        StringBuilder rx = new StringBuilder("^");
+        for (int i = 0; i < pattern.length(); i++) {
+            char c = pattern.charAt(i);
+            if (c == '!' && i + 1 < pattern.length()) {
+                rx.append(java.util.regex.Pattern.quote(String.valueOf(pattern.charAt(++i))));
+            } else if (c == '%') rx.append(".*");
+            else if (c == '_') rx.append('.');
+            else rx.append(java.util.regex.Pattern.quote(String.valueOf(c)));
+        }
+        return java.util.regex.Pattern.compile(rx.append('$').toString(),
+                java.util.regex.Pattern.DOTALL).matcher(text).matches();
+    }
+
     private static boolean compareNum(double a, String op, double b) {
         int c = Double.compare(a, b);
         return switch (op) {
@@ -600,6 +615,7 @@ public final class FakeJdbc {
             ws();
             if (s.startsWith("1=1", p)) { p += 3; return true; }
             if (s.startsWith("1=0", p)) { p += 3; return false; }
+            boolean insensitive = eat("LOWER(");
             String typeof = "jsonb_typeof(data::jsonb -> ";
             if (s.startsWith(typeof, p)) {
                 p += typeof.length();
@@ -662,6 +678,23 @@ public final class FakeJdbc {
             if (s.startsWith(arrow, p)) {
                 p += arrow.length();
                 String field = str(param());
+                if (insensitive) eat(")");
+                if (eat("IS NULL")) return row.get(field) == null;
+                if (eat("IS NOT NULL")) return row.get(field) != null;
+                if (eat("LIKE ")) {
+                    String pattern = str(param());
+                    eat("ESCAPE '!'");
+                    String v = textValue(row.get(field));
+                    if (v == null) return false;
+                    return likeMatch(insensitive ? v.toLowerCase(java.util.Locale.ROOT) : v, pattern);
+                }
+                if (eat("NOT LIKE ")) {
+                    String pattern = str(param());
+                    eat("ESCAPE '!'");
+                    String v = textValue(row.get(field));
+                    if (v == null) return true;
+                    return !likeMatch(insensitive ? v.toLowerCase(java.util.Locale.ROOT) : v, pattern);
+                }
                 if (eat(")::double precision ")) {
                     String op = op();
                     double expected = jodoo.core.expr.Values.num(param());

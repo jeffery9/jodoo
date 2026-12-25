@@ -15,6 +15,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -612,6 +613,37 @@ public final class JdbcStore implements Store {
             params.add(n.doubleValue());
             return new PredicateSql("((data::jsonb -> ?) IS NOT NULL AND ("
                     + expr + " " + op + " ?))", params);
+        }
+        if ("like".equals(op) || "ilike".equals(op)
+                || "not like".equals(op) || "not ilike".equals(op)) {
+            if (!(expected instanceof CharSequence raw)) return null;
+            boolean insensitive = op.contains("ilike");
+            boolean negated = op.startsWith("not ");
+            String pat = insensitive ? raw.toString().toLowerCase(Locale.ROOT) : raw.toString();
+            if (pat.length() > 512) return null;
+            boolean wildcards = pat.contains("%") || pat.contains("_");
+            StringBuilder sqlPattern = new StringBuilder();
+            if (!wildcards) sqlPattern.append('%');
+            for (int i = 0; i < pat.length(); i++) {
+                char c = pat.charAt(i);
+                if (wildcards && (c == '%' || c == '_')) sqlPattern.append(c);
+                else if (c == '!') sqlPattern.append("!!");
+                else if (c == '%') sqlPattern.append("!%");
+                else if (c == '_') sqlPattern.append("!_");
+                else sqlPattern.append(c);
+            }
+            if (!wildcards) sqlPattern.append('%');
+            String textExpr = insensitive ? "LOWER(data::jsonb ->> ?)" : "data::jsonb ->> ?";
+            List<Object> params = new ArrayList<>();
+            params.add(field);
+            if (!negated) {
+                params.add(sqlPattern.toString());
+                return new PredicateSql(textExpr + " LIKE ? ESCAPE '!'", params);
+            }
+            params.add(field);
+            params.add(sqlPattern.toString());
+            return new PredicateSql("(" + textExpr + " IS NULL OR "
+                    + textExpr + " NOT LIKE ? ESCAPE '!')", params);
         }
         return null;
     }

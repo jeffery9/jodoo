@@ -375,7 +375,7 @@ public final class Domain {
         Store.Leaf converted = candidateLeaf(env, model,
                 String.valueOf(arr[0]), String.valueOf(arr[1]), arr[2]);
         return new SpecRes(converted == null ? List.of() : List.of(converted),
-                converted != null, pos + 1);
+                converted != null && converted.exact(), pos + 1);
     }
 
     private static Store.Leaf candidateLeaf(Reader env, String model,
@@ -399,6 +399,11 @@ public final class Domain {
                 for (Object v : vals) ok &= scalar(v);
                 yield ok ? new Store.Leaf(field, op, List.copyOf(vals)) : null;
             }
+            case "like", "ilike", "not like", "not ilike" -> expected instanceof CharSequence p
+                    && p.length() <= 512
+                    // Locale-dependent LOWER in PostgreSQL may differ from Java Locale.ROOT,
+                    // so SQL LIKE is a narrowing filter but never drives LIMIT/OFFSET pushdown.
+                    ? new Store.Leaf(field, op, p.toString(), false) : null;
             default -> null;
         };
     }

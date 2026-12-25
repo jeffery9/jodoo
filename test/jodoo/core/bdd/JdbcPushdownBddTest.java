@@ -133,6 +133,46 @@ public class JdbcPushdownBddTest {
         }
     }
 
+    @Test("Given a JDBC store with 40 items carrying text names; when I search with like, ilike, not like and escaped wildcard domains; then the candidate SQL contains bound LIKE patterns with ESCAPE and no LIMIT, no whole-model row scan is executed, and the results match an in-memory store")
+    public void likePredicatesArePushedDown() throws Exception {
+        RegistryManager mgr = manager();
+        String url = FakeJdbc.url("pushdown-like");
+        FakeJdbc.Database db = FakeJdbc.db(url);
+        try (ConnectionPool pool = new ConnectionPool(url, "", "",
+                PoolConfig.builder().minIdle(1).maxSize(3).evictionPeriodMs(0).build())) {
+            Env mem = Env.bootstrap(mgr.current(), new MemoryStore());
+            Env jdbc = Env.bootstrap(mgr.current(), new JdbcStore(pool));
+            seed("pushdown-like", mem);
+            seed("pushdown-like", jdbc);
+            mem.create("t.item", Map.of("name", "A!B", "qty", 1, "unit", 1.0));
+            jdbc.create("t.item", Map.of("name", "A!B", "qty", 1, "unit", 1.0));
+
+            List<List<Object>> domains = List.of(
+                    List.of(List.of("name", "like", "Item-%")),
+                    List.of(List.of("name", "ilike", "item-3")),
+                    List.of(List.of("name", "not like", "Item-_")),
+                    List.of(List.of("name", "not ilike", "item")),
+                    List.of(List.of("name", "like", "A!B")),
+                    List.of("&", List.of("name", "ilike", "ITEM"), List.of("qty", ">=", 4)));
+            for (List<Object> domain : domains) {
+                db.calls().clear();
+                eq("like matches memory " + domain,
+                        jdbc.search("t.item", domain), mem.search("t.item", domain));
+                List<FakeJdbc.SqlCall> queries = candidates(db);
+                size(queries, 1);
+                String sql = queries.get(0).sql();
+                isTrue("LIKE pushed with ESCAPE and bound pattern",
+                        sql.contains("LIKE ? ESCAPE '!'") || sql.contains("NOT LIKE ? ESCAPE '!'"));
+                isTrue("no LIMIT on LIKE superset", !sql.contains("LIMIT ?"));
+                isTrue("patterns are bound parameters", queries.get(0).params().stream()
+                        .anyMatch(p -> p instanceof String s
+                                && (s.contains("!") || s.contains("%") || s.contains("_"))));
+                isTrue("no whole-model row scan", db.calls().stream().noneMatch(c ->
+                        c.sql().startsWith("SELECT id, data FROM jodoo_record WHERE model=? ORDER BY id")));
+            }
+        }
+    }
+
     @Test("Given a JDBC store with hostile domain values; when I run a search with those values; then the executed SQL contains the hostile values only as bound parameters and the search returns no rows")
     public void hostileValuesRemainBoundParameters() throws Exception {
         RegistryManager mgr = manager();

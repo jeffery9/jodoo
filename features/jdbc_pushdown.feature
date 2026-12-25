@@ -19,6 +19,13 @@ Feature: JDBC prefix-domain query pushdown
     Then the candidate SQL has no LIMIT clause
     And the selected rows match an in-memory store
 
+  Scenario: LIKE and ILIKE predicates are pushed into bound JSONB WHERE clauses
+    Given a JDBC store with 40 items carrying text names
+    When I search with like, ilike, not like and escaped wildcard domains
+    Then the candidate SQL contains bound LIKE patterns with ESCAPE and no LIMIT
+    And no whole-model row scan is executed
+    And the results match an in-memory store
+
   Scenario: Hostile domain values stay bound parameters in pushed-down SQL
     Given a JDBC store with hostile domain values
     When I run a search with those values
