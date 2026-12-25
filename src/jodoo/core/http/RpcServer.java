@@ -174,6 +174,8 @@ public final class RpcServer {
 
     public String authMode() { return authMode; }
     public SessionStore sessions() { return sessions; }
+    /** Returns the authenticated session uid, null when authMode is none, or -1 when unauthorized. */
+    public Integer sessionUid(String cookie) { return authorize(null, cookie); }
     public BusService bus() { return bus; }
 
     /** Enables the notification bus, registering {@code bus.bus} in the active registry. */

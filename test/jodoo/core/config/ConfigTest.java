@@ -41,7 +41,7 @@ public class ConfigTest {
 
     @Test("known key set and environment name mapping are exact")
     public void keySetAndEnvNames() {
-        eq(JodooConfig.KEYS.size(), 40);
+        eq(JodooConfig.KEYS.size(), 44);
         eq(JodooConfig.envKey("server.port"), "JODOO_SERVER_PORT");
         eq(JodooConfig.envKey("worker.cronEnabled"), "JODOO_WORKER_CRONENABLED");
         throwsOf(IllegalArgumentException.class, () -> JodooConfig.envKey("server.other"));
@@ -115,7 +115,7 @@ public class ConfigTest {
     public void serializationRoundTrip() {
         JodooConfig cfg = JodooConfig.plain(source("server.port", "8081", "worker.maxPerKind", "5"));
         Properties p = cfg.toProperties();
-        eq(p.size(), 40);
+        eq(p.size(), 44);
         for (String name : p.stringPropertyNames()) isTrue(JodooConfig.KEYS.contains(name), name);
         JodooConfig again = JodooConfig.plain(p);
         eq(again.server().port(), 8081);

@@ -44,13 +44,19 @@ public final class WorkerSupervisor implements AutoCloseable {
     /** Supervises both worker roles plus an optional cross-worker registry sync service. */
     public WorkerSupervisor(JodooConfig config, RegistryManager manager, Store store,
                             RpcServer rpc, RegistrySync registrySync) {
+        this(config, manager, store, rpc, registrySync, null);
+    }
+
+    /** Like the full constructor, adding per-database dbfilter routing. */
+    public WorkerSupervisor(JodooConfig config, RegistryManager manager, Store store,
+                            RpcServer rpc, RegistrySync registrySync, DatabaseManager databases) {
         if (config == null || manager == null || store == null || rpc == null)
             throw new IllegalArgumentException("config, manager, store and rpc are required");
         this.registrySync = registrySync;
         this.cron = config.worker().enabled() ? new WorkerPool(manager, store, config.worker()) : null;
         this.http = config.server().httpEnabled()
-                ? (cron == null ? new JodooServer(rpc, config.server())
-                                : new JodooServer(rpc, config.server(), cron))
+                ? (cron == null ? new JodooServer(rpc, config.server(), null, databases)
+                                : new JodooServer(rpc, config.server(), cron, databases))
                 : null;
         if (http != null) roles.add(http);
         if (cron != null) roles.add(cron);

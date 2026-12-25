@@ -36,6 +36,7 @@ public final class JodooConfig {
             "server.tlsKeystore", "server.tlsKeystorePassword",
             "bus.enabled", "bus.port", "bus.maxConnections", "bus.maxFrameBytes",
             "bus.pingIntervalMillis", "bus.longPollTimeoutMillis",
+            "server.dbName", "server.dbFilter", "server.dbList", "database.maxDatabases",
             "worker.ownerId", "worker.instances", "worker.maxWorkers", "worker.maxPerKind",
             "worker.pollIntervalMillis",
             "worker.leaseMillis", "worker.maxAttempts", "worker.backoffBaseMillis",
@@ -128,6 +129,10 @@ public final class JodooConfig {
         p.setProperty("bus.maxFrameBytes", String.valueOf(server.busMaxFrameBytes()));
         p.setProperty("bus.pingIntervalMillis", String.valueOf(server.busPingIntervalMillis()));
         p.setProperty("bus.longPollTimeoutMillis", String.valueOf(server.busLongPollTimeoutMillis()));
+        p.setProperty("server.dbName", server.dbName());
+        p.setProperty("server.dbFilter", server.dbFilter());
+        p.setProperty("server.dbList", server.dbList());
+        p.setProperty("database.maxDatabases", String.valueOf(server.maxDatabases()));
         p.setProperty("worker.ownerId", worker.ownerId());
         p.setProperty("worker.instances", String.valueOf(worker.instances()));
         p.setProperty("worker.maxWorkers", String.valueOf(worker.maxWorkers()));
@@ -210,6 +215,10 @@ public final class JodooConfig {
                 .busMaxFrameBytes(intVal(merged, "bus.maxFrameBytes"))
                 .busPingIntervalMillis(longVal(merged, "bus.pingIntervalMillis"))
                 .busLongPollTimeoutMillis(longVal(merged, "bus.longPollTimeoutMillis"))
+                .dbName(str(merged, "server.dbName"))
+                .dbFilter(str(merged, "server.dbFilter"))
+                .dbList(str(merged, "server.dbList"))
+                .maxDatabases(intVal(merged, "database.maxDatabases"))
                 .build();
         WorkerConfig worker = WorkerConfig.builder()
                 .ownerId(str(merged, "worker.ownerId"))
@@ -253,7 +262,9 @@ public final class JodooConfig {
                 throw new IllegalArgumentException("unknown " + layer + " config key: " + name);
             String v = source.getProperty(name);
             boolean optional = "server.tlsKeystore".equals(name)
-                    || "server.tlsKeystorePassword".equals(name);
+                    || "server.tlsKeystorePassword".equals(name)
+                    || "server.dbName".equals(name)
+                    || "server.dbList".equals(name);
             if ((v == null || v.isBlank()) && !optional)
                 throw new IllegalArgumentException("blank " + layer + " config value for: " + name);
             out.setProperty(name, v == null ? "" : v.trim());

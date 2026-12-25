@@ -56,10 +56,10 @@ public class ConfigurationBddTest {
         return p;
     }
 
-    @Test("Given a configuration loader; when I resolve pure defaults; then all 40 keys are present and match the builder defaults")
+    @Test("Given a configuration loader; when I resolve pure defaults; then all 44 keys are present and match the builder defaults")
     public void defaultsMatchBuilders() {
         JodooConfig cfg = JodooConfig.defaults();
-        eq(cfg.toProperties().size(), 40);
+        eq(cfg.toProperties().size(), 44);
         eq(cfg.server().host(), ServerConfig.DEFAULT_HOST);
         eq(cfg.server().port(), ServerConfig.DEFAULT_PORT);
         numEq(cfg.server().maxConnections(), ServerConfig.DEFAULT_MAX_CONNECTIONS);

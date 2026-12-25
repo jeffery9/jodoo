@@ -41,6 +41,10 @@ public final class ServerConfig {
     private final int busMaxFrameBytes;
     private final long busPingIntervalMillis;
     private final long busLongPollTimeoutMillis;
+    private final String dbName;
+    private final String dbFilter;
+    private final String dbList;
+    private final int maxDatabases;
 
     private ServerConfig(Builder b) { this.host = b.host; this.port = b.port; this.maxConnections = b.maxConnections;
         this.maxRequests = b.maxRequests; this.permitWaitMillis = b.permitWaitMillis;
@@ -53,7 +57,9 @@ public final class ServerConfig {
         this.busEnabled = b.busEnabled; this.busPort = b.busPort;
         this.busMaxConnections = b.busMaxConnections; this.busMaxFrameBytes = b.busMaxFrameBytes;
         this.busPingIntervalMillis = b.busPingIntervalMillis;
-        this.busLongPollTimeoutMillis = b.busLongPollTimeoutMillis; }
+        this.busLongPollTimeoutMillis = b.busLongPollTimeoutMillis;
+        this.dbName = b.dbName; this.dbFilter = b.dbFilter;
+        this.dbList = b.dbList; this.maxDatabases = b.maxDatabases; }
 
     public static ServerConfig defaults() { return new Builder().build(); }
     public static Builder builder() { return new Builder(); }
@@ -80,6 +86,10 @@ public final class ServerConfig {
     public int busMaxFrameBytes() { return busMaxFrameBytes; }
     public long busPingIntervalMillis() { return busPingIntervalMillis; }
     public long busLongPollTimeoutMillis() { return busLongPollTimeoutMillis; }
+    public String dbName() { return dbName; }
+    public String dbFilter() { return dbFilter; }
+    public String dbList() { return dbList; }
+    public int maxDatabases() { return maxDatabases; }
 
     public Builder toBuilder() {
         return new Builder().host(host).port(port).maxConnections(maxConnections)
@@ -91,7 +101,8 @@ public final class ServerConfig {
                 .tlsKeystorePassword(tlsKeystorePassword)
                 .busEnabled(busEnabled).busPort(busPort).busMaxConnections(busMaxConnections)
                 .busMaxFrameBytes(busMaxFrameBytes).busPingIntervalMillis(busPingIntervalMillis)
-                .busLongPollTimeoutMillis(busLongPollTimeoutMillis);
+                .busLongPollTimeoutMillis(busLongPollTimeoutMillis)
+                .dbName(dbName).dbFilter(dbFilter).dbList(dbList).maxDatabases(maxDatabases);
     }
 
     public static final class Builder {
@@ -117,6 +128,10 @@ public final class ServerConfig {
         private int busMaxFrameBytes = DEFAULT_BUS_MAX_FRAME_BYTES;
         private long busPingIntervalMillis = DEFAULT_BUS_PING_INTERVAL_MILLIS;
         private long busLongPollTimeoutMillis = DEFAULT_BUS_LONGPOLL_TIMEOUT_MILLIS;
+        private String dbName = "";
+        private String dbFilter = "^.*$";
+        private String dbList = "";
+        private int maxDatabases = 16;
 
         public Builder host(String v) { host = v; return this; }
         public Builder port(int v) { port = v; return this; }
@@ -140,6 +155,10 @@ public final class ServerConfig {
         public Builder busMaxFrameBytes(int v) { busMaxFrameBytes = v; return this; }
         public Builder busPingIntervalMillis(long v) { busPingIntervalMillis = v; return this; }
         public Builder busLongPollTimeoutMillis(long v) { busLongPollTimeoutMillis = v; return this; }
+        public Builder dbName(String v) { dbName = v; return this; }
+        public Builder dbFilter(String v) { dbFilter = v; return this; }
+        public Builder dbList(String v) { dbList = v; return this; }
+        public Builder maxDatabases(int v) { maxDatabases = v; return this; }
 
         public ServerConfig build() {
             if (host == null || host.isBlank()) throw new IllegalArgumentException("host must not be blank");
@@ -155,6 +174,17 @@ public final class ServerConfig {
             if (tlsEnabled && (tlsKeystore == null || tlsKeystore.isBlank()))
                 throw new IllegalArgumentException("tlsKeystore is required when tlsEnabled");
             if (busPort < 0 || busPort > 65535) throw new IllegalArgumentException("invalid busPort: " + busPort);
+            if (dbName != null && !dbName.isBlank() && !dbName.matches("[a-z][a-z0-9_]{0,62}"))
+                throw new IllegalArgumentException("invalid dbName: " + dbName);
+            if (dbFilter == null || dbFilter.length() > 256 || dbFilter.contains("(?")
+                    || dbFilter.contains("\\"))
+                throw new IllegalArgumentException("invalid dbFilter: " + dbFilter);
+            try { java.util.regex.Pattern.compile(dbFilter); }
+            catch (java.util.regex.PatternSyntaxException e) {
+                throw new IllegalArgumentException("invalid dbFilter: " + e.getMessage());
+            }
+            if (maxDatabases < 1 || maxDatabases > 256)
+                throw new IllegalArgumentException("invalid maxDatabases: " + maxDatabases);
             if (busMaxConnections < 1 || busMaxFrameBytes < 64)
                 throw new IllegalArgumentException("bus connection and frame limits are too small");
             if (busPingIntervalMillis < 1_000 || busLongPollTimeoutMillis < 0)

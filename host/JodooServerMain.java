@@ -6,6 +6,8 @@ import jodoo.core.http.RpcServer;
 import jodoo.core.store.Store;
 import jodoo.core.config.JodooConfig;
 import jodoo.core.config.RegistrySyncConfig;
+import jodoo.core.db.DatabaseCatalog;
+import jodoo.core.http.DatabaseManager;
 import jodoo.core.ir.AclService;
 import jodoo.core.module.AddonPackage;
 import jodoo.core.module.ModuleManager;
@@ -108,6 +110,24 @@ public final class JodooServerMain {
                 continue;
             }
             if (arg.startsWith("--jdbc-password=")) { jdbcPassword = arg.substring("--jdbc-password=".length()); continue; }
+            if ("--db-name".equals(arg)) {
+                if (++i >= args.length) throw new IllegalArgumentException("--db-name requires a name");
+                System.setProperty("server.dbName", args[i]);
+                continue;
+            }
+            if (arg.startsWith("--db-name=")) { System.setProperty("server.dbName", arg.substring("--db-name=".length())); continue; }
+            if ("--db-filter".equals(arg)) {
+                if (++i >= args.length) throw new IllegalArgumentException("--db-filter requires a regex");
+                System.setProperty("server.dbFilter", args[i]);
+                continue;
+            }
+            if (arg.startsWith("--db-filter=")) { System.setProperty("server.dbFilter", arg.substring("--db-filter=".length())); continue; }
+            if ("--db-list".equals(arg)) {
+                if (++i >= args.length) throw new IllegalArgumentException("--db-list requires a comma-separated list");
+                System.setProperty("server.dbList", args[i]);
+                continue;
+            }
+            if (arg.startsWith("--db-list=")) { System.setProperty("server.dbList", arg.substring("--db-list=".length())); continue; }
             if ("--set".equals(arg)) {
                 if (++i >= args.length) throw new IllegalArgumentException("--set requires key=value");
                 set(args[i]);
@@ -157,7 +177,12 @@ public final class JodooServerMain {
         AclService acl = new AclService();
         WebApp webApp = new WebApp(manager, store, modules, acl);
         RpcServer rpc = new RpcServer(manager, store, modules, true, true, true, sync, acl, webApp);
-        WorkerSupervisor supervisor = new WorkerSupervisor(config, manager, store, rpc, sync);
+        DbSettings db = new DbSettings(config, effectiveJdbcUrl, effectiveJdbcUser,
+                effectiveJdbcPassword, storeDir);
+        DatabaseManager databases = db.active
+                ? databases(db, poolConfig.build(), manager, store, modules, acl, rpc)
+                : null;
+        WorkerSupervisor supervisor = new WorkerSupervisor(config, manager, store, rpc, sync, databases);
         Runtime.getRuntime().addShutdownHook(new Thread(supervisor::stop, "jodoo-shutdown"));
 
         supervisor.start();
@@ -182,6 +207,67 @@ public final class JodooServerMain {
         System.out.flush();
 
         new CountDownLatch(1).await();
+    }
+
+    private record DbSettings(boolean active, String pinned, String filter,
+                              String list, int maxDatabases,
+                              String jdbcUrl, String jdbcUser, String jdbcPassword,
+                              String storeDir) {
+        DbSettings(JodooConfig config, String jdbcUrl, String jdbcUser,
+                   String jdbcPassword, String storeDir) {
+            this(!config.server().dbName().isBlank() || !"^.*$".equals(config.server().dbFilter())
+                    || !config.server().dbList().isBlank(),
+                    config.server().dbName(), config.server().dbFilter(),
+                    config.server().dbList(), config.server().maxDatabases(),
+                    jdbcUrl, jdbcUser, jdbcPassword, storeDir);
+        }
+    }
+
+    private static DatabaseManager databases(DbSettings db, PoolConfig poolConfig,
+                                             RegistryManager manager, Store store,
+                                             ModuleManager modules, AclService acl, RpcServer rpc) {
+        DatabaseCatalog catalog = db.jdbcUrl() == null
+                ? new DatabaseCatalog.Memory(initialDbNames(db))
+                : new DatabaseCatalog.Jdbc(new ConnectionPool(db.jdbcUrl(),
+                        db.jdbcUser() == null ? "" : db.jdbcUser(),
+                        db.jdbcPassword() == null ? "" : db.jdbcPassword(), poolConfig));
+        return new DatabaseManager(catalog, db.filter(), db.pinned(), db.list(), db.maxDatabases(),
+                name -> {
+                    if (db.pinned().equals(name))
+                        return new DatabaseManager.Holder(name, store, manager, modules, acl, rpc);
+                    Store dbStore = dbStore(name, db, poolConfig);
+                    RegistryManager dbMgr = RegistryPresets.withResModels(WorkerDefs.defs());
+                    new jodoo.core.meta.MetaAdmin(dbMgr, dbStore,
+                            jodoo.core.orm.EnvRecordOps.factory(dbMgr, dbStore));
+                    ModuleManager dbModules = new ModuleManager(dbMgr, dbStore);
+                    WebBackend.installAuto(dbModules);
+                    AddonPackage.registerAll(dbModules);
+                    dbModules.restore(dbStore);
+                    AclService dbAcl = new AclService();
+                    WebApp dbWeb = new WebApp(dbMgr, dbStore, dbModules, dbAcl);
+                    RpcServer dbRpc = new RpcServer(dbMgr, dbStore, dbModules, true, true, true,
+                            null, dbAcl, dbWeb);
+                    return new DatabaseManager.Holder(name, dbStore, dbMgr, dbModules, dbAcl, dbRpc);
+                }, c -> null, c -> null);
+    }
+
+    private static String[] initialDbNames(DbSettings db) {
+        if (!db.list().isBlank()) return db.list().split(",");
+        return new String[] { db.pinned().isEmpty() ? "default" : db.pinned() };
+    }
+
+    private static Store dbStore(String name, DbSettings db, PoolConfig poolConfig) {
+        if (db.jdbcUrl() != null) {
+            ConnectionPool pool = new ConnectionPool(DatabaseCatalog.jdbcUrlFor(db.jdbcUrl(), name),
+                    db.jdbcUser() == null ? "" : db.jdbcUser(),
+                    db.jdbcPassword() == null ? "" : db.jdbcPassword(), poolConfig);
+            return new JdbcStore(pool);
+        }
+        if (db.storeDir() != null) {
+            try { return new FileStore(Path.of(db.storeDir(), name)); }
+            catch (IOException e) { throw new java.io.UncheckedIOException(e); }
+        }
+        return new MemoryStore();
     }
 
     private static void printCheck(JodooConfig config, RegistryManager manager) {
@@ -236,7 +322,7 @@ public final class JodooServerMain {
                   --jdbc-url <url>       Share a JDBC database Store (e.g. PostgreSQL)
                   --jdbc-user <user>     JDBC user (or JODOO_JDBC_USER)
                   --jdbc-password <pwd>  JDBC password (or JODOO_JDBC_PASSWORD)
-                  --set <key=value>      Override one of the 29 JodooConfig keys (highest precedence)
+                  --set <key=value>      Override one of the 44 JodooConfig keys (highest precedence)
                   --check                Print effective configuration and roles, then exit
                   --no-compile           Skip javac of src/ (script option)
                   -h, --help             Show this help

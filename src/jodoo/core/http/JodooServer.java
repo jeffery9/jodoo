@@ -52,6 +52,7 @@ public final class JodooServer implements WorkerRole {
     public enum State { NEW, RUNNING, DRAINING, STOPPED }
 
     private final RpcServer rpc;
+    private final DatabaseManager databases;
     private final ServerConfig config;
     private final WorkerControl worker;
     private final WorkerAdmin workerAdmin;
@@ -77,6 +78,12 @@ public final class JodooServer implements WorkerRole {
 
     /** Attaches a worker or worker pool whose lifecycle is started and drained with the server. */
     public JodooServer(RpcServer rpc, ServerConfig config, WorkerControl worker) {
+        this(rpc, config, worker, null);
+    }
+
+    /** Like the worker constructor, adding per-database dbfilter routing (R19/R20). */
+    public JodooServer(RpcServer rpc, ServerConfig config, WorkerControl worker,
+                       DatabaseManager databases) {
         if (rpc == null || config == null) throw new IllegalArgumentException("rpc and config are required");
         this.rpc = rpc.withAuth("user".equals(config.authMode())
                 ? new SessionStore(config.sessionTimeoutMillis(), config.tlsEnabled()) : null,
@@ -85,6 +92,14 @@ public final class JodooServer implements WorkerRole {
             this.rpc.enableBus();
             this.rpc.withBusLongPollTimeout(config.busLongPollTimeoutMillis());
         }
+        this.databases = databases;
+        if (databases != null) databases.withSessionAccess(
+                cookie -> {
+                    SessionStore.Session s = this.rpc.sessions() == null ? null
+                            : this.rpc.sessions().get(SessionStore.sessionId(cookie));
+                    return s == null ? null : String.valueOf(s.context().get("db"));
+                },
+                this.rpc::sessionUid);
         this.config = config;
         this.worker = worker;
         this.workerAdmin = worker == null ? null : new WorkerAdmin(worker);
@@ -292,10 +307,10 @@ public final class JodooServer implements WorkerRole {
                             ? readBody(ex, responded) : null;
                     if (body == null && !responded.get()) {
                         // GET/HEAD or an already-rejected oversized POST body.
-                        reply(ex, responded, rpc.handleWeb(
+                        reply(ex, responded, web(
                                 ex.getRequestMethod(), path, ex.getRequestURI().getRawQuery(), null, cookie));
                     } else if (body != null) {
-                        reply(ex, responded, rpc.handleWeb(
+                        reply(ex, responded, web(
                                 ex.getRequestMethod(), path, ex.getRequestURI().getRawQuery(), body, cookie));
                     }
                     return;
@@ -332,7 +347,7 @@ public final class JodooServer implements WorkerRole {
                     // Soft request cancellation is disabled; admission permits still bound concurrency.
                     try {
                         RpcServer.Reply r = path.equals("/jsonrpc")
-                                ? rpc.handleJsonRpc(body, cookie) : admin(body, cookie);
+                                ? jsonRpc(body, cookie) : admin(body, cookie);
                         reply(ex, responded, r);
                     } catch (Exception e) {
                         failed.incrementAndGet();
@@ -340,7 +355,7 @@ public final class JodooServer implements WorkerRole {
                     }
                 } else {
                     Callable<RpcServer.Reply> task = path.equals("/jsonrpc")
-                            ? () -> rpc.handleJsonRpc(body, cookie) : () -> admin(body, cookie);
+                            ? () -> jsonRpc(body, cookie) : () -> admin(body, cookie);
                     Future<RpcServer.Reply> future = dispatchPool.submit(task);
                     try {
                         RpcServer.Reply reply = future.get(config.requestTimeoutMillis(), TimeUnit.MILLISECONDS);
@@ -393,7 +408,25 @@ public final class JodooServer implements WorkerRole {
         };
     }
 
+    private RpcServer.Reply web(String method, String path, String query, String body, String cookie) {
+        if (databases == null) return rpc.handleWeb(method, path, query, body, cookie);
+        return databases.dispatch(method, path, query, body, cookie,
+                target -> target.handleWeb(method, path, query, body, cookie));
+    }
+
+    private RpcServer.Reply jsonRpc(String body, String cookie) {
+        if (databases == null) return rpc.handleJsonRpc(body, cookie);
+        return databases.dispatch("POST", "/jsonrpc", null, body, cookie,
+                target -> target.handleJsonRpc(body, cookie));
+    }
+
     private RpcServer.Reply admin(String body, String cookie) {
+        if (databases == null) return admin(body, cookie, rpc);
+        return databases.dispatch("POST", "/admin", null, body, cookie,
+                target -> admin(body, cookie, target));
+    }
+
+    private RpcServer.Reply admin(String body, String cookie, RpcServer target) {
         if ("user".equals(config.authMode())) {
             SessionStore.Session s = rpc.sessions() == null ? null
                     : rpc.sessions().get(SessionStore.sessionId(cookie));
@@ -423,7 +456,7 @@ public final class JodooServer implements WorkerRole {
                 return new RpcServer.Reply(400, Json.stringify(Map.of("error", String.valueOf(e.getMessage()))));
             }
         }
-        return rpc.handleAdmin(body, cookie);
+        return target.handleAdmin(body, cookie);
     }
 
     private String readBody(HttpExchange ex, AtomicBoolean responded) throws IOException {
