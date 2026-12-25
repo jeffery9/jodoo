@@ -29,7 +29,14 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class ServerActionCode {
     private static final int MAX_STEPS = 10_000;
     private static final int MAX_LOOP_ITERATIONS = 1_000;
-    private static final Map<String, List<Stmt>> CACHE = new ConcurrentHashMap<>();
+    private static final int MAX_CACHE = 256;
+    private static final int MAX_CALL_DEPTH = 8;
+    private static final Map<String, List<Stmt>> CACHE =
+            new java.util.LinkedHashMap<>(16, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<String, List<Stmt>> eldest) {
+                    return size() > MAX_CACHE;
+                }
+            };
 
     private ServerActionCode() {}
 
@@ -68,6 +75,24 @@ public final class ServerActionCode {
                 Set<String> scoped = new java.util.HashSet<>(declared);
                 scoped.add(loop.variable());
                 checkVars(loop.body(), scoped);
+            } else if (s instanceof While w) {
+                checkExprVars(w.condition(), declared);
+                checkVars(w.body(), new java.util.HashSet<>(declared));
+            } else if (s instanceof Def d) {
+                if (d.name() == null || !d.name().matches("[a-z_][a-z0-9_]*")
+                        || BUILTINS.contains(d.name()))
+                    throw new IllegalArgumentException("invalid function name: " + d.name());
+                Set<String> scoped = new java.util.HashSet<>(declared);
+                scoped.add(d.name());
+                scoped.addAll(d.params());
+                checkVars(d.body(), scoped);
+                declared.add(d.name());
+            } else if (s instanceof Try t) {
+                // Guarded statements are validated at execution time so except can handle
+                // runtime validation errors; ACL and neutralization errors are never caught.
+                Set<String> scoped = new java.util.HashSet<>(declared);
+                if (t.exceptVar() != null) scoped.add(t.exceptVar());
+                checkVars(t.handler(), scoped);
             }
         }
     }
@@ -88,7 +113,11 @@ public final class ServerActionCode {
             checkExprVars(u.operand(), declared);
         } else if (e instanceof Binary b) {
             checkExprVars(b.left(), declared);
-            checkExprVars(b.right(), declared);
+            // Short-circuit constants make the right operand unreachable, matching eval(Binary).
+            boolean skipRight = b.left() instanceof Lit l
+                    && (("and".equals(b.op()) && !Values.bool(l.value()))
+                        || ("or".equals(b.op()) && Values.bool(l.value())));
+            if (!skipRight) checkExprVars(b.right(), declared);
         } else if (e instanceof Member m) {
             checkExprVars(m.target(), declared);
         } else if (e instanceof Index idx) {
@@ -102,7 +131,8 @@ public final class ServerActionCode {
 
     /** Parses and executes a server action code block, returning its return value or log summary. */
     public static Object execute(Env env, String code, ServerActionContext ctx) throws Exception {
-        List<Stmt> program = CACHE.computeIfAbsent(code, ServerActionCode::parse);
+        List<Stmt> program;
+        synchronized (CACHE) { program = CACHE.computeIfAbsent(code, ServerActionCode::parse); }
         String modelName = ctx.model();
         Eval eval = new Eval(env, ctx, modelName);
         Object result = eval.run(program);
@@ -122,14 +152,19 @@ public final class ServerActionCode {
     private record Call(Expr target, List<Expr> args) implements Expr {}
     private record Index(Expr target, Expr key) implements Expr {}
 
-    private sealed interface Stmt permits Assign, ExprStmt, If, For, Return, Pass {}
+    private sealed interface Stmt permits Assign, ExprStmt, If, For, While, Def, Try, Return, Pass {}
     private record Assign(Expr target, Expr value) implements Stmt {}
     private record ExprStmt(Expr expr) implements Stmt {}
     private record If(List<Branch> branches, List<Stmt> otherwise) implements Stmt {}
     private record Branch(Expr condition, List<Stmt> body) {}
     private record For(String variable, Expr iterable, List<Stmt> body) implements Stmt {}
+    private record While(Expr condition, List<Stmt> body) implements Stmt {}
+    private record Def(String name, List<String> params, List<Stmt> body) implements Stmt {}
+    private record Try(List<Stmt> body, String exceptVar, List<Stmt> handler) implements Stmt {}
     private record Return(Expr value) implements Stmt {}
     private record Pass() implements Stmt {}
+    private record FunctionValue(String name, List<String> params, List<Stmt> body,
+                                 Map<String, Object> closure) {}
 
     // ---------- Line and token model ----------
 
@@ -194,7 +229,7 @@ public final class ServerActionCode {
         return line;
     }
 
-    private static List<String> tokenize(String src, int lineNo) {
+    static List<String> tokenize(String src, int lineNo) {
         List<String> out = new ArrayList<>();
         int i = 0;
         while (i < src.length()) {
@@ -324,6 +359,54 @@ public final class ServerActionCode {
             Expr iterable = p.parseOr();
             expectColon(p, lineNo);
             return new For(variable, iterable, requireBody(block(c, indent + 4), lineNo));
+        }
+        if (head.equals("ID:while")) {
+            ExprParser p = new ExprParser(t, 1, lineNo);
+            Expr cond = p.parseOr();
+            expectColon(p, lineNo);
+            return new While(cond, requireBody(block(c, indent + 4), lineNo));
+        }
+        if (head.equals("ID:def")) {
+            String name = t.size() > 1 && t.get(1).startsWith("ID:") ? t.get(1).substring(3) : null;
+            if (name == null || t.size() < 4 || !t.get(2).equals("("))
+                fail(lineNo, "expected 'def <name>(<params>):'");
+            List<String> params = new ArrayList<>();
+            int i = 3;
+            while (i < t.size() && !t.get(i).equals(")")) {
+                String tok = t.get(i++);
+                if (!tok.startsWith("ID:"))
+                    fail(lineNo, "invalid parameter: " + tok);
+                params.add(tok.substring(3));
+                if (i < t.size() && t.get(i).equals(",")) i++;
+                else break;
+            }
+            if (i >= t.size() || !t.get(i).equals(")"))
+                fail(lineNo, "expected ')' in function declaration");
+            expectColon(new ExprParser(t, i + 1, lineNo), lineNo);
+            return new Def(name, List.copyOf(params), requireBody(block(c, indent + 4), lineNo));
+        }
+        if (head.equals("ID:try")) {
+            expectColon(new ExprParser(t, 1, lineNo), lineNo);
+            List<Stmt> body = requireBody(block(c, indent + 4), lineNo);
+            String exceptVar = null;
+            List<Stmt> handler = List.of();
+            if (c.peek() != null && c.peek().indent() == indent
+                    && c.peek().tokens().get(0).equals("ID:except")) {
+                Line next = c.peek();
+                c.pos++;
+                List<String> nt = next.tokens();
+                int from = 1;
+                if (nt.size() > 2 && nt.get(1).equals("ID:as") && nt.get(2).startsWith("ID:")) {
+                    exceptVar = nt.get(2).substring(3);
+                    from = 3;
+                } else if (nt.size() > 2 && nt.get(1).startsWith("ID:") && nt.get(2).equals("ID:as")) {
+                    exceptVar = nt.get(1).substring(3);
+                    from = 3;
+                }
+                expectColon(new ExprParser(nt, from, next.number()), next.number());
+                handler = requireBody(block(c, indent + 4), next.number());
+            }
+            return new Try(body, exceptVar, handler);
         }
         int eq = assignmentAt(t);
         if (eq > 0) {
@@ -646,6 +729,10 @@ public final class ServerActionCode {
         final List<String> logs = new ArrayList<>();
         final Map<String, Object> vars = new LinkedHashMap<>();
         int steps;
+        Eval parent;
+        int depth;
+
+        int tick() { return parent == null ? ++steps : parent.tick(); }
 
         Eval(Env env, ServerActionContext ctx, String modelName) {
             this.env = env; this.ctx = ctx;
@@ -692,7 +779,7 @@ public final class ServerActionCode {
 
         private Object execAll(List<Stmt> stmts) throws Exception {
             for (Stmt s : stmts) {
-                if (++steps > MAX_STEPS)
+                if (tick() > MAX_STEPS)
                     throw new IllegalArgumentException("server action code step limit exceeded");
                 Object signal = exec(s);
                 if (signal != NO_RETURN) return signal;
@@ -740,13 +827,38 @@ public final class ServerActionCode {
                 for (Object item : toIterable(iterable)) {
                     if (++iterations > MAX_LOOP_ITERATIONS)
                         throw new IllegalArgumentException("server action code loop limit exceeded");
-                    if (++steps > MAX_STEPS)
+                    if (tick() > MAX_STEPS)
                         throw new IllegalArgumentException("server action code step limit exceeded");
                     vars.put(loop.variable(), item);
                     Object signal = execAll(loop.body());
                     if (signal != NO_RETURN) return signal;
                 }
                 return NO_RETURN;
+            }
+            if (s instanceof While w) {
+                int iterations = 0;
+                while (Values.bool(eval(w.condition()))) {
+                    if (++iterations > MAX_LOOP_ITERATIONS)
+                        throw new IllegalArgumentException("server action code loop limit exceeded");
+                    if (tick() > MAX_STEPS)
+                        throw new IllegalArgumentException("server action code step limit exceeded");
+                    Object signal = execAll(w.body());
+                    if (signal != NO_RETURN) return signal;
+                }
+                return NO_RETURN;
+            }
+            if (s instanceof Def d) {
+                vars.put(d.name(), new FunctionValue(d.name(), d.params(), d.body(),
+                        new LinkedHashMap<>(vars)));
+                return NO_RETURN;
+            }
+            if (s instanceof Try t) {
+                try { return execAll(t.body()); }
+                catch (IllegalArgumentException e) {
+                    if (e.getMessage() != null && e.getMessage().contains("limit exceeded")) throw e;
+                    if (t.exceptVar() != null) vars.put(t.exceptVar(), e.getMessage());
+                    return execAll(t.handler());
+                }
             }
             throw new IllegalStateException("unknown statement: " + s);
         }
@@ -774,6 +886,14 @@ public final class ServerActionCode {
                 return -Values.num(eval(u.operand()));
             }
             if (e instanceof Binary b) {
+                if ("or".equals(b.op())) {
+                    Object a = eval(b.left());
+                    return Values.bool(a) ? a : eval(b.right());
+                }
+                if ("and".equals(b.op())) {
+                    Object a = eval(b.left());
+                    return Values.bool(a) ? eval(b.right()) : a;
+                }
                 Object a = eval(b.left()), c = eval(b.right());
                 return switch (b.op()) {
                     case "or" -> Values.bool(a) ? a : c;
@@ -810,6 +930,21 @@ public final class ServerActionCode {
             }
             if (target instanceof Var v && vars.get(v.name()) instanceof java.util.function.Supplier<?> sup) {
                 return sup.get();
+            }
+            if (target instanceof Var v && vars.get(v.name()) instanceof FunctionValue fn) {
+                if (args.size() != fn.params().size())
+                    throw new IllegalArgumentException("function " + fn.name() + " expects "
+                            + fn.params().size() + " arguments");
+                if (depth >= MAX_CALL_DEPTH)
+                    throw new IllegalArgumentException("server action call depth limit exceeded");
+                Eval child = new Eval(env, ctx, vars.get("model") instanceof ModelApi m ? m.name() : null);
+                child.parent = this;
+                child.depth = depth + 1;
+                child.vars.putAll(fn.closure());
+                for (int i = 0; i < fn.params().size(); i++)
+                    child.vars.put(fn.params().get(i), args.get(i));
+                Object out = child.execAll(fn.body());
+                return out == NO_RETURN ? null : out;
             }
             Object receiver = target instanceof Member m ? eval(m.target()) : eval(target);
             String name = target instanceof Member m ? m.name() : null;

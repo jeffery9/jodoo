@@ -30,8 +30,10 @@ import java.util.regex.Pattern;
  */
 public final class ServerActionService {
     private static final Set<String> STATES = Set.of("code", "object", "formula", "multi", "email");
-    private static final Pattern HANDLER_NAME =
+    static final Pattern HANDLER_NAME =
             Pattern.compile("[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*");
+
+    static { ServerActionLanguage.installDefaults(); }
 
     private ServerActionService() {}
 
@@ -72,11 +74,15 @@ public final class ServerActionService {
                     String code = str(row.get("code"));
                     if (code == null || code.isBlank())
                         throw new IllegalArgumentException("server action code is required");
-                    jodoo.core.meta.ServerActionHandler handler = env.reg.serverActions.get(code);
-                    if (handler != null) yield handler.execute(ctx);
-                    if (HANDLER_NAME.matcher(code).matches())
-                        throw new IllegalArgumentException("unknown server action handler: " + code);
-                    yield ServerActionCode.execute(env, code, ctx);
+                    String lang = str(row.get("code_lang"));
+                    String effective = lang == null || lang.isBlank() || "jodoo-script".equals(lang)
+                            ? (env.reg.serverActions.containsKey(code)
+                                || HANDLER_NAME.matcher(code).matches() ? "java-handler" : "jodoo-script")
+                            : lang;
+                    ServerActionLanguage language = ServerActionLanguage.get(effective);
+                    if (language == null)
+                        throw new IllegalArgumentException("unknown server action language: " + effective);
+                    yield language.execute(env, code, ctx);
                 }
                 case "object" -> {
                     String method = str(row.get("method"));
@@ -131,8 +137,19 @@ public final class ServerActionService {
                 String code = str(merged.get("code"));
                 if (code == null || code.isBlank())
                     throw new IllegalArgumentException("server action code is required");
-                if (!HANDLER_NAME.matcher(code).matches()) {
-                    try { ServerActionCode.validate(code); }
+                String lang = str(merged.get("code_lang"));
+                if (lang != null && ServerActionLanguage.get(lang) == null)
+                    throw new IllegalArgumentException("unknown server action language: " + lang);
+                boolean legacyHandler = lang == null || lang.isBlank() || "jodoo-script".equals(lang);
+                if (legacyHandler) {
+                    if (!HANDLER_NAME.matcher(code).matches()) {
+                        try { ServerActionCode.validate(code); }
+                        catch (IllegalArgumentException e) {
+                            throw new IllegalArgumentException("invalid server action code: " + e.getMessage());
+                        }
+                    }
+                } else {
+                    try { ServerActionLanguage.get(lang).validate(code); }
                     catch (IllegalArgumentException e) {
                         throw new IllegalArgumentException("invalid server action code: " + e.getMessage());
                     }
