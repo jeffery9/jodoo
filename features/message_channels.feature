@@ -20,3 +20,14 @@ Feature: External message channels and multi-channel delivery
     When a superuser sends an envelope or ingests an inbound callback
     Then both are blocked by the shared neutralization choke point
     And local ORM reads and writes remain available
+
+  Scenario: Concrete SMTP and HTTP gateway adapters work against loopback endpoints
+    Given opt-in SMTP email and HMAC-signed SMS/webhook channels pointed at loopback servers
+    When I send an email and an SMS and ingest a signed inbound webhook
+    Then the loopback servers receive the exact payloads and the inbound router sees the normalized message
+    And channel descriptors never expose credentials or headers
+
+  Scenario: Neutralization stops concrete adapters before any socket is opened
+    Given opt-in SMTP email and HTTP gateway channels on a neutralized database
+    When I send or ingest through those adapters
+    Then both fail before connecting and the loopback servers record zero requests
