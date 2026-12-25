@@ -506,6 +506,8 @@
     setAppDrawer(open) {
       const layout = this.cfg.document.querySelector(".o_web_client");
       if (layout) layout.classList.toggle("o_app_drawer_open", !!open);
+      const toggle = this.$("apps-toggle");
+      if (toggle) toggle.setAttribute("aria-expanded", !!open ? "true" : "false");
     }
 
     setFormMode(mode) {

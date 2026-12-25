@@ -2025,7 +2025,8 @@ public class WebClientBddTest {
         String shell = get("/web", null).body();
         isTrue(shell.contains("id=\"crumb\" class=\"crumb o_breadcrumb o_menu_brand\""),
                 "navbar must expose Odoo's o_menu_brand active application title");
-        isTrue(shell.contains("o_app_switcher_dots") && shell.contains("id=\"nav\""),
+        isTrue(shell.contains("o_app_switcher_dots") && shell.contains("id=\"nav\"")
+                && shell.contains("aria-controls=\"apps\""),
                 "navbar must keep the nine-dot switcher and menu sections");
         String chrome = get("/web/runtime/chrome.js", null).body();
         for (String token : List.of("o_app_drawer_search", "app-search", "filteredApps()",

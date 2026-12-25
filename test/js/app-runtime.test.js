@@ -148,12 +148,14 @@ test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets 
 
   h.byId("apps-toggle").click();
   assert.ok(doc.querySelector(".o_web_client.o_app_drawer_open"));
+  assert.equal(h.byId("apps-toggle").getAttribute("aria-expanded"), "true");
   assert.equal(h.byId("apps").querySelector("button[data-menu]"), null,
     "app switcher must open the app drawer without popping up the app menu");
   assert.ok(doc.querySelector(".o_main_navbar > #nav.o_menu_sections_list"));
   h.byId("nav").querySelector('button[data-menu="1"]').click();
   await h.settle();
   assert.equal(doc.querySelector(".o_web_client.o_app_drawer_open"), null);
+  assert.equal(h.byId("apps-toggle").getAttribute("aria-expanded"), "false");
   assert.equal(h.byId("crumb").textContent, "Web",
     "navbar must show the active application, not the action title");
   assert.ok(h.byId("nav").querySelector('button[data-menu="1"].active[aria-current="page"]'),
