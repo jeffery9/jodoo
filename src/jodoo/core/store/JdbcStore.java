@@ -598,6 +598,22 @@ public final class JdbcStore implements Store {
         Object expected = leaf.expected();
         if (!validField(field)) return null;
         if ("always".equals(op)) return new PredicateSql("1=1", List.of());
+        if ("geo_bbox".equals(op)) {
+            jodoo.core.geo.GeoGeometry.Bbox b = jodoo.core.geo.GeoGeometry.Bbox.from(expected);
+            String p = field + "__";
+            String where = "((data::jsonb -> ?) IS NULL OR ("
+                    + "(data::jsonb ->> ?)::double precision <= ? AND "
+                    + "(data::jsonb ->> ?)::double precision <= ? AND "
+                    + "(data::jsonb ->> ?)::double precision >= ? AND "
+                    + "(data::jsonb ->> ?)::double precision >= ?))";
+            List<Object> params = new ArrayList<>();
+            params.add(p + "minx");
+            params.add(p + "minx"); params.add(b.maxX());
+            params.add(p + "miny"); params.add(b.maxY());
+            params.add(p + "maxx"); params.add(b.minX());
+            params.add(p + "maxy"); params.add(b.minY());
+            return new PredicateSql(where, params);
+        }
         if ("=".equals(op) || "==".equals(op)) {
             return eqSql(field, Store.indexKey(expected));
         }

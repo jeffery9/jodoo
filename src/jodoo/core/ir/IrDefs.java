@@ -33,7 +33,7 @@ public final class IrDefs {
 
     /** Odoo 19 view modes; 'tree' is retained as the legacy alias of 'list'. */
     public static final List<String> VIEW_TYPES = List.of(
-            "list", "tree", "form", "graph", "pivot", "calendar", "kanban", "search", "qweb");
+            "list", "tree", "form", "graph", "pivot", "calendar", "kanban", "search", "qweb", "map");
     public static final List<String> TARGETS = List.of("current", "new", "fullscreen", "main");
     public static final List<String> ACTION_MODELS = List.of(
             IR_ACTIONS_ACT_WINDOW, IR_ACTIONS_ACT_WINDOW_CLOSE, IR_ACTIONS_ACT_URL,

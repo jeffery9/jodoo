@@ -37,7 +37,7 @@
   // Materialize canonical OWCS view descriptions for all built-in view types.
   if (typeof runtime.resolveViewDescription === "function")
     for (const type of ["search", "list", "form", "kanban", "graph", "pivot",
-      "calendar", "dashboard"])
+      "calendar", "dashboard", "map"])
       runtime.resolveViewDescription(type);
 
   if (typeof sdk.define === "function")

@@ -642,8 +642,8 @@ public final class FakeJdbc {
             if (s.startsWith(notNull, p)) {
                 p += notNull.length();
                 String field = str(param());
-                eat(") IS NOT NULL");
-                return row.get(field) != null;
+                if (eat(") IS NULL")) return row.get(field) == null;
+                if (eat(") IS NOT NULL")) return row.get(field) != null;
             }
             String boolBranch = "CASE WHEN (data::jsonb ->> ";
             if (s.startsWith(boolBranch, p)) {

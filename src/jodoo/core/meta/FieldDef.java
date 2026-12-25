@@ -39,6 +39,10 @@ public final class FieldDef {
     public final String protectMode;
     /** R35 key alias for at-rest protection, resolved through the secret registry. */
     public final String keyId;
+    /** R36 spatial reference system id for GEOMETRY fields (default 4326). */
+    public final int srid;
+    /** R36 allowed geometry type constraint (POINT, POLYGON, ..., or GEOMETRY for any). */
+    public final String geometryType;
 
     private FieldDef(Builder b) {
         if ((b.digits >= 0 || b.precision != null)
@@ -53,6 +57,11 @@ public final class FieldDef {
             throw new IllegalArgumentException("invalid protect mode: " + b.protectMode);
         if (b.protectMode != null && (b.keyId == null || b.keyId.isBlank()))
             throw new IllegalArgumentException("protect mode requires a key id: " + b.name);
+        if (b.srid < 0 || b.srid > 999999)
+            throw new IllegalArgumentException("invalid srid: " + b.srid);
+        if ((b.srid != 0 || b.geometryType != null) && b.type != FieldType.GEOMETRY)
+            throw new IllegalArgumentException("srid/geometry_type requires a geometry field: " + b.name);
+        if (b.geometryType != null) jodoo.core.geo.GeoGeometry.Type.parse(b.geometryType);
         this.name = b.name;
         this.type = b.type;
         this.label = b.label != null ? b.label : b.name;
@@ -76,6 +85,9 @@ public final class FieldDef {
         this.revealGroups = List.copyOf(b.revealGroups);
         this.protectMode = b.protectMode;
         this.keyId = b.keyId;
+        this.srid = b.type == FieldType.GEOMETRY
+                ? (b.srid > 0 ? b.srid : jodoo.core.geo.GeoGeometry.DEFAULT_SRID) : 0;
+        this.geometryType = b.geometryType;
     }
 
     public static Builder of(String name, FieldType type) { return new Builder(name, type); }
@@ -112,6 +124,8 @@ public final class FieldDef {
         if (f.containsKey("reveal_groups")) b.revealGroups(strs(f.get("reveal_groups")).toArray(String[]::new));
         if (f.containsKey("protect")) b.protect(str(f.get("protect")), str(f.get("key_id")));
         if (f.containsKey("key_id")) b.keyId(str(f.get("key_id")));
+        if (f.containsKey("srid")) b.srid(Integer.parseInt(str(f.get("srid"))));
+        if (f.containsKey("geometry_type")) b.geometryType(str(f.get("geometry_type")));
         return b.build();
     }
 
@@ -155,6 +169,8 @@ public final class FieldDef {
         private final List<String> revealGroups = new ArrayList<>();
         private String protectMode;
         private String keyId;
+        private int srid;
+        private String geometryType;
 
         private Builder(String name, FieldType type) {
             if (name == null || !name.matches("[a-z][a-z0-9_]*"))
@@ -224,6 +240,10 @@ public final class FieldDef {
             return this;
         }
         public Builder keyId(String v) { keyId = v; return this; }
+        /** R36 spatial reference system id; defaults to EPSG:4326 for GEOMETRY fields. */
+        public Builder srid(int v) { srid = v; return this; }
+        /** R36 geometry type constraint (POINT, LINESTRING, POLYGON, MULTI*, GEOMETRY). */
+        public Builder geometryType(String v) { geometryType = v; return this; }
         public FieldDef build() { return new FieldDef(this); }
     }
 }

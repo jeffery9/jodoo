@@ -17,6 +17,8 @@ import jodoo.core.res.ResDefs;
 import jodoo.core.store.Cursor;
 import jodoo.core.store.Store;
 import jodoo.core.expr.Values;
+import jodoo.core.geo.GeoGeometry;
+import jodoo.core.geo.SpatialIndex;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -161,6 +163,8 @@ public final class Env implements Reader, CallContext {
         if (state.txDepth == 0) begin();
         // Snapshot the old row unless the store already publishes immutable views.
         Map<String, Object> snapshot = undoSnapshot(old);
+        SpatialIndex index = SpatialIndex.of(store, reg);
+        state.undo.add(() -> index.restore(model, id, snapshot));
         state.undo.add(() -> {
             if (snapshot == null) store.delete(model, id);
             else store.put(model, id, snapshot);
@@ -170,6 +174,7 @@ public final class Env implements Reader, CallContext {
         long rev = store.putIfRevision(model, id, expected, row);
         if (rev < 0)
             throw new IllegalStateException(model + "#" + id + ": concurrent write conflict");
+        index.update(model, id, row);
         state.forget(model, id);
     }
 
@@ -201,10 +206,13 @@ public final class Env implements Reader, CallContext {
 
     private void delete(String model, int id) {
         Map<String, Object> snapshot = undoSnapshot(store.get(model, id));
+        SpatialIndex index = SpatialIndex.of(store, reg);
+        state.undo.add(() -> index.restore(model, id, snapshot));
         state.undo.add(() -> {
             if (snapshot != null) store.put(model, id, snapshot);
         });
         store.delete(model, id);
+        index.remove(model, id, null);
         state.forget(model, id);
     }
 
@@ -456,6 +464,22 @@ public final class Env implements Reader, CallContext {
         return uid == SUPERUSER_ID && acl == null ? e : e.withUser(uid).withAcl(acl);
     }
 
+    /** R36 flat bbox sidecar keys for a GEOMETRY field, used by spatial candidate narrowing. */
+    private static void applyGeometrySidecar(Map<String, Object> row, FieldDef f, Object value) {
+        if (f == null || f.type != FieldType.GEOMETRY) return;
+        String p = f.name + "__";
+        row.remove(p + "minx");
+        row.remove(p + "miny");
+        row.remove(p + "maxx");
+        row.remove(p + "maxy");
+        if (value == null) return;
+        GeoGeometry.Bbox b = GeoGeometry.parse(value, f).bbox();
+        row.put(p + "minx", b.minX());
+        row.put(p + "miny", b.minY());
+        row.put(p + "maxx", b.maxX());
+        row.put(p + "maxy", b.maxY());
+    }
+
     /** Local stored scalar fields with compact, hashable equality values. */
     private static boolean canIndex(FieldType t) {
         return switch (t) {
@@ -638,14 +662,19 @@ public final class Env implements Reader, CallContext {
             for (Map.Entry<String, Object> e : local.entrySet()) {
                 FieldDef f = requireField(model, e.getKey());
                 if (f.readonly && f.compute != null) continue;
-                row.put(f.name, validate(model, f, e.getValue(), local, null));
+                Object v = validate(model, f, e.getValue(), local, null);
+                row.put(f.name, v);
+                applyGeometrySidecar(row, f, v);
             }
             if (target.transientModel && target.fields.containsKey("create_date")
                     && row.get("create_date") == null)
                 row.put("create_date", Instant.now().toString());
             validateRequired(model, row);
+            SpatialIndex index = SpatialIndex.of(store, reg);
             int id = store.insertNew(model, row);
+            state.undo.add(() -> index.restore(model, id, null));
             state.undo.add(() -> store.delete(model, id));
+            index.update(model, id, row);
             state.forget(model, id);
             if (parentStore(target))
                 recomputeParentSubtree(model, id, parentPathBase(model, row.get("parent_id")));
@@ -710,6 +739,7 @@ public final class Env implements Reader, CallContext {
                         if (!java.util.Objects.equals(row.get(f.name), v)) {
                             Map<String, Object> updated = new LinkedHashMap<>(row);
                             updated.put(f.name, v);
+                            applyGeometrySidecar(updated, f, v);
                             state.cache(model, id, updated);
                             oldSnapshots.putIfAbsent(id, undoSnapshot(row));
                             pending.put(id, updated);
@@ -729,17 +759,21 @@ public final class Env implements Reader, CallContext {
                 for (int id : pending.keySet())
                     expected.put(id, store.optimisticWrites() ? store.revision(model, id) : 0L);
                 Map<Integer, Long> revs = store.putAllIfRevision(model, expected, pending);
+                SpatialIndex index = SpatialIndex.of(store, reg);
                 for (Map.Entry<Integer, Long> e : revs.entrySet()) {
                     int id = e.getKey();
                     if (e.getValue() < 0)
                         throw new IllegalStateException(model + "#" + id + ": concurrent write conflict");
                     Map<String, Object> snapshot = oldSnapshots.get(id);
+                    state.undo.add(() -> index.restore(model, id, snapshot));
                     state.undo.add(() -> {
                         if (snapshot == null) store.delete(model, id);
                         else store.put(model, id, snapshot);
                     });
                     state.forget(model, id);
                 }
+                for (Map.Entry<Integer, Map<String, Object>> e : pending.entrySet())
+                    index.update(model, e.getKey(), e.getValue());
             }
             if (parentStore(modelDef) && changed.contains("parent_id")) {
                 for (Map.Entry<Integer, Map<String, Object>> e : pending.entrySet()) {
@@ -928,15 +962,19 @@ public final class Env implements Reader, CallContext {
         }
         for (Map.Entry<String, List<Integer>> e : cascades.entrySet())
             unlinkCascade(e.getKey(), e.getValue(), visited, tx);
+        SpatialIndex index = SpatialIndex.of(store, reg);
         if (tx) {
             Map<Integer, Map<String, Object>> removed = store.deleteAll(model, batch);
             for (Map.Entry<Integer, Map<String, Object>> e : removed.entrySet()) {
                 int id = e.getKey();
                 Map<String, Object> snapshot = undoSnapshot(e.getValue());
+                state.undo.add(() -> index.restore(model, id, snapshot));
                 state.undo.add(() -> store.put(model, id, snapshot));
+                index.remove(model, id, null);
             }
         } else {
             store.deleteBatch(model, batch);
+            for (int id : batch) index.remove(model, id, null);
         }
         for (int id : batch) state.forget(model, id);
     }
@@ -1103,6 +1141,7 @@ public final class Env implements Reader, CallContext {
             Integer offset = limit != null ? q.offset : null;
             List<Integer> pushed = store.candidateIds(model, spec, order, limit, offset);
             if (pushed != null) {
+                filterSpatialCandidates(model, eff, rule, pushed);
                 prefetch(model, pushed);
                 return new CandidateResult(pushed, limit != null);
             }
@@ -1110,11 +1149,28 @@ public final class Env implements Reader, CallContext {
         Map<Integer, Map<String, Object>> loaded = store.getAllOfModel(model);
         if (loaded != null) {
             state.cache(model, loaded);
-            return new CandidateResult(loaded.keySet(), false);
+            List<Integer> ids = new ArrayList<>(loaded.keySet());
+            filterSpatialCandidates(model, eff, rule, ids);
+            return new CandidateResult(ids, false);
         }
         Collection<Integer> candidates = candidateIds(store, model, eff);
-        prefetch(model, candidates);
-        return new CandidateResult(candidates, false);
+        List<Integer> ids = candidates instanceof List<Integer> l ? l : new ArrayList<>(candidates);
+        filterSpatialCandidates(model, eff, rule, ids);
+        prefetch(model, ids);
+        return new CandidateResult(ids, false);
+    }
+
+    /** Narrows candidate ids with the spatial index; spatial leaves disable LIMIT pushdown. */
+    private void filterSpatialCandidates(String model, List<Object> eff,
+                                         List<Object> rule, List<Integer> ids) {
+        if (ids.isEmpty()) return;
+        SpatialIndex index = SpatialIndex.of(store, reg);
+        Set<Integer> spatial = Domain.spatialCandidates(index, model, eff);
+        if (spatial != null && !rule.isEmpty()) {
+            Set<Integer> ruleSpatial = Domain.spatialCandidates(index, model, rule);
+            if (ruleSpatial != null) spatial.retainAll(ruleSpatial);
+        }
+        if (spatial != null) ids.retainAll(spatial);
     }
 
     private List<Store.OrderBy> pushdownOrder(String model, Query q) {

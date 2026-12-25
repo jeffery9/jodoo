@@ -89,7 +89,7 @@ public final class WebApp {
             "component.js", "registry.js", "store.js", "widgets.js", "view.js", "shell.js",
             "menu.js", "chrome.js", "navbar.js", "cog.js", "control-panel.js", "action-container.js",
             "search-view.js", "list-view.js", "form-view.js",
-            "kanban-view.js", "chart-view.js", "bridge.js", "index.js");
+            "kanban-view.js", "chart-view.js", "map-view.js", "bridge.js", "index.js");
 
     final RegistryManager manager;
     private final Store store;

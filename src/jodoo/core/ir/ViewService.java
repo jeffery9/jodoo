@@ -273,6 +273,7 @@ public final class ViewService {
         if (!allowed.contains(root.getTagName()))
             throw new IllegalArgumentException("invalid root tag " + root.getTagName()
                     + " for view type " + viewType);
+        if ("map".equals(viewType)) jodoo.core.geo.MapView.validateArch(doc);
         Set<String> ids = new HashSet<>();
         NodeList all = doc.getElementsByTagName("*");
         for (int i = 0; i < all.getLength(); i++) {
@@ -354,6 +355,7 @@ public final class ViewService {
             case "graph" -> Set.of("graph");
             case "pivot" -> Set.of("pivot");
             case "calendar" -> Set.of("calendar");
+            case "map" -> Set.of("map");
             case "qweb" -> Set.of("t", "template", "div", "span", "data");
             default -> throw new IllegalArgumentException("invalid view type: " + viewType);
         };

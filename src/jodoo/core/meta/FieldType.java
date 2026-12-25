@@ -3,7 +3,7 @@ package jodoo.core.meta;
 /** Minimal Odoo field types supported by the core. */
 public enum FieldType {
     CHAR, TEXT, HTML, INTEGER, FLOAT, MONETARY, BOOLEAN, DATE, DATETIME, SELECTION,
-    BINARY, IMAGE, JSON,
+    BINARY, IMAGE, JSON, GEOMETRY,
     MANY2ONE, ONE2MANY, MANY2MANY, REFERENCE;
 
     public static FieldType parse(String s) {

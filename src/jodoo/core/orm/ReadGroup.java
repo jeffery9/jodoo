@@ -106,6 +106,7 @@ public final class ReadGroup {
         }
         return switch (agg.op()) {
             case "count" -> vals.size();
+            case "bbox", "geo_bbox" -> boundingBox(f, vals);
             case "sum" -> {
                 double s = 0;
                 for (Object v : vals) s += Values.num(v);
@@ -121,6 +122,20 @@ public final class ReadGroup {
             case "max" -> minMax(vals, false);
             default -> throw new IllegalArgumentException("unsupported aggregate: " + agg.op());
         };
+    }
+
+    /** Union bounding box for GEOMETRY read_group aggregates, mapped through R35 if needed. */
+    private static Object boundingBox(FieldDef f, List<Object> vals) {
+        if (f.type != jodoo.core.meta.FieldType.GEOMETRY)
+            throw new IllegalArgumentException("bbox aggregate requires a GEOMETRY field: " + f.name);
+        jodoo.core.geo.GeoGeometry.Bbox out = null;
+        for (Object v : vals) {
+            try {
+                jodoo.core.geo.GeoGeometry.Bbox b = jodoo.core.geo.GeoGeometry.parse(v, f).bbox();
+                out = out == null ? b : out.union(b);
+            } catch (IllegalArgumentException ignored) { /* skip unreadable geometry */ }
+        }
+        return out == null ? null : out.toList();
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})

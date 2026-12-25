@@ -22,7 +22,7 @@ public final class Domain {
     private static final int ANY_EQ = 0, NONE_EQ = 1, GT = 2, GE = 3, LT = 4, LE = 5,
             ANY_IN = 6, NONE_IN = 7, ANY_LIKE = 8, NONE_LIKE = 9,
             ANY_ILIKE = 10, NONE_ILIKE = 11, BOOL_OR_EQ = 12,
-            CHILD_OF = 13, PARENT_OF = 14, UNSUPPORTED = -1;
+            CHILD_OF = 13, PARENT_OF = 14, SPATIAL = 15, UNSUPPORTED = -1;
 
     private static final int MAX_TERM_DEPTH = 128;
 
@@ -124,9 +124,16 @@ public final class Domain {
                 throw new IllegalArgumentException(
                         op + " requires a self-referential many2one field: " + model + "." + field);
         }
+        Object expected = arr[2];
+        int kind = opKind(op);
+        if (kind == SPATIAL) {
+            if (f == null || f.type != FieldType.GEOMETRY)
+                throw new IllegalArgumentException(op + " requires a GEOMETRY field: " + model + "." + field);
+            expected = jodoo.core.geo.SpatialOps.operand(expected, f.srid);
+        }
         boolean simpleLocal = f != null && !f.type.isRelational()
                 && (m.proxyOf(field) == null) && (f.compute == null || f.store);
-        return new ResNode(new Leaf(model, field, opKind(op), op, arr[2], simpleLocal), pos + 1);
+        return new ResNode(new Leaf(model, field, kind, op, expected, simpleLocal), pos + 1);
     }
 
     private record Leaf(String model, String field, int kind, String op,
@@ -242,7 +249,27 @@ public final class Domain {
             case BOOL_OR_EQ -> !Values.bool(expected)
                     || (vals == null ? v != null && eq(v, expected)
                         : matchList(ANY_EQ, op, vals, expected));
+            case SPATIAL -> spatialMatch(op, v, expected);
             default -> throw new IllegalArgumentException("unsupported domain operator: " + op);
+        };
+    }
+
+    private static boolean spatialMatch(String op, Object v, Object expected) {
+        if (v == null || !(expected instanceof jodoo.core.geo.SpatialOps.Operand operand)) return false;
+        jodoo.core.geo.GeoGeometry g;
+        try { g = jodoo.core.geo.GeoGeometry.parse(v, operand.geometry().srid()); }
+        catch (IllegalArgumentException e) { return false; }
+        jodoo.core.geo.SpatialOps ops = jodoo.core.geo.SpatialOps.DEFAULT;
+        jodoo.core.geo.GeoGeometry other = operand.geometry();
+        return switch (op) {
+            case "geo_intersects" -> ops.intersects(g, other);
+            case "geo_within" -> ops.within(g, other);
+            case "geo_contains" -> ops.contains(g, other);
+            case "geo_distance_lt", "geo_distance_less" -> operand.distance() != null
+                    && ops.distance(g, other) < operand.distance();
+            case "geo_distance_gt", "geo_distance_greater" -> operand.distance() != null
+                    && ops.distance(g, other) > operand.distance();
+            default -> throw new IllegalArgumentException("unsupported spatial operator: " + op);
         };
     }
 
@@ -272,6 +299,9 @@ public final class Domain {
             case "=?", "=ilike" -> BOOL_OR_EQ;
             case "child_of" -> CHILD_OF;
             case "parent_of" -> PARENT_OF;
+            case "geo_intersects", "geo_within", "geo_contains",
+                    "geo_distance_lt", "geo_distance_less",
+                    "geo_distance_gt", "geo_distance_greater" -> SPATIAL;
             default -> UNSUPPORTED;
         };
     }
@@ -463,8 +493,95 @@ public final class Domain {
                     // Locale-dependent LOWER in PostgreSQL may differ from Java Locale.ROOT,
                     // so SQL LIKE is a narrowing filter but never drives LIMIT/OFFSET pushdown.
                     ? new Store.Leaf(field, op, p.toString(), false) : null;
+            case "geo_intersects", "geo_within", "geo_contains",
+                    "geo_distance_lt", "geo_distance_less",
+                    "geo_distance_gt", "geo_distance_greater" -> {
+                if (f == null || f.type != FieldType.GEOMETRY) yield null;
+                yield spatialCandidate(f, op, expected);
+            }
             default -> null;
         };
+    }
+
+    /** Bounding-box candidate for a spatial leaf; never exact enough to drive LIMIT pushdown. */
+    private static Store.Leaf spatialCandidate(FieldDef f, String op, Object expected) {
+        jodoo.core.geo.SpatialOps.Operand operand;
+        try { operand = jodoo.core.geo.SpatialOps.operand(expected, f.srid); }
+        catch (IllegalArgumentException e) { return null; }
+        jodoo.core.geo.GeoGeometry.Bbox b = operand.geometry().bbox();
+        if ("geo_distance_lt".equals(op) || "geo_distance_less".equals(op)) {
+            if (operand.distance() == null) return null;
+            b = expandBbox(b, operand.distance(), f.srid);
+        } else if ("geo_distance_gt".equals(op) || "geo_distance_greater".equals(op)) {
+            return null; // wide open: cannot narrow with a finite bbox
+        }
+        return new Store.Leaf(f.name, "geo_bbox", b, false);
+    }
+
+    private static jodoo.core.geo.GeoGeometry.Bbox expandBbox(
+            jodoo.core.geo.GeoGeometry.Bbox b, double metres, int srid) {
+        if (srid == jodoo.core.geo.GeoGeometry.DEFAULT_SRID) {
+            double lat = Math.max(1, Math.max(Math.abs(b.minY()), Math.abs(b.maxY())));
+            double dLat = Math.min(180, metres / 111_320.0);
+            double dLon = Math.min(180, metres / (111_320.0 * Math.max(0.01, Math.cos(Math.toRadians(lat)))));
+            return new jodoo.core.geo.GeoGeometry.Bbox(
+                    Math.max(-180, b.minX() - dLon), Math.max(-90, b.minY() - dLat),
+                    Math.min(180, b.maxX() + dLon), Math.min(90, b.maxY() + dLat));
+        }
+        return new jodoo.core.geo.GeoGeometry.Bbox(
+                b.minX() - metres, b.minY() - metres, b.maxX() + metres, b.maxY() + metres);
+    }
+
+    /**
+     * Intersects spatial-index candidate ids for top-level AND spatial leaves.
+     * Returns {@code null} when no spatial leaf applies or a branch widened.
+     */
+    public static Set<Integer> spatialCandidates(jodoo.core.geo.SpatialIndex index,
+                                                  String model, List<Object> tokens) {
+        if (index == null || model == null || tokens == null || tokens.isEmpty()) return null;
+        try {
+            SpatialRes res = collectSpatial(index, model, tokens, 0, 0);
+            return res.next == tokens.size() ? res.ids : null;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private record SpatialRes(Set<Integer> ids, int next) {}
+
+    private static SpatialRes collectSpatial(jodoo.core.geo.SpatialIndex index, String model,
+                                             List<Object> t, int pos, int depth) {
+        if (pos >= t.size()) throw new IllegalArgumentException("unexpected end of domain");
+        if (depth > MAX_TERM_DEPTH) throw new IllegalArgumentException("domain nesting too deep");
+        Object head = t.get(pos);
+        if ("&".equals(head)) {
+            SpatialRes a = collectSpatial(index, model, t, pos + 1, depth + 1);
+            SpatialRes b = collectSpatial(index, model, t, a.next, depth + 1);
+            return new SpatialRes(intersect(a.ids, b.ids), b.next);
+        }
+        if ("|".equals(head) || "!".equals(head))
+            return new SpatialRes(null, skip(t, pos, depth + 1));
+        if (!(head instanceof Collection<?> leaf) || leaf.size() != 3)
+            throw new IllegalArgumentException("invalid domain term: " + head);
+        Object[] arr = leaf.toArray();
+        String field = String.valueOf(arr[0]);
+        String op = String.valueOf(arr[1]);
+        if (opKind(op) != SPATIAL || field.indexOf('.') >= 0)
+            return new SpatialRes(null, pos + 1);
+        Model m = indexModel(index, model);
+        FieldDef f = m == null ? null : m.fields.get(field);
+        if (f == null || f.type != FieldType.GEOMETRY) return new SpatialRes(null, pos + 1);
+        Store.Leaf candidate = spatialCandidate(f, op, arr[2]);
+        if (candidate == null) return new SpatialRes(null, pos + 1);
+        jodoo.core.geo.GeoGeometry.Bbox b = jodoo.core.geo.GeoGeometry.Bbox.from(candidate.expected());
+        return new SpatialRes(index.candidates(model, field, b), pos + 1);
+    }
+
+    /** Registry is optional on the index SPI; when absent, candidate narrowing widens. */
+    private static Model indexModel(jodoo.core.geo.SpatialIndex index, String model) {
+        if (index instanceof jodoo.core.geo.SpatialIndex.GridSpatialIndex grid)
+            return grid.registry() == null ? null : grid.registry().model(model);
+        return null;
     }
 
     private static boolean scalar(Object v) {

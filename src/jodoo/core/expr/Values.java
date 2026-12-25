@@ -9,6 +9,7 @@ import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 
 /** Field value coercion and dot-path traversal across relations. */
 public final class Values {
@@ -120,6 +121,7 @@ public final class Values {
             case BOOLEAN -> Values.bool(v);
             case CHAR, TEXT, HTML, DATE, DATETIME, SELECTION, BINARY, IMAGE -> v.toString();
             case JSON -> v;
+            case GEOMETRY -> jodoo.core.geo.GeoGeometry.parse(v, f).toWkt();
             case MANY2ONE -> idsOf(v).stream().findFirst().orElse(null);
             case ONE2MANY, MANY2MANY -> idsOf(v);
             case REFERENCE -> {
@@ -142,6 +144,8 @@ public final class Values {
             case BOOLEAN -> v instanceof Boolean;
             case CHAR, TEXT, HTML, DATE, DATETIME, SELECTION, BINARY, IMAGE -> v instanceof String;
             case JSON -> true;
+            case GEOMETRY -> v instanceof jodoo.core.geo.GeoGeometry
+                    || v instanceof CharSequence || v instanceof Map<?, ?>;
             case MANY2ONE -> v instanceof Number || v instanceof Collection<?>;
             case ONE2MANY, MANY2MANY -> v instanceof Collection<?> || v instanceof Number;
             case REFERENCE -> v instanceof String

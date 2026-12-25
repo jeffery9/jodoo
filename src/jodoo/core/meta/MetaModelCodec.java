@@ -59,6 +59,8 @@ public final class MetaModelCodec {
         row.put("reveal_groups", String.join(",", f.revealGroups));
         row.put("protect_mode", f.protectMode);
         row.put("key_id", f.keyId);
+        row.put("srid", f.type == FieldType.GEOMETRY ? f.srid : null);
+        row.put("geometry_type", f.geometryType);
         return row;
     }
 
@@ -137,6 +139,8 @@ public final class MetaModelCodec {
             b.protect(str(row.get("protect_mode")), str(row.get("key_id")));
         else if (row.get("key_id") != null)
             b.keyId(str(row.get("key_id")));
+        if (row.get("srid") != null) b.srid(num(row.get("srid")));
+        if (row.get("geometry_type") != null) b.geometryType(str(row.get("geometry_type")));
         return b.build();
     }
 
