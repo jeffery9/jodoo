@@ -30,6 +30,7 @@ import jodoo.core.orm.I18nService;
 import jodoo.core.orm.PrecisionService;
 import jodoo.core.orm.Query;
 import jodoo.core.orm.XmlIds;
+import jodoo.core.orm.XlsxService;
 import jodoo.core.res.CurrencyService;
 import jodoo.core.res.ResAdmin;
 import jodoo.core.meta.BootstrapLedger;
@@ -648,6 +649,13 @@ public final class RpcServer {
                     args.size() > 1 && args.get(1) instanceof List<?> l ? strings(l) : List.of(),
                     args.size() > 2 && args.get(2) != null && !str(args.get(2)).isEmpty()
                             ? str(args.get(2)).charAt(0) : ',');
+            case "xlsx_import" -> XlsxService.importXlsx(env, model,
+                    args.size() > 0 ? str(args.get(0)) : str(kw.get("content")),
+                    args.size() > 1 && args.get(1) != null
+                            ? Values.bool(args.get(1)) : Values.bool(kw.get("dryRun"))).toMap();
+            case "xlsx_export" -> XlsxService.exportXlsx(env, model,
+                    args.size() > 0 ? ints(args.get(0)) : List.of(),
+                    args.size() > 1 && args.get(1) instanceof List<?> l ? strings(l) : List.of());
             case "load_lang" -> I18nService.loadLang(env,
                     args.size() > 0 ? str(args.get(0)) : null,
                     args.size() > 1 ? str(args.get(1)) : null);

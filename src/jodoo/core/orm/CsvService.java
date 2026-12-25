@@ -92,11 +92,16 @@ public final class CsvService {
      */
     public static ImportResult importCsv(Env env, String model, String content,
                                          char delimiter, boolean dryRun) throws Exception {
+        return importRows(env, model, parse(content, delimiter), dryRun);
+    }
+
+    /** Imports pre-parsed tabular rows (CSV or XLSX) atomically with Env-bound rollback. */
+    public static ImportResult importRows(Env env, String model,
+                                          List<List<String>> rows, boolean dryRun) throws Exception {
         Model def = env.reg.model(model);
         if (def == null || def.abstractModel)
             throw new IllegalArgumentException("unknown concrete model " + model);
-        List<List<String>> rows = parse(content, delimiter);
-        if (rows.isEmpty()) return new ImportResult(0, 0, List.of());
+        if (rows == null || rows.isEmpty()) return new ImportResult(0, 0, List.of());
         List<String> header = rows.get(0);
         for (String col : header) {
             if (col.equals("id") || col.equals(".id")) continue;
@@ -168,9 +173,9 @@ public final class CsvService {
         }
     }
 
-    /** Exports records to CSV; includes an "id" column followed by the requested fields. */
-    public static String exportCsv(Env env, String model, List<Integer> ids,
-                                   List<String> fields, char delimiter) {
+    /** Exports records as tabular rows; includes an "id" column followed by the requested fields. */
+    public static List<List<String>> exportRows(Env env, String model, List<Integer> ids,
+                                                List<String> fields) {
         Model def = env.reg.model(model);
         if (def == null || def.abstractModel)
             throw new IllegalArgumentException("unknown concrete model " + model);
@@ -185,7 +190,13 @@ public final class CsvService {
             for (String col : cols) cells.add(cell(row.get(col)));
             rows.add(cells);
         }
-        return format(rows, delimiter);
+        return rows;
+    }
+
+    /** Exports records to CSV; includes an "id" column followed by the requested fields. */
+    public static String exportCsv(Env env, String model, List<Integer> ids,
+                                   List<String> fields, char delimiter) {
+        return format(exportRows(env, model, ids, fields), delimiter);
     }
 
     private static Object parseValue(Env env, FieldDef f, String raw) throws Exception {
