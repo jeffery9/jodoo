@@ -2031,7 +2031,7 @@ public class WebClientBddTest {
         String chrome = get("/web/runtime/chrome.js", null).body();
         for (String token : List.of("o_app_drawer_search", "app-search", "filteredApps()",
                 "aria-current=\"page\"", "itemsHtml(", "closeDropdowns()",
-                "event.key === \"Escape\"", "activeMenuId"))
+                "event.key === \"Escape\"", "activeMenuId", "openMenuId", "composedPath"))
             isTrue(chrome.contains(token), "missing Odoo shell navigation semantics: " + token);
         String app = WebBackend.js();
         isTrue(app.contains("state.activeMenuId = menu.id") && app.contains("chrome.refresh()"),

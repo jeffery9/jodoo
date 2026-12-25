@@ -52,6 +52,11 @@
   class MenuNav extends runtime.Component {
     static get viewType() { return "chrome-nav"; }
 
+    constructor(props, env) {
+      super(props, env);
+      this.openMenuId = null;
+    }
+
     itemsHtml(ids, menus, activeId, depth) {
       let html = depth
         ? '<div class="o_menu_section_dropdown" role="menu">'
@@ -61,13 +66,16 @@
         if (!m) continue;
         const subs = (m.children || []).filter((cid) => menus[cid]);
         const active = activeId != null && String(activeId) === String(m.id);
+        const open = this.openMenuId != null && String(this.openMenuId) === String(m.id);
         const cls = "o_menu_section_link" + (subs.length ? " has-dropdown" : "")
           + (active ? " active" : "");
-        html += '<div class="o_menu_section_item' + (active ? " active" : "") + '">'
+        html += '<div class="o_menu_section_item' + (active ? " active" : "")
+          + (open ? " open" : "") + '">'
           + '<button type="button" class="' + cls + '"'
           + ' data-action="' + (subs.length ? "toggle-menu" : "open-menu")
           + '" data-menu="' + escapeHtml(m.id) + '"'
-          + (subs.length ? ' aria-haspopup="true" aria-expanded="false"' : "")
+          + (subs.length ? ' aria-haspopup="true" aria-expanded="'
+            + (open ? "true" : "false") + '"' : "")
           + (active ? ' aria-current="page"' : "")
           + '>' + escapeHtml(m.name) + "</button>";
         if (subs.length) html += this.itemsHtml(subs, menus, activeId, depth + 1);
@@ -93,17 +101,17 @@
     }
 
     closeDropdowns() {
-      if (!this.el) return;
-      this.el.querySelectorAll(".o_menu_section_item.open").forEach((el) => {
-        el.classList.remove("open");
-        const link = el.querySelector(".o_menu_section_link");
-        if (link) link.setAttribute("aria-expanded", "false");
-      });
+      this.openMenuId = null;
+      if (this.el) this.render();
     }
 
     onMounted() {
       this._outside = (event) => {
-        if (!this.el || !event.target || this.el.contains(event.target)) return;
+        if (!this.el || !event.target) return;
+        // A delegated toggle may re-render before this click reaches document,
+        // detaching event.target from this.el; composedPath still records the origin.
+        const path = typeof event.composedPath === "function" ? event.composedPath() : null;
+        if (path ? path.includes(this.el) : this.el.contains(event.target)) return;
         this.closeDropdowns();
       };
       this._escape = (event) => {
@@ -122,20 +130,17 @@
 
     onAction(action, event, target) {
       if (action === "toggle-menu") {
-        const item = target.closest ? target.closest(".o_menu_section_item") : null;
-        if (item && this.el) {
-          const wasOpen = item.classList.contains("open");
-          this.closeDropdowns();
-          if (!wasOpen) {
-            item.classList.add("open");
-            target.setAttribute("aria-expanded", "true");
-          }
+        const id = String(target.dataset.menu);
+        if (this.openMenuId === id) this.closeDropdowns();
+        else {
+          this.openMenuId = id;
+          this.render();
         }
       }
       if (action !== "open-menu" && action !== "toggle-menu") return;
       const menu = (this.props.store.get("menus") || {})[target.dataset.menu];
-      if (menu && this.props.onOpenMenu) this.props.onOpenMenu(menu);
       if (action === "open-menu") this.closeDropdowns();
+      if (menu && this.props.onOpenMenu) this.props.onOpenMenu(menu);
     }
   }
 

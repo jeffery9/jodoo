@@ -131,12 +131,17 @@ test("MenuNav opens dropdowns on click and ViewSwitcher renders Odoo icon button
   const toggle = h.byId("content").querySelector('button[data-action="toggle-menu"]');
   assert.ok(toggle, "parent app menu must toggle its dropdown on click");
   toggle.click();
-  assert.equal(toggle.closest(".o_menu_section_item").classList.contains("open"), true);
-  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  let fresh = h.byId("content").querySelector('button[data-action="toggle-menu"]');
+  assert.equal(fresh.closest(".o_menu_section_item").classList.contains("open"), true);
+  assert.equal(fresh.getAttribute("aria-expanded"), "true");
   assert.deepEqual(opened, ["To-Do"]);
+  nav.render();
+  fresh = h.byId("content").querySelector('button[data-action="toggle-menu"]');
+  assert.equal(fresh.getAttribute("aria-expanded"), "true",
+    "re-rendering the shell chrome preserves the open dropdown");
   h.byId("content").querySelector('button[data-action="open-menu"]').click();
   assert.deepEqual(opened, ["To-Do", "All Tasks"]);
-  assert.equal(toggle.closest(".o_menu_section_item").classList.contains("open"), false);
+  assert.equal(h.byId("content").querySelector(".o_menu_section_item.open"), null);
 
   const switches = [];
   const switcher = new runtime.ViewSwitcher({ store: store, onSwitchView: (m) => switches.push(m) }, {});
@@ -174,9 +179,17 @@ test("Odoo shell navigation marks active menu, renders nested submenus, closes o
     "nested submenus render recursively");
   const toggle = h.byId("content").querySelector('button[data-action="toggle-menu"]');
   toggle.click();
-  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  const opened = h.byId("content").querySelector('button[data-action="toggle-menu"]');
+  assert.equal(opened.getAttribute("aria-expanded"), "true");
+  h.sandbox.document.dispatch("click", {
+    target: h.sandbox.document, composedPath: () => [nav.el]
+  });
+  assert.equal(h.byId("content").querySelector('button[data-action="toggle-menu"]')
+    .getAttribute("aria-expanded"), "true",
+    "same-click bubbling must not close a dropdown opened by re-rendering");
   h.sandbox.document.dispatch("keydown", { key: "Escape" });
-  assert.equal(toggle.getAttribute("aria-expanded"), "false",
+  assert.equal(h.byId("content").querySelector('button[data-action="toggle-menu"]')
+    .getAttribute("aria-expanded"), "false",
     "Escape closes the open menu dropdown");
 
   const apps = new runtime.AppsGrid({ store: store, onSelectApp: () => {} }, {});
