@@ -65,12 +65,20 @@
     }
     buttonHtml(btn, id) {
       const ids = id === undefined ? null : (id == null ? "[]" : "[" + Number(id) + "]");
+      const idAttr = ids === null ? "" : ' data-ids="' + escapeHtml(ids) + '"';
+      if (btn.type === "url") {
+        const url = safeButtonUrl(btn.url);
+        if (!url) return "";
+        return '<button type="button" class="object-button ' + escapeHtml(btn.cls || "") + '"'
+          + ' data-action="url-button" data-url="' + escapeHtml(url) + '"'
+          + ' data-target="' + escapeHtml(btn.target || "_blank") + '"'
+          + idAttr + ">" + escapeHtml(btn.string) + "</button>";
+      }
       return '<button type="button" class="object-button ' + escapeHtml(btn.cls || "") + '"'
         + ' data-action="object-button" data-object-button="' + escapeHtml(btn.name) + '"'
-        + (btn.type === "action" ? ' data-button-type="action"' : "")
+        + (btn.type ? ' data-button-type="' + escapeHtml(btn.type) + '"' : "")
         + (btn.action ? ' data-button-action="' + escapeHtml(btn.action) + '"' : "")
-        + (ids === null ? "" : ' data-ids="' + escapeHtml(ids) + '"')
-        + ">" + escapeHtml(btn.string) + "</button>";
+        + idAttr + ">" + escapeHtml(btn.string) + "</button>";
     }
     selectedIds(container) {
       return Array.from(container.querySelectorAll("input[data-id]"))
@@ -94,13 +102,22 @@
         this.refreshActiveView();
       }).catch((err) => this.notify(err && err.message ? err.message : err, "error"));
     }
+    invokeUrlButton(el) {
+      const url = safeButtonUrl(el.dataset.url);
+      if (!url) { this.notify("Unsafe URL button", "error"); return; }
+      if (typeof window === "undefined") return;
+      if (el.dataset.target === "_self") window.location.assign(url);
+      else window.open(url, "_blank", "noopener,noreferrer");
+    }
     bindObjectButtons(container, closeModal, batchIds) {
-      container.querySelectorAll("button[data-object-button]").forEach((el) => {
-        el.addEventListener("click", (e) => {
-          e.stopPropagation();
-          this.invokeObjectButton(el, batchIds, closeModal);
+      container.querySelectorAll("button[data-object-button], button[data-action='url-button']")
+        .forEach((el) => {
+          el.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (el.dataset.action === "url-button") this.invokeUrlButton(el);
+            else this.invokeObjectButton(el, batchIds, closeModal);
+          });
         });
-      });
     }
     refreshActiveView() {
       if (typeof this.props.renderActiveView === "function") this.props.renderActiveView();
@@ -143,6 +160,12 @@
   }
 
   const ViewComponent = Controller;
+
+  function safeButtonUrl(url) {
+    if (typeof url !== "string") return null;
+    const trimmed = url.trim();
+    return /^(https?:\/\/|\/)/i.test(trimmed) && !/^\/\//.test(trimmed) ? trimmed : null;
+  }
 
   function writeStore(store, patch) {
     if (store && typeof store.patch === "function") return store.patch(patch);

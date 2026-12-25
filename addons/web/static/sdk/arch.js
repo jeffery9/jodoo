@@ -107,10 +107,26 @@
       const out = [];
       if (!ir || ir.tag !== viewType) return out;
       walk(ir, (node) => {
-        if (node.tag !== "button" || node.attrs.type !== "object") return;
-        const name = node.attrs.name;
-        if (!name || !/^[a-z][a-z0-9_]*$/.test(name)) return;
-        out.push({ name: name, string: node.attrs.string || name, cls: node.attrs.class || "", modifiers: node.modifiers });
+        if (node.tag !== "button") return;
+        const a = node.attrs || {};
+        const type = a.type || "object";
+        if (type === "object") {
+          const name = a.name;
+          if (!name || !/^[a-z][a-z0-9_]*$/.test(name)) return;
+          out.push({ type: "object", name: name, string: a.string || name,
+            cls: a.class || "", modifiers: node.modifiers, confirm: a.confirm || "" });
+        } else if (type === "action") {
+          const name = a.name;
+          if (!name || !/^[a-zA-Z0-9_.-]+$/.test(name)) return;
+          out.push({ type: "action", name: name, action: name, string: a.string || name,
+            cls: a.class || "", modifiers: node.modifiers, confirm: a.confirm || "" });
+        } else if (type === "url") {
+          const url = a.url;
+          if (!url || !/^(https?:\/\/|\/)/i.test(url) || /^\/\//.test(url)) return;
+          out.push({ type: "url", name: a.name || "url", url: url,
+            target: a.target === "_self" ? "_self" : "_blank",
+            string: a.string || "Link", cls: a.class || "", modifiers: node.modifiers });
+        }
       });
       return out;
     },

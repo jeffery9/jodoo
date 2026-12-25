@@ -61,6 +61,7 @@
     onAction(action, event, target) {
       if (action === "open") this.props.openForm(this.model, Number(target.dataset.id));
       else if (action === "object-button") this.invokeObjectButton(target, []);
+      else if (action === "url-button") this.invokeUrlButton(target);
     }
   }
 

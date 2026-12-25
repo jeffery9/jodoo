@@ -196,7 +196,8 @@
       }
       const bar = this.el.querySelector(this.props.dialog ? ".actions" : ".o_statusbar_buttons");
       if (!bar) return;
-      bar.querySelectorAll("button[data-object-button]").forEach((b) => b.remove());
+      bar.querySelectorAll("button[data-object-button], button[data-action='url-button']")
+        .forEach((b) => b.remove());
       const anchor = bar.firstChild;
       for (const b of this.visibleButtons("form", this.record)) {
         const holder = document.createElement("div");

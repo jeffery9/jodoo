@@ -144,6 +144,9 @@
         case "object-button":
           this.invokeObjectButton(target, this.selectedIds(this.el));
           break;
+        case "url-button":
+          this.invokeUrlButton(target);
+          break;
         case "detail": {
           const rec = state.records.find((r) => String(r.id) === target.dataset.id);
           if (!rec) break;

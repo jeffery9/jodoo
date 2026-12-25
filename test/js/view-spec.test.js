@@ -175,3 +175,28 @@ test("OWCS §13.1 view data contracts expose view_info, descriptor models, view_
     "formatHtml", "formatJson"])
     assert.equal(typeof runtime.formatters[fn], "function", "missing formatter export: " + fn);
 });
+
+test("View buttons dispatch type=action through openAction and type=url through safe navigation", () => {
+  const h = createHarness({ deferApp: true });
+  const { Controller } = h.sandbox.jodooRuntime;
+  const opened = [];
+  const c = new Controller({ openAction: (act, ids) => opened.push([act, ids]) }, {});
+  const urlHtml = c.buttonHtml({ type: "url", name: "docs", url: "https://example.com/docs",
+    string: "Docs", target: "_blank" }, 7);
+  assert.match(urlHtml, /data-action="url-button"/);
+  assert.match(urlHtml, /data-url="https:\/\/example.com\/docs"/);
+  assert.equal(c.buttonHtml({ type: "url", name: "bad", url: "javascript:alert(1)",
+    string: "Bad" }, 7), "");
+  const actionHtml = c.buttonHtml({ type: "action", name: "base.act", action: "base.act",
+    string: "Go" }, 7);
+  assert.match(actionHtml, /data-button-type="action"/);
+  c.invokeObjectButton({ hasAttribute: () => true, dataset: { objectButton: "base.act",
+    buttonType: "action", buttonAction: "base.act", ids: "[7]" } }, []);
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0][0], "base.act");
+  assert.deepEqual(Array.from(opened[0][1]), [7]);
+  const notifications = [];
+  c.notify = (msg) => notifications.push(msg);
+  c.invokeUrlButton({ dataset: { url: "javascript:alert(1)" } });
+  assert.equal(notifications.length, 1);
+});

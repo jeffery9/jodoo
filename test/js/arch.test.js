@@ -33,6 +33,29 @@ test("ArchCompiler compiles XML into a semantic IR with modifiers and buttons", 
   assert.equal(sdk.ArchCompiler.compile("<form><unclosed>"), null);
 });
 
+test("ArchCompiler compiles object, action and url buttons and rejects unsafe urls", () => {
+  const sdk = loadSdk();
+  const ir = sdk.ArchCompiler.compile(`<form>
+    <button type="object" name="action_done" string="Done"/>
+    <button type="action" name="base.action_partner_form" string="Partners"/>
+    <button type="url" name="docs" url="https://example.com/docs" string="Docs" target="_blank"/>
+    <button type="url" name="local" url="/web/help" string="Help" target="_self"/>
+    <button type="url" name="bad" url="javascript:alert(1)" string="Bad"/>
+    <button type="url" name="proto" url="//evil.example/x" string="Proto"/>
+  </form>`);
+  const buttons = sdk.ArchCompiler.buttons(ir, "form");
+  assert.equal(buttons.length, 4);
+  assert.equal(buttons[0].type, "object");
+  assert.equal(buttons[0].name, "action_done");
+  assert.equal(buttons[1].type, "action");
+  assert.equal(buttons[1].action, "base.action_partner_form");
+  assert.equal(buttons[2].type, "url");
+  assert.equal(buttons[2].url, "https://example.com/docs");
+  assert.equal(buttons[2].target, "_blank");
+  assert.equal(buttons[3].url, "/web/help");
+  assert.equal(buttons[3].target, "_self");
+});
+
 test("ArchCompiler.layout extracts grouped field structure and field metadata from form IR", () => {
   const sdk = loadSdk();
   const ir = sdk.ArchCompiler.compile(FORM_XML);
