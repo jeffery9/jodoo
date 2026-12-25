@@ -32,11 +32,11 @@ public final class MetaModelDefs {
     }
 
     public static boolean isMetaModel(String name) {
-        return names().contains(name);
+        return name != null && names().contains(name);
     }
 
     public static boolean isDeclarationModel(String name) {
-        return declarationNames().contains(name);
+        return name != null && declarationNames().contains(name);
     }
 
     public static List<ModelDef> defs() {

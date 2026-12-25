@@ -30,6 +30,7 @@ import jodoo.core.orm.I18nService;
 import jodoo.core.orm.PrecisionService;
 import jodoo.core.orm.Query;
 import jodoo.core.orm.XmlIds;
+import jodoo.core.res.CurrencyService;
 import jodoo.core.res.ResAdmin;
 import jodoo.core.meta.BootstrapLedger;
 import jodoo.core.orm.CrudMethods;
@@ -643,6 +644,14 @@ public final class RpcServer {
                     args.size() > 0 ? str(args.get(0)) : null);
             case "translate" -> I18nService.gettext(env,
                     args.size() > 0 ? str(args.get(0)) : "");
+            case "currency_convert" -> CurrencyService.convert(env,
+                    intArg(args, kw, 0, "from_currency", "from"),
+                    intArg(args, kw, 1, "to_currency", "to"),
+                    doubleArg(args, kw, 2, "amount"),
+                    str(args.size() > 3 ? args.get(3) : kw.get("date")),
+                    kw.containsKey("company_id") || args.size() > 4
+                            ? intOrNull(args.size() > 4 ? args.get(4) : kw.get("company_id")) : null,
+                    !Boolean.FALSE.equals(args.size() > 5 ? args.get(5) : kw.get("round")));
             default -> env.invoke(model, ints(args.get(0)), method,
                     args.size() > 1 ? args.subList(1, args.size()).toArray() : new Object[0]);
         };
@@ -815,6 +824,25 @@ public final class RpcServer {
         List<Integer> out = new ArrayList<>();
         for (Object x : l) out.add(((Number) x).intValue());
         return out;
+    }
+    private static int intArg(List<?> args, Map<String, Object> kw, int index,
+                              String... keys) {
+        Object raw = args.size() > index ? args.get(index) : kw.get(keys[0]);
+        if (raw == null) raw = kw.get(keys[keys.length - 1]);
+        if (!(raw instanceof Number n))
+            throw new IllegalArgumentException("missing or invalid integer argument: " + keys[0]);
+        return n.intValue();
+    }
+    private static double doubleArg(List<?> args, Map<String, Object> kw, int index,
+                                    String key) {
+        Object raw = args.size() > index ? args.get(index) : kw.get(key);
+        if (!(raw instanceof Number n))
+            throw new IllegalArgumentException("missing or invalid numeric argument: " + key);
+        return n.doubleValue();
+    }
+    private static Integer intOrNull(Object o) {
+        if (o == null) return null;
+        return o instanceof Number n ? n.intValue() : Integer.parseInt(String.valueOf(o));
     }
     @SuppressWarnings("unchecked")
     private static List<Object> asList(List<?> args, int i) {
