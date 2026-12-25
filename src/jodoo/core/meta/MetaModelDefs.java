@@ -83,6 +83,10 @@ public final class MetaModelDefs {
                 .field(FieldDef.of("precision", FieldType.CHAR).build())
                 .field(FieldDef.of("currency_field", FieldType.CHAR).build())
                 .field(FieldDef.of("groups", FieldType.TEXT).build())
+                .field(FieldDef.of("mask_policy", FieldType.CHAR).build())
+                .field(FieldDef.of("reveal_groups", FieldType.TEXT).build())
+                .field(FieldDef.of("protect_mode", FieldType.CHAR).build())
+                .field(FieldDef.of("key_id", FieldType.CHAR).build())
                 .build());
         out.add(ModelDef.define("base", IR_MODEL_CONSTRAINT)
                 .field(FieldDef.of("model_id", FieldType.MANY2ONE)

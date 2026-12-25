@@ -55,6 +55,10 @@ public final class MetaModelCodec {
         row.put("precision", f.precision);
         row.put("currency_field", f.currencyField);
         row.put("groups", String.join(",", f.groups));
+        row.put("mask_policy", f.maskPolicy);
+        row.put("reveal_groups", String.join(",", f.revealGroups));
+        row.put("protect_mode", f.protectMode);
+        row.put("key_id", f.keyId);
         return row;
     }
 
@@ -124,6 +128,15 @@ public final class MetaModelCodec {
             b.compute(compute, parseList(row.get("depends")).toArray(String[]::new));
         List<String> groups = parseList(row.get("groups"));
         if (!groups.isEmpty()) b.groups(groups.toArray(String[]::new));
+        List<String> revealGroups = parseList(row.get("reveal_groups"));
+        if (row.get("mask_policy") != null)
+            b.mask(str(row.get("mask_policy")), revealGroups.toArray(String[]::new));
+        else if (!revealGroups.isEmpty())
+            b.revealGroups(revealGroups.toArray(String[]::new));
+        if (row.get("protect_mode") != null)
+            b.protect(str(row.get("protect_mode")), str(row.get("key_id")));
+        else if (row.get("key_id") != null)
+            b.keyId(str(row.get("key_id")));
         return b.build();
     }
 

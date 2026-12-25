@@ -92,6 +92,21 @@ public final class AclService implements AccessControl {
         return out.toString();
     }
 
+    /** R35 reveal-group check: true for superuser or a member of any listed group xmlid/id. */
+    public static boolean groupAllowed(Env env, List<String> groups) {
+        if (groups == null || groups.isEmpty()) return false;
+        if (env.uid == Env.SUPERUSER_ID) return true;
+        Env root = root(env);
+        Set<Integer> gids = userGroups(root, env.uid);
+        Set<String> xmlIds = groupXmlIds(root, gids);
+        for (String g : groups) {
+            if (g.matches("\\d+")) {
+                if (gids.contains(Integer.parseInt(g))) return true;
+            } else if (xmlIds.contains(g)) return true;
+        }
+        return false;
+    }
+
     private static Env root(Env env) { return new Env(env.reg, env.store); }
 
     private static boolean truth(Object v, boolean fallback) {

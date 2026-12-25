@@ -31,6 +31,14 @@ public final class FieldDef {
     public final boolean companyDependent;
     /** Odoo translate=True: CHAR/TEXT/HTML values and SELECTION labels are localized per context lang. */
     public final boolean translate;
+    /** R35 read-path mask policy: none, partial, email, phone, card, full. */
+    public final String maskPolicy;
+    /** R35 groups allowed to see the unmasked value. */
+    public final List<String> revealGroups;
+    /** R35 at-rest protection: null, encrypt (AES-GCM) or tokenize (HMAC-SHA256). */
+    public final String protectMode;
+    /** R35 key alias for at-rest protection, resolved through the secret registry. */
+    public final String keyId;
 
     private FieldDef(Builder b) {
         if ((b.digits >= 0 || b.precision != null)
@@ -38,6 +46,13 @@ public final class FieldDef {
             throw new IllegalArgumentException("digits/precision requires float or monetary: " + b.name);
         if (b.currencyField != null && b.type != FieldType.MONETARY)
             throw new IllegalArgumentException("currency_field requires monetary: " + b.name);
+        if (b.maskPolicy != null && !List.of("none", "partial", "email", "phone", "card", "full")
+                .contains(b.maskPolicy))
+            throw new IllegalArgumentException("invalid mask policy: " + b.maskPolicy);
+        if (b.protectMode != null && !List.of("encrypt", "tokenize").contains(b.protectMode))
+            throw new IllegalArgumentException("invalid protect mode: " + b.protectMode);
+        if (b.protectMode != null && (b.keyId == null || b.keyId.isBlank()))
+            throw new IllegalArgumentException("protect mode requires a key id: " + b.name);
         this.name = b.name;
         this.type = b.type;
         this.label = b.label != null ? b.label : b.name;
@@ -57,6 +72,10 @@ public final class FieldDef {
         this.groups = List.copyOf(b.groups);
         this.companyDependent = b.companyDependent;
         this.translate = b.translate;
+        this.maskPolicy = b.maskPolicy;
+        this.revealGroups = List.copyOf(b.revealGroups);
+        this.protectMode = b.protectMode;
+        this.keyId = b.keyId;
     }
 
     public static Builder of(String name, FieldType type) { return new Builder(name, type); }
@@ -89,6 +108,10 @@ public final class FieldDef {
         if (f.containsKey("company_dependent"))
             b.companyDependent(Boolean.TRUE.equals(f.get("company_dependent")));
         if (f.containsKey("translate")) b.translate(Boolean.TRUE.equals(f.get("translate")));
+        if (f.containsKey("mask")) b.mask(str(f.get("mask")), strs(f.get("reveal_groups")).toArray(String[]::new));
+        if (f.containsKey("reveal_groups")) b.revealGroups(strs(f.get("reveal_groups")).toArray(String[]::new));
+        if (f.containsKey("protect")) b.protect(str(f.get("protect")), str(f.get("key_id")));
+        if (f.containsKey("key_id")) b.keyId(str(f.get("key_id")));
         return b.build();
     }
 
@@ -128,6 +151,10 @@ public final class FieldDef {
         private final List<String> groups = new ArrayList<>();
         private boolean companyDependent;
         private boolean translate;
+        private String maskPolicy;
+        private final List<String> revealGroups = new ArrayList<>();
+        private String protectMode;
+        private String keyId;
 
         private Builder(String name, FieldType type) {
             if (name == null || !name.matches("[a-z][a-z0-9_]*"))
@@ -179,6 +206,24 @@ public final class FieldDef {
         /** Enables R32 company-dependent JSON resolution for this field. */
         public Builder companyDependent(boolean v) { companyDependent = v; return this; }
         public Builder translate(boolean v) { translate = v; return this; }
+        /** R35 read-path mask policy with optional reveal group xmlids or numeric ids. */
+        public Builder mask(String policy, String... revealGroups) {
+            maskPolicy = policy;
+            this.revealGroups.clear();
+            for (String s : revealGroups) this.revealGroups.addAll(strs(s));
+            return this;
+        }
+        public Builder revealGroups(String... v) {
+            for (String s : v) revealGroups.addAll(strs(s));
+            return this;
+        }
+        /** R35 at-rest protection: "encrypt" (AES-GCM) or "tokenize" (deterministic HMAC). */
+        public Builder protect(String mode, String keyId) {
+            protectMode = mode;
+            this.keyId = keyId;
+            return this;
+        }
+        public Builder keyId(String v) { keyId = v; return this; }
         public FieldDef build() { return new FieldDef(this); }
     }
 }

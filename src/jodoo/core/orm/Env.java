@@ -469,7 +469,10 @@ public final class Env implements Reader, CallContext {
 
     public Object readRaw(String model, int id, String field) {
         Map<String, Object> row = state.cached(model, id);
-        return row == null ? store.getField(model, id, field) : row.get(field);
+        Object raw = row == null ? store.getField(model, id, field) : row.get(field);
+        jodoo.core.meta.Model m = reg.model(model);
+        return jodoo.core.security.MaskingService.unprotect(
+                m == null ? null : m.fields.get(field), raw);
     }
 
     /** Batched read of selected fields for several ids, preserving ACL, proxy and compute semantics. */
@@ -506,7 +509,9 @@ public final class Env implements Reader, CallContext {
                 row.put("id", id);
                 if (plain) {
                     Map<String, Object> cached = state.cached(model, id);
-                    for (String f : cols) if (!f.equals("id")) row.put(f, cached == null ? null : cached.get(f));
+                    for (String f : cols) if (!f.equals("id"))
+                        row.put(f, jodoo.core.security.MaskingService.maskField(
+                                this, model, f, cached == null ? null : cached.get(f)));
                 } else {
                     for (String f : cols) if (!f.equals("id")) row.put(f, read(model, id, f));
                 }
@@ -551,8 +556,9 @@ public final class Env implements Reader, CallContext {
             return out;
         }
         if (f != null && I18nService.isTranslatable(f) && f.type != FieldType.SELECTION)
-            return I18nService.translateField(this, model, id, field, raw);
-        return raw;
+            return jodoo.core.security.MaskingService.maskField(this, model, field,
+                    I18nService.translateField(this, model, id, field, raw));
+        return jodoo.core.security.MaskingService.maskField(this, model, field, raw);
     }
 
     private record Split(Map<String, Object> local,
@@ -1179,9 +1185,10 @@ public final class Env implements Reader, CallContext {
                 row.put("id", id);
                 for (int c = 1; c < allowedCols.size(); c++) {
                     String f = allowedCols.get(c);
-                    row.put(f, plain[c]
-                            ? (cached == null ? readRaw(model, id, f) : cached.get(f))
-                            : read(model, id, f));
+                    row.put(f, jodoo.core.security.MaskingService.maskField(this, model, f,
+                            plain[c]
+                                    ? (cached == null ? readRaw(model, id, f) : cached.get(f))
+                                    : read(model, id, f)));
                 }
                 out.add(row);
             }
@@ -1208,7 +1215,11 @@ public final class Env implements Reader, CallContext {
         }
         state.beginBatch();
         try {
-            return ReadGroup.execute(sudo(), model, q, groupBy, aggregates);
+            List<Map<String, Object>> rows = ReadGroup.execute(sudo(), model, q, groupBy, aggregates);
+            List<Map<String, Object>> out = new ArrayList<>(rows.size());
+            for (Map<String, Object> row : rows)
+                out.add(jodoo.core.security.MaskingService.maskRow(this, model, row));
+            return out;
         } finally {
             state.endBatch();
         }
@@ -1376,7 +1387,7 @@ public final class Env implements Reader, CallContext {
                     || store.get(ref[0], Integer.parseInt(ref[1])) == null)
                 throw new IllegalArgumentException("missing reference target " + ref[0] + "#" + ref[1]);
         }
-        return v;
+        return jodoo.core.security.MaskingService.protect(f, v);
     }
 
     private void validateRequired(String model, Map<String, Object> row) {
