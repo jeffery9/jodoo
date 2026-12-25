@@ -175,4 +175,54 @@ public class FieldMaskingBddTest {
         eq(row.get("email"), "j***@example.com");
         eq(root.read(CONTACT, 1, "email"), "jane.doe@example.com");
     }
+
+    @Test("Given a field encrypted with an initial masking key; when the key is rotated and the stored field is migrated through Env; then new writes use the active key version and old ciphertext still decrypts, a bounded Env migration rewrites only old-version rows with full undo rollback, and non-superusers cannot rotate keys or migrate fields")
+    public void keyRotationMigratesEncryptedFieldThroughEnv() throws Exception {
+        String key = "vault-key";
+        MaskingService.setKey(key, "first-secret");
+        try {
+            int a = root.create(VAULT, Map.of("label", "A",
+                    "token", "4111-1111-1111-1111", "lookup", "c-1"));
+            int b = root.create(VAULT, Map.of("label", "B",
+                    "token", "4111-1111-1111-2222", "lookup", "c-2"));
+            String oldEnvelope = String.valueOf(store.get(VAULT, a).get("token"));
+            eq(MaskingService.envelopeKeyId(oldEnvelope), key);
+            isTrue(MaskingService.isKeyVersionOf(key, key));
+
+            String v2 = MaskingService.rotateKey(key, "second-secret");
+            eq(v2, key + "-v2");
+            eq(MaskingService.currentKeyId(key), v2);
+            eq("old ciphertext must remain readable during rotation",
+                    root.read(VAULT, a, "token"), "4111-1111-1111-1111");
+            int c = root.create(VAULT, Map.of("label", "C",
+                    "token", "4111-1111-1111-3333", "lookup", "c-3"));
+            isTrue(String.valueOf(store.get(VAULT, c).get("token")).startsWith("v1:" + v2 + ":"));
+
+            Env restricted = new Env(mgr.current(), store, plainUid, new jodoo.core.ir.AclService());
+            throwsOf(MaskingService.MaskingException.class,
+                    () -> MaskingService.rotateField(restricted, VAULT, "token", key));
+            throwsOf(MaskingService.MaskingException.class,
+                    () -> MaskingService.rotateField(root, VAULT, "lookup", key));
+            isTrue(String.valueOf(throwsOf(MaskingService.MaskingException.class,
+                    () -> MaskingService.rotateField(root, VAULT, "lookup", key))
+                    .getMessage()).contains("only AES-GCM"));
+
+            throwsOf(IllegalStateException.class, () -> root.inTransaction(() -> {
+                MaskingService.rotateField(root, VAULT, "token", key);
+                throw new IllegalStateException("rollback rotation");
+            }));
+            eq("undo must restore old ciphertext", store.get(VAULT, a).get("token"), oldEnvelope);
+
+            eq(MaskingService.rotateField(root, VAULT, "token", key), 2);
+            eq("rotation is idempotent", MaskingService.rotateField(root, VAULT, "token", key), 0);
+            eq(MaskingService.envelopeKeyId(String.valueOf(store.get(VAULT, a).get("token"))), v2);
+            eq(MaskingService.envelopeKeyId(String.valueOf(store.get(VAULT, b).get("token"))), v2);
+            eq(root.read(VAULT, a, "token"), "4111-1111-1111-1111");
+            eq(root.read(VAULT, b, "token"), "4111-1111-1111-2222");
+            eq(root.read(VAULT, c, "token"), "4111-1111-1111-3333");
+            eq(restricted.read(VAULT, a, "token"), "41***11");
+        } finally {
+            MaskingService.removeKey(key);
+        }
+    }
 }

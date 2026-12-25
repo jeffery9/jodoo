@@ -24,3 +24,10 @@ Feature: Field masking with dynamic redaction and at-rest protection
     Given a dynamically declared model with masking policies
     When the meta model reloads declarations
     Then the mask policies and reveal groups remain active
+
+  Scenario: Key rotation keeps old ciphertext readable while migrating fields to the active version
+    Given a field encrypted with an initial masking key
+    When the key is rotated and the stored field is migrated through Env
+    Then new writes use the active key version and old ciphertext still decrypts
+    And a bounded Env migration rewrites only old-version rows with full undo rollback
+    And non-superusers cannot rotate keys or migrate fields

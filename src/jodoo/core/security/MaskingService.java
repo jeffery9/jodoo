@@ -32,8 +32,11 @@ public final class MaskingService {
 
     private static final int GCM_IV_BYTES = 12;
     private static final int GCM_TAG_BITS = 128;
+    private static final int MAX_ROTATE_ROWS = 10_000;
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final Map<String, byte[]> KEYS = new ConcurrentHashMap<>();
+    private static final Map<String, String> ACTIVE = new ConcurrentHashMap<>();
+    private static final Map<String, Integer> VERSIONS = new ConcurrentHashMap<>();
 
     private MaskingService() {}
 
@@ -41,55 +44,150 @@ public final class MaskingService {
     public static void setKey(String keyId, String secret) {
         if (keyId == null || keyId.isBlank() || secret == null || secret.isBlank())
             throw new IllegalArgumentException("key id and secret are required");
-        try {
-            KEYS.put(keyId, MessageDigest.getInstance("SHA-256")
-                    .digest(secret.getBytes(StandardCharsets.UTF_8)));
-        } catch (Exception e) {
-            throw new MaskingException("cannot derive masking key", e);
+        byte[] derived = derive(secret);
+        String active = ACTIVE.get(keyId);
+        if (active == null) {
+            KEYS.put(keyId, derived);
+            ACTIVE.put(keyId, keyId);
+            VERSIONS.put(keyId, 1);
+        } else {
+            KEYS.put(active, derived);
         }
     }
 
-    public static void removeKey(String keyId) { KEYS.remove(keyId); }
+    /**
+     * Rotates a logical key to a new version while retaining every previous
+     * version for decryption until migration completes. Returns the new version id.
+     */
+    public static String rotateKey(String keyId, String newSecret) {
+        if (keyId == null || keyId.isBlank() || newSecret == null || newSecret.isBlank())
+            throw new IllegalArgumentException("key id and secret are required");
+        String current = ACTIVE.get(keyId);
+        if (current == null) throw new MaskingException("missing masking key: " + keyId);
+        byte[] derived = derive(newSecret);
+        if (java.util.Arrays.equals(KEYS.get(current), derived))
+            throw new MaskingException("rotation secret must differ from active key: " + keyId);
+        int next = VERSIONS.getOrDefault(keyId, 1) + 1;
+        String versionId = keyId + "-v" + next;
+        KEYS.put(versionId, derived);
+        ACTIVE.put(keyId, versionId);
+        VERSIONS.put(keyId, next);
+        return versionId;
+    }
 
-    public static boolean hasKey(String keyId) { return keyId != null && KEYS.containsKey(keyId); }
+    /** Returns the active version id of a logical key (or the id itself for v1). */
+    public static String currentKeyId(String keyId) {
+        return keyId == null ? null : ACTIVE.getOrDefault(keyId, keyId);
+    }
+
+    /** Extracts the key version id from a stored envelope, or null when malformed. */
+    public static String envelopeKeyId(String stored) {
+        if (stored == null || !stored.startsWith("v1:")) return null;
+        int end = stored.indexOf(':', 3);
+        if (end <= 3 || end > 256) return null;
+        String id = stored.substring(3, end);
+        return id.matches("[A-Za-z0-9_.:-]+") ? id : null;
+    }
+
+    /** Returns whether a stored key version belongs to a logical key id. */
+    public static boolean isKeyVersionOf(String keyId, String versionId) {
+        return keyId != null && versionId != null
+                && (versionId.equals(keyId) || versionId.startsWith(keyId + "-v"));
+    }
+
+    /**
+     * Migrates encrypted rows of one field from an older key version to the
+     * active version through {@link Env} writes, preserving undo/commit and ACL.
+     * Rejects tokenized fields (tokens are not invertible) and non-superusers.
+     */
+    public static int rotateField(Env env, String model, String field, String fromVersion) throws Exception {
+        if (env == null || env.uid != Env.SUPERUSER_ID)
+            throw new MaskingException("key rotation requires superuser");
+        jodoo.core.meta.Model m = env.reg.model(model);
+        FieldDef f = m == null ? null : m.fields.get(field);
+        if (f == null || !"encrypt".equals(f.protectMode))
+            throw new MaskingException("only AES-GCM encrypted fields can be rotated: " + model + "." + field);
+        String active = currentKeyId(f.keyId);
+        requireKey(active);
+        if (fromVersion != null && !isKeyVersionOf(f.keyId, fromVersion))
+            throw new MaskingException("key version does not belong to " + f.keyId + ": " + fromVersion);
+        List<Integer> ids = env.ids(model);
+        int migrated = 0;
+        for (Integer id : ids) {
+            if (migrated >= MAX_ROTATE_ROWS) break;
+            Object stored = env.store.getField(model, id, field);
+            String version = stored == null ? null : envelopeKeyId(String.valueOf(stored));
+            if (version == null || version.equals(active)) continue;
+            if (!isKeyVersionOf(f.keyId, version)) continue;
+            if (fromVersion != null && !version.equals(fromVersion)) continue;
+            Object plaintext = env.readRaw(model, id, field);
+            env.write(model, List.of(id), Map.of(field, plaintext));
+            migrated++;
+        }
+        return migrated;
+    }
+
+    public static int rotateField(Env env, String model, String field) throws Exception {
+        return rotateField(env, model, field, null);
+    }
+
+    public static void removeKey(String keyId) {
+        if (keyId == null) return;
+        ACTIVE.remove(keyId);
+        VERSIONS.remove(keyId);
+        for (String k : List.copyOf(KEYS.keySet()))
+            if (k.equals(keyId) || isKeyVersionOf(keyId, k)) KEYS.remove(k);
+        for (String active : List.copyOf(ACTIVE.keySet()))
+            if (isKeyVersionOf(active, keyId)) {
+                ACTIVE.remove(active);
+                VERSIONS.remove(active);
+            }
+    }
+
+    public static boolean hasKey(String keyId) {
+        return keyId != null && KEYS.containsKey(currentKeyId(keyId));
+    }
 
     public static String encrypt(String keyId, String plaintext) {
-        byte[] key = requireKey(keyId);
+        String active = currentKeyId(keyId);
+        byte[] key = requireKey(active);
         try {
             byte[] iv = new byte[GCM_IV_BYTES];
             RANDOM.nextBytes(iv);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"),
                     new GCMParameterSpec(GCM_TAG_BITS, iv));
-            cipher.updateAAD(keyId.getBytes(StandardCharsets.UTF_8));
+            cipher.updateAAD(active.getBytes(StandardCharsets.UTF_8));
             byte[] ct = cipher.doFinal(plaintext.getBytes(StandardCharsets.UTF_8));
             byte[] all = new byte[iv.length + ct.length];
             System.arraycopy(iv, 0, all, 0, iv.length);
             System.arraycopy(ct, 0, all, iv.length, ct.length);
-            return "v1:" + keyId + ":" + Base64.getEncoder().encodeToString(all);
+            return "v1:" + active + ":" + Base64.getEncoder().encodeToString(all);
         } catch (Exception e) {
-            throw new MaskingException("encryption failed for key " + keyId, e);
+            throw new MaskingException("encryption failed for key " + active, e);
         }
     }
 
     public static String decrypt(String keyId, String stored) {
-        byte[] key = requireKey(keyId);
-        if (stored == null || !stored.startsWith("v1:" + keyId + ":"))
+        String version = envelopeKeyId(stored);
+        if (version == null || !isKeyVersionOf(keyId, version))
             throw new MaskingException("invalid ciphertext envelope for key " + keyId);
+        byte[] key = requireKey(version);
+        String prefix = "v1:" + version + ":";
         try {
-            String payload = stored.substring(("v1:" + keyId + ":").length());
+            String payload = stored.substring(prefix.length());
             byte[] all;
             try { all = Base64.getDecoder().decode(payload); }
             catch (IllegalArgumentException e) {
-                throw new MaskingException("invalid ciphertext encoding for key " + keyId, e);
+                throw new MaskingException("invalid ciphertext encoding for key " + version, e);
             }
             if (!Base64.getEncoder().encodeToString(all).equals(payload)
                     || all.length <= GCM_IV_BYTES)
-                throw new MaskingException("invalid ciphertext encoding for key " + keyId);
+                throw new MaskingException("invalid ciphertext encoding for key " + version);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"),
                     new GCMParameterSpec(GCM_TAG_BITS, all, 0, GCM_IV_BYTES));
-            cipher.updateAAD(keyId.getBytes(StandardCharsets.UTF_8));
+            cipher.updateAAD(version.getBytes(StandardCharsets.UTF_8));
             return new String(cipher.doFinal(all, GCM_IV_BYTES, all.length - GCM_IV_BYTES),
                     StandardCharsets.UTF_8);
         } catch (MaskingException e) {
@@ -101,15 +199,16 @@ public final class MaskingService {
 
     /** Deterministic keyed token suitable for equality indexing without storing plaintext. */
     public static String tokenize(String keyId, String plaintext) {
-        byte[] key = requireKey(keyId);
+        String active = currentKeyId(keyId);
+        byte[] key = requireKey(active);
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(key, "HmacSHA256"));
-            byte[] digest = mac.doFinal((keyId + ":" + plaintext).getBytes(StandardCharsets.UTF_8));
+            byte[] digest = mac.doFinal((active + ":" + plaintext).getBytes(StandardCharsets.UTF_8));
             byte[] truncated = java.util.Arrays.copyOf(digest, 16);
-            return "t1:" + keyId + ":" + Base64.getEncoder().encodeToString(truncated);
+            return "t1:" + active + ":" + Base64.getEncoder().encodeToString(truncated);
         } catch (Exception e) {
-            throw new MaskingException("tokenization failed for key " + keyId, e);
+            throw new MaskingException("tokenization failed for key " + active, e);
         }
     }
 
@@ -127,7 +226,7 @@ public final class MaskingService {
     /** Reverses AES-GCM envelope encryption on read; tokenized values stay opaque. */
     public static Object unprotect(FieldDef f, Object value) {
         if (f == null || f.protectMode == null || value == null) return value;
-        requireKey(f.keyId); // fail closed for both encryption and tokenization
+        requireKey(currentKeyId(f.keyId)); // fail closed for both encryption and tokenization
         return "encrypt".equals(f.protectMode) ? decrypt(f.keyId, String.valueOf(value)) : value;
     }
 
@@ -199,6 +298,15 @@ public final class MaskingService {
                     yield d.length() < 4 ? "****" : "****-****-****-" + d.substring(d.length() - 4);
                 }
             };
+        }
+    }
+
+    private static byte[] derive(String secret) {
+        try {
+            return MessageDigest.getInstance("SHA-256")
+                    .digest(secret.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            throw new MaskingException("cannot derive masking key", e);
         }
     }
 
