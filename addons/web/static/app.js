@@ -261,6 +261,7 @@
     session.name = info.name || session.name;
     session.companyId = info.companyId;
     session.userContext = info.userContext;
+    if (sess && typeof sess.lang === "string" && sess.lang) client.context.lang = sess.lang;
     const avatar = $("user-avatar");
     if (avatar) {
       const label = session.name || ("UID " + session.uid);

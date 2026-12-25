@@ -5,9 +5,12 @@ import jodoo.core.meta.Model;
 import jodoo.core.meta.Registry;
 import jodoo.core.meta.RegistryManager;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.BiFunction;
 
 /** Read-only model/field introspection shared by /admin and /jsonrpc fields_get. */
 public final class ModelIntrospector {
@@ -46,12 +49,22 @@ public final class ModelIntrospector {
 
     /** Compact fields_get projection used by /jsonrpc. */
     public static Map<String, Object> fieldsGet(Registry reg, String model) {
+        return fieldsGet(reg, model, null);
+    }
+
+    /**
+     * Compact fields_get projection with optional translation.
+     * The translator receives a scope ({@code label:model.field} or
+     * {@code selection:model.field}) and the source string.
+     */
+    public static Map<String, Object> fieldsGet(Registry reg, String model,
+                                                BiFunction<String, String, String> translate) {
         Model m = reg.model(model);
         if (m == null) throw new IllegalArgumentException("unknown model " + model);
         Map<String, Object> out = new LinkedHashMap<>();
         for (FieldDef f : m.fields.values()) {
             Map<String, Object> meta = new LinkedHashMap<>();
-            populate(meta, m, f);
+            populate(meta, m, f, translate);
             out.put(f.name, meta);
         }
         return out;
@@ -59,9 +72,16 @@ public final class ModelIntrospector {
 
     /** OWCS §13.1 field_metadata projection: name/type plus Odoo capability flags. */
     private static void populate(Map<String, Object> meta, Model m, FieldDef f) {
+        populate(meta, m, f, null);
+    }
+
+    private static void populate(Map<String, Object> meta, Model m, FieldDef f,
+                                 BiFunction<String, String, String> translate) {
         meta.put("name", f.name);
         meta.put("type", f.type.name().toLowerCase(Locale.ROOT));
-        meta.put("string", f.label);
+        meta.put("string", translate == null ? f.label
+                : translate.apply("label:" + m.name + "." + f.name, f.label));
+        meta.put("translate", f.translate);
         meta.put("required", f.required);
         meta.put("readonly", f.readonly);
         meta.put("compute", f.compute != null);
@@ -83,6 +103,13 @@ public final class ModelIntrospector {
         if (f.precision != null) meta.put("precision", f.precision);
         if (f.currencyField != null) meta.put("currency_field", f.currencyField);
         if (f.inverse != null) meta.put("inverse", f.inverse);
-        if (!f.selection.isEmpty()) meta.put("selection", f.selection);
+        if (translate == null) {
+            if (!f.selection.isEmpty()) meta.put("selection", f.selection);
+        } else if (!f.selection.isEmpty()) {
+            List<Object> labels = new ArrayList<>();
+            for (String key : f.selection)
+                labels.add(List.of(key, translate.apply("selection:" + m.name + "." + f.name, key)));
+            meta.put("selection", labels);
+        }
     }
 }

@@ -29,6 +29,8 @@ public final class FieldDef {
     public final List<String> groups;
     /** R32 company-dependent JSON value: resolve via {company_id: value} with global fallback. */
     public final boolean companyDependent;
+    /** Odoo translate=True: CHAR/TEXT/HTML values and SELECTION labels are localized per context lang. */
+    public final boolean translate;
 
     private FieldDef(Builder b) {
         if ((b.digits >= 0 || b.precision != null)
@@ -54,6 +56,7 @@ public final class FieldDef {
         this.currencyField = b.currencyField;
         this.groups = List.copyOf(b.groups);
         this.companyDependent = b.companyDependent;
+        this.translate = b.translate;
     }
 
     public static Builder of(String name, FieldType type) { return new Builder(name, type); }
@@ -85,6 +88,7 @@ public final class FieldDef {
         if (f.containsKey("currency_field")) b.currencyField(str(f.get("currency_field")));
         if (f.containsKey("company_dependent"))
             b.companyDependent(Boolean.TRUE.equals(f.get("company_dependent")));
+        if (f.containsKey("translate")) b.translate(Boolean.TRUE.equals(f.get("translate")));
         return b.build();
     }
 
@@ -123,6 +127,7 @@ public final class FieldDef {
         private String currencyField;
         private final List<String> groups = new ArrayList<>();
         private boolean companyDependent;
+        private boolean translate;
 
         private Builder(String name, FieldType type) {
             if (name == null || !name.matches("[a-z][a-z0-9_]*"))
@@ -173,6 +178,7 @@ public final class FieldDef {
         }
         /** Enables R32 company-dependent JSON resolution for this field. */
         public Builder companyDependent(boolean v) { companyDependent = v; return this; }
+        public Builder translate(boolean v) { translate = v; return this; }
         public FieldDef build() { return new FieldDef(this); }
     }
 }

@@ -22,6 +22,7 @@ import jodoo.core.module.ModuleMetaAdmin;
 import jodoo.core.expr.Values;
 import jodoo.core.orm.AccessControl;
 import jodoo.core.orm.Env;
+import jodoo.core.orm.I18nService;
 import jodoo.core.orm.PrecisionService;
 import jodoo.core.orm.Query;
 import jodoo.core.orm.XmlIds;
@@ -349,6 +350,8 @@ public final class RpcServer {
             if (company != null) ctx.put("company_id", company);
             List<Integer> companies = Values.idsOf(root.read("res.users", found, "company_ids"));
             if (!companies.isEmpty()) ctx.put("allowed_company_ids", companies);
+            Object lang = params.get("lang");
+            if (lang != null && !String.valueOf(lang).isBlank()) ctx.put("lang", String.valueOf(lang).trim());
             SessionStore.Session session = sessions.create(found, ctx);
             Map<String, Object> result = new LinkedHashMap<>(ctx);
             result.put("session_id", session.id());
@@ -593,7 +596,13 @@ public final class RpcServer {
                 yield true;
             }
             case "fields_get" -> {
-                Map<String, Object> all = ModelIntrospector.fieldsGet(env.reg, model);
+                Map<String, Object> all = ModelIntrospector.fieldsGet(env.reg, model, (scope, src) -> {
+                    if (scope.startsWith("label:")) return I18nService.gettext(env, src);
+                    String ref = scope.substring(scope.indexOf(':') + 1);
+                    int dot = ref.lastIndexOf('.');
+                    return dot > 0 ? I18nService.selectionLabel(env, ref.substring(0, dot),
+                            ref.substring(dot + 1), src) : src;
+                });
                 if (acl == null || env.uid == Env.SUPERUSER_ID) yield all;
                 Set<String> visible = acl.visibleFields(env, model);
                 Map<String, Object> out = new LinkedHashMap<>();
@@ -601,6 +610,13 @@ public final class RpcServer {
                     if (visible.contains(e.getKey())) out.put(e.getKey(), e.getValue());
                 yield out;
             }
+            case "load_lang" -> I18nService.loadLang(env,
+                    args.size() > 0 ? str(args.get(0)) : null,
+                    args.size() > 1 ? str(args.get(1)) : null);
+            case "export_terms" -> I18nService.exportTerms(env,
+                    args.size() > 0 ? str(args.get(0)) : null);
+            case "translate" -> I18nService.gettext(env,
+                    args.size() > 0 ? str(args.get(0)) : "");
             default -> env.invoke(model, ints(args.get(0)), method,
                     args.size() > 1 ? args.subList(1, args.size()).toArray() : new Object[0]);
         };

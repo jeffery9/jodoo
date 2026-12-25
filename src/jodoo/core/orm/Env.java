@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -170,6 +171,32 @@ public final class Env implements Reader, CallContext {
         if (rev < 0)
             throw new IllegalStateException(model + "#" + id + ": concurrent write conflict");
         state.forget(model, id);
+    }
+
+    /** In-row translation for a translatable field, keyed by field + "__trans" JSON map. */
+    Object inlineTranslation(String model, int id, String field, String lang) {
+        prefetch(model, List.of(id));
+        Map<String, Object> row = state.cached(model, id);
+        if (row == null) return null;
+        Object map = row.get(field + "__trans");
+        if (map instanceof Map<?, ?> m) return m.get(lang);
+        return null;
+    }
+
+    /** Stores a translated value inline on the record row, participating in undo/commit. */
+    void writeTranslation(String model, int id, String field, Object value) throws Exception {
+        String lang = I18nService.activeLang(this);
+        if (I18nService.isEnglish(lang) || value == null) return;
+        String key = field + "__trans";
+        Map<String, Object> old = store.get(model, id);
+        if (old == null) return;
+        Map<String, Object> row = new LinkedHashMap<>(old);
+        Map<String, Object> trans = new LinkedHashMap<>();
+        if (old.get(key) instanceof Map<?, ?> m)
+            for (Map.Entry<?, ?> e : m.entrySet()) trans.put(String.valueOf(e.getKey()), e.getValue());
+        trans.put(lang, String.valueOf(value));
+        row.put(key, trans);
+        put(model, id, row);
     }
 
     private void delete(String model, int id) {
@@ -450,6 +477,11 @@ public final class Env implements Reader, CallContext {
         try {
             prefetch(model, ids);
             boolean plain = !enforced();
+            if (plain && !I18nService.isEnglish(I18nService.activeLang(this)))
+                for (String f : cols) {
+                    FieldDef fd = m.fields.get(f);
+                    if (I18nService.isTranslatable(fd)) { plain = false; break; }
+                }
             if (plain) {
                 for (String f : cols) {
                     if (f.equals("id")) continue;
@@ -512,6 +544,8 @@ public final class Env implements Reader, CallContext {
             }
             return out;
         }
+        if (f != null && I18nService.isTranslatable(f) && f.type != FieldType.SELECTION)
+            return I18nService.translateField(this, model, id, field, raw);
         return raw;
     }
 
@@ -557,7 +591,19 @@ public final class Env implements Reader, CallContext {
         begin();
         try {
             Split split = splitDelegated(model, input);
-            Map<String, Object> local = split.local;
+            Map<String, Object> local = new LinkedHashMap<>(split.local);
+            Map<String, Object> localized = new LinkedHashMap<>();
+            if (!I18nService.isEnglish(I18nService.activeLang(this))) {
+                for (Iterator<Map.Entry<String, Object>> it = local.entrySet().iterator(); it.hasNext();) {
+                    Map.Entry<String, Object> e = it.next();
+                    FieldDef f = requireField(model, e.getKey());
+                    if (I18nService.isTranslatable(f) && f.type != FieldType.SELECTION) {
+                        localized.put(e.getKey(), e.getValue());
+                        it.remove();
+                    }
+                }
+            }
+            split = new Split(local, split.delegated, split.links, split.proxyFields);
             for (Map.Entry<String, Map<String, Object>> de : split.delegated.entrySet()) {
                 String delegate = de.getKey();
                 String m2o = split.links.get(delegate);
@@ -597,8 +643,11 @@ public final class Env implements Reader, CallContext {
             checkCreate(model, id);
             Set<String> changed = new HashSet<>(row.keySet());
             changed.addAll(split.proxyFields);
+            changed.addAll(localized.keySet());
             queueTriggers(model, changed, List.of(id));
             flush();
+            for (Map.Entry<String, Object> e : localized.entrySet())
+                I18nService.writeField(this, model, id, e.getKey(), e.getValue());
             commit();
             return id;
         } catch (Exception e) { abort(); throw e; }
@@ -614,9 +663,24 @@ public final class Env implements Reader, CallContext {
         try {
             List<Integer> target = List.copyOf(ids);
             Split split = splitDelegated(model, vals);
+            Map<String, Object> local = new LinkedHashMap<>(split.local);
+            Map<String, Object> localized = new LinkedHashMap<>();
+            if (!I18nService.isEnglish(I18nService.activeLang(this))) {
+                for (Iterator<Map.Entry<String, Object>> it = local.entrySet().iterator(); it.hasNext();) {
+                    Map.Entry<String, Object> e = it.next();
+                    FieldDef f = requireField(model, e.getKey());
+                    if (I18nService.isTranslatable(f) && f.type != FieldType.SELECTION) {
+                        localized.put(e.getKey(), e.getValue());
+                        it.remove();
+                    }
+                }
+            }
+            split = new Split(local, split.delegated, split.links, split.proxyFields);
+            for (Map.Entry<String, Object> e : localized.entrySet())
+                for (int id : target) I18nService.writeField(this, model, id, e.getKey(), e.getValue());
             if (enforced()) for (int id : target)
                 CompanyService.checkCompany(this, model, split.local, id);
-            Set<String> changed = new LinkedHashSet<>();
+            Set<String> changed = new LinkedHashSet<>(localized.keySet());
             Map<Integer, Map<String, Object>> pending = new LinkedHashMap<>();
             Map<Integer, Map<String, Object>> oldSnapshots = new LinkedHashMap<>();
             state.beginBatch();
