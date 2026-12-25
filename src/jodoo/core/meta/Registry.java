@@ -94,10 +94,33 @@ public final class Registry {
 
     private Registry(long generation, List<ModelDef> defs,
                      Map<String, ? extends ServerActionHandler> serverActions) {
+        this(generation, defs, serverActions, null, null);
+    }
+
+    /**
+     * Incremental composition: reuses unchanged {@link Model} instances from
+     * {@code base} and recomposes only the affected dependency closure, while
+     * rebuilding generation-global rank, trigger and reference tables.
+     */
+    private Registry(long generation, List<ModelDef> defs,
+                     Map<String, ? extends ServerActionHandler> serverActions,
+                     Registry base, Set<String> affected) {
         this.generation = generation;
         this.defs = List.copyOf(defs);
         this.serverActions = Map.copyOf(serverActions);
-        compose();
+        if (base == null || affected == null) {
+            compose(null);
+        } else {
+            Set<String> seen = new HashSet<>();
+            for (ModelDef d : defs) {
+                String target = d.target();
+                if (seen.add(target)) {
+                    Model unchanged = !affected.contains(target) ? base.models.get(target) : null;
+                    models.put(target, unchanged != null ? unchanged : new Model(target));
+                }
+            }
+            compose(affected);
+        }
     }
 
     public static Registry compose(long generation, List<ModelDef> defs) {
@@ -109,7 +132,48 @@ public final class Registry {
         return new Registry(generation, defs, serverActions);
     }
 
-    private void compose() {
+    /**
+     * Composes a new generation incrementally from {@code base}, recomposing only
+     * the given dependency closure. Callers must ensure the closure covers every
+     * model affected by the delta (see {@link #affectedClosure}).
+     */
+    public static Registry composeIncremental(Registry base, long generation, List<ModelDef> defs,
+                                              Map<String, ? extends ServerActionHandler> serverActions,
+                                              Set<String> affected) {
+        return new Registry(generation, defs, serverActions, base, affected);
+    }
+
+    /**
+     * Dependency closure of a declaration delta over a composed registry:
+     * direct targets, their inherited parents and comodels, plus every transitive
+     * inheritance or {@code _inherits} descendant whose composed model depends on them.
+     * Generation-global compute rank, trigger and reference tables are rebuilt from
+     * the composed models, so they need no extra closure entries.
+     */
+    public static Set<String> affectedClosure(Registry base, List<ModelDef> deltas) {
+        Set<String> affected = new java.util.LinkedHashSet<>();
+        for (ModelDef d : deltas) {
+            affected.add(d.target());
+            affected.addAll(d.inherit);
+            affected.addAll(d.delegates.keySet());
+            for (FieldDef f : d.fields) if (f.comodel != null) affected.add(f.comodel);
+        }
+        boolean changed;
+        do {
+            changed = false;
+            for (Model m : base.models.values()) {
+                if (affected.contains(m.name)) continue;
+                boolean hit = false;
+                for (String parent : m.inherit) if (affected.contains(parent)) { hit = true; break; }
+                if (!hit) for (String delegate : m.inherits.keySet())
+                    if (affected.contains(delegate)) { hit = true; break; }
+                if (hit) { affected.add(m.name); changed = true; }
+            }
+        } while (changed);
+        return affected;
+    }
+
+    private void compose(Set<String> affected) {
         Map<String, List<ModelDef>> byTarget = new LinkedHashMap<>();
         for (ModelDef d : defs) byTarget.computeIfAbsent(d.target(), k -> new ArrayList<>()).add(d);
 
@@ -121,18 +185,20 @@ public final class Registry {
                     ? resolveExtension(d, byTarget, cache, visiting)
                     : resolvePrototype(d, byTarget, cache, visiting));
         }
-        for (Effective e : contributions) apply(e);
+        for (Effective e : contributions)
+            if (affected == null || affected.contains(e.target)) apply(e);
         for (Model m : models.values()) {
+            if (affected != null && !affected.contains(m.name)) continue;
             if (!m.transientModel || m.abstractModel) continue;
             m.fields.putIfAbsent("create_date", FieldDef.of("create_date", FieldType.DATETIME)
                     .readonly(true).build());
             m.methods.put("_transient_vacuum", List.of(new Model.Layer("base", (c, a) ->
                     jodoo.core.orm.Env.of(c.env).transientVacuum(c.model.name))));
         }
-        expandDelegation();
+        expandDelegation(affected);
         buildTriggersAndRank();
         buildWriteTimeTables();
-        validate();
+        validate(affected);
     }
 
     /** Precomputes required-field sets and incoming m2o/m2m references for write paths. */
@@ -319,7 +385,7 @@ public final class Registry {
     }
 
     /** _inherits: expose delegate fields as proxy fields on the child model. */
-    private void expandDelegation() {
+    private void expandDelegation(Set<String> affected) {
         Map<String, String> edges = new HashMap<>();
         for (Model m : models.values()) {
             if (m.abstractModel) continue; // abstract models have no records or delegation links
@@ -334,7 +400,7 @@ public final class Registry {
             }
         }
         for (Model m : models.values()) {
-            if (m.abstractModel) continue;
+            if (m.abstractModel || (affected != null && !affected.contains(m.name))) continue;
             for (Map.Entry<String, String> e : m.inherits.entrySet()) {
                 String delegateName = e.getKey();
                 String m2o = e.getValue();
@@ -479,8 +545,9 @@ public final class Registry {
         }
     }
 
-    private void validate() {
+    private void validate(Set<String> affected) {
         for (Model m : models.values()) {
+            if (affected != null && !affected.contains(m.name)) continue;
             for (String parent : m.inherit) {
                 if (!models.containsKey(parent))
                     throw new IllegalArgumentException("unknown _inherit target " + parent + " on " + m.name);

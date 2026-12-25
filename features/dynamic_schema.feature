@@ -16,6 +16,10 @@ Feature: Dynamic models and fields
     Then the generation is 2
     And the partner "P1" has "vip_level" equal to "3"
 
+  Scenario: Incremental composition reuses unaffected models and stays equivalent to full composition
+    When I add a mixin "x.tagged" and apply it to "res.partner"
+    Then unaffected models keep their composed instances and the new generation matches a full compose
+
   Scenario Outline: Reject invalid model names without publishing a generation
     When I attempt to add model "<name>" with a field "title" of type "char"
     Then the operation fails with "invalid model name"

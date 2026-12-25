@@ -62,7 +62,17 @@ public final class RegistryManager {
 
     private Registry compose(long generation, List<ModelDef> defs,
                              Map<String, ? extends ServerActionHandler> handlers) {
-        Registry next = Registry.compose(generation, defs, handlers);
+        return compose(generation, defs, handlers, null);
+    }
+
+    private Registry compose(long generation, List<ModelDef> defs,
+                             Map<String, ? extends ServerActionHandler> handlers,
+                             java.util.Set<String> affected) {
+        Registry prev = current == null ? null : current.get();
+        Registry next = prev != null && affected != null
+                && affected.size() <= Math.max(8, prev.models.size() * 2 / 3)
+                ? Registry.composeIncremental(prev, generation, defs, handlers, affected)
+                : Registry.compose(generation, defs, handlers);
         next.automationHook = automationHook;
         next.trackHook = trackHook;
         next.busHook = busHook;
@@ -212,7 +222,8 @@ public final class RegistryManager {
             candidate.add(delta);
         }
         Registry next = compose(current.get().generation + 1,
-                allDefs(moduleDefs, candidate));
+                allDefs(moduleDefs, candidate), Map.of(),
+                Registry.affectedClosure(current.get(), List.of(candidate.get(candidate.size() - 1))));
         dynamicDefs.clear();
         dynamicDefs.addAll(candidate);
         current.set(next);
@@ -312,7 +323,8 @@ public final class RegistryManager {
         List<ModelDef> candidate = new ArrayList<>(dynamicDefs);
         candidate.add(def);
         Registry next = compose(current.get().generation + 1,
-                allDefs(moduleDefs, candidate));
+                allDefs(moduleDefs, candidate), Map.of(),
+                Registry.affectedClosure(current.get(), List.of(candidate.get(candidate.size() - 1))));
         dynamicDefs = candidate;
         current.set(next);
         notifyGeneration(next);
