@@ -306,6 +306,15 @@ th[data-sort]:hover{color:var(--accent-ink)}
 .o_attachment a:hover{text-decoration:underline}
 .o_attachment_upload{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--ink);font-size:12px;font-weight:600;cursor:pointer}
 .o_hidden{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+.o_chatter{margin-top:18px;padding-top:14px;border-top:1px solid var(--border)}
+.o_chatter h4{margin:0 0 8px;font-size:13px;font-weight:700;color:var(--muted)}
+.o_chatter_messages{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:8px}
+.o_chatter_message{padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);font-size:13px}
+.o_chatter_notification{border-left:3px solid var(--primary)}
+.o_chatter_tracked{display:inline-block;margin-top:4px;font-size:12px;color:var(--muted)}
+.o_chatter_composer{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.o_chatter_composer textarea{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--ink);font:inherit;font-size:13px}
+.o_chatter_composer button{padding:5px 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--primary);color:#fff;font-size:12px;font-weight:600;cursor:pointer}
 .hidden-sm{display:inline}
 @media (max-width:900px){
   .workspace{padding:0}

@@ -138,3 +138,76 @@ test("FormView shows safe attachment download links and refreshes after an uploa
   assert.equal(notifications.some((n) => n.message === "Attached" && n.level === "ok"), true);
   form.unmount();
 });
+
+test("FormView chatter renders escaped tracked notifications and posts comments via message_post", async () => {
+  const backend = mockBackend();
+  const h = createHarness({
+    deferApp: true,
+    handlers: {
+      "/web/dataset/search_read": (entry) => {
+        const domain = entry.params.domain ? JSON.parse(entry.params.domain) : [];
+        if (Array.isArray(domain) && domain.some((leaf) =>
+          Array.isArray(leaf) && leaf[0] === "res_model"))
+          return { records: [] };
+        return { records: [{ id: 7, name: "Acme", state: "todo" }], chatter: true };
+      },
+      "/web/dataset/call_kw": (entry) => {
+        assert.equal(entry.body.model, "mail.message");
+        assert.equal(entry.body.method, "search_read");
+        return [
+          { id: 1, subject: "state changed", body: "state: open -> done",
+            message_type: "notification", tracked_field: "state",
+            old_value: "open", new_value: "done" },
+          { id: 2, body: "<img src=x onerror=alert(1)>", message_type: "comment" }
+        ];
+      },
+      "/jsonrpc": (entry) => ({ result: [3] })
+    }
+  });
+  const sdk = h.sdk;
+  const runtime = h.sandbox.jodooRuntime;
+  const services = new sdk.services.constructor();
+  const bus = new sdk.EventBus();
+  services.register("bus", () => bus);
+  services.register("session", () => ({ uid: 1 }));
+  const client = new sdk.RPCClient({ uid: 1 });
+  services.register("onchange", () => new sdk.OnchangeManager(client, { bus }));
+  const dataset = {
+    searchRead: (model, domain, fields, sort, limit, offset) =>
+      client.request("/web/dataset/search_read", {
+        model: model, domain: sdk.Domain.toRPC(sdk.Domain.parse(domain || [])),
+        fields: sdk.RPCClient.list(fields), sort: sort, limit: limit,
+        offset: offset, uid: 1
+      })
+  };
+  const form = new runtime.FormView({
+    model: "res.partner", resId: 7, client, dataset,
+    fields: backend["/web/dataset/load_views"].fields,
+    irByType: backend["/web/dataset/load_views"].views
+  }, services);
+  form.mount(h.byId("content"));
+  await h.settle(12);
+
+  const panel = h.byId("content").querySelector(".o_chatter");
+  assert.ok(panel, "chatter panel must render for mail.thread models");
+  assert.equal(h.calls.filter((c) => c.route === "/web/dataset/call_kw").length, 1);
+  const messages = panel.querySelectorAll(".o_chatter_message");
+  assert.equal(messages.length, 2);
+  assert.equal(messages[0].querySelector(".o_chatter_tracked").textContent,
+    "state: open → done");
+  assert.equal(panel.querySelectorAll("img").length, 0, "chatter bodies must be escaped");
+  assert.ok(panel.textContent.includes("<img src=x onerror=alert(1)>"));
+
+  const composer = panel.querySelector("[data-action='chatter-body']");
+  composer.value = "We are on it";
+  composer.dispatch("input");
+  panel.querySelector("[data-action='chatter-post']").dispatch("click");
+  await h.settle(12);
+  const posts = h.calls.filter((c) => c.route === "/jsonrpc"
+    && c.body && c.body.params && c.body.params.method === "message_post");
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].body.params.model, "res.partner");
+  assert.deepEqual(posts[0].body.params.args[0], [7]);
+  assert.equal(posts[0].body.params.args[1], "We are on it");
+  assert.equal(composer.value, "");
+});

@@ -16,15 +16,22 @@
       this.layout = null;
       this.ready = false;
       this.attachments = [];
+      this.chatter = [];
+      this.chatterEnabled = false;
       this.delegate("change", "[data-action='attachment-upload']", (e, target) =>
         this.onAttachmentUpload(e, target));
+      this.delegate("click", "[data-action='chatter-post']", (e, target) =>
+        this.onChatterPost(e, target));
     }
 
     onMounted() {
       const fields = this.layoutFields();
       const before = this.id
         ? this.dataset.searchRead(this.model, [["id", "=", this.id]], fields, "", 1, 0)
-            .then((d) => (d.records || [])[0] || {})
+            .then((d) => {
+              this.chatterEnabled = Boolean(d && d.chatter);
+              return (d.records || [])[0] || {};
+            })
         : Promise.resolve(this.defaultValues(fields));
       before.then((row) => {
         this.record = new sdk.RecordProxy(this.model, row, this.client, this.fields);
@@ -36,6 +43,7 @@
         this.bindReactivity();
         this.loadRelationalOptions();
         this.loadAttachments();
+        this.loadChatter();
         this._keyTarget = this.props.dialog
           ? (this.el && this.el.parentNode) : document;
         this._keydown = (e) => {
@@ -132,7 +140,7 @@
           + this.statusbarHtml(buttons)
           + '<div class="o_form_sheet_bg"><div class="o_form_sheet">'
           + '<div class="o_form_sheet_title"><h2>' + escapeHtml(title) + "</h2></div>"
-          + form + this.attachmentsHtml() + "</div></div></div>";
+          + form + this.attachmentsHtml() + this.chatterHtml() + "</div></div></div>";
       }
       return '<div class="panel o_form_view">'
         + '<div class="o_dialog_header"><h3>' + escapeHtml(title)
@@ -281,6 +289,70 @@
       manager.uploadFile(this.model, this.id, file)
         .then(() => this.loadAttachments())
         .then(() => this.notify("Attached", "ok"))
+        .catch((e) => this.notify(e && e.message ? e.message : e, "error"));
+    }
+
+    /** Odoo chatter panel: tracked notifications, user comments and a note composer. */
+    chatterEnabledForRecord() {
+      return Boolean(this.id && this.chatterEnabled && this.client);
+    }
+
+    chatterMessagesHtml() {
+      return (this.chatter || []).map((m) => {
+        const kind = m.message_type === "notification" ? "notification" : "comment";
+        const tracked = m.tracked_field
+          ? '<span class="o_chatter_tracked">' + escapeHtml(m.tracked_field) + ": "
+            + escapeHtml(String(m.old_value == null ? "" : m.old_value))
+            + " → " + escapeHtml(String(m.new_value == null ? "" : m.new_value))
+            + "</span>"
+          : "";
+        return '<li class="o_chatter_message o_chatter_' + kind + '">'
+          + (m.subject ? '<strong>' + escapeHtml(m.subject) + "</strong>" : "")
+          + (m.body ? '<div class="o_chatter_body">' + escapeHtml(m.body) + "</div>" : "")
+          + tracked + "</li>";
+      }).join("");
+    }
+
+    chatterHtml() {
+      if (!this.chatterEnabledForRecord()) return "";
+      return '<div class="o_chatter"><h4>Chatter</h4>'
+        + '<ul class="o_chatter_messages">' + this.chatterMessagesHtml() + "</ul>"
+        + '<div class="o_chatter_composer"><textarea data-action="chatter-body"'
+        + ' rows="2" placeholder="Log a note..."></textarea>'
+        + '<button type="button" data-action="chatter-post">Post</button></div></div>';
+    }
+
+    loadChatter() {
+      if (!this.chatterEnabledForRecord()) return Promise.resolve();
+      return this.client.callKw("mail.message", "search_read",
+        [[["model", "=", this.model], ["res_id", "=", this.id]],
+          ["body", "subject", "message_type", "tracked_field", "old_value", "new_value"]],
+        { order: "id desc", limit: 50 })
+        .then((rows) => {
+          if (!this.mounted) return;
+          this.chatter = Array.isArray(rows) ? rows : [];
+          const panel = this.el && this.el.querySelector(".o_chatter");
+          if (panel) this.refreshChatterPanel(panel);
+        }).catch(() => null);
+    }
+
+    refreshChatterPanel(panel) {
+      const list = panel.querySelector(".o_chatter_messages");
+      if (list) list.innerHTML = this.chatterMessagesHtml();
+    }
+
+    onChatterPost(event, target) {
+      if (!this.chatterEnabledForRecord()) return;
+      const field = this.el && this.el.querySelector("[data-action='chatter-body']");
+      const body = field ? String(field.value || "").trim() : "";
+      if (!body) return;
+      this.client.rpc(this.model, "message_post",
+        [[this.id], body, "mail.mt_comment", this.formTitle()])
+        .then(() => {
+          if (field) field.value = "";
+          return this.loadChatter();
+        })
+        .then(() => this.notify("Message posted", "ok"))
         .catch((e) => this.notify(e && e.message ? e.message : e, "error"));
     }
 

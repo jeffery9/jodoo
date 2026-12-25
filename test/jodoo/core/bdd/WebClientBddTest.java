@@ -1869,6 +1869,44 @@ public class WebClientBddTest {
         eq(root.read(ResDefs.RES_USERS, bob, "name"), "Bob");
     }
 
+    @Test("Given a web runtime with the installed mail addon and a mail.thread document model; when I request search_read and load_views for mail.thread and plain models; then only mail.thread models advertise chatter support, and posting a message through /web/dataset/call_kw creates a mail.message linked to the record")
+    public void formChatterCapabilityAndMessagePost() throws Exception {
+        AddonPackage.registerAll(modules);
+        modules.install("mail");
+        mgr.addModel(ModelDef.define("wc", "wc.chat")
+                .inherit(jodoo.addons.mail.models.MailDefs.THREAD)
+                .recName("name")
+                .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                .build());
+        root = new Env(mgr.current(), store);
+        int chat = root.create("wc.chat", Map.of("name", "Support ticket"));
+        WebApp.Response threadRead = app.handle("GET", "/web/dataset/search_read",
+                "model=wc.chat&uid=1", null);
+        eq(threadRead.status(), 200);
+        eq(Json.object(threadRead.body()).get("chatter"), true);
+        WebApp.Response plainRead = app.handle("GET", "/web/dataset/search_read",
+                "model=" + DOC + "&uid=1", null);
+        eq(plainRead.status(), 200);
+        eq(Json.object(plainRead.body()).get("chatter"), false);
+        WebApp.Response views = app.handle("GET", "/web/dataset/load_views",
+                "model=wc.chat&views=form&uid=1", null);
+        eq(views.status(), 200);
+        eq(Json.object(views.body()).get("chatter"), true);
+
+        String post = Json.stringify(Map.of("model", "wc.chat", "method", "message_post",
+                "args", List.of(List.of(chat), "We are on it", "mail.mt_comment", "Support ticket"),
+                "uid", 1));
+        WebApp.Response created = app.handle("POST", "/web/dataset/call_kw", null, post);
+        eq(created.status(), 200);
+        @SuppressWarnings("unchecked")
+        List<Object> ids = (List<Object>) Json.object(created.body()).get("result");
+        eq(ids.size(), 1);
+        int mid = ((Number) ids.get(0)).intValue();
+        eq(root.read(jodoo.addons.mail.models.MailDefs.MESSAGE, mid, "body"), "We are on it");
+        eq(root.read(jodoo.addons.mail.models.MailDefs.MESSAGE, mid, "res_id"), chat);
+        eq(root.read(jodoo.addons.mail.models.MailDefs.MESSAGE, mid, "model"), "wc.chat");
+    }
+
     private static void irFieldNames(Map<String, Object> node, List<String> out) {
         @SuppressWarnings("unchecked")
         Map<String, Object> attrs = (Map<String, Object>) node.get("attrs");

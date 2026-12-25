@@ -519,6 +519,8 @@ public final class WebClientProtocol {
         out.put("total", total);
         out.put("generation", env.reg.generation);
         out.put("fields", filterFields(ModelIntrospector.fieldsGet(env.reg, model), visible));
+        out.put("chatter", env.reg.model(model) != null
+                && env.reg.model(model).mixins().contains("mail.thread"));
         return json(200, out);
     }
 
@@ -718,6 +720,8 @@ public final class WebClientProtocol {
         out.put("generation", env.reg.generation);
         out.put("filters", defaultFilters(fields));
         out.put("groupby", defaultGroupBy(fields));
+        out.put("chatter", env.reg.model(model) != null
+                && env.reg.model(model).mixins().contains("mail.thread"));
         return json(200, out);
     }
 

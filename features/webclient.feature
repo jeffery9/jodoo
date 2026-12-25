@@ -522,3 +522,9 @@ Feature: Web application module and complete webclient protocol
     Then missing or mismatched uid is rejected with 400 without modifying any user
     And privileged fields such as login, password and group_ids are rejected
     And an explicit matching uid updates only the allowed profile fields
+
+  Scenario: Form chatter capability is advertised for mail.thread models and message_post creates chatter messages
+    Given a web runtime with the installed mail addon and a mail.thread document model
+    When I request search_read and load_views for mail.thread and plain models
+    Then only mail.thread models advertise chatter support
+    And posting a message through /web/dataset/call_kw creates a mail.message linked to the record
