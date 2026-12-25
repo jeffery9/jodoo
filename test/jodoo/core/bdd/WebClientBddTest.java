@@ -2402,7 +2402,7 @@ public class WebClientBddTest {
 
     private static void assertValidPdf(byte[] bytes, int expectedPages) {
         String pdf = new String(bytes, java.nio.charset.StandardCharsets.ISO_8859_1);
-        isTrue(pdf.startsWith("%PDF-1.4"));
+        isTrue(pdf.startsWith("%PDF-1.4\n%\u00E2\u00E3\u00CF\u00D3\n"), "missing PDF binary comment");
         isTrue(pdf.trim().endsWith("%%EOF"));
         int start = pdf.lastIndexOf("startxref\n");
         isTrue(start > 0, "missing startxref");
@@ -2431,8 +2431,11 @@ public class WebClientBddTest {
             streams++;
         }
         eq("one content stream per page", streams, expectedPages);
-        for (byte b : bytes)
-            isTrue((b & 0xFF) <= 126, "PDF must stay ASCII-safe for Helvetica");
+        for (int i = 0; i < bytes.length; i++) {
+            int b = bytes[i] & 0xFF;
+            boolean binaryComment = i >= 10 && i <= 13;
+            isTrue(binaryComment || b <= 126, "PDF must stay ASCII-safe outside the binary comment");
+        }
     }
 
     @Test("Given the todo addon report data; when I inspect its manifest and QWeb template; then PDF and HTML reports are bound to todo.task")

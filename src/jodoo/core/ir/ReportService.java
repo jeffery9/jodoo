@@ -429,14 +429,15 @@ public final class ReportService {
             content.append("ET");
             streams.add(content.toString().getBytes(StandardCharsets.ISO_8859_1));
         }
-        int catalog = 1, pagesObj = 2, fontObj = 3;
-        int objectCount = 3 + 2 * pages.size();
+        int catalog = 1, pagesObj = 2, fontObj = 3, infoObj = 4;
+        int objectCount = 4 + 2 * pages.size();
         StringBuilder kids = new StringBuilder();
         for (int i = 0; i < pages.size(); i++) {
             if (i > 0) kids.append(' ');
-            kids.append(4 + 2 * i).append(" 0 R");
+            kids.append(5 + 2 * i).append(" 0 R");
         }
-        StringBuilder body = new StringBuilder("%PDF-1.4\n");
+        // PDF 1.4 binary comment makes the file recognizable to macOS Preview and QuickLook.
+        StringBuilder body = new StringBuilder("%PDF-1.4\n%\u00E2\u00E3\u00CF\u00D3\n");
         int[] offsets = new int[objectCount + 1];
         offsets[catalog] = body.length();
         body.append(catalog).append(" 0 obj\n<< /Type /Catalog /Pages ").append(pagesObj)
@@ -446,8 +447,11 @@ public final class ReportService {
                 .append("] /Count ").append(pages.size()).append(" >>\nendobj\n");
         offsets[fontObj] = body.length();
         body.append(fontObj).append(" 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n");
+        offsets[infoObj] = body.length();
+        body.append(infoObj).append(" 0 obj\n<< /Title (").append(pdfEscape(title == null ? "Report" : title))
+                .append(") /Producer (jodoo) >>\nendobj\n");
         for (int i = 0; i < pages.size(); i++) {
-            int pageId = 4 + 2 * i, contentId = pageId + 1;
+            int pageId = 5 + 2 * i, contentId = pageId + 1;
             offsets[pageId] = body.length();
             body.append(pageId).append(" 0 obj\n<< /Type /Page /Parent ").append(pagesObj)
                     .append(" 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ")
@@ -465,7 +469,8 @@ public final class ReportService {
         for (int i = 1; i <= objectCount; i++)
             body.append(String.format(java.util.Locale.ROOT, "%010d 00000 n \n", offsets[i]));
         body.append("trailer\n<< /Size ").append(objectCount + 1)
-                .append(" /Root ").append(catalog).append(" 0 R >>\nstartxref\n")
+                .append(" /Root ").append(catalog).append(" 0 R /Info ").append(infoObj)
+                .append(" 0 R >>\nstartxref\n")
                 .append(xref).append("\n%%EOF\n");
         return body.toString().getBytes(StandardCharsets.ISO_8859_1);
     }
