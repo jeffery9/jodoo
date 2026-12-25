@@ -83,7 +83,7 @@ public final class WebApp {
             "Cache-Control", "no-store");
     private static final Set<String> SDK_MODULES = Set.of(
             "bus.js", "expr.js", "domain.js", "modifiers.js", "arch.js",
-            "rpc.js", "session.js", "orm.js", "onchange.js", "action.js", "registry.js",
+            "rpc.js", "session.js", "reactive.js", "orm.js", "onchange.js", "action.js", "registry.js",
             "search.js", "shell.js", "wasm.js", "loader.js", "attachment.js");
 
     private static final Set<String> RUNTIME_MODULES = Set.of(

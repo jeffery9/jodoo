@@ -638,3 +638,8 @@ Feature: Web application module and complete webclient protocol
     Given hostile paperformat values
     When a PdfPageFormat is resolved
     Then geometry and header text stay bounded
+
+  Scenario: Declarative automatic reactivity wires the SDK reactive core through runtime views
+    Given the installed web client
+    When I inspect its reactive core and asset order
+    Then declarative automatic reactivity is wired from SDK through runtime without DOM access in the SDK

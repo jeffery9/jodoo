@@ -2621,6 +2621,48 @@ public class WebClientBddTest {
         isTrue(get("/web/app.js", null).body().contains("openReportResult"));
     }
 
+    @Test("Given the installed web client; when I inspect its reactive core and asset order; then declarative automatic reactivity is wired from SDK through runtime without DOM access in the SDK")
+    public void declarativeAutomaticReactiveWiring() throws Exception {
+        String reactive = get("/web/sdk/reactive.js", null).body();
+        for (String token : List.of("sdk.Reactive", "function effect", "function computed",
+                "function batch", "function untrack", "function reactive", "function track",
+                "function trigger", "queueMicrotask"))
+            isTrue(reactive.contains(token), "missing reactive core capability: " + token);
+        isTrue(!reactive.contains("document") && !reactive.contains("window.location")
+                && !reactive.contains("DOMParser"), "reactive SDK must stay DOM-free");
+
+        String html = AddonPackage.text("web", "static/index.html");
+        String assets = AddonPackage.text("web", "data/assets.xml");
+        isTrue(html.indexOf("/web/sdk/reactive.js") > 0
+                && html.indexOf("/web/sdk/reactive.js") < html.indexOf("/web/sdk/orm.js"),
+                "index.html must load reactive.js before orm.js");
+        isTrue(assets.contains("data-module=\"sdk.reactive\"")
+                && assets.indexOf("sdk/reactive.js") < assets.indexOf("sdk/orm.js")
+                && assets.contains("data-module=\"sdk.orm\" data-deps=\"rpc,session,reactive\""),
+                "assets.xml must declare sdk.reactive before sdk.orm");
+        isTrue(get("/web", null).body().contains("/web/sdk/reactive.js"),
+                "SSR shell must serve reactive.js");
+
+        String orm = get("/web/sdk/orm.js", null).body();
+        String store = get("/web/runtime/store.js", null).body();
+        String component = get("/web/runtime/component.js", null).body();
+        String binding = get("/web/runtime/binding.js", null).body();
+        String formView = get("/web/runtime/form-view.js", null).body();
+        for (String token : List.of("reactive.track", "sdk.Reactive.trigger", "_invalidate"))
+            isTrue(orm.contains(token), "RecordProxy must expose reactive fields: " + token);
+        for (String token : List.of("_track", "_trigger"))
+            isTrue(store.contains(token), "Store must expose reactive keys: " + token);
+        for (String token : List.of("useState", "useComputed", "effect(fn)", "autoRender"))
+            isTrue(component.contains(token), "Component must support declarative state: " + token);
+        for (String token : List.of("data-bind-text", "data-bind-visible",
+                "data-bind-hidden", "data-bind-value", "data-bind-attr", "rebind("))
+            isTrue(binding.contains(token), "FieldBinder must support declarative bindings: " + token);
+        isTrue(formView.contains("bindModifiers()") && formView.contains("this.effect(()"),
+                "FormView modifiers must be driven by declarative effects");
+        isTrue(Files.readString(Path.of("addons/web/static/esm/web.sdk.js"))
+                .contains("function effect"), "ESM SDK bundle must include reactive core");
+    }
+
     private static void irFieldNames(Map<String, Object> node, List<String> out) {
         @SuppressWarnings("unchecked")
         Map<String, Object> attrs = (Map<String, Object>) node.get("attrs");

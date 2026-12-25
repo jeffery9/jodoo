@@ -102,3 +102,71 @@ test("RecordProxy view subscriptions fire on set, setSilent and discard without 
   record.set("name", "Again");
   assert.equal(seen.length, 3, "unsubscribe must detach the view listener");
 });
+
+test("Reactive core tracks dependencies, batches updates, computes derived values and disposes", async () => {
+  const sdk = loadSdk();
+  const R = sdk.Reactive;
+  assert.ok(R, "sdk.Reactive must be loaded");
+  const a = R.key("a");
+  const b = R.key("b");
+  const runs = [];
+  const dispose = R.effect(() => runs.push([R.track(a), R.track(b)]));
+  assert.equal(runs.length, 1);
+  assert.equal(R.track(a), undefined, "track outside an effect has no subscriber");
+
+  R.batch(() => { R.trigger(a); R.trigger(b); });
+  await Promise.resolve();
+  assert.equal(runs.length, 2, "batch coalesces multiple triggers into one run");
+  R.trigger(a);
+  await Promise.resolve();
+  assert.equal(runs.length, 3);
+  dispose();
+  R.trigger(a);
+  await Promise.resolve();
+  assert.equal(runs.length, 3, "disposed effect no longer runs");
+});
+
+test("Reactive computed and reactive Proxy invalidate dependent effects automatically", async () => {
+  const sdk = loadSdk();
+  const R = sdk.Reactive;
+  const state = R.reactive({ first: "Ada", last: "Lovelace", nested: { count: 1 } });
+  const label = R.computed(() => state.first + " " + state.last);
+  const seen = [];
+  const stop = R.effect(() => seen.push(label.value + ":" + state.nested.count));
+  const untracked = [];
+  const stopUntracked = R.effect(() => untracked.push(R.untrack(() => state.nested.count)));
+  assert.deepEqual(seen, ["Ada Lovelace:1"]);
+  assert.deepEqual(untracked, [1]);
+
+  state.first = "Grace";
+  await Promise.resolve();
+  assert.deepEqual(seen, ["Ada Lovelace:1", "Grace Lovelace:1"]);
+  assert.deepEqual(untracked, [1], "untrack suppresses dependency collection");
+
+  state.nested.count = 2;
+  await Promise.resolve();
+  assert.deepEqual(seen, ["Ada Lovelace:1", "Grace Lovelace:1", "Grace Lovelace:2"]);
+  assert.equal(R.toRaw(state).first, "Grace");
+  assert.equal(R.toRaw(state.nested).count, 2);
+  stop();
+  stopUntracked();
+  label.dispose();
+});
+
+test("RecordProxy exposes field-level reactive keys and invalidates on discard", async () => {
+  const sdk = loadSdk();
+  const record = new sdk.RecordProxy("todo.task", { id: 1, name: "Old", state: "todo" });
+  const seen = [];
+  const stop = sdk.Reactive.effect(() => seen.push(record.get("name")));
+  assert.deepEqual(seen, ["Old"]);
+  record.set("state", "done");
+  await Promise.resolve();
+  assert.equal(seen.length, 1, "unrelated field changes do not invalidate the effect");
+  record.set("name", "New");
+  await Promise.resolve();
+  assert.deepEqual(seen, ["Old", "New"]);
+  record.discard();
+  await Promise.resolve();
+  assert.deepEqual(seen, ["Old", "New", "Old"]);
+  stop();
+});

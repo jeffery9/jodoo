@@ -1,6 +1,7 @@
 (function () {
   "use strict";
   const runtime = window.jodooRuntime = window.jodooRuntime || {};
+  const sdk = window.jodooSDK;
 
   function sameValue(a, b) {
     if (a === b) return true;
@@ -8,11 +9,55 @@
     return false;
   }
 
+  /** Evaluates Odoo expression ASTs against a reactive record proxy. */
+  function recordEnv(record, extra) {
+    const base = extra || {};
+    return new Proxy(base, {
+      has(target, prop) {
+        if (typeof prop !== "string") return false;
+        if (prop in Object.prototype || prop.startsWith("__")) return false;
+        if (Object.prototype.hasOwnProperty.call(target, prop)) return true;
+        return record && record.get(prop) !== undefined;
+      },
+      get(target, prop) {
+        if (typeof prop !== "string") return undefined;
+        if (prop in Object.prototype || prop.startsWith("__")) return undefined;
+        if (Object.prototype.hasOwnProperty.call(target, prop)) return target[prop];
+        return record ? record.get(prop) : undefined;
+      }
+    });
+  }
+
+  function attrsOf(el) {
+    const out = {};
+    const attrs = el.attributes;
+    if (!attrs) return out;
+    if (typeof attrs.length === "number" && typeof attrs.item === "function") {
+      for (let i = 0; i < attrs.length; i++) out[attrs.item(i).name] = attrs.item(i).value;
+    } else {
+      for (const key of Object.keys(attrs)) out[key] = attrs[key];
+    }
+    return out;
+  }
+
+  const BIND_APPLIERS = {
+    "data-bind-text": (el, value) => {
+      const text = value == null ? "" : String(value);
+      if (el.textContent !== text) el.textContent = text;
+    },
+    "data-bind-visible": (el, value) => el.classList.toggle("is-hidden", !sdk.pyTruthy(value)),
+    "data-bind-hidden": (el, value) => el.classList.toggle("is-hidden", sdk.pyTruthy(value)),
+    "data-bind-value": (el, value) => {
+      const text = value == null ? "" : String(value);
+      if (el.value !== text) el.value = text;
+    }
+  };
+
   /**
-   * Two-way field binding between a RecordProxy and a form's DOM controls.
-   * DOM input/change updates the record; record.set / setSilent / discard /
-   * read notifications write values back into the controls. Disposed on
-   * unmount so no stale listener survives a view re-render.
+   * Declarative two-way binding: DOM input/change writes the record, while
+   * reactive effects automatically track every field and expression read
+   * during sync and update controls / [data-bind-*] attributes with no manual
+   * render or syncControls orchestration.
    */
   class FieldBinder {
     constructor(record, fields, options) {
@@ -21,16 +66,19 @@
       this.fields = fields || {};
       this.onChange = typeof opt.onChange === "function" ? opt.onChange : null;
       this.root = null;
-      this._unsub = null;
+      this._effects = [];
       this._onInput = null;
     }
 
+    effect(fn) {
+      const stop = sdk.Reactive.effect(fn);
+      this._effects.push(stop);
+      return stop;
+    }
+
     bind(root) {
-      if (!root || !this.record) return this;
-      if (this.root === root) {
-        this.syncAll();
-        return this;
-      }
+      if (!root || !this.record || !sdk.Reactive) return this;
+      if (this.root === root) return this;
       this.dispose();
       this.root = root;
       this._onInput = (e) => {
@@ -46,9 +94,46 @@
       };
       this.root.addEventListener("input", this._onInput);
       this.root.addEventListener("change", this._onInput);
-      this._unsub = this.record.subscribe((rec, field) => this.sync(field));
-      this.syncAll();
+
+      // One reactive effect for all fields: re-runs automatically on any read field change.
+      this.effect(() => this.syncAll());
+      this.bindExpressions();
       return this;
+    }
+
+    /** Rebinds after a component replaces its DOM subtree while keeping the same root. */
+    rebind(root) {
+      this.dispose();
+      return this.bind(root);
+    }
+
+    bindExpressions() {
+      const env = recordEnv(this.record);
+      const nodes = this.root.querySelectorAll("*");
+      for (const el of nodes) {
+        const attrs = attrsOf(el);
+        for (const name of Object.keys(BIND_APPLIERS)) {
+          const expr = attrs[name];
+          if (!expr) continue;
+          const ast = sdk.Expression.parse(expr);
+          const apply = BIND_APPLIERS[name];
+          this.effect(() => apply(el, sdk.Expression.evaluate(ast, env)));
+        }
+        const attrExpr = attrs["data-bind-attr"];
+        if (attrExpr) {
+          for (const pair of attrExpr.split(/,\s*(?=[A-Za-z_-]+\s*:)/)) {
+            const match = /^\s*([A-Za-z_-]+)\s*:\s*(.+)$/.exec(pair);
+            if (!match) continue;
+            const ast = sdk.Expression.parse(match[2]);
+            const attribute = match[1];
+            this.effect(() => {
+              const value = sdk.Expression.evaluate(ast, env);
+              if (sdk.pyTruthy(value)) el.setAttribute(attribute, String(value === true ? "" : value));
+              else el.removeAttribute(attribute);
+            });
+          }
+        }
+      }
     }
 
     sync(field) {
@@ -70,13 +155,14 @@
         this.root.removeEventListener("input", this._onInput);
         this.root.removeEventListener("change", this._onInput);
       }
-      if (this._unsub) this._unsub();
+      for (const off of this._effects) off();
+      this._effects = [];
       this.root = null;
-      this._unsub = null;
       this._onInput = null;
       return this;
     }
   }
 
   runtime.FieldBinder = FieldBinder;
+  runtime.recordEnv = recordEnv;
 })();

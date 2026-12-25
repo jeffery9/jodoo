@@ -10,15 +10,42 @@
     constructor(initial) {
       this.data = Object.assign(Object.create(null), initial || {});
       this.listeners = new Set();
+      this._keys = new Map();
+    }
+
+    _key(key) {
+      let k = this._keys.get(key);
+      if (!k) {
+        const reactive = window.jodooSDK && window.jodooSDK.Reactive;
+        k = reactive ? reactive.key(key) : null;
+        this._keys.set(key, k);
+      }
+      return k;
     }
 
     get(key) {
-      return key === undefined ? this.data : this.data[key];
+      if (key === undefined) {
+        for (const name of Object.keys(this.data)) this._track(name);
+        return this.data;
+      }
+      this._track(key);
+      return this.data[key];
+    }
+
+    _track(key) {
+      const reactive = window.jodooSDK && window.jodooSDK.Reactive;
+      if (reactive && this._key(key)) reactive.track(this._key(key));
+    }
+
+    _trigger(key) {
+      const reactive = window.jodooSDK && window.jodooSDK.Reactive;
+      if (reactive && this._key(key)) reactive.trigger(this._key(key));
     }
 
     set(key, value) {
       if (this.data[key] === value) return this;
       this.data[key] = value;
+      this._trigger(key);
       this.emit((patch) => { patch[key] = value; return patch; });
       return this;
     }
@@ -29,6 +56,7 @@
         if (this.data[key] === value) continue;
         this.data[key] = value;
         changed[key] = value;
+        this._trigger(key);
       }
       if (Object.keys(changed).length) this.emit(() => changed);
       return this;

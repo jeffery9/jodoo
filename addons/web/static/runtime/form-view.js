@@ -158,10 +158,21 @@
 
     get readonly() { return !!this.props.readonly; }
 
+    // Record reads in html() must not install a render effect: FieldBinder and
+    // bindModifiers own fine-grained DOM updates so editing never loses focus.
+    static get autoRender() { return false; }
+
     render() {
-      super.render();
-      if (this.binder && this.el) this.binder.bind(this.el);
-      return this;
+      return this.renderNow();
+    }
+
+    afterRender() {
+      if (this.binder && this.el) this.binder.rebind(this.el);
+      if (this._modifierDispose) {
+        this._modifierDispose();
+        this._modifierDispose = null;
+      }
+      if (this.record && this.layout && this.el) this.bindModifiers();
     }
 
     setReadonly(flag) {
@@ -199,11 +210,9 @@
       for (const f of this.layout.fields) if (f.onChange) spec[f.name] = f.onChange;
       this.record.registerOnchange(this.layout.fields.map((f) => f.name), (rec, field) => {
         if (!this.mounted) return Promise.resolve(null);
-        this.refreshModifiers();
         return onchange.run(rec, field, spec).then((result) => {
           if (!result || !this.mounted) return null;
-          // setSilent notifications already synced controls via FieldBinder.
-          this.refreshModifiers();
+          // Reactive effects sync controls and modifiers from setSilent diffs.
           return result;
         }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
       });
@@ -213,31 +222,38 @@
       if (this.binder) this.binder.syncAll();
     }
 
-    refreshModifiers() {
-      if (!this.el || !this.record) return;
-      for (const spec of this.layout.fields) {
-        const wrap = findByAttr(this.el, "data-field-wrap", spec.name);
-        if (!wrap) continue;
-        const meta = this.fields[spec.name] || {};
-        const mods = sdk.Modifier.evaluate(spec.modifiers, this.record, this.modifierEnv(this.record));
-        wrap.classList.toggle("is-hidden", !!(mods.invisible || spec.invisible));
-        const el = wrap.querySelector("[name]");
-        if (el) {
-          el.disabled = !!(this.readonly || mods.readonly || spec.readonly || meta.readonly
-            || (meta.compute && !meta.inverse));
-          el.required = !!(mods.required || spec.required) && !el.disabled;
+    /** Declarative modifier effect: auto-tracks every field referenced by invisible/readonly/required. */
+    bindModifiers() {
+      this._modifierDispose = this.effect(() => {
+        if (!this.el || !this.record) return;
+        for (const spec of this.layout.fields) {
+          const wrap = findByAttr(this.el, "data-field-wrap", spec.name);
+          if (!wrap) continue;
+          const meta = this.fields[spec.name] || {};
+          const mods = sdk.Modifier.evaluate(spec.modifiers, this.record, this.modifierEnv(this.record));
+          wrap.classList.toggle("is-hidden", !!(mods.invisible || spec.invisible));
+          const el = wrap.querySelector("[name]");
+          if (el) {
+            el.disabled = !!(this.readonly || mods.readonly || spec.readonly || meta.readonly
+              || (meta.compute && !meta.inverse));
+            el.required = !!(mods.required || spec.required) && !el.disabled;
+          }
         }
-      }
-      const bar = this.el.querySelector(this.props.dialog ? ".actions" : ".o_statusbar_buttons");
-      if (!bar) return;
-      bar.querySelectorAll("button[data-object-button], button[data-action='url-button']")
-        .forEach((b) => b.remove());
-      const anchor = bar.firstChild;
-      for (const b of this.visibleButtons("form", this.record)) {
-        const holder = document.createElement("div");
-        holder.innerHTML = this.buttonHtml(b, this.record.id);
-        bar.insertBefore(holder.firstChild, anchor);
-      }
+        const bar = this.el.querySelector(this.props.dialog ? ".actions" : ".o_statusbar_buttons");
+        if (!bar) return;
+        bar.querySelectorAll("button[data-object-button], button[data-action='url-button']")
+          .forEach((b) => b.remove());
+        const anchor = bar.firstChild;
+        for (const b of this.visibleButtons("form", this.record)) {
+          const holder = document.createElement("div");
+          holder.innerHTML = this.buttonHtml(b, this.record.id);
+          bar.insertBefore(holder.firstChild, anchor);
+        }
+      });
+    }
+
+    refreshModifiers() {
+      if (sdk.Reactive) sdk.Reactive.flush();
     }
 
     loadRelationalOptions() {

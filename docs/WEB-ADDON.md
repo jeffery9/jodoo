@@ -491,16 +491,12 @@ renders shell chrome with `innerHTML` or rebinds tab and switcher listeners.
 `runtime/widgets.js` accepts `options.action` so form controls declare their
 `data-action` natively instead of relying on regex patching in `FormView`.
 
-**Two-way field binding**: `sdk/orm.js` `RecordProxy.subscribe(listener)` emits
+**Declarative automatic reactivity and two-way field binding**: `sdk/reactive.js` supplies a DOM-free reactive core (`key`, `track`, `trigger`, `effect`, `computed`, `batch`, `untrack`, `toRaw`, `reactive`, `flush`). Dependencies are collected per-key during effect execution, automatically unsubscribed on every re-run and on disposal, and flushed in bounded microtask rounds so cascading `computed` values settle together without infinite loops. `RecordProxy` and `Store` expose field-level reactive keys (`get` tracks, `set`/`setSilent`/`patch`/`discard` trigger), so effects depend only on the fields they actually read. `runtime/component.js` adds `useState`, `useComputed`, `effect` and an automatic render effect (opt out with `static get autoRender() { return false; }`); all effects are disposed on `unmount`. `sdk/orm.js` `RecordProxy.subscribe(listener)` emits
 `(record, field)` on `set`, `setSilent`, `discard` and `read`, while
 `registerOnchange` keeps its narrower server-onchange semantics (no recursion
 from `setSilent`). `runtime/widgets.js` adds `write(el, value, meta)` alongside
 `read` (handling checkboxes, x2many JSON hidden inputs and scalar controls).
-`runtime/binding.js` `FieldBinder` binds a form root to its `RecordProxy`:
-`input`/`change` events write DOM values into the record (with array-equality
-guards), and record notifications write values back into `[name]` controls
-without manual `syncControls()` calls. `FormView` installs one `FieldBinder` per
-mounted record, rebinds after re-renders and disposes it on unmount.
+`runtime/binding.js` `FieldBinder` binds a form root to its `RecordProxy` with declarative effects: `input`/`change` events write DOM values into the record (with array-equality guards), one reactive effect keeps all `[name]` controls in sync, and `data-bind-text`, `data-bind-visible`, `data-bind-hidden`, `data-bind-value` and `data-bind-attr` attributes bind Odoo expression ASTs against reactive record fields. `FormView` installs one `FieldBinder` per mounted record, rebinds after re-renders, drives `invisible`/`readonly`/`required` modifiers through a single reactive effect (`bindModifiers`) with no manual `refreshModifiers()` orchestration, and disposes everything on unmount. Because `FormView` opts out of whole-form auto render, fine-grained DOM updates preserve node identity and input focus.
 The three-layer boundary is strict: `sdk` never touches `document`, `DOMParser`,
 `localStorage` or `sessionStorage`; `runtime` owns every DOM component, the OWCS
 `View` / `WithSearch` / `Controller` stack, `ActionContainer` / `ControlPanel` /

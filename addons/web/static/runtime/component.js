@@ -22,6 +22,8 @@
       this.mounted = false;
       this.subscriptions = [];
       this.children = [];
+      this._effects = [];
+      this._renderDispose = null;
       this.delegates = [];
       this.delegateUnbinds = [];
       this.events = ["click", "change", "input", "keydown"];
@@ -66,7 +68,31 @@
       return this;
     }
 
+    /** Component-scoped reactive effect, disposed automatically on unmount. */
+    effect(fn) {
+      const reactive = window.jodooSDK && window.jodooSDK.Reactive;
+      if (!reactive) throw new Error("reactive core is not loaded");
+      const stop = reactive.effect(fn);
+      this._effects.push(stop);
+      return stop;
+    }
+
+    /** Reactive local state; mutations read during html() re-render automatically. */
+    useState(initial) {
+      const reactive = window.jodooSDK && window.jodooSDK.Reactive;
+      return reactive ? reactive.reactive(initial) : (initial || {});
+    }
+
+    /** Cached derived value tied to the component lifecycle. */
+    useComputed(fn) {
+      const reactive = window.jodooSDK && window.jodooSDK.Reactive;
+      const value = reactive ? reactive.computed(fn) : null;
+      if (value) this._effects.push(() => value.dispose());
+      return value;
+    }
+
     html() { return ""; }
+    afterRender() {}
 
     /** Patches only changed [data-region] blocks; never clobbers [data-slot] hosts. */
     patchHtml(markup) {
@@ -104,8 +130,13 @@
     }
 
     render() {
+      return this.renderNow();
+    }
+
+    renderNow() {
       if (!this.el) return this;
       this.patchHtml(this.html());
+      this.afterRender();
       return this;
     }
 
@@ -127,7 +158,8 @@
       this.bindEvents();
       this.bindDelegates();
       this.onMounted();
-      this.render();
+      if (this.constructor.autoRender === false) this.render();
+      else this._renderDispose = this.effect(() => this.renderNow());
       this.mountChildren();
       return this;
     }
@@ -150,6 +182,10 @@
       if (!this.mounted) return this;
       this.unmountChildren();
       this.onWillUnmount();
+      if (this._renderDispose) this._renderDispose();
+      this._renderDispose = null;
+      for (const off of this._effects) off();
+      this._effects = [];
       for (const off of this.subscriptions) off();
       this.subscriptions = [];
       this.unbindEvents();

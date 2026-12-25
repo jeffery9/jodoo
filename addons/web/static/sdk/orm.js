@@ -17,6 +17,7 @@
       this.fields = fields && typeof fields === "object" ? fields : {};
       this.onchangeHandlers = [];
       this.observers = new Set();
+      this._keys = new Map();
       this.triggering = false;
     }
 
@@ -26,6 +27,8 @@
     values() { return Object.assign({}, this._data, this._changes); }
 
     get(field) {
+      const reactive = sdk.Reactive;
+      if (reactive) reactive.track(this._key(field));
       if (field === "id") return this.id;
       const hasChange = Object.prototype.hasOwnProperty.call(this._changes, field);
       const value = hasChange ? this._changes[field] : this._data[field];
@@ -48,6 +51,7 @@
         } finally { this.triggering = false; }
       }
       this.notify(field);
+      if (sdk.Reactive) sdk.Reactive.trigger(this._key(field));
     }
 
     /** Applies a server-computed value without dispatching reactive onchange hooks. */
@@ -56,6 +60,20 @@
       if (pristine === value) delete this._changes[field];
       else this._changes[field] = value;
       this.notify(field);
+      if (sdk.Reactive) sdk.Reactive.trigger(this._key(field));
+    }
+
+    _key(field) {
+      let k = this._keys.get(field);
+      if (!k) {
+        k = sdk.Reactive ? sdk.Reactive.key(field) : null;
+        this._keys.set(field, k);
+      }
+      return k;
+    }
+
+    _invalidate() {
+      if (sdk.Reactive) for (const k of this._keys.values()) sdk.Reactive.trigger(k);
     }
 
     /** View-level change subscription; fires for both user edits and server diffs. */
@@ -73,6 +91,7 @@
     discard() {
       this._changes = Object.create(null);
       this.notify(null);
+      this._invalidate();
     }
 
     computedFields() {

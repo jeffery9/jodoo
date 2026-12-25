@@ -391,3 +391,80 @@ test("safeAssetPath admits only same-origin addon assets and rejects traversal o
   assert.equal(safe({ kind: "js", path: "/web/addons/web/static/a.css" }), null);
   assert.equal(safe(null), null);
 });
+
+test("Component useState and useComputed drive automatic re-render and clean up effects on unmount", async () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  let renders = 0;
+  let sideEffects = 0;
+  class ReactiveCounter extends runtime.Component {
+    constructor(props, env) {
+      super(props, env);
+      this.state = this.useState({ count: 1 });
+      this.double = this.useComputed(() => this.state.count * 2);
+    }
+    html() {
+      renders++;
+      return '<span data-region="value">' + this.state.count + "/" + this.double.value + "</span>";
+    }
+    onMounted() {
+      this.effect(() => { sideEffects++; void this.double.value; });
+    }
+  }
+  const instance = new ReactiveCounter({}, {});
+  instance.mountInto(h.byId("content"));
+  assert.equal(h.byId("content").textContent.includes("1/2"), true);
+  assert.equal(renders, 1);
+  assert.equal(sideEffects, 1);
+
+  instance.state.count = 3;
+  await h.settle(2);
+  assert.equal(h.byId("content").textContent.includes("3/6"), true);
+  assert.equal(renders, 2, "useState mutation re-rendered automatically");
+  assert.equal(sideEffects, 2, "dependent computed effect re-ran automatically");
+
+  instance.unmount();
+  instance.state.count = 9;
+  await h.settle(2);
+  assert.equal(renders, 2, "unmount disposes the render effect");
+  assert.equal(sideEffects, 2, "unmount disposes component effects");
+});
+
+test("Store exposes reactive keys to component effects and FieldBinder syncs data-bind expressions", async () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const sdk = h.sdk;
+  const store = new runtime.Store({ shown: false, label: "Ada" });
+  const seen = [];
+  const stop = sdk.Reactive.effect(() => seen.push(store.get("label")));
+  store.patch({ label: "Grace", shown: true });
+  await h.settle(2);
+  assert.deepEqual(seen, ["Ada", "Grace"], "Store.patch triggers field-level effects");
+  stop();
+
+  const record = new sdk.RecordProxy("todo.task", { id: 1, name: "Old", state: "todo" });
+  const root = h.document.createElement("div");
+  root.innerHTML = '<span data-bind-text="name"></span>'
+    + '<span data-bind-visible="state == \'done\'">Done</span>'
+    + '<span data-bind-attr="title: name"></span>'
+    + '<input name="name" type="text">';
+  h.byId("content").appendChild(root);
+  const binder = new runtime.FieldBinder(record, { name: { type: "char" } });
+  binder.bind(root);
+  assert.equal(root.querySelector('[data-bind-text="name"]').textContent, "Old");
+  assert.equal(root.querySelector('[data-bind-visible]').classList.contains("is-hidden"), true);
+  assert.equal(root.querySelector('[data-bind-attr]').getAttribute("title"), "Old");
+
+  record.set("name", "New");
+  record.set("state", "done");
+  await h.settle(2);
+  assert.equal(root.querySelector('[data-bind-text="name"]').textContent, "New");
+  assert.equal(root.querySelector('[data-bind-visible]').classList.contains("is-hidden"), false);
+  assert.equal(root.querySelector('[data-bind-attr]').getAttribute("title"), "New");
+  assert.equal(root.querySelector('[name="name"]').value, "New", "controls stay in sync");
+  binder.dispose();
+  record.set("name", "After dispose");
+  await h.settle(2);
+  assert.equal(root.querySelector('[data-bind-text="name"]').textContent, "New",
+    "dispose stops every declarative binding");
+});
