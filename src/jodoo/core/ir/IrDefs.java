@@ -29,6 +29,7 @@ public final class IrDefs {
     public static final String IR_ATTACHMENT = "ir.attachment";
     public static final String IR_CONFIG_PARAMETER = "ir.config_parameter";
     public static final String IR_NEUTRALIZATION_LOG = "ir.neutralization.log";
+    public static final String IR_MESSAGE_DELIVERY = "message.delivery";
 
     /** Odoo 19 view modes; 'tree' is retained as the legacy alias of 'list'. */
     public static final List<String> VIEW_TYPES = List.of(
@@ -44,7 +45,7 @@ public final class IrDefs {
         return List.of(IR_UI_VIEW, IR_UI_MENU, IR_ACTIONS_ACTIONS, IR_ACTIONS_ACT_WINDOW,
                 IR_ACTIONS_ACT_WINDOW_VIEW, IR_ACTIONS_ACT_WINDOW_CLOSE, IR_ACTIONS_ACT_URL,
                 IR_ACTIONS_CLIENT, IR_ACTIONS_SERVER, IR_ACTIONS_REPORT, IR_ACTIONS_TODO,
-                IR_ATTACHMENT, IR_CONFIG_PARAMETER, IR_NEUTRALIZATION_LOG);
+                IR_ATTACHMENT, IR_CONFIG_PARAMETER, IR_NEUTRALIZATION_LOG, IR_MESSAGE_DELIVERY);
     }
 
     public static boolean isIrModel(String name) { return name != null && names().contains(name); }
@@ -65,6 +66,7 @@ public final class IrDefs {
         out.add(attachment());
         out.add(configParameter());
         out.add(neutralizationLog());
+        out.add(messageDelivery());
         return out;
     }
 
@@ -314,6 +316,23 @@ public final class IrDefs {
                 .field(FieldDef.of("new_state", FieldType.BOOLEAN).required(true).build())
                 .field(FieldDef.of("timestamp", FieldType.CHAR).required(true).build())
                 .field(FieldDef.of("boundary", FieldType.CHAR).build())
+                .build();
+    }
+
+    private static ModelDef messageDelivery() {
+        return ModelDef.define("base", IR_MESSAGE_DELIVERY)
+                .recName("envelope_id")
+                .field(FieldDef.of("envelope_id", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("channel", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("direction", FieldType.SELECTION)
+                        .selection("outbound", "inbound").required(true).build())
+                .field(FieldDef.of("status", FieldType.SELECTION)
+                        .selection("queued", "sent", "delivered", "failed", "received")
+                        .required(true).build())
+                .field(FieldDef.of("detail", FieldType.TEXT).build())
+                .field(FieldDef.of("idempotency_key", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("correlation_id", FieldType.CHAR).build())
+                .field(FieldDef.of("timestamp", FieldType.CHAR).required(true).build())
                 .build();
     }
 
