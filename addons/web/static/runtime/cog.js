@@ -9,8 +9,12 @@
   /** Odoo archive/unarchive semantics: each action applies only when the selection's active states agree. */
   function selectionActive(ctx, expected) {
     if (!Array.isArray(ctx.records) || ctx.records.length !== ctx.ids.length) return true;
-    return ctx.records.every((r) =>
-      (r && (r.active === true || r.active === "true" || r.active === 1)) === expected);
+    return ctx.records.every((r) => {
+      const active = r ? r.active : undefined;
+      const isActive = active === undefined || active === null
+        ? true : (active === true || active === "true" || active === 1);
+      return isActive === expected;
+    });
   }
 
   /**

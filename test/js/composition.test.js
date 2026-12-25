@@ -839,3 +839,21 @@ test("Kanban view renders Odoo group counters, colour strips and priority stars"
   assert.equal(root.querySelector(".o_kanban_priority").textContent, "\u2605\u2605\u2605",
     "kanban cards expose Odoo priority stars");
 });
+
+test("Cog archive semantics treat a missing active field as active", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const env = { bus: { emit: () => {}, on: () => () => {} } };
+  const cog = new runtime.Cog({
+    model: "todo.task",
+    store: new runtime.Store({
+      fields: { active: { type: "boolean" } }, records: [{ id: 1 }]
+    }),
+    getSelectedIds: () => [1],
+    dataset: { callKw: () => Promise.resolve(true) }
+  }, env);
+  const markup = cog.html();
+  assert.equal(markup.includes('data-item="archive"'), true,
+    "records without an explicit active field default to active");
+  assert.equal(markup.includes('data-item="unarchive"'), false);
+});

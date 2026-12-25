@@ -130,7 +130,8 @@
     }
 
     refreshRecords(token) {
-      const cols = this.irFieldNames(this.viewType) || this.visibleFieldNames().slice(0, 8);
+      let cols = this.irFieldNames(this.viewType) || this.visibleFieldNames().slice(0, 8);
+      if (this.fields.active && cols.indexOf("active") < 0) cols = cols.concat(["active"]);
       return this.dataset.searchRead(this.model, this.activeDomain(), cols,
         this.search ? this.search.order : "", this.search ? this.search.limit : 20,
         this.search ? this.search.offset : 0).then((data) => {

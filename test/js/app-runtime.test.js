@@ -315,6 +315,12 @@ test("select-then-act gates control panel edit and cog without a duplicate list 
   assert.match(downloads[0].content, /"Task B"/);
   assert.equal(downloads[0].content.includes('"Task A"'), false,
     "CSV export must contain only the selected records");
+  h.byId("search-bar").querySelector('[data-action="cp-edit"]').click();
+  await h.settle();
+  assert.ok(content.querySelector(".o_form_view.o_form_editable"),
+    "choosing Edit from the list opens the inline form editable");
+  assert.ok(h.byId("search-bar").querySelector('[data-action="cp-save"]'),
+    "edit mode exposes Save in the control panel");
 });
 
 test("computed fields are read-only and react to onchange", async () => {

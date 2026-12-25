@@ -161,7 +161,11 @@
     onNew: () => ui.openForm(state.model, null),
     onEdit: (id) => {
       if (actionContainer && actionContainer.inlineForm) actionContainer.editForm();
-      else ui.openForm(state.model, id);
+      else {
+        state.forceEdit = true;
+        ui.openForm(state.model, id);
+        state.forceEdit = false;
+      }
     },
     onBreadcrumb: () => uiConfig.onFormClose(),
     onSave: () => {
@@ -331,6 +335,7 @@
       fields: state.fields, views: state.views,
       ir: state.ir, irByType: state.ir, domain: state.domain, viewType: state.viewType,
       search, names, client, dataset, actions, session, notify, fail,
+      forceEdit: state.forceEdit,
       openForm: (model, id) => ui.openForm(model, id),
       onFormClose: () => uiConfig.onFormClose(),
       openAction: loadAction, renderActiveView: () => ui.renderActiveView(), notifications

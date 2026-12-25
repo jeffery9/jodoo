@@ -1950,6 +1950,12 @@ public class WebClientBddTest {
         String shell = get("/web/runtime/shell.js", null).body();
         isTrue(shell.contains("name: \"archived\"") && shell.contains("'active_test': False"),
                 "archived models must expose an Odoo Archived filter with active_test false");
+        String view = get("/web/runtime/view.js", null).body();
+        isTrue(view.contains("cols = cols.concat([\"active\"])"),
+                "record queries must fetch the active field for Odoo archive semantics");
+        String cogRuntime = get("/web/runtime/cog.js", null).body();
+        isTrue(cogRuntime.contains("active === undefined || active === null"),
+                "cog must default a missing active field to active");
         String controlPanel = get("/web/runtime/control-panel.js", null).body();
         isTrue(controlPanel.contains("data-action=\"cp-breadcrumb\"")
                 && controlPanel.contains("props.onBreadcrumb"),
@@ -2015,8 +2021,10 @@ public class WebClientBddTest {
                 "form view must honour readonly mode for controls and statusbar semantics");
         String app = WebBackend.js();
         isTrue(app.contains("actionContainer.editForm()")
-                && app.contains("actionContainer.formResId"),
-                "app must route control panel Edit to the open inline form");
+                && app.contains("actionContainer.formResId")
+                && app.contains("state.forceEdit = true")
+                && app.contains("forceEdit: state.forceEdit"),
+                "app must route control panel Edit to the open inline form or force-edit a new one");
         String runtime = Files.readString(Path.of("test/js/app-runtime.test.js"));
         isTrue(runtime.contains("inline form opens readonly before Edit is chosen"),
                 "browser suite must lock readonly-to-edit form mode");

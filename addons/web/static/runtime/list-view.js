@@ -206,7 +206,8 @@
         this.dataset.searchRead(this.model, domain,
           this.irFieldNames("list") || this.visibleFieldNames().slice(0, 8), "", 50, 0).then((data) => {
           if (token !== this.renderToken) return;
-          const cols = this.irFieldNames("list") || this.visibleFieldNames().slice(0, 8);
+          const cols = (this.irFieldNames("list") || this.visibleFieldNames().slice(0, 8)).slice();
+          if (this.fields.active && cols.indexOf("active") < 0) cols.push("active");
           el.innerHTML = '<td colspan="' + (groups.length + 2)
             + '"><table class="o_list_table inner-table"><tbody>'
             + (data.records || []).map((rec) => '<tr class="o_data_row" data-action="edit" data-id="'
