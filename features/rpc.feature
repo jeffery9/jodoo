@@ -45,3 +45,8 @@ Feature: JSON-RPC and admin endpoints
     Given a res-enabled server with a decimal.precision row for Account
     When I call precision_get for Account and for an unknown name
     Then Account returns the configured digits and the unknown name returns an error
+
+  Scenario: JSON-RPC name_search honors an allowlisted operator
+    Given a res-enabled server with partners named Acme and Acme Tools
+    When I call name_search with ilike, = and an unsupported operator
+    Then ilike matches both partners, = matches only the exact name, and the unsupported operator returns an error

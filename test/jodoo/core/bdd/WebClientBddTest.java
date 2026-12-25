@@ -81,6 +81,9 @@ public class WebClientBddTest {
                         value.put("secret", "Must be filtered");
                         result.put("warning", Map.of("title", "High amount",
                                 "message", "Amount exceeds 100"));
+                        result.put("domain", Map.of(
+                                "name", List.of(List.of("name", "!=", "Hidden")),
+                                "secret", List.of(List.of("secret", "!=", "Hidden"))));
                     }
                     result.put("value", value);
                     return result;
@@ -1905,6 +1908,39 @@ public class WebClientBddTest {
         eq(root.read(jodoo.addons.mail.models.MailDefs.MESSAGE, mid, "body"), "We are on it");
         eq(root.read(jodoo.addons.mail.models.MailDefs.MESSAGE, mid, "res_id"), chat);
         eq(root.read(jodoo.addons.mail.models.MailDefs.MESSAGE, mid, "model"), "wc.chat");
+    }
+
+    @Test("Given a web runtime with search_read, call_kw and onchange endpoints; when I pass context active_test and default_name to dataset requests and trigger a domain onchange; then archived records appear only when active_test is false, create applies default_name, and onchange domain keys respect field groups")
+    public void datasetContextForwardingAndOnchangeDomain() throws Exception {
+        int archived = root.create("res.partner", Map.of("name", "Archived Co"));
+        root.write("res.partner", List.of(archived), Map.of("active", false));
+        WebApp.Response shown = app.handle("GET", "/web/dataset/search_read",
+                "model=res.partner&uid=1&context=" + url("{\"active_test\":false}"), null);
+        eq(shown.status(), 200);
+        eq(((Number) Json.object(shown.body()).get("total")).intValue(), 2);
+        WebApp.Response hidden = app.handle("GET", "/web/dataset/search_read",
+                "model=res.partner&uid=1", null);
+        eq(((Number) Json.object(hidden.body()).get("total")).intValue(), 1);
+
+        String create = Json.stringify(Map.of("model", "res.partner", "method", "create",
+                "args", List.of(Map.of()), "context", Map.of("default_name", "From context"),
+                "uid", 1));
+        WebApp.Response created = app.handle("POST", "/web/dataset/call_kw", null, create);
+        eq(created.status(), 200);
+        int id = ((Number) Json.object(created.body()).get("result")).intValue();
+        eq(root.read("res.partner", id, "name"), "From context");
+
+        root.create(AclDefs.IR_MODEL_ACCESS, Map.of("name", "doc onchange domain read",
+                "model_id", BddSupport.modelId(root, DOC), "perm_read", true));
+        String onchange = Json.stringify(Map.of("model", DOC, "values", Map.of("amount", 150),
+                "field_name", "amount", "uid", 42));
+        WebApp.Response changed = app.handle("POST", "/web/dataset/onchange", null, onchange);
+        eq(changed.status(), 200);
+        Map<String, Object> result = Json.object(Json.stringify(Json.object(changed.body()).get("result")));
+        Map<String, Object> domain = Json.object(Json.stringify(result.get("domain")));
+        eq(domain.size(), 1);
+        isTrue(domain.containsKey("name"));
+        isTrue(!domain.containsKey("secret"));
     }
 
     private static void irFieldNames(Map<String, Object> node, List<String> out) {

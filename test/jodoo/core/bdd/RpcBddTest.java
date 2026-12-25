@@ -232,4 +232,34 @@ public class RpcBddTest {
         eq(missing.status(), 400);
         isTrue(String.valueOf(Json.object(missing.json()).get("error")).contains("unknown decimal precision"));
     }
+
+    @Test("Given a res-enabled server with partners named Acme and Acme Tools; when I call name_search with ilike, = and an unsupported operator; then ilike matches both partners, = matches only the exact name, and the unsupported operator returns an error")
+    public void rpcNameSearchOperator() throws Exception {
+        Fixtures.Runtime r = res();
+        Env env = resEnv(r);
+        env.create("res.partner", Map.of("name", "Acme"));
+        env.create("res.partner", Map.of("name", "Acme Tools"));
+        RpcServer srv = new RpcServer(r.mgr(), r.store(),
+                new ModuleManager(r.mgr(), r.store()), false);
+        String defaultOp = "{\"jsonrpc\":\"2.0\",\"method\":\"call\",\"params\":{"
+                + "\"model\":\"res.partner\",\"method\":\"name_search\",\"args\":[\"Acme\",[],10]}}";
+        eq(((List<?>) Json.object(srv.handleJsonRpc(defaultOp).json()).get("result")).size(), 2);
+        String exact = "{\"jsonrpc\":\"2.0\",\"method\":\"call\",\"params\":{"
+                + "\"model\":\"res.partner\",\"method\":\"name_search\","
+                + "\"args\":[\"Acme\",[],10,\"=\"]}}";
+        List<?> rows = (List<?>) Json.object(srv.handleJsonRpc(exact).json()).get("result");
+        eq(rows.size(), 1);
+        eq(((Map<?, ?>) rows.get(0)).get("name"), "Acme");
+        String kwOp = "{\"jsonrpc\":\"2.0\",\"method\":\"call\",\"params\":{"
+                + "\"model\":\"res.partner\",\"method\":\"name_search\","
+                + "\"args\":[\"acme\",[],10],\"kwargs\":{\"operator\":\"=ilike\"}}}";
+        eq(((List<?>) Json.object(srv.handleJsonRpc(kwOp).json()).get("result")).size(), 1);
+        String bad = "{\"jsonrpc\":\"2.0\",\"method\":\"call\",\"params\":{"
+                + "\"model\":\"res.partner\",\"method\":\"name_search\","
+                + "\"args\":[\"Acme\",[],10,\"in\"]}}";
+        RpcServer.Reply denied = srv.handleJsonRpc(bad);
+        eq(denied.status(), 400);
+        isTrue(String.valueOf(Json.object(denied.json()).get("error"))
+                .contains("unsupported name_search operator"));
+    }
 }

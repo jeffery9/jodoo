@@ -1303,14 +1303,24 @@ public final class Env implements Reader, CallContext {
     /** Odoo name_search: ilike on _rec_names_search / _rec_name, constrained by an optional domain. */
     public List<Map<String, Object>> nameSearch(String model, String needle,
                                                 List<Object> domain, int limit) {
+        return nameSearch(model, needle, domain, limit, "ilike");
+    }
+
+    /** Odoo-style name_search with an allowlisted operator (ilike, like, =, =ilike). */
+    public List<Map<String, Object>> nameSearch(String model, String needle,
+                                                List<Object> domain, int limit, String operator) {
+        String op = operator == null || operator.isBlank() ? "ilike" : operator;
+        if (!List.of("ilike", "like", "=", "=ilike").contains(op))
+            throw new IllegalArgumentException("unsupported name_search operator: " + op);
         Model m = requireConcrete(model);
         List<String> searchFields = m.recNamesSearch.isEmpty()
                 ? List.of(m.recName) : m.recNamesSearch;
         List<Object> base = domain == null ? new ArrayList<>() : new ArrayList<>(domain);
+        String leafOp = "=ilike".equals(op) ? "ilike" : op;
         if (needle != null && !needle.isBlank()) {
             List<List<Object>> leaves = new ArrayList<>();
             for (String f : searchFields)
-                if (m.fields.containsKey(f)) leaves.add(List.of(f, "ilike", needle));
+                if (m.fields.containsKey(f)) leaves.add(List.of(f, leafOp, needle));
             if (!leaves.isEmpty()) {
                 List<Object> any = new ArrayList<>();
                 for (int i = 1; i < leaves.size(); i++) any.add("|");
@@ -1327,7 +1337,13 @@ public final class Env implements Reader, CallContext {
         }
         Query q = Query.of().domain(base);
         if (limit > 0) q = q.limit(limit);
-        return nameGet(model, search(model, q));
+        List<Map<String, Object>> rows = nameGet(model, search(model, q));
+        // Odoo's =ilike is case-insensitive exact match, unlike Domain's =?/=?=ilike BOOL_OR_EQ.
+        if ("=ilike".equals(op) && needle != null)
+            rows = rows.stream()
+                    .filter(r -> needle.equalsIgnoreCase(String.valueOf(r.get("name"))))
+                    .toList();
+        return rows;
     }
 
     /** Odoo env.ref("module.xmlid"): resolves an external ID to its target record. */

@@ -101,7 +101,8 @@ public final class CrudMethods {
                     args.length > 0 && args[0] != null ? String.valueOf(args[0]) : null,
                     args.length > 1 && args[1] instanceof List<?> l ? list(l)
                             : List.of(),
-                    args.length > 2 && args[2] instanceof Number n ? n.intValue() : 0);
+                    args.length > 2 && args[2] instanceof Number n ? n.intValue() : 0,
+                    args.length > 3 && args[3] != null ? String.valueOf(args[3]) : "ilike");
             default -> throw new IllegalStateException(model + " has no base CRUD method " + method);
         };
     }

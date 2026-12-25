@@ -76,6 +76,36 @@ public final class OnchangeService {
         out.put("value", filtered);
         if (raw.get("warning") instanceof Map<?, ?> w)
             out.put("warning", Json.object(Json.stringify(w)));
+        if (raw.get("domain") instanceof Map<?, ?> d)
+            out.put("domain", filterDomains(Json.object(Json.stringify(d)), visible));
+        return out;
+    }
+
+    /** Filters onchange domain leaves so hidden fields cannot be referenced by clients. */
+    private static Map<String, Object> filterDomains(Map<String, Object> domains, Set<String> visible) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> e : domains.entrySet()) {
+            if (!(e.getValue() instanceof List<?> raw)) continue;
+            List<Object> filtered = filterDomainTerms(raw, visible);
+            if (!filtered.isEmpty()) out.put(e.getKey(), filtered);
+        }
+        return out;
+    }
+
+    private static List<Object> filterDomainTerms(List<?> terms, Set<String> visible) {
+        List<Object> out = new ArrayList<>();
+        for (Object term : terms) {
+            if (term instanceof String op && List.of("&", "|", "!").contains(op)) {
+                out.add(op);
+            } else if (term instanceof List<?> leaf) {
+                if (leaf.size() == 3 && leaf.get(0) instanceof String field
+                        && ("id".equals(field) || visible.contains(field)))
+                    out.add(List.copyOf(leaf));
+                else if (leaf.size() > 1 && leaf.get(0) instanceof String op
+                        && List.of("&", "|", "!").contains(op))
+                    out.add(filterDomainTerms(leaf, visible));
+            }
+        }
         return out;
     }
 

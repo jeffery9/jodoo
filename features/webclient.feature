@@ -528,3 +528,8 @@ Feature: Web application module and complete webclient protocol
     When I request search_read and load_views for mail.thread and plain models
     Then only mail.thread models advertise chatter support
     And posting a message through /web/dataset/call_kw creates a mail.message linked to the record
+
+  Scenario: Web dataset endpoints forward Odoo context and onchange returns ACL-filtered domains
+    Given a web runtime with search_read, call_kw and onchange endpoints
+    When I pass context active_test and default_name to dataset requests and trigger a domain onchange
+    Then archived records appear only when active_test is false, create applies default_name, and onchange domain keys respect field groups

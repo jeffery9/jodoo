@@ -557,12 +557,14 @@ public final class RpcServer {
                 yield over == CrudMethods.PASSTHROUGH ? env.nameGet(model, ids) : over;
             }
             case "name_search" -> {
+                String operator = args.size() > 3 && args.get(3) != null
+                        ? str(args.get(3)) : str(kw.get("operator"));
                 Object over = CrudMethods.invoke(env, model, method, List.of(),
                         str(args.get(0)), asList(args, 1),
-                        args.size() > 2 ? ((Number) args.get(2)).intValue() : 0);
+                        args.size() > 2 ? ((Number) args.get(2)).intValue() : 0, operator);
                 yield over == CrudMethods.PASSTHROUGH
                         ? env.nameSearch(model, str(args.get(0)), asList(args, 1),
-                                args.size() > 2 ? ((Number) args.get(2)).intValue() : 0) : over;
+                                args.size() > 2 ? ((Number) args.get(2)).intValue() : 0, operator) : over;
             }
             case "default_get" -> env.defaultGet(model, args.isEmpty() ? List.of() : strings(args.get(0)));
             case "name_create" -> env.nameCreate(model, str(args.get(0)));

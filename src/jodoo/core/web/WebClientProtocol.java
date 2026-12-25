@@ -113,6 +113,25 @@ public final class WebClientProtocol {
         return Env.bootstrap(manager.current(), store, uid, acl, manager.bootstrapLedger());
     }
 
+    /** Builds a caller-scoped Env with an Odoo-style context from query or JSON body. */
+    private Env env(int uid, Object rawContext) throws Exception {
+        Env base = env(uid);
+        if (rawContext instanceof Map<?, ?> m) {
+            Map<String, Object> ctx = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> e : m.entrySet())
+                if (e.getKey() != null && e.getValue() != null)
+                    ctx.put(String.valueOf(e.getKey()), e.getValue());
+            return ctx.isEmpty() ? base : base.withContext(ctx);
+        }
+        if (rawContext instanceof String s && !s.isBlank()) {
+            try {
+                Object parsed = Json.parse(s);
+                if (parsed instanceof Map<?, ?> m) return env(uid, m);
+            } catch (Exception ignored) { }
+        }
+        return base;
+    }
+
     private static Env root(RegistryManager mgr, Store store) throws Exception {
         return Env.bootstrap(mgr.current(), store, Env.SUPERUSER_ID, null, mgr.bootstrapLedger());
     }
@@ -482,7 +501,7 @@ public final class WebClientProtocol {
     private WebApp.Response searchRead(String query) throws Exception {
         Map<String, String> q = parseQuery(query);
         String model = requireModel(q.get("model"));
-        Env env = env(uid(q));
+        Env env = env(uid(q), q.get("context"));
         checkModelRead(env, model);
         List<Object> domain = parseDomain(q.get("domain"));
         Query base = Query.of().domain(domain);
@@ -537,7 +556,7 @@ public final class WebClientProtocol {
                 ? Json.object(Json.stringify(m)) : Map.of();
         int uid = uidOf(req.get("uid"));
         try {
-            Env env = env(uid);
+            Env env = env(uid, req.get("context"));
             if (metaAdmin != null && MetaModelDefs.isDeclarationModel(model)) {
                 String mode = switch (method) {
                     case "create" -> "create";
@@ -579,7 +598,7 @@ public final class WebClientProtocol {
         String field = req.get("field_name") == null ? "" : String.valueOf(req.get("field_name"));
         int uid = uidOf(req.get("uid"));
         try {
-            Env env = env(uid);
+            Env env = env(uid, req.get("context"));
             checkModelRead(env, model);
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("result", onchange.evaluate(env, model, values, field, spec));
@@ -685,7 +704,7 @@ public final class WebClientProtocol {
     private WebApp.Response loadViews(String query) throws Exception {
         Map<String, String> q = parseQuery(query);
         String model = requireModel(q.get("model"));
-        Env env = env(uid(q));
+        Env env = env(uid(q), q.get("context"));
         checkModelRead(env, model);
         Env root = root(manager, store);
         Map<String, Object> info = viewInfo(root);
@@ -730,7 +749,7 @@ public final class WebClientProtocol {
         String model = requireModel(q.get("model"));
         List<String> groupBy = csv(q.get("groupby"));
         if (groupBy.isEmpty()) throw new IllegalArgumentException("groupby is required");
-        Env env = env(uid(q));
+        Env env = env(uid(q), q.get("context"));
         checkModelRead(env, model);
         List<String> aggregates = csv(q.get("aggregates"));
         List<Map<String, Object>> groups = env.readGroup(model,
