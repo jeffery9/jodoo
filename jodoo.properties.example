@@ -1,7 +1,7 @@
 # jodoo startup configuration (UTF-8 .properties)
 # Copy to jodoo.properties and adjust; JODOO_* environment variables and
 # -D system properties / --set options override these values.
-# Full 50-key reference: docs/CONFIGURATION.md
+# Full 51-key reference: docs/CONFIGURATION.md
 
 server.host = 127.0.0.1
 server.port = 8069
@@ -33,6 +33,8 @@ server.dbName =
 server.dbFilter = ^.*$
 server.dbList =
 database.maxDatabases = 16
+# Optional SHA-1 content-addressed attachment filestore root (per-database shards)
+server.filestoreDir =
 # Opt-in built-in LLM-agnostic agent runtime (disabled by default; no implicit egress)
 ai.enabled = false
 ai.provider.endpoint =

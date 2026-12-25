@@ -60,7 +60,13 @@ public final class AttachmentService {
 
     /** Validates attachment semantics, computes derived fields and creates one row. */
     public static int validateAndCreate(Env env, Map<String, Object> vals) throws Exception {
-        Map<String, Object> clean = prepare(env, vals, null, null);
+        return validateAndCreate(env, vals, null);
+    }
+
+    /** Like {@link #validateAndCreate(Env, Map)}, storing binary content in a filestore when provided. */
+    public static int validateAndCreate(Env env, Map<String, Object> vals,
+                                        AttachmentFilestore filestore) throws Exception {
+        Map<String, Object> clean = prepare(env, vals, null, null, filestore);
         return env.inTransaction(() -> {
             int id = env.create(MODEL, clean);
             checkSelfReference(env, id, id);
@@ -71,10 +77,17 @@ public final class AttachmentService {
     /** Validates attachment semantics, recomputes derived fields and updates rows. */
     public static void validateAndWrite(Env env, Collection<Integer> ids,
                                         Map<String, Object> vals) throws Exception {
+        validateAndWrite(env, ids, vals, null);
+    }
+
+    /** Like {@link #validateAndWrite(Env, Collection, Map)}, with filestore storage. */
+    public static void validateAndWrite(Env env, Collection<Integer> ids,
+                                        Map<String, Object> vals,
+                                        AttachmentFilestore filestore) throws Exception {
         List<Integer> target = List.copyOf(ids);
         Map<String, Object> existing = target.isEmpty() ? Map.of()
                 : firstRow(env, target);
-        Map<String, Object> clean = prepare(env, vals, target, existing);
+        Map<String, Object> clean = prepare(env, vals, target, existing, filestore);
         env.inTransaction(() -> {
             if (!clean.isEmpty()) env.write(MODEL, target, clean);
             for (int id : target) checkSelfReference(env, id, null);
@@ -102,7 +115,7 @@ public final class AttachmentService {
 
     /** Reuses an existing attachment with the same checksum, size and mimetype, else creates one. */
     public static int createUnique(Env env, Map<String, Object> vals) throws Exception {
-        Map<String, Object> clean = prepare(env, vals, null, null);
+        Map<String, Object> clean = prepare(env, vals, null, null, null);
         List<Object> domain = List.of(
                 List.of("checksum", "=", clean.get("checksum")),
                 List.of("file_size", "=", clean.get("file_size")),
@@ -156,7 +169,8 @@ public final class AttachmentService {
 
     private static Map<String, Object> prepare(Env env, Map<String, Object> vals,
                                                Collection<Integer> target,
-                                               Map<String, Object> existing) throws Exception {
+                                               Map<String, Object> existing,
+                                               AttachmentFilestore filestore) throws Exception {
         if (existing == null) existing = Map.of();
         String declaredMimetype = str(vals.get("mimetype"));
         Map<String, Object> out = new LinkedHashMap<>();
@@ -189,6 +203,7 @@ public final class AttachmentService {
             if (hasDatas || hasDbDatas) {
                 out.put("datas", normalized);
                 out.put("db_datas", normalized);
+                out.put("store_fname", filestore == null ? null : filestore.put(bytes));
             }
             out.put("checksum", checksum(bytes));
             out.put("file_size", bytes.length);
@@ -197,6 +212,7 @@ public final class AttachmentService {
             out.put("datas", null);
             out.put("db_datas", null);
             out.put("checksum", null);
+            out.put("store_fname", null);
             out.put("file_size", null);
             out.put("index_content", null);
         }

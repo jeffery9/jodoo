@@ -4,6 +4,8 @@ import jodoo.core.store.Json;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.store.Store;
 import jodoo.core.ir.AclDefs;
+import jodoo.core.ir.AttachmentFilestore;
+import jodoo.core.ir.AttachmentServing;
 import jodoo.core.ir.IrDefs;
 import jodoo.core.ir.IrModuleDefs;
 import jodoo.core.ir.MenuService;
@@ -93,15 +95,23 @@ public final class WebApp {
     private final Store store;
     private final ModuleManager modules;
     final AccessControl acl;
+    private final AttachmentFilestore filestore;
     private final WebClientProtocol protocol;
 
     public WebApp(RegistryManager manager, Store store, ModuleManager modules, AccessControl acl) {
+        this(manager, store, modules, acl, null);
+    }
+
+    /** Like {@link #WebApp(RegistryManager, Store, ModuleManager, AccessControl)}, with attachment filestore. */
+    public WebApp(RegistryManager manager, Store store, ModuleManager modules, AccessControl acl,
+                  AttachmentFilestore filestore) {
         if (manager == null || store == null || modules == null)
             throw new IllegalArgumentException("manager, store and modules are required");
         this.manager = manager;
         this.store = store;
         this.modules = modules;
         this.acl = acl;
+        this.filestore = filestore;
         this.protocol = new WebClientProtocol(manager, store, modules, acl);
     }
 
@@ -142,10 +152,13 @@ public final class WebApp {
                  "/web/dataset/call_kw", "/web/dataset/onchange", "/web/dataset/load_views",
                  "/web/dataset/read_group"
                     -> protocol.handle(method, path, query, body);
-            default -> path != null && path.startsWith("/web/sdk/")
-                    ? sdkAsset(method, path)
-                    : path != null && path.startsWith("/web/runtime/")
-                        ? runtimeAsset(method, path) : addonAsset(method, path);
+            default -> path != null && ("/web/content".equals(path)
+                    || path.startsWith("/web/content/"))
+                    ? content(method, path, query)
+                    : path != null && path.startsWith("/web/sdk/")
+                        ? sdkAsset(method, path)
+                        : path != null && path.startsWith("/web/runtime/")
+                            ? runtimeAsset(method, path) : addonAsset(method, path);
         };
         return withHeaders(response, path);
     }
@@ -162,6 +175,11 @@ public final class WebApp {
                     || p.equals("/web/app.js") || p.equals("/web/app.css")
                     || p.equals("/web/wasm/domain.wasm") || p.startsWith("/web/addons/")
                         ? STATIC_HEADERS : API_HEADERS;
+        if (p.startsWith("/web/content")) {
+            Map<String, String> merged = new java.util.LinkedHashMap<>(headers);
+            merged.putAll(response.headers());
+            headers = merged;
+        }
         return new Response(response.status(), response.contentType(), response.body(),
                 response.raw(), headers);
     }
@@ -216,6 +234,29 @@ public final class WebApp {
     private static Response readOnly(String method, Handler action) {
         return "GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method)
                 ? safe(action) : json(405, Map.of("error", "method not allowed"));
+    }
+
+    /** Serves ir.attachment content with public/token/ACL checks and optional filestore bytes. */
+    private Response content(String method, String path, String query) {
+        return readOnly(method, () -> {
+            Map<String, String> q = parseQuery(query);
+            int callerUid = "0".equals(q.get("uid")) ? 0 : uid(query);
+            String rawId = path != null && path.startsWith("/web/content/")
+                    ? path.substring("/web/content/".length()) : q.get("id");
+            if (rawId == null || !rawId.matches("[0-9]+"))
+                throw new IllegalArgumentException("invalid attachment id");
+            int id = Integer.parseInt(rawId);
+            AttachmentServing.Content content = AttachmentServing.resolve(
+                    env(Env.SUPERUSER_ID), callerUid, acl, id, q.get("token"), filestore);
+            String filename = content.filename() == null ? "attachment" : content.filename();
+            filename = filename.replaceAll("[\\r\\n\"\\\\]", "_");
+            Map<String, String> headers = Map.of(
+                    "Content-Disposition", (q.containsKey("download") ? "attachment" : "inline")
+                            + "; filename=\"" + filename + "\"",
+                    "X-Content-Type-Options", "nosniff",
+                    "Cache-Control", "no-store");
+            return new Response(200, content.mimetype(), "", content.bytes(), headers);
+        });
     }
 
     @FunctionalInterface

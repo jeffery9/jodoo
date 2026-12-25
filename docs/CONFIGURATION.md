@@ -10,7 +10,7 @@ Configuration is resolved once at startup into three immutable value objects, `S
 
 Resolution is a deterministic four-layer overlay (lowest to highest precedence):
 
-1. **Builder defaults** — `ServerConfig.defaults()`, `WorkerConfig.defaults()`, and `RegistrySyncConfig` supply all 50 keys.
+1. **Builder defaults** — `ServerConfig.defaults()`, `WorkerConfig.defaults()`, and `RegistrySyncConfig` supply all 51 keys.
 2. **Properties source** — a UTF-8 `.properties` file, `InputStream`, or in-memory `Properties`.
 3. **Environment variables** — `JODOO_<UPPER_SNAKE_KEY>`, e.g. `JODOO_SERVER_PORT` for `server.port` (`JodooConfig.envKey`, `JodooConfig.java:132-136`).
 4. **System properties** — the exact dotted key, e.g. `-Dserver.port=7070` (`JodooConfig.java:192-199`).
@@ -32,7 +32,7 @@ Only the 26 known keys are read from any layer; unknown environment or system pr
 
 ## 3. Key Reference
 
-All 50 keys are emitted by `toProperties()` (`JodooConfig.java:102-135`) and enumerated in `JodooConfig.KEYS` (`JodooConfig.java:31-41`).
+All 51 keys are emitted by `toProperties()` (`JodooConfig.java:102-135`) and enumerated in `JodooConfig.KEYS` (`JodooConfig.java:31-41`).
 
 | Key | Default | Type | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -62,6 +62,7 @@ All 50 keys are emitted by `toProperties()` (`JodooConfig.java:102-135`) and enu
 | `server.dbFilter` | `^.*$` | regex | Allow-list regex applied to visible database names (bounded, no lookarounds/backreferences) |
 | `server.dbList` | `` | string | Comma-separated static database allow-list |
 | `database.maxDatabases` | `16` | int | Maximum per-database runtime holders in one process |
+| `server.filestoreDir` | `` | string | Opt-in SHA-1 content-addressed attachment filestore root (per-database shards) |
 | `ai.enabled` | `false` | boolean | Enable the built-in agent runtime (no implicit network egress) |
 | `ai.provider.endpoint` | `` | string | OpenAI-compatible `/chat/completions` URL (required when `ai.enabled=true`) |
 | `ai.provider.model` | `` | string | Model identifier sent to the provider |
@@ -123,7 +124,7 @@ supervisor.start();
 
 ### Startup script integration
 
-`./run-server.sh` (`host/JodooServerMain.java`) loads `jodoo.properties` via `JodooConfig.loadIfExists(Path)` by default, or an explicit file via `--config <file>` / `--config=<file>` (`JodooConfig.load(Path)`, fails fast when absent). `--set <key=value>` / `--set=<key=value>` sets a `-D` system property before resolution, so it sits at the highest precedence layer; unknown keys are rejected against `JodooConfig.KEYS`. `--check` prints the effective 50 keys, active roles, generation, and model count without starting the server. `--no-compile` skips `javac`; `--store-dir <dir>` shares a pure-JDK file-backed `Store` across OS processes; `--jdbc-url` / `--jdbc-user` / `--jdbc-password` (or `JODOO_JDBC_URL` / `JODOO_JDBC_USER` / `JODOO_JDBC_PASSWORD`) compose a `JdbcStore` and, with `registry.notifyMode=pg_notify`, a PostgreSQL `LISTEN/NOTIFY` wakeup channel for multi-VM registry sync. Copy `jodoo.properties.example` to `jodoo.properties` for a ready-to-edit UTF-8 file (49 keys; `worker.ownerId` defaults to a generated UUID). `JODOO_POOL_TEST_ON_BORROW=true` restores the legacy per-borrow `Connection.isValid` probe; by default the JDBC pool relies on idle eviction and fatal SQLState eviction instead. See [REGISTRY-SYNC.md](./REGISTRY-SYNC.md).
+`./run-server.sh` (`host/JodooServerMain.java`) loads `jodoo.properties` via `JodooConfig.loadIfExists(Path)` by default, or an explicit file via `--config <file>` / `--config=<file>` (`JodooConfig.load(Path)`, fails fast when absent). `--set <key=value>` / `--set=<key=value>` sets a `-D` system property before resolution, so it sits at the highest precedence layer; unknown keys are rejected against `JodooConfig.KEYS`. `--check` prints the effective 51 keys, active roles, generation, and model count without starting the server. `--no-compile` skips `javac`; `--store-dir <dir>` shares a pure-JDK file-backed `Store` across OS processes; `--jdbc-url` / `--jdbc-user` / `--jdbc-password` (or `JODOO_JDBC_URL` / `JODOO_JDBC_USER` / `JODOO_JDBC_PASSWORD`) compose a `JdbcStore` and, with `registry.notifyMode=pg_notify`, a PostgreSQL `LISTEN/NOTIFY` wakeup channel for multi-VM registry sync. Copy `jodoo.properties.example` to `jodoo.properties` for a ready-to-edit UTF-8 file (49 keys; `worker.ownerId` defaults to a generated UUID). `JODOO_POOL_TEST_ON_BORROW=true` restores the legacy per-borrow `Connection.isValid` probe; by default the JDBC pool relies on idle eviction and fatal SQLState eviction instead. See [REGISTRY-SYNC.md](./REGISTRY-SYNC.md).
 
 ## 6. Invariants and Boundaries
 
@@ -137,7 +138,7 @@ supervisor.start();
 
 | Artifact | Role |
 | :--- | :--- |
-| `src/jodoo/core/config/JodooConfig.java` | Loader, 50-key schema, precedence, strict validation, serialization |
+| `src/jodoo/core/config/JodooConfig.java` | Loader, 51-key schema, precedence, strict validation, serialization |
 | `src/jodoo/core/config/RegistrySyncConfig.java` | Immutable sync and notify settings with validated builder |
 | `features/configuration.feature` | 16 Gherkin behavioral scenarios |
 | `test/jodoo/core/bdd/ConfigurationBddTest.java` | 1:1 implementation of the 16 scenarios |

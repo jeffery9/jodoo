@@ -45,6 +45,7 @@ public final class ServerConfig {
     private final String dbFilter;
     private final String dbList;
     private final int maxDatabases;
+    private final String filestoreDir;
     private final boolean aiEnabled;
     private final String aiEndpoint;
     private final String aiModel;
@@ -66,6 +67,7 @@ public final class ServerConfig {
         this.busLongPollTimeoutMillis = b.busLongPollTimeoutMillis;
         this.dbName = b.dbName; this.dbFilter = b.dbFilter;
         this.dbList = b.dbList; this.maxDatabases = b.maxDatabases;
+        this.filestoreDir = b.filestoreDir;
         this.aiEnabled = b.aiEnabled; this.aiEndpoint = b.aiEndpoint;
         this.aiModel = b.aiModel; this.aiApiKey = b.aiApiKey;
         this.aiTimeoutMillis = b.aiTimeoutMillis; this.aiMaxIterations = b.aiMaxIterations; }
@@ -99,6 +101,7 @@ public final class ServerConfig {
     public String dbFilter() { return dbFilter; }
     public String dbList() { return dbList; }
     public int maxDatabases() { return maxDatabases; }
+    public String filestoreDir() { return filestoreDir; }
     public boolean aiEnabled() { return aiEnabled; }
     public String aiEndpoint() { return aiEndpoint; }
     public String aiModel() { return aiModel; }
@@ -118,6 +121,7 @@ public final class ServerConfig {
                 .busMaxFrameBytes(busMaxFrameBytes).busPingIntervalMillis(busPingIntervalMillis)
                 .busLongPollTimeoutMillis(busLongPollTimeoutMillis)
                 .dbName(dbName).dbFilter(dbFilter).dbList(dbList).maxDatabases(maxDatabases)
+                .filestoreDir(filestoreDir)
                 .aiEnabled(aiEnabled).aiEndpoint(aiEndpoint).aiModel(aiModel).aiApiKey(aiApiKey)
                 .aiTimeoutMillis(aiTimeoutMillis).aiMaxIterations(aiMaxIterations);
     }
@@ -149,6 +153,7 @@ public final class ServerConfig {
         private String dbFilter = "^.*$";
         private String dbList = "";
         private int maxDatabases = 16;
+        private String filestoreDir = "";
         private boolean aiEnabled = false;
         private String aiEndpoint = "";
         private String aiModel = "";
@@ -182,6 +187,7 @@ public final class ServerConfig {
         public Builder dbFilter(String v) { dbFilter = v; return this; }
         public Builder dbList(String v) { dbList = v; return this; }
         public Builder maxDatabases(int v) { maxDatabases = v; return this; }
+        public Builder filestoreDir(String v) { filestoreDir = v; return this; }
         public Builder aiEnabled(boolean v) { aiEnabled = v; return this; }
         public Builder aiEndpoint(String v) { aiEndpoint = v; return this; }
         public Builder aiModel(String v) { aiModel = v; return this; }

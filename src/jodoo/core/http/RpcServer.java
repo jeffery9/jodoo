@@ -250,12 +250,14 @@ public final class RpcServer {
             if ("/web/session/destroy".equals(path))
                 return destroySession(cookie);
         }
+        boolean tokenLink = publicContentToken(path, query);
         Integer uid = null;
-        if ("user".equals(authMode) && !publicWebPath(path == null ? "" : path)) {
+        if ("user".equals(authMode) && !tokenLink && !publicWebPath(path == null ? "" : path)) {
             uid = authorize(path, cookie);
             if (uid == null || uid < 0) return unauthorized();
         }
-        if (uid != null)
+        if (tokenLink) query = (query == null || query.isBlank() ? "" : query + "&") + "uid=0";
+        else if (uid != null)
             query = (query == null || query.isBlank() ? "" : query + "&") + "uid=" + uid;
         if (webApp == null)
             return new Reply(404, Json.stringify(Map.of("error", "web application not installed")));
@@ -322,6 +324,15 @@ public final class RpcServer {
         } catch (Exception e) {
             return new Reply(400, Json.stringify(Map.of("error", String.valueOf(e.getMessage()))));
         }
+    }
+
+    private static boolean publicContentToken(String path, String query) {
+        if (path == null || !(path.equals("/web/content") || path.startsWith("/web/content/")))
+            return false;
+        if (query == null) return false;
+        for (String part : query.split("&"))
+            if (part.startsWith("token=") && part.length() > 6) return true;
+        return false;
     }
 
     private static boolean publicWebPath(String path) {

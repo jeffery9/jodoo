@@ -37,6 +37,7 @@ public final class JodooConfig {
             "bus.enabled", "bus.port", "bus.maxConnections", "bus.maxFrameBytes",
             "bus.pingIntervalMillis", "bus.longPollTimeoutMillis",
             "server.dbName", "server.dbFilter", "server.dbList", "database.maxDatabases",
+            "server.filestoreDir",
             "ai.enabled", "ai.provider.endpoint", "ai.provider.model", "ai.provider.apiKey",
             "ai.provider.timeoutMillis", "ai.maxIterations",
             "worker.ownerId", "worker.instances", "worker.maxWorkers", "worker.maxPerKind",
@@ -139,6 +140,7 @@ public final class JodooConfig {
         p.setProperty("server.dbFilter", server.dbFilter());
         p.setProperty("server.dbList", server.dbList());
         p.setProperty("database.maxDatabases", String.valueOf(server.maxDatabases()));
+        p.setProperty("server.filestoreDir", server.filestoreDir());
         p.setProperty("ai.enabled", String.valueOf(server.aiEnabled()));
         p.setProperty("ai.provider.endpoint", server.aiEndpoint());
         p.setProperty("ai.provider.model", server.aiModel());
@@ -231,6 +233,7 @@ public final class JodooConfig {
                 .dbFilter(str(merged, "server.dbFilter"))
                 .dbList(str(merged, "server.dbList"))
                 .maxDatabases(intVal(merged, "database.maxDatabases"))
+                .filestoreDir(str(merged, "server.filestoreDir"))
                 .aiEnabled(boolVal(merged, "ai.enabled"))
                 .aiEndpoint(str(merged, "ai.provider.endpoint"))
                 .aiModel(str(merged, "ai.provider.model"))
@@ -283,6 +286,7 @@ public final class JodooConfig {
                     || "server.tlsKeystorePassword".equals(name)
                     || "server.dbName".equals(name)
                     || "server.dbList".equals(name)
+                    || "server.filestoreDir".equals(name)
                     || "ai.provider.endpoint".equals(name)
                     || "ai.provider.model".equals(name)
                     || "ai.provider.apiKey".equals(name);

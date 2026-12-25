@@ -10,6 +10,7 @@ import jodoo.core.config.RegistrySyncConfig;
 import jodoo.core.db.DatabaseCatalog;
 import jodoo.core.http.DatabaseManager;
 import jodoo.core.ir.AclService;
+import jodoo.core.ir.AttachmentFilestore;
 import jodoo.core.module.AddonPackage;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.store.ConnectionPool;
@@ -183,12 +184,14 @@ public final class JodooServerMain {
         AddonPackage.registerAll(modules);
         modules.restore(store);
         AclService acl = new AclService();
-        WebApp webApp = new WebApp(manager, store, modules, acl);
+        AttachmentFilestore filestore = filestore(config);
+        WebApp webApp = new WebApp(manager, store, modules, acl, filestore);
         RpcServer rpc = new RpcServer(manager, store, modules, true, true, true, sync, acl, webApp);
         DbSettings db = new DbSettings(config, effectiveJdbcUrl, effectiveJdbcUser,
                 effectiveJdbcPassword, storeDir);
         DatabaseManager databases = db.active
-                ? databases(config, db, poolConfig.build(), manager, store, modules, acl, rpc)
+                ? databases(config, db, poolConfig.build(), manager, store, modules, acl, rpc,
+                        filestore)
                 : null;
         WorkerSupervisor supervisor = new WorkerSupervisor(config, manager, store, rpc, sync, databases);
         Runtime.getRuntime().addShutdownHook(new Thread(supervisor::stop, "jodoo-shutdown"));
@@ -233,7 +236,8 @@ public final class JodooServerMain {
 
     private static DatabaseManager databases(JodooConfig config, DbSettings db, PoolConfig poolConfig,
                                              RegistryManager manager, Store store,
-                                             ModuleManager modules, AclService acl, RpcServer rpc) {
+                                             ModuleManager modules, AclService acl, RpcServer rpc,
+                                             AttachmentFilestore filestore) {
         DatabaseCatalog catalog = db.jdbcUrl() == null
                 ? new DatabaseCatalog.Memory(initialDbNames(db))
                 : new DatabaseCatalog.Jdbc(new ConnectionPool(db.jdbcUrl(),
@@ -252,11 +256,20 @@ public final class JodooServerMain {
                     AddonPackage.registerAll(dbModules);
                     dbModules.restore(dbStore);
                     AclService dbAcl = new AclService();
-                    WebApp dbWeb = new WebApp(dbMgr, dbStore, dbModules, dbAcl);
+                    WebApp dbWeb = new WebApp(dbMgr, dbStore, dbModules, dbAcl,
+                            filestore == null ? null : filestore.forDatabase(name));
                     RpcServer dbRpc = new RpcServer(dbMgr, dbStore, dbModules, true, true, true,
                             null, dbAcl, dbWeb).withAi(config.server());
                     return new DatabaseManager.Holder(name, dbStore, dbMgr, dbModules, dbAcl, dbRpc);
                 }, c -> null, c -> null);
+    }
+
+    private static AttachmentFilestore filestore(JodooConfig config) {
+        String dir = config.server().filestoreDir();
+        if (dir == null || dir.isBlank()) return null;
+        String db = config.server().dbName();
+        AttachmentFilestore root = new AttachmentFilestore(Path.of(dir));
+        return db == null || db.isBlank() ? root : root.forDatabase(db);
     }
 
     private static String[] initialDbNames(DbSettings db) {
@@ -330,7 +343,7 @@ public final class JodooServerMain {
                   --jdbc-url <url>       Share a JDBC database Store (e.g. PostgreSQL)
                   --jdbc-user <user>     JDBC user (or JODOO_JDBC_USER)
                   --jdbc-password <pwd>  JDBC password (or JODOO_JDBC_PASSWORD)
-                  --set <key=value>      Override one of the 50 JodooConfig keys (highest precedence)
+                  --set <key=value>      Override one of the 51 JodooConfig keys (highest precedence)
                   --<key>=<value>        Override any JodooConfig key directly, e.g. --server.port=8069
                   --check                Print effective configuration and roles, then exit
                   --no-compile           Skip javac of src/ (script option)
