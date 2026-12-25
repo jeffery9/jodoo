@@ -543,6 +543,6 @@ Feature: Web application module and complete webclient protocol
 
   Scenario: Form views edit one2many and many2many fields as inline Odoo relation lists
     Given the webclient source tree and the executable browser application harness
-    When I render a form with x2many fields, add a related line and remove another
-    Then x2many widgets render labelled relation rows with add-line and remove controls
+    When I render a form with x2many fields and arch widget attributes, add a related line and remove another
+    Then x2many widgets render labelled relation rows, add-line and remove controls, and many2many_tags chips
     And saving the form writes integer id lists rather than string values

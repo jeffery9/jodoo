@@ -151,8 +151,13 @@
         + '<div class="actions o_form_actions">' + buttons + "</div></div>";
     }
 
-    fieldHtml(spec) {
+    fieldMeta(spec) {
       const meta = this.fields[spec.name] || {};
+      return spec && spec.widget ? Object.assign({}, meta, { widget: spec.widget }) : meta;
+    }
+
+    fieldHtml(spec) {
+      const meta = this.fieldMeta(spec);
       const mods = sdk.Modifier.evaluate(spec.modifiers, this.record, this.modifierEnv(this.record));
       const readonly = mods.readonly || spec.readonly || meta.readonly
         || (meta.compute && !meta.inverse);
@@ -163,7 +168,8 @@
         + escapeHtml(spec.string || this.fieldLabel(spec.name))
         + (required ? " *" : "") + "</label>"
         + runtime.widgets.html(spec.name, meta, this.record.get(spec.name), readonly, required,
-          { placeholder: spec.placeholder, action: "field-change", names: this.names })
+          { placeholder: spec.placeholder, action: "field-change", names: this.names,
+            widget: spec.widget || "" })
         + "</div>";
     }
 
@@ -396,7 +402,8 @@
         return;
       }
       if (action === "field-change") {
-        const meta = this.fields[target.name] || {};
+        const spec = this.layout.fields.find((f) => f.name === target.name);
+        const meta = spec ? this.fieldMeta(spec) : (this.fields[target.name] || {});
         this.record.set(target.name, runtime.widgets.read(target, meta));
         return;
       }
@@ -405,7 +412,9 @@
         const box = target.closest ? target.closest(".o_x2many") : null;
         const hidden = box && box.querySelector('input[type="hidden"][name]');
         if (!hidden) return;
-        const current = runtime.widgets.read(hidden, this.fields[field] || {});
+        const spec = this.layout.fields.find((f) => f.name === field);
+        const meta = spec ? this.fieldMeta(spec) : (this.fields[field] || {});
+        const current = runtime.widgets.read(hidden, meta);
         let next;
         if (action === "x2many-add") {
           const id = Number(target.value);
@@ -441,7 +450,8 @@
     save() {
       if (!this.record) return;
       this.el.querySelectorAll("[name]").forEach((el) => {
-        const meta = this.fields[el.name] || {};
+        const spec = this.layout.fields.find((f) => f.name === el.name);
+        const meta = spec ? this.fieldMeta(spec) : (this.fields[el.name] || {});
         if (meta.compute && !meta.inverse) return;
         this.record.set(el.name, runtime.widgets.read(el, meta));
       });

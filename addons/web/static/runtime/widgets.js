@@ -13,15 +13,20 @@
   }
   function get(meta) {
     const type = meta && meta.type ? meta.type : "char";
-    return widgets.find(type) || widgets.get("char");
+    const widget = meta && meta.widget ? meta.widget : "";
+    return (widget ? widgets.find(widget) : null)
+        || widgets.find(type) || widgets.get("char");
   }
   function html(name, meta, value, readonly, required, extra) {
     const options = extra || {};
+    const effectiveMeta = options.widget && !(meta && meta.widget === options.widget)
+      ? Object.assign({}, meta, { widget: options.widget }) : (meta || {});
     const ro = readonly || (meta && meta.readonly) ? " disabled" : "";
     const req = required || (meta && meta.required) ? " required" : "";
     const placeholder = options.placeholder
       ? ' placeholder="' + escapeHtml(options.placeholder) + '"' : "";
-    return get(meta).html(name, meta, value == null ? "" : value, ro, req, placeholder, options);
+    return get(effectiveMeta).html(name, effectiveMeta, value == null ? "" : value,
+      ro, req, placeholder, options);
   }
   function read(el, meta) { return get(meta).read(el, meta); }
   /** Accepts both [code, label] pairs and the server's flat selection string lists. */
@@ -150,7 +155,8 @@
     const label = (id) => names && typeof names.get === "function"
       ? (names.get(comodel, id) || "#" + id) : "#" + id;
     const field = escapeHtml(name);
-    const rows = ids.map((id) => '<li class="o_x2many_row" data-id="' + id + '">'
+    const tags = opts.widget === "many2many_tags";
+    const rows = ids.map((id) => '<li class="o_x2many_row' + (tags ? " o_tag" : "") + '" data-id="' + id + '">'
       + '<span class="o_x2many_label">' + escapeHtml(label(id)) + "</span>"
       + (ro ? "" : '<button type="button" class="o_x2many_remove"'
         + ' data-action="x2many-remove" data-field="' + field + '" data-id="' + id + '"'
@@ -160,7 +166,7 @@
       + ' data-field="' + field + '" data-comodel="' + escapeHtml(comodel) + '"'
       + ' aria-label="Add ' + escapeHtml(meta.string || name) + '">'
       + '<option value="">Add line...</option></select>';
-    return '<div class="o_x2many" data-x2many="' + field + '"'
+    return '<div class="o_x2many' + (tags ? " o_x2many_tags" : "") + '" data-x2many="' + field + '"'
       + ' data-comodel="' + escapeHtml(comodel) + '"><ul class="o_x2many_list">'
       + rows + "</ul>" + add
       + '<input type="hidden" name="' + field + '" data-action="field-change"'
@@ -168,6 +174,7 @@
   }
   register("one2many", { html: x2manyHtml, read: (el) => parseIds(el.value) });
   register("many2many", { html: x2manyHtml, read: (el) => parseIds(el.value) });
+  register("many2many_tags", { html: x2manyHtml, read: (el) => parseIds(el.value) });
 
   /* --- OWCS §13.1 field_format_registry: canonical formatter exports and 22 keys --- */
   const formatters = Object.create(null);

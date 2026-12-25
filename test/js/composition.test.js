@@ -607,3 +607,35 @@ test("FormView edits one2many and many2many fields as inline Odoo relation lists
   assert.equal(JSON.stringify(update[2][1].line_ids), "[1,3]",
     "x2many values are saved as integer id lists, not strings");
 });
+
+test("Form arch widget attribute selects the Odoo many2many_tags chip widget", async () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sandbox.jodooSDK;
+  const runtime = h.sandbox.jodooRuntime;
+  const tags = [{ id: 4, display_name: "Urgent" }, { id: 5, display_name: "Billing" }];
+  const dataset = {
+    searchRead: (model) => Promise.resolve({
+      records: model === "todo.task" ? [{ id: 7, tag_ids: [4, 5] }] : tags,
+      total: model === "todo.task" ? 1 : tags.length
+    })
+  };
+  const names = new sdk.DisplayNames({
+    callKw: () => Promise.resolve(tags.map((t) => [t.id, t.display_name]))
+  });
+  const env = { session: { uid: 1 }, onchange: { run: () => Promise.resolve(null) }, notify: () => {} };
+  const form = new runtime.FormView({
+    model: "todo.task", resId: 7, inline: true, dialog: false,
+    fields: { tag_ids: { type: "many2many", comodel: "todo.tag", string: "Tags" } },
+    irByType: { form: sdk.ArchCompiler.compile(
+      '<form><group><field name="tag_ids" widget="many2many_tags"/></group></form>', null) },
+    names, dataset, client: { callKw: () => Promise.resolve(true) }
+  }, env);
+  form.mount(h.byId("content"));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const box = h.byId("content").querySelector('[data-x2many="tag_ids"]');
+  assert.ok(box && box.classList.contains("o_x2many_tags"),
+    "arch widget attribute must select the many2many_tags widget");
+  assert.equal(box.querySelectorAll(".o_tag").length, 2);
+  assert.match(box.textContent, /Urgent/);
+  assert.equal(box.querySelector('input[type="hidden"]').value, "[4,5]");
+});
