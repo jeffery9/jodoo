@@ -9,12 +9,15 @@ import jodoo.core.store.MemoryStore;
 import jodoo.core.store.Store;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
+import jodoo.core.web.AssetBundleCompiler;
 import jodoo.core.web.AssetPipeline;
 import jodoo.core.web.EsModuleBundler;
 import jodoo.core.web.WebApp;
 import jodoo.core.web.WebBackend;
 import jodoo.core.meta.RegistryManager;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
@@ -152,5 +155,126 @@ public class QwebAssetsBddTest {
         Map<String, Object> bootAfter = (Map<String, Object>) jodoo.core.store.Json.object(
                 web.handle("GET", "/web/bootstrap", "uid=1").body());
         isTrue(((List<?>) bootAfter.get("assets")).isEmpty());
+    }
+
+    @Test("Given ir.asset records and XML asset directives for web.assets_backend; when the bundle request collects all associated records; then remove and replace apply first, sequence sorts the remainder and positional directives place files")
+    @SuppressWarnings("unchecked")
+    public void assetDirectivesAndIrAssetRecordsOrderBundle() throws Exception {
+        WebApp web = app();
+        String sdk = "/web/addons/web/static/sdk/";
+        String runtime = "/web/addons/web/static/runtime/";
+        List<AssetPipeline.Directive> records = List.of(
+                new AssetPipeline.Directive(AssetPipeline.BACKEND, "remove", sdk + "wasm.js", "", 1, true),
+                new AssetPipeline.Directive(AssetPipeline.BACKEND, "replace", sdk + "attachment.js",
+                        sdk + "domain.js", 2, true),
+                new AssetPipeline.Directive(AssetPipeline.BACKEND, "prepend", sdk + "loader.js", "", 3, true),
+                new AssetPipeline.Directive(AssetPipeline.BACKEND, "before", sdk + "session.js",
+                        sdk + "orm.js", 4, true),
+                new AssetPipeline.Directive(AssetPipeline.BACKEND, "after", sdk + "action.js",
+                        sdk + "orm.js", 5, true),
+                new AssetPipeline.Directive(AssetPipeline.BACKEND, "append", runtime + "bridge.js", "", 99, true));
+        AssetPipeline.Bundle bundle = AssetPipeline.resolve(web.modules(), AssetPipeline.BACKEND, records);
+        List<String> files = bundle.assets().stream().map(AssetPipeline.Asset::url).toList();
+        eq("prepend inserts at the queue head", files.get(0), sdk + "loader.js");
+        isTrue(!files.contains(sdk + "wasm.js"), "remove eliminates the target file");
+        isTrue(!files.contains(sdk + "domain.js"), "replace removes the old target");
+        isTrue(files.contains(sdk + "attachment.js"), "replace inserts the new file");
+        isTrue(files.indexOf(sdk + "session.js") < files.indexOf(sdk + "orm.js"),
+                "before inserts at the target's absolute position");
+        isTrue(files.indexOf(sdk + "action.js") > files.indexOf(sdk + "orm.js"),
+                "after inserts after the target's absolute position");
+        isTrue(files.indexOf(sdk + "attachment.js") < files.indexOf(sdk + "reactive.js"),
+                "replace keeps the target index under sequence ordering");
+
+        jodoo.core.orm.Env env = web.env(jodoo.core.orm.Env.SUPERUSER_ID);
+        env.create(jodoo.core.ir.IrDefs.IR_ASSET, Map.of(
+                "name", "Remove reactive core", "bundle", AssetPipeline.BACKEND,
+                "directive", "remove", "path", sdk + "reactive.js", "sequence", 1));
+        Map<String, Object> descriptor = (Map<String, Object>) jodoo.core.store.Json.object(
+                web.handle("GET", "/web/assets/" + AssetPipeline.BACKEND + "/manifest.json", null).body());
+        List<Map<String, Object>> directives = (List<Map<String, Object>>) descriptor.get("directives");
+        isTrue(directives.stream().anyMatch(d -> "remove".equals(d.get("directive"))
+                        && (sdk + "reactive.js").equals(d.get("path"))),
+                "manifest must expose collected ir.asset records");
+        isTrue(!((List<?>) descriptor.get("js")).contains(sdk + "reactive.js"),
+                "ir.asset records must affect the served bundle");
+        throwsOf(IllegalArgumentException.class, () -> AssetPipeline.resolve(web.modules(),
+                AssetPipeline.BACKEND, List.of(new AssetPipeline.Directive(AssetPipeline.BACKEND,
+                        "after", sdk + "loader.js", sdk + "missing.js", 5, true))));
+    }
+
+    @Test("Given the resolved web.assets_backend bundle; when I request a compiled bundle; then physical files are minified, merged and returned from the local filesystem cache")
+    public void compiledBundlesMinifyMergeAndCache() throws Exception {
+        WebApp web = app();
+        AssetPipeline.Bundle bundle = AssetPipeline.resolve(web.modules(), AssetPipeline.BACKEND);
+        String base = "/web/assets/" + AssetPipeline.BACKEND + "/" + bundle.version() + "/compiled.";
+        WebApp.Response js = web.handle("GET", base + "js", null);
+        eq(js.status(), 200);
+        eq(js.contentType(), "application/javascript; charset=utf-8");
+        isTrue(js.body().contains("sdk.Reactive"), "merged JS must include SDK sources");
+        isTrue(js.body().contains("/* /web/addons/web/static/sdk/bus.js */"),
+                "merged JS must record source provenance");
+        eq("repeated requests must return cached content", js.body(),
+                AssetBundleCompiler.content(bundle, "js"));
+        Path cached = Path.of(System.getProperty(AssetBundleCompiler.CACHE_PROPERTY,
+                AssetBundleCompiler.CACHE_DIR_DEFAULT),
+                AssetPipeline.BACKEND + "." + bundle.version() + ".js");
+        isTrue(Files.exists(cached), "compiled bundle must be cached on the local filesystem");
+        eq(Files.readString(cached), js.body());
+        eq(web.handle("GET", base + "css", null).status(), 200);
+        eq(web.handle("GET", base + "xml", null).status(), 200);
+        eq(web.handle("GET", base + "html", null).status(), 404);
+
+        String minified = AssetBundleCompiler.minify(
+                "var x = \"/* keep */\"; // drop\n/* block */\nvar y = 1;", "js");
+        isTrue(minified.contains("/* keep */"), "string literals must survive minification");
+        isTrue(!minified.contains("// drop") && !minified.contains("block"),
+                "comments outside strings must be stripped");
+        isTrue(AssetBundleCompiler.minify("a { color : red ; } /* c */", "css")
+                .equals("a{color:red;}"), "CSS whitespace must be collapsed");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> descriptor = (Map<String, Object>) jodoo.core.store.Json.object(
+                web.handle("GET", "/web/assets/" + AssetPipeline.BACKEND + "/manifest.json", null).body());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> compiled = (Map<String, Object>) descriptor.get("compiled");
+        eq(compiled.get("js"), base + "js");
+    }
+
+    @Test("Given JS assets declaring odoo.define modules and dependencies; when the bundler orders the final file list; then every dependency precedes its dependent file")
+    public void jsAssetsOrderedByDefineDependencies() throws Exception {
+        WebApp web = app();
+        Map<String, List<String>> deps = new java.util.LinkedHashMap<>();
+        deps.put("a", List.of("c"));
+        deps.put("b", List.of("a"));
+        deps.put("c", List.of());
+        eq(AssetPipeline.topological(List.of("a", "b", "c"), deps), List.of("c", "a", "b"));
+        deps.put("c", List.of("b"));
+        throwsOf(IllegalArgumentException.class,
+                () -> AssetPipeline.topological(List.of("a", "b", "c"), deps));
+
+        AssetPipeline.Bundle bundle = AssetPipeline.resolve(web.modules(), AssetPipeline.BACKEND);
+        List<AssetPipeline.Asset> js = bundle.assets().stream()
+                .filter(a -> "js".equals(a.kind())).toList();
+        int declarations = 0;
+        Map<String, List<String>> graph = new java.util.LinkedHashMap<>();
+        Map<String, AssetPipeline.Asset> byModule = new java.util.LinkedHashMap<>();
+        for (AssetPipeline.Asset asset : js) {
+            graph.put(asset.url(), new java.util.ArrayList<>());
+            for (AssetPipeline.ModuleDecl decl : AssetPipeline.moduleDecls(asset)) {
+                declarations++;
+                byModule.putIfAbsent(decl.name(), asset);
+            }
+        }
+        isTrue(declarations >= 6, "bundler must parse odoo.define declarations from JS files");
+        isTrue(byModule.containsKey("web.runtime"), "sdk.define modules must be discovered");
+        for (AssetPipeline.Asset asset : js)
+            for (AssetPipeline.ModuleDecl decl : AssetPipeline.moduleDecls(asset))
+                for (String dep : decl.deps()) {
+                    AssetPipeline.Asset parent = byModule.get(dep);
+                    if (parent != null) graph.get(asset.url()).add(parent.url());
+                }
+        eq("final JS order must satisfy the dependency graph",
+                AssetPipeline.topological(js.stream().map(AssetPipeline.Asset::url).toList(), graph),
+                js.stream().map(AssetPipeline.Asset::url).toList());
     }
 }

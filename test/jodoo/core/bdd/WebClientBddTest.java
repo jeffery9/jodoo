@@ -173,7 +173,7 @@ public class WebClientBddTest {
         try (var stream = java.nio.file.Files.list(backend)) {
             List<String> files = stream.filter(java.nio.file.Files::isRegularFile)
                     .map(p -> p.getFileName().toString()).sorted().toList();
-            eq(files, List.of("AssetPipeline.java", "EsModuleAttachmentService.java",
+            eq(files, List.of("AssetBundleCompiler.java", "AssetPipeline.java", "EsModuleAttachmentService.java",
                     "EsModuleBundler.java", "OnchangeService.java",
                     "SsrRenderer.java", "WebApp.java", "WebBackend.java", "WebClientProtocol.java"));
         }

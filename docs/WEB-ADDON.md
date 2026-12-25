@@ -370,7 +370,24 @@ client components in the `web.app` ES-module bundle; template XML is never
 treated as an executable module. `loadAssets` registers `[t-name]` templates in
 `jodooRuntime.templates` before loading component scripts, so `odoo.define` /
 `odoo.patch` and component templates are ready before the first addon script
-executes. With `web.app` bundles the SSR shell receives the same install-state
+executes. **Odoo-style asset directives and compiled bundles**: `ir.asset` (in `IrDefs`, opt-in with
+the IR infrastructure) centrally declares `name`, `bundle`, `directive`, `path`, `target`,
+`sequence` and `active`. `AssetPipeline` reads directives from `data/assets.xml` children
+(`<link>`, `<script>` and `<asset>` with `directive` / `target` / `sequence` attributes) and
+collects every active `ir.asset` row for the requested bundle. Ordering follows Odoo:
+`remove` and `replace` eliminate or substitute targets first, remaining records are sorted
+by `sequence`, then `append` seeds the queue tail, `prepend` inserts at the head and
+`before` / `after` insert at the target's absolute index. JS assets are further ordered by
+their `odoo.define` / `sdk.define` dependency graph via a deterministic topological sort.
+`AssetBundleCompiler` reads the physical files, applies conservative comment/whitespace
+minification (strings and templates are preserved), merges one file per `css` / `js` / `xml`
+kind with source provenance headers, and writes it to a bounded local filesystem cache
+(`jodoo.assets.cache`, default `out/assets-cache`) keyed by the content-addressed bundle
+version; later `/web/assets/<bundle>/<version>/compiled.<kind>` requests return the cached
+bytes with immutable cache headers, while `manifest.json` exposes `compiled` URLs and the
+collected `directives`.
+
+With `web.app` bundles the SSR shell receives the same install-state
 content through `ir.attachment`. Because the strict CSP forbids
 `eval` and `new Function`, Odoo 18's `super.method()` syntax sugar (which relies
 on compile-time rebinding) is **not** used: patches use the explicit

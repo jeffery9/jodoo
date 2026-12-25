@@ -28,6 +28,7 @@ public final class IrDefs {
     public static final String REPORT_PAPERFORMAT = "report.paperformat";
     public static final String IR_ACTIONS_TODO = "ir.actions.todo";
     public static final String IR_ATTACHMENT = "ir.attachment";
+    public static final String IR_ASSET = "ir.asset";
     public static final String IR_CONFIG_PARAMETER = "ir.config_parameter";
     public static final String IR_NEUTRALIZATION_LOG = "ir.neutralization.log";
     public static final String IR_MESSAGE_DELIVERY = "message.delivery";
@@ -47,7 +48,7 @@ public final class IrDefs {
                 IR_ACTIONS_ACT_WINDOW_VIEW, IR_ACTIONS_ACT_WINDOW_CLOSE, IR_ACTIONS_ACT_URL,
                 IR_ACTIONS_CLIENT, IR_ACTIONS_SERVER, IR_ACTIONS_REPORT, REPORT_PAPERFORMAT,
                 IR_ACTIONS_TODO,
-                IR_ATTACHMENT, IR_CONFIG_PARAMETER, IR_NEUTRALIZATION_LOG, IR_MESSAGE_DELIVERY);
+                IR_ATTACHMENT, IR_ASSET, IR_CONFIG_PARAMETER, IR_NEUTRALIZATION_LOG, IR_MESSAGE_DELIVERY);
     }
 
     public static boolean isIrModel(String name) { return name != null && names().contains(name); }
@@ -67,6 +68,7 @@ public final class IrDefs {
         out.add(paperformat());
         out.add(todo());
         out.add(attachment());
+        out.add(asset());
         out.add(configParameter());
         out.add(neutralizationLog());
         out.add(messageDelivery());
@@ -326,6 +328,25 @@ public final class IrDefs {
                         Env.of(c.env), a.length > 0 ? jodoo.core.expr.Values.idsOf(a[0]) : c.ids))
                 .method("create_unique", (c, a) -> AttachmentService.createUnique(
                         Env.of(c.env), a.length > 0 ? asMap(a[0]) : java.util.Map.of()))
+                .build();
+    }
+
+    /** Odoo 19 asset directives applied to a bundle's declared file queue. */
+    public static final List<String> ASSET_DIRECTIVES = List.of(
+            "append", "prepend", "before", "after", "remove", "replace");
+
+    private static ModelDef asset() {
+        return ModelDef.define("base", IR_ASSET)
+                .recName("name")
+                .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("bundle", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("directive", FieldType.SELECTION)
+                        .selection(ASSET_DIRECTIVES.toArray(String[]::new))
+                        .defaultValue("append").build())
+                .field(FieldDef.of("path", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("target", FieldType.CHAR).build())
+                .field(FieldDef.of("sequence", FieldType.INTEGER).defaultValue(10).build())
+                .field(FieldDef.of("active", FieldType.BOOLEAN).defaultValue(true).build())
                 .build();
     }
 

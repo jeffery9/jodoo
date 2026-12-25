@@ -16,3 +16,18 @@ Feature: Server-side QWeb asset pipeline
     Given addons declaring client component JS, CSS and template XML in their manifests
     When addons are installed and disabled
     Then all web assets follow install state in the bundle, ESM bundles and bootstrap descriptors
+
+  Scenario: Odoo asset directives and ir.asset records order the bundle
+    Given ir.asset records and XML asset directives for web.assets_backend
+    When the bundle request collects all associated records
+    Then remove and replace apply first, sequence sorts the remainder and positional directives place files
+
+  Scenario: Bundle requests compile, minify, merge and cache static files
+    Given the resolved web.assets_backend bundle
+    When I request a compiled bundle
+    Then physical files are minified, merged and returned from the local filesystem cache
+
+  Scenario: JavaScript assets are ordered by their odoo.define dependency graph
+    Given JS assets declaring odoo.define modules and dependencies
+    When the bundler orders the final file list
+    Then every dependency precedes its dependent file

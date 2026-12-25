@@ -1,5 +1,6 @@
 package jodoo.core.web;
 
+import jodoo.core.ir.IrDefs;
 import jodoo.core.module.AddonPackage;
 import jodoo.core.module.ModuleManager;
 
@@ -93,7 +94,15 @@ public final class AssetPipeline {
             out.put("css", css());
             out.put("js", js());
             out.put("xml", xml());
+            out.put("compiled", compiledUrls());
             out.put("modules", manifest.descriptor());
+            return out;
+        }
+        /** Content-addressed URLs of the merged and minified bundles. */
+        public Map<String, Object> compiledUrls() {
+            Map<String, Object> out = new LinkedHashMap<>();
+            for (String kind : List.of("css", "js", "xml"))
+                out.put(kind, "/web/assets/" + name + "/" + version + "/compiled." + kind);
             return out;
         }
         public String tags() {
@@ -154,11 +163,55 @@ public final class AssetPipeline {
         return addon + ".app." + slug;
     }
 
-    /** Resolves all declared assets of {@code bundle} across installed addons. */
-    public static Bundle resolve(ModuleManager modules, String bundle) {
-        if (bundle == null || !NAME.matcher(bundle).matches())
-            throw new IllegalArgumentException("invalid asset bundle: " + bundle);
-        List<Asset> assets = new ArrayList<>();
+    /** Odoo ir.asset directive applied to one bundle's declared file queue. */
+    public record Directive(String bundle, String directive, String path, String target,
+                            int sequence, boolean active) {
+        public Map<String, Object> descriptor() {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("bundle", bundle);
+            out.put("directive", directive);
+            out.put("path", path);
+            out.put("target", target);
+            out.put("sequence", sequence);
+            out.put("active", active);
+            return out;
+        }
+    }
+
+    private static String attribute(Element el, String name, String fallback) {
+        String value = el.getAttribute(name);
+        return value == null || value.isBlank() ? fallback : value.trim();
+    }
+
+    private static int sequence(Element el) {
+        String raw = attribute(el, "sequence", "10");
+        if (!raw.matches("-?[0-9]{1,9}"))
+            throw new IllegalArgumentException("invalid asset sequence: " + raw);
+        return Integer.parseInt(raw);
+    }
+
+    private static boolean active(Element el) {
+        return !"false".equalsIgnoreCase(attribute(el, "active", "true"));
+    }
+
+    private static String kindOf(String path) {
+        if (path.endsWith(".css")) return "css";
+        if (path.endsWith(".js")) return "js";
+        if (path.endsWith(".xml")) return "xml";
+        throw new IllegalArgumentException("unsupported asset type: " + path);
+    }
+
+    private static Asset assetOf(String url) {
+        String prefix = "/web/addons/";
+        if (!url.startsWith(prefix)) throw new IllegalArgumentException("invalid asset path: " + url);
+        int slash = url.indexOf('/', prefix.length());
+        if (slash < 0) throw new IllegalArgumentException("invalid asset path: " + url);
+        return validateAsset(url.substring(prefix.length(), slash), kindOf(url), url);
+    }
+
+    /** Reads XML declarations and installed addon manifests as an Odoo ir.asset queue. */
+    private static List<Directive> declaredDirectives(ModuleManager modules, String bundle) {
+        List<Directive> out = new ArrayList<>();
         for (String addon : modules.installed()) {
             if (!AddonPackage.exists(addon, ASSET_FILE)) continue;
             try {
@@ -173,12 +226,19 @@ public final class AssetPipeline {
                         if (!(children.item(j) instanceof Element el)) continue;
                         String tag = el.getTagName();
                         String ref = "link".equals(tag) ? el.getAttribute("href")
-                                : "script".equals(tag) ? el.getAttribute("src") : null;
+                                : "script".equals(tag) ? el.getAttribute("src")
+                                : "asset".equals(tag) ? el.getAttribute("path") : null;
                         if (ref == null || ref.isBlank()) continue;
-                        String kind = "link".equals(tag) ? "css" : "js";
                         if ("link".equals(tag) && !"stylesheet".equals(el.getAttribute("rel")))
                             throw new IllegalArgumentException("only stylesheet links are allowed: " + ref);
-                        assets.add(validateAsset(addon, kind, ref));
+                        Asset asset = validateAsset(addon, kindOf(ref), ref);
+                        String directive = attribute(el, "directive", "append");
+                        if (!IrDefs.ASSET_DIRECTIVES.contains(directive))
+                            throw new IllegalArgumentException("unknown asset directive: " + directive);
+                        String target = attribute(el, "target", "");
+                        if (!target.isEmpty()) target = assetOf(addonResource(addon, target)).url();
+                        out.add(new Directive(bundle, directive, asset.url(), target,
+                                sequence(el), active(el)));
                     }
                 }
             } catch (IllegalArgumentException e) {
@@ -189,8 +249,150 @@ public final class AssetPipeline {
         }
         if (BACKEND.equals(bundle))
             for (Asset asset : addonManifestAssets(modules))
-                if (!assets.contains(asset)) assets.add(asset);
-        return new Bundle(bundle, version(assets), List.copyOf(assets), moduleManifest(modules, bundle));
+                out.add(new Directive(bundle, "append", asset.url(), "", 10, true));
+        return out;
+    }
+
+    /** XML targets may be declared relative to their addon, like Odoo asset paths. */
+    private static String addonResource(String addon, String target) {
+        return target.startsWith("/web/addons/") ? target : "/web/addons/" + addon + "/" + target;
+    }
+
+    /**
+     * Applies Odoo asset directives: remove/replace first, then sequence order,
+     * then append/prepend and before/after insertion at the target's absolute index.
+     */
+    private static List<Asset> order(List<Directive> queue) {
+        List<Directive> sorted = queue.stream()
+                .filter(d -> !"remove".equals(d.directive()) && !"replace".equals(d.directive()))
+                .sorted(java.util.Comparator.comparingInt(Directive::sequence)).toList();
+        List<String> files = new ArrayList<>();
+        for (Directive d : sorted)
+            if ("append".equals(d.directive()) && d.active()) files.add(d.path());
+        for (Directive d : queue) {
+            if (!d.active()) continue;
+            if ("remove".equals(d.directive())) {
+                files.remove(d.target().isEmpty() ? d.path() : d.target());
+            } else if ("replace".equals(d.directive())) {
+                int at = files.indexOf(d.target());
+                if (at >= 0) files.set(at, d.path());
+            }
+        }
+        for (Directive d : sorted) {
+            if (!d.active()) continue;
+            switch (d.directive()) {
+                case "prepend" -> files.add(0, d.path());
+                case "before", "after" -> {
+                    int at = files.indexOf(d.target());
+                    if (at < 0)
+                        throw new IllegalArgumentException("unknown asset target: " + d.target());
+                    files.add("before".equals(d.directive()) ? at : at + 1, d.path());
+                }
+                default -> { /* append seeded above */ }
+            }
+        }
+        List<Asset> out = new ArrayList<>();
+        for (String path : files) {
+            Asset asset = assetOf(path);
+            if (!out.contains(asset)) out.add(asset);
+        }
+        return out;
+    }
+
+    private static final Pattern DEFINE = Pattern.compile(
+            "(?:odoo|sdk|window\\.odoo|window\\.jodooSDK)\\.define\\(\\s*[\"']([A-Za-z_][A-Za-z0-9_./-]*)[\"']\\s*,\\s*\\[([^\\]]*)\\]");
+    private static final Pattern DEFINE_DEP = Pattern.compile("[\"']([^\"']+)[\"']");
+
+    /** A JS file's odoo.define module name and its declared dependencies. */
+    public record ModuleDecl(String name, List<String> deps) {}
+
+    /** Extracts odoo.define declarations from a JS asset's physical source. */
+    public static List<ModuleDecl> moduleDecls(Asset asset) {
+        if (!"js".equals(asset.kind())) return List.of();
+        String source = AddonPackage.text(asset.addon(), asset.resource());
+        List<ModuleDecl> out = new ArrayList<>();
+        java.util.regex.Matcher matcher = DEFINE.matcher(source);
+        while (matcher.find()) {
+            List<String> deps = new ArrayList<>();
+            java.util.regex.Matcher dep = DEFINE_DEP.matcher(matcher.group(2));
+            while (dep.find()) deps.add(dep.group(1));
+            out.add(new ModuleDecl(matcher.group(1), List.copyOf(deps)));
+        }
+        return out;
+    }
+
+    /** Deterministic topological order: dependencies precede their dependents. */
+    public static List<String> topological(List<String> names, Map<String, List<String>> deps)
+            throws IllegalArgumentException {
+        Map<String, Integer> state = new LinkedHashMap<>();
+        for (String name : names) state.put(name, 0);
+        List<String> out = new ArrayList<>();
+        for (String name : names) visit(name, names, deps, state, out);
+        return out;
+    }
+
+    private static void visit(String name, List<String> names, Map<String, List<String>> deps,
+                               Map<String, Integer> state, List<String> out) {
+        if (!names.contains(name)) return;
+        int status = state.getOrDefault(name, 0);
+        if (status == 2) return;
+        if (status == 1) throw new IllegalArgumentException("circular asset dependency: " + name);
+        state.put(name, 1);
+        for (String dep : deps.getOrDefault(name, List.of())) visit(dep, names, deps, state, out);
+        state.put(name, 2);
+        out.add(name);
+    }
+
+    /** Reorders JS assets so every odoo.define dependency file loads first. */
+    public static List<Asset> orderByDependencies(List<Asset> assets) {
+        List<Asset> js = assets.stream().filter(a -> "js".equals(a.kind())).toList();
+        if (js.size() < 2) return assets;
+        Map<String, Asset> byModule = new LinkedHashMap<>();
+        Map<String, List<String>> deps = new LinkedHashMap<>();
+        Map<Asset, List<ModuleDecl>> declarations = new LinkedHashMap<>();
+        List<String> names = new ArrayList<>();
+        for (Asset asset : js) {
+            String key = asset.url();
+            names.add(key);
+            deps.put(key, new ArrayList<>());
+            List<ModuleDecl> parsed = moduleDecls(asset);
+            declarations.put(asset, parsed);
+            for (ModuleDecl decl : parsed) byModule.putIfAbsent(decl.name(), asset);
+        }
+        for (Asset asset : js) {
+            for (ModuleDecl decl : declarations.get(asset)) {
+                for (String dep : decl.deps()) {
+                    Asset parent = byModule.get(dep);
+                    if (parent != null) deps.get(asset.url()).add(parent.url());
+                }
+            }
+        }
+        List<String> sorted = topological(names, deps);
+        List<Asset> ordered = sorted.stream().map(u -> js.stream()
+                .filter(a -> a.url().equals(u)).findFirst().orElse(null))
+                .filter(java.util.Objects::nonNull).toList();
+        List<Asset> out = new ArrayList<>();
+        int next = 0;
+        for (Asset asset : assets)
+            out.add("js".equals(asset.kind()) ? ordered.get(next++) : asset);
+        return out;
+    }
+
+    /** Resolves all declared assets of {@code bundle} across installed addons. */
+    public static Bundle resolve(ModuleManager modules, String bundle) {
+        return resolve(modules, bundle, List.of());
+    }
+
+    /** Resolves a bundle including its collected {@code ir.asset} records. */
+    public static Bundle resolve(ModuleManager modules, String bundle, List<Directive> records) {
+        if (bundle == null || !NAME.matcher(bundle).matches())
+            throw new IllegalArgumentException("invalid asset bundle: " + bundle);
+        List<Directive> queue = new ArrayList<>(declaredDirectives(modules, bundle));
+        for (Directive d : records == null ? List.<Directive>of() : records)
+            if (bundle.equals(d.bundle()) && d.active()) queue.add(d);
+        List<Asset> assets = orderByDependencies(order(queue));
+        return new Bundle(bundle, version(assets), List.copyOf(assets),
+                moduleManifest(modules, bundle, assets));
     }
 
     /**
@@ -200,6 +402,12 @@ public final class AssetPipeline {
      * order are all rejected with module names.
      */
     public static ModuleManifest moduleManifest(ModuleManager modules, String bundle) {
+        return moduleManifest(modules, bundle, null);
+    }
+
+    /** Like {@link #moduleManifest(ModuleManager, String)}, restricted to resolved assets. */
+    public static ModuleManifest moduleManifest(ModuleManager modules, String bundle,
+                                                 List<Asset> present) {
         if (bundle == null || !NAME.matcher(bundle).matches())
             throw new IllegalArgumentException("invalid asset bundle: " + bundle);
         List<ModuleEntry> entries = new ArrayList<>();
@@ -258,6 +466,17 @@ public final class AssetPipeline {
                 if (entries.stream().noneMatch(e -> e.name().equals(name)))
                     entries.add(new ModuleEntry(name, List.of(), asset.resource()));
             }
+        }
+        if (present != null) {
+            java.util.Set<String> allowed = present.stream()
+                    .map(a -> a.addon() + "/" + a.resource())
+                    .collect(java.util.stream.Collectors.toSet());
+            entries.removeIf(e -> !allowed.contains(
+                    e.name().substring(0, e.name().indexOf('.')) + "/" + e.resource()));
+            java.util.Set<String> kept = entries.stream().map(ModuleEntry::name)
+                    .collect(java.util.stream.Collectors.toSet());
+            entries.replaceAll(e -> new ModuleEntry(e.name(),
+                    e.deps().stream().filter(kept::contains).toList(), e.resource()));
         }
         if (entries.size() > MAX_MODULES)
             throw new IllegalArgumentException("module manifest limit exceeded");

@@ -193,11 +193,28 @@ public final class WebApp {
         if (parts.length != 2 && parts.length != 3)
             return json(404, Map.of("error", "unknown asset bundle"));
         try {
-            AssetPipeline.Bundle bundle = AssetPipeline.resolve(modules, parts[0]);
+            List<AssetPipeline.Directive> records = assetRecords(parts[0]);
+            AssetPipeline.Bundle bundle = AssetPipeline.resolve(modules, parts[0], records);
             if (parts.length == 2) {
                 if (!"manifest.json".equals(parts[1]))
                     return json(404, Map.of("error", "unknown asset bundle"));
-                return readOnly(method, () -> json(200, bundle.descriptor()));
+                return readOnly(method, () -> {
+                    Map<String, Object> descriptor = new java.util.LinkedHashMap<>(bundle.descriptor());
+                    descriptor.put("directives", records.stream()
+                            .map(AssetPipeline.Directive::descriptor).toList());
+                    return json(200, descriptor);
+                });
+            }
+            if (parts[2].startsWith("compiled.")) {
+                String kind = parts[2].substring("compiled.".length());
+                if (!List.of("css", "js", "xml").contains(kind))
+                    return json(404, Map.of("error", "unknown compiled asset"));
+                String compiled = AssetBundleCompiler.content(bundle, kind);
+                String type = "css".equals(kind) ? CSS : "xml".equals(kind) ? XML : JS;
+                return readOnly(method, () -> new Response(200, type, compiled, null,
+                        Map.of("ETag", "\"" + bundle.version() + "\"",
+                                "X-Content-Type-Options", "nosniff",
+                                "Cache-Control", "public, max-age=31536000, immutable")));
             }
             String[] file = parts[2].split("\\.");
             if (file.length != 2 || !file[0].matches("[0-9]+"))
@@ -214,6 +231,8 @@ public final class WebApp {
                             "Cache-Control", "public, max-age=31536000, immutable")));
         } catch (IllegalArgumentException e) {
             return json(400, Map.of("error", e.getMessage()));
+        } catch (java.io.IOException e) {
+            return json(500, Map.of("error", "asset cache unavailable"));
         }
     }
 
@@ -230,6 +249,29 @@ public final class WebApp {
         if (content == null)
             return json(404, Map.of("error", "unknown asset"));
         return readOnly(method, () -> new Response(200, JS, content));
+    }
+
+    /** Collects all active ir.asset records associated with a bundle request. */
+    private List<AssetPipeline.Directive> assetRecords(String bundle) {
+        try {
+            List<Map<String, Object>> rows = env(Env.SUPERUSER_ID).searchRead(IrDefs.IR_ASSET,
+                    List.of(List.of("bundle", "=", bundle), List.of("active", "=", true)),
+                    List.of("name", "bundle", "directive", "path", "target", "sequence", "active"));
+            List<AssetPipeline.Directive> out = new ArrayList<>();
+            for (Map<String, Object> row : rows) {
+                String directive = String.valueOf(row.getOrDefault("directive", "append"));
+                if (!IrDefs.ASSET_DIRECTIVES.contains(directive)) continue;
+                String path = String.valueOf(row.getOrDefault("path", ""));
+                String target = String.valueOf(row.getOrDefault("target", ""));
+                Object seq = row.get("sequence");
+                int sequence = seq instanceof Number n ? n.intValue() : 10;
+                out.add(new AssetPipeline.Directive(bundle, directive, path,
+                        "null".equals(target) ? "" : target, sequence, true));
+            }
+            return out;
+        } catch (Exception unavailable) {
+            return List.of();
+        }
     }
 
     /** Serves generated ES-module bundles and the AMD-to-ESM bridge from ir.attachment. */
