@@ -357,9 +357,21 @@ odoo.define("todo.field_patch", ["web.fields"], function (fields) {
 });
 ```
 
-Addon JS assets declared in `manifest.toml` are appended by `loadAssets` after
-`/web/bootstrap` in module install order, so `odoo.define` / `odoo.patch` are
-ready before the first addon script executes. Because the strict CSP forbids
+Addon assets declared in `manifest.toml` (`assets.css`, `assets.js` and
+`assets.xml` for component QWeb templates) are discovered from **installed/enabled
+addons only** by `AddonPackage.assets` / `AssetPipeline.addonManifestAssets`.
+They join `web.assets_backend` in install order as validated `static/` resources,
+so content-addressed bundle versions, `/web/assets/<bundle>/<version>/<i>.<kind>`
+routes (including `application/xml` templates), the `css`/`js`/`xml` descriptor
+lists and `/web/bootstrap` asset descriptors all derive from one install-state
+bundle rather than hardcoded module sets. JS entries also become addon-scoped
+`<addon>.app.<slug>` module-manifest entries, so `EsModuleBundler` places addon
+client components in the `web.app` ES-module bundle; template XML is never
+treated as an executable module. `loadAssets` registers `[t-name]` templates in
+`jodooRuntime.templates` before loading component scripts, so `odoo.define` /
+`odoo.patch` and component templates are ready before the first addon script
+executes. With `web.app` bundles the SSR shell receives the same install-state
+content through `ir.attachment`. Because the strict CSP forbids
 `eval` and `new Function`, Odoo 18's `super.method()` syntax sugar (which relies
 on compile-time rebinding) is **not** used: patches use the explicit
 `this._super` protocol, matching the ordered function-layer chain of the Java

@@ -73,12 +73,26 @@ public final class AssetPipeline {
         public List<String> js() {
             return assets.stream().filter(a -> "js".equals(a.kind())).map(Asset::url).toList();
         }
+        /** QWeb template documents declared by installed addon manifests. */
+        public List<String> xml() {
+            return assets.stream().filter(a -> "xml".equals(a.kind())).map(Asset::url).toList();
+        }
+        /** Returns the manifest index of a declared asset, or -1 when absent. */
+        public int indexOf(String addon, String resource, String kind) {
+            for (int i = 0; i < assets.size(); i++) {
+                Asset a = assets.get(i);
+                if (a.addon().equals(addon) && a.resource().equals(resource) && a.kind().equals(kind))
+                    return i;
+            }
+            return -1;
+        }
         public Map<String, Object> descriptor() {
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("name", name);
             out.put("version", version);
             out.put("css", css());
             out.put("js", js());
+            out.put("xml", xml());
             out.put("modules", manifest.descriptor());
             return out;
         }
@@ -86,6 +100,7 @@ public final class AssetPipeline {
             StringBuilder out = new StringBuilder();
             for (int i = 0; i < assets.size(); i++) {
                 Asset a = assets.get(i);
+                if ("xml".equals(a.kind())) continue;
                 String url = "/web/assets/" + name + "/" + version + "/" + i + "." + a.kind();
                 if ("css".equals(a.kind())) {
                     out.append("<link rel=\"stylesheet\" href=\"").append(url).append("\">\n");
@@ -95,6 +110,48 @@ public final class AssetPipeline {
             }
             return out.toString();
         }
+    }
+
+    /**
+     * Returns every asset declared by installed addon manifests, in install order.
+     * Addons extend client components from arbitrary static paths, so the backend
+     * bundle must discover them instead of relying on hardcoded module lists.
+     */
+    public static List<Asset> addonManifestAssets(ModuleManager modules) {
+        List<Asset> out = new ArrayList<>();
+        for (String addon : modules.installed()) {
+            for (AddonPackage.Asset declared : AddonPackage.assets(addon)) {
+                if (!"css".equals(declared.kind()) && !"js".equals(declared.kind())
+                        && !"xml".equals(declared.kind())) continue;
+                Asset asset = validateAsset(addon, declared.kind(),
+                        "/web/addons/" + addon + "/" + declared.path());
+                if (!out.contains(asset)) out.add(asset);
+            }
+        }
+        return out;
+    }
+
+    /** Descriptors of manifest-declared assets that are part of the backend bundle. */
+    public static List<Map<String, Object>> addonAssetDescriptors(ModuleManager modules) {
+        Bundle bundle = resolve(modules, BACKEND);
+        List<Asset> declared = addonManifestAssets(modules);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Asset a : bundle.assets()) {
+            if (!declared.contains(a)) continue;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("addon", a.addon());
+            row.put("kind", a.kind());
+            row.put("path", a.url());
+            out.add(row);
+        }
+        return out;
+    }
+
+    private static String moduleName(String addon, Asset asset) {
+        String slug = asset.resource().replaceFirst("^static/", "")
+                .replaceAll("\\.(js|css)$", "").replaceAll("[^A-Za-z0-9_-]", "_");
+        if (slug.isEmpty() || !slug.matches("^[A-Za-z_].*")) slug = "_" + slug;
+        return addon + ".app." + slug;
     }
 
     /** Resolves all declared assets of {@code bundle} across installed addons. */
@@ -130,6 +187,9 @@ public final class AssetPipeline {
                 throw new IllegalStateException("cannot parse assets of " + addon, e);
             }
         }
+        if (BACKEND.equals(bundle))
+            for (Asset asset : addonManifestAssets(modules))
+                if (!assets.contains(asset)) assets.add(asset);
         return new Bundle(bundle, version(assets), List.copyOf(assets), moduleManifest(modules, bundle));
     }
 
@@ -187,6 +247,16 @@ public final class AssetPipeline {
                 throw e;
             } catch (Exception e) {
                 throw new IllegalStateException("cannot parse assets of " + addon, e);
+            }
+        }
+        if (BACKEND.equals(bundle)) {
+            for (Asset asset : addonManifestAssets(modules)) {
+                if (!"js".equals(asset.kind())) continue;
+                String name = moduleName(asset.addon(), asset);
+                if (!MODULE.matcher(name).matches())
+                    throw new IllegalArgumentException("invalid addon module name: " + name);
+                if (entries.stream().noneMatch(e -> e.name().equals(name)))
+                    entries.add(new ModuleEntry(name, List.of(), asset.resource()));
             }
         }
         if (entries.size() > MAX_MODULES)
@@ -258,7 +328,8 @@ public final class AssetPipeline {
     public static String content(ModuleManager modules, String bundle, String version,
                                  int index, String ext) {
         if (version == null || !VERSION.matcher(version).matches()
-                || ext == null || (!"css".equals(ext) && !"js".equals(ext))) return null;
+                || ext == null || (!"css".equals(ext) && !"js".equals(ext) && !"xml".equals(ext)))
+            return null;
         Bundle resolved = resolve(modules, bundle);
         if (!resolved.version().equals(version) || index < 0 || index >= resolved.assets().size())
             return null;

@@ -1,0 +1,7 @@
+<templates>
+  <t t-name="todo.Board" owl="1">
+    <div class="o_todo_board">
+      <t t-esc="title"/>
+    </div>
+  </t>
+</templates>

@@ -44,6 +44,7 @@ import jodoo.core.test.After;
 import jodoo.core.test.Before;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
+import jodoo.core.web.AssetPipeline;
 import jodoo.core.web.WebApp;
 import jodoo.core.web.WebBackend;
 import jodoo.core.http.RegistryPresets;
@@ -2661,6 +2662,39 @@ public class WebClientBddTest {
                 "FormView modifiers must be driven by declarative effects");
         isTrue(Files.readString(Path.of("addons/web/static/esm/web.sdk.js"))
                 .contains("function effect"), "ESM SDK bundle must include reactive core");
+    }
+
+    @Test("Given the installed web client and its web.assets_backend bundle; when I serve SDK and runtime JS assets; then every served file comes from the manifest bundle without hardcoded module sets")
+    public void jsAssetRoutesFollowManifestBundle() throws Exception {
+        String webApp = Files.readString(Path.of("src/jodoo/core/web/WebApp.java"));
+        isTrue(!webApp.contains("SDK_MODULES") && !webApp.contains("RUNTIME_MODULES"),
+                "WebApp must not hardcode SDK/RUNTIME module whitelists");
+
+        AssetPipeline.Bundle bundle = AssetPipeline.resolve(modules, AssetPipeline.BACKEND);
+        int sdkCount = 0;
+        int runtimeCount = 0;
+        for (int i = 0; i < bundle.assets().size(); i++) {
+            AssetPipeline.Asset a = bundle.assets().get(i);
+            if (!"js".equals(a.kind()) || !"web".equals(a.addon())) continue;
+            String shortcut = null;
+            if (a.resource().startsWith("static/sdk/")) {
+                shortcut = "/web/sdk/" + a.resource().substring("static/sdk/".length());
+                sdkCount++;
+            } else if (a.resource().startsWith("static/runtime/")) {
+                shortcut = "/web/runtime/" + a.resource().substring("static/runtime/".length());
+                runtimeCount++;
+            }
+            if (shortcut == null) continue;
+            String fromBundle = AssetPipeline.content(modules, bundle.name(), bundle.version(), i, "js");
+            WebApp.Response res = get(shortcut, null);
+            eq("manifest asset must be served: " + shortcut, res.status(), 200);
+            eq("shortcut and bundle must share content: " + shortcut, res.body(), fromBundle);
+        }
+        isTrue(sdkCount >= 17 && runtimeCount >= 21,
+                "bundle must contain all SDK and runtime modules: " + sdkCount + "/" + runtimeCount);
+        eq(get("/web/sdk/unknown.js", null).status(), 404);
+        eq(get("/web/runtime/unknown.js", null).status(), 404);
+        eq(get("/web/sdk/../runtime/component.js", null).status(), 404);
     }
 
     private static void irFieldNames(Map<String, Object> node, List<String> out) {

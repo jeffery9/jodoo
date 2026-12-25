@@ -643,3 +643,8 @@ Feature: Web application module and complete webclient protocol
     Given the installed web client
     When I inspect its reactive core and asset order
     Then declarative automatic reactivity is wired from SDK through runtime without DOM access in the SDK
+
+  Scenario: JS asset routes are driven by the declared backend bundle manifest
+    Given the installed web client and its web.assets_backend bundle
+    When I serve SDK and runtime JS assets
+    Then every served file comes from the manifest bundle without hardcoded module sets

@@ -11,3 +11,8 @@ Feature: Server-side QWeb asset pipeline
     Given the web addon installed with a data/assets.xml bundle
     When I request invalid bundle names, stale versions or out-of-range indices
     Then the routes return 404 or 400 and never read outside the addon static directory
+
+  Scenario: Installed addon manifest assets and component templates join the bundles
+    Given addons declaring client component JS, CSS and template XML in their manifests
+    When addons are installed and disabled
+    Then all web assets follow install state in the bundle, ESM bundles and bootstrap descriptors

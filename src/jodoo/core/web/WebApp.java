@@ -58,6 +58,7 @@ public final class WebApp {
     private static final String HTML = "text/html; charset=utf-8";
     private static final String CSS = "text/css; charset=utf-8";
     private static final String JS = "application/javascript; charset=utf-8";
+    private static final String XML = "application/xml; charset=utf-8";
     private static final String JSON_TYPE = "application/json; charset=utf-8";
     /** Progressive shell response header matching apps/web-client nativeFallback. */
     public static final String SHELL_HEADER = "X-WebClient-Shell";
@@ -81,17 +82,6 @@ public final class WebApp {
             "Content-Security-Policy", CSP,
             "X-Content-Type-Options", "nosniff",
             "Cache-Control", "no-store");
-    private static final Set<String> SDK_MODULES = Set.of(
-            "bus.js", "expr.js", "domain.js", "modifiers.js", "arch.js",
-            "rpc.js", "session.js", "reactive.js", "orm.js", "onchange.js", "action.js", "registry.js",
-            "search.js", "shell.js", "wasm.js", "loader.js", "attachment.js");
-
-    private static final Set<String> RUNTIME_MODULES = Set.of(
-            "component.js", "registry.js", "store.js", "widgets.js", "binding.js", "view.js", "shell.js",
-            "menu.js", "chrome.js", "navbar.js", "cog.js", "control-panel.js", "action-container.js",
-            "search-view.js", "list-view.js", "form-view.js",
-            "kanban-view.js", "chart-view.js", "map-view.js", "bridge.js", "index.js");
-
     final RegistryManager manager;
     private final Store store;
     private final ModuleManager modules;
@@ -164,9 +154,9 @@ public final class WebApp {
                     : path != null && path.startsWith("/web/assets/")
                         ? assetBundle(method, path)
                         : path != null && path.startsWith("/web/sdk/")
-                            ? sdkAsset(method, path)
+                            ? manifestAsset(method, path, "/web/sdk/", "static/sdk/")
                         : path != null && path.startsWith("/web/runtime/")
-                            ? runtimeAsset(method, path)
+                            ? manifestAsset(method, path, "/web/runtime/", "static/runtime/")
                         : path != null && path.startsWith("/web/esm/")
                             ? esmBundle(method, path) : addonAsset(method, path);
         };
@@ -216,7 +206,8 @@ public final class WebApp {
             String content = AssetPipeline.content(modules, parts[0], parts[1], index, file[1]);
             if (content == null)
                 return json(404, Map.of("error", "unknown asset"));
-            String contentType = "css".equals(file[1]) ? CSS : JS;
+            String contentType = "css".equals(file[1]) ? CSS
+                    : "xml".equals(file[1]) ? XML : JS;
             return readOnly(method, () -> new Response(200, contentType, content, null,
                     Map.of("ETag", "\"" + bundle.version() + "\"",
                             "X-Content-Type-Options", "nosniff",
@@ -226,13 +217,19 @@ public final class WebApp {
         }
     }
 
-    /** Serves the layered semantic SDK modules of the web addon from a strict whitelist. */
-    private Response sdkAsset(String method, String path) {
-        String file = path.substring("/web/sdk/".length());
-        if (!SDK_MODULES.contains(file) || !AddonPackage.exists(WebBackend.NAME, "static/sdk/" + file))
-            return json(404, Map.of("error", "unknown sdk module"));
-        return readOnly(method, () -> new Response(200, JS,
-                AddonPackage.text(WebBackend.NAME, "static/sdk/" + file)));
+    /** Serves a declared JS asset of the web.assets_backend manifest bundle. */
+    private Response manifestAsset(String method, String path, String prefix, String dir) {
+        String file = path.substring(prefix.length());
+        if (file.isEmpty() || file.contains("/") || file.contains(".."))
+            return json(404, Map.of("error", "unknown asset"));
+        AssetPipeline.Bundle bundle = AssetPipeline.resolve(modules, AssetPipeline.BACKEND);
+        int index = bundle.indexOf(WebBackend.NAME, dir + file, "js");
+        if (index < 0)
+            return json(404, Map.of("error", "unknown asset"));
+        String content = AssetPipeline.content(modules, bundle.name(), bundle.version(), index, "js");
+        if (content == null)
+            return json(404, Map.of("error", "unknown asset"));
+        return readOnly(method, () -> new Response(200, JS, content));
     }
 
     /** Serves generated ES-module bundles and the AMD-to-ESM bridge from ir.attachment. */
@@ -264,16 +261,6 @@ public final class WebApp {
                             "X-Content-Type-Options", "nosniff",
                             "Cache-Control", "public, max-age=31536000, immutable"));
         });
-    }
-
-    /** Serves framework-free runtime component and view modules from a strict whitelist. */
-    private Response runtimeAsset(String method, String path) {
-        String file = path.substring("/web/runtime/".length());
-        if (!RUNTIME_MODULES.contains(file)
-                || !AddonPackage.exists(WebBackend.NAME, "static/runtime/" + file))
-            return json(404, Map.of("error", "unknown runtime module"));
-        return readOnly(method, () -> new Response(200, JS,
-                AddonPackage.text(WebBackend.NAME, "static/runtime/" + file)));
     }
 
     /** Serves static assets belonging to installed addon packages under {@code addons/}. */
@@ -462,7 +449,7 @@ public final class WebApp {
     Map<String, Object> bootstrap(Env env) throws Exception {
         Map<String, Object> out = apps(env);
         out.put("menus", env.reg.model(IrDefs.IR_UI_MENU) != null ? MenuService.loadMenus(env) : Map.of());
-        out.put("assets", AddonPackage.assetsForInstalled(modules));
+        out.put("assets", AssetPipeline.addonAssetDescriptors(modules));
         Map<String, EsModuleAttachmentService.Ref> esm = EsModuleAttachmentService.ensure(
                 env(Env.SUPERUSER_ID), modules, filestore);
         Map<String, Object> esmOut = new LinkedHashMap<>();

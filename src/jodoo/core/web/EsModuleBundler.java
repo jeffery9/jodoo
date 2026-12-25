@@ -172,7 +172,8 @@ public final class EsModuleBundler {
 
     private static String bundleFor(String suffix) {
         for (Map.Entry<String, String> e : BUNDLES.entrySet()) {
-            if ("app".equals(e.getValue()) ? suffix.equals("app") : suffix.startsWith(e.getValue()))
+            if ("app".equals(e.getValue()) ? (suffix.equals("app") || suffix.startsWith("app."))
+                    : suffix.startsWith(e.getValue()))
                 return e.getKey();
         }
         return null;

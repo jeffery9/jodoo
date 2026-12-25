@@ -235,6 +235,8 @@ public final class AddonPackage {
             out.add(new Asset(addon, "css", file));
         for (String file : parseList(kv.getOrDefault("assets.js", "[]")))
             out.add(new Asset(addon, "js", file));
+        for (String file : parseList(kv.getOrDefault("assets.xml", "[]")))
+            out.add(new Asset(addon, "xml", file));
         return out;
     }
 

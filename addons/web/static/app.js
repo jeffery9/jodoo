@@ -628,7 +628,17 @@
       link.href = runtime.safeAssetPath(a);
       document.head.appendChild(link);
     }
-    return list.filter((a) => a.kind === "js").reduce((chain, a) =>
+    // QWeb templates are registered before component scripts so addon components
+    // can rely on their templates during registration.
+    const templates = list.filter((a) => a.kind === "xml").reduce((chain, a) =>
+      chain.then(() => {
+        const path = runtime.safeAssetPath(a);
+        return fetch(path).then((res) => {
+          if (!res.ok) throw new Error("cannot load addon template: " + path);
+          return res.text();
+        }).then((xml) => runtime.registerTemplates(xml));
+      }), Promise.resolve());
+    return templates.then(() => list.filter((a) => a.kind === "js").reduce((chain, a) =>
       chain.then(() => new Promise((resolve, reject) => {
         const path = runtime.safeAssetPath(a);
         const script = document.createElement("script");
@@ -636,7 +646,7 @@
         script.onload = resolve;
         script.onerror = () => reject(new Error("cannot load addon asset: " + path));
         document.body.appendChild(script);
-      })), Promise.resolve());
+      })), Promise.resolve()));
   }
 
   function applyHash() {

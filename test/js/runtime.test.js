@@ -389,7 +389,19 @@ test("safeAssetPath admits only same-origin addon assets and rejects traversal o
     assert.equal(safe({ kind: "js", path }), null, "must reject asset path: " + path);
   assert.equal(safe({ kind: "css", path: "/web/addons/web/static/a.js" }), null);
   assert.equal(safe({ kind: "js", path: "/web/addons/web/static/a.css" }), null);
+  assert.equal(safe({ kind: "xml", path: "/web/addons/todo/static/src/xml/todo_board.xml" }),
+    "/web/addons/todo/static/src/xml/todo_board.xml");
+  assert.equal(safe({ kind: "js", path: "/web/addons/todo/static/src/xml/todo_board.xml" }), null);
+  assert.equal(safe({ kind: "xml", path: "/web/addons/todo/static/src/xml/a.js" }), null);
   assert.equal(safe(null), null);
+});
+
+test("QWeb templates declared by addon bundles register by t-name", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  runtime.registerTemplates('<templates><t t-name="todo.Board" owl="1"><div t-esc="title"/></t></templates>');
+  assert.ok(runtime.templates["todo.Board"], "template must be registered by t-name");
+  assert.equal(runtime.templates["todo.Board"].tagName.toLowerCase(), "t");
 });
 
 test("Component useState and useComputed drive automatic re-render and clean up effects on unmount", async () => {
