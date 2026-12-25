@@ -819,6 +819,7 @@ public final class Env implements Reader, CallContext {
             }
             queueTriggers(model, changed, target);
             fireAutomation("on_write", model, target, changed);
+            fireTrack(model, oldSnapshots, pending, changed);
             flush();
             commit();
         } catch (Exception e) { abort(); throw e; }
@@ -1457,6 +1458,13 @@ public final class Env implements Reader, CallContext {
                                 Set<String> fields) throws Exception {
         if (reg.automationHook != null && !Boolean.TRUE.equals(context.get("skip_automation")))
             reg.automationHook.run(this, trigger, model, ids, fields);
+    }
+
+    private void fireTrack(String model, Map<Integer, Map<String, Object>> before,
+                           Map<Integer, Map<String, Object>> after, Set<String> changed)
+            throws Exception {
+        if (reg.trackHook != null && !Boolean.TRUE.equals(context.get("skip_automation")))
+            reg.trackHook.onWrite(this, model, before, after, changed);
     }
 
     private void queueTriggers(String model, Set<String> changed, List<Integer> ids) {

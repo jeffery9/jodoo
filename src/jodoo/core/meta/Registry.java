@@ -33,6 +33,8 @@ public final class Registry {
     public final Map<String, ServerActionHandler> serverActions;
     /** Optional automation hook installed by the composition root (R29). */
     public AutomationHook automationHook;
+    /** Optional tracked-diff hook installed by addons (R26/R30). */
+    public TrackHook trackHook;
     final Map<String, List<ComputedSpec>> triggers = new HashMap<>();
     final Map<String, List<ReverseTrigger>> reverseTriggers = new HashMap<>();
     final Map<String, List<ProxyEdge>> proxyEdges = new HashMap<>();
@@ -290,7 +292,19 @@ public final class Registry {
                                 : next.depends.toArray(String[]::new))
                 .store(next.store)
                 .ondelete(next.ondelete != null ? next.ondelete : prev.ondelete)
-                .currencyField(next.currencyField != null ? next.currencyField : prev.currencyField);
+                .currencyField(next.currencyField != null ? next.currencyField : prev.currencyField)
+                .companyDependent(prev.companyDependent || next.companyDependent)
+                .translate(prev.translate || next.translate)
+                .track(prev.track || next.track);
+        if (next.maskPolicy != null) b.mask(next.maskPolicy, next.revealGroups.toArray(String[]::new));
+        else if (prev.maskPolicy != null) b.mask(prev.maskPolicy, prev.revealGroups.toArray(String[]::new));
+        if (next.protectMode != null) b.protect(next.protectMode, next.keyId);
+        else if (prev.protectMode != null) b.protect(prev.protectMode, prev.keyId);
+        if (next.groups.size() > 0) b.groups(next.groups.toArray(String[]::new));
+        else if (prev.groups.size() > 0) b.groups(prev.groups.toArray(String[]::new));
+        if (next.srid != prev.srid) b.srid(next.srid);
+        if (next.geometryType != null) b.geometryType(next.geometryType);
+        else if (prev.geometryType != null) b.geometryType(prev.geometryType);
         if (next.digits >= 0) b.digits(next.digits);
         else if (next.precision != null) b.precision(next.precision);
         else {

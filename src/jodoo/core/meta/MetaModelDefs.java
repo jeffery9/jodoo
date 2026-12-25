@@ -89,6 +89,7 @@ public final class MetaModelDefs {
                 .field(FieldDef.of("key_id", FieldType.CHAR).build())
                 .field(FieldDef.of("srid", FieldType.INTEGER).build())
                 .field(FieldDef.of("geometry_type", FieldType.CHAR).build())
+                .field(FieldDef.of("track", FieldType.BOOLEAN).defaultValue(false).build())
                 .build());
         out.add(ModelDef.define("base", IR_MODEL_CONSTRAINT)
                 .field(FieldDef.of("model_id", FieldType.MANY2ONE)

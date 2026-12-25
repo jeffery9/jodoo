@@ -136,6 +136,7 @@ public final class ModuleManager {
         installOrder = nextOrder;
         installed.addAll(fresh);
         installedData.putAll(created);
+        refreshTrackHook();
         Env postEnv = bootstrapEnv(next);
         for (String name : fresh)
             for (ModuleHook hook : hooksFor(name)) hook.postInit(postEnv);
@@ -257,6 +258,7 @@ public final class ModuleManager {
         installedData.remove(name);
         installOrder = nextOrder;
         installed.remove(name);
+        refreshTrackHook();
         notifyChange();
         return next;
     }
@@ -340,6 +342,21 @@ public final class ModuleManager {
         List<ModuleHook> out = new ArrayList<>(catalog.get(name).hooks);
         out.addAll(AddonPackage.code(name));
         return out;
+    }
+
+    /** Publishes the first installed addon's tracked-diff hook, or clears it. */
+    private void refreshTrackHook() {
+        jodoo.core.meta.TrackHook hook = null;
+        for (String name : installOrder) {
+            for (ModuleHook candidate : hooksFor(name)) {
+                if (candidate instanceof TrackHookProvider provider) {
+                    hook = provider.trackHook();
+                    if (hook != null) break;
+                }
+            }
+            if (hook != null) break;
+        }
+        manager.trackHook(hook);
     }
 
     private Env bootstrapEnv(Registry reg) {

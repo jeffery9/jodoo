@@ -43,6 +43,8 @@ public final class FieldDef {
     public final int srid;
     /** R36 allowed geometry type constraint (POINT, POLYGON, ..., or GEOMETRY for any). */
     public final String geometryType;
+    /** R26 Odoo track_visibility: generate a tracked chatter message when this field changes. */
+    public final boolean track;
 
     private FieldDef(Builder b) {
         if ((b.digits >= 0 || b.precision != null)
@@ -88,6 +90,7 @@ public final class FieldDef {
         this.srid = b.type == FieldType.GEOMETRY
                 ? (b.srid > 0 ? b.srid : jodoo.core.geo.GeoGeometry.DEFAULT_SRID) : 0;
         this.geometryType = b.geometryType;
+        this.track = b.track;
     }
 
     public static Builder of(String name, FieldType type) { return new Builder(name, type); }
@@ -126,6 +129,7 @@ public final class FieldDef {
         if (f.containsKey("key_id")) b.keyId(str(f.get("key_id")));
         if (f.containsKey("srid")) b.srid(Integer.parseInt(str(f.get("srid"))));
         if (f.containsKey("geometry_type")) b.geometryType(str(f.get("geometry_type")));
+        if (f.containsKey("track")) b.track(Boolean.TRUE.equals(f.get("track")));
         return b.build();
     }
 
@@ -171,6 +175,7 @@ public final class FieldDef {
         private String keyId;
         private int srid;
         private String geometryType;
+        private boolean track;
 
         private Builder(String name, FieldType type) {
             if (name == null || !name.matches("[a-z][a-z0-9_]*"))
@@ -244,6 +249,8 @@ public final class FieldDef {
         public Builder srid(int v) { srid = v; return this; }
         /** R36 geometry type constraint (POINT, LINESTRING, POLYGON, MULTI*, GEOMETRY). */
         public Builder geometryType(String v) { geometryType = v; return this; }
+        /** R26 Odoo track_visibility: emit a tracked diff message on change. */
+        public Builder track(boolean v) { track = v; return this; }
         public FieldDef build() { return new FieldDef(this); }
     }
 }

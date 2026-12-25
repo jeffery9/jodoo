@@ -2,7 +2,9 @@ package jodoo.addons.mail.models;
 
 import jodoo.core.meta.Method;
 import jodoo.core.meta.ModelDef;
+import jodoo.core.meta.TrackHook;
 import jodoo.core.module.AddonCode;
+import jodoo.core.module.TrackHookProvider;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -13,9 +15,12 @@ import java.util.Map;
  * {@code code} in {@code manifest.toml}. Exposes the {@code mail.thread}
  * mixin, chatter models and their method layers to the module lifecycle.
  */
-public final class MailModels implements AddonCode {
+public final class MailModels implements AddonCode, TrackHookProvider {
     @Override
     public String addon() { return "mail"; }
+
+    @Override
+    public TrackHook trackHook() { return MailTrackHook.INSTANCE; }
 
     @Override
     public List<ModelSpec> models() {

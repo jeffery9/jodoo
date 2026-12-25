@@ -61,6 +61,7 @@ public final class MetaModelCodec {
         row.put("key_id", f.keyId);
         row.put("srid", f.type == FieldType.GEOMETRY ? f.srid : null);
         row.put("geometry_type", f.geometryType);
+        row.put("track", f.track);
         return row;
     }
 
@@ -141,6 +142,7 @@ public final class MetaModelCodec {
             b.keyId(str(row.get("key_id")));
         if (row.get("srid") != null) b.srid(num(row.get("srid")));
         if (row.get("geometry_type") != null) b.geometryType(str(row.get("geometry_type")));
+        if (row.get("track") != null) b.track(Boolean.TRUE.equals(row.get("track")));
         return b.build();
     }
 

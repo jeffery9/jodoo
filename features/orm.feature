@@ -149,6 +149,13 @@ Feature: ORM queries, computed fields and constraints
     Then a notification message records each field old and new value
     And aborting the transaction removes the tracked messages
 
+  Scenario: FieldDef.track emits automatic tracked chatter diffs on Env.write
+    Given a mail.thread model with tracked, masked, protected and untracked fields
+    When I write changed values through Env.write
+    Then only tracked fields emit notification messages with masked values
+    And skip_automation, unchanged writes and aborted transactions emit no tracked messages
+    And installing the mail addon wires the generation-scoped tracked-diff hook
+
   Scenario: message_subscribe and message_unsubscribe tombstone and reactivate follower rows
     Given two partners and a mail.thread record
     When I subscribe both partners, unsubscribe one and subscribe that partner again

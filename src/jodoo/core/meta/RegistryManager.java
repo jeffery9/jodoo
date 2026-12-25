@@ -27,6 +27,7 @@ public final class RegistryManager {
     private final List<Consumer<Registry>> generationListeners = new CopyOnWriteArrayList<>();
     private final BootstrapLedger bootstrapLedger = new BootstrapLedger();
     private AutomationHook automationHook;
+    private TrackHook trackHook;
 
     public RegistryManager(List<ModelDef> base) {
         this.baseDefs = List.copyOf(base);
@@ -40,6 +41,13 @@ public final class RegistryManager {
         return this;
     }
 
+    /** Installs the ORM tracked-diff hook on this manager and all future generations. */
+    public RegistryManager trackHook(TrackHook hook) {
+        trackHook = hook;
+        current.get().trackHook = hook;
+        return this;
+    }
+
     private Registry compose(long generation, List<ModelDef> defs) {
         return compose(generation, defs, Map.of());
     }
@@ -48,6 +56,7 @@ public final class RegistryManager {
                              Map<String, ? extends ServerActionHandler> handlers) {
         Registry next = Registry.compose(generation, defs, handlers);
         next.automationHook = automationHook;
+        next.trackHook = trackHook;
         return next;
     }
 
