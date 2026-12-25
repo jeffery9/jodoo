@@ -33,6 +33,7 @@
       if (all) {
         const rows = this.el.querySelectorAll("input[data-id]");
         all.checked = rows.length > 0 && ids.length === rows.length;
+        all.indeterminate = ids.length > 0 && ids.length < rows.length;
       }
       this.emit("selection-change", { ids: ids });
     }

@@ -1943,6 +1943,38 @@ public class WebClientBddTest {
         isTrue(!domain.containsKey("secret"));
     }
 
+    @Test("Given the webclient source tree and the executable browser application harness; when I inspect archived filters, breadcrumb navigation, list selection, cog actions and inline form buttons; then models with an active field expose an Archived filter that sets active_test to false, breadcrumb parents navigate back to the action while inline form Save and Discard live only in the control panel, and select-all uses indeterminate state, Archive and Unarchive are mutually exclusive, and browser tests lock these semantics")
+    public void odooUxSemanticsAlignment() throws Exception {
+        String shell = get("/web/runtime/shell.js", null).body();
+        isTrue(shell.contains("name: \"archived\"") && shell.contains("'active_test': False"),
+                "archived models must expose an Odoo Archived filter with active_test false");
+        String controlPanel = get("/web/runtime/control-panel.js", null).body();
+        isTrue(controlPanel.contains("data-action=\"cp-breadcrumb\"")
+                && controlPanel.contains("props.onBreadcrumb"),
+                "breadcrumb parents must be navigable");
+        String app = WebBackend.js();
+        isTrue(app.contains("onBreadcrumb: () => uiConfig.onFormClose()"),
+                "breadcrumb navigation must return to the action");
+        String form = get("/web/runtime/form-view.js", null).body();
+        isTrue(form.contains("this.props.dialog ? this.formButtonsHtml() : \"\""),
+                "inline form must not duplicate control panel Save and Discard");
+        String list = get("/web/runtime/list-view.js", null).body();
+        isTrue(list.contains("all.indeterminate"), "select-all must expose indeterminate state");
+        String cog = get("/web/runtime/cog.js", null).body();
+        isTrue(cog.contains("selectionActive(c, true)") && cog.contains("selectionActive(c, false)"),
+                "Archive and Unarchive must be mutually exclusive on selection active state");
+        String css = get("/web/app.css", null).body();
+        isTrue(css.contains(".o_breadcrumb_link:hover"), "breadcrumb links must show hover affordance");
+        String composition = Files.readString(Path.of("test/js/composition.test.js"));
+        isTrue(composition.contains("Odoo UX semantics: Archived filter, breadcrumb return and select-all indeterminate"),
+                "browser suite must lock archived filter, breadcrumb and select-all semantics");
+        isTrue(composition.contains("unarchive") && composition.contains("mixed"),
+                "browser suite must lock mutually exclusive Archive and Unarchive visibility");
+        String runtime = Files.readString(Path.of("test/js/app-runtime.test.js"));
+        isTrue(runtime.contains("inline form statusbar does not duplicate control panel Save/Discard"),
+                "browser suite must lock control-panel-owned inline form actions");
+    }
+
     private static void irFieldNames(Map<String, Object> node, List<String> out) {
         @SuppressWarnings("unchecked")
         Map<String, Object> attrs = (Map<String, Object>) node.get("attrs");

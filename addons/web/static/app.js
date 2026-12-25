@@ -155,6 +155,7 @@
     getSelectedIds: () => actionContainer ? actionContainer.selectedIds() : [],
     onNew: () => ui.openForm(state.model, null),
     onEdit: (id) => ui.openForm(state.model, id),
+    onBreadcrumb: () => uiConfig.onFormClose(),
     onSave: () => {
       const form = formBuilder.current();
       if (form && typeof form.save === "function") form.save();

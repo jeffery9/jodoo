@@ -45,7 +45,7 @@ test("app opens a form and saves edited values through dataset call_kw", async (
   assert.equal(nameInput.value, "Task A");
   nameInput.value = "Task A updated";
   nameInput.fireInput();
-  h.byId("content").querySelector('[data-action="save"]').click();
+  h.byId("search-bar").querySelector('[data-action="cp-save"]').click();
   await h.settle();
   assert.match(h.html("content"), /o_list_view/);
   assert.equal(h.byId("content").classList.contains("o_form_sheet_container"), false);
@@ -175,13 +175,15 @@ test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets 
   assert.match(h.html("content"), /o_form_sheet_title/);
   assert.match(h.html("content"), /o_form_statusbar/);
   assert.match(h.html("content"), /o_statusbar_pill/);
-  assert.match(h.html("content"), />Discard<\/button>/);
+  assert.equal(h.html("content").includes('data-action="save"'), false,
+    "inline form statusbar does not duplicate control panel Save/Discard");
+  assert.match(h.html("search-bar"), /data-action="cp-discard"/);
   assert.equal(h.html("search-bar").includes("o_control_panel_pager_value"), false,
     "pager is hidden while the inline form sheet is active");
   h.byId("content").querySelector('.o_statusbar_pill[data-value="done"]').click();
   await h.settle();
   assert.equal(h.byId("content").querySelector('[name="state"]').value, "done");
-  h.byId("content").querySelector('[data-action="cancel"]').click();
+  h.byId("search-bar").querySelector('[data-action="cp-discard"]').click();
   await h.settle();
   assert.match(h.html("content"), /o_list_view/);
 
@@ -364,7 +366,7 @@ test("form save displays backend-computed values returned by search_read", async
   input.fireInput();
   await h.settle();
   assert.equal(h.byId("content").querySelector('[name="summary"]').value, "Stale Preview");
-  h.byId("content").querySelector('[data-action="save"]').click();
+  h.byId("search-bar").querySelector('[data-action="cp-save"]').click();
   await h.settle();
   const writes = h.calls.filter((c) => c.route === "/web/dataset/call_kw" && c.body.method === "write");
   assert.equal(writes.length, 1);

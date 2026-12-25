@@ -829,6 +829,13 @@
         }
       }
     }
+    if (!search.spec.filters.some((f) => f.name === "archived") && meta.active) {
+      search.spec.filters.push({
+        name: "archived", string: "Archived",
+        domain: "[('active','=',False)]", context: "{'active_test': False}",
+        separator: "/", defaultFilter: false
+      });
+    }
     if (!search.spec.groupbys.length) {
       for (const [name, field] of Object.entries(meta)) {
         if (!field || (field.type !== "selection" && field.type !== "many2one")) continue;

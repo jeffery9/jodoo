@@ -6,6 +6,13 @@
   /** Ordered registry of cog menu items; addons contribute through sequence. */
   runtime.cogRegistry = new runtime.RuntimeRegistry("cog action", "cog_actions");
 
+  /** Odoo archive/unarchive semantics: each action applies only when the selection's active states agree. */
+  function selectionActive(ctx, expected) {
+    if (!Array.isArray(ctx.records) || ctx.records.length !== ctx.ids.length) return true;
+    return ctx.records.every((r) =>
+      (r && (r.active === true || r.active === "true" || r.active === 1)) === expected);
+  }
+
   /**
    * Odoo action menu (cog): two groups (Print, Actions), selection-aware
    * single/multi-record dispatch and context-bound actions from the backend.
@@ -88,11 +95,11 @@
           run: (c) => this.call("unlink", c.ids, undefined,
             "Deleted " + c.ids.length + " record(s)") },
         { id: "archive", string: "Archive", group: "actions", icon: "\u2612", sequence: 50,
-          visible: (c) => c.ids.length > 0 && c.hasActive,
+          visible: (c) => c.ids.length > 0 && c.hasActive && selectionActive(c, true),
           run: (c) => this.call("write", c.ids, { active: false },
             "Archived " + c.ids.length + " record(s)") },
         { id: "unarchive", string: "Unarchive", group: "actions", icon: "\u2611", sequence: 60,
-          visible: (c) => c.ids.length > 0 && c.hasActive,
+          visible: (c) => c.ids.length > 0 && c.hasActive && selectionActive(c, false),
           run: (c) => this.call("write", c.ids, { active: true },
             "Unarchived " + c.ids.length + " record(s)") }
       ];

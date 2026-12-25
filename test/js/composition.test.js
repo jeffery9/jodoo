@@ -378,23 +378,48 @@ test("Odoo cog groups print and actions and dispatches multi-record and context-
   assert.match(markup, /data-item="print"/);
   assert.match(markup, /data-group="actions"/);
   for (const id of ["duplicate", "unlink", "archive", "unarchive", "export", "custom:archive_all", "bound:ir.actions.server:7"])
-    assert.equal(markup.includes('data-item="' + id + '"'), id !== "duplicate",
-      "cog visibility for " + id);
+    assert.equal(markup.includes('data-item="' + id + '"'),
+      !["duplicate", "unarchive"].includes(id), "cog visibility for " + id);
   assert.equal(markup.includes("o_cog_selection_count"), true);
   cog.runItem("print");
   cog.runItem("unlink");
   cog.runItem("archive");
-  cog.runItem("unarchive");
   cog.runItem("custom:archive_all");
   cog.runItem("bound:ir.actions.server:7");
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
     ["print", [1, 2]],
     ["unlink", [[1, 2]]],
     ["write", [[1, 2], { active: false }]],
-    ["write", [[1, 2], { active: true }]],
     ["audit", [1, 2]],
     ["bound", 7, [1, 2]]
   ]);
+  const archived = new runtime.Cog({
+    model: "todo.task",
+    store: new runtime.Store({
+      fields: { active: { type: "boolean" } },
+      records: [{ id: 1, active: false }, { id: 2, active: false }]
+    }),
+    getSelectedIds: () => [1, 2],
+    dataset: { callKw: (model, method, args) => { calls.push([method, args]); return Promise.resolve(true); } }
+  }, env);
+  const archivedMarkup = archived.html();
+  assert.equal(archivedMarkup.includes('data-item="unarchive"'), true);
+  assert.equal(archivedMarkup.includes('data-item="archive"'), false);
+  archived.runItem("unarchive");
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.slice(-1))), [
+    ["write", [[1, 2], { active: true }]]
+  ]);
+  const mixed = new runtime.Cog({
+    model: "todo.task",
+    store: new runtime.Store({
+      fields: { active: { type: "boolean" } },
+      records: [{ id: 1, active: true }, { id: 2, active: false }]
+    }),
+    getSelectedIds: () => [1, 2]
+  }, env);
+  const mixedMarkup = mixed.html();
+  assert.equal(mixedMarkup.includes('data-item="archive"'), false);
+  assert.equal(mixedMarkup.includes('data-item="unarchive"'), false);
   runtime.cogRegistry.remove("custom:archive_all");
   runtime.cogRegistry.remove("custom:single_only");
 });
@@ -469,4 +494,48 @@ test("SearchView favorites saves, applies and removes user searches", () => {
   assert.equal(reloaded.favorites.some((f) => f.name === "My Report"), true);
   view.onAction("favorite-remove", {}, h.byId("search-bar").querySelector('[data-action="favorite-remove"]'));
   assert.equal(search.favorites.some((f) => !f.arch), false);
+});
+
+test("Odoo UX semantics: Archived filter, breadcrumb return and select-all indeterminate", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const search = new h.sandbox.jodooSDK.SearchManager(null, { uid: 1, storage: h.sandbox.localStorage });
+  search.setModel("todo.task");
+  runtime.enrichSearchSpec(search, { active: { type: "boolean", string: "Active" } });
+  const archived = search.spec.filters.find((f) => f.name === "archived");
+  assert.ok(archived, "models with active expose the Archived filter");
+  assert.match(archived.domain, /'active','=',False/);
+  assert.equal(search.context.active_test, undefined);
+  search.toggleFilter("archived");
+  assert.equal(search.context.active_test, false);
+
+  const calls = [];
+  const panel = new runtime.ControlPanel({
+    title: "Tasks / Task A", model: "todo.task", mode: "edit",
+    onBreadcrumb: (index) => calls.push(["breadcrumb", index])
+  }, { bus: { emit: () => {}, on: () => () => {} } });
+  panel.mount(h.byId("content"));
+  const parent = h.byId("content").querySelector('[data-action="cp-breadcrumb"]');
+  assert.ok(parent, "breadcrumb parents are navigable");
+  panel.onAction("cp-breadcrumb", {}, parent);
+  assert.deepEqual(calls, [["breadcrumb", 0]]);
+
+  const records = [{ id: 1, name: "Task A" }, { id: 2, name: "Task B" }, { id: 3, name: "Task C" }];
+  const list = new runtime.ListView({
+    state: { records: records, total: records.length },
+    search, ir: { fields: [] }, fields: { name: { type: "char" } },
+    names: new h.sandbox.jodooSDK.DisplayNames(null),
+    dataset: { searchRead: () => Promise.resolve({ records: records, total: records.length }) }
+  }, { bus: { emit: () => {}, on: () => () => {} } });
+  list.mount(h.byId("content"));
+  const box = list.el.querySelector('input[data-id="1"]');
+  box.checked = true;
+  list.syncToolbar();
+  const all = list.el.querySelector('input[data-action="select-all"]');
+  assert.equal(all.checked, false);
+  assert.equal(all.indeterminate, true);
+  list.el.querySelectorAll('input[data-id]').forEach((el) => { el.checked = true; });
+  list.syncToolbar();
+  assert.equal(all.checked, true);
+  assert.equal(all.indeterminate, false);
 });

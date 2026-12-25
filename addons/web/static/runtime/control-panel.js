@@ -77,8 +77,9 @@
       const parts = String(title || "").split(" / ").filter(Boolean);
       if (parts.length < 2)
         return '<span class="o_breadcrumb_current">' + escapeHtml(title) + "</span>";
-      return parts.slice(0, -1).map((part) =>
-        '<span class="o_breadcrumb_link">' + escapeHtml(part) + "</span>"
+      return parts.slice(0, -1).map((part, i) =>
+        '<button type="button" class="o_breadcrumb_link" data-action="cp-breadcrumb"'
+        + ' data-index="' + i + '">' + escapeHtml(part) + "</button>"
         + '<span class="o_breadcrumb_separator" aria-hidden="true">/</span>').join("")
         + '<span class="o_breadcrumb_current">' + escapeHtml(parts[parts.length - 1])
         + "</span>";
@@ -100,6 +101,10 @@
     }
 
     onAction(action, event, target) {
+      if (action === "cp-breadcrumb") {
+        if (this.props.onBreadcrumb) this.props.onBreadcrumb(Number(target.dataset.index));
+        return;
+      }
       if (action === "cp-create") {
         if (this.props.onNew) this.props.onNew();
         return;

@@ -533,3 +533,10 @@ Feature: Web application module and complete webclient protocol
     Given a web runtime with search_read, call_kw and onchange endpoints
     When I pass context active_test and default_name to dataset requests and trigger a domain onchange
     Then archived records appear only when active_test is false, create applies default_name, and onchange domain keys respect field groups
+
+  Scenario: Webclient UX semantics match the Odoo community action selection and archived model conventions
+    Given the webclient source tree and the executable browser application harness
+    When I inspect archived filters, breadcrumb navigation, list selection, cog actions and inline form buttons
+    Then models with an active field expose an Archived filter that sets active_test to false
+    And breadcrumb parents navigate back to the action while inline form Save and Discard live only in the control panel
+    And select-all uses indeterminate state, Archive and Unarchive are mutually exclusive, and browser tests lock these semantics

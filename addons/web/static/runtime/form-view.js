@@ -133,9 +133,9 @@
           ? '<h4 class="group-label">' + escapeHtml(group.label) + "</h4>" : "")
         + group.fields.map((spec) => this.fieldHtml(spec)).join("") + "</div>").join("");
       const title = this.formTitle();
-      const buttons = this.formButtonsHtml();
+      const buttons = this.props.dialog ? this.formButtonsHtml() : "";
       if (!this.props.dialog) {
-        // Odoo inline form sheet: statusbar actions, breadcrumb in the control panel.
+        // Odoo inline form sheet: statusbar actions live here; Save/Discard belong to the control panel.
         return '<div class="o_form_view o_form_editable">'
           + this.statusbarHtml(buttons)
           + '<div class="o_form_sheet_bg"><div class="o_form_sheet">'
@@ -369,8 +369,7 @@
         const bar = this.el.querySelector(".o_form_statusbar");
         if (bar) {
           bar.innerHTML = '<div class="o_statusbar_status">' + this.statusbarPillsHtml()
-            + '</div><div class="o_statusbar_buttons">'
-            + (this.props.dialog ? "" : this.formButtonsHtml()) + "</div>";
+            + '</div><div class="o_statusbar_buttons"></div>';
           this.refreshModifiers();
         }
         return;
