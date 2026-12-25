@@ -46,6 +46,38 @@ public interface Store {
     /** Current row revision, or 0 when the row is absent or revisions are unsupported. */
     default long revision(String model, int id) { return 0L; }
 
+    /** Batch revision lookup for transaction-start snapshots; absent ids are omitted. */
+    default Map<Integer, Long> revisions(String model, Collection<Integer> ids) {
+        Map<Integer, Long> out = new LinkedHashMap<>();
+        if (ids == null) return out;
+        for (int id : ids) {
+            long rev = revision(model, id);
+            if (rev > 0) out.put(id, rev);
+        }
+        return out;
+    }
+
+    /** Maximum number of rows a single {@link #lockIds} call may lock. */
+    int MAX_LOCK_IDS = 1000;
+
+    /**
+     * Whether the store captures row revisions at transaction start for
+     * long-running optimistic transactions.
+     */
+    default boolean transactionSnapshots() { return false; }
+
+    /**
+     * Locks the given rows inside the active {@link Tx} using PostgreSQL
+     * {@code SELECT ... FOR UPDATE} and returns the revisions observed while
+     * holding the locks. Returns {@code null} when the backend does not support
+     * targeted row locking. With {@code nowait}, a row held by another
+     * transaction fails fast instead of waiting.
+     */
+    default Map<Integer, Long> lockIds(String model, Collection<Integer> ids, boolean nowait)
+            throws Exception {
+        return null;
+    }
+
     /**
      * Atomically writes {@code row} only when the current row revision equals
      * {@code expected} (0 means the row must be absent). Returns the new positive

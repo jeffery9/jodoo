@@ -877,6 +877,95 @@ public final class JdbcStore implements Store {
     public boolean optimisticWrites() { return true; }
 
     @Override
+    public boolean transactionSnapshots() { return true; }
+
+    /** Batch revision lookup using the active transaction connection when one is pinned. */
+    @Override
+    public synchronized Map<Integer, Long> revisions(String model, Collection<Integer> ids) {
+        Map<Integer, Long> out = new LinkedHashMap<>();
+        if (ids == null || ids.isEmpty()) return out;
+        List<Integer> missing = new ArrayList<>();
+        if (cacheReadable()) {
+            boolean complete = true;
+            for (int id : ids) {
+                Long known = revisions.get(revKey(model, id));
+                if (known == null) { complete = false; break; }
+                out.put(id, known);
+            }
+            if (complete) return out;
+            out.clear();
+        }
+        for (int id : ids) if (!out.containsKey(id)) missing.add(id);
+        try {
+            for (int start = 0; start < missing.size(); start += BATCH_SIZE) {
+                List<Integer> chunk = missing.subList(start, Math.min(missing.size(), start + BATCH_SIZE));
+                StringBuilder sql = new StringBuilder(
+                        "SELECT id, rev FROM jodoo_record WHERE model=? AND id IN (");
+                for (int i = 0; i < chunk.size(); i++) {
+                    if (i > 0) sql.append(',');
+                    sql.append('?');
+                }
+                sql.append(')');
+                try (Connection c = borrow();
+                     PreparedStatement ps = c.prepareStatement(sql.toString())) {
+                    ps.setString(1, model);
+                    for (int i = 0; i < chunk.size(); i++) ps.setInt(i + 2, chunk.get(i));
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            int id = rs.getInt(1);
+                            long rev = rs.getLong(2);
+                            out.put(id, rev);
+                            if (cacheReadable()) revisions.put(revKey(model, id), rev);
+                        }
+                    }
+                }
+            }
+            return out;
+        } catch (SQLException e) {
+            throw new IllegalStateException("revisions " + model, e);
+        }
+    }
+
+    /**
+     * Acquires PostgreSQL {@code FOR UPDATE} row locks inside the pinned
+     * transaction and returns the revisions observed under those locks.
+     */
+    @Override
+    public Map<Integer, Long> lockIds(String model, Collection<Integer> ids, boolean nowait)
+            throws Exception {
+        if (model == null || model.isBlank() || ids == null || ids.isEmpty()
+                || ids.size() > MAX_LOCK_IDS)
+            throw new IllegalArgumentException("invalid lockIds model or ids");
+        JdbcTx tx = active.get();
+        if (tx == null) throw new IllegalStateException("row locks require an active transaction");
+        String product = tx.view().getMetaData().getDatabaseProductName();
+        if (product == null || !product.toLowerCase(Locale.ROOT).contains("postgresql")) return null;
+        List<Integer> sorted = new ArrayList<>(ids);
+        sorted.sort(Integer::compareTo);
+        StringBuilder sql = new StringBuilder(
+                "SELECT id, rev FROM jodoo_record WHERE model=? AND id IN (");
+        for (int i = 0; i < sorted.size(); i++) {
+            if (i > 0) sql.append(',');
+            sql.append('?');
+        }
+        sql.append(") ORDER BY id FOR UPDATE");
+        if (nowait) sql.append(" NOWAIT");
+        Map<Integer, Long> out = new LinkedHashMap<>();
+        try (PreparedStatement ps = tx.view().prepareStatement(sql.toString())) {
+            ps.setString(1, model);
+            for (int i = 0; i < sorted.size(); i++) ps.setInt(i + 2, sorted.get(i));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) out.put(rs.getInt(1), rs.getLong(2));
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("lockIds " + model, e);
+        }
+        tx.dirty = true;
+        tx.touched.add(model);
+        return out;
+    }
+
+    @Override
     public synchronized long revision(String model, int id) {
         if (cacheReadable()) {
             Long known = revisions.get(revKey(model, id));

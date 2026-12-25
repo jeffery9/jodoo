@@ -63,6 +63,28 @@ public final class Env implements Reader, CallContext {
         Store.Tx tx;
         int txDepth = 0;
         int batchDepth = 0;
+        /** Row revisions captured at first read or explicit lock inside this transaction. */
+        final Map<String, Map<Integer, Long>> expected = new HashMap<>();
+        /** Row keys already pinned by FOR UPDATE inside this transaction. */
+        final Set<String> locked = new HashSet<>();
+
+        void clearTransactionState() {
+            expected.clear();
+            locked.clear();
+        }
+
+        Long expectedRevision(String model, int id) {
+            Map<Integer, Long> table = expected.get(model);
+            return table == null ? null : table.get(id);
+        }
+
+        void snapshot(String model, int id, long rev) {
+            expected.computeIfAbsent(model, k -> new HashMap<>()).putIfAbsent(id, rev);
+        }
+
+        void confirm(String model, int id, long rev) {
+            expected.computeIfAbsent(model, k -> new HashMap<>()).put(id, rev);
+        }
 
         void beginBatch() { batchDepth++; }
 
@@ -113,7 +135,53 @@ public final class Env implements Reader, CallContext {
         if (ids == null || ids.isEmpty()) return;
         List<Integer> missing = new ArrayList<>();
         for (int id : ids) if (!state.has(model, id)) missing.add(id);
-        if (!missing.isEmpty()) state.cache(model, store.getAll(model, missing));
+        if (!missing.isEmpty()) {
+            Map<Integer, Map<String, Object>> loaded = store.getAll(model, missing);
+            state.cache(model, loaded);
+            if (state.txDepth > 0 && store.transactionSnapshots()) {
+                List<Integer> present = new ArrayList<>();
+                for (Map.Entry<Integer, Map<String, Object>> e : loaded.entrySet())
+                    if (e.getValue() != null) present.add(e.getKey());
+                if (!present.isEmpty())
+                    for (Map.Entry<Integer, Long> e : store.revisions(model, present).entrySet())
+                        state.snapshot(model, e.getKey(), e.getValue());
+            }
+        }
+    }
+
+    /**
+     * Pins rows with PostgreSQL {@code SELECT ... FOR UPDATE} inside this Env's
+     * transaction before a long-running read-modify-write sequence. Revisions
+     * observed under the locks become the transaction's expected write revisions.
+     */
+    public void lockRows(String model, Collection<Integer> ids) { lockRows(model, ids, false); }
+
+    /** Non-blocking variant that throws on rows already locked by another transaction. */
+    public void lockRows(String model, Collection<Integer> ids, boolean nowait) {
+        if (ids == null || ids.isEmpty()) return;
+        if (ids.size() > Store.MAX_LOCK_IDS)
+            throw new IllegalArgumentException("too many rows to lock: " + ids.size());
+        if (state.txDepth == 0) begin();
+        List<Integer> target = new ArrayList<>();
+        for (int id : ids) if (id > 0 && state.locked.add(model + "#" + id)) target.add(id);
+        if (target.isEmpty()) return;
+        Map<Integer, Long> locked = null;
+        try {
+            locked = store.lockIds(model, target, nowait);
+        } catch (Exception e) {
+            throw new IllegalStateException("lockIds " + model, e);
+        } finally {
+            if (locked == null) for (int id : target) state.locked.remove(model + "#" + id);
+        }
+        if (locked != null && !locked.isEmpty())
+            for (Map.Entry<Integer, Long> e : locked.entrySet())
+                state.snapshot(model, e.getKey(), e.getValue());
+    }
+
+    private long expectedRevision(String model, int id) {
+        Long expected = state.expectedRevision(model, id);
+        return expected != null ? expected
+                : (store.optimisticWrites() ? store.revision(model, id) : 0L);
     }
 
     private void put(String model, int id, Map<String, Object> row) {
@@ -161,6 +229,7 @@ public final class Env implements Reader, CallContext {
 
     private void putWithOld(String model, int id, Map<String, Object> row, Map<String, Object> old) {
         if (state.txDepth == 0) begin();
+        if (old != null) lockRows(model, List.of(id));
         // Snapshot the old row unless the store already publishes immutable views.
         Map<String, Object> snapshot = undoSnapshot(old);
         SpatialIndex index = SpatialIndex.of(store, reg);
@@ -169,11 +238,11 @@ public final class Env implements Reader, CallContext {
             if (snapshot == null) store.delete(model, id);
             else store.put(model, id, snapshot);
         });
-        long expected = old == null ? 0L
-                : (store.optimisticWrites() ? store.revision(model, id) : 0L);
+        long expected = old == null ? 0L : expectedRevision(model, id);
         long rev = store.putIfRevision(model, id, expected, row);
         if (rev < 0)
             throw new IllegalStateException(model + "#" + id + ": concurrent write conflict");
+        state.confirm(model, id, rev);
         index.update(model, id, row);
         state.forget(model, id);
     }
@@ -219,6 +288,7 @@ public final class Env implements Reader, CallContext {
     private void begin() {
         if (state.txDepth++ == 0) {
             state.undo.clear();
+            state.clearTransactionState();
             state.tx = store.openTransaction();
         }
     }
@@ -229,6 +299,7 @@ public final class Env implements Reader, CallContext {
             Store.Tx tx = state.tx;
             state.tx = null;
             state.undo.clear();
+            state.clearTransactionState();
             if (tx != null) {
                 try { tx.commit(); }
                 catch (Exception e) { throw new IllegalStateException("commit store transaction", e); }
@@ -242,6 +313,7 @@ public final class Env implements Reader, CallContext {
         state.txDepth = 0;
         Store.Tx tx = state.tx;
         state.tx = null;
+        state.clearTransactionState();
         if (tx != null) {
             try { tx.close(); }
             catch (Exception e) { throw new IllegalStateException("rollback store transaction", e); }
@@ -492,6 +564,11 @@ public final class Env implements Reader, CallContext {
     @Override public Model model(String name) { return reg.model(name); }
 
     public Object readRaw(String model, int id, String field) {
+        if (state.txDepth > 0 && store.transactionSnapshots()
+                && state.expectedRevision(model, id) == null) {
+            long rev = store.revision(model, id);
+            if (rev > 0) state.snapshot(model, id, rev);
+        }
         Map<String, Object> row = state.cached(model, id);
         Object raw = row == null ? store.getField(model, id, field) : row.get(field);
         jodoo.core.meta.Model m = reg.model(model);
@@ -755,15 +832,17 @@ public final class Env implements Reader, CallContext {
                 state.endBatch();
             }
             if (!pending.isEmpty()) {
+                lockRows(model, pending.keySet());
                 Map<Integer, Long> expected = new LinkedHashMap<>();
                 for (int id : pending.keySet())
-                    expected.put(id, store.optimisticWrites() ? store.revision(model, id) : 0L);
+                    expected.put(id, expectedRevision(model, id));
                 Map<Integer, Long> revs = store.putAllIfRevision(model, expected, pending);
                 SpatialIndex index = SpatialIndex.of(store, reg);
                 for (Map.Entry<Integer, Long> e : revs.entrySet()) {
                     int id = e.getKey();
                     if (e.getValue() < 0)
                         throw new IllegalStateException(model + "#" + id + ": concurrent write conflict");
+                    state.confirm(model, id, e.getValue());
                     Map<String, Object> snapshot = oldSnapshots.get(id);
                     state.undo.add(() -> index.restore(model, id, snapshot));
                     state.undo.add(() -> {

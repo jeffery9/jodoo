@@ -58,6 +58,21 @@ Feature: ORM queries, computed fields and constraints
     When two writers upsert the same row from the same expected revision and a third tries to create an existing id
     Then only the first writer succeeds and the stale writers receive a revision conflict
 
+  Scenario: Long-running Env transactions track start revisions and detect stale cross-process writes
+    Given two JdbcStore instances over separate connection pools on one database
+    When a long-running transaction reads a row before another store commits a write to it
+    Then the stale transaction's write fails with a revision conflict and the committed value survives
+
+  Scenario: Env.lockRows acquires FOR UPDATE row locks and releases them on commit and rollback
+    Given two JdbcStore instances over separate connection pools on one database
+    When one transaction locks a row with FOR UPDATE NOWAIT and another transaction tries to lock it
+    Then the second lock fails fast until the first transaction commits or rolls back
+
+  Scenario: Blocking FOR UPDATE waits for the owning transaction to commit
+    Given two JdbcStore instances over separate connection pools on one database
+    When a second transaction waits for a row locked by the first transaction
+    Then the wait resumes after commit and observes the committed revision
+
   Scenario: With-context propagates active_test and default field values
     Given a partner model with active and vip fields
     When I create records with context default_vip and archive one partner

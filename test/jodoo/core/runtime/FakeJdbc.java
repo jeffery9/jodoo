@@ -14,12 +14,16 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -65,6 +69,7 @@ public final class FakeJdbc {
         final Map<String, AtomicInteger> seq = new ConcurrentHashMap<>();
         final Map<String, AtomicLong> namedSeq = new ConcurrentHashMap<>();
         final List<SqlCall> calls = new CopyOnWriteArrayList<>();
+        final Map<String, RowLock> locks = new ConcurrentHashMap<>();
         final AtomicInteger created = new AtomicInteger();
         final AtomicInteger closed = new AtomicInteger();
         final AtomicInteger active = new AtomicInteger();
@@ -80,7 +85,10 @@ public final class FakeJdbc {
 
         void reset() {
             records.clear();
+            revs.clear();
             seq.clear();
+            namedSeq.clear();
+            locks.clear();
             calls.clear();
             created.set(0);
             closed.set(0);
@@ -115,7 +123,13 @@ public final class FakeJdbc {
         final Map<String, Map<Integer, String>> records = new java.util.HashMap<>();
         final Map<String, Long> revs = new java.util.HashMap<>();
         final Map<String, Integer> seq = new java.util.HashMap<>();
+        final Set<String> locks = new HashSet<>();
         final List<Snapshot> savepoints = new ArrayList<>();
+    }
+
+    /** Simulated PostgreSQL row lock held until the owning transaction commits or rolls back. */
+    private static final class RowLock {
+        Object owner;
     }
 
     private static final class Snapshot {
@@ -180,6 +194,7 @@ public final class FakeJdbc {
                 case "rollback":
                     ensure(db, isClosed);
                     if (tx[0] != null) db.rollbacks.incrementAndGet();
+                    releaseRowLocks(db, tx[0]);
                     tx[0] = null;
                     return null;
                 case "prepareStatement":
@@ -291,6 +306,20 @@ public final class FakeJdbc {
         if (sql.startsWith("SELECT data FROM jodoo_record")) {
             String data = visibleCell(db, tx, str(params[0]), num(params[1]));
             return data == null ? List.of() : List.of(List.of(data));
+        }
+        if (sql.startsWith("SELECT id, rev FROM jodoo_record WHERE model=? AND id IN (")) {
+            String model = str(params[0]);
+            List<Integer> ids = new ArrayList<>();
+            for (int i = 1; i < params.length; i++) ids.add(num(params[i]));
+            if (sql.contains("FOR UPDATE"))
+                acquireRowLocks(db, tx, model, ids, sql.contains("NOWAIT"));
+            List<List<String>> out = new ArrayList<>();
+            Collections.sort(ids);
+            for (int id : ids) {
+                if (visibleCell(db, tx, model, id) == null) continue;
+                out.add(List.of(String.valueOf(id), String.valueOf(visibleRev(db, tx, model, id))));
+            }
+            return out;
         }
         if (sql.startsWith("SELECT rev FROM jodoo_record")) {
             long rev = visibleRev(db, tx, str(params[0]), num(params[1]));
@@ -960,8 +989,48 @@ public final class FakeJdbc {
         else tx.seq.put(model, value);
     }
 
+    private static void acquireRowLocks(Database db, TxState tx, String model,
+                                        List<Integer> ids, boolean nowait) throws SQLException {
+        if (tx == null) return;
+        List<String> keys = new ArrayList<>();
+        for (int id : ids) keys.add(revKey(model, id));
+        Collections.sort(keys);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        for (String key : keys) {
+            RowLock lock = db.locks.computeIfAbsent(key, k -> new RowLock());
+            synchronized (lock) {
+                while (lock.owner != null && lock.owner != tx) {
+                    if (nowait) throw new SQLException("could not obtain lock on row " + key, "55P03");
+                    long remaining = deadline - System.nanoTime();
+                    if (remaining <= 0) throw new SQLException("lock timeout on row " + key, "55P03");
+                    try {
+                        lock.wait(Math.min(remaining / 1_000_000L, 100));
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw new SQLException("lock wait interrupted on row " + key, "55P03", ie);
+                    }
+                }
+                lock.owner = tx;
+                tx.locks.add(key);
+            }
+        }
+    }
+
+    private static void releaseRowLocks(Database db, TxState tx) {
+        if (tx == null) return;
+        for (String key : tx.locks) {
+            RowLock lock = db.locks.get(key);
+            if (lock == null) continue;
+            synchronized (lock) {
+                if (lock.owner == tx) { lock.owner = null; lock.notifyAll(); }
+            }
+        }
+        tx.locks.clear();
+    }
+
     private static void commit(Database db, TxState tx) {
         if (tx == null) return;
+        releaseRowLocks(db, tx);
         db.commits.incrementAndGet();
         for (Map.Entry<String, Map<Integer, String>> e : tx.records.entrySet())
             for (Map.Entry<Integer, String> row : e.getValue().entrySet())
@@ -970,7 +1039,7 @@ public final class FakeJdbc {
             long rev = e.getValue();
             if (db.records.getOrDefault(e.getKey().split("#", 2)[0], Map.of())
                     .containsKey(Integer.parseInt(e.getKey().split("#", 2)[1])))
-                db.revs.merge(e.getKey(), rev, Math::max);
+                db.revs.merge(e.getKey(), rev, Long::sum);
             else db.revs.remove(e.getKey());
         }
         for (Map.Entry<String, Integer> e : tx.seq.entrySet()) {

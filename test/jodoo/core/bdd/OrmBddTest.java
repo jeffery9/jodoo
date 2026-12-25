@@ -204,4 +204,123 @@ public class OrmBddTest {
             eq(b.revision("res.partner", 7), 2L);
         }
     }
+
+    @Test("Given two JdbcStore instances over separate connection pools on one database; "
+            + "when a long-running transaction reads a row before another store commits a write to it; "
+            + "then the stale transaction's write fails with a revision conflict and the committed value survives")
+    public void ormLongRunningTransactionSnapshotConflict() throws Exception {
+        String url = jodoo.core.runtime.FakeJdbc.url("bdd-tx-snapshot");
+        jodoo.core.runtime.FakeJdbc.db(url);
+        try (jodoo.core.store.ConnectionPool poolA = new jodoo.core.store.ConnectionPool(url, "", "",
+                jodoo.core.store.PoolConfig.builder().minIdle(1).maxSize(3)
+                        .evictionPeriodMs(0).build());
+             jodoo.core.store.ConnectionPool poolB = new jodoo.core.store.ConnectionPool(url, "", "",
+                     jodoo.core.store.PoolConfig.builder().minIdle(1).maxSize(3)
+                             .evictionPeriodMs(0).build())) {
+            jodoo.core.store.Store a = new jodoo.core.store.JdbcStore(poolA);
+            jodoo.core.store.Store b = new jodoo.core.store.JdbcStore(poolB);
+            isTrue(a.transactionSnapshots());
+            eq(a.putIfRevision("res.partner", 7, 0, Map.of("name", "Initial")), 1L);
+            jodoo.core.meta.Registry reg = new jodoo.core.meta.RegistryManager(
+                    Fixtures.baseModels()).current();
+            jodoo.core.orm.Env ea = new jodoo.core.orm.Env(reg, a);
+            jodoo.core.orm.Env eb = new jodoo.core.orm.Env(reg, b);
+            ea.beginTransaction();
+            eq(ea.read("res.partner", 7, "name"), "Initial");
+            eb.write("res.partner", List.of(7), Map.of("name", "Other"));
+            eq(b.get("res.partner", 7).get("name"), "Other");
+            Throwable err = throwsOf(IllegalStateException.class,
+                    () -> ea.write("res.partner", List.of(7), Map.of("name", "Stale")));
+            isTrue(err.getMessage().contains("concurrent write conflict"));
+            ea.rollbackTransaction();
+            eq(a.get("res.partner", 7).get("name"), "Other");
+            eq(a.revision("res.partner", 7), 2L);
+        }
+    }
+
+    @Test("Given two JdbcStore instances over separate connection pools on one database; "
+            + "when one transaction locks a row with FOR UPDATE NOWAIT and another transaction tries to lock it; "
+            + "then the second lock fails fast until the first transaction commits or rolls back")
+    public void ormLockRowsForUpdate() throws Exception {
+        String url = jodoo.core.runtime.FakeJdbc.url("bdd-tx-lock-rows");
+        jodoo.core.runtime.FakeJdbc.Database db = jodoo.core.runtime.FakeJdbc.db(url);
+        try (jodoo.core.store.ConnectionPool poolA = new jodoo.core.store.ConnectionPool(url, "", "",
+                jodoo.core.store.PoolConfig.builder().minIdle(1).maxSize(3)
+                        .evictionPeriodMs(0).build());
+             jodoo.core.store.ConnectionPool poolB = new jodoo.core.store.ConnectionPool(url, "", "",
+                     jodoo.core.store.PoolConfig.builder().minIdle(1).maxSize(3)
+                             .evictionPeriodMs(0).build())) {
+            jodoo.core.store.Store a = new jodoo.core.store.JdbcStore(poolA);
+            jodoo.core.store.Store b = new jodoo.core.store.JdbcStore(poolB);
+            eq(a.putIfRevision("res.partner", 7, 0, Map.of("name", "Initial")), 1L);
+            jodoo.core.meta.Registry reg = new jodoo.core.meta.RegistryManager(
+                    Fixtures.baseModels()).current();
+            jodoo.core.orm.Env ea = new jodoo.core.orm.Env(reg, a);
+            jodoo.core.orm.Env eb = new jodoo.core.orm.Env(reg, b);
+            ea.beginTransaction();
+            ea.lockRows("res.partner", List.of(7), true);
+            isTrue(db.calls().stream().anyMatch(c -> c.sql().contains("FOR UPDATE NOWAIT")));
+            Throwable err = throwsOf(IllegalStateException.class,
+                    () -> eb.lockRows("res.partner", List.of(7), true));
+            isTrue(err.getMessage().contains("lockIds res.partner"));
+            ea.commitTransaction();
+            eb.lockRows("res.partner", List.of(7), true);
+            eb.write("res.partner", List.of(7), Map.of("name", "AfterCommit"));
+            eb.commitTransaction();
+            eq(b.get("res.partner", 7).get("name"), "AfterCommit");
+
+            ea.beginTransaction();
+            ea.lockRows("res.partner", List.of(7), true);
+            Throwable err2 = throwsOf(IllegalStateException.class,
+                    () -> eb.lockRows("res.partner", List.of(7), true));
+            isTrue(err2.getMessage().contains("lockIds res.partner"));
+            ea.rollbackTransaction();
+            eb.lockRows("res.partner", List.of(7), true);
+            eb.commitTransaction();
+            eq(db.rollbacks(), 1);
+        }
+    }
+
+    @Test("Given two JdbcStore instances over separate connection pools on one database; "
+            + "when a second transaction waits for a row locked by the first transaction; "
+            + "then the wait resumes after commit and observes the committed revision")
+    public void ormBlockingForUpdateWaitsForCommit() throws Exception {
+        String url = jodoo.core.runtime.FakeJdbc.url("bdd-tx-lock-wait");
+        jodoo.core.runtime.FakeJdbc.db(url);
+        try (jodoo.core.store.ConnectionPool poolA = new jodoo.core.store.ConnectionPool(url, "", "",
+                jodoo.core.store.PoolConfig.builder().minIdle(1).maxSize(3)
+                        .evictionPeriodMs(0).build());
+             jodoo.core.store.ConnectionPool poolB = new jodoo.core.store.ConnectionPool(url, "", "",
+                     jodoo.core.store.PoolConfig.builder().minIdle(1).maxSize(3)
+                             .evictionPeriodMs(0).build())) {
+            jodoo.core.store.Store a = new jodoo.core.store.JdbcStore(poolA);
+            jodoo.core.store.Store b = new jodoo.core.store.JdbcStore(poolB);
+            eq(a.putIfRevision("res.partner", 7, 0, Map.of("name", "Initial")), 1L);
+            jodoo.core.meta.Registry reg = new jodoo.core.meta.RegistryManager(
+                    Fixtures.baseModels()).current();
+            jodoo.core.orm.Env ea = new jodoo.core.orm.Env(reg, a);
+            jodoo.core.orm.Env eb = new jodoo.core.orm.Env(reg, b);
+            ea.beginTransaction();
+            ea.lockRows("res.partner", List.of(7));
+            java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.ExecutorService exec =
+                    java.util.concurrent.Executors.newSingleThreadExecutor();
+            try {
+                java.util.concurrent.Future<Object> waiting = exec.submit(() -> {
+                    started.countDown();
+                    eb.lockRows("res.partner", List.of(7));
+                    return eb.read("res.partner", 7, "name");
+                });
+                started.await();
+                Thread.sleep(80);
+                isTrue(!waiting.isDone());
+                ea.write("res.partner", List.of(7), Map.of("name", "Committed"));
+                ea.commitTransaction();
+                eq(waiting.get(5, java.util.concurrent.TimeUnit.SECONDS), "Committed");
+                eb.commitTransaction();
+            } finally {
+                exec.shutdownNow();
+            }
+        }
+    }
 }
