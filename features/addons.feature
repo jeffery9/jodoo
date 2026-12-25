@@ -248,3 +248,8 @@ Feature: External addon packages, Java models, controllers and view integration
     When I inspect the security CSV, translation template, icon and description page
     Then the model access rows declare Odoo standard columns and boolean permissions
     And the i18n template is discovered and the icon and description page are served from the addon package
+
+  Scenario: Webclient and addon stylesheets follow the Odoo community purple palette
+    Given a runtime with the todo addon installed
+    When I request the webclient stylesheet and the todo stylesheet
+    Then both stylesheets use the community purple brand token and no enterprise blue or slate fallback colours
