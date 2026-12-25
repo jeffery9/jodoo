@@ -275,12 +275,23 @@
       const now = new Date();
       const time = typeof now.toLocaleTimeString === "function"
         ? now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+      const text = String(message);
+      const kind = level || "info";
+      // OWCS NotificationPlugin de-duplicates identical consecutive messages.
+      const last = this.items[this.items.length - 1];
+      if (last && last.message === text && last.level === kind) {
+        last.count = (last.count || 1) + 1;
+        last.time = time;
+        last.at = Date.now();
+        return last;
+      }
       const entry = {
         id: this.seq++,
-        message: String(message),
-        level: level || "info",
+        message: text,
+        level: kind,
         time: time,
         at: Date.now(),
+        count: 1,
         read: false
       };
       this.items.push(entry);
@@ -657,7 +668,8 @@
           ? entries.slice().reverse().map((n) =>
             '<div class="toast ' + escapeHtml(n.level) + '" data-notification-id="' + n.id + '">'
             + (n.read ? "" : '<span class="unread-dot" aria-label="unread"></span>')
-            + escapeHtml(n.message) + (n.time ? '<time>' + escapeHtml(n.time) + "</time>" : "")
+            + escapeHtml(n.message) + (n.count > 1 ? " \u00D7" + n.count : "")
+            + (n.time ? '<time>' + escapeHtml(n.time) + "</time>" : "")
             + "</div>").join("")
           : sdk.Shell.EmptyState.html("No notifications", "Recent messages appear here."));
       this.cfg.drawer.open("Notification center (" + this.notifications.unreadCount + " unread)", body);

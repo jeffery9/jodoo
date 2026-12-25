@@ -36,6 +36,12 @@ test("RPCClient builds GET query strings, POST JSON bodies and typed errors", as
   assert.equal(calls[1].options.method, "POST");
   assert.equal(JSON.parse(calls[1].options.body).uid, 3);
   await assert.rejects(() => client.request("/denied"), (e) => e instanceof sdk.JodooAccessError);
+  global.fetch = async () => { throw new TypeError("Failed to fetch"); };
+  await assert.rejects(() => client.request("/web/session"), (e) =>
+    e instanceof sdk.ConnectionLostError
+    && e.name === "ConnectionLostError"
+    && !/failed to fetch/i.test(e.message)
+    && e.url === "/web/session");
 });
 
 test("ActionManager dispatches actions, runs server actions and handles close", async () => {

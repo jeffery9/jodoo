@@ -72,6 +72,19 @@ test("RealtimeBus falls back to /longpolling/poll and advances the last id", asy
   assert.equal(bus.last, 11);
 });
 
+test("RealtimeBus stops polling when the bus is disabled (404)", async () => {
+  const sdk = loadSdk();
+  let polls = 0;
+  const bus = new sdk.RealtimeBus({
+    uid: 2,
+    fetch: async () => { polls++; return { ok: false, status: 404, json: async () => ({}) }; }
+  });
+  await bus.connect();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(polls, 1, "a 404 bus-disabled response must stop the polling loop");
+  assert.equal(bus.stopped, true);
+});
+
 test("RealtimeBus switches to long-polling when the WebSocket closes", async () => {
   const sdk = loadSdk();
   let closed = false;

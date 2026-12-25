@@ -1193,8 +1193,21 @@ public class WebClientBddTest {
                 "data-action=\"clear-notifications\""))
             isTrue(shellUi.contains(token), "missing runtime notification center action: " + token);
         String runtimeTests = Files.readString(Path.of("test/js/runtime.test.js"));
-        isTrue(runtimeTests.contains("NotificationCenter and session metadata extraction"),
+        isTrue(runtimeTests.contains("NotificationCenter and session metadata extraction")
+                && runtimeTests.contains("OWCS deduplicates identical consecutive notifications"),
                 "runtime suite must exercise notifications and session metadata");
+        isTrue(shell.contains("last.message === text") && shell.contains("last.count"),
+                "notification center must deduplicate identical consecutive messages");
+        String rpc = get("/web/sdk/rpc.js", null).body();
+        isTrue(rpc.contains("class ConnectionLostError")
+                && rpc.contains("Connection lost. Check your network or server."),
+                "RPC layer must map network failures to ConnectionLostError");
+        String clientTests = Files.readString(Path.of("test/js/client.test.js"));
+        isTrue(clientTests.contains("e instanceof sdk.ConnectionLostError"),
+                "browser suite must lock ConnectionLostError on network failure");
+        isTrue(get("/longpolling/poll", null).status() == 404
+                || get("/longpolling/poll", null).body().contains("\"result\""),
+                "realtime polling fallback must respond deterministically");
     }
 
     @Test("Given the webclient source tree and the executable browser application harness; when I request GET /web and the stylesheet and boot the real shell; then the shell uses Odoo Community Edition's purple brand palette without Enterprise teal, navbar, app drawer and menu sections")

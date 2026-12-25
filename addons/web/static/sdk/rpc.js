@@ -16,6 +16,20 @@
   class JodooValidationError extends JodooError {
     constructor(message, status, data) { super(message, status, data); this.name = "JodooValidationError"; }
   }
+  /** OWCS WCR-ORM-003: network failure becomes ConnectionLostError. */
+  class ConnectionLostError extends Error {
+    constructor(message, url) {
+      super(String(message || "Connection lost. Check your network or server."));
+      this.name = "ConnectionLostError";
+      this.url = url;
+    }
+  }
+
+  function networkError(cause, url) {
+    const message = cause && cause.message && !/failed to fetch/i.test(cause.message)
+      ? cause.message : "Connection lost. Check your network or server.";
+    return new ConnectionLostError(message, url);
+  }
 
   function parseError(status, payload) {
     const message = payload && payload.error ? payload.error : "HTTP " + status;
@@ -61,7 +75,12 @@
           body: JSON.stringify(Object.assign({}, params || {}, { uid: this.uid }))
         };
       }
-      const response = await fetch(url, options);
+      let response;
+      try {
+        response = await fetch(url, options);
+      } catch (cause) {
+        throw networkError(cause, url);
+      }
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || payload.error) throw parseError(response.status, payload);
       return payload.result !== undefined ? payload.result : payload;
@@ -113,7 +132,10 @@
       return fetch(url, options).then((r) => r.json().then((data) => {
         if (!r.ok || data.error) throw parseError(r.status, data);
         return data.result !== undefined ? data.result : data;
-      }));
+      })).catch((cause) => {
+        if (cause instanceof JodooError || cause instanceof ConnectionLostError) throw cause;
+        throw networkError(cause, url);
+      });
     }
   }
 
@@ -121,4 +143,5 @@
   sdk.JodooError = JodooError;
   sdk.JodooAccessError = JodooAccessError;
   sdk.JodooValidationError = JodooValidationError;
+  sdk.ConnectionLostError = ConnectionLostError;
 })();

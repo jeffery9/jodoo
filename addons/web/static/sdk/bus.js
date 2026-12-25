@@ -140,6 +140,7 @@
               params: { channels: this.channels, last: this.last, timeout: 10 }
             })
           });
+          if (res.status === 404) { this.stopped = true; break; }
           if (!res.ok) throw new Error("poll failed: " + res.status);
           const body = await res.json();
           for (const message of (Array.isArray(body.result) ? body.result : [])) this.deliver(message);
