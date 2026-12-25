@@ -188,6 +188,12 @@ public interface Store {
     }
 
     /**
+     * Optional parameterised SQL count for an exact candidate specification.
+     * Returns {@code null} when the store must evaluate candidates in Java.
+     */
+    default Integer countCandidates(String model, CandidateSpec spec) { return null; }
+
+    /**
      * Optional database transaction attached to an {@code Env} transaction boundary.
      * While open, all {@code Store} operations issued by the owning thread share one
      * connection; {@link #commit()} makes them durable and {@link #close()} rolls them

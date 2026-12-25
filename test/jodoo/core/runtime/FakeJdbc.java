@@ -413,6 +413,9 @@ public final class FakeJdbc {
             }
             return out;
         }
+        if (sql.startsWith("SELECT COUNT(*) FROM jodoo_record WHERE model=? AND (1=1 /*cand*/)"))
+            return List.of(List.of(String.valueOf(candidateQuery(db,
+                    "SELECT id" + sql.substring("SELECT COUNT(*)".length()), params, tx).size())));
         if (sql.startsWith("SELECT id FROM jodoo_record WHERE model=?") && sql.contains("/*cand*/"))
             return candidateQuery(db, sql, params, tx);
         if (sql.startsWith("SELECT id FROM jodoo_record")) {

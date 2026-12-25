@@ -69,13 +69,18 @@ public class JdbcPushdownBddTest {
                     jdbc.searchCount("t.item", Query.of().domain(domain)),
                     mem.searchCount("t.item", Query.of().domain(domain)));
             List<FakeJdbc.SqlCall> queries = candidates(db);
-            size("one candidate query per search", queries, 2);
+            size("one candidate query per search", queries, 1);
+            List<FakeJdbc.SqlCall> counts = db.calls().stream()
+                    .filter(c -> c.sql().startsWith("SELECT COUNT(*) FROM jodoo_record")).toList();
+            size("one SQL count query per exact count", counts, 1);
             for (FakeJdbc.SqlCall c : queries) {
                 isTrue("JSONB predicate is parameterised",
                         c.sql().contains("data::jsonb") && !c.sql().contains("Item-2")
                                 && !c.sql().contains("'Item-2'"));
                 isTrue("no LIMIT on a superset candidate query", !c.sql().contains("LIMIT ?"));
             }
+            isTrue("count predicate is parameterised", counts.get(0).sql().contains("data::jsonb")
+                    && !counts.get(0).sql().contains("Item-2"));
             isTrue("no whole-model row scan", db.calls().stream().noneMatch(c ->
                     c.sql().startsWith("SELECT id, data FROM jodoo_record WHERE model=? ORDER BY id")));
         }
@@ -353,6 +358,49 @@ public class JdbcPushdownBddTest {
             isTrue("hostile text never interpolated into SQL",
                     !queries.get(0).sql().contains(hostile)
                             && queries.get(0).params().contains(hostile));
+        }
+    }
+
+    @Test("Given a JDBC store with 40 items; when I count exact and widening domains; then exact domains use one parameterised SQL COUNT, widening domains fall back to candidate evaluation, and both match an in-memory store")
+    public void searchCountPushesExactDomainsIntoSql() throws Exception {
+        RegistryManager mgr = manager();
+        String url = FakeJdbc.url("pushdown-count");
+        FakeJdbc.Database db = FakeJdbc.db(url);
+        try (ConnectionPool pool = new ConnectionPool(url, "", "",
+                PoolConfig.builder().minIdle(1).maxSize(3).evictionPeriodMs(0).build())) {
+            Env mem = Env.bootstrap(mgr.current(), new MemoryStore());
+            Env jdbc = Env.bootstrap(mgr.current(), new JdbcStore(pool));
+            seed("pushdown-count", mem);
+            seed("pushdown-count", jdbc);
+
+            List<Object> exact = List.of("&",
+                    List.of("name", "in", List.of("Item-1", "Item-2")),
+                    List.of("qty", ">=", 3));
+            db.calls().clear();
+            eq(jdbc.searchCount("t.item", Query.of().domain(exact)),
+                    mem.searchCount("t.item", Query.of().domain(exact)));
+            List<FakeJdbc.SqlCall> counts = db.calls().stream()
+                    .filter(c -> c.sql().startsWith("SELECT COUNT(*) FROM jodoo_record")).toList();
+            size("one SQL count for an exact domain", counts, 1);
+            isTrue("count SQL is parameterised",
+                    counts.get(0).sql().contains("data::jsonb")
+                            && !counts.get(0).sql().contains("Item-1")
+                            && counts.get(0).params().contains("Item-1"));
+            isTrue("no candidate id query or whole-model scan for an exact count",
+                    candidates(db).isEmpty() && db.calls().stream().noneMatch(c ->
+                            c.sql().startsWith("SELECT id, data FROM jodoo_record"
+                                    + " WHERE model=? ORDER BY id")));
+
+            List<Object> widening = List.of("|",
+                    List.of("name", "ilike", "item-1%"),
+                    List.of("qty", "=", 0));
+            db.calls().clear();
+            eq(jdbc.searchCount("t.item", Query.of().domain(widening)),
+                    mem.searchCount("t.item", Query.of().domain(widening)));
+            isTrue("widening count falls back to candidate evaluation",
+                    db.calls().stream().noneMatch(c ->
+                            c.sql().startsWith("SELECT COUNT(*) FROM jodoo_record"))
+                            && !candidates(db).isEmpty());
         }
     }
 }

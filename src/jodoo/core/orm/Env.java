@@ -1178,8 +1178,21 @@ public final class Env implements Reader, CallContext {
         Env evalEnv = sudo();
         state.beginBatch();
         try {
-            List<Object> eff = q.effectiveDomain(model, reg);
-            CandidateResult cr = candidateRows(model, eff, rule, q, false);
+        List<Object> eff = q.effectiveDomain(model, reg);
+        Store.CandidateSpec spec = Domain.candidateSpec(sudo(), model, eff);
+        if (!rule.isEmpty()) {
+            Store.CandidateSpec ruleSpec = Domain.candidateSpec(sudo(), model, rule);
+            spec = spec == null || ruleSpec == null ? null : Domain.andSpecs(spec, ruleSpec);
+        }
+        SpatialIndex spatial = SpatialIndex.of(store, reg);
+        boolean noSpatial = spatial == null
+                || (Domain.spatialCandidates(spatial, model, eff) == null
+                    && (rule.isEmpty() || Domain.spatialCandidates(spatial, model, rule) == null));
+        if (noSpatial && spec != null) {
+            Integer pushed = store.countCandidates(model, spec);
+            if (pushed != null) return pushed;
+        }
+        CandidateResult cr = candidateRows(model, eff, rule, q, false);
             Domain.Compiled compiled = Domain.compile(evalEnv, model, eff);
             Domain.Compiled ruleCompiled = rule.isEmpty() ? null : Domain.compile(evalEnv, model, rule);
             int count = 0;

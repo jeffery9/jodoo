@@ -59,3 +59,8 @@ Feature: JDBC prefix-domain query pushdown
     When I run a search with those values
     Then the executed SQL contains the hostile values only as bound parameters
     And the search returns no rows
+
+  Scenario: Exact count domains use one parameterised SQL COUNT and widening domains fall back
+    Given a JDBC store with 40 items
+    When I count exact and widening domains
+    Then exact domains use one parameterised SQL COUNT, widening domains fall back to candidate evaluation, and both match an in-memory store

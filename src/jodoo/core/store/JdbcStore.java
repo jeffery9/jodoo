@@ -494,6 +494,52 @@ public final class JdbcStore implements Store {
         return ids;
     }
 
+    /** Exact parameterised JSONB predicate for count pushdown, or null when widening is needed. */
+    private static String candidateWhere(CandidateSpec spec, List<Object> params) {
+        if (spec == null || !spec.exact()) return null;
+        List<String> branchSql = new ArrayList<>();
+        for (List<Store.Leaf> branch : spec.branches()) {
+            StringBuilder conjuncts = new StringBuilder();
+            List<Object> branchParams = new ArrayList<>();
+            for (Store.Leaf leaf : branch) {
+                PredicateSql p = leafPredicate(leaf);
+                if (p == null) return null;
+                if (conjuncts.length() > 0) conjuncts.append(" AND ");
+                conjuncts.append(p.where);
+                branchParams.addAll(p.params);
+            }
+            if (conjuncts.length() > 0) {
+                branchSql.add("(" + conjuncts + ")");
+                params.addAll(branchParams);
+            }
+        }
+        StringBuilder where = new StringBuilder(" AND (1=1 /*cand*/)");
+        if (branchSql.size() == 1) where.append(" AND ").append(branchSql.get(0));
+        else if (branchSql.size() > 1)
+            where.append(" AND (").append(String.join(" OR ", branchSql)).append(")");
+        return where.toString();
+    }
+
+    /** Counts exact candidate matches in one parameterised SQL statement. */
+    @Override
+    public Integer countCandidates(String model, CandidateSpec spec) {
+        if (spec == null || !spec.exact() || cachedModel(model) != null) return null;
+        List<Object> params = new ArrayList<>();
+        params.add(model);
+        String where = candidateWhere(spec, params);
+        if (where == null) return null;
+        try (Connection c = borrow();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT COUNT(*) FROM jodoo_record WHERE model=?" + where)) {
+            bind(ps, params);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getInt(1) : 0;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("countCandidates " + model, e);
+        }
+    }
+
     /**
      * Pushes a top-level AND prefix domain into one parameterised SQL statement,
      * optionally with ORDER BY and LIMIT/OFFSET when the SQL predicate and ordering
