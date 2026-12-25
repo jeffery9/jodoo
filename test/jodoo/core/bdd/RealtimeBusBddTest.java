@@ -1,5 +1,7 @@
 package jodoo.core.bdd;
 
+import jodoo.addons.mail.models.MailDefs;
+import jodoo.addons.mail.models.MailTrackHook;
 import jodoo.core.bus.BusDefs;
 import jodoo.core.bus.BusService;
 import jodoo.core.bus.BusSignal;
@@ -8,6 +10,8 @@ import jodoo.core.http.JodooServer;
 import jodoo.core.http.PasswordHasher;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.http.RpcServer;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.FieldType;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.RegistryManager;
@@ -373,6 +377,99 @@ public class RealtimeBusBddTest {
         } finally {
             server.stop();
         }
+    }
+
+    @Test("Given a bus-enabled runtime with a mail.thread model and followers; when I write values and post chatter; then record_update notifications reach author and follower channels and roll back with the transaction")
+    public void automaticBusNotificationsOnWriteAndChatter() throws Exception {
+        List<ModelDef> defs = new ArrayList<>(jodoo.core.test.Fixtures.resCompatibleModels());
+        defs.addAll(MailDefs.defs());
+        defs.add(ModelDef.define("doc", "doc.ticket")
+                .inherit(MailDefs.THREAD)
+                .recName("name")
+                .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("state", FieldType.SELECTION)
+                        .selection("open", "done").defaultValue("open").track(true).build())
+                .build());
+        RegistryManager mgr = RegistryPresets.withResModels(defs);
+        for (ModelDef d : BusDefs.defs()) mgr.addModel(d);
+        Store store = new MemoryStore();
+        new MetaAdmin(mgr, store, EnvRecordOps.factory(mgr, store));
+        Env root = new Env(mgr.current(), store);
+        int company = BddSupport.resCompany(root, "Alpha", BddSupport.resCurrency(root, "USD", "$"));
+        int group = BddSupport.resGroup(root, "Internal User", null);
+        BddSupport.resUser(root, "admin", "admin", company, List.of(group)); // id 1
+        int alicePartner = root.create(ResDefs.RES_PARTNER, Map.of("name", "Alice"));
+        int alice = BddSupport.resUser(root, "alice", "alice", company, List.of(group));
+        root.write(ResDefs.RES_USERS, List.of(alice), Map.of("partner_id", alicePartner));
+        int bobPartner = root.create(ResDefs.RES_PARTNER, Map.of("name", "Bob"));
+        int bob = BddSupport.resUser(root, "bob", "bob", company, List.of(group));
+        root.write(ResDefs.RES_USERS, List.of(bob), Map.of("partner_id", bobPartner));
+
+        int ticket = root.create("doc.ticket", Map.of("name", "Printer", "state", "open"));
+        root.invoke("doc.ticket", List.of(ticket), "message_subscribe", List.of(bobPartner));
+        BusService bus = new BusService(mgr.current(), store);
+        mgr.busHook(bus);
+        mgr.trackHook(MailTrackHook.INSTANCE);
+        eq(store.ids(BusDefs.BUS).size(), 0);
+        Env aliceEnv = new Env(mgr.current(), store, alice);
+        aliceEnv.write("doc.ticket", List.of(ticket), Map.of("state", "done"));
+
+        // One write notification + one chatter notification to alice, one follower notification to bob.
+        eq(store.ids(BusDefs.BUS).size(), 3);
+        List<BusService.BusMessage> forAlice = bus.poll(aliceEnv,
+                List.of(BusService.userChannel(alice)), 0, 10);
+        eq(forAlice.size(), 2);
+        Map<String, Object> chatter = Json.object(forAlice.get(0).message());
+        eq(chatter.get("message_type"), "notification");
+        eq(chatter.get("tracked_field"), "state");
+        isTrue(!forAlice.get(0).message().contains("\"body\""));
+        Map<String, Object> write = Json.object(forAlice.get(1).message());
+        eq(write.get("kind"), "record_update");
+        eq(write.get("res_model"), "doc.ticket");
+        eq(write.get("fields"), List.of("state"));
+        List<BusService.BusMessage> forBob = bus.poll(new Env(mgr.current(), store, bob),
+                List.of(BusService.partnerChannel(bobPartner)), 0, 10);
+        eq(forBob.size(), 1);
+        eq(Json.object(forBob.get(0).message()).get("tracked_field"), "state");
+
+        aliceEnv.withContext(Map.of("skip_automation", true))
+                .write("doc.ticket", List.of(ticket), Map.of("name", "Skipped"));
+        eq(store.ids(BusDefs.BUS).size(), 3);
+        throwsOf(IllegalStateException.class, () -> aliceEnv.inTransaction(() -> {
+            aliceEnv.write("doc.ticket", List.of(ticket), Map.of("name", "Rolled back"));
+            throw new IllegalStateException("abort");
+        }));
+        eq(store.ids(BusDefs.BUS).size(), 3);
+        eq(aliceEnv.read("doc.ticket", ticket, "name"), "Skipped");
+    }
+
+    @Test("Given a running RPC server with bus enabled; when bus.send_notification is called; then only authorized user channels receive it")
+    public void busSendNotificationRpc() throws Exception {
+        Runtime r = new Runtime();
+        int alice = r.user("alice");
+        int bob = r.user("bob");
+        RpcServer rpc = new RpcServer(r.mgr, r.store, new ModuleManager(r.mgr, r.store),
+                true, true, true);
+        BusService serverBus = rpc.enableBus();
+        String call = Json.stringify(Map.of("jsonrpc", "2.0", "id", 1, "method", "call",
+                "params", Map.of("model", BusDefs.BUS, "method", "send_notification",
+                        "uid", 1, "args", List.of(List.of(alice), "{\"kind\":\"reload\"}"))));
+        RpcServer.Reply ok = rpc.handleJsonRpc(call, null);
+        eq(ok.status(), 200);
+        isTrue(!ok.json().contains("\"error\""));
+        List<BusService.BusMessage> forAlice = serverBus.poll(new Env(r.mgr.current(), r.store, alice),
+                List.of(BusService.userChannel(alice)), 0, 10);
+        eq(forAlice.size(), 1);
+        eq(forAlice.get(0).message(), "{\"kind\":\"reload\"}");
+        eq(serverBus.poll(new Env(r.mgr.current(), r.store, bob),
+                List.of(BusService.userChannel(bob)), 0, 10).size(), 0);
+
+        String crossUser = Json.stringify(Map.of("jsonrpc", "2.0", "id", 2, "method", "call",
+                "params", Map.of("model", BusDefs.BUS, "method", "send_notification",
+                        "uid", alice, "args", List.of(List.of(bob), "{\"kind\":\"reload\"}"))));
+        RpcServer.Reply denied = rpc.handleJsonRpc(crossUser, null);
+        eq(denied.status(), 400);
+        isTrue(denied.json().contains("cannot notify another user"));
     }
 
     /** Reads a complete HTTP status line plus headers, leaving the stream at the frame boundary. */

@@ -35,6 +35,8 @@ public final class Registry {
     public AutomationHook automationHook;
     /** Optional tracked-diff hook installed by addons (R26/R30). */
     public TrackHook trackHook;
+    /** Optional realtime bus notification hook installed when the bus is enabled (R30). */
+    public BusNotificationHook busHook;
     final Map<String, List<ComputedSpec>> triggers = new HashMap<>();
     final Map<String, List<ReverseTrigger>> reverseTriggers = new HashMap<>();
     final Map<String, List<ProxyEdge>> proxyEdges = new HashMap<>();

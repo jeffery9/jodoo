@@ -16,6 +16,18 @@ Feature: Odoo-style realtime notification bus
     Then each user polls only their own notification
     And a non-superuser is denied when notifying another user
 
+  Scenario: Env.write and chatter posting emit automatic bus notifications with undo rollback
+    Given a bus-enabled runtime with a mail.thread model and followers
+    When I write tracked values and post a chatter message
+    Then record_update notifications reach the author and follower channels
+    And skip_automation suppresses notifications and an aborted transaction removes its bus rows
+
+  Scenario: bus.send_notification RPC routes notifications to authorized user channels
+    Given a running RPC server with bus enabled
+    When bus.send_notification is called for a user channel
+    Then only that user polls the notification
+    And a non-superuser is denied when notifying another user
+
   Scenario: Local subscribers and peer-process signals fan out without cross-user leakage
     Given two bus services sharing one store and an in-memory cross-process signal
     When the first service sends a notification and its signal reaches the second service

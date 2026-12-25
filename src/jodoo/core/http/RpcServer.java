@@ -196,6 +196,7 @@ public final class RpcServer {
             for (ModelDef def : BusDefs.defs())
                 if (manager.current().model(def.name) == null) manager.addModel(def);
             bus = new BusService(manager.current(), store);
+            manager.busHook(bus);
             if (store instanceof JdbcStore jdbc) bus.withSignal(jdbc.busSignal());
         }
         return bus;
@@ -581,6 +582,14 @@ public final class RpcServer {
                     args.isEmpty() ? Map.of() : asMap(args.get(0)),
                     args.size() > 1 ? str(args.get(1)) : null,
                     args.size() > 2 ? asMap(args.get(2)) : Map.of());
+            case "send_notification" -> {
+                if (bus == null || !BusDefs.BUS.equals(model))
+                    throw new IllegalArgumentException("unknown method " + model + "." + method);
+                List<Integer> targets = args.isEmpty() ? List.of() : ints(args.get(0));
+                String notification = args.size() > 1 ? str(args.get(1)) : str(kw.get("notification"));
+                yield bus.sendNotification(env, targets, notification).stream()
+                        .map(BusService.BusMessage::toMap).toList();
+            }
             case "browse" -> ints(args.get(0));
             case "read" -> {
                 List<Integer> ids = ints(args.get(0));

@@ -50,7 +50,9 @@ public final class MailService {
                 Integer partner = integer(env.read("res.users", env.uid, "partner_id"));
                 if (partner != null) vals.put("author_id", partner);
             }
-            out.add(env.create(MailDefs.MESSAGE, vals));
+            int mid = env.create(MailDefs.MESSAGE, vals);
+            env.notifyChatter(model, id, vals);
+            out.add(mid);
         }
         return out;
     }

@@ -820,6 +820,7 @@ public final class Env implements Reader, CallContext {
             queueTriggers(model, changed, target);
             fireAutomation("on_write", model, target, changed);
             fireTrack(model, oldSnapshots, pending, changed);
+            fireBusWrite(model, target, changed);
             flush();
             commit();
         } catch (Exception e) { abort(); throw e; }
@@ -1465,6 +1466,24 @@ public final class Env implements Reader, CallContext {
             throws Exception {
         if (reg.trackHook != null && !Boolean.TRUE.equals(context.get("skip_automation")))
             reg.trackHook.onWrite(this, model, before, after, changed);
+    }
+
+    private void fireBusWrite(String model, List<Integer> ids, Set<String> changed)
+            throws Exception {
+        if (reg.busHook == null || Boolean.TRUE.equals(context.get("skip_automation"))) return;
+        undoBus(reg.busHook.onWrite(this, model, ids, changed), reg.busHook.busModel());
+    }
+
+    /** Emits chatter bus notifications when the realtime bus is enabled; returns nothing. */
+    public void notifyChatter(String model, int id, Map<String, Object> message) throws Exception {
+        if (reg.busHook == null || Boolean.TRUE.equals(context.get("skip_automation"))) return;
+        undoBus(reg.busHook.onChatterMessage(this, model, id, message),
+                reg.busHook.busModel());
+    }
+
+    private void undoBus(List<Integer> busIds, String busModel) {
+        if (busIds == null || busIds.isEmpty() || busModel == null) return;
+        for (int busId : busIds) state.undo.add(() -> store.delete(busModel, busId));
     }
 
     private void queueTriggers(String model, Set<String> changed, List<Integer> ids) {

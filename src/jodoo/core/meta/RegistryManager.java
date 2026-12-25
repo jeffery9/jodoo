@@ -28,6 +28,7 @@ public final class RegistryManager {
     private final BootstrapLedger bootstrapLedger = new BootstrapLedger();
     private AutomationHook automationHook;
     private TrackHook trackHook;
+    private BusNotificationHook busHook;
 
     public RegistryManager(List<ModelDef> base) {
         this.baseDefs = List.copyOf(base);
@@ -48,6 +49,13 @@ public final class RegistryManager {
         return this;
     }
 
+    /** Installs the realtime bus notification hook on this manager and all future generations. */
+    public RegistryManager busHook(BusNotificationHook hook) {
+        busHook = hook;
+        current.get().busHook = hook;
+        return this;
+    }
+
     private Registry compose(long generation, List<ModelDef> defs) {
         return compose(generation, defs, Map.of());
     }
@@ -57,6 +65,7 @@ public final class RegistryManager {
         Registry next = Registry.compose(generation, defs, handlers);
         next.automationHook = automationHook;
         next.trackHook = trackHook;
+        next.busHook = busHook;
         return next;
     }
 

@@ -1,6 +1,8 @@
 package jodoo.core.bus;
 
 import jodoo.core.expr.Values;
+import jodoo.core.meta.BusNotificationHook;
+import jodoo.core.meta.CallContext;
 import jodoo.core.meta.Registry;
 import jodoo.core.orm.Env;
 import jodoo.core.store.Json;
@@ -23,9 +25,13 @@ import java.util.function.Consumer;
  * Persistence uses an internal root {@link Env} while every channel access is
  * explicitly authorized against the caller uid.
  */
-public final class BusService {
+public final class BusService implements BusNotificationHook {
     public static final String DATABASE_CHANNEL = "database";
     public static final int MAX_POLL_LIMIT = 1000;
+    private static final int MAX_WRITE_IDS = 1000;
+    private static final int MAX_WRITE_FIELDS = 64;
+    private static final int MAX_FOLLOWERS = 100;
+    private static final int MAX_TEXT = 256;
 
     /** One notification record delivered to subscribers. */
     public record BusMessage(int id, String channel, String message) {
@@ -221,5 +227,75 @@ public final class BusService {
         long max = 0;
         for (int id : store.ids(BusDefs.BUS)) if (id > max) max = id;
         return max;
+    }
+
+    @Override public String busModel() { return BusDefs.BUS; }
+
+    /**
+     * R30 automatic record-update trigger: posts one {@code record_update}
+     * notification to the writer's user channel for each Env.write.
+     */
+    @Override
+    public List<Integer> onWrite(CallContext ctx, String model, List<Integer> ids, Set<String> fields)
+            throws Exception {
+        if (model == null || BusDefs.BUS.equals(model) || ids == null || ids.isEmpty())
+            return List.of();
+        Env env = Env.of(ctx);
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("kind", "record_update");
+        payload.put("res_model", model);
+        payload.put("res_ids", ids.stream().limit(MAX_WRITE_IDS).toList());
+        payload.put("fields", fields.stream().limit(MAX_WRITE_FIELDS).sorted().toList());
+        return List.of(sendMessage(env, userChannel(env.uid), Json.stringify(payload)).id());
+    }
+
+    /**
+     * R30 mail.thread <-> bus router binding: posts chatter metadata to the
+     * author's user channel and to active follower partner channels. Chatter
+     * bodies are never copied into bus notifications.
+     */
+    @Override
+    public List<Integer> onChatterMessage(CallContext ctx, String model, int id,
+                                          Map<String, Object> message) throws Exception {
+        if (model == null || message == null || BusDefs.BUS.equals(model)) return List.of();
+        Env env = Env.of(ctx);
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("kind", "record_update");
+        payload.put("res_model", model);
+        payload.put("res_ids", List.of(id));
+        if (message.get("message_type") != null)
+            payload.put("message_type", truncate(String.valueOf(message.get("message_type"))));
+        if (message.get("tracked_field") != null)
+            payload.put("tracked_field", truncate(String.valueOf(message.get("tracked_field"))));
+        if (message.get("subject") != null)
+            payload.put("subject", truncate(String.valueOf(message.get("subject"))));
+        String json = Json.stringify(payload);
+        List<Integer> created = new ArrayList<>();
+        created.add(sendMessage(env, userChannel(env.uid), json).id());
+        if (store.ids("mail.followers") != null) {
+            Set<Integer> partners = new LinkedHashSet<>();
+            int selfPartner = partnerOf(env.uid);
+            for (int fid : store.ids("mail.followers")) {
+                if (partners.size() >= MAX_FOLLOWERS) break;
+                Map<String, Object> row = store.get("mail.followers", fid);
+                if (row == null || !model.equals(row.get("res_model"))) continue;
+                Object rid = row.get("res_id");
+                if (!(rid instanceof Number n) || n.intValue() != id) continue;
+                if (!Values.bool(row.get("active"))) continue;
+                Object p = row.get("partner_id");
+                if (p instanceof Number pn && pn.intValue() > 0 && pn.intValue() != selfPartner)
+                    partners.add(pn.intValue());
+            }
+            Env root = root();
+            for (int partner : partners) {
+                try { created.add(sendMessage(root, partnerChannel(partner), json).id()); }
+                catch (RuntimeException ignored) { }
+            }
+        }
+        return created;
+    }
+
+    private static String truncate(String s) {
+        return s.length() > MAX_TEXT ? s.substring(0, MAX_TEXT) : s;
     }
 }
