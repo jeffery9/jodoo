@@ -26,6 +26,19 @@ Feature: JDBC prefix-domain query pushdown
     Then the candidate SQL has no LIMIT clause
     And the selected rows match an in-memory store
 
+  Scenario: Record-rule predicates narrow the candidate SQL without weakening enforcement
+    Given a JDBC store with a record rule on qty
+    When a restricted user searches with a domain, an order and a limit
+    Then the candidate SQL contains the bound rule predicate and no LIMIT clause
+    And no whole-model row scan is executed
+    And the results match an in-memory store with the same rule
+
+  Scenario: A disjunction exceeding the branch budget widens without pushing LIMIT
+    Given a JDBC store with 40 items and 40 disjunctive equality branches
+    When I search with an order and a limit
+    Then the candidate SQL has no LIMIT clause
+    And the results match an in-memory store
+
   Scenario: LIKE and ILIKE predicates are pushed into bound JSONB WHERE clauses
     Given a JDBC store with 40 items carrying text names
     When I search with like, ilike, not like and escaped wildcard domains

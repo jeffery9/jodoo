@@ -1084,9 +1084,15 @@ public final class Env implements Reader, CallContext {
     private CandidateResult candidateRows(String model, List<Object> eff,
                                           List<Object> rule, Query q, boolean allowPaging) {
         Store.CandidateSpec spec = Domain.candidateSpec(sudo(), model, eff);
+        if (spec != null && !rule.isEmpty()) {
+            Store.CandidateSpec ruleSpec = Domain.candidateSpec(sudo(), model, rule);
+            spec = Domain.andSpecs(spec, ruleSpec);
+        }
         if (spec != null) {
             List<Store.OrderBy> order = pushdownOrder(model, q);
             boolean exact = spec.exact() && order.size() == q.orderTerms().size();
+            // Record rules are always evaluated again in Java; keep LIMIT off when
+            // rules apply so an unexpected rule domain can never drop visible rows.
             Integer limit = allowPaging && exact && rule.isEmpty() ? q.limit : null;
             Integer offset = limit != null ? q.offset : null;
             List<Integer> pushed = store.candidateIds(model, spec, order, limit, offset);

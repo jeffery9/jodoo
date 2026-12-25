@@ -324,18 +324,19 @@ public final class Domain {
     }
 
     /**
-     * Extracts top-level AND conjuncts of a prefix domain for parameterised SQL
-     * candidate pushdown. Only stored local fields with scalar expected values are
-     * converted; OR, NOT, dot paths, hierarchy operators and unsupported leaves
-     * widen the candidate set by setting {@code exact=false}. Invalid domains return
-     * {@code null} so the caller's normal {@link #compile} reports the error.
+     * Extracts a bounded DNF of AND branches from a prefix domain (AND/OR/NOT) for
+     * parameterised SQL candidate pushdown. Only stored local fields with scalar
+     * expected values are converted; NOT, dot paths, hierarchy operators and
+     * unsupported leaves widen the candidate set by setting {@code exact=false},
+     * as does exceeding the branch budget. Invalid domains return {@code null} so
+     * the caller's normal {@link #compile} reports the error.
      */
     public static Store.CandidateSpec candidateSpec(Reader env, String model, List<Object> tokens) {
         if (tokens == null || tokens.isEmpty())
             return new Store.CandidateSpec(List.of(), true);
         try {
             SpecRes res = parseCandidateSpec(env, model, tokens, 0);
-            boolean exact = res.exact && res.next == tokens.size();
+            boolean exact = res.exact && res.next == tokens.size() && !widening(res.branches);
             List<List<Store.Leaf>> branches = res.branches;
             List<Store.Leaf> conjuncts = branches.size() == 1 ? branches.get(0) : List.of();
             return new Store.CandidateSpec(conjuncts, exact, branches);
@@ -345,8 +346,26 @@ public final class Domain {
     }
 
     private static final int MAX_CANDIDATE_BRANCHES = 32;
+    private static final List<List<Store.Leaf>> WIDEN = List.of(List.of());
 
     private record SpecRes(List<List<Store.Leaf>> branches, boolean exact, int next) {}
+
+    private static boolean widening(List<List<Store.Leaf>> branches) {
+        return branches.size() == 1 && branches.get(0).isEmpty();
+    }
+
+    /**
+     * Conjoins candidate specs, e.g. a user domain with an implicit record rule.
+     * Either spec may widen the candidate set; exactness is preserved only when
+     * both sides are exact and the DNF stayed within the branch budget.
+     */
+    public static Store.CandidateSpec andSpecs(Store.CandidateSpec a, Store.CandidateSpec b) {
+        if (a == null || b == null) return null;
+        List<List<Store.Leaf>> branches = andBranches(a.branches(), b.branches());
+        boolean exact = a.exact() && b.exact() && !widening(branches);
+        return new Store.CandidateSpec(
+                branches.size() == 1 ? branches.get(0) : List.of(), exact, branches);
+    }
 
     private static List<List<Store.Leaf>> andBranches(List<List<Store.Leaf>> a,
                                                        List<List<Store.Leaf>> b) {
@@ -359,18 +378,18 @@ public final class Domain {
                 merged.addAll(y);
                 out.add(List.copyOf(merged));
             }
-            if (out.size() > MAX_CANDIDATE_BRANCHES) return List.of(List.of());
+            if (out.size() > MAX_CANDIDATE_BRANCHES) return WIDEN;
         }
         return out;
     }
 
     private static List<List<Store.Leaf>> orBranches(List<List<Store.Leaf>> a,
                                                       List<List<Store.Leaf>> b) {
-        for (List<Store.Leaf> x : a) if (x.isEmpty()) return List.of(List.of());
-        for (List<Store.Leaf> y : b) if (y.isEmpty()) return List.of(List.of());
+        for (List<Store.Leaf> x : a) if (x.isEmpty()) return WIDEN;
+        for (List<Store.Leaf> y : b) if (y.isEmpty()) return WIDEN;
         List<List<Store.Leaf>> out = new ArrayList<>(a);
         out.addAll(b);
-        return out.size() > MAX_CANDIDATE_BRANCHES ? List.of(List.of()) : out;
+        return out.size() > MAX_CANDIDATE_BRANCHES ? WIDEN : out;
     }
 
     private static SpecRes parseCandidateSpec(Reader env, String model, List<Object> t, int pos) {
@@ -381,7 +400,7 @@ public final class Domain {
         while (next < t.size()) {
             SpecRes more = parseCandidateTerm(env, model, t, next);
             branches = andBranches(branches, more.branches);
-            exact &= more.exact;
+            exact &= more.exact && !widening(branches);
             next = more.next;
         }
         return new SpecRes(branches, exact, next);
@@ -393,21 +412,23 @@ public final class Domain {
         if ("&".equals(head)) {
             SpecRes a = parseCandidateTerm(env, model, t, pos + 1);
             SpecRes b = parseCandidateTerm(env, model, t, a.next);
-            return new SpecRes(andBranches(a.branches, b.branches), a.exact && b.exact, b.next);
+            List<List<Store.Leaf>> branches = andBranches(a.branches, b.branches);
+            return new SpecRes(branches, a.exact && b.exact && !widening(branches), b.next);
         }
         if ("|".equals(head)) {
             SpecRes a = parseCandidateTerm(env, model, t, pos + 1);
             SpecRes b = parseCandidateTerm(env, model, t, a.next);
-            return new SpecRes(orBranches(a.branches, b.branches), a.exact && b.exact, b.next);
+            List<List<Store.Leaf>> branches = orBranches(a.branches, b.branches);
+            return new SpecRes(branches, a.exact && b.exact && !widening(branches), b.next);
         }
         if ("!".equals(head))
-            return new SpecRes(List.of(List.of()), false, skip(t, pos));
+            return new SpecRes(WIDEN, false, skip(t, pos));
         if (!(head instanceof Collection<?> leaf) || leaf.size() != 3)
             throw new IllegalArgumentException("invalid domain term: " + head);
         Object[] arr = leaf.toArray();
         Store.Leaf converted = candidateLeaf(env, model,
                 String.valueOf(arr[0]), String.valueOf(arr[1]), arr[2]);
-        return new SpecRes(converted == null ? List.of(List.of()) : List.of(List.of(converted)),
+        return new SpecRes(converted == null ? WIDEN : List.of(List.of(converted)),
                 converted != null && converted.exact(), pos + 1);
     }
 

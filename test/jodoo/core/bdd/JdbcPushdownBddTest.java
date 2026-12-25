@@ -1,5 +1,10 @@
 package jodoo.core.bdd;
 
+import jodoo.core.http.RegistryPresets;
+import jodoo.core.ir.AclDefs;
+import jodoo.core.ir.AclService;
+import jodoo.core.meta.MetaAdmin;
+import jodoo.core.orm.EnvRecordOps;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.Query;
@@ -201,6 +206,78 @@ public class JdbcPushdownBddTest {
                 isTrue("no whole-model row scan", db.calls().stream().noneMatch(c ->
                         c.sql().startsWith("SELECT id, data FROM jodoo_record WHERE model=? ORDER BY id")));
             }
+        }
+    }
+
+    @Test("Given a JDBC store with a record rule on qty; when a restricted user searches with a domain, an order and a limit; then the candidate SQL contains the bound rule predicate and no LIMIT clause, no whole-model row scan is executed, and the results match an in-memory store with the same rule")
+    public void recordRulePredicatesNarrowCandidateSql() throws Exception {
+        RegistryManager mgr = RegistryPresets.withResModels(Fixtures.tinyModels());
+        String url = FakeJdbc.url("pushdown-rule");
+        FakeJdbc.Database db = FakeJdbc.db(url);
+        try (ConnectionPool pool = new ConnectionPool(url, "", "",
+                PoolConfig.builder().minIdle(1).maxSize(3).evictionPeriodMs(0).build())) {
+            MemoryStore memStore = new MemoryStore();
+            JdbcStore jdbcStore = new JdbcStore(pool);
+            new MetaAdmin(mgr, memStore, EnvRecordOps.factory(mgr, memStore));
+            new MetaAdmin(mgr, jdbcStore, EnvRecordOps.factory(mgr, jdbcStore));
+            Env mem = Env.bootstrap(mgr.current(), memStore);
+            Env jdbc = Env.bootstrap(mgr.current(), jdbcStore);
+            seed("pushdown-rule", mem);
+            seed("pushdown-rule", jdbc);
+
+            int modelId = BddSupport.modelId(jdbc, "t.item");
+            for (Env root : List.of(mem, jdbc)) {
+                root.create(AclDefs.IR_MODEL_ACCESS, Map.of("name", "item read",
+                        "model_id", modelId, "perm_read", true));
+                root.create(AclDefs.IR_RULE, Map.of("name", "qty >= 5",
+                        "model_id", modelId, "domain_force", "[['qty','>=',5]]",
+                        "perm_read", true));
+            }
+            AclService acl = new AclService();
+            Env userMem = new Env(mgr.current(), memStore, 42).withAcl(acl);
+            Env userJdbc = new Env(mgr.current(), jdbcStore, 42).withAcl(acl);
+
+            Query q = Query.of()
+                    .domain(List.of(List.of("name", "=", "Item-1")))
+                    .order("qty desc").limit(3);
+            db.calls().clear();
+            eq("rule-filtered page matches memory",
+                    userJdbc.searchRead("t.item", q, List.of("name", "qty")),
+                    userMem.searchRead("t.item", q, List.of("name", "qty")));
+            List<FakeJdbc.SqlCall> queries = candidates(db);
+            size(queries, 1);
+            isTrue("rule predicate narrows candidate SQL without LIMIT",
+                    queries.get(0).sql().contains("CASE jsonb_typeof")
+                            && !queries.get(0).sql().contains("LIMIT ?"));
+            isTrue("no whole-model row scan", db.calls().stream().noneMatch(c ->
+                    c.sql().startsWith("SELECT id, data FROM jodoo_record WHERE model=? ORDER BY id")));
+        }
+    }
+
+    @Test("Given a JDBC store with 40 items and 40 disjunctive equality branches; when I search with an order and a limit; then the candidate SQL has no LIMIT clause and the results match an in-memory store")
+    public void branchBudgetWidensWithoutLimitPushdown() throws Exception {
+        RegistryManager mgr = manager();
+        String url = FakeJdbc.url("pushdown-budget");
+        FakeJdbc.Database db = FakeJdbc.db(url);
+        try (ConnectionPool pool = new ConnectionPool(url, "", "",
+                PoolConfig.builder().minIdle(1).maxSize(3).evictionPeriodMs(0).build())) {
+            Env mem = Env.bootstrap(mgr.current(), new MemoryStore());
+            Env jdbc = Env.bootstrap(mgr.current(), new JdbcStore(pool));
+            seed("pushdown-budget", mem);
+            seed("pushdown-budget", jdbc);
+
+            List<Object> domain = new ArrayList<>();
+            for (int i = 0; i < 39; i++) domain.add("|");
+            for (int i = 0; i < 40; i++)
+                domain.add(List.of("name", "=", "Item-" + (i % 8)));
+            Query q = Query.of().domain(domain).order("qty desc, name asc").limit(5);
+            db.calls().clear();
+            eq("budget-widened page matches memory",
+                    jdbc.searchRead("t.item", q, List.of("name", "qty")),
+                    mem.searchRead("t.item", q, List.of("name", "qty")));
+            List<FakeJdbc.SqlCall> queries = candidates(db);
+            size(queries, 1);
+            isTrue("branch budget overflow never pushes LIMIT", !queries.get(0).sql().contains("LIMIT ?"));
         }
     }
 
