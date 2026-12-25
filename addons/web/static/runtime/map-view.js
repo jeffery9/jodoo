@@ -1,7 +1,9 @@
 (function () {
   "use strict";
   const runtime = window.jodooRuntime = window.jodooRuntime || {};
-  const escapeHtml = runtime.escapeHtml || ((v) => String(v == null ? "" : v));
+  const escapeHtml = runtime.escapeHtml || ((v) => String(v == null ? "" : v)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;"));
 
   /** Controlled tile-source allowlist; no external URL is used by default. */
   const TILE_SOURCES = Object.freeze({

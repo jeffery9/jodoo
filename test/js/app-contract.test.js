@@ -1,6 +1,9 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
 const { readAsset, SDK_ORDER, RUNTIME_ORDER } = require("./helpers");
 const { createHarness } = require("./dom-harness");
 
@@ -132,4 +135,31 @@ test("escapeHtml neutralises markup payloads and fallback links reject dangerous
   assert.ok(!notice.includes("<img"), "fallback reason must be escaped text");
   const safeNotice = runtime.fallbackNoticeHtml("chrome.navbar", "missing", "/web");
   assert.ok(safeNotice.includes('href="/web"'), "relative fallback handoff links stay allowed");
+});
+
+test("widgets and map-view escape hostile values when loaded without component.js", () => {
+  const sandbox = { window: {} };
+  const registered = Object.create(null);
+  sandbox.window.jodooRuntime = {
+    widgetRegistry: {
+      add(name, widget) { registered[name] = widget; },
+      find(type) { return registered[type] || null; },
+      get(name) { return registered[name] || null; }
+    },
+    formatterRegistry: { add() {}, find() { return null; } },
+    viewRegistry: { add() {} },
+    ViewComponent: class {}
+  };
+  vm.createContext(sandbox);
+  const root = path.resolve(__dirname, "../..");
+  for (const name of ["widgets", "map-view"])
+    vm.runInContext(fs.readFileSync(path.join(root, "addons/web/static/runtime", name + ".js"), "utf8"),
+      sandbox, { filename: name + ".js" });
+  const payload = '"><img src=x onerror=alert(1)>';
+  const charHtml = sandbox.window.jodooRuntime.widgets.html("name", { type: "char" }, payload);
+  const geoHtml = registered.geometry.html("loc", {}, payload);
+  for (const html of [charHtml, geoHtml]) {
+    assert.ok(!html.includes("<img") && !html.includes('"><img') && !html.includes("<script"));
+    assert.ok(html.includes("&lt;img") && html.includes("&quot;"));
+  }
 });
