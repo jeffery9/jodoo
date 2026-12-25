@@ -467,14 +467,33 @@ public final class Domain {
                 converted != null && converted.exact(), pos + 1);
     }
 
+    private static final int MAX_DOT_HOPS = 3;
+
     private static Store.Leaf candidateLeaf(Reader env, String model,
                                             String field, String op, Object expected) {
-        if (field.indexOf('.') >= 0 || "id".equals(field)) return null;
+        if ("id".equals(field)) return null;
+        if (field.indexOf('.') >= 0)
+            return dotPathCandidate(env, model, field, op, expected);
         Model m = env.model(model);
         FieldDef f = m == null ? null : m.fields.get(field);
         boolean simpleLocal = f != null && !f.type.isRelational()
                 && (m.proxyOf(field) == null) && (f.compute == null || f.store);
         if (!simpleLocal) return null;
+        Store.Leaf scalar = scalarLeaf(field, op, expected);
+        if (scalar != null) return scalar;
+        return switch (op) {
+            case "geo_intersects", "geo_within", "geo_contains",
+                    "geo_distance_lt", "geo_distance_less",
+                    "geo_distance_gt", "geo_distance_greater" -> {
+                if (f == null || f.type != FieldType.GEOMETRY) yield null;
+                yield spatialCandidate(f, op, expected);
+            }
+            default -> null;
+        };
+    }
+
+    /** Converts a scalar operator on a stored local field into a candidate leaf. */
+    private static Store.Leaf scalarLeaf(String field, String op, Object expected) {
         return switch (op) {
             case "=", "==", "!=", "<>", ">", ">=", "<", "<=" ->
                     scalar(expected) ? new Store.Leaf(field, op, expected) : null;
@@ -493,14 +512,46 @@ public final class Domain {
                     // Locale-dependent LOWER in PostgreSQL may differ from Java Locale.ROOT,
                     // so SQL LIKE is a narrowing filter but never drives LIMIT/OFFSET pushdown.
                     ? new Store.Leaf(field, op, p.toString(), false) : null;
-            case "geo_intersects", "geo_within", "geo_contains",
-                    "geo_distance_lt", "geo_distance_less",
-                    "geo_distance_gt", "geo_distance_greater" -> {
-                if (f == null || f.type != FieldType.GEOMETRY) yield null;
-                yield spatialCandidate(f, op, expected);
-            }
             default -> null;
         };
+    }
+
+    /**
+     * Correlated-subquery candidate for a dotted path over stored {@code many2one}
+     * hops, e.g. {@code ('partner_id.country_id.name', '=', 'BE')}. Each hop is
+     * bound to its declared comodel; only stored local fields are followed, and
+     * the leaf is always marked {@code exact=false} so LIMIT/OFFSET is never pushed.
+     */
+    private static Store.Leaf dotPathCandidate(Reader env, String model,
+                                               String field, String op, Object expected) {
+        String[] parts = field.split("\\.", -1);
+        if (parts.length < 2 || parts.length - 1 > MAX_DOT_HOPS) return null;
+        for (String part : parts) if (part == null || part.isBlank()) return null;
+        List<String> path = new ArrayList<>();
+        List<String> comodels = new ArrayList<>();
+        Model current = env.model(model);
+        if (current == null) return null;
+        for (int i = 0; i < parts.length - 1; i++) {
+            String hop = parts[i];
+            FieldDef hf = current.fields.get(hop);
+            if (hf == null || hf.type != FieldType.MANY2ONE || hf.comodel == null
+                    || (hf.compute != null && !hf.store) || current.proxyOf(hop) != null)
+                return null;
+            Model next = env.model(hf.comodel);
+            if (next == null) return null;
+            path.add(hop);
+            comodels.add(hf.comodel);
+            current = next;
+        }
+        String leafField = parts[parts.length - 1];
+        FieldDef f = current.fields.get(leafField);
+        if (f == null || f.type.isRelational() || "id".equals(leafField)
+                || (f.compute != null && !f.store) || current.proxyOf(leafField) != null)
+            return null;
+        Store.Leaf scalar = scalarLeaf(leafField, op, expected);
+        return scalar == null ? null
+                : new Store.Leaf(scalar.field(), scalar.op(), scalar.expected(),
+                        false, List.copyOf(path), List.copyOf(comodels));
     }
 
     /** Bounding-box candidate for a spatial leaf; never exact enough to drive LIMIT pushdown. */

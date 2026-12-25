@@ -110,8 +110,15 @@ public interface Store {
     }
 
     /** One conjunct leaf of a prefix domain, safe for parameterised candidate pushdown. */
-    record Leaf(String field, String op, Object expected, boolean exact) {
-        public Leaf(String field, String op, Object expected) { this(field, op, expected, true); }
+    record Leaf(String field, String op, Object expected, boolean exact,
+                List<String> path, List<String> comodels) {
+        public Leaf(String field, String op, Object expected) {
+            this(field, op, expected, true, List.of(), List.of());
+        }
+        public Leaf(String field, String op, Object expected, boolean exact) {
+            this(field, op, expected, exact, List.of(), List.of());
+        }
+        public boolean local() { return path.isEmpty(); }
     }
 
     /**

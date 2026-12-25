@@ -432,7 +432,7 @@ public final class FakeJdbc {
         for (Map.Entry<Integer, String> e : table.entrySet()) {
             Map<String, Object> row = jodoo.core.store.Json.object(e.getValue());
             if (!where.isEmpty()) {
-                Expr expr = new Expr(where, params, 1, row);
+                Expr expr = new Expr(where, params, 1, row, db, tx, Map.of(), "data::jsonb");
                 if (!(expr.parseOr() && expr.p >= expr.s.length())) continue;
             }
             rows.add(Map.entry(e.getKey(), row));
@@ -555,10 +555,20 @@ public final class FakeJdbc {
         final String s;
         final Object[] params;
         final Map<String, Object> row;
+        final Database db;
+        final TxState tx;
+        final Map<String, Map<String, Object>> aliases;
+        final String col;
         int p, pi;
 
         Expr(String s, Object[] params, int pi, Map<String, Object> row) {
+            this(s, params, pi, row, null, null, Map.of(), "data::jsonb");
+        }
+
+        Expr(String s, Object[] params, int pi, Map<String, Object> row, Database db,
+             TxState tx, Map<String, Map<String, Object>> aliases, String col) {
             this.s = s; this.params = params; this.pi = pi; this.row = row;
+            this.db = db; this.tx = tx; this.aliases = aliases; this.col = col;
         }
 
         void ws() { while (p < s.length() && Character.isWhitespace(s.charAt(p))) p++; }
@@ -589,6 +599,15 @@ public final class FakeJdbc {
             String out = s.substring(p + 1, end);
             p = end + 1;
             return out;
+        }
+
+        static int matchingClose(String s, int open) {
+            int depth = 0;
+            for (int i = open; i < s.length(); i++) {
+                if (s.charAt(i) == '(') depth++;
+                else if (s.charAt(i) == ')' && --depth == 0) return i;
+            }
+            throw new IllegalStateException("unclosed EXISTS in " + s);
         }
 
         boolean atGroupEnd() {
@@ -628,24 +647,69 @@ public final class FakeJdbc {
         }
         boolean parseAtom() {
             ws();
+            if (eat("EXISTS (SELECT 1 FROM jodoo_record ")) {
+                int aliasStart = p;
+                while (p < s.length() && s.charAt(p) != ' ') p++;
+                String alias = s.substring(aliasStart, p);
+                if (!alias.matches("r[1-9][0-9]*"))
+                    throw new IllegalStateException("invalid EXISTS alias: " + alias);
+                if (!eat("WHERE " + alias + ".model = "))
+                    throw new IllegalStateException("expected correlated model in " + s);
+                String model = str(param());
+                if (!eat("AND " + alias + ".id::text = ("))
+                    throw new IllegalStateException("expected correlated id in " + s);
+                int arrowAt = s.indexOf(" ->> ?) AND ", p);
+                if (arrowAt < 0) throw new IllegalStateException("expected hop field in " + s);
+                String sourceCol = s.substring(p, arrowAt);
+                p = arrowAt + " ->> ".length();
+                String hopField = str(param());
+                eat(") AND");
+                int openParen = aliasStart - "SELECT 1 FROM jodoo_record (".length();
+                int close = matchingClose(s, openParen);
+                String inner = s.substring(p, close);
+                p = close + 1;
+                String sourceAlias = sourceCol.endsWith(".data::jsonb")
+                        ? sourceCol.substring(0, sourceCol.length() - ".data::jsonb".length()) : "";
+                Map<String, Object> sourceRow = sourceAlias.isEmpty()
+                        ? row : aliases.getOrDefault(sourceAlias, row);
+                Object hopVal = sourceRow.get(hopField);
+                if (hopVal == null) return false;
+                String idText = hopVal instanceof Number n ? Long.toString(n.longValue())
+                        : textValue(hopVal);
+                Map<String, Object> targetRow = null;
+                for (Map.Entry<Integer, String> e : visibleTable(db, tx, model).entrySet()) {
+                    if (String.valueOf(e.getKey()).equals(idText)) {
+                        targetRow = jodoo.core.store.Json.object(e.getValue());
+                        break;
+                    }
+                }
+                if (targetRow == null) return false;
+                Map<String, Map<String, Object>> nextAliases = new java.util.LinkedHashMap<>(aliases);
+                nextAliases.put(alias, targetRow);
+                Expr nested = new Expr(inner, params, pi, targetRow, db, tx, nextAliases,
+                        alias + ".data::jsonb");
+                boolean ok = nested.parseOr() && nested.p >= nested.s.length();
+                pi = nested.pi;
+                return ok;
+            }
             if (s.startsWith("1=1", p)) { p += 3; return true; }
             if (s.startsWith("1=0", p)) { p += 3; return false; }
             boolean insensitive = eat("LOWER(");
-            String typeof = "jsonb_typeof(data::jsonb -> ";
+            String typeof = "jsonb_typeof(" + col + " -> ";
             if (s.startsWith(typeof, p)) {
                 p += typeof.length();
                 String field = str(param());
                 eat(") = ");
                 return quoted().equals(jsonType(row.get(field)));
             }
-            String notNull = "data::jsonb -> ";
+            String notNull = col + " -> ";
             if (s.startsWith(notNull, p)) {
                 p += notNull.length();
                 String field = str(param());
                 if (eat(") IS NULL")) return row.get(field) == null;
                 if (eat(") IS NOT NULL")) return row.get(field) != null;
             }
-            String boolBranch = "CASE WHEN (data::jsonb ->> ";
+            String boolBranch = "CASE WHEN (" + col + " ->> ";
             if (s.startsWith(boolBranch, p)) {
                 p += boolBranch.length();
                 String field = str(param());
@@ -656,7 +720,7 @@ public final class FakeJdbc {
                 if (!"boolean".equals(jsonType(v))) return false;
                 return compareNum(Boolean.TRUE.equals(v) ? 1.0 : 0.0, op, expected);
             }
-            String cast = "regexp_replace(data::jsonb ->> ";
+            String cast = "regexp_replace(" + col + " ->> ";
             if (s.startsWith(cast, p)) {
                 p += cast.length();
                 String field = str(param());
@@ -671,25 +735,25 @@ public final class FakeJdbc {
                         .matcher(text).find()) return false;
                 return compareNum(Double.parseDouble(text.replaceAll("[dDfF]$", "")), op, expected);
             }
-            String numExpr = "CASE jsonb_typeof(data::jsonb -> ";
+            String numExpr = "CASE jsonb_typeof(" + col + " -> ";
             if (s.startsWith(numExpr, p)) {
                 p += numExpr.length();
                 param(); // JSONB field for the outer type switch
                 eat(") WHEN 'number' THEN (");
-                eat("data::jsonb ->> "); param();
+                eat(col + " ->> "); param();
                 eat(")::double precision WHEN 'boolean' THEN CASE WHEN (");
-                eat("data::jsonb ->> "); param();
+                eat(col + " ->> "); param();
                 eat(") = 'true' THEN 1.0 ELSE 0.0 END WHEN 'string' THEN CASE WHEN (");
-                eat("data::jsonb ->> "); param();
+                eat(col + " ->> "); param();
                 eat(") ~ "); param(); // numeric regex pattern
                 eat("THEN regexp_replace(");
-                eat("data::jsonb ->> "); String field = str(param());
+                eat(col + " ->> "); String field = str(param());
                 eat(", '[dDfF]$', '')::double precision ELSE 0.0 END ELSE 0.0 END)");
                 String op = op();
                 double expected = jodoo.core.expr.Values.num(param());
                 return compareNum(jodoo.core.expr.Values.num(row.get(field)), op, expected);
             }
-            String arrow = "data::jsonb ->> ";
+            String arrow = col + " ->> ";
             if (s.startsWith(arrow, p)) {
                 p += arrow.length();
                 String field = str(param());

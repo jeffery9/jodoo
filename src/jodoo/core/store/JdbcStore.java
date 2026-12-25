@@ -584,7 +584,7 @@ public final class JdbcStore implements Store {
         String dir = term.desc() ? "DESC" : "ASC";
         if (term.numeric()) {
             params.add(term.field());
-            String expr = numExprSql(term.field(), params);
+            String expr = numExprSql(term.field(), params, "data::jsonb");
             return "(CASE WHEN (data::jsonb -> ?) IS NULL THEN NULL ELSE "
                     + expr + " END) " + dir + " NULLS LAST";
         }
@@ -593,32 +593,74 @@ public final class JdbcStore implements Store {
     }
 
     private static PredicateSql leafPredicate(Store.Leaf leaf) {
+        if (leaf.path() != null && !leaf.path().isEmpty()) return dotPathPredicate(leaf);
         String field = leaf.field();
-        String op = leaf.op();
-        Object expected = leaf.expected();
         if (!validField(field)) return null;
-        if ("always".equals(op)) return new PredicateSql("1=1", List.of());
-        if ("geo_bbox".equals(op)) {
-            jodoo.core.geo.GeoGeometry.Bbox b = jodoo.core.geo.GeoGeometry.Bbox.from(expected);
-            String p = field + "__";
-            String where = "((data::jsonb -> ?) IS NULL OR ("
-                    + "(data::jsonb ->> ?)::double precision <= ? AND "
-                    + "(data::jsonb ->> ?)::double precision <= ? AND "
-                    + "(data::jsonb ->> ?)::double precision >= ? AND "
-                    + "(data::jsonb ->> ?)::double precision >= ?))";
-            List<Object> params = new ArrayList<>();
-            params.add(p + "minx");
-            params.add(p + "minx"); params.add(b.maxX());
-            params.add(p + "miny"); params.add(b.maxY());
-            params.add(p + "maxx"); params.add(b.minX());
-            params.add(p + "maxy"); params.add(b.minY());
-            return new PredicateSql(where, params);
+        if ("geo_bbox".equals(leaf.op())) {
+            return geoBboxPredicate(field, leaf.expected());
         }
+        return leafPredicate(field, leaf.op(), leaf.expected(), "data::jsonb");
+    }
+
+    /**
+     * Correlated EXISTS subqueries over stored many2one hops. Parameters are all
+     * bound; no model, field or user value is concatenated into SQL.
+     */
+    private static PredicateSql dotPathPredicate(Store.Leaf leaf) {
+        List<String> path = leaf.path();
+        List<String> comodels = leaf.comodels();
+        if (path.isEmpty() || path.size() > 3 || comodels == null || comodels.size() != path.size())
+            return null;
+        if (!validField(leaf.field())) return null;
+        for (String hop : path) if (!validField(hop)) return null;
+        for (String model : comodels)
+            if (model == null || !model.matches("[a-z][a-z0-9_.]*")) return null;
+        StringBuilder where = new StringBuilder();
+        List<Object> params = new ArrayList<>();
+        String col = "data::jsonb";
+        for (int i = 0; i < path.size(); i++) {
+            String alias = "r" + (i + 1);
+            where.append("EXISTS (SELECT 1 FROM jodoo_record ").append(alias)
+                    .append(" WHERE ").append(alias).append(".model = ? AND ")
+                    .append(alias).append(".id::text = (").append(col).append(" ->> ?) AND ");
+            params.add(comodels.get(i));
+            params.add(path.get(i));
+            col = alias + ".data::jsonb";
+        }
+        PredicateSql inner = leafPredicate(leaf.field(), leaf.op(), leaf.expected(), col);
+        if (inner == null) return null;
+        where.append(inner.where());
+        for (int i = 0; i < path.size(); i++) where.append(')');
+        params.addAll(inner.params());
+        return new PredicateSql(where.toString(), params);
+    }
+
+    private static PredicateSql geoBboxPredicate(String field, Object expected) {
+        jodoo.core.geo.GeoGeometry.Bbox b = jodoo.core.geo.GeoGeometry.Bbox.from(expected);
+        String p = field + "__";
+        String where = "((data::jsonb -> ?) IS NULL OR ("
+                + "(data::jsonb ->> ?)::double precision <= ? AND "
+                + "(data::jsonb ->> ?)::double precision <= ? AND "
+                + "(data::jsonb ->> ?)::double precision >= ? AND "
+                + "(data::jsonb ->> ?)::double precision >= ?))";
+        List<Object> params = new ArrayList<>();
+        params.add(p + "minx");
+        params.add(p + "minx"); params.add(b.maxX());
+        params.add(p + "miny"); params.add(b.maxY());
+        params.add(p + "maxx"); params.add(b.minX());
+        params.add(p + "maxy"); params.add(b.minY());
+        return new PredicateSql(where, params);
+    }
+
+    /** Compiles a scalar candidate leaf against the given JSONB column expression. */
+    private static PredicateSql leafPredicate(String field, String op,
+                                              Object expected, String col) {
+        if ("always".equals(op)) return new PredicateSql("1=1", List.of());
         if ("=".equals(op) || "==".equals(op)) {
-            return eqSql(field, Store.indexKey(expected));
+            return eqSql(field, Store.indexKey(expected), col);
         }
         if ("!=".equals(op) || "<>".equals(op)) {
-            PredicateSql eq = eqSql(field, Store.indexKey(expected));
+            PredicateSql eq = eqSql(field, Store.indexKey(expected), col);
             return eq == null ? null : new PredicateSql("NOT (" + eq.where + ")", eq.params);
         }
         if ("in".equals(op) || "not in".equals(op)) {
@@ -629,7 +671,7 @@ public final class JdbcStore implements Store {
             List<Object> params = new ArrayList<>();
             boolean first = true;
             for (Object key : canonical) {
-                PredicateSql eq = eqSql(field, key);
+                PredicateSql eq = eqSql(field, key, col);
                 if (eq == null) return null;
                 if (!first) where.append(" OR ");
                 first = false;
@@ -644,9 +686,9 @@ public final class JdbcStore implements Store {
             if (!(expected instanceof Number n) || !Double.isFinite(n.doubleValue())) return null;
             List<Object> params = new ArrayList<>();
             params.add(field);
-            String expr = numExprSql(field, params);
+            String expr = numExprSql(field, params, col);
             params.add(n.doubleValue());
-            return new PredicateSql("((data::jsonb -> ?) IS NOT NULL AND ("
+            return new PredicateSql("((" + col + " -> ?) IS NOT NULL AND ("
                     + expr + " " + op + " ?))", params);
         }
         if ("like".equals(op) || "ilike".equals(op)
@@ -668,7 +710,7 @@ public final class JdbcStore implements Store {
                 else sqlPattern.append(c);
             }
             if (!wildcards) sqlPattern.append('%');
-            String textExpr = insensitive ? "LOWER(data::jsonb ->> ?)" : "data::jsonb ->> ?";
+            String textExpr = insensitive ? "LOWER(" + col + " ->> ?)" : col + " ->> ?";
             List<Object> params = new ArrayList<>();
             params.add(field);
             if (!negated) {
@@ -684,49 +726,49 @@ public final class JdbcStore implements Store {
     }
 
     /** Exact SQL counterpart of {@code Domain.eq} for canonical keys. */
-    private static PredicateSql eqSql(String field, Object canonical) {
+    private static PredicateSql eqSql(String field, Object canonical, String col) {
         if (canonical == Store.NULL_KEY) return new PredicateSql("1=0", List.of());
         if (canonical instanceof Double d) {
             if (!Double.isFinite(d)) return null;
             List<Object> params = new ArrayList<>();
-            String expr = numberEqSql(field, d, params);
+            String expr = numberEqSql(field, d, params, col);
             return new PredicateSql("(" + expr + ")", params);
         }
         List<Object> params = new ArrayList<>();
-        String stringEq = "(jsonb_typeof(data::jsonb -> ?) = 'string' "
-                + "AND data::jsonb ->> ? = ?)";
+        String stringEq = "(jsonb_typeof(" + col + " -> ?) = 'string' "
+                + "AND " + col + " ->> ? = ?)";
         params.add(field); params.add(field); params.add(canonical.toString());
-        String zeroEq = numberEqSql(field, 0.0, params);
+        String zeroEq = numberEqSql(field, 0.0, params, col);
         return new PredicateSql("(" + stringEq + " OR " + zeroEq + ")", params);
     }
 
-    private static String numberEqSql(String field, double d, List<Object> params) {
+    private static String numberEqSql(String field, double d, List<Object> params, String col) {
         params.add(field); params.add(field); params.add(d);
         params.add(field); params.add(field); params.add(d);
         params.add(field); params.add(field); params.add(NUMERIC_PATTERN);
         params.add(field); params.add(d);
-        return "((jsonb_typeof(data::jsonb -> ?) = 'number' "
-                + "AND (data::jsonb ->> ?)::double precision = ?) OR "
-                + "(jsonb_typeof(data::jsonb -> ?) = 'boolean' "
-                + "AND CASE WHEN (data::jsonb ->> ?) = 'true' THEN 1.0 ELSE 0.0 END = ?) OR "
-                + "(jsonb_typeof(data::jsonb -> ?) = 'string' "
-                + "AND (data::jsonb ->> ?) ~ ? "
-                + "AND regexp_replace(data::jsonb ->> ?, '[dDfF]$', '')::double precision = ?))";
+        return "((jsonb_typeof(" + col + " -> ?) = 'number' "
+                + "AND (" + col + " ->> ?)::double precision = ?) OR "
+                + "(jsonb_typeof(" + col + " -> ?) = 'boolean' "
+                + "AND CASE WHEN (" + col + " ->> ?) = 'true' THEN 1.0 ELSE 0.0 END = ?) OR "
+                + "(jsonb_typeof(" + col + " -> ?) = 'string' "
+                + "AND (" + col + " ->> ?) ~ ? "
+                + "AND regexp_replace(" + col + " ->> ?, '[dDfF]$', '')::double precision = ?))";
     }
 
     /** SQL counterpart of {@code Values.num} for scalar JSON values. */
-    private static String numExprSql(String field, List<Object> params) {
+    private static String numExprSql(String field, List<Object> params, String col) {
         params.add(field);
         params.add(field);
         params.add(field);
         params.add(field);
         params.add(NUMERIC_PATTERN);
         params.add(field);
-        return "(CASE jsonb_typeof(data::jsonb -> ?) "
-                + "WHEN 'number' THEN (data::jsonb ->> ?)::double precision "
-                + "WHEN 'boolean' THEN CASE WHEN (data::jsonb ->> ?) = 'true' THEN 1.0 ELSE 0.0 END "
-                + "WHEN 'string' THEN CASE WHEN (data::jsonb ->> ?) ~ ? "
-                + "THEN regexp_replace(data::jsonb ->> ?, '[dDfF]$', '')::double precision "
+        return "(CASE jsonb_typeof(" + col + " -> ?) "
+                + "WHEN 'number' THEN (" + col + " ->> ?)::double precision "
+                + "WHEN 'boolean' THEN CASE WHEN (" + col + " ->> ?) = 'true' THEN 1.0 ELSE 0.0 END "
+                + "WHEN 'string' THEN CASE WHEN (" + col + " ->> ?) ~ ? "
+                + "THEN regexp_replace(" + col + " ->> ?, '[dDfF]$', '')::double precision "
                 + "ELSE 0.0 END ELSE 0.0 END)";
     }
 

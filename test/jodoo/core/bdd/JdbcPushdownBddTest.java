@@ -281,6 +281,61 @@ public class JdbcPushdownBddTest {
         }
     }
 
+    @Test("Given a JDBC store with sale orders, order lines and partners; when I search with one-hop and two-hop dot-path domains, an order and a limit; then the candidate SQL contains correlated EXISTS subqueries with bound model and field parameters, no whole-model row scan is executed, no LIMIT clause is pushed, and the results match an in-memory store")
+    public void dotPathCorrelatedSubqueriesMatchMemory() throws Exception {
+        RegistryManager mgr = new RegistryManager(Fixtures.baseModels());
+        String url = FakeJdbc.url("pushdown-dotpath");
+        FakeJdbc.Database db = FakeJdbc.db(url);
+        try (ConnectionPool pool = new ConnectionPool(url, "", "",
+                PoolConfig.builder().minIdle(1).maxSize(3).evictionPeriodMs(0).build())) {
+            Env mem = Env.bootstrap(mgr.current(), new MemoryStore());
+            Env jdbc = Env.bootstrap(mgr.current(), new JdbcStore(pool));
+            for (Env env : List.of(mem, jdbc)) {
+                for (int i = 0; i < 12; i++) {
+                    int partner = env.create("res.partner", Map.of("name", "Acme-" + (i % 4)));
+                    int order = env.create("sale.order", Map.of("name", "SO-" + i,
+                            "partner_id", partner));
+                    env.create("sale.order.line", Map.of("order_id", order,
+                            "product_name", "Line-" + i));
+                }
+            }
+            List<Map.Entry<String, List<Object>>> cases = List.of(
+                    Map.entry("sale.order",
+                            List.of(List.of("partner_id.name", "=", "Acme-1"))),
+                    Map.entry("sale.order.line",
+                            List.of(List.of("order_id.partner_id.name", "=", "Acme-2"))),
+                    Map.entry("sale.order",
+                            List.of(List.of("partner_id.name", "like", "Acme-%"))));
+            for (var c : cases) {
+                Query q = Query.of().domain(c.getValue()).order("id desc").limit(3);
+                db.calls().clear();
+                eq("dot-path page matches memory " + c.getValue(),
+                        jdbc.searchRead(c.getKey(), q, List.of("id")),
+                        mem.searchRead(c.getKey(), q, List.of("id")));
+                List<FakeJdbc.SqlCall> queries = candidates(db);
+                size(queries, 1);
+                String sql = queries.get(0).sql();
+                isTrue("correlated EXISTS generated", sql.contains("EXISTS (SELECT 1 FROM jodoo_record r1"));
+                isTrue("no LIMIT on dot-path superset", !sql.contains("LIMIT ?"));
+                isTrue("model and field names are bound parameters",
+                        queries.get(0).params().contains("res.partner")
+                                || queries.get(0).params().contains("sale.order"));
+                isTrue("no whole-model row scan", db.calls().stream().noneMatch(call ->
+                        call.sql().startsWith("SELECT id, data FROM jodoo_record WHERE model=? ORDER BY id")));
+            }
+            db.calls().clear();
+            String hostile = "Acme' OR 1=1 --";
+            eq("hostile dot-path value stays bound",
+                    jdbc.search("sale.order", List.of(List.of("partner_id.name", "=", hostile))),
+                    List.of());
+            List<FakeJdbc.SqlCall> hostileQueries = candidates(db);
+            size(hostileQueries, 1);
+            isTrue("hostile value never interpolated",
+                    !hostileQueries.get(0).sql().contains(hostile)
+                            && hostileQueries.get(0).params().contains(hostile));
+        }
+    }
+
     @Test("Given a JDBC store with hostile domain values; when I run a search with those values; then the executed SQL contains the hostile values only as bound parameters and the search returns no rows")
     public void hostileValuesRemainBoundParameters() throws Exception {
         RegistryManager mgr = manager();

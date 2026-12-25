@@ -20,11 +20,19 @@ Feature: JDBC prefix-domain query pushdown
     And no whole-model row scan is executed
     And the selected rows match an in-memory store
 
-  Scenario: NOT and dot-path terms widen the candidate set without pushing LIMIT
+  Scenario: NOT and unsupported dot-path terms widen the candidate set without pushing LIMIT
     Given a JDBC store with 40 items and a widening domain
     When I search with an order and a limit
     Then the candidate SQL has no LIMIT clause
     And the selected rows match an in-memory store
+
+  Scenario: Dot-path domains over stored many2one hops use correlated SQL without pushing LIMIT
+    Given a JDBC store with sale orders, order lines and partners
+    When I search with one-hop and two-hop dot-path domains, an order and a limit
+    Then the candidate SQL contains correlated EXISTS subqueries with bound model and field parameters
+    And no whole-model row scan is executed
+    And no LIMIT clause is pushed
+    And the results match an in-memory store
 
   Scenario: Record-rule predicates narrow the candidate SQL without weakening enforcement
     Given a JDBC store with a record rule on qty
