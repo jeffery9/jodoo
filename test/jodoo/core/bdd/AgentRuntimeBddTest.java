@@ -1,0 +1,195 @@
+package jodoo.core.bdd;
+
+import com.sun.net.httpserver.HttpServer;
+import jodoo.core.agent.AgentLoop;
+import jodoo.core.agent.AgentService;
+import jodoo.core.agent.ModelProvider;
+import jodoo.core.agent.OpenAiModelProvider;
+import jodoo.core.agent.ToolRegistry;
+import jodoo.core.config.ServerConfig;
+import jodoo.core.http.RegistryPresets;
+import jodoo.core.ir.AgentDefs;
+import jodoo.core.ir.AclDefs;
+import jodoo.core.ir.AclService;
+import jodoo.core.meta.MetaAdmin;
+import jodoo.core.meta.ModelDef;
+import jodoo.core.meta.RegistryManager;
+import jodoo.core.orm.Env;
+import jodoo.core.orm.EnvRecordOps;
+import jodoo.core.orm.XmlIds;
+import jodoo.core.store.Json;
+import jodoo.core.store.MemoryStore;
+import jodoo.core.store.Store;
+import jodoo.core.test.Fixtures;
+import jodoo.core.test.Test;
+
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static jodoo.core.test.Assert.*;
+
+/** Gherkin BDD scenarios for R21 built-in LLM-agnostic agent runtime. */
+public class AgentRuntimeBddTest {
+    private static final class Runtime {
+        final RegistryManager mgr;
+        final Store store;
+        final Env root;
+
+        Runtime() throws Exception {
+            List<ModelDef> defs = new ArrayList<>(Fixtures.resCompatibleModels());
+            mgr = RegistryPresets.withResModels(defs);
+            store = new MemoryStore();
+            new MetaAdmin(mgr, store, EnvRecordOps.factory(mgr, store));
+            root = new Env(mgr.current(), store);
+        }
+    }
+
+    private static ModelProvider scripted(List<ModelProvider.Reply> replies) {
+        AtomicInteger index = new AtomicInteger();
+        return (system, messages, tools) -> {
+            int i = index.getAndIncrement();
+            return i < replies.size() ? replies.get(i) : ModelProvider.text("finished");
+        };
+    }
+
+    @Test("Given default server configuration; when I request an agent model provider; then the runtime refuses without ai.enabled and an endpoint")
+    public void disabledByDefaultAndValidated() {
+        throwsOf(IllegalArgumentException.class, () -> AgentService.provider(ServerConfig.defaults()));
+        throwsOf(IllegalArgumentException.class, () -> ServerConfig.builder()
+                .aiEnabled(true).aiEndpoint("not-a-url").build());
+        throwsOf(IllegalArgumentException.class, () -> ServerConfig.builder()
+                .aiEnabled(true).aiEndpoint("http://127.0.0.1/chat/completions")
+                .aiMaxIterations(0).build());
+        ServerConfig cfg = ServerConfig.builder().aiEnabled(true)
+                .aiEndpoint("http://127.0.0.1/chat/completions").aiModel("demo").build();
+        notNull(AgentService.provider(cfg));
+        eq(cfg.aiMaxIterations(), 8);
+    }
+
+    @Test("Given a deterministic fake model provider; when it requests search_read then returns a final answer; then the tool executes on Env and the transcript stores each role")
+    public void toolCallsAndTranscript() throws Exception {
+        Runtime r = new Runtime();
+        int id = r.root.create("res.partner", Map.of("name", "Acme"));
+        ModelProvider provider = scripted(List.of(
+                new ModelProvider.Reply("", List.of(new ModelProvider.ToolCall("search_read",
+                        "{\"model\":\"res.partner\",\"domain\":[[\"name\",\"=\",\"Acme\"]],\"fields\":[\"name\"]}"))),
+                ModelProvider.text("Found Acme")));
+        AgentLoop.Result result = AgentService.run(r.root, "Find Acme", provider, 4, 5_000);
+        eq(result.status(), "done");
+        eq(result.output(), "Found Acme");
+        eq(result.iterations(), 2);
+        size(result.steps(), 1);
+        isTrue(String.valueOf(result.steps().get(0).get("result")).contains("Acme"),
+                String.valueOf(result.steps()));
+        eq(r.root.read(AgentDefs.RUN, result.runId(), "state"), "done");
+        Map<String, Object> inspect = AgentService.inspect(r.root, result.runId());
+        List<?> msgs = (List<?>) inspect.get("messages");
+        eq(msgs.size(), 4);
+        eq(((Map<?, ?>) msgs.get(0)).get("role"), "user");
+        eq(((Map<?, ?>) msgs.get(1)).get("role"), "assistant");
+        eq(((Map<?, ?>) msgs.get(2)).get("role"), "tool");
+        eq(((Map<?, ?>) msgs.get(3)).get("role"), "assistant");
+        eq(r.root.read("res.partner", id, "name"), "Acme");
+    }
+
+    @Test("Given a deterministic fake model provider; when it calls an unknown tool or an ACL-denied model; then errors are tool results without sudo bypass")
+    public void toolAllowlistAclAndProviderErrors() throws Exception {
+        Runtime r = new Runtime();
+        jodoo.core.res.GroupService.sync(r.root);
+        int group = BddSupport.resGroup(r.root, "User", null);
+        int sysGroup = BddSupport.resGroup(r.root, "System", null);
+        XmlIds.register(r.root, "base", "group_system", jodoo.core.res.ResDefs.RES_GROUPS, sysGroup, true);
+        int company = BddSupport.resCompany(r.root, "Alpha",
+                BddSupport.resCurrency(r.root, "USD", "$"));
+        BddSupport.resUser(r.root, "admin", "Admin", company, List.of(sysGroup));
+        int plain = BddSupport.resUser(r.root, "plain", "Plain", company, List.of(group));
+        AclService acl = new AclService();
+        r.root.create(AclDefs.IR_MODEL_ACCESS, Map.of(
+                "name", "agent tool test", "model_id", BddSupport.modelId(r.root, "res.partner"),
+                "perm_read", true, "active", true));
+        Env user = new Env(r.mgr.current(), r.store, plain, acl);
+
+        int before = r.store.ids("res.partner").size();
+        ModelProvider provider = scripted(List.of(
+                new ModelProvider.Reply("", List.of(
+                        new ModelProvider.ToolCall("execute_python", "{}"),
+                        new ModelProvider.ToolCall("create",
+                                "{\"model\":\"res.partner\",\"vals\":{\"name\":\"Denied\"}}"))),
+                ModelProvider.text("recovered")));
+        AgentLoop.Result result = AgentService.run(user, "Probe", provider, 4, 5_000);
+        eq(result.status(), "done");
+        size(result.steps(), 2);
+        isTrue(String.valueOf(result.steps().get(0).get("result")).contains("unknown tool"),
+                String.valueOf(result.steps()));
+        isTrue(String.valueOf(result.steps().get(1).get("result")).contains("error"),
+                String.valueOf(result.steps()));
+        eq(r.store.ids("res.partner").size(), before);
+
+        AgentLoop.Result failed = AgentService.run(r.root, "Fail",
+                (system, messages, tools) -> { throw new IllegalStateException("provider down"); },
+                2, 5_000);
+        eq(failed.status(), "error");
+        eq(failed.output(), "provider down");
+        eq(r.root.read(AgentDefs.RUN, failed.runId(), "state"), "error");
+    }
+
+    @Test("Given a provider that never finishes; when iteration or timeout bounds are reached; then the loop stops deterministically")
+    public void iterationAndTimeoutBounds() throws Exception {
+        Runtime r = new Runtime();
+        ModelProvider loop = (system, messages, tools) -> new ModelProvider.Reply("",
+                List.of(new ModelProvider.ToolCall("metadata", "{\"model\":\"res.partner\"}")));
+        AgentLoop.Result bounded = AgentService.run(r.root, "Loop", loop, 3, 5_000);
+        eq(bounded.status(), "max_iterations");
+        eq(bounded.iterations(), 3);
+        eq(r.root.read(AgentDefs.RUN, bounded.runId(), "iterations"), 3);
+
+        ModelProvider slow = (system, messages, tools) -> {
+            Thread.sleep(250);
+            return ModelProvider.text("too late");
+        };
+        AgentLoop.Result expired = AgentService.run(r.root, "Slow", slow, 8, 50);
+        eq(expired.status(), "timeout");
+    }
+
+    @Test("Given a local loopback /chat/completions endpoint; when the OpenAI-compatible provider completes; then tool calls and text content are parsed")
+    public void openAiProviderLoopback() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        List<String> auth = new ArrayList<>();
+        List<String> body = new ArrayList<>();
+        server.createContext("/chat/completions", ex -> {
+            auth.add(ex.getRequestHeaders().getFirst("Authorization"));
+            body.add(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] out = ("{\"choices\":[{\"message\":{\"content\":\"Checking\",\"tool_calls\":["
+                    + "{\"function\":{\"name\":\"metadata\",\"arguments\":\"{\\\"model\\\":\\\"res.partner\\\"}\"}}]}}]}")
+                    .getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().set("Content-Type", "application/json");
+            ex.sendResponseHeaders(200, out.length);
+            ex.getResponseBody().write(out);
+            ex.close();
+        });
+        server.start();
+        try {
+            OpenAiModelProvider provider = new OpenAiModelProvider(
+                    "http://127.0.0.1:" + server.getAddress().getPort() + "/chat/completions",
+                    "demo-model", "secret-key", 5_000);
+            ModelProvider.Reply reply = provider.complete("system",
+                    List.of(new ModelProvider.Message("user", "hi")),
+                    new ToolRegistry(RegistryPresets.withResModels(Fixtures.resCompatibleModels())
+                            .current()).specs());
+            eq(reply.content(), "Checking");
+            eq(reply.toolCalls().size(), 1);
+            eq(reply.toolCalls().get(0).name(), "metadata");
+            eq(Json.object(reply.toolCalls().get(0).argumentsJson()).get("model"), "res.partner");
+            eq(auth.get(0), "Bearer secret-key");
+            isTrue(body.get(0).contains("demo-model"), body.get(0));
+            isTrue(body.get(0).contains("search_read"), body.get(0));
+        } finally {
+            server.stop(0);
+        }
+    }
+}

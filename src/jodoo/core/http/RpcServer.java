@@ -4,7 +4,10 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import jodoo.core.bus.BusDefs;
 import jodoo.core.bus.BusService;
+import jodoo.core.agent.AgentLoop;
+import jodoo.core.agent.AgentService;
 import jodoo.core.meta.FieldDef;
+import jodoo.core.config.ServerConfig;
 import jodoo.core.meta.Model;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.Registry;
@@ -86,6 +89,7 @@ public final class RpcServer {
     private final WebApp webApp;
     private final AddonRouter addonRouter;
     private final OnchangeService onchange;
+    private ServerConfig aiConfig = ServerConfig.defaults();
     private BusService bus;
     private int busPort;
     private long busLongPollTimeoutMillis = 30_000L;
@@ -169,6 +173,11 @@ public final class RpcServer {
             throw new IllegalArgumentException("SessionStore is required for authMode user");
         this.sessions = sessions;
         this.authMode = authMode;
+        return this;
+    }
+
+    public RpcServer withAi(ServerConfig config) {
+        if (config != null) aiConfig = config;
         return this;
     }
 
@@ -613,6 +622,10 @@ public final class RpcServer {
                     if (visible.contains(e.getKey())) out.put(e.getKey(), e.getValue());
                 yield out;
             }
+            case "ai_agent_run" -> AgentService.start(env,
+                    args.size() > 0 ? str(args.get(0)) : str(kw.get("prompt")), aiConfig).toMap();
+            case "ai_agent_inspect" -> AgentLoop.inspect(env,
+                    args.size() > 0 ? ((Number) args.get(0)).intValue() : 0);
             case "csv_import" -> CsvService.importCsv(env, model,
                     args.size() > 0 ? str(args.get(0)) : str(kw.get("content")),
                     args.size() > 1 && args.get(1) != null && !str(args.get(1)).isEmpty()

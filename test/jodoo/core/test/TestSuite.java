@@ -44,6 +44,7 @@ public final class TestSuite {
             jodoo.core.bdd.I18nBddTest.class,
             jodoo.core.bdd.ImportAutomationBddTest.class,
             jodoo.core.bdd.MultiDatabaseBddTest.class,
+            jodoo.core.bdd.AgentRuntimeBddTest.class,
             MetadataTest.class,
             ValuesJsonTest.class,
             ExprDomainTest.class,

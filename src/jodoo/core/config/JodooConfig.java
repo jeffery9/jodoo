@@ -37,6 +37,8 @@ public final class JodooConfig {
             "bus.enabled", "bus.port", "bus.maxConnections", "bus.maxFrameBytes",
             "bus.pingIntervalMillis", "bus.longPollTimeoutMillis",
             "server.dbName", "server.dbFilter", "server.dbList", "database.maxDatabases",
+            "ai.enabled", "ai.provider.endpoint", "ai.provider.model", "ai.provider.apiKey",
+            "ai.provider.timeoutMillis", "ai.maxIterations",
             "worker.ownerId", "worker.instances", "worker.maxWorkers", "worker.maxPerKind",
             "worker.pollIntervalMillis",
             "worker.leaseMillis", "worker.maxAttempts", "worker.backoffBaseMillis",
@@ -133,6 +135,12 @@ public final class JodooConfig {
         p.setProperty("server.dbFilter", server.dbFilter());
         p.setProperty("server.dbList", server.dbList());
         p.setProperty("database.maxDatabases", String.valueOf(server.maxDatabases()));
+        p.setProperty("ai.enabled", String.valueOf(server.aiEnabled()));
+        p.setProperty("ai.provider.endpoint", server.aiEndpoint());
+        p.setProperty("ai.provider.model", server.aiModel());
+        p.setProperty("ai.provider.apiKey", server.aiApiKey());
+        p.setProperty("ai.provider.timeoutMillis", String.valueOf(server.aiTimeoutMillis()));
+        p.setProperty("ai.maxIterations", String.valueOf(server.aiMaxIterations()));
         p.setProperty("worker.ownerId", worker.ownerId());
         p.setProperty("worker.instances", String.valueOf(worker.instances()));
         p.setProperty("worker.maxWorkers", String.valueOf(worker.maxWorkers()));
@@ -219,6 +227,12 @@ public final class JodooConfig {
                 .dbFilter(str(merged, "server.dbFilter"))
                 .dbList(str(merged, "server.dbList"))
                 .maxDatabases(intVal(merged, "database.maxDatabases"))
+                .aiEnabled(boolVal(merged, "ai.enabled"))
+                .aiEndpoint(str(merged, "ai.provider.endpoint"))
+                .aiModel(str(merged, "ai.provider.model"))
+                .aiApiKey(str(merged, "ai.provider.apiKey"))
+                .aiTimeoutMillis(longVal(merged, "ai.provider.timeoutMillis"))
+                .aiMaxIterations(intVal(merged, "ai.maxIterations"))
                 .build();
         WorkerConfig worker = WorkerConfig.builder()
                 .ownerId(str(merged, "worker.ownerId"))
@@ -264,7 +278,10 @@ public final class JodooConfig {
             boolean optional = "server.tlsKeystore".equals(name)
                     || "server.tlsKeystorePassword".equals(name)
                     || "server.dbName".equals(name)
-                    || "server.dbList".equals(name);
+                    || "server.dbList".equals(name)
+                    || "ai.provider.endpoint".equals(name)
+                    || "ai.provider.model".equals(name)
+                    || "ai.provider.apiKey".equals(name);
             if ((v == null || v.isBlank()) && !optional)
                 throw new IllegalArgumentException("blank " + layer + " config value for: " + name);
             out.setProperty(name, v == null ? "" : v.trim());

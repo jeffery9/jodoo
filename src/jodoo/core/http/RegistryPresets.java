@@ -1,6 +1,7 @@
 package jodoo.core.http;
 
 import jodoo.core.ir.AclDefs;
+import jodoo.core.ir.AgentDefs;
 import jodoo.core.ir.AutomationDefs;
 import jodoo.core.ir.AutomationService;
 import jodoo.core.ir.IrDefs;
@@ -40,6 +41,7 @@ public final class RegistryPresets {
         all.addAll(SequenceDefs.defs());
         all.addAll(FlexDefs.defs());
         all.addAll(AutomationDefs.defs());
+        all.addAll(AgentDefs.defs());
         all.addAll(base);
         return new RegistryManager(all).automationHook(AutomationService::run);
     }
@@ -52,6 +54,7 @@ public final class RegistryPresets {
         all.addAll(SequenceDefs.defs());
         all.addAll(FlexDefs.defs());
         all.addAll(AutomationDefs.defs());
+        all.addAll(AgentDefs.defs());
         all.addAll(ResDefs.defs());
         all.addAll(DecimalPrecisionDefs.defs());
         all.addAll(AclDefs.defs());

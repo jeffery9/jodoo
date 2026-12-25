@@ -45,6 +45,12 @@ public final class ServerConfig {
     private final String dbFilter;
     private final String dbList;
     private final int maxDatabases;
+    private final boolean aiEnabled;
+    private final String aiEndpoint;
+    private final String aiModel;
+    private final String aiApiKey;
+    private final long aiTimeoutMillis;
+    private final int aiMaxIterations;
 
     private ServerConfig(Builder b) { this.host = b.host; this.port = b.port; this.maxConnections = b.maxConnections;
         this.maxRequests = b.maxRequests; this.permitWaitMillis = b.permitWaitMillis;
@@ -59,7 +65,10 @@ public final class ServerConfig {
         this.busPingIntervalMillis = b.busPingIntervalMillis;
         this.busLongPollTimeoutMillis = b.busLongPollTimeoutMillis;
         this.dbName = b.dbName; this.dbFilter = b.dbFilter;
-        this.dbList = b.dbList; this.maxDatabases = b.maxDatabases; }
+        this.dbList = b.dbList; this.maxDatabases = b.maxDatabases;
+        this.aiEnabled = b.aiEnabled; this.aiEndpoint = b.aiEndpoint;
+        this.aiModel = b.aiModel; this.aiApiKey = b.aiApiKey;
+        this.aiTimeoutMillis = b.aiTimeoutMillis; this.aiMaxIterations = b.aiMaxIterations; }
 
     public static ServerConfig defaults() { return new Builder().build(); }
     public static Builder builder() { return new Builder(); }
@@ -90,6 +99,12 @@ public final class ServerConfig {
     public String dbFilter() { return dbFilter; }
     public String dbList() { return dbList; }
     public int maxDatabases() { return maxDatabases; }
+    public boolean aiEnabled() { return aiEnabled; }
+    public String aiEndpoint() { return aiEndpoint; }
+    public String aiModel() { return aiModel; }
+    public String aiApiKey() { return aiApiKey; }
+    public long aiTimeoutMillis() { return aiTimeoutMillis; }
+    public int aiMaxIterations() { return aiMaxIterations; }
 
     public Builder toBuilder() {
         return new Builder().host(host).port(port).maxConnections(maxConnections)
@@ -102,7 +117,9 @@ public final class ServerConfig {
                 .busEnabled(busEnabled).busPort(busPort).busMaxConnections(busMaxConnections)
                 .busMaxFrameBytes(busMaxFrameBytes).busPingIntervalMillis(busPingIntervalMillis)
                 .busLongPollTimeoutMillis(busLongPollTimeoutMillis)
-                .dbName(dbName).dbFilter(dbFilter).dbList(dbList).maxDatabases(maxDatabases);
+                .dbName(dbName).dbFilter(dbFilter).dbList(dbList).maxDatabases(maxDatabases)
+                .aiEnabled(aiEnabled).aiEndpoint(aiEndpoint).aiModel(aiModel).aiApiKey(aiApiKey)
+                .aiTimeoutMillis(aiTimeoutMillis).aiMaxIterations(aiMaxIterations);
     }
 
     public static final class Builder {
@@ -132,6 +149,12 @@ public final class ServerConfig {
         private String dbFilter = "^.*$";
         private String dbList = "";
         private int maxDatabases = 16;
+        private boolean aiEnabled = false;
+        private String aiEndpoint = "";
+        private String aiModel = "";
+        private String aiApiKey = "";
+        private long aiTimeoutMillis = 30_000L;
+        private int aiMaxIterations = 8;
 
         public Builder host(String v) { host = v; return this; }
         public Builder port(int v) { port = v; return this; }
@@ -159,6 +182,12 @@ public final class ServerConfig {
         public Builder dbFilter(String v) { dbFilter = v; return this; }
         public Builder dbList(String v) { dbList = v; return this; }
         public Builder maxDatabases(int v) { maxDatabases = v; return this; }
+        public Builder aiEnabled(boolean v) { aiEnabled = v; return this; }
+        public Builder aiEndpoint(String v) { aiEndpoint = v; return this; }
+        public Builder aiModel(String v) { aiModel = v; return this; }
+        public Builder aiApiKey(String v) { aiApiKey = v; return this; }
+        public Builder aiTimeoutMillis(long v) { aiTimeoutMillis = v; return this; }
+        public Builder aiMaxIterations(int v) { aiMaxIterations = v; return this; }
 
         public ServerConfig build() {
             if (host == null || host.isBlank()) throw new IllegalArgumentException("host must not be blank");
@@ -185,6 +214,10 @@ public final class ServerConfig {
             }
             if (maxDatabases < 1 || maxDatabases > 256)
                 throw new IllegalArgumentException("invalid maxDatabases: " + maxDatabases);
+            if (aiEnabled && (aiEndpoint == null || !aiEndpoint.startsWith("http")))
+                throw new IllegalArgumentException("ai.provider.endpoint must be an http(s) URL when ai.enabled");
+            if (aiTimeoutMillis < 100 || aiMaxIterations < 1 || aiMaxIterations > 64)
+                throw new IllegalArgumentException("invalid ai timeout or iteration bound");
             if (busMaxConnections < 1 || busMaxFrameBytes < 64)
                 throw new IllegalArgumentException("bus connection and frame limits are too small");
             if (busPingIntervalMillis < 1_000 || busLongPollTimeoutMillis < 0)

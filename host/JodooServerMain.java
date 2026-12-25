@@ -180,7 +180,7 @@ public final class JodooServerMain {
         DbSettings db = new DbSettings(config, effectiveJdbcUrl, effectiveJdbcUser,
                 effectiveJdbcPassword, storeDir);
         DatabaseManager databases = db.active
-                ? databases(db, poolConfig.build(), manager, store, modules, acl, rpc)
+                ? databases(config, db, poolConfig.build(), manager, store, modules, acl, rpc)
                 : null;
         WorkerSupervisor supervisor = new WorkerSupervisor(config, manager, store, rpc, sync, databases);
         Runtime.getRuntime().addShutdownHook(new Thread(supervisor::stop, "jodoo-shutdown"));
@@ -223,7 +223,7 @@ public final class JodooServerMain {
         }
     }
 
-    private static DatabaseManager databases(DbSettings db, PoolConfig poolConfig,
+    private static DatabaseManager databases(JodooConfig config, DbSettings db, PoolConfig poolConfig,
                                              RegistryManager manager, Store store,
                                              ModuleManager modules, AclService acl, RpcServer rpc) {
         DatabaseCatalog catalog = db.jdbcUrl() == null
@@ -246,7 +246,7 @@ public final class JodooServerMain {
                     AclService dbAcl = new AclService();
                     WebApp dbWeb = new WebApp(dbMgr, dbStore, dbModules, dbAcl);
                     RpcServer dbRpc = new RpcServer(dbMgr, dbStore, dbModules, true, true, true,
-                            null, dbAcl, dbWeb);
+                            null, dbAcl, dbWeb).withAi(config.server());
                     return new DatabaseManager.Holder(name, dbStore, dbMgr, dbModules, dbAcl, dbRpc);
                 }, c -> null, c -> null);
     }
@@ -322,7 +322,7 @@ public final class JodooServerMain {
                   --jdbc-url <url>       Share a JDBC database Store (e.g. PostgreSQL)
                   --jdbc-user <user>     JDBC user (or JODOO_JDBC_USER)
                   --jdbc-password <pwd>  JDBC password (or JODOO_JDBC_PASSWORD)
-                  --set <key=value>      Override one of the 44 JodooConfig keys (highest precedence)
+                  --set <key=value>      Override one of the 50 JodooConfig keys (highest precedence)
                   --check                Print effective configuration and roles, then exit
                   --no-compile           Skip javac of src/ (script option)
                   -h, --help             Show this help

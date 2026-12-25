@@ -87,7 +87,7 @@ public final class JodooServer implements WorkerRole {
         if (rpc == null || config == null) throw new IllegalArgumentException("rpc and config are required");
         this.rpc = rpc.withAuth("user".equals(config.authMode())
                 ? new SessionStore(config.sessionTimeoutMillis(), config.tlsEnabled()) : null,
-                config.authMode());
+                config.authMode()).withAi(config);
         if (config.busEnabled()) {
             this.rpc.enableBus();
             this.rpc.withBusLongPollTimeout(config.busLongPollTimeoutMillis());
