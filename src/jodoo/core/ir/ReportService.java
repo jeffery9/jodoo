@@ -10,7 +10,6 @@ import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
-import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -422,24 +421,20 @@ public final class ReportService {
         }
         if (!current.isEmpty() || pages.isEmpty()) pages.add(current);
 
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        List<byte[]> objects = new ArrayList<>();
-        StringBuilder content = new StringBuilder();
+        List<byte[]> streams = new ArrayList<>();
         for (List<String> lines : pages) {
-            content.setLength(0);
-            content.append("BT /F1 11 Tf 50 795 Td 14 TL\n");
-            for (String line : lines) {
+            StringBuilder content = new StringBuilder("BT /F1 11 Tf 50 795 Td 14 TL\n");
+            for (String line : lines)
                 content.append('(').append(pdfEscape(line)).append(") Tj T*\n");
-            }
             content.append("ET");
-            objects.add(content.toString().getBytes(StandardCharsets.ISO_8859_1));
+            streams.add(content.toString().getBytes(StandardCharsets.ISO_8859_1));
         }
-        int catalog = 1, pagesObj = 2, fontObj = 3, firstContent = 4;
-        int objectCount = firstContent + pages.size();
+        int catalog = 1, pagesObj = 2, fontObj = 3;
+        int objectCount = 3 + 2 * pages.size();
         StringBuilder kids = new StringBuilder();
         for (int i = 0; i < pages.size(); i++) {
             if (i > 0) kids.append(' ');
-            kids.append(firstContent + pages.size() + i).append(" 0 R");
+            kids.append(4 + 2 * i).append(" 0 R");
         }
         StringBuilder body = new StringBuilder("%PDF-1.4\n");
         int[] offsets = new int[objectCount + 1];
@@ -452,32 +447,27 @@ public final class ReportService {
         offsets[fontObj] = body.length();
         body.append(fontObj).append(" 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n");
         for (int i = 0; i < pages.size(); i++) {
-            int pageId = firstContent + pages.size() + i;
+            int pageId = 4 + 2 * i, contentId = pageId + 1;
             offsets[pageId] = body.length();
             body.append(pageId).append(" 0 obj\n<< /Type /Page /Parent ").append(pagesObj)
                     .append(" 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ")
-                    .append(fontObj).append(" 0 R >> >> /Contents ").append(firstContent + i)
+                    .append(fontObj).append(" 0 R >> >> /Contents ").append(contentId)
                     .append(" 0 R >>\nendobj\n");
+            byte[] stream = streams.get(i);
+            offsets[contentId] = body.length();
+            body.append(contentId).append(" 0 obj\n<< /Length ").append(stream.length)
+                    .append(" >>\nstream\n")
+                    .append(new String(stream, StandardCharsets.ISO_8859_1))
+                    .append("\nendstream\nendobj\n");
         }
-        for (int i = 0; i < pages.size(); i++) {
-            int streamId = firstContent + i;
-            offsets[streamId] = body.length();
-            body.append(streamId).append(" 0 obj\n<< /Length ").append(objects.get(i).length)
-                    .append(" >>\nstream\n");
-            out.write(body.toString().getBytes(StandardCharsets.ISO_8859_1));
-            out.write(objects.get(i), 0, objects.get(i).length);
-            body.setLength(0);
-            body.append("\nendstream\nendobj\n");
-        }
-        int xref = body.length() + out.size();
+        int xref = body.length();
         body.append("xref\n0 ").append(objectCount + 1).append("\n0000000000 65535 f \n");
         for (int i = 1; i <= objectCount; i++)
-            body.append(String.format("%010d 00000 n \n", offsets[i]));
+            body.append(String.format(java.util.Locale.ROOT, "%010d 00000 n \n", offsets[i]));
         body.append("trailer\n<< /Size ").append(objectCount + 1)
                 .append(" /Root ").append(catalog).append(" 0 R >>\nstartxref\n")
                 .append(xref).append("\n%%EOF\n");
-        out.write(body.toString().getBytes(StandardCharsets.ISO_8859_1));
-        return out.toByteArray();
+        return body.toString().getBytes(StandardCharsets.ISO_8859_1);
     }
 
     private static String pdfEscape(String line) {

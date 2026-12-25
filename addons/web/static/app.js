@@ -260,8 +260,10 @@
       else notify("No exportable view", "warn");
     },
     onPrint: (ctx, report) => {
-      const chosen = report || (cog && Array.isArray(cog.boundReports)
-        ? cog.boundReports.find((r) => r && (!r.model || r.model === ctx.model)) : null);
+      const reports = cog && Array.isArray(cog.boundReports) ? cog.boundReports : [];
+      const chosen = report || reports.find((r) => r && (!r.model || r.model === ctx.model)
+        && r.report_type === "qweb-pdf")
+        || reports.find((r) => r && (!r.model || r.model === ctx.model));
       if (!chosen || (chosen.id == null && !chosen.report_name)) {
         notify("No report configured for " + (ctx.model || "this model"), "warn");
         return Promise.resolve(null);

@@ -618,3 +618,8 @@ Feature: Web application module and complete webclient protocol
     Given an ir.actions.report action in the semantic SDK
     When I execute the report action with selected record ids
     Then the SDK posts /web/action/report and presents the generated document
+
+  Scenario: Multi-page PDF reports keep valid xref offsets, stream lengths and page counts
+    Given a QWeb report with more than one page of lines
+    When I render PDF
+    Then every xref offset, stream length and page count is valid

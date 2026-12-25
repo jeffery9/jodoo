@@ -2379,6 +2379,62 @@ public class WebClientBddTest {
         isTrue(res.body().contains("Alpha"));
     }
 
+    @Test("Given a QWeb report with more than one page of lines; when I render PDF; then every xref offset, stream length and page count is valid")
+    public void irActionsReportMultiPagePdfIsValid() throws Exception {
+        partnerFixtures();
+        StringBuilder arch = new StringBuilder("<t>");
+        for (int i = 0; i < 130; i++) arch.append("<p>Report line ").append(i).append("</p>");
+        arch.append("</t>");
+        IrAdmin.validateAndCreate(root, IrDefs.IR_UI_VIEW,
+                Map.of("name", "Long Partner Report", "key", "web.long_partner_report",
+                        "model", ResDefs.RES_PARTNER, "type", "qweb", "mode", "primary",
+                        "arch", arch.toString()));
+        IrAdmin.validateAndCreate(root, IrDefs.IR_ACTIONS_REPORT,
+                Map.of("name", "Long PDF", "model", ResDefs.RES_PARTNER,
+                        "report_name", "web.long_partner_report", "report_type", "qweb-pdf"));
+        WebApp.Response r = getUrl("/report/pdf/web.long_partner_report?ids=" + partnerA + "&uid=1");
+        eq(r.status(), 200);
+        eq(r.contentType(), "application/pdf");
+        assertValidPdf(r.bytes(), 3);
+        isTrue(new String(r.bytes(), java.nio.charset.StandardCharsets.ISO_8859_1)
+                .contains("(Report line 129) Tj"));
+    }
+
+    private static void assertValidPdf(byte[] bytes, int expectedPages) {
+        String pdf = new String(bytes, java.nio.charset.StandardCharsets.ISO_8859_1);
+        isTrue(pdf.startsWith("%PDF-1.4"));
+        isTrue(pdf.trim().endsWith("%%EOF"));
+        int start = pdf.lastIndexOf("startxref\n");
+        isTrue(start > 0, "missing startxref");
+        int xref = Integer.parseInt(pdf.substring(start + 10, pdf.indexOf('\n', start + 10)).trim());
+        isTrue(pdf.startsWith("xref\n", xref), "startxref does not point to xref");
+        String[] lines = pdf.substring(xref).split("\n", -1);
+        int size = Integer.parseInt(lines[1].split(" ")[1]);
+        eq(lines[2], "0000000000 65535 f ");
+        for (int id = 1; id < size; id++) {
+            String entry = lines[2 + id];
+            eq("malformed xref entry " + id, entry.length() + 1, 20);
+            int offset = Integer.parseInt(entry.substring(0, 10));
+            isTrue(pdf.startsWith(id + " 0 obj\n", offset), "bad xref offset for object " + id);
+        }
+        isTrue(pdf.contains("/Count " + expectedPages + " >>"), "unexpected page count");
+        int cursor = 0;
+        int streams = 0;
+        while ((cursor = pdf.indexOf(" >>\nstream\n", cursor)) >= 0) {
+            int header = pdf.lastIndexOf(" 0 obj\n", cursor);
+            int declared = Integer.parseInt(pdf.substring(pdf.indexOf("<< /Length ", header) + 11, cursor).trim());
+            int startStream = cursor + " >>\nstream\n".length();
+            int endStream = pdf.indexOf("\nendstream\n", startStream);
+            isTrue(endStream > startStream, "unterminated PDF stream");
+            eq("PDF stream /Length mismatch", endStream - startStream, declared);
+            cursor = endStream;
+            streams++;
+        }
+        eq("one content stream per page", streams, expectedPages);
+        for (byte b : bytes)
+            isTrue((b & 0xFF) <= 126, "PDF must stay ASCII-safe for Helvetica");
+    }
+
     @Test("Given the todo addon report data; when I inspect its manifest and QWeb template; then PDF and HTML reports are bound to todo.task")
     public void todoAddonDeclaresReportData() throws Exception {
         isTrue(AddonPackage.text("todo", "manifest.toml").contains("data/todo_reports.xml"));
