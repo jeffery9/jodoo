@@ -1,24 +1,24 @@
-/* Odoo Community Edition inspired design system: single brand purple, original CSS, zero external assets. */
+/* Odoo Community Edition inspired design system: single brand blue-purple ($o-community-color #71639e), original CSS, zero external assets. */
 :root{
-  --odoo-purple:#714B67;--odoo-purple-dark:#5E3D56;--odoo-purple-soft:#F3EBF1;
+  --odoo-purple:#71639E;--odoo-purple-dark:#5B4F80;--odoo-purple-soft:#EFECF7;
   --odoo-green:#00A04A;--odoo-red:#D93025;--odoo-gold:#F0B429;
   --c1:#F0B429;--c2:#E86F51;--c3:#F18EAA;--c4:#B45AAF;--c5:#8C75D2;
   --c6:#5C8DD6;--c7:#4FB3A3;--c8:#58B96C;--c9:#A2B86B;--c10:#8D6E63;--c11:#7C7B7A;
   --surface:#FFFFFF;--surface-alt:#F8F9FA;--bg:#F8F9FA;--panel:#F8F9FA;
   --border:#DFDFDF;--ink:#4C4C4C;--muted:#7C7B7A;
-  --accent:#714B67;--accent-soft:#F3EBF1;--accent-ink:#5E3D56;
-  --primary:#714B67;--link:#714B67;--danger:#C62828;
+  --accent:#71639E;--accent-soft:#EFECF7;--accent-ink:#5B4F80;
+  --primary:#71639E;--link:#71639E;--danger:#C62828;
   --ok:#008000;--ok-bg:#E9F7EF;--warn:#B45309;--warn-bg:#FFF8E6;
   --error:#C62828;--error-bg:#FDECEA;
   --radius:4px;--shadow:0 1px 3px rgba(0,0,0,.06);--shadow-lg:0 12px 32px rgba(0,0,0,.18);
   --topbar-h:46px
 }
 [data-theme="dark"]{
-  --odoo-purple:#A77FA0;--odoo-purple-dark:#C6A3BF;--odoo-purple-soft:#3A2C38;
+  --odoo-purple:#A99CD4;--odoo-purple-dark:#C4BAE5;--odoo-purple-soft:#33304A;
   --surface:#23232A;--surface-alt:#2B2B33;--bg:#1A1A1F;--panel:#2B2B33;
   --border:#3E3E48;--ink:#E8E8EC;--muted:#A6A6B0;
-  --accent:#A77FA0;--accent-soft:#3A2C38;--accent-ink:#F0E2ED;
-  --primary:#A77FA0;--link:#C6A3BF;--danger:#F28B82;
+  --accent:#A99CD4;--accent-soft:#33304A;--accent-ink:#E4DEF5;
+  --primary:#A99CD4;--link:#C4BAE5;--danger:#F28B82;
   --ok:#56D68A;--ok-bg:#193B2B;--warn:#F5C451;--warn-bg:#423318;
   --error:#F28B82;--error-bg:#472224;
   --shadow:0 1px 3px rgba(0,0,0,.4);--shadow-lg:0 12px 32px rgba(0,0,0,.55)
@@ -323,7 +323,7 @@ th[data-sort]:hover{color:var(--accent-ink)}
 .o_kanban_priority{color:var(--odoo-gold);font-size:12px;line-height:1;margin-bottom:3px}
 .kanban-col h4,.o_kanban_header h4{margin:0;font-size:13px;color:var(--ink);font-weight:700}
 .kanban-card,.o_kanban_card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px;margin-bottom:8px;cursor:pointer;box-shadow:var(--shadow)}
-.kanban-card:hover,.o_kanban_card:hover{border-color:var(--odoo-purple);box-shadow:0 2px 6px rgba(113,75,103,.16)}
+.kanban-card:hover,.o_kanban_card:hover{border-color:var(--odoo-purple);box-shadow:0 2px 6px rgba(113,99,158,.16)}
 .kanban-card strong,.o_kanban_card strong{font-size:13px}
 
 /* Notifications, command palette and drawer */

@@ -192,19 +192,19 @@ public class AddonsBddTest {
         eq(app.handle("POST", BOARD_JS, null).status(), 405);
     }
 
-    @Test("Given a runtime with the todo addon installed; when I request the webclient stylesheet and the todo stylesheet; then both stylesheets use the community purple brand token and no enterprise blue or slate fallback colours")
+    @Test("Given a runtime with the todo addon installed; when I request the webclient stylesheet and the todo stylesheet; then both stylesheets use the Odoo community blue-purple brand token and no enterprise colours")
     public void communityPaletteOnly() {
         installTodo();
         String web = app.handle("GET", "/web/app.css", null).body().toLowerCase();
         String board = app.handle("GET", BOARD_CSS, null).body().toLowerCase();
-        isTrue(web.contains("--odoo-purple:#714b67") && web.contains("--odoo-green:#00a04a"),
-                "webclient must use the Odoo community purple palette");
-        isTrue(board.contains("var(--odoo-purple,#714b67)") && !board.contains("var(--accent,#"),
+        isTrue(web.contains("--odoo-purple:#71639e") && web.contains("--odoo-green:#00a04a"),
+                "webclient must use the Odoo community blue-purple palette ($o-community-color #71639e)");
+        isTrue(board.contains("var(--odoo-purple,#71639e)") && !board.contains("var(--accent,#"),
                 "todo addon must consume the community brand palette");
-        for (String banned : List.of("#2563eb", "#2f6fed", "#1d4ed8", "#1f2937",
+        for (String banned : List.of("#714b67", "#2563eb", "#2f6fed", "#1d4ed8", "#1f2937",
                 "#6b7280", "#e5e7eb", "#dc2626", "#eff6ff", "#bfdbfe", "#d6e4ff"))
             isTrue(!web.contains(banned) && !board.contains(banned),
-                    "enterprise blue or slate fallback colour must not appear: " + banned);
+                    "enterprise or non-community fallback colour must not appear: " + banned);
     }
 
     @Test("Given the todo addon is installed; when I request /web/action/load for the todo board action; then the client component descriptor is returned")
@@ -960,8 +960,9 @@ public class AddonsBddTest {
         eq(desc.status(), 200);
         isTrue(desc.contentType().startsWith("text/html"));
         isTrue(desc.body().contains("To-Do") && desc.body().contains("待办"));
-        isTrue(desc.body().contains("--accent:#714B67") && !desc.body().contains("#2f6fed"),
-                "description page must use the Odoo community purple palette");
+        isTrue(desc.body().contains("--accent:#71639E") && !desc.body().contains("#714B67")
+                && !desc.body().contains("#2f6fed"),
+                "description page must use the Odoo community blue-purple palette");
         eq(app.handle("GET", "/web/addons/todo/manifest.toml", null).status(), 404);
         eq(app.handle("GET", "/web/addons/todo/security/ir.model.access.csv", null).status(), 404);
     }

@@ -379,7 +379,7 @@ Feature: Web application module and complete webclient protocol
   Scenario: The browser shell presents Odoo-consistent navigation, control panel and view chrome
     Given the webclient source tree and the executable browser application harness
     When I request GET /web and the stylesheet and boot the real shell
-    Then the shell uses Odoo Community Edition's purple brand palette without Enterprise teal, navbar, app drawer and menu sections
+    Then the shell uses Odoo Community Edition's blue-purple brand palette without Enterprise colours, navbar, app drawer and menu sections
     And the control panel exposes search facets, filters, group-by menus and view switches
     And list, form and kanban views render Odoo-style sheets, statusbars and hover actions
 
@@ -494,7 +494,7 @@ Feature: Web application module and complete webclient protocol
     And the control panel shows the record breadcrumb, Edit in read mode and Save and Discard in edit mode while hiding the pager
     And discarding or saving returns to the underlying list view
     And target=new dialogs such as My Profile still open in the modal dialog
-    And the stylesheet uses Odoo Community Edition brand purple without Enterprise teal accents
+    And the stylesheet uses Odoo Community Edition brand blue-purple without Enterprise accents
 
   Scenario: The web shell protects success, static and error responses with security headers
     Given a full res-enabled runtime with the installed web application
@@ -566,7 +566,7 @@ Feature: Web application module and complete webclient protocol
     And menu sections mark the active item with aria-current and render nested submenus that close on Escape
     And the app drawer provides a search filter over applications
 
-  Scenario: Form widgets and SVG views use the Odoo community purple design language
+  Scenario: Form widgets and SVG views use the Odoo community blue-purple design language
     Given the webclient source tree and the executable browser application harness
     When I inspect form widgets, chart and map SVG markup and the stylesheet
     Then boolean_toggle, priority and color widgets expose Odoo field markup and persist typed values

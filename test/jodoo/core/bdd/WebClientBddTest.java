@@ -1209,7 +1209,7 @@ public class WebClientBddTest {
         isTrue(!shell.contains("id=\"sidebar\""),
                 "app menus must not be rendered in a sidebar popup");
         String css = get("/web/app.css", null).body();
-        for (String token : List.of("--odoo-purple:#714B67", ".o_app_switcher_dots",
+        for (String token : List.of("--odoo-purple:#71639E", ".o_app_switcher_dots",
                 ".o_app_drawer_open", ".o_app_icon", ".o_menu_section",
                 ".o_menu_section_dropdown",
                 ".o_searchview_facets", ".o_dropdown_menu",
@@ -2163,7 +2163,7 @@ public class WebClientBddTest {
                 "o_field_email", "o_field_phone", "o_field_url_link", "noopener noreferrer"))
             isTrue(widgets.contains(token), "missing Odoo typed widget: " + token);
         String css = get("/web/app.css", null).body();
-        for (String token : List.of("--link:#714B67", "--primary:#714B67", "--danger:#C62828",
+        for (String token : List.of("--link:#71639E", "--primary:#71639E", "--danger:#C62828",
                 ".o_field_monetary,.o_field_percentage{", ".o_field_image img{"))
             isTrue(css.contains(token), "missing Odoo typed widget theme token or style: " + token);
         String composition = Files.readString(Path.of("test/js/composition.test.js"));

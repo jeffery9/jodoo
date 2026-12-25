@@ -406,8 +406,8 @@ My Profile keep the `#modal` dialog. `app.js` routes `ir.model*` create/write/un
 `MetaAdmin` so edits from the meta model menus evolve registry declarations atomically. `app.js` registers the core services
 (`bus`, `rpc`, `session`, `actions`, `search`, `displayNames`, `theme`, `commandPalette`,
 `drawer`, `wasmDomain`), composes `runtime.ShellUi`, and uses skeletons and empty states
-in the workspace. `app.css` uses Odoo Community Edition's single brand purple (`#714B67`) palette rather than
-Enterprise teal (`#017E84`), and defines CSS variables for both
+in the workspace. `app.css` uses Odoo Community Edition's single brand blue-purple (`#71639E`, `$o-community-color`) palette rather than
+Enterprise purple (`#714B67`) or teal (`#017E84`), and defines CSS variables for both
 themes, focus-visible outlines, responsive navbar menus, overlay/palette/drawer,
 skeleton shimmer with `prefers-reduced-motion`, and ARIA-compatible status regions. The
 CSP shell has no inline `<style>` or inline `<script>`.
