@@ -323,6 +323,90 @@ public final class Domain {
         return parseDomainCandidates(store, model, tokens, 0).ids;
     }
 
+    /**
+     * Extracts top-level AND conjuncts of a prefix domain for parameterised SQL
+     * candidate pushdown. Only stored local fields with scalar expected values are
+     * converted; OR, NOT, dot paths, hierarchy operators and unsupported leaves
+     * widen the candidate set by setting {@code exact=false}. Invalid domains return
+     * {@code null} so the caller's normal {@link #compile} reports the error.
+     */
+    public static Store.CandidateSpec candidateSpec(Reader env, String model, List<Object> tokens) {
+        if (tokens == null || tokens.isEmpty())
+            return new Store.CandidateSpec(List.of(), true);
+        try {
+            SpecRes res = parseCandidateSpec(env, model, tokens, 0);
+            return new Store.CandidateSpec(res.leaves, res.exact && res.next == tokens.size());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private record SpecRes(List<Store.Leaf> leaves, boolean exact, int next) {}
+
+    private static SpecRes parseCandidateSpec(Reader env, String model, List<Object> t, int pos) {
+        SpecRes first = parseCandidateTerm(env, model, t, pos);
+        List<Store.Leaf> leaves = new ArrayList<>(first.leaves);
+        boolean exact = first.exact;
+        int next = first.next;
+        while (next < t.size()) {
+            SpecRes more = parseCandidateTerm(env, model, t, next);
+            leaves.addAll(more.leaves);
+            exact &= more.exact;
+            next = more.next;
+        }
+        return new SpecRes(leaves, exact, next);
+    }
+
+    private static SpecRes parseCandidateTerm(Reader env, String model, List<Object> t, int pos) {
+        if (pos >= t.size()) throw new IllegalArgumentException("unexpected end of domain");
+        Object head = t.get(pos);
+        if ("&".equals(head)) {
+            SpecRes a = parseCandidateTerm(env, model, t, pos + 1);
+            SpecRes b = parseCandidateTerm(env, model, t, a.next);
+            List<Store.Leaf> leaves = new ArrayList<>(a.leaves);
+            leaves.addAll(b.leaves);
+            return new SpecRes(leaves, a.exact && b.exact, b.next);
+        }
+        if ("|".equals(head) || "!".equals(head))
+            return new SpecRes(List.of(), false, skip(t, pos));
+        if (!(head instanceof Collection<?> leaf) || leaf.size() != 3)
+            throw new IllegalArgumentException("invalid domain term: " + head);
+        Object[] arr = leaf.toArray();
+        Store.Leaf converted = candidateLeaf(env, model,
+                String.valueOf(arr[0]), String.valueOf(arr[1]), arr[2]);
+        return new SpecRes(converted == null ? List.of() : List.of(converted),
+                converted != null, pos + 1);
+    }
+
+    private static Store.Leaf candidateLeaf(Reader env, String model,
+                                            String field, String op, Object expected) {
+        if (field.indexOf('.') >= 0 || "id".equals(field)) return null;
+        Model m = env.model(model);
+        FieldDef f = m == null ? null : m.fields.get(field);
+        boolean simpleLocal = f != null && !f.type.isRelational()
+                && (m.proxyOf(field) == null) && (f.compute == null || f.store);
+        if (!simpleLocal) return null;
+        return switch (op) {
+            case "=", "==", "!=", "<>", ">", ">=", "<", "<=" ->
+                    scalar(expected) ? new Store.Leaf(field, op, expected) : null;
+            case "=?" -> Values.bool(expected)
+                    ? new Store.Leaf(field, "=", expected)
+                    : new Store.Leaf(field, "always", null);
+            case "in", "not in" -> {
+                Collection<?> vals = expected instanceof Collection<?> c ? c : List.of(expected);
+                if (vals.isEmpty()) yield null;
+                boolean ok = true;
+                for (Object v : vals) ok &= scalar(v);
+                yield ok ? new Store.Leaf(field, op, List.copyOf(vals)) : null;
+            }
+            default -> null;
+        };
+    }
+
+    private static boolean scalar(Object v) {
+        return v instanceof Number || v instanceof Boolean || v instanceof CharSequence;
+    }
+
     private static Res2 parseDomainCandidates(Store store, String model, List<Object> t, int pos) {
         Res2 first = parseCandidateTerm(store, model, t, pos);
         Set<Integer> ids = first.ids;

@@ -1,0 +1,26 @@
+Feature: JDBC prefix-domain query pushdown
+
+  Scenario: Selective prefix domains use one parameterised candidate query without a whole-model scan
+    Given a JDBC store with 40 items and an equality domain on a stored field
+    When I search with an AND prefix domain of equality and in leaves
+    Then the candidates come from a single parameterised JSONB WHERE query
+    And no whole-model row scan is executed
+    And the results match an in-memory store
+
+  Scenario: Numeric comparisons, ORDER BY and LIMIT are pushed into SQL when the domain is exact
+    Given a JDBC store with 40 items carrying numeric and text fields
+    When I search with a numeric comparison domain, an order and a limit
+    Then the candidate SQL contains bound numeric predicates, ORDER BY and LIMIT
+    And the selected rows match an in-memory store
+
+  Scenario: OR, NOT and dot-path terms widen the candidate set without pushing LIMIT
+    Given a JDBC store with 40 items and a disjunctive domain
+    When I search with an order and a limit
+    Then the candidate SQL has no LIMIT clause
+    And the selected rows match an in-memory store
+
+  Scenario: Hostile domain values stay bound parameters in pushed-down SQL
+    Given a JDBC store with hostile domain values
+    When I run a search with those values
+    Then the executed SQL contains the hostile values only as bound parameters
+    And the search returns no rows

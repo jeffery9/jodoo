@@ -1030,15 +1030,15 @@ public final class Env implements Reader, CallContext {
         state.beginBatch();
         try {
             List<Object> eff = q.effectiveDomain(model, reg);
-            Collection<Integer> allIds = candidateRows(model, eff);
+            CandidateResult cr = candidateRows(model, eff, rule, q, true);
             Domain.Compiled compiled = Domain.compile(evalEnv, model, eff);
             Domain.Compiled ruleCompiled = rule.isEmpty() ? null : Domain.compile(evalEnv, model, rule);
             List<Integer> matched = new ArrayList<>();
-            for (int id : allIds)
+            for (int id : cr.ids)
                 if (compiled.match(evalEnv, id, state.cached(model, id))
                         && (ruleCompiled == null || ruleCompiled.match(evalEnv, id)))
                     matched.add(id);
-            return q.select(evalEnv, model, matched);
+            return (cr.paged ? q.withoutPaging() : q).select(evalEnv, model, matched);
         } finally {
             state.endBatch();
         }
@@ -1054,11 +1054,11 @@ public final class Env implements Reader, CallContext {
         state.beginBatch();
         try {
             List<Object> eff = q.effectiveDomain(model, reg);
-            Collection<Integer> allIds = candidateRows(model, eff);
+            CandidateResult cr = candidateRows(model, eff, rule, q, false);
             Domain.Compiled compiled = Domain.compile(evalEnv, model, eff);
             Domain.Compiled ruleCompiled = rule.isEmpty() ? null : Domain.compile(evalEnv, model, rule);
             int count = 0;
-            for (int id : allIds)
+            for (int id : cr.ids)
                 if (compiled.match(evalEnv, id, state.cached(model, id))
                         && (ruleCompiled == null || ruleCompiled.match(evalEnv, id)))
                     count++;
@@ -1074,16 +1074,58 @@ public final class Env implements Reader, CallContext {
         return candidates == null ? store.ids(model) : candidates;
     }
 
-    /** Loads all rows in one store query when supported, avoiding separate ids + getAll round trips. */
-    private Collection<Integer> candidateRows(String model, List<Object> eff) {
+    private record CandidateResult(Collection<Integer> ids, boolean paged) {}
+
+    /**
+     * Candidate ids for a search: prefer a parameterised prefix-domain SQL pushdown
+     * over loading the whole model, then fall back to the cached/whole-model path.
+     * Exact domain and record-rule evaluation still runs on every candidate.
+     */
+    private CandidateResult candidateRows(String model, List<Object> eff,
+                                          List<Object> rule, Query q, boolean allowPaging) {
+        Store.CandidateSpec spec = Domain.candidateSpec(sudo(), model, eff);
+        if (spec != null) {
+            List<Store.OrderBy> order = pushdownOrder(model, q);
+            boolean exact = spec.exact() && order.size() == q.orderTerms().size();
+            Integer limit = allowPaging && exact && rule.isEmpty() ? q.limit : null;
+            Integer offset = limit != null ? q.offset : null;
+            List<Integer> pushed = store.candidateIds(model, spec, order, limit, offset);
+            if (pushed != null) {
+                prefetch(model, pushed);
+                return new CandidateResult(pushed, limit != null);
+            }
+        }
         Map<Integer, Map<String, Object>> loaded = store.getAllOfModel(model);
         if (loaded != null) {
             state.cache(model, loaded);
-            return loaded.keySet();
+            return new CandidateResult(loaded.keySet(), false);
         }
         Collection<Integer> candidates = candidateIds(store, model, eff);
         prefetch(model, candidates);
-        return candidates;
+        return new CandidateResult(candidates, false);
+    }
+
+    private List<Store.OrderBy> pushdownOrder(String model, Query q) {
+        Model m = reg.model(model);
+        List<Store.OrderBy> out = new ArrayList<>();
+        for (Query.OrderTerm t : q.orderTerms()) {
+            String path = t.path();
+            if (path.indexOf('.') >= 0) return List.of();
+            if ("id".equals(path)) {
+                out.add(new Store.OrderBy("id", t.desc(), true));
+                continue;
+            }
+            FieldDef f = m == null ? null : m.fields.get(path);
+            if (f == null || f.type.isRelational() || (f.compute != null && !f.store)
+                    || m.proxyOf(path) != null || !f.store) return List.of();
+            boolean numeric = switch (f.type) {
+                case INTEGER, FLOAT, MONETARY, BOOLEAN -> true;
+                case CHAR, TEXT, HTML, DATE, DATETIME, SELECTION -> false;
+                default -> false;
+            };
+            out.add(new Store.OrderBy(path, t.desc(), numeric));
+        }
+        return out;
     }
 
     public List<Map<String, Object>> searchRead(String model, List<Object> domain, List<String> fields) {
@@ -1115,15 +1157,15 @@ public final class Env implements Reader, CallContext {
         state.beginBatch();
         try {
             List<Object> eff = q.effectiveDomain(model, reg);
-            Collection<Integer> allIds = candidateRows(model, eff);
+            CandidateResult cr = candidateRows(model, eff, rule, q, true);
             Domain.Compiled compiled = Domain.compile(evalEnv, model, eff);
             Domain.Compiled ruleCompiled = rule.isEmpty() ? null : Domain.compile(evalEnv, model, rule);
             List<Integer> matched = new ArrayList<>();
-            for (int id : allIds)
+            for (int id : cr.ids)
                 if (compiled.match(evalEnv, id, state.cached(model, id))
                         && (ruleCompiled == null || ruleCompiled.match(evalEnv, id)))
                     matched.add(id);
-            List<Integer> selected = q.select(evalEnv, model, matched);
+            List<Integer> selected = (cr.paged ? q.withoutPaging() : q).select(evalEnv, model, matched);
             List<Map<String, Object>> out = new ArrayList<>(selected.size());
             for (int id : selected) {
                 Map<String, Object> cached = state.cached(model, id);

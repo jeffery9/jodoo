@@ -49,6 +49,7 @@ public final class TestSuite {
             jodoo.core.bdd.ConfigFormatsBddTest.class,
             jodoo.core.bdd.AttachmentFilestoreBddTest.class,
             jodoo.core.bdd.JobQueueLockingBddTest.class,
+            jodoo.core.bdd.JdbcPushdownBddTest.class,
             MetadataTest.class,
             ValuesJsonTest.class,
             ExprDomainTest.class,

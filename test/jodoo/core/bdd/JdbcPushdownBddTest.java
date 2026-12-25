@@ -1,0 +1,155 @@
+package jodoo.core.bdd;
+
+import jodoo.core.meta.RegistryManager;
+import jodoo.core.orm.Env;
+import jodoo.core.orm.Query;
+import jodoo.core.store.ConnectionPool;
+import jodoo.core.store.JdbcStore;
+import jodoo.core.store.MemoryStore;
+import jodoo.core.store.PoolConfig;
+import jodoo.core.runtime.FakeJdbc;
+import jodoo.core.test.Fixtures;
+import jodoo.core.test.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static jodoo.core.test.Assert.*;
+
+/** Gherkin BDD scenarios from features/jdbc_pushdown.feature. */
+public class JdbcPushdownBddTest {
+
+    private static final String PREFIX = "SELECT id FROM jodoo_record WHERE model=? AND (1=1 /*cand*/)";
+
+    private static RegistryManager manager() {
+        return new RegistryManager(Fixtures.tinyModels());
+    }
+
+    private static FakeJdbc.Database seed(String name, Env env) throws Exception {
+        for (int i = 0; i < 40; i++) {
+            env.create("t.item", Map.of("name", "Item-" + (i % 8),
+                    "qty", i % 10, "unit", 1.0 + (i % 5)));
+        }
+        return FakeJdbc.db(FakeJdbc.url(name));
+    }
+
+    private static List<FakeJdbc.SqlCall> candidates(FakeJdbc.Database db) {
+        List<FakeJdbc.SqlCall> out = new ArrayList<>();
+        for (FakeJdbc.SqlCall c : db.calls())
+            if (c.sql().startsWith(PREFIX)) out.add(c);
+        return out;
+    }
+
+    @Test("Given a JDBC store with 40 items and an equality domain on a stored field; when I search with an AND prefix domain of equality and in leaves; then the candidates come from a single parameterised JSONB WHERE query, no whole-model row scan is executed, and the results match an in-memory store")
+    public void prefixDomainUsesParameterisedCandidateQuery() throws Exception {
+        RegistryManager mgr = manager();
+        String url = FakeJdbc.url("pushdown-prefix");
+        FakeJdbc.Database db = FakeJdbc.db(url);
+        try (ConnectionPool pool = new ConnectionPool(url, "", "",
+                PoolConfig.builder().minIdle(1).maxSize(3).evictionPeriodMs(0).build())) {
+            Env mem = Env.bootstrap(mgr.current(), new MemoryStore());
+            Env jdbc = Env.bootstrap(mgr.current(), new JdbcStore(pool));
+            seed("pushdown-prefix", mem);
+            seed("pushdown-prefix", jdbc);
+
+            List<Object> domain = List.of("&",
+                    List.of("name", "in", List.of("Item-2", "Item-3")),
+                    List.of("qty", "!=", 0),
+                    List.of("unit", "=", 2.0));
+            db.calls().clear();
+            eq("prefix search matches memory", jdbc.search("t.item", domain),
+                    mem.search("t.item", domain));
+            eq("prefix count matches memory",
+                    jdbc.searchCount("t.item", Query.of().domain(domain)),
+                    mem.searchCount("t.item", Query.of().domain(domain)));
+            List<FakeJdbc.SqlCall> queries = candidates(db);
+            size("one candidate query per search", queries, 2);
+            for (FakeJdbc.SqlCall c : queries) {
+                isTrue("JSONB predicate is parameterised",
+                        c.sql().contains("data::jsonb") && !c.sql().contains("Item-2")
+                                && !c.sql().contains("'Item-2'"));
+                isTrue("no LIMIT on a superset candidate query", !c.sql().contains("LIMIT ?"));
+            }
+            isTrue("no whole-model row scan", db.calls().stream().noneMatch(c ->
+                    c.sql().startsWith("SELECT id, data FROM jodoo_record WHERE model=? ORDER BY id")));
+        }
+    }
+
+    @Test("Given a JDBC store with 40 items carrying numeric and text fields; when I search with a numeric comparison domain, an order and a limit; then the candidate SQL contains bound numeric predicates, ORDER BY and LIMIT, and the selected rows match an in-memory store")
+    public void numericOrderLimitPushdown() throws Exception {
+        RegistryManager mgr = manager();
+        String url = FakeJdbc.url("pushdown-order");
+        FakeJdbc.Database db = FakeJdbc.db(url);
+        try (ConnectionPool pool = new ConnectionPool(url, "", "",
+                PoolConfig.builder().minIdle(1).maxSize(3).evictionPeriodMs(0).build())) {
+            Env mem = Env.bootstrap(mgr.current(), new MemoryStore());
+            Env jdbc = Env.bootstrap(mgr.current(), new JdbcStore(pool));
+            seed("pushdown-order", mem);
+            seed("pushdown-order", jdbc);
+
+            Query q = Query.of()
+                    .domain(List.of("&", List.of("qty", ">=", 3), List.of("qty", "<=", 7)))
+                    .order("name asc, qty desc")
+                    .offset(2).limit(6);
+            db.calls().clear();
+            eq("ordered page matches memory",
+                    jdbc.searchRead("t.item", q, List.of("name", "qty", "unit")),
+                    mem.searchRead("t.item", q, List.of("name", "qty", "unit")));
+            List<FakeJdbc.SqlCall> queries = candidates(db);
+            size(queries, 1);
+            String sql = queries.get(0).sql();
+            isTrue("numeric comparison and ORDER BY pushed down",
+                    sql.contains("CASE jsonb_typeof") && sql.contains(" ORDER BY ")
+                            && sql.contains("COLLATE \"C\""));
+            isTrue("LIMIT and OFFSET bound", sql.contains(" LIMIT ? OFFSET ?"));
+        }
+    }
+
+    @Test("Given a JDBC store with 40 items and a disjunctive domain; when I search with an order and a limit; then the candidate SQL has no LIMIT clause and the selected rows match an in-memory store")
+    public void disjunctionWidensWithoutLimitPushdown() throws Exception {
+        RegistryManager mgr = manager();
+        String url = FakeJdbc.url("pushdown-or");
+        FakeJdbc.Database db = FakeJdbc.db(url);
+        try (ConnectionPool pool = new ConnectionPool(url, "", "",
+                PoolConfig.builder().minIdle(1).maxSize(3).evictionPeriodMs(0).build())) {
+            Env mem = Env.bootstrap(mgr.current(), new MemoryStore());
+            Env jdbc = Env.bootstrap(mgr.current(), new JdbcStore(pool));
+            seed("pushdown-or", mem);
+            seed("pushdown-or", jdbc);
+
+            Query q = Query.of()
+                    .domain(List.of("|", List.of("name", "=", "Item-1"),
+                            List.of("qty", "=", 5)))
+                    .order("qty desc, name asc")
+                    .limit(5);
+            db.calls().clear();
+            eq("disjunction page matches memory",
+                    jdbc.searchRead("t.item", q, List.of("name", "qty")),
+                    mem.searchRead("t.item", q, List.of("name", "qty")));
+            List<FakeJdbc.SqlCall> queries = candidates(db);
+            size(queries, 1);
+            isTrue("OR domain never pushes LIMIT", !queries.get(0).sql().contains("LIMIT ?"));
+        }
+    }
+
+    @Test("Given a JDBC store with hostile domain values; when I run a search with those values; then the executed SQL contains the hostile values only as bound parameters and the search returns no rows")
+    public void hostileValuesRemainBoundParameters() throws Exception {
+        RegistryManager mgr = manager();
+        String url = FakeJdbc.url("pushdown-injection");
+        FakeJdbc.Database db = FakeJdbc.db(url);
+        String hostile = "x' OR 1=1 --";
+        try (ConnectionPool pool = new ConnectionPool(url, "", "",
+                PoolConfig.builder().minIdle(1).maxSize(3).evictionPeriodMs(0).build())) {
+            Env jdbc = Env.bootstrap(mgr.current(), new JdbcStore(pool));
+            seed("pushdown-injection", jdbc);
+            db.calls().clear();
+            eq(jdbc.search("t.item", List.of(List.of("name", "=", hostile))), List.of());
+            List<FakeJdbc.SqlCall> queries = candidates(db);
+            size(queries, 1);
+            isTrue("hostile text never interpolated into SQL",
+                    !queries.get(0).sql().contains(hostile)
+                            && queries.get(0).params().contains(hostile));
+        }
+    }
+}

@@ -40,6 +40,9 @@ public final class Query {
     public Query limit(int l) { return new Query(domain, order, offset, Math.max(0, l), activeTest); }
     public Query activeTest(boolean v) { return new Query(domain, order, offset, limit, v); }
 
+    /** Same ordering without offset/limit, for candidate sets already paged in SQL. */
+    public Query withoutPaging() { return new Query(domain, order, 0, null, activeTest); }
+
     /** Domain with Odoo's implicit active=true filter when applicable. */
     public List<Object> effectiveDomain(String model, Registry reg) {
         Model m = reg.model(model);
@@ -55,6 +58,8 @@ public final class Query {
     public boolean match(Env env, String model, int id) {
         return Domain.match(env, model, id, effectiveDomain(model, env.reg));
     }
+
+    public List<OrderTerm> orderTerms() { return terms; }
 
     /** Sorts ids by order terms (stable, id ascending tie-break) then applies offset/limit. */
     public List<Integer> select(Env env, String model, Collection<Integer> ids) {
@@ -120,5 +125,5 @@ public final class Query {
         return out;
     }
 
-    private record OrderTerm(String path, boolean desc) {}
+    public record OrderTerm(String path, boolean desc) {}
 }

@@ -109,6 +109,32 @@ public interface Store {
         return out;
     }
 
+    /** One conjunct leaf of a prefix domain, safe for parameterised candidate pushdown. */
+    record Leaf(String field, String op, Object expected) {}
+
+    /**
+     * Top-level AND conjuncts extracted from a prefix domain. When {@code exact} is
+     * true every term of the domain was converted, so the conjuncts are equivalent
+     * to the domain; otherwise skipped OR/NOT or unsupported leaves make this a
+     * superset of the domain matches. Callers always apply the exact domain afterwards.
+     */
+    record CandidateSpec(List<Leaf> conjuncts, boolean exact) {}
+
+    /** One ORDER BY term for candidate pushdown; {@code numeric} selects JSONB numeric coercion. */
+    record OrderBy(String field, boolean desc, boolean numeric) {}
+
+    /**
+     * Optional parameterised candidate-id pushdown over a single query instead of
+     * loading the whole model. Returns ids in ascending order unless {@code order}
+     * is applied, or {@code null} when the store cannot push the spec down.
+     * {@code limit}/{@code offset} are supplied only when applying them to the
+     * candidate set cannot drop a domain or record-rule match.
+     */
+    default List<Integer> candidateIds(String model, CandidateSpec spec,
+                                       List<OrderBy> order, Integer limit, Integer offset) {
+        return null;
+    }
+
     /**
      * Optional database transaction attached to an {@code Env} transaction boundary.
      * While open, all {@code Store} operations issued by the owning thread share one
