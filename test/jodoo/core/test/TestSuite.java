@@ -48,6 +48,7 @@ public final class TestSuite {
             jodoo.core.bdd.CurrencyConversionBddTest.class,
             jodoo.core.bdd.ConfigFormatsBddTest.class,
             jodoo.core.bdd.AttachmentFilestoreBddTest.class,
+            jodoo.core.bdd.JobQueueLockingBddTest.class,
             MetadataTest.class,
             ValuesJsonTest.class,
             ExprDomainTest.class,

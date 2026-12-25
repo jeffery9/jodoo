@@ -146,6 +146,16 @@ public final class Cursor implements AutoCloseable {
         conn.setAutoCommit(value);
     }
 
+    /** Returns the JDBC driver's database product name, or empty when unavailable. */
+    public String productName() {
+        try {
+            return conn.getMetaData() == null ? ""
+                    : String.valueOf(conn.getMetaData().getDatabaseProductName());
+        } catch (SQLException e) {
+            return "";
+        }
+    }
+
     @Override
     public void close() throws SQLException {
         if (closed) return;

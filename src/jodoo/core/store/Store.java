@@ -122,6 +122,16 @@ public interface Store {
     }
 
     /**
+     * Locks up to {@code limit} rows of {@code model} inside the active transaction
+     * with {@code FOR NO KEY UPDATE SKIP LOCKED}, returning their {@code id} and
+     * {@code data} columns. Returns {@code null} when the backend does not support
+     * row-level locking.
+     */
+    default List<Map<String, Object>> lockRows(String model, int limit) throws Exception {
+        return null;
+    }
+
+    /**
      * Opens a transaction for the current {@code Env} transaction boundary,
      * or returns {@code null} when the store has no database transaction support.
      */

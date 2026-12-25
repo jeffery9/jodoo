@@ -108,6 +108,20 @@ public final class JdbcStore implements Store {
                 : new Cursor(tx.view(), false, this::invalidateAll);
     }
 
+    /** PostgreSQL row-level claim lock, bound to the active {@link Store.Tx} connection. */
+    @Override
+    public List<Map<String, Object>> lockRows(String model, int limit) throws Exception {
+        if (model == null || model.isBlank() || limit < 1 || limit > 10_000)
+            throw new IllegalArgumentException("invalid lockRows model or limit");
+        try (Cursor c = cursor()) {
+            if (!c.productName().toLowerCase(java.util.Locale.ROOT).contains("postgresql"))
+                return null;
+            c.execute("SELECT id, data FROM jodoo_record WHERE model=? ORDER BY id LIMIT ? "
+                    + "FOR NO KEY UPDATE SKIP LOCKED", model, limit);
+            return c.dictfetchall();
+        }
+    }
+
     private static String revKey(String model, int id) { return model + "#" + id; }
 
     /** Establishes LISTEN synchronously before any inserts, then drains notifications in the background. */

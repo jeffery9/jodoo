@@ -83,10 +83,43 @@ public final class JobQueue {
     public synchronized List<Job> claim(Env env, String owner, long now, int limit,
                                         int globalCapacity, int perKindCapacity,
                                         Map<String, Integer> activeByKind) throws Exception {
-        List<Job> candidates = all(env).stream()
+        if (store.cursor() == null) return claimInProcess(env, owner, now, limit,
+                globalCapacity, perKindCapacity, activeByKind);
+        return env.inTransaction(() -> {
+            List<Map<String, Object>> locked = store.lockRows(WorkerDefs.JOB, 256);
+            List<Job> candidates = readyCandidates(env, now);
+            if (locked != null) {
+                java.util.Set<Integer> lockedIds = new java.util.HashSet<>();
+                for (Map<String, Object> row : locked) {
+                    Object rawId = row.get("id");
+                    if (rawId instanceof Number n) lockedIds.add(n.intValue());
+                    else if (rawId != null) lockedIds.add(Integer.parseInt(String.valueOf(rawId)));
+                }
+                candidates = candidates.stream().filter(j -> lockedIds.contains(j.id())).toList();
+            }
+            return claimCandidates(env, owner, now, limit, globalCapacity, perKindCapacity,
+                    activeByKind, candidates);
+        });
+    }
+
+    private List<Job> claimInProcess(Env env, String owner, long now, int limit,
+                                     int globalCapacity, int perKindCapacity,
+                                     Map<String, Integer> activeByKind) throws Exception {
+        return claimCandidates(env, owner, now, limit, globalCapacity, perKindCapacity,
+                activeByKind, readyCandidates(env, now));
+    }
+
+    private List<Job> readyCandidates(Env env, long now) throws Exception {
+        return all(env).stream()
                 .filter(j -> "ready".equals(j.state()) && j.runAfter() <= now)
                 .sorted(Comparator.comparingInt(Job::sequence).thenComparingInt(Job::id))
                 .toList();
+    }
+
+    private List<Job> claimCandidates(Env env, String owner, long now, int limit,
+                                      int globalCapacity, int perKindCapacity,
+                                      Map<String, Integer> activeByKind,
+                                      List<Job> candidates) throws Exception {
         Map<String, Integer> runningByKind = new LinkedHashMap<>(activeByKind);
         for (Job j : all(env))
             if ("running".equals(j.state())) runningByKind.merge(j.kind(), 1, Integer::sum);

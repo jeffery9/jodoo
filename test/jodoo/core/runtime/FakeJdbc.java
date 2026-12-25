@@ -158,6 +158,7 @@ public final class FakeJdbc {
                     return null;
                 case "isClosed": return isClosed.get();
                 case "isValid": return db.valid && !isClosed.get();
+                case "getMetaData": return databaseMetadata();
                 case "unwrap": return m.getReturnType().cast(p);
                 case "isWrapperFor": return false;
                 case "getAutoCommit": return autoCommit[0];
@@ -243,6 +244,8 @@ public final class FakeJdbc {
                     db.calls.add(new SqlCall(sql, queryBound));
                     if (sql.startsWith("SELECT model, id, data FROM jodoo_record WHERE model=?"))
                         return cursorQuery(db, sql, queryBound, tx[0]);
+                    if (sql.startsWith("SELECT id, data FROM jodoo_record WHERE model=? ORDER BY id"))
+                        return result(query(db, sql, queryBound, tx[0]), List.of("id", "data"));
                     return result(query(db, sql, queryBound, tx[0]));
                 case "close": return null;
                 case "isClosed": return closed.get();
@@ -629,6 +632,13 @@ public final class FakeJdbc {
                 case "close": return null;
                 default: return stub(m);
             }
+        });
+    }
+
+    private static java.sql.DatabaseMetaData databaseMetadata() {
+        return proxy(java.sql.DatabaseMetaData.class, (p, m, args) -> {
+            if ("getDatabaseProductName".equals(m.getName())) return "PostgreSQL";
+            return stub(m);
         });
     }
 
