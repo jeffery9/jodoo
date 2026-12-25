@@ -147,6 +147,50 @@ test("MenuNav opens dropdowns on click and ViewSwitcher renders Odoo icon button
   assert.deepEqual(switches, ["form"]);
 });
 
+test("Odoo shell navigation marks active menu, renders nested submenus, closes on Escape and filters app drawer", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const store = new runtime.Store({
+    menus: {
+      root: { children: ["3"] },
+      "3": { id: "3", name: "Sales", children: ["5"] },
+      "5": { id: "5", name: "Orders", children: ["6"] },
+      "6": { id: "6", name: "Quotations" }
+    },
+    activeMenuId: "6",
+    activeApp: null,
+    apps: [
+      { name: "Sales", summary: "Quotations and orders" },
+      { name: "Inventory", summary: "Warehouse movements" }
+    ]
+  });
+  const nav = new runtime.MenuNav({ store: store, onOpenMenu: () => {} }, {});
+  nav.mount(h.byId("content"));
+  const active = h.byId("content").querySelector('button[aria-current="page"]');
+  assert.ok(active, "active menu item carries aria-current");
+  assert.equal(active.dataset.menu, "6");
+  assert.equal(active.classList.contains("active"), true);
+  assert.ok(h.byId("content").querySelector(".o_menu_section_dropdown .o_menu_section_dropdown"),
+    "nested submenus render recursively");
+  const toggle = h.byId("content").querySelector('button[data-action="toggle-menu"]');
+  toggle.click();
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  h.sandbox.document.dispatch("keydown", { key: "Escape" });
+  assert.equal(toggle.getAttribute("aria-expanded"), "false",
+    "Escape closes the open menu dropdown");
+
+  const apps = new runtime.AppsGrid({ store: store, onSelectApp: () => {} }, {});
+  apps.mountInto(h.byId("apps"));
+  assert.equal(h.byId("apps").querySelectorAll(".o_app_card").length, 2);
+  const input = h.byId("apps").querySelector('input.o_app_drawer_search');
+  assert.ok(input, "Odoo app drawer exposes a search input");
+  input.value = "warehouse";
+  input.fireInput();
+  const cards = h.byId("apps").querySelectorAll(".o_app_card");
+  assert.equal(cards.length, 1);
+  assert.match(cards[0].textContent, /Inventory/);
+});
+
 test("ViewBuilder isolates per-view records and shares one async gate with onchange", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();

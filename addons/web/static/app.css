@@ -31,6 +31,7 @@ button{cursor:pointer}
 .brand:hover{background:rgba(255,255,255,.14)}
 .o_app_switcher_dots{display:block;width:16px;height:16px;background-image:radial-gradient(circle,#FFFFFF 1.7px,transparent 2px);background-size:6px 6px;background-position:0 0}
 .crumb{display:none;font-size:15px;font-weight:700;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#FFFFFF}
+.o_menu_brand{display:inline-block;flex:0 1 auto;max-width:220px;padding:0 6px;font-size:15px;font-weight:700;color:#FFFFFF;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .status{font-size:11px;color:rgba(255,255,255,.78)}
 .uid-label{font-size:11px;color:rgba(255,255,255,.85);display:inline-flex;align-items:center;gap:4px}
 .uid-label input{width:52px;padding:2px 5px;border:1px solid rgba(255,255,255,.4);border-radius:3px;background:rgba(255,255,255,.12);color:#FFFFFF;font-size:12px}
@@ -66,6 +67,8 @@ button{cursor:pointer}
 .apps{display:block;margin:0;padding:26px;min-height:calc(100vh - var(--topbar-h) - 32px)}
 .apps[hidden]{display:none}
 .apps [data-region="apps"]{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:16px;align-content:start}
+.o_app_drawer_search_container{display:flex;justify-content:center;margin:0 0 18px}
+.o_app_drawer_search{width:min(360px,100%);padding:9px 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--ink);font-size:13px}
 .o_app_drawer_open .workspace > :not(#apps){display:none}
 .o_app_drawer_open .apps{background:var(--surface);border-top:1px solid var(--border)}
 .card{display:flex;flex-direction:column;justify-content:center;gap:6px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:18px 16px;cursor:pointer;min-height:104px;transition:border-color .12s,box-shadow .12s}
@@ -93,6 +96,9 @@ button{cursor:pointer}
 .o_menu_section_link.sub{height:auto;width:100%;min-height:32px;padding:6px 10px;border:0;border-radius:3px;text-align:left;color:var(--ink);font-size:13px;font-weight:400}
 .o_menu_section_link.has-dropdown::after{content:" \25BE";font-size:10px;opacity:.85}
 .o_menu_section_item.open>.o_menu_section_dropdown{display:flex}
+.o_menu_section_link.active{border-bottom-color:#FFFFFF}
+.o_menu_section_dropdown .o_menu_section_dropdown{top:0;left:100%;margin-left:-1px}
+.o_menu_section_item.open>.o_menu_section_link.sub{background:var(--accent-soft);color:var(--accent)}
 .o_menu_section_link.sub:hover,.o_menu_section_link.sub:focus-visible{background:var(--accent-soft);color:var(--accent)}
 
 /* Control panel: breadcrumb, buttons, pager, search facets and view switcher */

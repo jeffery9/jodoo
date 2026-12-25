@@ -552,3 +552,10 @@ Feature: Web application module and complete webclient protocol
     When I open an existing record from a list and choose Edit in the control panel
     Then the form renders o_form_readonly with disabled controls until Edit is chosen
     And the control panel exposes Edit in read mode and Save and Discard in edit mode
+
+  Scenario: The shell and navigation match Odoo community navbar, active menu and app drawer semantics
+    Given the webclient source tree and the executable browser application harness
+    When I render the navbar, hierarchical menus and the application drawer
+    Then the navbar shows the active application as o_menu_brand beside the nine-dot app switcher
+    And menu sections mark the active item with aria-current and render nested submenus that close on Escape
+    And the app drawer provides a search filter over applications

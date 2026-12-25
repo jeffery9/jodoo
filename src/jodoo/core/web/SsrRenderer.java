@@ -31,7 +31,7 @@ public final class SsrRenderer {
     private static final String APPS_OPEN = "<div id=\"apps\" class=\"apps o_app_drawer\" aria-label=\"Applications\" data-shell-surface=\"chrome.app_switcher\"></div>";
     private static final String NAV_OPEN = "<nav id=\"nav\" class=\"o_menu_sections_list\" aria-label=\"Application menus\"></nav>";
     private static final String CONTENT_OPEN = "<div id=\"content\" class=\"content o_content\" aria-live=\"polite\" data-shell-surface=\"chrome.workspace\"></div>";
-    private static final String CRUMB = "<span id=\"crumb\" class=\"crumb o_breadcrumb\">Applications</span>";
+    private static final String CRUMB = "<span id=\"crumb\" class=\"crumb o_breadcrumb o_menu_brand\">Applications</span>";
     private static final String STATUS = "<span id=\"status\" class=\"status\" role=\"status\" aria-live=\"polite\" data-shell-surface=\"chrome.status_bar\"></span>";
     private static final String SDK_START = "<script src=\"/web/sdk/bus.js\" defer></script>";
     private static final String HYDRATION_OPEN =

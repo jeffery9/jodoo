@@ -135,7 +135,9 @@ test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets 
   await h.settle();
   const doc = h.document;
   assert.ok(doc.querySelector(".o_main_navbar .o_app_switcher_dots"));
+  assert.ok(doc.querySelector("#crumb.o_menu_brand"));
   assert.ok(doc.querySelector("#apps.o_app_drawer"));
+  assert.ok(doc.querySelector("#apps input.o_app_drawer_search"));
   assert.ok(doc.querySelector(".o_main_navbar > #nav.o_menu_sections_list"));
   assert.equal(doc.querySelector("#sidebar"), null, "app menu must live in the navbar, not a sidebar");
   assert.ok(doc.querySelector("#search-bar.o_control_panel"));
@@ -154,6 +156,8 @@ test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets 
   assert.equal(doc.querySelector(".o_web_client.o_app_drawer_open"), null);
   assert.equal(h.byId("crumb").textContent, "Web",
     "navbar must show the active application, not the action title");
+  assert.ok(h.byId("nav").querySelector('button[data-menu="1"].active[aria-current="page"]'),
+    "active menu section must be marked like Odoo");
   assert.equal(h.byId("search-bar").contains(h.byId("view-switcher")), true,
     "view switcher must live inside the control panel");
   assert.match(h.html("view-switcher"), /o_view_switcher_button active/);

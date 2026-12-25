@@ -49,7 +49,7 @@
   const state = shellStore.data;
   Object.assign(state, {
     session: {}, menus: {}, apps: [], generation: 0,
-    activeApp: null, tabs: [], activeTab: null, action: null, actionName: null,
+    activeApp: null, activeMenuId: null, tabs: [], activeTab: null, action: null, actionName: null,
     model: null, fields: {}, views: {}, ir: {}, viewType: "list",
     domain: [], filters: [], groupby: [], order: "", limit: 20, offset: 0,
     groupbyField: null, search: search, names: names
@@ -119,9 +119,11 @@
       if (menu) {
         const root = (menu.app_id || menu.menuId) && state.menus[String(menu.app_id || menu.menuId)];
         if (root) state.activeApp = root;
+        state.activeMenuId = menu.id;
       }
       ui.openMenu(menu);
       syncNavbarTitle();
+      chrome.refresh();
     },
     onActivateTab: (kind, index) => {
       if (kind === "close") return closeTab(index);

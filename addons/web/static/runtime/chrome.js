@@ -3,19 +3,41 @@
   const runtime = window.jodooRuntime = window.jodooRuntime || {};
   const escapeHtml = runtime.escapeHtml;
 
-  /** Applications grid: renders from the shell store and emits selection actions. */
+  /** Applications grid: Odoo-style app drawer with search filtering and selection. */
   class AppsGrid extends runtime.Component {
     static get viewType() { return "chrome-apps"; }
 
-    html() {
+    constructor(props, env) {
+      super(props, env);
+      this.query = "";
+      this.delegate("input", 'input[data-action="app-search"]', (event, input) => {
+        this.query = String(input.value || "");
+        this.render();
+      });
+    }
+
+    filteredApps() {
       const apps = (this.props.store && this.props.store.get("apps")) || [];
-      return '<div data-region="apps">' + apps.map((a, i) =>
-        '<div class="card o_app_card" data-action="select-app" data-app="' + i + '">'
-        + '<div class="o_app_icon" aria-hidden="true">'
-        + escapeHtml(String(a.name || "?").slice(0, 1).toUpperCase()) + "</div>"
-        + '<div class="o_app_meta"><h3 class="o_app_name">' + escapeHtml(a.name)
-        + '</h3><p class="o_app_summary">' + escapeHtml(a.summary || a.category || "")
-        + "</p></div></div>").join("") + "</div>";
+      const indexed = apps.map((app, i) => ({ app: app, i: i }));
+      const q = this.query.trim().toLowerCase();
+      if (!q) return indexed;
+      return indexed.filter(({ app }) => [app.name, app.summary, app.category]
+        .some((v) => String(v || "").toLowerCase().includes(q)));
+    }
+
+    html() {
+      return '<div data-region="apps-search" class="o_app_drawer_search_container">'
+        + '<input type="search" class="o_app_drawer_search" data-action="app-search"'
+        + ' placeholder="Search apps..." aria-label="Search applications" value="'
+        + escapeHtml(this.query) + '"></div>'
+        + '<div data-region="apps" class="o_app_drawer_list">'
+        + this.filteredApps().map(({ app, i }) =>
+          '<div class="card o_app_card" data-action="select-app" data-app="' + i + '">'
+          + '<div class="o_app_icon" aria-hidden="true">'
+          + escapeHtml(String(app.name || "?").slice(0, 1).toUpperCase()) + "</div>"
+          + '<div class="o_app_meta"><h3 class="o_app_name">' + escapeHtml(app.name)
+          + '</h3><p class="o_app_summary">' + escapeHtml(app.summary || app.category || "")
+          + "</p></div></div>").join("") + "</div>";
     }
 
     onAction(action, event, target) {
@@ -26,9 +48,33 @@
     }
   }
 
-  /** Hierarchical menu navigation rendered from the shell store. */
+  /** Hierarchical menu navigation rendered from the shell store with Odoo active state. */
   class MenuNav extends runtime.Component {
     static get viewType() { return "chrome-nav"; }
+
+    itemsHtml(ids, menus, activeId, depth) {
+      let html = depth
+        ? '<div class="o_menu_section_dropdown" role="menu">'
+        : '<div class="o_menu_section_entries">';
+      for (const id of ids) {
+        const m = menus[id];
+        if (!m) continue;
+        const subs = (m.children || []).filter((cid) => menus[cid]);
+        const active = activeId != null && String(activeId) === String(m.id);
+        const cls = "o_menu_section_link" + (subs.length ? " has-dropdown" : "")
+          + (active ? " active" : "");
+        html += '<div class="o_menu_section_item' + (active ? " active" : "") + '">'
+          + '<button type="button" class="' + cls + '"'
+          + ' data-action="' + (subs.length ? "toggle-menu" : "open-menu")
+          + '" data-menu="' + escapeHtml(m.id) + '"'
+          + (subs.length ? ' aria-haspopup="true" aria-expanded="false"' : "")
+          + (active ? ' aria-current="page"' : "")
+          + '>' + escapeHtml(m.name) + "</button>";
+        if (subs.length) html += this.itemsHtml(subs, menus, activeId, depth + 1);
+        html += "</div>";
+      }
+      return html + "</div>";
+    }
 
     html() {
       const store = this.props.store;
@@ -39,45 +85,39 @@
       const chosen = activeApp
         ? items.find((m) => String(m.id) === String(activeApp.menuId)) : null;
       const list = chosen ? [chosen] : items;
-      let html = '<section class="o_menu_section"><div class="o_menu_section_entries">';
-      for (const m of list) {
-        const subs = (m.children || []).map((cid) => menus[cid]).filter(Boolean);
-        const cls = "o_menu_section_link" + (subs.length ? " has-dropdown" : "");
-        html += '<div class="o_menu_section_item">'
-          + '<button type="button" class="' + cls + '"'
-          + ' data-action="' + (subs.length ? "toggle-menu" : "open-menu")
-          + '" data-menu="' + escapeHtml(m.id) + '"'
-          + (subs.length ? ' aria-haspopup="true" aria-expanded="false"' : "")
-          + '>' + escapeHtml(m.name) + "</button>";
-        if (subs.length) {
-          html += '<div class="o_menu_section_dropdown" role="menu">';
-          for (const c of subs)
-            html += '<button type="button" role="menuitem" class="o_menu_section_link sub"'
-              + ' data-action="open-menu" data-menu="'
-              + escapeHtml(c.id) + '">' + escapeHtml(c.name) + "</button>";
-          html += "</div>";
-        }
-        html += "</div>";
-      }
-      html += "</div></section>";
-      return '<div data-region="nav">' + html + "</div>";
+      const activeId = store.get("activeMenuId")
+        || (chosen ? null : (activeApp && activeApp.menuId));
+      return '<div data-region="nav"><section class="o_menu_section">'
+        + this.itemsHtml(list.map((m) => m.id), menus, activeId, 0)
+        + "</section></div>";
+    }
+
+    closeDropdowns() {
+      if (!this.el) return;
+      this.el.querySelectorAll(".o_menu_section_item.open").forEach((el) => {
+        el.classList.remove("open");
+        const link = el.querySelector(".o_menu_section_link");
+        if (link) link.setAttribute("aria-expanded", "false");
+      });
     }
 
     onMounted() {
       this._outside = (event) => {
         if (!this.el || !event.target || this.el.contains(event.target)) return;
-        this.el.querySelectorAll(".o_menu_section_item.open").forEach((el) => {
-          el.classList.remove("open");
-          const link = el.querySelector(".o_menu_section_link");
-          if (link) link.setAttribute("aria-expanded", "false");
-        });
+        this.closeDropdowns();
+      };
+      this._escape = (event) => {
+        if (event.key === "Escape") this.closeDropdowns();
       };
       document.addEventListener("click", this._outside);
+      document.addEventListener("keydown", this._escape);
     }
 
     onWillUnmount() {
       if (this._outside) document.removeEventListener("click", this._outside);
+      if (this._escape) document.removeEventListener("keydown", this._escape);
       this._outside = null;
+      this._escape = null;
     }
 
     onAction(action, event, target) {
@@ -85,11 +125,7 @@
         const item = target.closest ? target.closest(".o_menu_section_item") : null;
         if (item && this.el) {
           const wasOpen = item.classList.contains("open");
-          this.el.querySelectorAll(".o_menu_section_item.open").forEach((el) => {
-            el.classList.remove("open");
-            const link = el.querySelector(".o_menu_section_link");
-            if (link) link.setAttribute("aria-expanded", "false");
-          });
+          this.closeDropdowns();
           if (!wasOpen) {
             item.classList.add("open");
             target.setAttribute("aria-expanded", "true");
@@ -99,8 +135,7 @@
       if (action !== "open-menu" && action !== "toggle-menu") return;
       const menu = (this.props.store.get("menus") || {})[target.dataset.menu];
       if (menu && this.props.onOpenMenu) this.props.onOpenMenu(menu);
-      if (action === "open-menu" && this.el)
-        this.el.querySelectorAll(".o_menu_section_item.open").forEach((el) => el.classList.remove("open"));
+      if (action === "open-menu") this.closeDropdowns();
     }
   }
 
