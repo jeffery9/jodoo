@@ -22,10 +22,13 @@ import java.util.Set;
  *
  * <p>{@link WebApp} serves server-rendered HTML for {@code /web}: the launcher,
  * menu tree and optional model list are emitted as ACL-filtered DOM on the
- * server, together with an inert {@code application/json} hydration payload.
- * The browser SDK hydrates its state from that payload and reuses the SSR DOM;
- * no inline JavaScript or external asset is introduced and the strict CSP
- * stays intact.</p>
+ * server, together with an inert {@code application/json} initial-state payload.
+ * The client reads that state and mounts OWL-style components into reserved
+ * island placeholders; there is no node-level hydration, because mounting
+ * clears the placeholder and renders a fresh subtree. Static SSR regions are
+ * enhanced with plain DOM bindings, and all later interactions stay on the
+ * client. No inline JavaScript or external asset is introduced and the strict
+ * CSP stays intact.</p>
  */
 public final class SsrRenderer {
     private static final String APPS_OPEN = "<div id=\"apps\" class=\"apps o_app_drawer\" aria-label=\"Applications\" data-shell-surface=\"chrome.app_switcher\"></div>";
@@ -33,6 +36,9 @@ public final class SsrRenderer {
     private static final String CONTENT_OPEN = "<div id=\"content\" class=\"content o_content\" aria-live=\"polite\" data-shell-surface=\"chrome.workspace\"></div>";
     private static final String CRUMB = "<a id=\"crumb\" class=\"crumb o_breadcrumb o_menu_brand\" href=\"#menu_id=1\" data-menu=\"1\" title=\"Applications\">Applications</a>";
     private static final String STATUS = "<span id=\"status\" class=\"status\" role=\"status\" aria-live=\"polite\" data-shell-surface=\"chrome.status_bar\"></span>";
+    private static final String ISLANDS_OPEN = "<div id=\"islands\" class=\"o_islands\" aria-live=\"polite\"></div>";
+    private static final String ISLAND_PLACEHOLDER =
+            "<div data-island=\"status\" data-template=\"web.StatusIsland\"></div>";
     private static final String SDK_START = "<script src=\"/web/sdk/bus.js\" defer></script>";
     private static final String HYDRATION_OPEN =
             "<script type=\"application/json\" id=\"jodoo-hydration\">";
@@ -67,6 +73,9 @@ public final class SsrRenderer {
             payload.put("menus", boot.get("menus") == null ? Map.of() : boot.get("menus"));
             payload.put("assets", boot.get("assets") == null ? List.of() : boot.get("assets"));
             payload.put("esm", boot.get("esm") == null ? Map.of() : boot.get("esm"));
+            payload.put("qweb", boot.get("qweb"));
+            payload.put("compiled", boot.get("compiled") == null ? Map.of() : boot.get("compiled"));
+            payload.put("islands", List.of(Map.of("name", "status", "template", "web.StatusIsland")));
 
             if (model != null && !model.isBlank() && app.manager.current().model(model) != null) {
                 if (app.acl != null && uid != Env.SUPERUSER_ID)
@@ -121,6 +130,7 @@ public final class SsrRenderer {
             payload.put("ssr", false);
             payload.put("error", String.valueOf(fallback.getMessage()));
         }
+        html = inject(html, "islands", ISLAND_PLACEHOLDER);
         String json = safeJson(Json.stringify(payload));
         return html.replace(SDK_START, HYDRATION_OPEN + json + "</script>\n" + SDK_START);
     }
@@ -150,6 +160,7 @@ public final class SsrRenderer {
             case "apps" -> injectRegion(html, APPS_OPEN, fragment, "</div>");
             case "nav" -> injectRegion(html, NAV_OPEN, fragment, "</nav>");
             case "content" -> injectRegion(html, CONTENT_OPEN, fragment, "</div>");
+            case "islands" -> injectRegion(html, ISLANDS_OPEN, fragment, "</div>");
             case "crumb" -> html.replace(CRUMB,
                     "<a id=\"crumb\" class=\"crumb o_breadcrumb o_menu_brand\""
                             + " href=\"#menu_id=1\" data-menu=\"1\" title=\"Applications\">"

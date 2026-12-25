@@ -21,7 +21,7 @@ addons/web/
 ├── data/
 │   └── web_views.xml      # Initialization data: menu, act_window, view
 └── static/
-    ├── index.html         # CSP shell with progressive surfaces and hydration block
+    ├── index.html         # CSP shell with progressive surfaces, initial state and island placeholders
     ├── app.css            # Self-contained responsive design system (light/dark)
     ├── app.js             # Thin shell assembly, services and hash routing
     ├── sdk/               # 15 framework-free semantic modules
@@ -33,7 +33,7 @@ src/jodoo/core/web/
 ├── WebBackend.java        # Backend bridge: addon identifiers and asset access
 ├── WebApp.java            # Browser routes, shell and launcher endpoints
 ├── WebClientProtocol.java # Session, action and dataset endpoints
-├── SsrRenderer.java       # ACL-filtered first-screen HTML + JSON hydration payload
+├── SsrRenderer.java       # ACL-filtered first-screen HTML + JSON initial state and islands
 └── wasm/
     ├── WasmAssembler.java         # Pure JDK WebAssembly MVP binary assembler
     └── WasmKernelGenerator.java   # Deterministic domain kernel generator
@@ -75,10 +75,12 @@ tests, local startup, and the container image.
 | :--- | :--- | :--- | :--- |
 | `/web`, `/web/` | GET/HEAD | `WebApp` + `SsrRenderer` | Server-rendered first screen (`text/html; charset=utf-8`) from `addons/web/static/index.html` with ACL-filtered launcher/menus/records and an inert `application/json` hydration payload |
 | `/web/app.css`, `/web/app.js` | GET/HEAD | `WebApp` | Addon static assets |
-| `/web/sdk/<name>.js` | GET/HEAD | `WebApp` | Semantic SDK modules from a strict 15-file whitelist |
-| `/web/runtime/<name>.js` | GET/HEAD | `WebApp` | Runtime component/view modules from a strict 13-file whitelist |
+| `/web/sdk/<name>.js` | GET/HEAD | `WebApp` | Semantic SDK modules whitelisted by the resolved `web.assets_backend` manifest bundle |
+| `/web/runtime/<name>.js` | GET/HEAD | `WebApp` | Runtime component/view modules whitelisted by the resolved bundle |
 | `/web/wasm/domain.wasm` | GET/HEAD | `WebApp` | Build-time WebAssembly MVP domain kernel (`application/wasm`) |
-| `/web/apps`, `/web/bootstrap` | GET/HEAD | `WebApp` | Installed applications, menu tree, addon asset list and `esm` attachment URLs |
+| `/web/apps`, `/web/bootstrap` | GET/HEAD | `WebApp` | Installed applications, menu tree, addon asset descriptors, `esm` attachment URLs, `qweb` route and checksum-carrying `compiled` URLs |
+| `/web/assets/<bundle>/<version>/<i>.<kind>`, `/compiled.<kind>` | GET/HEAD | `WebApp` + `AssetPipeline` + `AssetAttachmentService` | Versioned single assets and compiled js/css products stored in `ir.attachment`; `?debug=assets` skips minification |
+| `/web/webclient/qweb/<version>` | GET/HEAD | `WebApp` + `AssetBundleCompiler` | Concatenated, unminified QWeb/OWL templates for the client template library |
 | `/web/content/<id>` | GET/HEAD, POST | `WebApp` + `AttachmentServing` | `ir.attachment` upload and public/ACL/token-gated serving; generated ES-module bundles use immutable cache headers |
 | `/web/view` | GET/HEAD | `WebApp` | View descriptor with server-compiled semantic `ir` and visible fields for a model |
 | `/web/session` | GET/HEAD, POST | `WebClientProtocol` | Identity, generation, version, user/company, `set_uid` |
@@ -357,35 +359,46 @@ odoo.define("todo.field_patch", ["web.fields"], function (fields) {
 });
 ```
 
-Addon assets declared in `manifest.toml` (`assets.css`, `assets.js` and
-`assets.xml` for component QWeb templates) are discovered from **installed/enabled
-addons only** by `AddonPackage.assets` / `AssetPipeline.addonManifestAssets`.
-They join `web.assets_backend` in install order as validated `static/` resources,
-so content-addressed bundle versions, `/web/assets/<bundle>/<version>/<i>.<kind>`
-routes (including `application/xml` templates), the `css`/`js`/`xml` descriptor
-lists and `/web/bootstrap` asset descriptors all derive from one install-state
-bundle rather than hardcoded module sets. JS entries also become addon-scoped
-`<addon>.app.<slug>` module-manifest entries, so `EsModuleBundler` places addon
-client components in the `web.app` ES-module bundle; template XML is never
-treated as an executable module. `loadAssets` registers `[t-name]` templates in
-`jodooRuntime.templates` before loading component scripts, so `odoo.define` /
-`odoo.patch` and component templates are ready before the first addon script
-executes. **Odoo-style asset directives and compiled bundles**: `ir.asset` (in `IrDefs`, opt-in with
-the IR infrastructure) centrally declares `name`, `bundle`, `directive`, `path`, `target`,
-`sequence` and `active`. `AssetPipeline` reads directives from `data/assets.xml` children
-(`<link>`, `<script>` and `<asset>` with `directive` / `target` / `sequence` attributes) and
-collects every active `ir.asset` row for the requested bundle. Ordering follows Odoo:
-`remove` and `replace` eliminate or substitute targets first, remaining records are sorted
-by `sequence`, then `append` seeds the queue tail, `prepend` inserts at the head and
-`before` / `after` insert at the target's absolute index. JS assets are further ordered by
-their `odoo.define` / `sdk.define` dependency graph via a deterministic topological sort.
-`AssetBundleCompiler` reads the physical files, applies conservative comment/whitespace
-minification (strings and templates are preserved), merges one file per `css` / `js` / `xml`
-kind with source provenance headers, and writes it to a bounded local filesystem cache
-(`jodoo.assets.cache`, default `out/assets-cache`) keyed by the content-addressed bundle
-version; later `/web/assets/<bundle>/<version>/compiled.<kind>` requests return the cached
-bytes with immutable cache headers, while `manifest.json` exposes `compiled` URLs and the
-collected `directives`.
+Addon assets declared in `manifest.toml` (`assets.css`, `assets.scss`, `assets.js`
+and `assets.xml` for component QWeb templates) are discovered from
+**installed/enabled addons only** by `AddonPackage.assets` /
+`AssetPipeline.addonManifestAssets`. They join `web.assets_backend` in install order
+as validated `static/` resources, so content-addressed bundle versions,
+`/web/assets/<bundle>/<version>/<i>.<kind>` routes, the `css`/`js`/`xml`
+descriptor lists and `/web/bootstrap` asset descriptors all derive from one
+install-state bundle rather than hardcoded module sets. JS entries also become
+addon-scoped `<addon>.app.<slug>` module-manifest entries, so `EsModuleBundler`
+places addon client components in the `web.app` ES-module bundle; template XML
+is never treated as an executable module.
+
+**Odoo 19 asset declarations and ordering**: `ir.asset` (in `IrDefs`) centrally
+declares `name`, `bundle`, `directive`, `path`, `target`, `sequence` and `active`.
+`AssetPipeline` reads directives from `data/assets.xml` children (`<link>`,
+`<script>` and `<asset>` with `directive` / `target` / `sequence` attributes) and
+collects every active `ir.asset` row for the requested bundle. All **seven**
+directives are supported: `append`, `prepend`, `before`, `after`, `include`,
+`remove`, `replace`. `include` nests a child bundle's declarations, e.g.
+`web.assets_common` holds `app.js`. Ordering is purely declarative: module
+dependency level (addon install index), manifest declaration order, then
+`ir.asset.sequence`; `before`/`after`/`remove`/`replace` targets must come from an
+upper manifest or a lower sequence, otherwise assembly fails. The bundler
+**does not** build a `odoo.define` dependency graph or topologically sort JS:
+Odoo 19 resolves JS module dependencies through native ES modules / the browser
+loader, and order mistakes surface as loader errors.
+
+**Compiled products and template consumption**: `AssetBundleCompiler` reads the
+physical files, compiles the SCSS subset (variables, nesting, `&` selector) to CSS,
+applies conservative comment/whitespace minification to js/css and merges one
+file per kind; `AssetAttachmentService` writes those products to public
+`ir.attachment` rows and only rewrites `datas` when `AttachmentService.checksum`
+changes. URLs carry the checksum (`.../compiled.<kind>?checksum=<hash>`) and
+responses use immutable cache headers; `?debug=assets` serves unminified sources.
+There is no local filesystem asset cache and LESS is not supported. XML is never
+minified: `AssetBundleCompiler.qweb` concatenates the templates verbatim and the
+`/web/webclient/qweb/<version>` controller serves them. `app.js` pulls that route
+and registers `[t-name]` templates in `jodooRuntime.templates`, loads the compiled
+CSS with its checksum URL, then loads addon JS descriptors so components see
+their templates during registration.
 
 With `web.app` bundles the SSR shell receives the same install-state
 content through `ir.attachment`. Because the strict CSP forbids
@@ -394,7 +407,7 @@ on compile-time rebinding) is **not** used: patches use the explicit
 `this._super` protocol, matching the ordered function-layer chain of the Java
 ORM and avoiding any runtime code generation.
 
-## 9. Modern Shell, SSR/Hydration and WebAssembly Kernel
+## 9. Modern Shell, SSR/Islands and WebAssembly Kernel
 
 The reference `odoo-client-sdk` contributes the compiler/runtime split, progressive shell
 surfaces, DI service bus, smart-proxy/stateful-view separation, and a responsive modern
@@ -442,17 +455,30 @@ themes, focus-visible outlines, responsive navbar menus, overlay/palette/drawer,
 skeleton shimmer with `prefers-reduced-motion`, and ARIA-compatible status regions. The
 CSP shell has no inline `<style>` or inline `<script>`.
 
-**SSR and hydration**: `SsrRenderer` renders the `/web` first screen on the server: app
-launcher cards, menu tree, crumb, status, and (when `?model=` is present) an ACL-filtered
-record table with view descriptors and AOT IR. Model and field access rules are evaluated
-through the caller's `Env`; system IR descriptors are read as root and business records are
-read with the caller's ACL. Dynamic strings are HTML-escaped, and the hydration payload is
-embedded in an inert `<script type="application/json" id="jodoo-hydration">` block whose
-JSON escapes `<`, `>`, `&`, U+2028 and U+2029 so no `</script>` breakout is possible.
-`app.js` reads the payload, hydrates state without redundant `/web/session` and
-`/web/bootstrap` calls, and reuses the SSR DOM through the composed `ShellChrome` child components
-and `bindHydratedDom`. If SSR fails (for example on an access error), the payload records
-`error` and the client falls back to the normal bootstrap path.
+**SSR skeleton and islands**: `SsrRenderer` renders the `/web` first screen on
+the server: app launcher cards, menu tree, crumb, status, and (when `?model=` is
+present) an ACL-filtered record table with view descriptors and AOT IR. Model
+and field access rules are evaluated through the caller's `Env`; system IR
+descriptors are read as root and business records are read with the caller's ACL.
+Dynamic strings are HTML-escaped, and the initial state is embedded in an inert
+`<script type="application/json" id="jodoo-hydration">` block whose JSON escapes
+`<`, `>`, `&`, U+2028 and U+2029 so no `</script>` breakout is possible. The
+payload carries the qweb route, checksum-carrying compiled URLs, island
+descriptors and first-screen data.
+
+`app.js` reads that state, so the first screen needs no `/web/session` or
+`/web/bootstrap` round trip. The backend webclient is a CSR SPA: after the first
+screen, interactions exchange JSON only and the client owns all view updates.
+OWL has no hydration: mounting clears its container and inserts freshly rendered
+DOM. The handoff therefore follows **islands**: the SSR page keeps its static
+regions (enhanced by `ui.bindHydratedDom()` plain DOM bindings) and reserves
+empty `data-island` / `data-template` placeholders. `runtime.mountIsland` renders
+a registered QWeb template into each placeholder from scratch, with a reactive
+effect driving local updates; static regions are never claimed by the component
+framework. Website/portal-style SEO pages may still use server-side QWeb
+rendering, but no node-level hydration is claimed. If SSR fails (for example on an
+access error), the payload records `error` and the client falls back to the
+normal bootstrap path.
 
 **Browser-verified menu and field contracts**: `MenuService.loadMenus` returns Odoo's
 `{root: "root", menus: {...}}` envelope; `SsrRenderer.renderNav` unwraps it and

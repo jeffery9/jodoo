@@ -173,7 +173,8 @@ public class WebClientBddTest {
         try (var stream = java.nio.file.Files.list(backend)) {
             List<String> files = stream.filter(java.nio.file.Files::isRegularFile)
                     .map(p -> p.getFileName().toString()).sorted().toList();
-            eq(files, List.of("AssetBundleCompiler.java", "AssetPipeline.java", "EsModuleAttachmentService.java",
+            eq(files, List.of("AssetAttachmentService.java", "AssetBundleCompiler.java",
+                    "AssetPipeline.java", "EsModuleAttachmentService.java",
                     "EsModuleBundler.java", "OnchangeService.java",
                     "SsrRenderer.java", "WebApp.java", "WebBackend.java", "WebClientProtocol.java"));
         }
@@ -1043,7 +1044,8 @@ public class WebClientBddTest {
         String html = r.body();
         for (String token : List.of("Content-Security-Policy", "data-ssr=\"1\"",
                 "id=\"jodoo-hydration\"", "type=\"application/json\"", "id=\"nav\"",
-                "id=\"apps\"", "Alpha", "Beta", "Gamma"))
+                "id=\"apps\"", "data-island=\"status\"", "data-template=\"web.StatusIsland\"",
+                "id=\"islands\"", "Alpha", "Beta", "Gamma"))
             isTrue(html.contains(token), "missing SSR markup: " + token);
         isTrue(!html.contains("<script>"), "SSR must not contain inline JavaScript");
         isTrue(html.contains("data-menu=\""), "SSR must render server menus in the navigation");
@@ -1061,9 +1063,24 @@ public class WebClientBddTest {
         isTrue(data.get("apps") instanceof List<?>, "hydration must carry app descriptors");
         isTrue(data.get("menus") instanceof Map<?, ?>, "hydration must carry menus");
         isTrue(data.get("fields") instanceof Map<?, ?>, "hydration must carry field metadata");
+        isTrue(String.valueOf(data.get("qweb")).startsWith("/web/webclient/qweb/"),
+                "initial state must expose the qweb template controller");
+        isTrue(data.get("compiled") instanceof Map<?, ?> c
+                        && String.valueOf(c.get("css")).contains("?checksum="),
+                "initial state must expose checksum-carrying compiled css");
+        isTrue(data.get("islands") instanceof List<?> l
+                        && l.stream().anyMatch(i -> i instanceof Map<?, ?> m
+                                && "web.StatusIsland".equals(m.get("template"))),
+                "initial state must declare the island placeholders");
         String app = get("/web/app.js", null).body();
-        for (String token : List.of("jodoo-hydration", "hydrate(", "bindHydratedDom"))
-            isTrue(app.contains(token), "missing client hydration capability: " + token);
+        for (String token : List.of("jodoo-hydration", "hydrate(", "bindHydratedDom",
+                "mountIslands(", "safeQwebPath", "registerTemplates"))
+            isTrue(app.contains(token), "missing client island capability: " + token);
+        String runtimeIndex = get("/web/runtime/index.js", null).body();
+        for (String token : List.of("mountIsland", "data-island-mounted", "safeCompiledPath"))
+            isTrue(runtimeIndex.contains(token), "missing runtime island capability: " + token);
+        isTrue(!runtimeIndex.contains("hydrate("),
+                "OWL-style mounting must not claim node-level hydration");
     }
 
     @Test("Given an installed web application; when I render SSR for a restricted model; then hidden fields are excluded")
@@ -2728,6 +2745,32 @@ public class WebClientBddTest {
         if (children != null)
             for (Object child : children)
                 if (child instanceof Map<?, ?> m) irTags((Map<String, Object>) m, out);
+    }
+
+    @Test("Given the SSR skeleton and the qweb template controller; when the client reads the initial state; then it pulls merged templates and mounts islands into placeholders instead of hydrating DOM")
+    public void islandsSsrSkeleton() throws Exception {
+        String html = get("/web", "uid=1").body();
+        isTrue(html.contains("data-island=\"status\""), "SSR must reserve island placeholders");
+        int start = html.indexOf("<script type=\"application/json\" id=\"jodoo-hydration\">");
+        int end = html.indexOf("</script>", start);
+        Map<String, Object> data = Json.object(html.substring(
+                start + "<script type=\"application/json\" id=\"jodoo-hydration\">".length(), end));
+        String qweb = String.valueOf(data.get("qweb"));
+        WebApp.Response templates = get(qweb, null);
+        eq(templates.status(), 200);
+        eq(templates.contentType(), "application/xml; charset=utf-8");
+        isTrue(templates.body().contains("t-name=\"web.StatusIsland\""),
+                "qweb controller must serve the island template");
+        isTrue(get("/web/assets/web.assets_backend/manifest.json", null).body()
+                        .contains("web.StatusIsland") == false,
+                "templates are not executable JS modules");
+        String app = get("/web/app.js", null).body();
+        isTrue(app.contains("mountIslands(") && app.contains("node.innerHTML = \"\""),
+                "mounting must clear the placeholder like OWL");
+        isTrue(app.contains("ui.bindHydratedDom()"),
+                "static SSR regions must be enhanced with plain DOM bindings");
+        Map<String, Object> boot = Json.object(get("/web/bootstrap", "uid=1").body());
+        isTrue(boot.get("qweb").equals(qweb), "bootstrap must advertise the same qweb route");
     }
 
     private static String url(String raw) {

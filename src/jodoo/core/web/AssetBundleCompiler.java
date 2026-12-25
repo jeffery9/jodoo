@@ -2,61 +2,49 @@ package jodoo.core.web;
 
 import jodoo.core.module.AddonPackage;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
- * Reads physical bundle files, minifies and merges them into one compiled file
- * per bundle/kind, and caches the result on the local filesystem so later
- * requests return the cached bytes directly. No external minifier is used.
+ * Reads the physical files of a resolved bundle, compiles SCSS to CSS, minifies
+ * and merges the js/css kinds, and concatenates XML templates without minification.
+ *
+ * <p>Odoo writes these products to {@code ir.attachment} with a checksum, not to a
+ * local file cache. {@code debug=assets} skips minification and serves original
+ * sources. XML is served by {@code /web/webclient/qweb/} through {@link #qweb}.</p>
  */
 public final class AssetBundleCompiler {
-    public static final String CACHE_PROPERTY = "jodoo.assets.cache";
-    public static final String CACHE_DIR_DEFAULT = "out/assets-cache";
-    private static final int MAX_CACHE_FILES = 128;
+    private static final int MAX_NESTING = 16;
 
     private AssetBundleCompiler() {}
 
-    /** Returns the merged, minified content for one bundle kind, from cache when possible. */
-    public static String content(AssetPipeline.Bundle bundle, String kind) throws IOException {
-        if (!List.of("css", "js", "xml").contains(kind))
+    /** Returns the merged content for one compiled css/js bundle kind. */
+    public static String content(AssetPipeline.Bundle bundle, String kind, boolean debugAssets) {
+        if (!"css".equals(kind) && !"js".equals(kind))
             throw new IllegalArgumentException("unsupported compiled asset type: " + kind);
-        Path dir = Path.of(System.getProperty(CACHE_PROPERTY, CACHE_DIR_DEFAULT));
-        Path file = dir.resolve(bundle.name() + "." + bundle.version() + "." + kind);
-        if (Files.isRegularFile(file)) return Files.readString(file, StandardCharsets.UTF_8);
         StringBuilder out = new StringBuilder();
         for (AssetPipeline.Asset asset : bundle.assets()) {
-            if (!kind.equals(asset.kind())) continue;
+            boolean style = "css".equals(asset.kind()) || "scss".equals(asset.kind());
+            if (!("css".equals(kind) ? style : "js".equals(asset.kind()))) continue;
+            out.append("/* ").append(asset.url()).append(" */\n");
             String source = AddonPackage.text(asset.addon(), asset.resource());
-            if ("xml".equals(kind))
-                out.append("<!-- ").append(asset.url()).append(" -->\n");
-            else
-                out.append("/* ").append(asset.url()).append(" */\n");
-            out.append(minify(source, kind)).append('\n');
+            if ("scss".equals(asset.kind())) source = scss(source);
+            out.append(debugAssets ? source : minify(source, kind)).append('\n');
         }
-        String compiled = out.toString();
-        Files.createDirectories(dir);
-        Path tmp = Files.createTempFile(dir, "asset-", ".tmp");
-        try {
-            Files.writeString(tmp, compiled, StandardCharsets.UTF_8);
-            try {
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING,
-                        StandardCopyOption.ATOMIC_MOVE);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
-            }
-        } finally {
-            Files.deleteIfExists(tmp);
+        return out.toString();
+    }
+
+    /** QWeb/OWL templates are concatenated verbatim; they are never minified. */
+    public static String qweb(AssetPipeline.Bundle bundle) {
+        StringBuilder out = new StringBuilder();
+        for (AssetPipeline.Asset asset : bundle.assets()) {
+            if (!"xml".equals(asset.kind())) continue;
+            out.append("<!-- ").append(asset.url()).append(" -->\n");
+            out.append(AddonPackage.text(asset.addon(), asset.resource())).append('\n');
         }
-        prune(dir);
-        return compiled;
+        return out.toString();
     }
 
     /** Conservative minification: comments and redundant whitespace only, never code rewriting. */
@@ -64,7 +52,7 @@ public final class AssetBundleCompiler {
         return switch (kind) {
             case "css" -> css(source);
             case "js" -> js(source);
-            default -> xml(source);
+            default -> source;
         };
     }
 
@@ -119,20 +107,95 @@ public final class AssetBundleCompiler {
         return trimmed.toString().trim();
     }
 
-    private static String xml(String source) {
-        return source.replaceAll(">\\s+<", "><").trim();
+    /**
+     * Compiles the SCSS subset used by asset bundles: {@code $variables},
+     * {@code //} comments, nested rules and the {@code &} parent selector.
+     * Unsupported SCSS constructs are rejected instead of silently emitted.
+     */
+    public static String scss(String source) {
+        Map<String, String> variables = new LinkedHashMap<>();
+        List<String> lines = new ArrayList<>();
+        for (String raw : source.split("\n", -1)) {
+            String line = raw;
+            int comment = line.indexOf("//");
+            if (comment >= 0 && !insideQuotes(line, comment)) line = line.substring(0, comment);
+            line = line.trim();
+            if (line.isEmpty()) continue;
+            if (line.startsWith("$") && line.contains(":")) {
+                if (line.indexOf('{') >= 0 || line.indexOf('}') >= 0)
+                    throw new IllegalArgumentException("unsupported SCSS declaration: " + line);
+                int colon = line.indexOf(':');
+                String value = line.substring(colon + 1).trim();
+                if (value.endsWith(";")) value = value.substring(0, value.length() - 1).trim();
+                variables.put(line.substring(0, colon).trim(), value);
+                continue;
+            }
+            if (line.contains("@") || line.contains("%"))
+                throw new IllegalArgumentException("unsupported SCSS construct: " + line);
+            lines.add(substitute(line, variables));
+        }
+        StringBuilder out = new StringBuilder();
+        rules(lines, 0, "", out, null, 0);
+        return out.toString().trim();
     }
 
-    private static void prune(Path dir) throws IOException {
-        List<Path> files = new ArrayList<>();
-        try (var stream = Files.list(dir)) {
-            stream.filter(p -> p.getFileName().toString().contains(".")).forEach(files::add);
+    private static boolean insideQuotes(String line, int at) {
+        char quote = 0;
+        for (int i = 0; i < at; i++) {
+            char c = line.charAt(i);
+            if (quote == 0 && (c == '"' || c == '\'')) quote = c;
+            else if (quote != 0 && c == quote) quote = 0;
         }
-        if (files.size() <= MAX_CACHE_FILES) return;
-        files.sort(Comparator.comparingLong((Path p) -> {
-            try { return Files.getLastModifiedTime(p).toMillis(); }
-            catch (IOException e) { return 0L; }
-        }));
-        for (int i = 0; i < files.size() - MAX_CACHE_FILES; i++) Files.deleteIfExists(files.get(i));
+        return quote != 0;
+    }
+
+    private static String substitute(String line, Map<String, String> variables) {
+        String out = line;
+        for (Map.Entry<String, String> e : variables.entrySet())
+            out = out.replace(e.getKey(), e.getValue());
+        return out;
+    }
+
+    /** Flattens nested selectors into plain CSS rules with bounded recursion. */
+    private static int rules(List<String> lines, int at, String parent, StringBuilder out,
+                             List<String> declarations, int depth) {
+        if (depth > MAX_NESTING) throw new IllegalArgumentException("SCSS nesting depth exceeded");
+        int i = at;
+        while (i < lines.size()) {
+            String line = lines.get(i);
+            if (line.startsWith("}")) return i + 1;
+            int open = line.indexOf('{');
+            if (open < 0) {
+                if (declarations != null) declarations.add(line);
+                else out.append(line).append('\n');
+                i++;
+                continue;
+            }
+            String selector = line.substring(0, open).trim();
+            String rest = line.substring(open + 1).trim();
+            String full = parent.isEmpty() ? selector
+                    : selector.contains("&") ? selector.replace("&", parent)
+                    : parent + " " + selector;
+            List<String> own = new ArrayList<>();
+            StringBuilder children = new StringBuilder();
+            i++;
+            if (rest.endsWith("}")) {
+                if (rest.length() > 1) own.add(rest.substring(0, rest.length() - 1).trim());
+            } else {
+                if (!rest.isEmpty()) own.add(rest);
+                i = rules(lines, i, full, children, own, depth + 1);
+            }
+            if (!own.isEmpty()) {
+                out.append(full).append(" { ");
+                for (String decl : own) {
+                    if (decl.isEmpty()) continue;
+                    out.append(decl.endsWith(";") || decl.endsWith("}") ? decl : decl + ";")
+                            .append(' ');
+                }
+                out.append("}\n");
+            }
+            out.append(children);
+        }
+        return i;
     }
 }

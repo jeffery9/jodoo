@@ -618,26 +618,42 @@
       .then((act) => actions.doAction(act)).catch(fail);
   }
 
-  /** Loads CSS and JS assets declared by installed addons in install order. */
-  function loadAssets(assets) {
+  /**
+   * Loads the compiled CSS bundle, registers QWeb/OWL templates from the qweb
+   * controller and then loads addon CSS/JS descriptors in install order.
+   * Templates must be ready before any component script or island is mounted.
+   */
+  function loadAssets(assets, extra) {
+    const info = extra || {};
+    const qweb = runtime.safeQwebPath(info.qweb);
+    const compiledCss = runtime.safeCompiledPath(info.compiled && info.compiled.css);
+    if (compiledCss) {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.setAttribute("href", compiledCss);
+      document.head.appendChild(link);
+    }
     const list = (assets || []).filter((a) => runtime.safeAssetPath(a));
     for (const a of list) {
       if (a.kind !== "css") continue;
       const link = document.createElement("link");
       link.rel = "stylesheet";
-      link.href = runtime.safeAssetPath(a);
+      link.setAttribute("href", runtime.safeAssetPath(a));
       document.head.appendChild(link);
     }
-    // QWeb templates are registered before component scripts so addon components
-    // can rely on their templates during registration.
-    const templates = list.filter((a) => a.kind === "xml").reduce((chain, a) =>
+    let templates = qweb ? fetch(qweb).then((res) => {
+      if (!res.ok) throw new Error("cannot load qweb templates: " + qweb);
+      return res.text();
+    }).then((xml) => runtime.registerTemplates(xml)) : Promise.resolve();
+    // Legacy per-file template descriptors remain supported for older clients.
+    templates = list.filter((a) => a.kind === "xml").reduce((chain, a) =>
       chain.then(() => {
         const path = runtime.safeAssetPath(a);
         return fetch(path).then((res) => {
           if (!res.ok) throw new Error("cannot load addon template: " + path);
           return res.text();
         }).then((xml) => runtime.registerTemplates(xml));
-      }), Promise.resolve());
+      }), templates);
     return templates.then(() => list.filter((a) => a.kind === "js").reduce((chain, a) =>
       chain.then(() => new Promise((resolve, reject) => {
         const path = runtime.safeAssetPath(a);
@@ -647,6 +663,25 @@
         script.onerror = () => reject(new Error("cannot load addon asset: " + path));
         document.body.appendChild(script);
       })), Promise.resolve()));
+  }
+
+  /** Islands handoff: only declared placeholder containers are taken over. */
+  const islands = [];
+  function mountIslands(payload) {
+    const nodes = document.querySelectorAll
+      ? document.querySelectorAll("[data-island][data-template]") : [];
+    for (const node of nodes) {
+      const name = node.getAttribute("data-template");
+      if (!name || !runtime.templates || !runtime.templates[name]) continue;
+      // The framework has no hydration: mounting clears the placeholder and
+      // renders a fresh DOM subtree from the registered QWeb template.
+      node.innerHTML = "";
+      const state = () => ({ title: (payload && payload.model) || "",
+        uid: session.uid, generation: state.generation });
+      const island = runtime.mountIsland(node, name, state);
+      if (island) islands.push(island);
+    }
+    return islands;
   }
 
   function applyHash() {
@@ -717,9 +752,10 @@
       controlPanel.update({ model: state.model, mode: "read", title: state.model,
         total: Number(payload.total) || 0 });
     }
-    return loadAssets(payload.assets || []).then(() => {
+    return loadAssets(payload.assets || [], payload).then(() => {
       ui.setAppDrawer(!payload.model);
       chrome.refresh();
+      mountIslands(payload);
       ui.registerShellCommands();
       ui.bindHydratedDom();
       const hash = readHash();
@@ -761,7 +797,7 @@
       state.generation = bootData.generation || sess.generation || 0;
       session.generation = state.generation;
       $("status").textContent = "UID " + session.uid + " / generation " + state.generation;
-      return loadAssets(bootData.assets).then(() => {
+      return loadAssets(bootData.assets, bootData).then(() => {
         ui.setAppDrawer(true);
         $("apps").hidden = false;
         syncNavbarTitle();

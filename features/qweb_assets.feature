@@ -20,14 +20,19 @@ Feature: Server-side QWeb asset pipeline
   Scenario: Odoo asset directives and ir.asset records order the bundle
     Given ir.asset records and XML asset directives for web.assets_backend
     When the bundle request collects all associated records
-    Then remove and replace apply first, sequence sorts the remainder and positional directives place files
+    Then declaration level, manifest order, sequence and positional directives determine the file list
 
-  Scenario: Bundle requests compile, minify, merge and cache static files
+  Scenario: The include directive reuses a child bundle's declarations
+    Given a bundle that includes a child bundle
+    When the server assembles the file list
+    Then include reuses the child declarations and the module manifest sees both bundles
+
+  Scenario: Bundle products live in ir.attachment with checksum URLs
     Given the resolved web.assets_backend bundle
-    When I request a compiled bundle
-    Then physical files are minified, merged and returned from the local filesystem cache
+    When I request compiled js/css and the qweb controller
+    Then products live in ir.attachment with checksum URLs, debug=assets skips minification, SCSS compiles to CSS and XML templates are concatenated unminified
 
-  Scenario: JavaScript assets are ordered by their odoo.define dependency graph
-    Given JS assets declaring odoo.define modules and dependencies
-    When the bundler orders the final file list
-    Then every dependency precedes its dependent file
+  Scenario: JavaScript order is purely declarative
+    Given JS files declaring module dependencies
+    When the bundler assembles the file list
+    Then the order comes only from declarations and the browser loader resolves dependencies

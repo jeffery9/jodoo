@@ -404,6 +404,50 @@ test("QWeb templates declared by addon bundles register by t-name", () => {
   assert.equal(runtime.templates["todo.Board"].tagName.toLowerCase(), "t");
 });
 
+test("qweb controller and compiled bundle URLs are strictly whitelisted", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  assert.equal(runtime.safeQwebPath("/web/webclient/qweb/1234567890abcdef"),
+    "/web/webclient/qweb/1234567890abcdef");
+  for (const path of ["https://evil.example/qweb", "//evil.example/qweb",
+    "/web/webclient/qweb/../../secrets", "/web/webclient/qweb/nothex", null, 42])
+    assert.equal(runtime.safeQwebPath(path), null, "must reject qweb path: " + path);
+  assert.equal(runtime.safeCompiledPath(
+    "/web/assets/web.assets_backend/1234567890abcdef/compiled.css?checksum=abcd1234"),
+    "/web/assets/web.assets_backend/1234567890abcdef/compiled.css?checksum=abcd1234");
+  for (const path of ["/web/assets/web.assets_backend/1234567890abcdef/compiled.css",
+    "/web/assets/web.assets_backend/1234567890abcdef/compiled.js?checksum=",
+    "https://evil.example/compiled.css?checksum=abcd", null])
+    assert.equal(runtime.safeCompiledPath(path), null, "must reject compiled path: " + path);
+});
+
+test("island mounting clears the SSR placeholder and renders a reactive template", async () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const sdk = h.sandbox.jodooSDK;
+  const host = h.document.createElement("div");
+  host.setAttribute("data-island", "status");
+  host.setAttribute("data-template", "web.StatusIsland");
+  host.innerHTML = "<span>server skeleton</span>";
+  h.document.body.appendChild(host);
+  runtime.registerTemplates('<templates><t t-name="web.StatusIsland" owl="1">'
+    + '<div class="o_status_island"><t t-esc="title"/></div></t></templates>');
+  const state = sdk.Reactive.reactive({ title: "<script>x</script>" });
+  const island = runtime.mountIsland(host, "web.StatusIsland", state);
+  assert.ok(island, "island must mount from a registered template");
+  assert.equal(host.getAttribute("data-island-mounted"), "1");
+  assert.equal(host.innerHTML.includes("server skeleton"), false,
+    "OWL-style mount does not reuse SSR nodes");
+  assert.ok(host.innerHTML.includes("&lt;script") && !host.innerHTML.includes("<script"),
+    "t-esc values must be HTML-escaped");
+  state.title = "todo.task";
+  await h.settle();
+  assert.ok(host.innerHTML.includes("todo.task"), "reactive state re-renders the island");
+  island.dispose();
+  assert.equal(host.getAttribute("data-island-mounted"), null);
+  assert.equal(runtime.mountIsland(null, "web.StatusIsland", state), null);
+});
+
 test("Component useState and useComputed drive automatic re-render and clean up effects on unmount", async () => {
   const h = createHarness({ deferApp: true });
   const runtime = h.sandbox.jodooRuntime;

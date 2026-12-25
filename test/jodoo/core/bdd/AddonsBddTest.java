@@ -255,7 +255,7 @@ public class AddonsBddTest {
         String board = AddonPackage.text("todo", "static/src/js/todo_board.js");
         isTrue(shell.contains("Content-Security-Policy") && !shell.contains("https://"));
         isTrue(client.contains("window.jodooComponents") && client.contains("register(tag, component)"));
-        isTrue(client.contains("loadAssets(bootData.assets)"));
+        isTrue(client.contains("loadAssets(bootData.assets, bootData)"));
         isTrue(client.contains("components[act.tag]") && client.contains("ir.actions.client"));
         isTrue(client.contains("state.tabs[state.activeTab].render()"));
         isTrue(board.contains("window.jodooComponents.register(\"todo.board\"")

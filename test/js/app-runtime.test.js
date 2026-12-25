@@ -202,6 +202,55 @@ test("app hydrates from the SSR payload without bootstrap RPC", async () => {
   assert.match(h.html("drawer"), /Task A/);
 });
 
+test("app reads the qweb controller and mounts islands from the SSR initial state", async () => {
+  const dom = createHarness({ deferApp: true });
+  const script = dom.document.createElement("script");
+  script.attributes.id = "jodoo-hydration";
+  script.attributes.type = "application/json";
+  script.textContent = JSON.stringify({
+    ssr: true, uid: 1, generation: 7,
+    menus: { root: { children: [1] }, 1: { id: 1, name: "Todo", action_model: "ir.actions.act_window", action_id: 10 } },
+    apps: [{ name: "Todo", summary: "Tasks", menuId: 1 }],
+    model: "todo.task", viewType: "list",
+    views: mockBackend()["/web/dataset/load_views"].views,
+    fields: mockBackend()["/web/dataset/load_views"].fields,
+    records: [{ id: 1, name: "Task A", state: "todo" }], total: 1,
+    qweb: "/web/webclient/qweb/1234567890abcdef",
+    compiled: { css: "/web/assets/web.assets_backend/1234567890abcdef/compiled.css?checksum=abcd1234" },
+    islands: [{ name: "status", template: "web.StatusIsland" }],
+    assets: []
+  });
+  dom.document.body.appendChild(script);
+  const islandHost = dom.document.createElement("div");
+  islandHost.setAttribute("data-island", "status");
+  islandHost.setAttribute("data-template", "web.StatusIsland");
+  islandHost.innerHTML = "<span>server skeleton</span>";
+  dom.document.body.appendChild(islandHost);
+  dom.byId("content").dataset.ssr = "1";
+  dom.byId("content").innerHTML = '<table><tbody><tr><td>Task A</td></tr></tbody></table>';
+  let qwebCalls = 0;
+  const h = createHarness({ document: dom.document, handlers: mockBackend(), onFetch: (entry) => {
+    if (entry.route === "/web/webclient/qweb/1234567890abcdef") {
+      qwebCalls++;
+      return { ok: true, text: () => Promise.resolve(
+        '<templates><t t-name="web.StatusIsland"><t t-esc="title"/></t></templates>') };
+    }
+    return null;
+  } });
+  await h.settle();
+  assert.equal(qwebCalls, 1, "client must pull the merged qweb template bundle");
+  assert.ok(h.sandbox.jodooRuntime.templates["web.StatusIsland"], "templates must be registered");
+  assert.equal(islandHost.getAttribute("data-island-mounted"), "1");
+  assert.ok(islandHost.innerHTML.includes("todo.task"),
+    "island renders a fresh subtree instead of hydrating SSR nodes");
+  assert.ok(dom.document.head.querySelectorAll("*").some(
+    (el) => el.attributes.href === "/web/assets/web.assets_backend/1234567890abcdef/compiled.css?checksum=abcd1234"),
+    "compiled CSS with checksum must be linked");
+  assert.equal(h.byId("content").dataset.ssr, "1", "static SSR regions stay in the DOM");
+  assert.match(h.html("content"), /Task A/);
+  assert.equal(h.calls.some((c) => c.route === "/web/bootstrap"), false);
+});
+
 test("app applies field defaults when opening a new record form", async () => {
   const backend = mockBackend();
   backend["/web/dataset/load_views"] = Object.assign({}, backend["/web/dataset/load_views"], {

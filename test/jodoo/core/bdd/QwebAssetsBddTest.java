@@ -18,6 +18,7 @@ import jodoo.core.meta.RegistryManager;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -33,6 +34,10 @@ public class QwebAssetsBddTest {
         modules.register(WebBackend.manifest());
         modules.install(WebBackend.NAME);
         return new WebApp(mgr, store, modules, new AclService());
+    }
+
+    private static String text(WebApp.Response res) {
+        return new String(res.bytes(), java.nio.charset.StandardCharsets.UTF_8);
     }
 
     @Test("Given the web addon installed with a data/assets.xml bundle; when I resolve the web.assets_backend bundle and its HTTP manifest; then the bundle lists declared static assets in order with a SHA-256 version, versioned asset routes return exact content with immutable cache headers, and the bundle tags link each asset with its version")
@@ -143,10 +148,15 @@ public class QwebAssetsBddTest {
                 web.handle("GET", "/web/bootstrap", "uid=1").body());
         List<Map<String, Object>> assets = (List<Map<String, Object>>) boot.get("assets");
         isTrue(assets.stream().anyMatch(a -> "/web/addons/todo/static/src/js/todo_board.js"
-                        .equals(a.get("path")))
-                        && assets.stream().anyMatch(a -> "/web/addons/todo/static/src/xml/todo_board.xml"
-                        .equals(a.get("path")) && "xml".equals(a.get("kind"))),
+                        .equals(a.get("path"))),
                 "bootstrap descriptors must come from the installed bundle");
+        isTrue(assets.stream().noneMatch(a -> "xml".equals(a.get("kind"))
+                        || "scss".equals(a.get("kind"))),
+                "templates use the qweb controller and scss is compiled into css");
+        eq(boot.get("qweb"), AssetPipeline.QWEB_ROUTE + installed.version());
+        Map<String, Object> compiled = (Map<String, Object>) boot.get("compiled");
+        isTrue(String.valueOf(compiled.get("css")).contains("?checksum="),
+                "compiled CSS URL must carry the attachment checksum");
 
         web.modules().disable("todo");
         AssetPipeline.Bundle disabled = AssetPipeline.resolve(web.modules(), AssetPipeline.BACKEND);
@@ -157,7 +167,7 @@ public class QwebAssetsBddTest {
         isTrue(((List<?>) bootAfter.get("assets")).isEmpty());
     }
 
-    @Test("Given ir.asset records and XML asset directives for web.assets_backend; when the bundle request collects all associated records; then remove and replace apply first, sequence sorts the remainder and positional directives place files")
+    @Test("Given ir.asset records and XML asset directives for web.assets_backend; when the bundle request collects all associated records; then declaration level, manifest order, sequence and positional directives determine the file list")
     @SuppressWarnings("unchecked")
     public void assetDirectivesAndIrAssetRecordsOrderBundle() throws Exception {
         WebApp web = app();
@@ -201,29 +211,53 @@ public class QwebAssetsBddTest {
         throwsOf(IllegalArgumentException.class, () -> AssetPipeline.resolve(web.modules(),
                 AssetPipeline.BACKEND, List.of(new AssetPipeline.Directive(AssetPipeline.BACKEND,
                         "after", sdk + "loader.js", sdk + "missing.js", 5, true))));
+        throwsOf(IllegalArgumentException.class, () -> AssetPipeline.resolve(web.modules(),
+                AssetPipeline.BACKEND, List.of(new AssetPipeline.Directive(AssetPipeline.BACKEND,
+                        "remove", "", sdk + "missing.js", 1, true))));
+        isTrue(jodoo.core.ir.IrDefs.ASSET_DIRECTIVES.size() == 7
+                        && jodoo.core.ir.IrDefs.ASSET_DIRECTIVES.contains("include"),
+                "Odoo 19 supports seven asset directives including include");
     }
 
-    @Test("Given the resolved web.assets_backend bundle; when I request a compiled bundle; then physical files are minified, merged and returned from the local filesystem cache")
-    public void compiledBundlesMinifyMergeAndCache() throws Exception {
+    @Test("Given a bundle that includes a child bundle; when the server assembles the file list; then include reuses the child declarations and the module manifest sees both bundles")
+    public void includeDirectiveReusesChildBundle() throws Exception {
         WebApp web = app();
+        eq(AssetPipeline.includedBundles(web.modules(), AssetPipeline.BACKEND),
+                List.of(AssetPipeline.BACKEND, "web.assets_common"));
+        AssetPipeline.Bundle child = AssetPipeline.resolve(web.modules(), "web.assets_common");
+        eq(child.js(), List.of("/web/addons/web/static/app.js"));
+        AssetPipeline.Bundle backend = AssetPipeline.resolve(web.modules(), AssetPipeline.BACKEND);
+        eq(backend.js().get(backend.js().size() - 1), "/web/addons/web/static/app.js");
+        isTrue(AssetPipeline.moduleManifest(web.modules(), AssetPipeline.BACKEND)
+                        .modules().stream().anyMatch(e -> "web.app".equals(e.name())),
+                "included bundle modules must remain in the module manifest");
+        throwsOf(IllegalArgumentException.class, () -> AssetPipeline.resolve(web.modules(),
+                AssetPipeline.BACKEND, List.of(new AssetPipeline.Directive(AssetPipeline.BACKEND,
+                        "include", AssetPipeline.BACKEND, "", 1, true))));
+    }
+
+    @Test("Given the resolved web.assets_backend bundle; when I request compiled js/css and the qweb controller; then products live in ir.attachment with checksum URLs, debug=assets skips minification, SCSS compiles to CSS and XML templates are concatenated unminified")
+    @SuppressWarnings("unchecked")
+    public void compiledBundlesUseAttachmentChecksums() throws Exception {
+        WebApp web = app();
+        web.modules().register(AddonPackage.manifest("todo"));
+        web.modules().install("todo");
         AssetPipeline.Bundle bundle = AssetPipeline.resolve(web.modules(), AssetPipeline.BACKEND);
         String base = "/web/assets/" + AssetPipeline.BACKEND + "/" + bundle.version() + "/compiled.";
         WebApp.Response js = web.handle("GET", base + "js", null);
         eq(js.status(), 200);
         eq(js.contentType(), "application/javascript; charset=utf-8");
-        isTrue(js.body().contains("sdk.Reactive"), "merged JS must include SDK sources");
-        isTrue(js.body().contains("/* /web/addons/web/static/sdk/bus.js */"),
+        isTrue(text(js).contains("sdk.Reactive"), "merged JS must include SDK sources");
+        isTrue(text(js).contains("/* /web/addons/web/static/sdk/bus.js */"),
                 "merged JS must record source provenance");
-        eq("repeated requests must return cached content", js.body(),
-                AssetBundleCompiler.content(bundle, "js"));
-        Path cached = Path.of(System.getProperty(AssetBundleCompiler.CACHE_PROPERTY,
-                AssetBundleCompiler.CACHE_DIR_DEFAULT),
-                AssetPipeline.BACKEND + "." + bundle.version() + ".js");
-        isTrue(Files.exists(cached), "compiled bundle must be cached on the local filesystem");
-        eq(Files.readString(cached), js.body());
-        eq(web.handle("GET", base + "css", null).status(), 200);
-        eq(web.handle("GET", base + "xml", null).status(), 200);
-        eq(web.handle("GET", base + "html", null).status(), 404);
+        eq("compiled bytes must be the ir.attachment product",
+                text(js),
+                AssetBundleCompiler.content(bundle, "js", false));
+        WebApp.Response debug = web.handle("GET", base + "js", "debug=assets");
+        eq(debug.status(), 200);
+        isTrue(text(debug).contains("/**"), "debug=assets must serve unminified sources");
+        eq("debug=assets skips minification", text(debug),
+                AssetBundleCompiler.content(bundle, "js", true));
 
         String minified = AssetBundleCompiler.minify(
                 "var x = \"/* keep */\"; // drop\n/* block */\nvar y = 1;", "js");
@@ -232,49 +266,73 @@ public class QwebAssetsBddTest {
                 "comments outside strings must be stripped");
         isTrue(AssetBundleCompiler.minify("a { color : red ; } /* c */", "css")
                 .equals("a{color:red;}"), "CSS whitespace must be collapsed");
-        @SuppressWarnings("unchecked")
+        eq("XML templates are never minified",
+                AssetBundleCompiler.minify("<t>\n  <x/>\n</t>", "xml"), "<t>\n  <x/>\n</t>");
+
         Map<String, Object> descriptor = (Map<String, Object>) jodoo.core.store.Json.object(
                 web.handle("GET", "/web/assets/" + AssetPipeline.BACKEND + "/manifest.json", null).body());
-        @SuppressWarnings("unchecked")
         Map<String, Object> compiled = (Map<String, Object>) descriptor.get("compiled");
-        eq(compiled.get("js"), base + "js");
+        Map<String, Object> attachments = (Map<String, Object>) descriptor.get("attachments");
+        isTrue(String.valueOf(compiled.get("js")).startsWith(base + "js?checksum="),
+                "compiled URL must carry the attachment checksum");
+        Map<String, Object> jsRef = (Map<String, Object>) attachments.get("js");
+        isTrue(((Number) jsRef.get("attachment_id")).intValue() > 0,
+                "compiled bundle must be an ir.attachment row");
+        String checksumQuery = String.valueOf(compiled.get("js"))
+                .substring(String.valueOf(compiled.get("js")).indexOf('?') + 1);
+        eq("checksum URL returns the same product",
+                text(web.handle("GET", base + "js", checksumQuery)), text(js));
+        eq(web.handle("GET", base + "js", "checksum=00000000000000000000000000000000").status(), 404);
+        eq(web.handle("GET", base + "html", null).status(), 404);
+        eq(web.handle("GET", base + "xml", null).status(), 404);
+        isTrue(!Files.exists(Path.of("out/assets-cache")),
+                "compiled bundles are not cached on the local filesystem");
+        List<Map<String, Object>> rows = web.env(jodoo.core.orm.Env.SUPERUSER_ID).searchRead(
+                jodoo.core.ir.AttachmentService.MODEL,
+                List.of(List.of("name", "=", jsRef.get("name"))), List.of("id", "checksum"));
+        isTrue(rows.size() == 1, "attachment row must exist for the compiled js bundle");
+        eq(rows.get(0).get("checksum"), jsRef.get("checksum"));
+
+        WebApp.Response css = web.handle("GET", base + "css", null);
+        eq(css.status(), 200);
+        isTrue(text(css).contains(".o_todo_board{color:#017e84;}"),
+                "SCSS variables must compile into CSS");
+        isTrue(text(css).contains(".o_todo_board.o_done{opacity:0.6;}"),
+                "SCSS nesting and the & selector must compile into CSS");
+        int scssIndex = bundle.indexOf("todo", "static/src/scss/todo_board.scss", "scss");
+        WebApp.Response scss = web.handle("GET", "/web/assets/" + AssetPipeline.BACKEND
+                + "/" + bundle.version() + "/" + scssIndex + ".css", null);
+        eq(scss.status(), 200);
+        isTrue(scss.body().contains("#017e84") && !scss.body().contains("$brand"),
+                "versioned scss route returns compiled CSS");
+
+        WebApp.Response qweb = web.handle("GET", bundle.qwebUrl(), null);
+        eq(qweb.status(), 200);
+        eq(qweb.contentType(), "application/xml; charset=utf-8");
+        isTrue(qweb.body().contains("t-name=\"todo.Board\""), "qweb controller merges templates");
+        isTrue(qweb.body().contains("\n  <t t-name=\"todo.Board\""),
+                "XML templates must keep their original whitespace");
+        eq("qweb output is a plain concatenation", qweb.body(), AssetBundleCompiler.qweb(bundle));
+        eq(web.handle("GET", AssetPipeline.QWEB_ROUTE + "0000000000000000", null).status(), 404);
     }
 
-    @Test("Given JS assets declaring odoo.define modules and dependencies; when the bundler orders the final file list; then every dependency precedes its dependent file")
-    public void jsAssetsOrderedByDefineDependencies() throws Exception {
+    @Test("Given JS files declaring module dependencies; when the bundler assembles the file list; then the order comes only from declarations and the browser loader resolves dependencies")
+    public void jsAssetsKeepDeclarativeOrder() throws Exception {
         WebApp web = app();
-        Map<String, List<String>> deps = new java.util.LinkedHashMap<>();
-        deps.put("a", List.of("c"));
-        deps.put("b", List.of("a"));
-        deps.put("c", List.of());
-        eq(AssetPipeline.topological(List.of("a", "b", "c"), deps), List.of("c", "a", "b"));
-        deps.put("c", List.of("b"));
-        throwsOf(IllegalArgumentException.class,
-                () -> AssetPipeline.topological(List.of("a", "b", "c"), deps));
-
+        String source = Files.readString(Path.of("src/jodoo/core/web/AssetPipeline.java"));
+        for (String token : List.of("orderByDependencies", "topological(", "odoo.define"))
+            isTrue(!source.contains(token), "bundler must not build a JS dependency graph: " + token);
         AssetPipeline.Bundle bundle = AssetPipeline.resolve(web.modules(), AssetPipeline.BACKEND);
-        List<AssetPipeline.Asset> js = bundle.assets().stream()
-                .filter(a -> "js".equals(a.kind())).toList();
-        int declarations = 0;
-        Map<String, List<String>> graph = new java.util.LinkedHashMap<>();
-        Map<String, AssetPipeline.Asset> byModule = new java.util.LinkedHashMap<>();
-        for (AssetPipeline.Asset asset : js) {
-            graph.put(asset.url(), new java.util.ArrayList<>());
-            for (AssetPipeline.ModuleDecl decl : AssetPipeline.moduleDecls(asset)) {
-                declarations++;
-                byModule.putIfAbsent(decl.name(), asset);
-            }
-        }
-        isTrue(declarations >= 6, "bundler must parse odoo.define declarations from JS files");
-        isTrue(byModule.containsKey("web.runtime"), "sdk.define modules must be discovered");
-        for (AssetPipeline.Asset asset : js)
-            for (AssetPipeline.ModuleDecl decl : AssetPipeline.moduleDecls(asset))
-                for (String dep : decl.deps()) {
-                    AssetPipeline.Asset parent = byModule.get(dep);
-                    if (parent != null) graph.get(asset.url()).add(parent.url());
-                }
-        eq("final JS order must satisfy the dependency graph",
-                AssetPipeline.topological(js.stream().map(AssetPipeline.Asset::url).toList(), graph),
-                js.stream().map(AssetPipeline.Asset::url).toList());
+        List<String> declared = new ArrayList<>();
+        java.util.regex.Matcher scripts = java.util.regex.Pattern
+                .compile("<script src=\"(/web/addons/[^\"]+)\"").matcher(
+                        AddonPackage.text("web", "data/assets.xml"));
+        while (scripts.find()) declared.add(scripts.group(1));
+        eq("JS order must follow manifest declaration order", bundle.js(), declared);
+        AssetPipeline.Bundle reordered = AssetPipeline.resolve(web.modules(), AssetPipeline.BACKEND,
+                List.of(new AssetPipeline.Directive(AssetPipeline.BACKEND, "prepend",
+                        "/web/addons/web/static/app.js", "", 1, true)));
+        eq("declarative prepend wins over module dependencies",
+                reordered.js().get(0), "/web/addons/web/static/app.js");
     }
 }

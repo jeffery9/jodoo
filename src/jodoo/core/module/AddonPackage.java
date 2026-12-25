@@ -233,6 +233,8 @@ public final class AddonPackage {
         List<Asset> out = new ArrayList<>();
         for (String file : parseList(kv.getOrDefault("assets.css", "[]")))
             out.add(new Asset(addon, "css", file));
+        for (String file : parseList(kv.getOrDefault("assets.scss", "[]")))
+            out.add(new Asset(addon, "scss", file));
         for (String file : parseList(kv.getOrDefault("assets.js", "[]")))
             out.add(new Asset(addon, "js", file));
         for (String file : parseList(kv.getOrDefault("assets.xml", "[]")))

@@ -1,0 +1,8 @@
+<templates>
+  <t t-name="web.StatusIsland" owl="1">
+    <div class="o_status_island">
+      <span class="o_status_island_label">Active</span>
+      <t t-esc="title"/>
+    </div>
+  </t>
+</templates>

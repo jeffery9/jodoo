@@ -40,6 +40,9 @@
     <script src="/web/addons/web/static/runtime/map-view.js" data-module="runtime.map-view" data-deps="component"/>
     <script src="/web/addons/web/static/runtime/bridge.js" data-module="runtime.bridge" data-deps="component,runtime.registry"/>
     <script src="/web/addons/web/static/runtime/index.js" data-module="runtime.index" data-deps="component,bridge"/>
+    <asset directive="include" path="web.assets_common"/>
+  </template>
+  <template id="web.assets_common">
     <script src="/web/addons/web/static/app.js" data-module="app" data-deps="runtime.index"/>
   </template>
 </odoo>

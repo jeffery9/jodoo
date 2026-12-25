@@ -10,3 +10,4 @@ category = "Web"
 application = true
 auto_install = true
 data = ["data/web_views.xml", "data/assets.xml"]
+assets.xml = ["static/src/xml/web_islands.xml"]

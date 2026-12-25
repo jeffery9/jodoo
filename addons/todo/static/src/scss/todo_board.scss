@@ -1,0 +1,7 @@
+// Community-edition teal used by the todo board island.
+$brand: #017e84;
+
+.o_todo_board {
+  color: $brand;
+  &.o_done { opacity: 0.6; }
+}

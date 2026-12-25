@@ -315,6 +315,11 @@ Feature: Web application module and complete webclient protocol
     And the response embeds a JSON hydration payload without inline JavaScript
     And restricted fields are excluded from the rendered rows and the hydration payload
 
+  Scenario: The SSR skeleton hands off to islands through the qweb controller
+    Given the SSR skeleton and the qweb template controller
+    When the client reads the initial state
+    Then it pulls merged templates and mounts islands into placeholders instead of hydrating DOM
+
   Scenario: Server rendering excludes restricted fields for unprivileged callers
     Given a full res-enabled runtime with the installed web application
     When I request GET /web with a model deep link as a restricted user

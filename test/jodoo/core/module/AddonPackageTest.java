@@ -28,10 +28,11 @@ public class AddonPackageTest {
         isTrue(!AddonPackage.exists("todo", "models/todo.json"));
         isTrue(!AddonPackage.exists("todo", "controllers/todo.json"));
         List<AddonPackage.Asset> assets = AddonPackage.assets("todo");
-        eq(assets.size(), 3);
+        eq(assets.size(), 4);
         eq(assets.get(0).kind(), "css");
-        eq(assets.get(1).kind(), "js");
-        eq(assets.get(2).kind(), "xml");
+        eq(assets.get(1).kind(), "scss");
+        eq(assets.get(2).kind(), "js");
+        eq(assets.get(3).kind(), "xml");
         isTrue(AddonPackage.assets("unknown").isEmpty());
     }
 

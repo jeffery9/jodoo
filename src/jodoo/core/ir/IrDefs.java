@@ -333,7 +333,7 @@ public final class IrDefs {
 
     /** Odoo 19 asset directives applied to a bundle's declared file queue. */
     public static final List<String> ASSET_DIRECTIVES = List.of(
-            "append", "prepend", "before", "after", "remove", "replace");
+            "append", "prepend", "before", "after", "include", "remove", "replace");
 
     private static ModelDef asset() {
         return ModelDef.define("base", IR_ASSET)

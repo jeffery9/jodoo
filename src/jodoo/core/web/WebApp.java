@@ -151,8 +151,10 @@ public final class WebApp {
                     : path != null && ("/web/content".equals(path)
                     || path.startsWith("/web/content/"))
                     ? content(method, path, query, body)
+                    : path != null && path.startsWith(AssetPipeline.QWEB_ROUTE)
+                        ? qwebTemplates(method, path)
                     : path != null && path.startsWith("/web/assets/")
-                        ? assetBundle(method, path)
+                        ? assetBundle(method, path, query)
                         : path != null && path.startsWith("/web/sdk/")
                             ? manifestAsset(method, path, "/web/sdk/", "static/sdk/")
                         : path != null && path.startsWith("/web/runtime/")
@@ -177,7 +179,7 @@ public final class WebApp {
                     || p.equals("/web/wasm/domain.wasm") || p.startsWith("/web/addons/")
                         ? STATIC_HEADERS : API_HEADERS;
         if (p.startsWith("/web/content") || p.startsWith("/web/assets/") || p.startsWith("/web/esm/")
-                || p.startsWith("/report/")) {
+                || p.startsWith(AssetPipeline.QWEB_ROUTE) || p.startsWith("/report/")) {
             Map<String, String> merged = new java.util.LinkedHashMap<>(headers);
             merged.putAll(response.headers());
             headers = merged;
@@ -187,19 +189,31 @@ public final class WebApp {
     }
 
     /** Serves Odoo-style QWeb asset bundles with content-addressed versions. */
-    private Response assetBundle(String method, String path) {
+    private Response assetBundle(String method, String path, String query) {
         String rest = path.substring("/web/assets/".length());
         String[] parts = rest.split("/");
         if (parts.length != 2 && parts.length != 3)
             return json(404, Map.of("error", "unknown asset bundle"));
+        Map<String, String> q = parseQuery(query);
+        boolean debugAssets = "assets".equals(q.get("debug"));
         try {
             List<AssetPipeline.Directive> records = assetRecords(parts[0]);
             AssetPipeline.Bundle bundle = AssetPipeline.resolve(modules, parts[0], records);
+            Map<String, AssetAttachmentService.Ref> compiled = AssetAttachmentService.ensure(
+                    env(Env.SUPERUSER_ID), bundle, filestore, debugAssets);
             if (parts.length == 2) {
                 if (!"manifest.json".equals(parts[1]))
                     return json(404, Map.of("error", "unknown asset bundle"));
                 return readOnly(method, () -> {
                     Map<String, Object> descriptor = new java.util.LinkedHashMap<>(bundle.descriptor());
+                    Map<String, Object> urls = new LinkedHashMap<>();
+                    Map<String, Object> refs = new LinkedHashMap<>();
+                    for (Map.Entry<String, AssetAttachmentService.Ref> e : compiled.entrySet()) {
+                        urls.put(e.getKey(), e.getValue().url());
+                        refs.put(e.getKey(), e.getValue().descriptor());
+                    }
+                    descriptor.put("compiled", urls);
+                    descriptor.put("attachments", refs);
                     descriptor.put("directives", records.stream()
                             .map(AssetPipeline.Directive::descriptor).toList());
                     return json(200, descriptor);
@@ -207,14 +221,20 @@ public final class WebApp {
             }
             if (parts[2].startsWith("compiled.")) {
                 String kind = parts[2].substring("compiled.".length());
-                if (!List.of("css", "js", "xml").contains(kind))
-                    return json(404, Map.of("error", "unknown compiled asset"));
-                String compiled = AssetBundleCompiler.content(bundle, kind);
-                String type = "css".equals(kind) ? CSS : "xml".equals(kind) ? XML : JS;
-                return readOnly(method, () -> new Response(200, type, compiled, null,
-                        Map.of("ETag", "\"" + bundle.version() + "\"",
-                                "X-Content-Type-Options", "nosniff",
-                                "Cache-Control", "public, max-age=31536000, immutable")));
+                AssetAttachmentService.Ref ref = compiled.get(kind);
+                if (ref == null) return json(404, Map.of("error", "unknown compiled asset"));
+                String checksum = q.get("checksum");
+                if (checksum != null && !checksum.equals(ref.checksum()))
+                    return json(404, Map.of("error", "stale compiled asset checksum"));
+                return readOnly(method, () -> {
+                    AttachmentServing.Content attachment = AssetAttachmentService.content(
+                            env(Env.SUPERUSER_ID), Env.SUPERUSER_ID, acl, ref.id(), filestore);
+                    return new Response(200, "css".equals(kind) ? CSS : JS, "",
+                            attachment.bytes(),
+                            Map.of("ETag", "\"" + ref.checksum() + "\"",
+                                    "X-Content-Type-Options", "nosniff",
+                                    "Cache-Control", "public, max-age=31536000, immutable"));
+                });
             }
             String[] file = parts[2].split("\\.");
             if (file.length != 2 || !file[0].matches("[0-9]+"))
@@ -231,8 +251,30 @@ public final class WebApp {
                             "Cache-Control", "public, max-age=31536000, immutable")));
         } catch (IllegalArgumentException e) {
             return json(400, Map.of("error", e.getMessage()));
-        } catch (java.io.IOException e) {
-            return json(500, Map.of("error", "asset cache unavailable"));
+        } catch (Exception e) {
+            return json(500, Map.of("error", "asset bundle unavailable"));
+        }
+    }
+
+    /** Concatenates QWeb/OWL templates without minification for the client template library. */
+    private Response qwebTemplates(String method, String path) {
+        String version = path.substring(AssetPipeline.QWEB_ROUTE.length());
+        if (version.contains("/") || !version.matches("[a-f0-9]{16}"))
+            return json(404, Map.of("error", "unknown qweb bundle"));
+        try {
+            List<AssetPipeline.Directive> records = assetRecords(AssetPipeline.BACKEND);
+            AssetPipeline.Bundle bundle = AssetPipeline.resolve(modules, AssetPipeline.BACKEND, records);
+            if (!bundle.version().equals(version))
+                return json(404, Map.of("error", "stale qweb bundle"));
+            String templates = AssetBundleCompiler.qweb(bundle);
+            return readOnly(method, () -> new Response(200, XML, templates, null,
+                    Map.of("ETag", "\"" + version + "\"",
+                            "X-Content-Type-Options", "nosniff",
+                            "Cache-Control", "public, max-age=31536000, immutable")));
+        } catch (IllegalArgumentException e) {
+            return json(400, Map.of("error", e.getMessage()));
+        } catch (Exception e) {
+            return json(500, Map.of("error", "qweb bundle unavailable"));
         }
     }
 
@@ -492,6 +534,15 @@ public final class WebApp {
         Map<String, Object> out = apps(env);
         out.put("menus", env.reg.model(IrDefs.IR_UI_MENU) != null ? MenuService.loadMenus(env) : Map.of());
         out.put("assets", AssetPipeline.addonAssetDescriptors(modules));
+        AssetPipeline.Bundle backend = AssetPipeline.resolve(modules, AssetPipeline.BACKEND,
+                assetRecords(AssetPipeline.BACKEND));
+        out.put("qweb", backend.qwebUrl());
+        Map<String, AssetAttachmentService.Ref> compiled = AssetAttachmentService.ensure(
+                env(Env.SUPERUSER_ID), backend, filestore, false);
+        Map<String, Object> compiledOut = new LinkedHashMap<>();
+        for (Map.Entry<String, AssetAttachmentService.Ref> e : compiled.entrySet())
+            compiledOut.put(e.getKey(), e.getValue().url());
+        out.put("compiled", compiledOut);
         Map<String, EsModuleAttachmentService.Ref> esm = EsModuleAttachmentService.ensure(
                 env(Env.SUPERUSER_ID), modules, filestore);
         Map<String, Object> esmOut = new LinkedHashMap<>();
