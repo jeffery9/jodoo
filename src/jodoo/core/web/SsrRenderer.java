@@ -56,10 +56,17 @@ public final class SsrRenderer {
             // System IR descriptors (apps, menus, assets) are read as root; model
             // and field access for the requested business model is enforced below.
             Map<String, Object> boot = app.bootstrap(root);
+            if (boot.get("esm") instanceof Map<?, ?> esm
+                    && esm.get("bundles") instanceof Map<?, ?> bundles
+                    && bundles.get("web.app") instanceof Map<?, ?> appRef
+                    && appRef.get("url") instanceof String url)
+                html = html.replace(SDK_START,
+                        "<script type=\"module\" src=\"" + escape(url) + "\"></script>\n" + SDK_START);
             payload.put("session", Map.of("uid", uid, "generation", app.manager.generation()));
             payload.put("apps", boot.get("apps") == null ? List.of() : boot.get("apps"));
             payload.put("menus", boot.get("menus") == null ? Map.of() : boot.get("menus"));
             payload.put("assets", boot.get("assets") == null ? List.of() : boot.get("assets"));
+            payload.put("esm", boot.get("esm") == null ? Map.of() : boot.get("esm"));
 
             if (model != null && !model.isBlank() && app.manager.current().model(model) != null) {
                 if (app.acl != null && uid != Env.SUPERUSER_ID)

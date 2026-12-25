@@ -5,6 +5,7 @@ import jodoo.core.meta.RegistryManager;
 import jodoo.core.store.Store;
 import jodoo.core.ir.AclDefs;
 import jodoo.core.ir.AttachmentFilestore;
+import jodoo.core.ir.AttachmentService;
 import jodoo.core.ir.AttachmentServing;
 import jodoo.core.ir.IrDefs;
 import jodoo.core.ir.IrModuleDefs;
@@ -230,27 +231,35 @@ public final class WebApp {
                 AddonPackage.text(WebBackend.NAME, "static/sdk/" + file)));
     }
 
-    /** Serves deterministic native ES-module bundles and the AMD-to-ESM bridge. */
+    /** Serves generated ES-module bundles and the AMD-to-ESM bridge from ir.attachment. */
     private Response esmBundle(String method, String path) {
-        if (EsModuleBundler.BRIDGE_ROUTE.equals(path))
-            return readOnly(method, () -> new Response(200, JS, EsModuleBundler.bridgeSource(),
-                    null, Map.of("X-Content-Type-Options", "nosniff",
-                            "Cache-Control", "public, max-age=31536000, immutable")));
-        String rest = path.substring("/web/esm/".length());
-        String[] parts = rest.split("/");
-        if (parts.length != 2 || !parts[1].matches("[a-f0-9]{16}\\.js"))
-            return json(404, Map.of("error", "unknown ES module bundle"));
-        String version = parts[1].substring(0, 16);
-        try {
-            String source = EsModuleBundler.content(modules, parts[0], version);
-            if (source == null) return json(404, Map.of("error", "unknown ES module bundle"));
-            return readOnly(method, () -> new Response(200, JS, source, null,
+        return readOnly(method, () -> {
+            Map<String, EsModuleAttachmentService.Ref> refs = EsModuleAttachmentService.ensure(
+                    env(Env.SUPERUSER_ID), modules, filestore);
+            String key;
+            String version;
+            if (EsModuleBundler.BRIDGE_ROUTE.equals(path)) {
+                key = "bridge";
+                version = refs.get("bridge").version();
+            } else {
+                String rest = path.substring("/web/esm/".length());
+                String[] parts = rest.split("/");
+                if (parts.length != 2 || !parts[1].matches("[a-f0-9]{16}\\.js"))
+                    return json(404, Map.of("error", "unknown ES module bundle"));
+                key = parts[0];
+                version = parts[1].substring(0, 16);
+                if (!EsModuleBundler.BUNDLES.containsKey(key)
+                        || !version.equals(refs.get(key).version()))
+                    return json(404, Map.of("error", "unknown ES module bundle"));
+            }
+            int id = refs.get(key).id();
+            AttachmentServing.Content content = EsModuleAttachmentService.content(
+                    env(Env.SUPERUSER_ID), Env.SUPERUSER_ID, acl, id, filestore);
+            return new Response(200, JS, "", content.bytes(),
                     Map.of("ETag", "\"" + version + "\"",
                             "X-Content-Type-Options", "nosniff",
-                            "Cache-Control", "public, max-age=31536000, immutable")));
-        } catch (IllegalArgumentException e) {
-            return json(400, Map.of("error", e.getMessage()));
-        }
+                            "Cache-Control", "public, max-age=31536000, immutable"));
+        });
     }
 
     /** Serves framework-free runtime component and view modules from a strict whitelist. */
@@ -342,11 +351,14 @@ public final class WebApp {
                     env(Env.SUPERUSER_ID), callerUid, acl, id, q.get("token"), filestore);
             String filename = content.filename() == null ? "attachment" : content.filename();
             filename = filename.replaceAll("[\\r\\n\"\\\\]", "_");
-            Map<String, String> headers = Map.of(
-                    "Content-Disposition", (q.containsKey("download") ? "attachment" : "inline")
-                            + "; filename=\"" + filename + "\"",
-                    "X-Content-Type-Options", "nosniff",
-                    "Cache-Control", "no-store");
+            boolean esm = filename.startsWith(EsModuleAttachmentService.PREFIX);
+            Map<String, String> headers = new LinkedHashMap<>();
+            headers.put("Content-Disposition", (q.containsKey("download") ? "attachment" : "inline")
+                    + "; filename=\"" + filename + "\"");
+            headers.put("X-Content-Type-Options", "nosniff");
+            headers.put("Cache-Control", esm
+                    ? "public, max-age=31536000, immutable" : "no-store");
+            if (esm) headers.put("ETag", "\"" + AttachmentService.checksum(content.bytes()) + "\"");
             return new Response(200, content.mimetype(), "", content.bytes(), headers);
         });
     }
@@ -447,6 +459,15 @@ public final class WebApp {
         Map<String, Object> out = apps(env);
         out.put("menus", env.reg.model(IrDefs.IR_UI_MENU) != null ? MenuService.loadMenus(env) : Map.of());
         out.put("assets", AddonPackage.assetsForInstalled(modules));
+        Map<String, EsModuleAttachmentService.Ref> esm = EsModuleAttachmentService.ensure(
+                env(Env.SUPERUSER_ID), modules, filestore);
+        Map<String, Object> esmOut = new LinkedHashMap<>();
+        esmOut.put("bridge", esm.get("bridge").descriptor());
+        Map<String, Object> bundles = new LinkedHashMap<>();
+        for (Map.Entry<String, EsModuleAttachmentService.Ref> e : esm.entrySet())
+            if (!"bridge".equals(e.getKey())) bundles.put(e.getKey(), e.getValue().descriptor());
+        esmOut.put("bundles", bundles);
+        out.put("esm", esmOut);
         return out;
     }
 

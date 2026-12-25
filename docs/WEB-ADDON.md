@@ -78,7 +78,8 @@ tests, local startup, and the container image.
 | `/web/sdk/<name>.js` | GET/HEAD | `WebApp` | Semantic SDK modules from a strict 15-file whitelist |
 | `/web/runtime/<name>.js` | GET/HEAD | `WebApp` | Runtime component/view modules from a strict 13-file whitelist |
 | `/web/wasm/domain.wasm` | GET/HEAD | `WebApp` | Build-time WebAssembly MVP domain kernel (`application/wasm`) |
-| `/web/apps`, `/web/bootstrap` | GET/HEAD | `WebApp` | Installed applications, menu tree and addon asset list |
+| `/web/apps`, `/web/bootstrap` | GET/HEAD | `WebApp` | Installed applications, menu tree, addon asset list and `esm` attachment URLs |
+| `/web/content/<id>` | GET/HEAD, POST | `WebApp` + `AttachmentServing` | `ir.attachment` upload and public/ACL/token-gated serving; generated ES-module bundles use immutable cache headers |
 | `/web/view` | GET/HEAD | `WebApp` | View descriptor with server-compiled semantic `ir` and visible fields for a model |
 | `/web/session` | GET/HEAD, POST | `WebClientProtocol` | Identity, generation, version, user/company, `set_uid` |
 | `/web/action/load` | GET/HEAD | `WebClientProtocol` | Action descriptor and views, server actions marked executable |

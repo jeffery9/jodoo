@@ -22,3 +22,8 @@ Feature: Odoo-like JavaScript modularization
     Then the bundles are byte-for-byte deterministic with native import/export syntax
     And dynamic imports are restricted to declared bundle names
     And an AMD-to-ESM bridge keeps legacy odoo.define modules usable
+
+  Scenario: Generated ES-module bundles are persisted as ir.attachment and loaded over HTTP
+    Given generated ES-module bundles
+    When I request /web/bootstrap and load their URLs
+    Then each bundle is persisted as a public ir.attachment and loaded over HTTP from /web/content/<id> with immutable cache headers
