@@ -42,10 +42,19 @@
       if (!buckets.size) html += window.jodooSDK.Shell.EmptyState.html("No records", "No cards to display.");
       for (const [key, rows] of buckets.entries()) {
         html += '<div class="kanban-col o_kanban_group"><div class="o_kanban_header"><h4>'
-          + escapeHtml(key) + "</h4></div>";
+          + escapeHtml(key) + '</h4><span class="o_kanban_counter" aria-label="'
+          + rows.length + ' records">' + rows.length + "</span></div>";
         for (const r of rows) {
           const rec = new sdk.RecordProxy(this.model, r, this.client);
-          html += '<div class="kanban-card o_kanban_card" data-action="open" data-id="' + escapeHtml(r.id) + '"><strong>'
+          const color = Number(r.color) || 0;
+          const priority = Number(r.priority) || 0;
+          const colorCls = color >= 1 && color <= 11 ? " o_kanban_color_" + color : "";
+          const stars = priority > 0
+            ? '<div class="o_kanban_priority" aria-label="Priority ' + priority + '">'
+              + "\u2605".repeat(Math.min(5, priority)) + "</div>" : "";
+          html += '<div class="kanban-card o_kanban_card o_kanban_record' + colorCls
+            + '" data-action="open" data-id="' + escapeHtml(r.id) + '">'
+            + stars + '<strong>'
             + escapeHtml(rec.get("display_name") || "#" + r.id) + "</strong>"
             + cards.filter((f) => f !== "id" && f !== "name").map((f) =>
               '<div class="card-meta">' + escapeHtml(this.fieldLabel(f)) + ": "

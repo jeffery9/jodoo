@@ -2117,6 +2117,21 @@ public class WebClientBddTest {
                 "browser suite must lock typed widgets and safe URL handling");
     }
 
+    @Test("Given the webclient source tree and the executable browser application harness; when I render a grouped kanban view over records with colour and priority fields; then each group header shows a record counter and each card carries an Odoo colour strip and priority stars")
+    public void odooKanbanGroupAndCardSemantics() throws Exception {
+        String kanban = get("/web/runtime/kanban-view.js", null).body();
+        for (String token : List.of("o_kanban_counter", "o_kanban_record", "o_kanban_color_",
+                "o_kanban_priority", "Number(r.color)", "Number(r.priority)"))
+            isTrue(kanban.contains(token), "missing Odoo kanban semantic: " + token);
+        String css = get("/web/app.css", null).body();
+        for (String token : List.of(".o_kanban_counter{", ".o_kanban_record{",
+                ".o_kanban_card.o_kanban_color_2{", ".o_kanban_priority{"))
+            isTrue(css.contains(token), "missing Odoo kanban style: " + token);
+        String composition = Files.readString(Path.of("test/js/composition.test.js"));
+        isTrue(composition.contains("Kanban view renders Odoo group counters, colour strips and priority stars"),
+                "browser suite must lock Odoo kanban layout");
+    }
+
     private static void irFieldNames(Map<String, Object> node, List<String> out) {
         @SuppressWarnings("unchecked")
         Map<String, Object> attrs = (Map<String, Object>) node.get("attrs");

@@ -790,3 +790,39 @@ test("Odoo typed form widgets render safe monetary, percentage, contact, url and
   assert.ok(!widgets.html("avatar", { type: "image" }, '"><script>alert(1)</script>', false, false, options)
     .includes("<img"), "image widget must only render same-origin attachment URLs");
 });
+
+test("Kanban view renders Odoo group counters, colour strips and priority stars", async () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sandbox.jodooSDK;
+  const runtime = h.sandbox.jodooRuntime;
+  const records = [
+    { id: 1, display_name: "Alpha", stage: "todo", color: 2, priority: 3 },
+    { id: 2, display_name: "Beta", stage: "todo", color: 5, priority: 0 }
+  ];
+  const env = { session: { uid: 1 }, onchange: { run: () => Promise.resolve(null) }, notify: () => {} };
+  const store = new runtime.Store({});
+  const view = new runtime.KanbanView({
+    model: "todo.task",
+    state: store.data, store,
+    names: new sdk.DisplayNames(null),
+    search: { groupby: "stage", aggregate: "__count", limit: 20, offset: 0 },
+    fields: {
+      display_name: { type: "char", string: "Task" },
+      stage: { type: "selection", string: "Stage", selection: [["todo", "Todo"]] },
+      color: { type: "integer", string: "Color" },
+      priority: { type: "integer", string: "Priority" }
+    },
+    irByType: { kanban: sdk.ArchCompiler.compile('<kanban><field name="display_name"/></kanban>', null) },
+    dataset: { searchRead: () => Promise.resolve({ records, total: records.length }) },
+    client: { callKw: () => Promise.resolve(true) }
+  }, env);
+  view.mount(h.byId("content"));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const root = h.byId("content");
+  assert.equal(root.querySelectorAll(".o_kanban_counter")[0].textContent, "2",
+    "Odoo kanban groups show a record counter");
+  assert.ok(root.querySelector(".o_kanban_card.o_kanban_record.o_kanban_color_2"),
+    "kanban cards carry the Odoo colour-strip class");
+  assert.equal(root.querySelector(".o_kanban_priority").textContent, "\u2605\u2605\u2605",
+    "kanban cards expose Odoo priority stars");
+});

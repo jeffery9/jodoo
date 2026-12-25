@@ -577,3 +577,8 @@ Feature: Web application module and complete webclient protocol
     When I render typed form fields with currency, percentage, contact, url and image widgets
     Then fields show Odoo prefixes, suffixes and semantic input types using defined theme tokens
     And unsafe url protocols and image sources are never rendered as active links or images
+
+  Scenario: Kanban groups and cards follow Odoo community layout with counters, colour strips and priorities
+    Given the webclient source tree and the executable browser application harness
+    When I render a grouped kanban view over records with colour and priority fields
+    Then each group header shows a record counter and each card carries an Odoo colour strip and priority stars
