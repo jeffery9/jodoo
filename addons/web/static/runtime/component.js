@@ -93,7 +93,7 @@
       }
       for (const next of nextRegions) {
         const key = next.getAttribute("data-region");
-        const current = this.el.querySelector('[data-region="' + key + '"]');
+        const current = findByAttr(this.el, "data-region", key);
         if (!current) continue;
         if (current.innerHTML !== next.innerHTML) current.innerHTML = next.innerHTML;
         for (const attr of Array.from(next.attributes))
@@ -135,7 +135,7 @@
     mountChildren() {
       if (!this.el) return this;
       for (const entry of this.children) {
-        const host = entry.slot ? this.el.querySelector('[data-slot="' + entry.slot + '"]') : this.el;
+        const host = entry.slot ? findByAttr(this.el, "data-slot", entry.slot) : this.el;
         if (host) entry.child.mountInto(host);
       }
       return this;
@@ -201,6 +201,19 @@
     }
   }
 
+  /**
+   * Finds a descendant by a literal data attribute value without interpolating
+   * untrusted text into a CSS attribute selector (quotes/brackets break selectors).
+   */
+  function findByAttr(root, attr, value) {
+    if (!root || typeof root.querySelectorAll !== "function") return null;
+    if (!/^data-[a-z-]+$/.test(attr)) throw new Error("invalid attribute name: " + attr);
+    for (const el of root.querySelectorAll("[" + attr + "]"))
+      if (el.getAttribute(attr) === String(value)) return el;
+    return null;
+  }
+
   runtime.Component = Component;
   runtime.escapeHtml = escapeHtml;
+  runtime.findByAttr = findByAttr;
 })();

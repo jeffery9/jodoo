@@ -3,6 +3,7 @@
   const runtime = window.jodooRuntime = window.jodooRuntime || {};
   const sdk = window.jodooSDK;
   const escapeHtml = runtime.escapeHtml;
+  const findByAttr = runtime.findByAttr;
 
   /** Form component: grouped arch layout, reactive modifiers, onchange and save. */
   class FormView extends runtime.ViewComponent {
@@ -186,7 +187,7 @@
     refreshModifiers() {
       if (!this.el || !this.record) return;
       for (const spec of this.layout.fields) {
-        const wrap = this.el.querySelector('[data-field-wrap="' + spec.name + '"]');
+        const wrap = findByAttr(this.el, "data-field-wrap", spec.name);
         if (!wrap) continue;
         const meta = this.fields[spec.name] || {};
         const mods = sdk.Modifier.evaluate(spec.modifiers, this.record, this.modifierEnv(this.record));
@@ -331,7 +332,7 @@
         this.record.set(el.name, runtime.widgets.read(el, meta));
       });
       for (const spec of this.layout.fields) {
-        const wrap = this.el.querySelector('[data-field-wrap="' + spec.name + '"]');
+        const wrap = findByAttr(this.el, "data-field-wrap", spec.name);
         if (!wrap || wrap.classList.contains("is-hidden")) continue;
         const el = wrap.querySelector("[name]");
         const v = this.record.get(spec.name);

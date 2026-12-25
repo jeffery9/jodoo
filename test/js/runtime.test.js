@@ -338,3 +338,25 @@ test("Missing core shell surfaces block application takeover with a handoff noti
   assert.match(h.html("content"), /missing-core-shell-surfaces/);
   assert.match(h.html("content"), /webclient=core/);
 });
+
+test("findByAttr and patchHtml handle hostile attribute values without selector injection", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const hostile = 'a"b]<script>\\x';
+  const root = h.document.createElement("div");
+  root.innerHTML = '<span data-region="plain"></span>'
+    + '<span data-region="' + runtime.escapeHtml(hostile) + '">ok</span>';
+  assert.equal(runtime.findByAttr(root, "data-region", hostile).textContent, "ok");
+  assert.equal(runtime.findByAttr(root, "data-region", 'a"b'), null);
+  assert.throws(() => runtime.findByAttr(root, "onclick", "x"), /invalid attribute name/);
+
+  class RegionHost extends runtime.Component {
+    html() {
+      return '<div data-region="' + runtime.escapeHtml(hostile) + '"><b>first</b></div>';
+    }
+  }
+  const host = new RegionHost({}, {});
+  host.mountInto(root);
+  host.patchHtml('<div data-region="' + runtime.escapeHtml(hostile) + '"><b>second</b></div>');
+  assert.equal(runtime.findByAttr(root, "data-region", hostile).textContent, "second");
+});

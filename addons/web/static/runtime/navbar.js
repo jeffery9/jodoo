@@ -4,6 +4,7 @@
   const sdk = window.jodooSDK;
   if (!sdk || !sdk.registry) throw new Error("jodooSDK registry is required for NavBar");
   const escapeHtml = runtime.escapeHtml;
+  const findByAttr = runtime.findByAttr;
   const systrayRegistry = sdk.registry.category("systray");
   const userMenuRegistry = sdk.registry.category("user_menuitems");
 
@@ -138,7 +139,7 @@
           continue;
         }
         if (typeof item.Component !== "function") continue;
-        const host = this.el && this.el.querySelector('[data-systray-key="' + item.key + '"]');
+        const host = this.el && findByAttr(this.el, "data-systray-key", item.key);
         if (!host) continue;
         const component = new item.Component(
           Object.assign({ env: this.env, item: item }, this.props), this.env);
