@@ -136,6 +136,19 @@ public final class MessageService {
         MessageChannel channel = channels.get(envelope.channel());
         if (channel == null)
             throw new IllegalArgumentException("unknown message channel: " + envelope.channel());
+        return ingestInternal(env, envelope);
+    }
+
+    /**
+     * Records and routes a normalized inbound envelope from an internal
+     * (non-registry) source such as an IIoT protocol adapter. Keeps the same
+     * neutralization, idempotency, router and audit guarantees as {@link #ingest}.
+     */
+    public synchronized DeliveryReceipt ingestInternal(Env env, MessageEnvelope envelope)
+            throws Exception {
+        Neutralization.assertInboundAllowed(env, "message.inbound");
+        if (envelope == null || !envelope.isInbound())
+            throw new IllegalArgumentException("inbound envelope is required");
         DeliveryReceipt existing = findInboundReceipt(envelope.idempotencyKey());
         if (existing != null) return existing;
         for (InboundRouter router : routers) router.route(env, envelope);

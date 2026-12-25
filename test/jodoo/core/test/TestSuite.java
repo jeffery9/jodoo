@@ -58,6 +58,7 @@ public final class TestSuite {
             jodoo.core.bdd.MessageAdapterBddTest.class,
             jodoo.core.bdd.FieldMaskingBddTest.class,
             jodoo.core.bdd.GeospatialBddTest.class,
+            jodoo.core.bdd.IiotBddTest.class,
             jodoo.core.bdd.IrUiViewArchBddTest.class,
             jodoo.core.bdd.IrModelFieldsGroupsBddTest.class,
             jodoo.core.bdd.QwebAssetsBddTest.class,
