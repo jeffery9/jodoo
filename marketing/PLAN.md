@@ -81,7 +81,7 @@ Every published number or capability claim resolves to a row here. If the row is
 | AGPL-3.0 for core and bundled addons; CLA with `git commit -s` for contributors | `README.md` §6, `LICENSE`, `CLA.md`, `CONTRIBUTING.md` | Verified; required in any adoption or procurement discussion |
 | "No server-side onchange pipeline" vs R24 "server-side onchange, default_get and naming RPCs" | `AGENTS.md` §5 line 183 vs `docs/ROADMAP.md` line 97 | **Conflict — reconcile** against `src/jodoo/core/web/OnchangeService.java` and `RpcServer.java` before writing the RPC surface reference |
 
-**Visual assets**: none. The logo / visual-design task was cancelled and its materials removed (`jodoo-logo.svg`, `jodoo-logo-options.svg`, `DESIGN-PHILOSOPHY.md`, `jodoo-features.html`); `marketing/` now holds only this plan. No visual asset ships with the evaluation pack until a future design pass is commissioned.
+**Visual assets**: `jodoo-logo.png` (supplied approved Jodoo mark, 471×115 PNG, copied verbatim), `jodoo-logo.svg` (vector trace of that PNG, layered as `#0F1115` background, `#EFDED0` wordmark and `#BD6480` accent with `evenodd` counters), and `jodoo-logo-inverse.svg` (light-background variant: `#EFDED0` background, `#71639E` violet wordmark, `#BD6480` accent preserved). The earlier generated-design task was cancelled and its materials removed (`jodoo-logo-options.svg`, `DESIGN-PHILOSOPHY.md`, `jodoo-features.html`); these files are the only visual assets in `marketing/` and ship with the evaluation pack.
 
 ---
 
