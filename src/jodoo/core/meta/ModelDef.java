@@ -32,6 +32,7 @@ public final class ModelDef {
     public final Map<String, String> delegates;
     public final List<FieldDef> fields;
     public final Map<String, Method> methods;
+    public final Map<String, MethodKind> methodKinds;
     public final List<Constraint> constraints;
 
     private ModelDef(Builder b) {
@@ -48,6 +49,7 @@ public final class ModelDef {
         this.delegates = Map.copyOf(b.delegates);
         this.fields = List.copyOf(b.fields);
         this.methods = Map.copyOf(b.methods);
+        this.methodKinds = Map.copyOf(b.methodKinds);
         this.constraints = List.copyOf(b.constraints);
     }
 
@@ -96,6 +98,7 @@ public final class ModelDef {
         b.delegates.putAll(delegates);
         b.fields.addAll(fields);
         b.methods.putAll(methods);
+        b.methodKinds.putAll(methodKinds);
         b.constraints.addAll(constraints);
         return b;
     }
@@ -114,6 +117,7 @@ public final class ModelDef {
         b.delegates.putAll(delegates);
         b.fields.addAll(fields);
         b.methods.putAll(methods);
+        b.methodKinds.putAll(methodKinds);
         b.constraints.addAll(constraints);
         return b.build();
     }
@@ -132,6 +136,7 @@ public final class ModelDef {
         private final Map<String, String> delegates = new LinkedHashMap<>();
         private final List<FieldDef> fields = new ArrayList<>();
         private final Map<String, Method> methods = new LinkedHashMap<>();
+        private final Map<String, MethodKind> methodKinds = new LinkedHashMap<>();
         private final List<Constraint> constraints = new ArrayList<>();
 
         private Builder(String module, String name) {
@@ -167,7 +172,14 @@ public final class ModelDef {
         /** Odoo _inherits spelling; alias of delegate(model, m2oField). */
         public Builder inherits(String model, String m2oField) { return delegate(model, m2oField); }
         public Builder field(FieldDef f) { fields.add(f); return this; }
-        public Builder method(String name, Method fn) { methods.put(name, fn); return this; }
+        public Builder method(String name, Method fn) { return method(name, fn, MethodKind.UNDECLARED); }
+        /** Declares a method layer with an explicit model-level or record-level kind. */
+        public Builder method(String name, Method fn, MethodKind kind) {
+            if (kind == null) throw new IllegalArgumentException("method kind is required: " + name);
+            methods.put(name, fn);
+            methodKinds.put(name, kind);
+            return this;
+        }
         public Builder constraint(List<String> fields, String method) {
             constraints.add(new Constraint(fields, method));
             return this;

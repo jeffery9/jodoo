@@ -22,3 +22,9 @@ Feature: Addon incremental model definition
     When the addon is uninstalled
     Then the field, method layer and addon module metadata are withdrawn while the partner record survives
     And a fresh generation is published without the addon delta
+
+  Scenario: Declared model-level and record-level method kinds govern dispatch
+    Given an installed extension addon declaring both method kinds
+    When the methods are called through Env, JSON-RPC, the webclient protocol and addon controller routes
+    Then model methods dispatch once with an empty recordset and no self field reads
+    And record methods receive the caller ids, reject an empty recordset and preserve the kind through invokeSuper

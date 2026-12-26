@@ -792,8 +792,15 @@ public final class WebClientProtocol {
                     args.size() > 1 ? String.valueOf(args.get(1)) : "form",
                     args.size() > 2 && args.get(2) instanceof Number n ? n.intValue() : null);
             case "get_views" -> ActionService.views(env, ints(args, 0).get(0));
-            default -> env.invoke(model, ints(args, 0), method,
-                    args.size() > 1 ? args.subList(1, args.size()).toArray() : new Object[0]);
+            default -> {
+                jodoo.core.meta.Model target = env.reg.model(model);
+                jodoo.core.meta.MethodKind kind = target == null
+                        ? jodoo.core.meta.MethodKind.UNDECLARED : target.methodKind(method);
+                if (kind == jodoo.core.meta.MethodKind.MODEL)
+                    yield env.invoke(model, List.of(), method, args.toArray());
+                yield env.invoke(model, ints(args, 0), method,
+                        args.size() > 1 ? args.subList(1, args.size()).toArray() : new Object[0]);
+            }
         };
     }
 

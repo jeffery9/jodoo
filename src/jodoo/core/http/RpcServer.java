@@ -730,8 +730,16 @@ public final class RpcServer {
                     kw.containsKey("company_id") || args.size() > 4
                             ? intOrNull(args.size() > 4 ? args.get(4) : kw.get("company_id")) : null,
                     !Boolean.FALSE.equals(args.size() > 5 ? args.get(5) : kw.get("round")));
-            default -> env.invoke(model, ints(args.get(0)), method,
-                    args.size() > 1 ? args.subList(1, args.size()).toArray() : new Object[0]);
+            default -> {
+                jodoo.core.meta.Model target = env.reg.model(model);
+                jodoo.core.meta.MethodKind kind = target == null
+                        ? jodoo.core.meta.MethodKind.UNDECLARED : target.methodKind(method);
+                // A declared model-level method consumes no id list: all args are method args.
+                if (kind == jodoo.core.meta.MethodKind.MODEL)
+                    yield env.invoke(model, List.of(), method, args.toArray());
+                yield env.invoke(model, ints(args.get(0)), method,
+                        args.size() > 1 ? args.subList(1, args.size()).toArray() : new Object[0]);
+            }
         };
     }
 

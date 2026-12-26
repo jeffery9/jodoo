@@ -16,23 +16,36 @@ public final class Call {
     final String method;
     final int depth;
     private final Object[] args;
+    /** Declared dispatch kind, preserved across every layer and invokeSuper call. */
+    public final MethodKind kind;
 
     public Call(CallContext env, Model model, List<Integer> ids, String method, int depth, Object[] args) {
+        this(env, model, ids, method, depth, args, MethodKind.UNDECLARED);
+    }
+
+    public Call(CallContext env, Model model, List<Integer> ids, String method, int depth,
+                Object[] args, MethodKind kind) {
         this.env = env;
         this.model = model;
         this.ids = List.copyOf(ids);
         this.method = method;
         this.depth = depth;
         this.args = args == null ? new Object[0] : args.clone();
+        this.kind = kind == null ? MethodKind.UNDECLARED : kind;
     }
+
+    /** Declared dispatch kind of this layer's method chain. */
+    public MethodKind kind() { return kind; }
 
     /** Odoo {@code self.field}: reads one field from the first record. */
     public Object get(String field) {
+        assertRecordFields();
         return ids.isEmpty() ? null : env.read(model.name, ids.get(0), field);
     }
 
     /** Odoo {@code self.read(['name', ...])}: reads every record in the current recordset. */
     public List<Map<String, Object>> read(String... fields) {
+        assertRecordFields();
         List<String> cols = fields == null || fields.length == 0
                 ? model.fieldOrder() : List.of(fields);
         List<Map<String, Object>> rows = new ArrayList<>();
@@ -88,10 +101,16 @@ public final class Call {
         List<Method> chain = model.methodLayers(method);
         if (depth > 0 && depth - 1 < chain.size())
             return chain.get(depth - 1).invoke(
-                    new Call(env, model, ids, method, depth - 1, args), args);
+                    new Call(env, model, ids, method, depth - 1, args, kind), args);
         // Odoo-style super() from the bottom addon layer falls through to the base ORM layer.
         if (depth == 0 && !chain.isEmpty())
             return env.invokeBase(model.name, ids, method, args);
         throw new IllegalStateException(model.name + "." + method + ": no super layer");
+    }
+
+    private void assertRecordFields() {
+        if (kind == MethodKind.MODEL)
+            throw new IllegalStateException(model.name + "." + method
+                    + ": model-level method cannot read self fields");
     }
 }

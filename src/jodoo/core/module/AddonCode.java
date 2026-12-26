@@ -6,6 +6,7 @@ import jodoo.core.meta.Call;
 import jodoo.core.meta.Constraint;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.Method;
+import jodoo.core.meta.MethodKind;
 import jodoo.core.ir.ServerActionHandler;
 
 import java.util.List;
@@ -107,14 +108,20 @@ public interface AddonCode extends ModuleHook {
         }
     }
 
-    /** One named method layer bound to a model. */
-    record MethodSpec(String model, String name, Method body) {
+    /** One named method layer bound to a model, with an optional declared dispatch kind. */
+    record MethodSpec(String model, String name, Method body, MethodKind kind) {
+        public MethodSpec(String model, String name, Method body) {
+            this(model, name, body, MethodKind.UNDECLARED);
+        }
         public MethodSpec {
             if (model == null || !MODEL.matcher(model).matches())
                 throw new IllegalArgumentException("invalid method model: " + model);
             if (name == null || !METHOD.matcher(name).matches())
                 throw new IllegalArgumentException("invalid method name: " + name);
             if (body == null) throw new IllegalArgumentException("method body is required: " + name);
+            if (kind == null) throw new IllegalArgumentException("method kind is required: " + name);
+            if (kind != MethodKind.UNDECLARED && jodoo.core.orm.CrudMethods.isBase(name))
+                throw new IllegalArgumentException("CRUD override cannot declare a kind: " + name);
         }
     }
 

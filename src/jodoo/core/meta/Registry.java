@@ -73,7 +73,7 @@ public final class Registry {
     public record ProxyEdge(String child, String linkField, String proxyField,
                             String delegate, String sourceField, ComputedSpec spec) {}
 
-    private record LayerContribution(String module, String name, Method fn) {}
+    private record LayerContribution(String module, String name, Method fn, MethodKind kind) {}
     /** Accumulated metadata for one composed contribution (never carries parent abstractness). */
     private static final class Effective {
         final String target;
@@ -212,7 +212,8 @@ public final class Registry {
             m.fields.putIfAbsent("create_date", FieldDef.of("create_date", FieldType.DATETIME)
                     .readonly(true).build());
             m.methods.put("_transient_vacuum", List.of(new Model.Layer("base", (c, a) ->
-                    jodoo.core.orm.Env.of(c.env).transientVacuum(c.model.name))));
+                    jodoo.core.orm.Env.of(c.env).transientVacuum(c.model.name),
+                    MethodKind.UNDECLARED)));
         }
         expandDelegation(affected);
         buildTriggersAndRank();
@@ -246,7 +247,8 @@ public final class Registry {
         Effective e = new Effective(d.target());
         for (FieldDef f : d.fields) e.fields.put(f.name, f);
         for (Map.Entry<String, Method> m : d.methods.entrySet())
-            e.methods.add(new LayerContribution(d.module, m.getKey(), m.getValue()));
+            e.methods.add(new LayerContribution(d.module, m.getKey(), m.getValue(),
+                    d.methodKinds.getOrDefault(m.getKey(), MethodKind.UNDECLARED)));
         e.constraints.addAll(d.constraints);
         e.delegates.putAll(d.delegates);
         e.mods.add(d.module);
@@ -361,7 +363,7 @@ public final class Registry {
         }
         for (LayerContribution lc : e.methods)
             m.methods.computeIfAbsent(lc.name, k -> new ArrayList<>())
-                    .add(new Model.Layer(lc.module, lc.fn));
+                    .add(new Model.Layer(lc.module, lc.fn, lc.kind));
         m.constraints.addAll(e.constraints);
         m.inherits.putAll(e.delegates);
     }

@@ -55,7 +55,18 @@ public final class Model {
         if (layers == null || layers.isEmpty())
             throw new IllegalArgumentException(name + " has no method " + method);
         int depth = layers.size() - 1;
-        return layers.get(depth).fn.invoke(new Call(env, this, ids, method, depth, args), args);
+        MethodKind kind = layers.get(depth).kind;
+        List<Integer> effective = kind == MethodKind.MODEL ? List.of() : ids;
+        if (kind == MethodKind.RECORD && effective.isEmpty())
+            throw new IllegalArgumentException(name + "." + method + " requires a recordset");
+        return layers.get(depth).fn.invoke(
+                new Call(env, this, effective, method, depth, args, kind), args);
+    }
+    /** Declared kind of the outermost layer, or UNDECLARED for legacy methods. */
+    public MethodKind methodKind(String method) {
+        List<Layer> layers = methods.get(method);
+        return layers == null || layers.isEmpty()
+                ? MethodKind.UNDECLARED : layers.get(layers.size() - 1).kind;
     }
     public boolean isProxyField(String field) { return proxyFields.containsKey(field); }
     /** Returns {delegateModel, m2oLinkField, sourceField} for an _inherits proxy field. */
@@ -64,6 +75,11 @@ public final class Model {
     static final class Layer {
         final String module;
         final Method fn;
-        Layer(String module, Method fn) { this.module = module; this.fn = fn; }
+        final MethodKind kind;
+        Layer(String module, Method fn, MethodKind kind) {
+            this.module = module;
+            this.fn = fn;
+            this.kind = kind == null ? MethodKind.UNDECLARED : kind;
+        }
     }
 }

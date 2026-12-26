@@ -455,7 +455,7 @@ public final class ModuleManager {
             Map<String, ModelDef.Builder> code = new LinkedHashMap<>();
             for (AddonCode.MethodSpec spec : AddonPackage.codeMethods(name))
                 code.computeIfAbsent(spec.model(), m -> ModelDef.extendFor(name, m))
-                        .method(spec.name(), spec.body());
+                        .method(spec.name(), spec.body(), spec.kind());
             for (ModelDef.Builder b : code.values()) out.add(b.build());
         }
         return out;

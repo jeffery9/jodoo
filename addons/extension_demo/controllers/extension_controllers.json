@@ -1,0 +1,19 @@
+[
+  {
+    "route": "/extension/summary",
+    "methods": ["GET"],
+    "auth": "public",
+    "type": "json",
+    "model": "res.partner",
+    "method": "extension_summary"
+  },
+  {
+    "route": "/extension/label/<int:pid>",
+    "methods": ["GET"],
+    "auth": "public",
+    "type": "json",
+    "model": "res.partner",
+    "method": "extension_label",
+    "ids": ["$path.pid"]
+  }
+]

@@ -11,4 +11,5 @@ installable = true
 sequence = 600
 auto_install = false
 depends = []
+controllers = ["controllers/extension_controllers.json"]
 code = ["jodoo.addons.extension_demo.models.ExtensionDemoCode"]

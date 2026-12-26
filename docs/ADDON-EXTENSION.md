@@ -1,4 +1,4 @@
-# Addon Incremental Model Extension (R43, first slice)
+# Addon Incremental Model Extension and Method Kinds (R43)
 
 R43 lets compiled addon Java code extend a model owned by the core or another addon, the way Odoo `_inherit` does. No generated model classes, no runtime source compilation and no new registry mechanism are introduced: the delta is an ordinary `ModelDef` extension published through the existing `ModuleManager` / `RegistryManager` lifecycle, composed by `Registry` and withdrawn on uninstall.
 
@@ -25,10 +25,16 @@ The added field is an ordinary `Env`-backed field: `create`, `write`, `read`, co
 
 `ModuleManager.uninstall(name)` publishes `defsFor(nextOrder)` without the addon's deltas. `ownedModels(name)` includes only whole models declared by the addon (`ModelSpec` / catalog `models`), never an `ExtensionSpec.inherit` target, so uninstall withdraws the field, the method layer, the constraint and the module attribution while records of the foreign model survive. A fresh generation is published and rollback restores the previous generation on failure.
 
-## 4. Example and verification
+## 4. Declared method kinds
 
-`addons/extension_demo/` is an `auto_install=false` example addon whose `ExtensionDemoCode` adds `res.partner.loyalty_level` and overrides the inherited `get_vat_label` method with `invokeSuper`. `features/addon_extension.feature` defines 3 Gherkin scenarios in 1:1 correspondence with `test/jodoo/core/bdd/AddonExtensionBddTest.java`, registered in `TestSuite.CLASSES`: additive field with ACL-bound reads/writes, method override with `invokeSuper`, and uninstall withdrawal with record survival. Full gate: `./run-tests.sh` → **948 Java / 139 JS PASS**.
+`MethodKind` (`UNDECLARED`, `MODEL`, `RECORD`) is the metadata equivalent of Odoo's `@api.model` distinction; Java method bodies are never serialized (invariant 11). `AddonCode.MethodSpec` gained a fourth `kind` member (the three-argument constructor stays `UNDECLARED` for legacy layers), and a declared kind on a base CRUD override is rejected because `CrudMethods` owns that dispatch. `ModelDef.methodKinds` carries only the enum, `Registry.LayerContribution` transports it to `Model.Layer`, `Model.methodKind(name)` exposes the outermost layer, and `Call.kind()` / `Call.invokeSuper` preserve it down the chain.
 
-## 5. Known boundaries
+`Model.invoke` normalizes a `MODEL` method to an empty recordset, rejects an empty recordset for a `RECORD` method, and forbids `Call.get` / `Call.read` (`self` fields) on `MODEL` layers. `RpcServer.dispatch`, `WebClientProtocol.dispatch` and `AddonRouter.dispatch` read the declared kind: a model method consumes no id list (all arguments are method arguments) and can be called with `args: []`, while a record method keeps the Odoo `args[0] = ids` / path-parameter contract. ACL, field groups and record rules apply unchanged (invariant 22).
 
-Declared model-level vs record-level method kinds (`@api.model` equivalent) are not implemented yet; `Call.ids` is empty for model-level calls only by convention, and dispatchers do not validate the kind. See `docs/ROADMAP.md` §R43.
+## 5. Example and verification
+
+`addons/extension_demo/` is an `auto_install=false` example addon whose `ExtensionDemoCode` adds `res.partner.loyalty_level`, overrides the inherited `get_vat_label` method with `invokeSuper` and declares one `MODEL` and two `RECORD` methods; `controllers/extension_controllers.json` supplies the declarative routes for controller dispatch. `features/addon_extension.feature` defines 4 Gherkin scenarios in 1:1 correspondence with `test/jodoo/core/bdd/AddonExtensionBddTest.java`, registered in `TestSuite.CLASSES`: additive field with ACL-bound reads/writes, method override with `invokeSuper`, uninstall withdrawal with record survival, and declared kind dispatch across `Env`, JSON-RPC, webclient protocol and controller routes. Full gate: `./run-tests.sh` → **949 Java / 139 JS PASS**.
+
+## 6. Known boundaries
+
+`UNDECLARED` layers keep their permissive legacy dispatch so existing addons and CRUD overrides are unaffected; only explicitly declared kinds are validated. Method kinds are per-layer metadata: the outermost layer's kind governs dispatch, and mixing different declared kinds across layers of one method is not rejected during composition. See `docs/ROADMAP.md` §R43.

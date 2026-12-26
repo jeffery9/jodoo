@@ -75,8 +75,16 @@ public final class AddonRouter {
             } else if (route.method != null) {
                 if (env == null)
                     throw new IllegalArgumentException("controller method requires authentication");
-                List<Integer> ids = route.ids == null ? List.of()
+                jodoo.core.meta.Model target = manager.current().model(route.model);
+                jodoo.core.meta.MethodKind kind = target == null
+                        ? jodoo.core.meta.MethodKind.UNDECLARED
+                        : target.methodKind(route.method);
+                List<Integer> ids = route.ids == null || kind == jodoo.core.meta.MethodKind.MODEL
+                        ? List.of()
                         : toIds(resolve(route.ids, matched, q, parsedBody, uid));
+                if (kind == jodoo.core.meta.MethodKind.RECORD && ids.isEmpty())
+                    throw new IllegalArgumentException(route.model + "." + route.method
+                            + " requires a recordset");
                 List<Object> args = new ArrayList<>();
                 for (Object a : route.args)
                     args.add(resolve(a, matched, q, parsedBody, uid));
