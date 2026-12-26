@@ -19,6 +19,8 @@ browser time, installation, or full ERP workloads.
 | JDBC driver | `org.postgresql:postgresql:42.7.4` (runtime only, not bundled) |
 | Authentication | jodoo benchmark runs use `server.authMode=none` (default); Odoo uses an authenticated `session_id` cookie. Enabling `server.authMode=user` adds one in-memory `SessionStore` lookup per request plus PBKDF2-HMAC-SHA256 verification at login (R22); those numbers are not included in the reported §3 timings. |
 
+![Benchmark environment topology (section 1)](./charts/benchmark-env.svg)
+
 Both DB targets use PostgreSQL 16 on the same host, but **not** the same PostgreSQL
 container: `jodoo-postgresql` connects to `jodoo-bench-pg`, Odoo 19 connects to
 `jodoo-bench-odoo-db`. All three targets share the same host and the same logical model `x_benchmark.item`
@@ -125,6 +127,8 @@ load, so both are shown rather than cherry-picking):
 | `write_batch_100` | 0.157 / 0.426 | 4.774 / 4.120 | 30.41x | 9.67x |
 | `unlink_batch_10` | 1.353 / 1.477 | 4.831 / 3.891 | 3.57x | 2.63x |
 
+![Equal-durable fair DB comparison (section 3.1)](./charts/benchmark-equal-durable.svg)
+
 With equal durable commits, a single PostgreSQL WAL fsync costs ~1.0–1.2 ms on this
 disk for **both** engines. That shared physical floor caps `create_single` and
 `unlink_batch_10` at ~2.3–3.7x; reads, queries and 100-row writes reach 9–30x.
@@ -149,6 +153,8 @@ notification, excluding the first post-restart warm-up trial (`out-test/bench-ba
 | `search_count` | 0.099 | 1.672 | 16.89x |
 | `write_batch_100` | 0.141 | 4.623 | 32.79x |
 | `unlink_batch_10` | 0.288 | 4.161 | 14.45x |
+
+![Tuned PostgreSQL fair DB comparison (section 3.2)](./charts/benchmark-tuned.svg)
 
 **All 8 operations are ≥10x** (geometric mean 15.70x) on the five-trial median, and
 `out-test/bench-baseline-6.json` reaches 8/8 ≥10x in a single clean 10-round trial
@@ -249,6 +255,8 @@ R13 JDBC optimizations:
 | `write_batch_100` | 0.462 (2165.1) | 2.048 (488.2) | 3.616 (276.5) |
 | `unlink_batch_10` | 0.564 (1773.8) | 9.657 (103.5) | 3.424 (292.1) |
 
+![Historical jodoo-mem reference (section 4)](./charts/benchmark-historical-mem.svg)
+
 ### Before / after R13 (jodoo-jdbc median ms)
 
 | Operation | Before | After | Speedup |
@@ -259,6 +267,8 @@ R13 JDBC optimizations:
 | `search_count` | 512.967 | 2.445 | 210x |
 | `write_batch_100` | 471.044 | 2.048 | 230x |
 | `unlink_batch_10` | 437.453 | 9.657 | 45x |
+
+![R13 JDBC bootstrap fix before/after (section 4)](./charts/benchmark-r13-before-after.svg)
 
 ### Interpretation
 
@@ -367,6 +377,8 @@ JVM-only steady-state `RpcServer.handleJsonRpc` (300 seeded rows, 5,000 iteratio
 | `search_read` `x_state = open`, limit 100 | 0.07425 ms | 0.040–0.047 ms |
 | `read` 100 ids x 3 fields | 0.03458 ms | 0.0258–0.0285 ms |
 
+![JVM-only RPC hot path before/after (section 4)](./charts/benchmark-jvm-hotpath.svg)
+
 Raw HTTP loopback over one reused socket (`out-test/prof/measure_socket.py`):
 `count150` ~0.07 ms, `read100` ~0.09–0.10 ms, `state100` ~0.11–0.14 ms. A minimal
 JDK `HttpServer` echo serving 12 KB (`out-test/prof/ProfEcho.java`) measures
@@ -387,6 +399,8 @@ Aligned aggregated medians (`--warmup-rounds 2 --rounds 10`, 300 rows,
 | `search_count` | 0.099 | 1.631 | 16.55x |
 | `write_batch_100` | 0.092 | 4.258 | 46.03x |
 | `unlink_batch_10` | 0.114 | 3.804 | 33.37x |
+
+![Aligned 10x reference medians (section 4)](./charts/benchmark-10x-mem.svg)
 
 Geometric mean **21.14x**; **all 8 of 8 operations are at or above 10x**. A separate
 run under heavy contention from other containers on the shared host
@@ -451,8 +465,6 @@ scripts). The chart reflects the **latest** run, so its values need not equal
 the two recorded runs in the table below; the environment, workload and
 fairness conditions are identical.
 
-![In-process parallel primitives, jodoo-only](./benchmark-parallel.svg)
-
 | Path | Run 1 median ms | Run 2 median ms | Speedup vs serial |
 | :--- | ---: | ---: | ---: |
 | `serial` | 48.187 | 47.848 | 1.00x |
@@ -462,6 +474,8 @@ fairness conditions are identical.
 | `rollback_shards` | 9.139 | 8.407 | 5.27–5.69x |
 | `light_serial` | 0.161 | 0.160 | - |
 | `light_tasks` | 0.182 | 0.197 | - |
+
+![In-process parallel primitives, jodoo-only](./benchmark-parallel.svg)
 
 `light_tasks / light_serial` was 1.13–1.23x, i.e. within run-to-run noise: the
 adaptive probe keeps trivial subtasks on the calling thread with no worker pool.

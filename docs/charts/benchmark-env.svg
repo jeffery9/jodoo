@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 430" width="1120" height="430" role="img" aria-label="Benchmark environment topology">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="32" y="40" font-family="sans-serif" font-size="21" font-weight="bold" fill="#0f172a">Benchmark environment topology (section 1)</text>
+<text x="32" y="64" font-family="monospace" font-size="12" fill="#475569">macOS 26.6.2, Apple M5 Pro, OpenJDK 17.0.4.1, Docker 29.8.2 (OrbStack); 300 rows per model, HTTP/1.1 JSON-RPC</text>
+<text x="32" y="88" font-family="monospace" font-size="12" fill="#475569">Shared logical model x_benchmark.item (x_name char, x_amount integer, x_state selection open/done)</text>
+<rect x="32" y="130" width="250" height="96" rx="6" fill="#f8fafc" stroke="#2563eb" stroke-width="2"/>
+<rect x="32" y="130" width="6" height="96" rx="3" fill="#2563eb"/>
+<text x="50" y="158" font-family="monospace" font-size="14" font-weight="bold" fill="#0f172a">jodoo-mem</text>
+<text x="50" y="182" font-family="monospace" font-size="12" fill="#475569">MemoryStore</text>
+<text x="50" y="206" font-family="monospace" font-size="11" fill="#94a3b8">port 8190, /jsonrpc</text>
+<rect x="32" y="260" width="250" height="96" rx="6" fill="#f8fafc" stroke="#0891b2" stroke-width="2"/>
+<rect x="32" y="260" width="6" height="96" rx="3" fill="#0891b2"/>
+<text x="50" y="288" font-family="monospace" font-size="14" font-weight="bold" fill="#0f172a">jodoo-postgresql</text>
+<text x="50" y="312" font-family="monospace" font-size="12" fill="#475569">JdbcStore</text>
+<text x="50" y="336" font-family="monospace" font-size="11" fill="#94a3b8">port 8193, /jsonrpc</text>
+<rect x="380" y="130" width="250" height="96" rx="6" fill="#f8fafc" stroke="#7c3aed" stroke-width="2"/>
+<rect x="380" y="130" width="6" height="96" rx="3" fill="#7c3aed"/>
+<text x="398" y="158" font-family="monospace" font-size="14" font-weight="bold" fill="#0f172a">benchmark driver</text>
+<text x="398" y="182" font-family="monospace" font-size="12" fill="#475569">scripts/bench_vs_odoo.py</text>
+<text x="398" y="206" font-family="monospace" font-size="11" fill="#94a3b8">300 rows, 20 iters, direct</text>
+<rect x="380" y="260" width="250" height="96" rx="6" fill="#f8fafc" stroke="#0891b2" stroke-width="2"/>
+<rect x="380" y="260" width="6" height="96" rx="3" fill="#0891b2"/>
+<text x="398" y="288" font-family="monospace" font-size="14" font-weight="bold" fill="#0f172a">PostgreSQL 16</text>
+<text x="398" y="312" font-family="monospace" font-size="12" fill="#475569">jodoo-bench-pg</text>
+<text x="398" y="336" font-family="monospace" font-size="11" fill="#94a3b8">127.0.0.1:8192 / bench</text>
+<rect x="820" y="130" width="268" height="96" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="2"/>
+<rect x="820" y="130" width="6" height="96" rx="3" fill="#94a3b8"/>
+<text x="838" y="158" font-family="monospace" font-size="14" font-weight="bold" fill="#0f172a">Odoo 19</text>
+<text x="838" y="182" font-family="monospace" font-size="12" fill="#475569">19.0-20261102</text>
+<text x="838" y="206" font-family="monospace" font-size="11" fill="#94a3b8">port 8191, /web/dataset/call_kw</text>
+<rect x="820" y="260" width="268" height="96" rx="6" fill="#f8fafc" stroke="#94a3b8" stroke-width="2"/>
+<rect x="820" y="260" width="6" height="96" rx="3" fill="#94a3b8"/>
+<text x="838" y="288" font-family="monospace" font-size="14" font-weight="bold" fill="#0f172a">PostgreSQL 16</text>
+<text x="838" y="312" font-family="monospace" font-size="12" fill="#475569">jodoo-bench-odoo-db</text>
+<text x="838" y="336" font-family="monospace" font-size="11" fill="#94a3b8">odoo19bench, sync_commit=on</text>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8"/></marker></defs>
+<line x1="380" y1="178" x2="282" y2="178" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="331.0" y="170" font-family="monospace" font-size="10" fill="#475569" text-anchor="middle">JSON-RPC</text>
+<line x1="630" y1="178" x2="820" y2="178" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="725.0" y="170" font-family="monospace" font-size="10" fill="#475569" text-anchor="middle">HTTP/JSON-RPC + session_id</text>
+<line x1="282" y1="308" x2="380" y2="308" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="331.0" y="300" font-family="monospace" font-size="10" fill="#475569" text-anchor="middle">JDBC 42.7.4</text>
+<line x1="954" y1="226" x2="954" y2="260" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="962" y="247.0" font-family="monospace" font-size="10" fill="#475569">SQL</text>
+<text x="32" y="390" font-family="monospace" font-size="11" fill="#475569">jodoo-postgresql and Odoo 19 use separate PostgreSQL 16 containers on the same host; jodoo-mem is an in-memory reference only.</text>
+<text x="32" y="412" font-family="monospace" font-size="11" fill="#475569">Generated from docs/BENCHMARK.md section 1 by scripts/bench_charts.py; no external resources.</text>
+</svg>
