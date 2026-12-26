@@ -398,6 +398,7 @@ public class OrmBddTest {
         int commits;
         int closes;
         boolean failCommit;
+        boolean failClose;
 
         @Override public Map<String, Object> get(String model, int id) { return rows.get(model, id); }
         @Override public void put(String model, int id, Map<String, Object> data) { rows.put(model, id, data); }
@@ -432,10 +433,11 @@ public class OrmBddTest {
                         if (failCommit) throw new java.io.IOException("commit failed");
                     } finally { close(); }
                 }
-                @Override public void close() {
+                @Override public void close() throws Exception {
                     if (closed) return;
                     closed = true;
                     closes++;
+                    if (failClose) throw new java.io.IOException("close failed");
                 }
             };
         }
@@ -710,5 +712,212 @@ public class OrmBddTest {
         eq(env.read("sale.order.line", lid, "qty"), 3);
         numEq(env.read("sale.order.line", lid, "subtotal"), 30.0);
         numEq(env.read("sale.order", oid, "amount_total"), 30.0);
+    }
+
+    @Test("Given a counting Store.Tx backend whose close fails; when an explicit transaction rolls back after a write; then the close error is wrapped, the handle is released and every row is restored")
+    public void ormFailingStoreRollbackStillReplaysUndo() throws Exception {
+        CountingStore store = new CountingStore();
+        jodoo.core.orm.Env env = store.env();
+        int baseline = store.ids("res.partner").size();
+        store.failClose = true;
+        env.beginTransaction();
+        int a = Fixtures.partner(env, "A");
+        int b = Fixtures.partner(env, "B");
+        Throwable err = throwsOf(IllegalStateException.class, () -> env.rollbackTransaction());
+        isTrue(err.getMessage().contains("rollback store transaction"), err.getMessage());
+        eq(store.closes, 1);
+        eq(store.ids("res.partner").size(), baseline);
+        isNull(store.get("res.partner", a));
+        isNull(store.get("res.partner", b));
+        store.failClose = false;
+        env.beginTransaction();
+        int c = Fixtures.partner(env, "C");
+        env.commitTransaction();
+        eq(env.read("res.partner", c, "name"), "C");
+        eq(store.opened, 2);
+    }
+
+    @Test("Given a counting Store.Tx backend and a base runtime; when an Error escapes inTransaction and a later transaction commits; then the failing boundary is aborted and the later boundary opens exactly one handle")
+    public void ormErrorFromInTransactionDoesNotLeakBoundary() throws Exception {
+        CountingStore store = new CountingStore();
+        jodoo.core.orm.Env env = store.env();
+        int opened = store.opened, commits = store.commits, closes = store.closes;
+        int[] leaked = new int[1];
+        Throwable err = throwsOf(AssertionError.class, () -> env.inTransaction(() -> {
+            leaked[0] = Fixtures.partner(env, "Leaked");
+            throw new AssertionError("boom");
+        }));
+        eq(err.getMessage(), "boom");
+        isNull(store.get("res.partner", leaked[0]));
+        eq(store.opened, opened + 1);
+        eq(store.closes, closes + 1);
+        eq(store.commits, commits);
+        env.beginTransaction();
+        int kept = Fixtures.partner(env, "Kept");
+        env.commitTransaction();
+        eq(env.read("res.partner", kept, "name"), "Kept");
+        eq(store.opened, opened + 2);
+        eq(store.commits, commits + 1);
+        eq(store.closes, closes + 2);
+    }
+
+    @Test("Given a base runtime with required partner fields; when a required-field create fails inside an open transaction and the caller commits; then no row from the failed create survives and earlier writes remain")
+    public void ormCreateValidationFailureKeepsOuterTransaction() throws Exception {
+        Fixtures.Runtime r = base();
+        jodoo.core.orm.Env env = r.env();
+        env.beginTransaction();
+        int kept = Fixtures.partner(env, "Kept");
+        Throwable err = throwsOf(IllegalArgumentException.class,
+                () -> env.create("res.partner", Map.of()));
+        isTrue(err.getMessage().contains("required"), err.getMessage());
+        env.commitTransaction();
+        eq(env.read("res.partner", kept, "name"), "Kept");
+        eq(r.store().ids("res.partner"), List.of(kept));
+    }
+
+    @Test("Given a base runtime with a computed order total; when a line write recomputes the total and the explicit transaction rolls back; then both the line and the computed total are restored and the compute chain still works")
+    public void ormRollbackUndoesRankOrderedComputeWrites() throws Exception {
+        Fixtures.Runtime r = base();
+        jodoo.core.orm.Env env = r.env();
+        int pid = Fixtures.partner(env, "P1");
+        int oid = Fixtures.order(env, "SO1", pid);
+        int lid = env.create("sale.order.line",
+                Map.of("order_id", oid, "qty", 2, "price", 10.0));
+        numEq(env.read("sale.order", oid, "amount_total"), 20.0);
+        env.beginTransaction();
+        env.write("sale.order.line", List.of(lid), Map.of("qty", 7));
+        numEq(env.read("sale.order", oid, "amount_total"), 70.0);
+        env.rollbackTransaction();
+        eq(env.read("sale.order.line", lid, "qty"), 2);
+        numEq(env.read("sale.order", oid, "amount_total"), 20.0);
+        env.beginTransaction();
+        env.write("sale.order.line", List.of(lid), Map.of("qty", 3));
+        env.commitTransaction();
+        numEq(env.read("sale.order", oid, "amount_total"), 30.0);
+    }
+
+    @Test("Given a counting Store.Tx backend with a computed order total; when a line write, an explicit flush and an outer rollback share one boundary; then the handle is opened once, never committed and the compute writes are undone")
+    public void ormExplicitFlushOpensNoExtraStoreHandle() throws Exception {
+        CountingStore store = new CountingStore();
+        jodoo.core.orm.Env env = store.env();
+        int pid = Fixtures.partner(env, "P1");
+        int oid = Fixtures.order(env, "SO1", pid);
+        int lid = env.create("sale.order.line",
+                Map.of("order_id", oid, "qty", 2, "price", 10.0));
+        int opened = store.opened, commits = store.commits, closes = store.closes;
+        env.beginTransaction();
+        env.write("sale.order.line", List.of(lid), Map.of("qty", 7));
+        env.flush();
+        eq(store.opened, opened + 1);
+        eq(store.commits, commits);
+        eq(store.closes, closes);
+        numEq(env.read("sale.order", oid, "amount_total"), 70.0);
+        env.rollbackTransaction();
+        eq(store.commits, commits);
+        eq(store.closes, closes + 1);
+        eq(env.read("sale.order.line", lid, "qty"), 2);
+        numEq(env.read("sale.order", oid, "amount_total"), 20.0);
+    }
+
+    @Test("Given a counting Store.Tx backend and a newly added default field; when bootstrap runs and then runs again with a ledger; then the first bootstrap opens exactly one handle and the ledger skips the second")
+    public void ormBootstrapSettlesOneStoreTransaction() throws Exception {
+        CountingStore store = new CountingStore();
+        jodoo.core.meta.RegistryManager mgr =
+                new jodoo.core.meta.RegistryManager(Fixtures.baseModels());
+        jodoo.core.orm.Env seed = new jodoo.core.orm.Env(mgr.current(), store);
+        int pid = Fixtures.partner(seed, "P1");
+        mgr.addFields("res.partner", List.of(jodoo.core.meta.FieldDef
+                .of("vip_level", jodoo.core.meta.FieldType.INTEGER).defaultValue(3).build()));
+        int opened = store.opened, commits = store.commits, closes = store.closes;
+        jodoo.core.meta.BootstrapLedger ledger = new jodoo.core.meta.BootstrapLedger();
+        jodoo.core.orm.Env boot = jodoo.core.orm.Env.bootstrap(
+                mgr.current(), store, jodoo.core.orm.Env.SUPERUSER_ID, null, ledger);
+        eq(store.opened, opened + 1);
+        eq(store.commits, commits + 1);
+        eq(store.closes, closes + 1);
+        eq(boot.read("res.partner", pid, "vip_level"), 3);
+        jodoo.core.orm.Env.bootstrap(
+                mgr.current(), store, jodoo.core.orm.Env.SUPERUSER_ID, null, ledger);
+        eq(store.opened, opened + 1);
+        eq(store.commits, commits + 1);
+        eq(store.closes, closes + 1);
+    }
+
+    private static List<Integer> interleavedBoundaries(jodoo.core.store.Store store) throws Exception {
+        jodoo.core.meta.Registry reg =
+                new jodoo.core.meta.RegistryManager(Fixtures.baseModels()).current();
+        jodoo.core.orm.Env env = new jodoo.core.orm.Env(reg, store);
+        List<Integer> kept = new java.util.ArrayList<>();
+        for (int round = 1; round <= 6; round++) {
+            env.beginTransaction();
+            List<Integer> batch = new java.util.ArrayList<>();
+            for (int i = 0; i < 4; i++)
+                batch.add(Fixtures.partner(env, "R" + round + "-" + i));
+            throwsOf(IllegalArgumentException.class, () -> env.create("res.partner", Map.of()));
+            if (round % 2 == 0) { env.commitTransaction(); kept.addAll(batch); }
+            else env.rollbackTransaction();
+        }
+        return kept;
+    }
+
+    @Test("Given memory, counting and jdbc store backends and a base runtime; when six interleaved boundaries commit or roll back batches of partners; then only committed rows survive in id order and no handle or connection leaks")
+    public void ormInterleavedBoundariesAcrossStoreBackends() throws Exception {
+        jodoo.core.store.MemoryStore memory = new jodoo.core.store.MemoryStore();
+        List<Integer> memoryKept = interleavedBoundaries(memory);
+        eq(memory.ids("res.partner"), memoryKept);
+
+        CountingStore counting = new CountingStore();
+        List<Integer> countingKept = interleavedBoundaries(counting);
+        eq(counting.ids("res.partner"), countingKept);
+        eq(counting.opened, 6);
+        eq(counting.commits, 3);
+        eq(counting.closes, 6);
+
+        String url = jodoo.core.runtime.FakeJdbc.url("bdd-tx-backends");
+        jodoo.core.runtime.FakeJdbc.Database db = jodoo.core.runtime.FakeJdbc.db(url);
+        List<Integer> jdbcKept;
+        List<String> jdbcNames;
+        try (jodoo.core.store.ConnectionPool pool =
+                     new jodoo.core.store.ConnectionPool(url, "", "",
+                             jodoo.core.store.PoolConfig.builder().minIdle(1).maxSize(3)
+                                     .evictionPeriodMs(0).build())) {
+            jodoo.core.store.JdbcStore jdbc = new jodoo.core.store.JdbcStore(pool);
+            jdbcKept = interleavedBoundaries(jdbc);
+            eq(jdbc.ids("res.partner"), jdbcKept);
+            eq(db.commits(), 3);
+            eq(db.rollbacks(), 3);
+            eq(pool.getStats().active, 0);
+            jdbcNames = namesOf(jdbc, jdbcKept);
+        }
+        eq(memoryKept.size(), 12);
+        eq(countingKept.size(), 12);
+        eq(jdbcKept.size(), 12);
+        eq(namesOf(memory, memoryKept), namesOf(counting, countingKept));
+        eq(namesOf(counting, countingKept), jdbcNames);
+    }
+
+    private static List<String> namesOf(jodoo.core.store.Store store, List<Integer> ids) {
+        List<String> out = new java.util.ArrayList<>();
+        for (int id : ids) out.add(String.valueOf(store.get("res.partner", id).get("name")));
+        return out;
+    }
+
+    @Test("Given a counting Store.Tx backend with 24 partners; when 24 rows are rewritten in one explicit transaction that rolls back; then ids and values are restored in the original order with one handle closed")
+    public void ormLargeIdSetRestoresInExactOrder() throws Exception {
+        CountingStore store = new CountingStore();
+        jodoo.core.orm.Env env = store.env();
+        List<Integer> ids = new java.util.ArrayList<>();
+        for (int i = 0; i < 24; i++) ids.add(Fixtures.partner(env, "P" + i));
+        int opened = store.opened, commits = store.commits, closes = store.closes;
+        env.beginTransaction();
+        for (int i = 0; i < ids.size(); i++)
+            env.write("res.partner", List.of(ids.get(i)), Map.of("name", "X" + i));
+        env.rollbackTransaction();
+        eq(store.ids("res.partner"), ids);
+        for (int i = 0; i < ids.size(); i++)
+            eq(env.read("res.partner", ids.get(i), "name"), "P" + i);
+        eq(store.opened, opened + 1);
+        eq(store.commits, commits);
+        eq(store.closes, closes + 1);
     }
 }

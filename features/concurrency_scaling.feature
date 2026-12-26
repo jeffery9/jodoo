@@ -102,3 +102,8 @@ Feature: Concurrent store and high-throughput HTTP serving
     Given a caller Env with an open transaction and heavy independent subtasks
     When tasks forks subtasks and the caller rolls back
     Then the caller's write is undone and no store transaction was disturbed
+
+  Scenario: An interrupted shard worker rolls back every shard
+    Given an Env with 12 sale.order records and a worker that interrupts itself
+    When one shard is interrupted at the commit barrier
+    Then the interruption propagates and no shard write is committed

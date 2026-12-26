@@ -332,15 +332,18 @@ public final class Env implements Reader, CallContext {
         Store.Tx tx = state.tx;
         state.tx = null;
         state.clearTransactionState();
+        Exception closeFailure = null;
         if (tx != null) {
             try { tx.close(); }
-            catch (Exception e) { throw new IllegalStateException("rollback store transaction", e); }
+            catch (Exception e) { closeFailure = e; }
         }
         for (int i = state.undo.size() - 1; i >= 0; i--) state.undo.get(i).run();
         state.undo.clear();
         state.todo.clear();
         state.checks.clear();
         state.rows.clear();
+        if (closeFailure != null)
+            throw new IllegalStateException("rollback store transaction", closeFailure);
     }
 
     public Env(Registry reg, Store store) { this(reg, store, SUPERUSER_ID, null); }
@@ -934,6 +937,7 @@ public final class Env implements Reader, CallContext {
             commit();
             return result;
         } catch (Exception e) { abort(); throw e; }
+        catch (Error e) { abort(); throw e; }
     }
 
     /** Unlinks records with Odoo ondelete propagation: cascade / set null / restrict. */

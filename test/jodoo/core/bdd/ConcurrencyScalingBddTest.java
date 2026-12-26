@@ -413,4 +413,24 @@ public class ConcurrencyScalingBddTest {
         for (int i = 0; i < ids.size(); i++)
             eq(env.read("sale.order", ids.get(i), "name"), "o" + (i + 1));
     }
+
+    @Test("Given an Env with 12 sale.order records and a worker that interrupts itself; when one shard is interrupted at the commit barrier; then the interruption propagates and no shard write is committed")
+    public void interruptedShardRollsBackEveryShard() throws Exception {
+        Env env = parallelEnv();
+        List<Integer> ids = orders(env, 12);
+        AtomicInteger interrupted = new AtomicInteger();
+        Throwable thrown = throwsOf(InterruptedException.class, () ->
+                ParallelMethods.shards(env, ids, 4, (child, slice) -> {
+                    for (int id : slice) child.write("sale.order", List.of(id), Map.of("name", "done"));
+                    if (slice.contains(ids.get(3))) {
+                        interrupted.incrementAndGet();
+                        Thread.currentThread().interrupt();
+                    }
+                    return slice.size();
+                }));
+        notNull(thrown);
+        eq(interrupted.get(), 1);
+        for (int i = 0; i < ids.size(); i++)
+            eq(env.read("sale.order", ids.get(i), "name"), "o" + (i + 1));
+    }
 }

@@ -245,3 +245,49 @@ Feature: ORM queries, computed fields and constraints
     Given a base runtime with a computed order total and a line constraint
     When a valid write, a failing inner write and another valid write share one transaction
     Then totals follow the surviving writes and no stale computation is replayed
+
+  Scenario: A failing store rollback still replays the undo log
+    Given a counting Store.Tx backend whose close fails
+    When an explicit transaction rolls back after a write
+    Then the close error is wrapped, the handle is released and every row is restored
+
+  Scenario: An Error propagating from inTransaction does not leak an open boundary
+    Given a counting Store.Tx backend and a base runtime
+    When an Error escapes inTransaction and a later transaction commits
+    Then the failing boundary is aborted and the later boundary opens exactly one handle
+
+  Scenario: A create validation failure after begin keeps the outer transaction atomic
+    Given a base runtime with required partner fields
+    When a required-field create fails inside an open transaction and the caller commits
+    Then no row from the failed create survives and earlier writes remain
+
+  Scenario: A rolled-back transaction undoes rank-ordered compute writes
+    Given a base runtime with a computed order total
+    When a line write recomputes the total and the explicit transaction rolls back
+    Then both the line and the computed total are restored and the compute chain still works
+
+  Scenario: An explicit flush inside a transaction opens no extra store handle
+    Given a counting Store.Tx backend with a computed order total
+    When a line write, an explicit flush and an outer rollback share one boundary
+    Then the handle is opened once, never committed and the compute writes are undone
+
+  Scenario: Bootstrap settles default backfill in one store transaction
+    Given a counting Store.Tx backend and a newly added default field
+    When bootstrap runs and then runs again with a ledger
+    Then the first bootstrap opens exactly one handle and the ledger skips the second
+
+  Scenario Outline: Interleaved boundaries behave identically across store backends
+    Given a "<backend>" store backend and a base runtime
+    When six interleaved boundaries commit or roll back batches of partners
+    Then only committed rows survive in id order and no handle or connection leaks
+
+    Examples:
+      | backend  |
+      | memory   |
+      | counting |
+      | jdbc     |
+
+  Scenario: Large id sets restore in exact order after a rolled-back batch
+    Given a counting Store.Tx backend with 24 partners
+    When 24 rows are rewritten in one explicit transaction that rolls back
+    Then ids and values are restored in the original order with one handle closed

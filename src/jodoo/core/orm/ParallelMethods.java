@@ -89,6 +89,10 @@ public final class ParallelMethods {
                     } catch (Throwable t) {
                         failure.compareAndSet(null, t);
                     } finally {
+                        // Publish the failure before releasing the barrier so no peer can commit.
+                        if (Thread.currentThread().isInterrupted())
+                            failure.compareAndSet(null,
+                                    new InterruptedException("parallel shard interrupted"));
                         finished.countDown();
                     }
                     try {
