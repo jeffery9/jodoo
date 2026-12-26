@@ -79,7 +79,7 @@ tests, local startup, and the container image.
 | `/web/sdk/<name>.js` | GET/HEAD | `WebApp` | Semantic SDK modules whitelisted by the resolved `web.assets_backend` manifest bundle |
 | `/web/runtime/<name>.js` | GET/HEAD | `WebApp` | Runtime component/view modules whitelisted by the resolved bundle |
 | `/web/wasm/domain.wasm` | GET/HEAD | `WebApp` | Build-time WebAssembly MVP domain kernel (`application/wasm`) |
-| `/web/apps`, `/web/bootstrap` | GET/HEAD | `WebApp` | Installed applications, menu tree, addon asset descriptors, `esm` attachment URLs, `qweb` route and checksum-carrying `compiled` URLs |
+| `/web/apps`, `/web/bootstrap` | GET/HEAD | `WebApp` | Top-level menu applications, menu tree, addon asset descriptors, `esm` attachment URLs, `qweb` route and checksum-carrying `compiled` URLs |
 | `/web/assets/<bundle>/<version>/<i>.<kind>`, `/compiled.<kind>` | GET/HEAD | `WebApp` + `AssetPipeline` + `AssetAttachmentService` | Versioned single assets and compiled js/css products stored in `ir.attachment`; `?debug=assets` skips minification |
 | `/web/webclient/qweb/<version>` | GET/HEAD | `WebApp` + `AssetBundleCompiler` | Concatenated, unminified QWeb/OWL templates for the client template library |
 | `/web/content/<id>` | GET/HEAD, POST | `WebApp` + `AttachmentServing` | `ir.attachment` upload and public/ACL/token-gated serving; generated ES-module bundles use immutable cache headers |
@@ -181,7 +181,7 @@ component currently performs:
 | :--- | :--- | :--- |
 | `web` installation gate | `handle()` checks `WebBackend.NAME` state and returns `404 {"error": "web module is not installed"}` for every web route | `RpcServer` is a pure dispatcher and must not know addon lifecycle |
 | Shell and binary assets | `/web`, `/web/app.css`, `/web/app.js`, `/web/addons/<addon>/<path>`; `Response.raw` carries `byte[]` so PNG icons bypass UTF-8 decoding | `WebClientProtocol` is JSON-only; `AddonRouter.Result` carries only a `String` body and cannot return icons |
-| Launcher and metadata endpoints | `/web/apps`, `/web/bootstrap`, `/web/view`, including ACL field filtering and `XmlIds` menu lookup | Depends on `MenuService`, `ViewService`, `ModelIntrospector` and `XmlIds`, unrelated to the dataset protocol |
+| Launcher and metadata endpoints | `/web/apps`, `/web/bootstrap`, `/web/view`, including ACL field filtering and root-menu app discovery | Depends on `MenuService`, `ViewService`, `ModelIntrospector` and `XmlIds`, unrelated to the dataset protocol |
 | Protocol delegation | Forwards `/web/session`, `/web/action/load` and `/web/dataset/*` to `WebClientProtocol` | Keeps the protocol handler free of HTTP resources and installation gates |
 
 Its coupling to the `web` addon is limited to three points: the `WebBackend.NAME`
@@ -454,8 +454,11 @@ persisted in local storage), and `ShellUi` (toolbar controls, keyboard shortcuts
 notifications, hydration bindings and dialogs). `runtime/navbar.js` implements the
 OWCS `NavBar` / `MenuDropdown` / `UserMenu` identity surface consuming `systray` and
 `user_menuitems`. Application menus live directly in the navbar (`#nav.o_menu_sections_list`)
-with horizontal items and dropdown subsections; the 9-dot app switcher opens only the
-application drawer. `ControlPanel` shows `Create` / `Edit` in read mode and `Save` /
+with horizontal items and dropdown subsections; the 9-dot app switcher opens
+**Home** (Odoo's Home Menu), whose cards are the visible top-level menus. Home has
+no navbar brand, breadcrumbs or menu sections: `ShellUi.setAppDrawer` puts
+`o_home_menu` on the body, and the stylesheet hides those three regions while
+keeping `.o_menu_systray` visible. `ControlPanel` shows `Create` / `Edit` in read mode and `Save` /
 `Discard` in edit mode, `Cog` splits `Print` (Print PDF, bound reports) from `Actions`
 (duplicate, export, unlink, archive, unarchive, `cogRegistry` extensions and backend
 `binding_model_id` actions) with multi-record selection via `active_ids`, and `SearchView`
@@ -513,8 +516,14 @@ normal bootstrap path.
 **Browser-verified menu and field contracts**: `MenuService.loadMenus` returns Odoo's
 `{root: "root", menus: {...}}` envelope; `SsrRenderer.renderNav` unwraps it and
 `MenuTree.normalize` flattens it during hydration and bootstrap so both server-rendered
-navigation and `MenuNav` render actionable menus. `/web/apps` resolves each launcher's
-`menuId` through the `<module>.menu_<module>` xmlid before falling back to name matching.
+navigation and `MenuNav` render actionable menus. `WebApp.apps` derives the app switcher
+from `MenuService.loadMenus`: every child of the `root` menu is one application, in
+sequence order, carrying its menu id (`id` / `menuId`), `name`, `xmlid`, `actionModel`,
+`actionId`, `webIcon` and `webIconData`. Group-filtered or inactive menus are already
+excluded by `MenuService`, so the grid obeys the caller's ACL; the `ir.module.module`
+catalog and `application = true` flags do not decide which apps exist. `ShellUi.selectApp`
+sets the current app from that descriptor, then `MenuTree.firstActionableItem` resolves the
+app's first action, matching Odoo's `menuService.getCurrentApp()` / app selection.
 `ModelIntrospector.fieldsGet` exposes `selection`, `default`, `comodel`, `inverse`, and
 `related` so browser widgets render complete options and new forms preselect field defaults;
 `runtime/widgets.js` accepts both flat selection value lists and `[code, label]` pairs.

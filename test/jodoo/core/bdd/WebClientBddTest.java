@@ -229,7 +229,7 @@ public class WebClientBddTest {
         isTrue(js.body().contains("/web/bootstrap"));
     }
 
-    @Test("Given an installed web application; when I request GET /web/apps; then installed applications are listed")
+    @Test("Given an installed web application; when I request GET /web/apps; then the top-level menu is listed as an application")
     public void listApplications() {
         installWeb();
         WebApp.Response r = call("GET", "/web/apps");
@@ -238,9 +238,9 @@ public class WebClientBddTest {
         List<?> apps = (List<?>) json(r).get("apps");
         eq(apps.size(), 1);
         Map<?, ?> entry = (Map<?, ?>) apps.get(0);
-        eq(entry.get("name"), WebBackend.NAME);
-        isTrue(entry.get("summary") instanceof String s && !s.isBlank());
-        isTrue(entry.get("category") instanceof String s && !s.isBlank());
+        eq(entry.get("name"), "Web");
+        eq(entry.get("xmlid"), WebBackend.XMLID_MENU);
+        eq(String.valueOf(entry.get("id")), String.valueOf(entry.get("menuId")));
         notNull(entry.get("menuId"));
     }
 
@@ -256,28 +256,34 @@ public class WebClientBddTest {
         notNull(out.get("apps"));
     }
 
-    @Test("Given installed applications with menu xmlids; when I request GET /web/bootstrap; then each launcher references its own root menu")
+    @Test("Given installed addons with root menus; when I request GET /web/bootstrap; then the app switcher lists exactly the top-level menus in menu order")
     @SuppressWarnings("unchecked")
-    public void launcherMenuIdsFollowXmlIds() throws Exception {
+    public void launcherAppsFollowRootMenus() throws Exception {
         AddonPackage.installAuto(modules);
         WebApp.Response r = app.handle("GET", "/web/bootstrap", "uid=1");
         eq(r.status(), 200);
         Map<String, Object> out = json(r);
-        Env current = Env.bootstrap(mgr.current(), store);
-        Map<String, Object> byName = new LinkedHashMap<>();
-        for (Object entry : (List<?>) out.get("apps")) {
-            Map<?, ?> a = (Map<?, ?>) entry;
-            byName.put(String.valueOf(a.get("name")), a.get("menuId"));
-        }
-        Object webId = byName.get(WebBackend.NAME);
-        Object todoId = byName.get("todo");
-        eq(String.valueOf(webId), String.valueOf(XmlIds.refId(current, "web.menu_web")));
-        eq(String.valueOf(todoId), String.valueOf(XmlIds.refId(current, "todo.menu_todo")));
-        isTrue(!webId.equals(todoId), "each application launcher must reference its own root menu");
         Map<String, Object> menus = (Map<String, Object>) out.get("menus");
         Map<String, Object> all = (Map<String, Object>) menus.get("menus");
-        Map<?, ?> todoMenu = (Map<?, ?>) all.get(String.valueOf(todoId));
-        eq(todoMenu.get("name"), "To-Do");
+        Map<String, Object> root = (Map<String, Object>) all.get("root");
+        List<Object> children = (List<Object>) root.get("children");
+        List<?> apps = (List<?>) out.get("apps");
+        eq(apps.size(), children.size());
+        for (int i = 0; i < children.size(); i++) {
+            Map<?, ?> node = (Map<?, ?>) all.get(String.valueOf(children.get(i)));
+            Map<?, ?> app = (Map<?, ?>) apps.get(i);
+            eq(app.get("name"), node.get("name"));
+            eq(String.valueOf(app.get("id")), String.valueOf(node.get("id")));
+            eq(String.valueOf(app.get("menuId")), String.valueOf(node.get("id")));
+            eq(app.get("xmlid"), node.get("xmlid"));
+            eq(app.get("webIcon"), node.get("web_icon"));
+        }
+        isTrue(apps.stream().map(a -> String.valueOf(((Map<?, ?>) a).get("name")))
+                        .toList().contains("Meta Models"),
+                "a root menu is an app even when its addon is not marked application");
+        isTrue(apps.stream().noneMatch(a -> List.of(WebBackend.NAME, "todo")
+                        .contains(String.valueOf(((Map<?, ?>) a).get("name")))),
+                "module catalog names are not app names");
     }
 
     @Test("Given an installed todo addon; when I request /web/dataset/load_views for its form; then field metadata carries selections, defaults and comodels")
@@ -1062,6 +1068,20 @@ public class WebClientBddTest {
                 "hydration must carry server-loaded records: " + payload);
         isTrue(data.get("apps") instanceof List<?>, "hydration must carry app descriptors");
         isTrue(data.get("menus") instanceof Map<?, ?>, "hydration must carry menus");
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> ssrApps = (List<Map<String, Object>>) data.get("apps");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> ssrAll = (Map<String, Object>) ((Map<String, Object>) data.get("menus"))
+                .get("menus");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> ssrRoot = (Map<String, Object>) ssrAll.get("root");
+        List<?> rootIds = (List<?>) ssrRoot.get("children");
+        eq(ssrApps.size(), rootIds.size());
+        for (int i = 0; i < rootIds.size(); i++) {
+            Map<?, ?> node = (Map<?, ?>) ssrAll.get(String.valueOf(rootIds.get(i)));
+            eq(ssrApps.get(i).get("name"), node.get("name"));
+            eq(String.valueOf(ssrApps.get(i).get("menuId")), String.valueOf(node.get("id")));
+        }
         isTrue(data.get("fields") instanceof Map<?, ?>, "hydration must carry field metadata");
         isTrue(String.valueOf(data.get("qweb")).startsWith("/web/webclient/qweb/"),
                 "initial state must expose the qweb template controller");
@@ -1637,6 +1657,27 @@ public class WebClientBddTest {
             isTrue(spec.contains(token), "missing executable OWCS view contract: " + token);
     }
 
+    @Test("Given the app switcher showing top-level menus; when Home opens; then the navbar and menus are hidden but the systray stays")
+    public void homeScreenHidesNavbarAndKeepsSystray() throws Exception {
+        String shell = get("/web", null).body();
+        String css = get("/web/app.css", null).body();
+        String ui = Files.readString(Path.of("addons/web/static/runtime/shell.js"));
+        String ssr = Files.readString(Path.of("src/jodoo/core/web/SsrRenderer.java"));
+        isTrue(shell.contains("aria-label=\"Home\"") && shell.contains("title=\"Home Menu\""),
+                "Odoo calls the app switcher screen Home");
+        isTrue(ssr.contains("aria-label=\\\"Home\\\"") && ssr.contains("title=\\\"Home\\\""),
+                "SSR shell must use the same Home labels");
+        isTrue(ui.contains("classList.toggle(\"o_home_menu\"") && ui.contains("o_app_drawer_open"),
+                "opening Home must set the home-menu state");
+        for (String token : List.of("body.o_home_menu .o_main_navbar #crumb",
+                "body.o_home_menu .o_main_navbar #navbar-breadcrumbs",
+                "body.o_home_menu .o_main_navbar #nav",
+                "body.o_home_menu .o_menu_systray{display:flex}"))
+            isTrue(css.contains(token), "Home must hide the navbar menus but keep the systray: " + token);
+        isTrue(shell.contains("class=\"o_menu_systray\"") && shell.contains("id=\"systray\""),
+                "the systray host must remain in the Home shell");
+    }
+
     @Test("Given a full res-enabled runtime; when I request the navbar runtime module; then the OWCS NavBar and systray identity surface is implemented")
     public void owcsNavbarAndSystrayIdentitySurface() throws Exception {
         String shell = get("/web", null).body();
@@ -2192,8 +2233,8 @@ public class WebClientBddTest {
                 && app.contains("o_navbar_breadcrumb_item"),
                 "app must maintain Odoo CE brand metadata and navbar breadcrumbs");
         for (String token : List.of(".o_menu_systray{", "body.o_is_superuser .o_menu_systray{",
-                "rgba(0,0,0,.08)", ".o_app_drawer_open .o_main_navbar #crumb",
-                ".o_navbar_breadcrumb_item"))
+                "rgba(0,0,0,.08)", "body.o_home_menu .o_main_navbar #crumb",
+                "body.o_home_menu .o_menu_systray{", ".o_navbar_breadcrumb_item"))
             isTrue(css.contains(token), "missing Odoo CE navbar style: " + token);
         String ssr = Files.readString(Path.of("src/jodoo/core/web/SsrRenderer.java"));
         isTrue(ssr.contains("Odoo CE home has no app sections in the navbar"),

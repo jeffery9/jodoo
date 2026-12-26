@@ -165,7 +165,7 @@ public class ModulesBddTest {
         eq(log, List.of("pre", "post:1", "uninstall"));
     }
 
-    @Test("Given the todo addon; when I inspect manifest, module info and /web/apps; then Odoo catalog fields are exposed")
+    @Test("Given the todo addon; when I inspect manifest, module info and /web/apps; then catalog fields and the root-menu app are exposed")
     public void odooCatalogMetadataExposed() throws Exception {
         TodoRuntime rt = todoRuntime();
         ModuleManifest manifest = AddonPackage.manifest("todo");
@@ -180,13 +180,14 @@ public class ModulesBddTest {
         Map<String, Object> out = Json.object(rt.app.handle("GET", "/web/apps", null).body());
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> apps = (List<Map<String, Object>>) out.get("apps");
-        Map<String, Object> todo = apps.stream().filter(a -> "todo".equals(a.get("name")))
+        Map<String, Object> todo = apps.stream().filter(a -> "To-Do".equals(a.get("name")))
                 .findFirst().orElse(null);
-        notNull(todo);
-        eq(todo.get("icon"), "/web/addons/todo/icons/icon.png");
-        eq(todo.get("author"), "jodoo");
-        eq(todo.get("license"), "AGPL-3");
-        eq(todo.get("version"), "1.0");
+        notNull(todo, "the root menu is the application entry");
+        eq(todo.get("xmlid"), "todo.menu_todo");
+        eq(todo.get("webIcon"), "lucide:check-square");
+        eq(String.valueOf(todo.get("id")), String.valueOf(todo.get("menuId")));
+        isTrue(apps.stream().noneMatch(a -> "todo".equals(a.get("name"))),
+                "module names are not app names");
     }
 
     @Test("Given a base runtime; when I install a module with a model, create a record and uninstall it; then the record is gone after reinstall")

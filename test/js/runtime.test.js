@@ -114,6 +114,17 @@ test("MenuTree parses hierarchical menus and resolves app and action targets", (
   assert.equal(tree.findMenuEntryByActionId(10).item.name, "Tasks");
 });
 
+test("MenuTree resolves Odoo string menu ids from an app switcher deep link", () => {
+  const h = createHarness({ deferApp: true });
+  const tree = new h.sandbox.jodooRuntime.MenuTree({
+    root: { children: ["3"] },
+    3: { id: "3", name: "Meta Models", children: ["5"] },
+    5: { id: "5", name: "Models", action_model: "ir.actions.act_window", action_id: 12, children: [] }
+  });
+  assert.equal(tree.findMenuItemById("3").item.name, "Models");
+  assert.equal(tree.findMenuItemById("5").item.action.action_id, 12);
+});
+
 test("MenuTree normalizes Odoo load_menus envelopes for shell navigation", async () => {
   const menus = {
     root: "root",

@@ -83,17 +83,17 @@
     }
 
     findMenuItemById(id) {
-      const target = Number(id);
+      const target = String(id);
       for (const app of this.apps) {
-        if (app.id === target) {
+        if (String(app.id) === target) {
           const item = this.firstActionableItem(app) || { id: app.id, name: app.name, action: app.action };
           return { app: app, item: item };
         }
         for (const section of app.subsections || []) {
-          if (section.id === target && section.action)
+          if (String(section.id) === target && section.action)
             return { app: app, item: { id: section.id, name: section.title, action: section.action } };
           for (const item of section.items || [])
-            if (item.id === target) return { app: app, item: item };
+            if (String(item.id) === target) return { app: app, item: item };
         }
       }
       return null;

@@ -35,12 +35,25 @@ Feature: Web application module and complete webclient protocol
     Then both responses are 200 with their respective content types
     And the script calls /jsonrpc and /web/bootstrap
 
-  Scenario: The web application lists installed applications
+  Scenario: The web application lists top-level menus as applications
     Given a full res-enabled runtime with a module manager
     And the web application is installed
     When I request GET /web/apps
-    Then the response is 200 JSON containing the web application
-    And the application entry carries a name, summary, category and launcher menu id
+    Then the response is 200 JSON containing the web root menu as an application
+    And the application entry carries the menu id and xmlid
+
+  Scenario: The app switcher lists exactly the visible top-level menus
+    Given installed addons with root menus
+    When I request GET /web/bootstrap for uid 1
+    Then each root menu appears once as an app in menu order with its own id and xmlid
+    And a root menu is an app even when its addon is not marked application
+    And module catalog names are not app names
+
+  Scenario: Home hides the navbar and menus but keeps the systray
+    Given the app switcher showing top-level menus
+    When Home opens
+    Then the navbar brand, breadcrumbs and menu sections are hidden
+    And the systray stays visible on the Home screen
 
   Scenario: The bootstrap endpoint returns menus, applications and identity
     Given a full res-enabled runtime with a module manager

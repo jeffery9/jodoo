@@ -46,7 +46,7 @@ function mockBackend(overrides) {
         root: { children: [1] },
         1: { id: 1, name: "Todo", action_model: "ir.actions.act_window", action_id: 10, children: [] }
       },
-      apps: [{ name: "Todo", summary: "Tasks", menuId: 1 }],
+      apps: [{ id: "1", name: "Todo", menuId: 1, xmlid: "todo.menu_todo" }],
       assets: [],
       generation: 3
     },

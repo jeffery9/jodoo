@@ -79,7 +79,8 @@ body.o_is_superuser .o_menu_systray{border-image:repeating-linear-gradient(135de
 .o_app_drawer_search_container{display:flex;justify-content:center;margin:0 0 20px}
 .o_app_drawer_search{width:min(360px,100%);padding:9px 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--panel);color:var(--ink);font-size:13px}
 .o_app_drawer_open .workspace > :not(#apps){display:none}
-.o_app_drawer_open .o_main_navbar #crumb,.o_app_drawer_open .o_main_navbar #navbar-breadcrumbs,.o_app_drawer_open .o_main_navbar #nav{display:none}
+body.o_home_menu .o_main_navbar #crumb,body.o_home_menu .o_main_navbar #navbar-breadcrumbs,body.o_home_menu .o_main_navbar #nav{display:none}
+body.o_home_menu .o_menu_systray{display:flex}
 .o_app_drawer_open .apps{background:var(--surface);border-top:1px solid var(--border)}
 .card{display:flex;flex-direction:column;justify-content:center;gap:6px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:18px 16px;cursor:pointer;min-height:104px;transition:border-color .12s,box-shadow .12s}
 .card:hover{border-color:var(--accent);box-shadow:var(--shadow)}

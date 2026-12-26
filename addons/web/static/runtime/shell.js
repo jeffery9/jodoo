@@ -517,6 +517,9 @@
     setAppDrawer(open) {
       const layout = this.cfg.document.querySelector(".o_web_client");
       if (layout) layout.classList.toggle("o_app_drawer_open", !!open);
+      // Odoo's Home Menu replaces the app navbar; the systray stays visible.
+      const body = this.cfg.document.body;
+      if (body) body.classList.toggle("o_home_menu", !!open);
       const toggle = this.$("apps-toggle");
       if (toggle) toggle.setAttribute("aria-expanded", !!open ? "true" : "false");
     }
@@ -531,7 +534,7 @@
       this.setFormMode("read");
       this.$("apps").hidden = false;
       this.setAppDrawer(true);
-      cfg.actionContainer.setAction(null, "Applications");
+      cfg.actionContainer.setAction(null, "Home");
       cfg.chrome.refresh();
       cfg.history.replaceState(null, "", cfg.location.pathname + cfg.location.search);
     }
@@ -542,7 +545,7 @@
       this.setAppDrawer(false);
       const app = cfg.state.activeApp;
       cfg.actionContainer.setAction(cfg.state.action,
-        cfg.state.actionName || (app && (app.shortDesc || app.name)) || "Applications");
+        cfg.state.actionName || (app && (app.shortDesc || app.name)) || "Home");
       cfg.chrome.refresh();
     }
 
@@ -677,7 +680,7 @@
 
     registerShellCommands() {
       const cfg = this.cfg;
-      cfg.palette.register({ id: "shell:apps", title: "Browse applications", category: "Shell",
+      cfg.palette.register({ id: "shell:apps", title: "Go to Home", category: "Shell",
         keywords: ["home", "apps"], run: () => this.showApps() });
       cfg.palette.register({ id: "shell:theme", title: "Toggle color theme", category: "Settings",
         keywords: ["dark", "light"], run: () => cfg.theme.toggle() });

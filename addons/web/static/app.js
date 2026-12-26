@@ -99,7 +99,7 @@
     const app = state.activeApp;
     const appId = appRootId(app);
     const crumb = $("crumb");
-    const label = (app && (app.shortDesc || app.name || app.summary)) || "Applications";
+    const label = (app && (app.shortDesc || app.name || app.summary)) || "Home";
     if (crumb) {
       crumb.hidden = !app;
       crumb.textContent = label;
@@ -689,8 +689,7 @@
     if (h.menu_id && !h.model) {
       const entry = menuTree.findMenuItemById(h.menu_id);
       if (entry && entry.item.action) {
-        state.activeApp = entry.app;
-        ui.openMenuAction(entry.item.action, entry.item.name);
+        ui.selectApp(entry.app);
         return true;
       }
     }

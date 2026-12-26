@@ -8,18 +8,15 @@ import jodoo.core.ir.AttachmentFilestore;
 import jodoo.core.ir.AttachmentService;
 import jodoo.core.ir.AttachmentServing;
 import jodoo.core.ir.IrDefs;
-import jodoo.core.ir.IrModuleDefs;
 import jodoo.core.ir.MenuService;
 import jodoo.core.ir.ViewService;
 import jodoo.core.meta.ModelIntrospector;
 import jodoo.core.module.AddonPackage;
 import jodoo.core.module.ModuleManager;
-import jodoo.core.module.ModuleManifest;
 import jodoo.core.module.ModuleState;
 import jodoo.core.orm.AccessControl;
 import jodoo.core.orm.AccessError;
 import jodoo.core.orm.Env;
-import jodoo.core.orm.XmlIds;
 
 import java.io.UnsupportedEncodingException;
 import java.net.URLDecoder;
@@ -463,77 +460,37 @@ public final class WebApp {
         return Env.bootstrap(manager.current(), store, uid, acl, manager.bootstrapLedger());
     }
 
+    /**
+     * Odoo home-menu applications: one entry per visible top-level {@code ir.ui.menu}.
+     * The module catalog is not an app list; root menus are already ordered and
+     * filtered by {@code MenuService} using the caller's groups.
+     */
+    @SuppressWarnings("unchecked")
     Map<String, Object> apps(Env env) throws Exception {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("uid", env.uid);
         out.put("generation", manager.generation());
-        Set<String> visibleNames = null;
-        if (env.reg.model(IrModuleDefs.IR_MODULE_MODULE) != null) {
-            visibleNames = new java.util.LinkedHashSet<>();
-            for (Map<String, Object> row : env.searchRead(IrModuleDefs.IR_MODULE_MODULE,
-                    List.of(), List.of("name")))
-                visibleNames.add(String.valueOf(row.get("name")));
-        }
-        Map<String, Object> menus = env.reg.model(IrDefs.IR_UI_MENU) != null
-                ? MenuService.loadMenus(env) : null;
         List<Object> list = new ArrayList<>();
-        for (ModuleInfoLike info : moduleEntries()) {
-            ModuleManifest m = info.manifest();
-            if (!m.application || !info.installed()) continue;
-            if (visibleNames != null && !visibleNames.contains(m.name)) continue;
-            Map<String, Object> entry = new LinkedHashMap<>();
-            entry.put("name", m.name);
-            entry.put("summary", m.summary);
-            entry.put("shortDesc", m.shortDesc);
-            entry.put("category", m.category);
-            entry.put("icon", AddonPackage.exists(m.name, "icons/icon.png")
-                    ? "/web/addons/" + m.name + "/icons/icon.png"
-                    : m.category.toLowerCase().replace(' ', '-'));
-            entry.put("author", m.author);
-            entry.put("license", m.license);
-            entry.put("version", m.version);
-            entry.put("menuId", launcherMenuId(env, menus, m.name));
-            list.add(entry);
+        if (env.reg.model(IrDefs.IR_UI_MENU) != null) {
+            Map<String, Object> menus = (Map<String, Object>) MenuService.loadMenus(env).get("menus");
+            Map<String, Object> root = (Map<String, Object>) menus.get("root");
+            for (Object id : (List<Object>) root.getOrDefault("children", List.of())) {
+                Map<String, Object> node = (Map<String, Object>) menus.get(String.valueOf(id));
+                if (node == null) continue;
+                Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("id", node.get("id"));
+                entry.put("menuId", node.get("id"));
+                entry.put("name", node.get("name"));
+                entry.put("xmlid", node.get("xmlid"));
+                entry.put("actionModel", node.get("action_model"));
+                entry.put("actionId", node.get("action_id"));
+                entry.put("webIcon", node.get("web_icon"));
+                entry.put("webIconData", node.get("web_icon_data"));
+                list.add(entry);
+            }
         }
         out.put("apps", list);
         return out;
-    }
-
-    /** Immutable snapshot of one installed module entry from the catalog. */
-    private record ModuleInfoLike(ModuleManifest manifest, boolean installed) {}
-
-    private List<ModuleInfoLike> moduleEntries() {
-        List<ModuleInfoLike> out = new ArrayList<>();
-        for (var info : modules.modules())
-            out.add(new ModuleInfoLike(modules.manifest(info.name()),
-                    info.state() == ModuleState.INSTALLED));
-        return out;
-    }
-
-    private Object launcherMenuId(Env env, Map<String, Object> menus, String appName) throws Exception {
-        if (env.reg.model(XmlIds.MODEL) != null) {
-            var ref = XmlIds.find(env, WebBackend.XMLID_MENU);
-            if (ref != null && WebBackend.NAME.equals(appName)) return ref.resId();
-            var appMenu = XmlIds.find(env, appName + ".menu_" + appName);
-            if (appMenu != null) return appMenu.resId();
-        }
-        if (menus == null) return null;
-        @SuppressWarnings("unchecked")
-        Map<String, Object> all = (Map<String, Object>) menus.get("menus");
-        if (all == null) return null;
-        @SuppressWarnings("unchecked")
-        Map<String, Object> root = (Map<String, Object>) all.get("root");
-        if (root == null) return null;
-        @SuppressWarnings("unchecked")
-        List<Object> children = (List<Object>) root.get("children");
-        if (children == null || children.isEmpty()) return null;
-        for (Object cid : children) {
-            @SuppressWarnings("unchecked")
-            Map<String, Object> node = (Map<String, Object>) all.get(String.valueOf(cid));
-            if (node != null && appName.equalsIgnoreCase(String.valueOf(node.get("name"))))
-                return node.get("id");
-        }
-        return children.get(0);
     }
 
     Map<String, Object> bootstrap(Env env) throws Exception {

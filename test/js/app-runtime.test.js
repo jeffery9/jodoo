@@ -16,6 +16,59 @@ test("app boots from the real index.html shell and renders applications", async 
   assert.equal(h.calls.some((c) => c.route === "/web/bootstrap"), true);
 });
 
+test("an app deep link activates its root menu as the current app", async () => {
+  const backend = mockBackend({
+    "/web/bootstrap": {
+      menus: {
+        root: { children: [1, 2] },
+        1: { id: 1, name: "Todo", xmlid: "todo.menu_todo", children: [] },
+        2: { id: 2, name: "Meta Models", xmlid: "base.menu_meta_model", children: [3] },
+        3: { id: 3, name: "Models", action_model: "ir.actions.act_window", action_id: 11, children: [] }
+      },
+      apps: [
+        { id: "1", name: "Todo", menuId: 1, xmlid: "todo.menu_todo" },
+        { id: "2", name: "Meta Models", menuId: 2, xmlid: "base.menu_meta_model" }
+      ],
+      assets: [], generation: 3
+    }
+  });
+  const h = createHarness({ handlers: backend, location: { hash: "menu_id=2" } });
+  await h.settle();
+  assert.equal(h.app.state.activeApp.name, "Meta Models");
+  assert.equal(h.byId("crumb").textContent, "Meta Models");
+  assert.equal(h.byId("apps").hidden, true, "Odoo closes the home menu after app selection");
+  assert.match(h.html("nav"), /data-menu="3"/);
+});
+
+test("the app switcher lists top-level menus and selecting a card activates that menu", async () => {
+  const backend = mockBackend({
+    "/web/bootstrap": {
+      menus: {
+        root: { children: [1, 2] },
+        1: { id: 1, name: "Todo", xmlid: "todo.menu_todo", children: [] },
+        2: { id: 2, name: "Meta Models", xmlid: "base.menu_meta_model", children: [] }
+      },
+      apps: [
+        { id: "1", name: "Todo", menuId: 1, xmlid: "todo.menu_todo" },
+        { id: "2", name: "Meta Models", menuId: 2, xmlid: "base.menu_meta_model" }
+      ],
+      assets: [], generation: 3
+    }
+  });
+  const h = createHarness({ handlers: backend });
+  await h.settle();
+  const cards = h.byId("apps").querySelectorAll('[data-action="select-app"]');
+  assert.equal(cards.length, 2, "one card per root menu");
+  assert.deepEqual(Array.from(cards).map((c) => c.querySelector(".o_app_name").textContent),
+    ["Todo", "Meta Models"]);
+  assert.equal(cards[1].getAttribute("data-menu-xmlid"), "base.menu_meta_model");
+  cards[1].click();
+  await h.settle();
+  assert.equal(h.app.state.activeApp.name, "Meta Models");
+  assert.equal(String(h.app.state.activeApp.menuId), "2");
+  assert.equal(h.byId("crumb").textContent, "Meta Models");
+});
+
 test("app mounts ir.actions.client by tag with dict params and Odoo target semantics", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();
@@ -179,7 +232,7 @@ test("app hydrates from the SSR payload without bootstrap RPC", async () => {
   script.textContent = JSON.stringify({
     ssr: true, uid: 1, generation: 7,
     menus: { root: { children: [1] }, 1: { id: 1, name: "Todo", action_model: "ir.actions.act_window", action_id: 10 } },
-    apps: [{ name: "Todo", summary: "Tasks", menuId: 1 }],
+    apps: [{ id: "1", name: "Todo", menuId: 1, xmlid: "todo.menu_todo" }],
     model: "todo.task", viewType: "list",
     views: mockBackend()["/web/dataset/load_views"].views,
     fields: mockBackend()["/web/dataset/load_views"].fields,
@@ -210,7 +263,7 @@ test("app reads the qweb controller and mounts islands from the SSR initial stat
   script.textContent = JSON.stringify({
     ssr: true, uid: 1, generation: 7,
     menus: { root: { children: [1] }, 1: { id: 1, name: "Todo", action_model: "ir.actions.act_window", action_id: 10 } },
-    apps: [{ name: "Todo", summary: "Tasks", menuId: 1 }],
+    apps: [{ id: "1", name: "Todo", menuId: 1, xmlid: "todo.menu_todo" }],
     model: "todo.task", viewType: "list",
     views: mockBackend()["/web/dataset/load_views"].views,
     fields: mockBackend()["/web/dataset/load_views"].fields,
@@ -301,14 +354,21 @@ test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets 
   assert.match(h.html("nav"), /o_menu_section/);
 
   assert.ok(doc.querySelector(".o_web_client.o_app_drawer_open"));
+  assert.ok(doc.body.classList.contains("o_home_menu"), "Home is a distinct shell state");
+  assert.equal(h.byId("apps").getAttribute("aria-label"), "Home");
+  assert.equal(h.byId("apps-toggle").getAttribute("title"), "Home Menu");
+  assert.ok(doc.querySelector(".o_menu_systray #systray"),
+    "Home keeps the systray while hiding navbar menus");
   assert.equal(h.byId("apps-toggle").getAttribute("aria-expanded"), "true");
   assert.equal(h.byId("apps-toggle").getAttribute("data-hotkey"), "h");
   assert.equal(h.byId("crumb").hidden, true, "Odoo CE hides the brand on Home");
   h.byId("apps-toggle").click();
   assert.equal(doc.querySelector(".o_web_client.o_app_drawer_open"), null,
     "Home Menu toggle closes the app drawer like Odoo CE");
+  assert.equal(doc.body.classList.contains("o_home_menu"), false);
   h.byId("apps-toggle").click();
   assert.ok(doc.querySelector(".o_web_client.o_app_drawer_open"));
+  assert.ok(doc.body.classList.contains("o_home_menu"));
   assert.equal(h.byId("apps-toggle").getAttribute("aria-expanded"), "true");
   assert.equal(h.byId("apps").querySelector("button[data-menu]"), null,
     "app switcher must open the app drawer without popping up the app menu");
@@ -680,7 +740,7 @@ test("Hostile menu, record and notification strings render as escaped text only"
         root: { children: [1] },
         1: { id: 1, name: payload, action_model: "ir.actions.act_window", action_id: 10, children: [] }
       },
-      apps: [{ name: payload, summary: payload, menuId: 1 }],
+      apps: [{ id: "1", name: payload, menuId: 1 }],
       assets: [],
       generation: 3
     },
