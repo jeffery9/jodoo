@@ -65,3 +65,8 @@ Feature: Identity-scoped access tokens
     Given an issued rpc token that is used, rotated and revoked
     When I authenticate twice and inspect the recorded audit rows
     Then last-used advances, every lifecycle action is recorded and no secret or hash appears in the audit
+
+  Scenario: Bearer tokens stay isolated per database
+    Given a DatabaseManager with alpha and beta databases and a token issued only in alpha
+    When the same bearer token is presented to alpha and beta through database dispatch
+    Then alpha accepts it, beta rejects it with 401 and neither token nor audit rows cross the boundary

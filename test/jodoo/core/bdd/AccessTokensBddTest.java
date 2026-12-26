@@ -2,7 +2,9 @@ package jodoo.core.bdd;
 
 import jodoo.core.config.JodooConfig;
 import jodoo.core.config.ServerConfig;
+import jodoo.core.db.DatabaseCatalog;
 import jodoo.core.http.ApiTokenService;
+import jodoo.core.http.DatabaseManager;
 import jodoo.core.http.JodooServer;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.http.RpcServer;
@@ -26,6 +28,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -317,6 +320,43 @@ public class AccessTokensBddTest {
         }
         throwsOf(IllegalArgumentException.class,
                 () -> ApiTokenService.rotate(r.root, rotated, "rpc; DROP TABLE", EXPIRY));
+    }
+
+    @Test("Given a DatabaseManager with alpha and beta databases and a token issued only in alpha; when the same bearer token is presented to alpha and beta through database dispatch; then alpha accepts it, beta rejects it with 401 and neither token nor audit rows cross the boundary")
+    public void tokensAreIsolatedPerDatabase() throws Exception {
+        Map<String, Runtime> runtimes = new HashMap<>();
+        DatabaseManager dbs = new DatabaseManager(new DatabaseCatalog.Memory("alpha", "beta"),
+                "^.*$", "", "", 8, name -> {
+                    try {
+                        Runtime r = new Runtime();
+                        runtimes.put(name, r);
+                        return new DatabaseManager.Holder(name, r.store, r.mgr,
+                                new ModuleManager(r.mgr, r.store), null,
+                                new RpcServer(r.mgr, r.store, new ModuleManager(r.mgr, r.store),
+                                        true, true, true).withApiTokens(true));
+                    } catch (Exception e) {
+                        throw new IllegalStateException("cannot compose database " + name, e);
+                    }
+                }, c -> null, c -> null);
+        DatabaseManager.Holder a = dbs.resolve("alpha");
+        DatabaseManager.Holder b = dbs.resolve("beta");
+        isTrue(a.store() != b.store(), "stores must be isolated");
+        Runtime ra = runtimes.get("alpha");
+        String secret = ApiTokenService.issue(ra.root, ra.admin, "alpha-only", "rpc", EXPIRY);
+        String bearer = ApiTokenService.bearer(secret);
+        eq(ApiTokenService.authenticate(new Env(a.manager().current(), a.store()),
+                bearer, "rpc", NOW), ra.admin);
+        isNull(ApiTokenService.authenticate(new Env(b.manager().current(), b.store()),
+                bearer, "rpc", NOW));
+        eq(b.store().ids(ApiTokenService.MODEL).size(), 0);
+        eq(b.store().ids(ApiTokenService.LOG_MODEL).size(), 0);
+
+        String body = rpc("res.partner", "search", List.of());
+        eq(dbs.dispatch("POST", "/jsonrpc", "db=beta", body, null,
+                target -> target.handleJsonRpc(body, null, bearer)).status(), 401);
+        eq(dbs.dispatch("POST", "/jsonrpc", "db=alpha", body, null,
+                target -> target.handleJsonRpc(body, null, bearer)).status(), 200);
+        eq(b.store().ids(ApiTokenService.LOG_MODEL).size(), 0);
     }
 
     @Test("Given an issued rpc token and a neutralized database; when token authentication is attempted directly and through the real server; then both paths fail closed before resolving any uid and succeed again after neutralization is cleared")

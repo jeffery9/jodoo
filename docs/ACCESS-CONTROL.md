@@ -72,6 +72,8 @@ Rule selection and combination follow Odoo 19 `IrRule._compute_domain`:
 
 `http.ApiTokenService` issues identity-scoped credentials stored in `res.users.apikeys`. A token belongs to a `res.users` row; Odoo's employee/user separation keeps `hr.employee.user_id` as the only bridge. `issue(root, userId, name, scope, expiresAt)` returns an opaque 32-byte hex secret once and persists only its SHA-256 hex digest in the masked `key_hash` field, plus `scope` and `expiration_date`. Ordinary `read` / `searchRead` never expose the hash; internal verification uses `Env.readRaw` on a root `Env`.
 
+Token hashes and audit rows are per-database: a token issued in one `DatabaseManager` holder cannot authenticate another holder because each database owns its `RegistryManager` and `Store`. `features/access_tokens.feature` locks this with `DatabaseManager.dispatch("db=beta")` / `("db=alpha")` regression on `/jsonrpc`, and the host applies the `server.apiTokensEnabled` key to each database view through `RpcServer.withApiTokens`.
+
 Lifecycle auditing stays bounded: `res.users.apikeys.log` records `issue`, `rotate` and `revoke` with the key id, owning uid, action, timestamp and a 128-character name detail, but never a secret or hash. Rotation writes its two rows inside the same `Env.inTransaction` as the replace, so a rejected rotation rolls the audit back. Ordinary successful `authenticate` calls do not append a log row; they advance the `last_used` DATETIME on the matched key, so per-request authentication cannot grow the audit log without bound.
 
 Token authentication is an explicit opt-in behind the strict `server.apiTokensEnabled` startup key (default `false`, `JODOO_SERVER_APITOKENSENABLED`). `JodooServer` applies `config.apiTokensEnabled()` to `RpcServer.withApiTokens`, and `host.JodooServerMain` applies the same key to each `DatabaseManager` database view. Direct programmatic `RpcServer` construction keeps its `res`-model default, but a started server never accepts a bearer token without the key.
@@ -91,4 +93,4 @@ Token authentication is an explicit opt-in behind the strict `server.apiTokensEn
 
 ## 8. Verification
 
-`features/access_control.feature` defines 27 Gherkin scenarios (1:1 with `test/jodoo/core/bdd/AccessControlBddTest.java`) and `features/access_tokens.feature` defines 10 (1:1 with `AccessTokensBddTest.java`); `test/jodoo/core/ir/AclServiceTest.java` adds unit coverage for domain parsing, rule combination and metadata round-trip. Full gate: `./run-tests.sh` → **934 Java / 139 JS PASS**.
+`features/access_control.feature` defines 27 Gherkin scenarios (1:1 with `test/jodoo/core/bdd/AccessControlBddTest.java`) and `features/access_tokens.feature` defines 11 (1:1 with `AccessTokensBddTest.java`); `test/jodoo/core/ir/AclServiceTest.java` adds unit coverage for domain parsing, rule combination and metadata round-trip. Full gate: `./run-tests.sh` → **935 Java / 139 JS PASS**.
