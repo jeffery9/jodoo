@@ -380,6 +380,7 @@ public final class Domain {
         }
     }
 
+    private static final int MAX_PREFIXES_PER_ROOT = 16;
     private static final int MAX_CANDIDATE_BRANCHES = 32;
     private static final List<List<Store.Leaf>> WIDEN = List.of(List.of());
 
@@ -473,17 +474,20 @@ public final class Domain {
     }
 
     /**
-     * Candidate branches for {@code child_of} over a materialized {@code parent_path}.
-     * Every live root contributes its own path as a bound prefix anchor, and a root
-     * row matches its own anchor, so the prefix disjunction narrows exactly like
-     * {@link #hierarchy}. Returns {@code null} (widening) when the hierarchy is not
-     * materialized, a root is missing or carries no usable path, the anchor budget
-     * is exceeded, or the operator is {@code parent_of}. Leaves are never exact, so
-     * LIMIT/OFFSET is never pushed and exact evaluation still enforces ACL.
+     * Candidate branches for {@code child_of} / {@code parent_of} over a materialized
+     * {@code parent_path}. For {@code child_of}, every live root contributes its own
+     * path as a bound prefix anchor; a root row matches its own anchor, so the prefix
+     * disjunction narrows exactly like {@link #hierarchy}. For {@code parent_of}, the
+     * ancestors of a root are exactly the slash-terminated prefixes of its path, so each
+     * prefix becomes a bound equality branch. Returns {@code null} (widening) when the
+     * hierarchy is not materialized, a root is missing or carries no usable path, the
+     * anchor or prefix budget is exceeded, or the operator is neither hierarchy op.
+     * Leaves are never exact, so LIMIT/OFFSET is never pushed and exact evaluation still
+     * enforces ACL.
      */
     private static List<List<Store.Leaf>> hierarchyCandidate(Reader env, String model,
                                                              String op, Object expected) {
-        if (!"child_of".equals(op)) return null;
+        if (!"child_of".equals(op) && !"parent_of".equals(op)) return null;
         Model m = env.model(model);
         if (m == null) return null;
         FieldDef path = m.fields.get("parent_path");
@@ -506,7 +510,21 @@ public final class Domain {
                 Object raw = env.read(model, root, "parent_path");
                 String anchor = raw == null ? "" : String.valueOf(raw);
                 if (anchor.isBlank() || anchor.length() > 512) return null;
-                branches.add(List.of(new Store.Leaf("parent_path", "startswith", anchor, false)));
+                if ("child_of".equals(op)) {
+                    branches.add(List.of(new Store.Leaf("parent_path", "startswith", anchor, false)));
+                } else {
+                    // Ancestors of root are exactly the slash-terminated prefixes of its path.
+                    int prefixes = 0;
+                    for (int slash = anchor.indexOf('/'); slash >= 0 && slash < anchor.length();
+                            slash = anchor.indexOf('/', slash + 1)) {
+                        String prefix = anchor.substring(0, slash + 1);
+                        branches.add(List.of(new Store.Leaf("parent_path", "=", prefix, false)));
+                        prefixes++;
+                        if (prefixes > MAX_PREFIXES_PER_ROOT
+                                || branches.size() > MAX_CANDIDATE_BRANCHES) return null;
+                    }
+                    if (prefixes == 0) return null;
+                }
             }
         } catch (RuntimeException e) {
             return null;

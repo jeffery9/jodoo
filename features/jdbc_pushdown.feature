@@ -80,4 +80,4 @@ Feature: JDBC prefix-domain query pushdown
     And no whole-model row scan is executed and no LIMIT clause is pushed
     And the results match an in-memory store
     And a hostile anchor containing LIKE wildcards stays escaped and bound
-    And parent_of domains keep widening without a prefix predicate
+    And parent_of domains use bound reverse-prefix equality predicates without a whole-model scan

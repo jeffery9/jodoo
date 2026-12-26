@@ -453,7 +453,7 @@ public class JdbcPushdownBddTest {
         }
     }
 
-    @Test("Given a JDBC store with a self-referential hierarchy carrying a materialized parent_path; when I search with single-root, multi-root and conjoined child_of domains; then the candidate SQL contains bound parent_path prefix LIKE predicates with ESCAPE, no whole-model row scan is executed, no LIMIT clause is pushed, the results match an in-memory store, and parent_of domains keep widening without a prefix predicate")
+    @Test("Given a JDBC store with a self-referential hierarchy carrying a materialized parent_path; when I search with single-root, multi-root and conjoined child_of domains; then the candidate SQL contains bound parent_path prefix LIKE predicates with ESCAPE, no whole-model row scan is executed, no LIMIT clause is pushed, the results match an in-memory store, and parent_of domains use bound reverse-prefix equality predicates")
     public void childOfParentPathPrefixPushdown() throws Exception {
         List<ModelDef> defs = new ArrayList<>(Fixtures.baseModels());
         defs.add(ModelDef.define("dyn", "t.node")
@@ -510,12 +510,27 @@ public class JdbcPushdownBddTest {
                     hostileQueries.get(0).params().contains("1/!!!%!_x/%")
                             && !hostileQueries.get(0).sql().contains("1/!%_x/"));
 
-            List<Object> widening = List.of(List.of("parent_id", "parent_of", 4));
-            db.calls().clear();
-            eq("parent_of still matches memory",
-                    mem.search("t.node", widening), jdbc.search("t.node", widening));
-            isTrue("parent_of widens without a prefix predicate",
-                    candidates(db).stream().noneMatch(c -> c.sql().contains("LIKE ? ESCAPE '!'")));
+            List<List<Object>> parentOfDomains = List.of(
+                    List.of(List.of("parent_id", "parent_of", 4)),
+                    List.of(List.of("parent_id", "parent_of", List.of(4, 5))),
+                    List.of("&", List.of("parent_id", "parent_of", 4),
+                            List.of("name", "!=", "Root")));
+            for (List<Object> domain : parentOfDomains) {
+                db.calls().clear();
+                eq("parent_of search matches memory " + domain,
+                        mem.search("t.node", domain), jdbc.search("t.node", domain));
+                List<FakeJdbc.SqlCall> queries = candidates(db);
+                size("one candidate query per parent_of search", queries, 1);
+                String sql = queries.get(0).sql();
+                isTrue("bound parent_path equality branches",
+                        sql.contains("data::jsonb ->> ? = ?") || sql.contains("->> ? = ?"));
+                isTrue("anchors stay bound parameters",
+                        queries.get(0).params().contains("parent_path") && !sql.contains("1/"));
+                isTrue("no LIMIT on a hierarchy candidate query", !sql.contains("LIMIT ?"));
+                isTrue("no whole-model row scan", db.calls().stream().noneMatch(c ->
+                        c.sql().startsWith(
+                                "SELECT id, data FROM jodoo_record WHERE model=? ORDER BY id")));
+            }
         }
     }
 }
