@@ -1,0 +1,263 @@
+# jodoo Marketing Material Plan
+
+**Scope**: planning only. Primary reader of the materials is an enterprise architect / CTO. This document also serves as the shared foundation for Forward Deployed Engineer (FDE) work in customer PoCs and technical evaluations: §7 defines what an FDE inherits, the on-site run path, and the gaps to close before deployment. It defines the message house, the material inventory, the evidence ledger, the release sequence, and the gates. It contains no marketing copy.
+
+**Authority**: `AGENTS.md` (positioning, invariants, boundaries), `docs/README.md` §5 (authoring conventions), and the source tree are the only authorities for technical claims. Paths below are relative to the repository root `jodoo/`. Terminology follows the glossary in `AGENTS.md` and `docs/ARCHITECTURE.md` §0 (`ModelDef`, `Model`, `Registry`, `Env`, `Layer`, `Method`, `Call`, `Store`). An item in `docs/ROADMAP.md` marked Open or Partially addressed is a recommendation, never a capability.
+
+---
+
+## 1. SCQA framing
+
+- **Situation**: business platforms are moving toward agent-driven callers, but the dominant ERP core synthesizes model classes through a Python metaclass and interprets expressions at runtime. jodoo runs Odoo-style semantics on a pure JDK 17 runtime with zero third-party dependencies, composing declarative `ModelDef` contributions into generation-immutable `Registry` objects (`README.md` §1, `AGENTS.md` §1, `docs/ROADMAP.md` §0 line 17).
+- **Complication**: an architect cannot evaluate this from a feature list alone. The differentiator is structural — a machine-readable schema, ordered function layers, `Env`-owned transactions, identity-scoped ACL — while the product is a prototype with explicitly documented semantic boundaries and opt-in subsystems (`AGENTS.md` §5). Overstating maturity destroys credibility with this audience faster than understating features.
+- **Question**: which verifiable facts answer "can I depend on this, where does it stop, and what does it cost to adopt?"
+- **Answer**: lead with the outcome the customer can name, then weigh it against the first-priority evidence quartet — parallel and concurrent execution, the built-in agent runtime, horizontal cross-node scale, and extreme performance as the AI-era argument — each backed by its evidence chain and its boundary in the same breath. Publish benchmark fairness conditions next to every multiple, and keep the AI-era *vision* labelled as direction while the agent and concurrency *mechanisms* are presented as implemented, opt-in code (`docs/ROADMAP.md` §0 lines 21–28, `AGENTS.md` §5 line 181).
+
+**Narrative spine**: the customer value stream is the headline — recognise a need, weigh the evidence, adopt, then receive the return. P1 remains the priority order for *evidence* inside those stations, not the order in which the story is told. Mechanisms are checkable detail behind an outcome, never the opening gesture. `marketing/DESIGN-PHILOSOPHY.md` defines the visual grammar of that spine.
+
+**The one big insight**: the repository already contains proof for all four first-priority themes (51 Gherkin specifications, 14 mechanism documents, a repeatable Odoo 19 comparison, a one-off concurrency microbenchmark), but that proof is scattered across mechanism documents and the public-facing numbers have drifted out of sync with the code. Fact reconciliation plus a single P1 evidence pack is the highest-return action, ahead of any new general-purpose asset — provided the evidence pack is hung on the value stream rather than presented as a technology showcase.
+
+---
+
+## 2. Audience contract
+
+| Dimension | Decision |
+| :--- | :--- |
+| Persona | Architect / Manager (CTO, PM, principal engineer) |
+| Decision criteria | Scalability, technical debt, integration surface, standards compliance, licence and exit cost |
+| Narrative spine | Value stream first: need -> evidence -> adoption -> return. Every asset opens with an outcome the customer can name, then shows the checkable evidence, then the mechanism |
+| Narrative priority | **P1 (first priority)**: parallel / concurrent execution, built-in AI agent, horizontal cross-node scale, extreme performance and the AI-era argument. Everything else is P2 and follows P1. This is the priority of the evidence layer, not of the headline |
+| Narrative style | Structural; "why" before "how"; bottom line up front |
+| Density | High on architecture and evidence, low on superlatives; BLUF executive summary then layered detail |
+| Emotional saturation | 5% for technical briefs, 40% for the pitch/positioning note |
+| Visual language | Component hierarchies, layered architecture and deployment topology in plain ASCII (no Mermaid) |
+| Forbidden | Roadmap items as shipped features, unqualified performance multiples, "production-ready", "drop-in Odoo replacement", "AI-native" without the roadmap qualifier, "distributed transactions", "agent enabled by default", mechanism names as headlines, technology-showcase openings |
+
+**Terminology**: follows `docs/LAYER-MODEL-MEMO.md`, the single layer contract. One host Node (physical) runs many VMs; one VM runs many JVM processes; one JVM runs many database ENVs. ENV — the `DatabaseManager.Holder` per database — is the basic unit of distribution and horizontal scaling; `jodoo.core.orm.Env` is the transaction/request context inside it. `registry.nodeId` identifies a JVM-level sync node, not a host Node. "Cross-node" therefore means across ENVs/nodes, whether on virtual machines or physical hosts, including several JVMs on one host (`docs/REGISTRY-SYNC.md:98-109`). Convergence is `RegistrySync` over one shared `Store` with optional `pg_notify`; `RegistryJournal.publish` is serialized per JVM and cross-process atomicity is bounded by the `Store` backend (`AGENTS.md` §5 line 175).
+
+Feature-to-benefit mapping is mandatory for every asset: each technical claim must state the architectural consequence, not just the mechanism.
+
+---
+
+## 3. Message house
+
+**Core statement**: shorten the path from a changing business rule to a verified operational outcome — a pure JDK 17 substrate whose schema stays readable at runtime, whose human and programmatic callers share one `Env` and ACL, and whose claims can be re-run rather than taken on trust (`README.md` §1, `docs/ROADMAP.md` §0 lines 21–28).
+
+The table below is the **evidence layer** that backs each value-stream station, not the headline. P1 marks which evidence is assembled first; the six AI-era *pillars* remain a positioning direction, not a shipped guarantee, while the concurrency, agent and cross-node *mechanisms* are implemented and opt-in (`AGENTS.md` §5 line 181).
+
+| Priority | Pillar | Verified mechanism | Architect benefit | Evidence |
+| :--- | :--- | :--- | :--- | :--- |
+| P1 | Parallel / concurrent execution | `ParallelMethods` explicit opt-in shard dispatch with an adaptive cost probe, writes kept on the calling thread's single transaction; `http`/`cron` roles, `WorkerSupervisor`, lock-free copy-on-write `MemoryStore`, bounded admission, optional `directDispatch` | Throughput without changing transaction ownership; bounded defaults instead of unbounded thread growth | `src/jodoo/core/orm/ParallelMethods.java`, `docs/CONCURRENCY-AND-SCALING.md` §1–§4, `features/concurrency_scaling.feature` |
+| P1 | Built-in AI agent | LLM-agnostic `ModelProvider` / `OpenAiModelProvider` over pure-JDK `HttpClient`, nine built-in allowlisted `ToolRegistry` tools plus addon tools registered from the `Registry` generation's `AiContributions`, bounded `AgentLoop`, `AgentService` transcript through `Env` | Agents call the same typed, identity-scoped, transactional surface as the webclient; model output stays untrusted data | `src/jodoo/core/agent/`, `src/jodoo/core/meta/AiContributions.java`, `addons/ai_demo/`, `AGENTS.md` §5 line 181, `features/agent_runtime.feature`, `docs/ROADMAP.md` §0 lines 41–48 |
+| P1 | Horizontal / cross-node scale | `RegistrySync` + `RegistryJournal` + `DeclarativeModelDefCodec` over a shared `Store`, optional `pg_notify` wakeup, `DatabaseManager` multi-DB, durable `jodoo.job` queue with lease-epoch fencing | Nodes converge on one `Registry` generation; background work is shared and fenced across instances | `docs/REGISTRY-SYNC.md`, `docs/SERVER-AND-WORKER.md`, `AGENTS.md` §5 lines 172/175/180, `features/registry_sync.feature` |
+| P1 | Extreme performance evidence | One-off microbenchmark: 20,980 RPS default dispatch, 21,367 RPS `directDispatch`, ~95,000 RPS in-process; fair-DB 8/8 operations at >=10x vs Odoo 19 | Concrete iteration budget for agent callers, with the transport ceiling and durability conditions disclosed | `docs/CONCURRENCY-AND-SCALING.md` §4/§6, `docs/BENCHMARK.md`, `docs/ROADMAP.md` §0 line 13 |
+| P2 | Runtime determinism | Metadata composition, ordered `Method` layers, `Call.invokeSuper`, generation-pinned `Env`, `Expr` DSL / compiled `Domain` | No class generation, no Python interpreter, no `safe_eval`; schema evolution is an atomic generation publish | `README.md` §1, `docs/ARCHITECTURE.md` §1–§2, `docs/ROADMAP.md` §0 lines 30–39 |
+| P2 | Transactional and identity integrity | `Env` undo log, `Store.Tx`, `rev`-guarded optimistic writes, three-layer `AclService` with `CallContext`, PBKDF2 sessions and opt-in TLS | Calls are atomic, rollback-safe and scoped to an authenticated identity; no implicit permission elevation | `AGENTS.md` §3 invariant 9/22, `AGENTS.md` §5 line 176, `docs/ACCESS-CONTROL.md` |
+
+**Mandatory P1 disclosure**: `ai.enabled=false` and `bus.enabled=false` by default; `registry.syncEnabled=true` is opt-in and requires a shared `Store` and identical `baseDefs`, with snapshot-level merge (last-writer-wins) instead of a distributed transaction; `WorkerPool` instances are in-process threads, not OS processes; `MemoryStore` is not cross-row serializable; `directDispatch=true` disables soft request cancellation; `com.sun.net.httpserver` is the HTTP transport ceiling (`AGENTS.md` §5 lines 172/175/181–182, `docs/CONCURRENCY-AND-SCALING.md` §5). Other opt-in defaults: `server.authMode=none`, meta-model / IR / `res.*` families through `RegistryPresets` (`AGENTS.md` §5 lines 169–183).
+
+---
+
+## 4. Fact ledger and provenance
+
+Every published number or capability claim resolves to a row here. If the row is unresolved, the claim does not ship.
+
+| Claim | Source | Status |
+| :--- | :--- | :--- |
+| Pure JDK 17, `java.*` + `com.sun.net.httpserver` only; no generated model classes, no per-model DDL | `README.md` §1, `AGENTS.md` §1, §3 invariant 1/5 | Verified |
+| Current baseline: 831 Java PASS / 119 JS PASS / 0 FAIL; 167 production sources under `src/` + 7 under `addons/`; 51 `.feature`; 107 test sources; 14 mechanism documents | `docs/ROADMAP.md` §0 line 11; corroborated by 51 files in `features/` and the `agent/`, `bus/`, `geo/`, `iiot/`, `message/` packages | Verified by document and file count; re-run `./run-tests.sh` at publication |
+| Conflicting baseline: 598 Java / 51 JS / 101 classes / 25 `.feature` | `README.md:35`, `AGENTS.md:9`, `AGENTS.md:95`, `skills/jodoo-addon-dev-assistant/references/tdd-and-gates.md:12`, `marketing/jodoo-features.html:304` | **Conflict — stale.** Prioritize current source state and `docs/ROADMAP.md` §0; reconcile all five locations before any publication |
+| Older baseline: 462 PASS | `docs/SERVER-AND-WORKER.md:116`, `docs/CONFIGURATION.md:149`, `docs/REGISTRY-SYNC.md:140`, `docs/CONCURRENCY-AND-SCALING.md:106`, `docs/ACCESS-CONTROL.md:82` | **Conflict — stale.** Fix or footnote in the evaluation pack |
+| Fair-DB benchmark: 8 of 8 operations at >=10x (11.90x–32.79x, geometric mean 15.70x), jodoo `synchronous_commit=off` vs Odoo 19 default `on`; equal durable commit caps single-row insert/delete at 2.28–3.67x while reads and batch writes reach 9–30x | `docs/ROADMAP.md` §0 line 13, `docs/BENCHMARK.md`, `scripts/bench_vs_odoo.py` | Verified **with conditions**; never quote a multiple without the durability setting and environment |
+| One-off microbenchmark: 20,980 RPS default dispatch, 21,367 RPS `directDispatch`, ~95,000 RPS in-process; HTTP transport is the ceiling | `docs/CONCURRENCY-AND-SCALING.md` §4/§6 | Verified **with one-off microbenchmark qualification**; not a production commitment |
+| Parallel method execution is explicit opt-in over disjoint shards; writes stay on the calling thread's transaction; adaptive cost-probe dispatch | `src/jodoo/core/orm/ParallelMethods.java`, `features/concurrency_scaling.feature` | Verified |
+| Agent runtime is opt-in (`ai.enabled=false` by default): nine allowlisted tools, bounded loop, transcript through `Env`, model output untrusted | `AGENTS.md` §5 line 181, `src/jodoo/core/agent/`, `features/agent_runtime.feature` | Verified opt-in; never describe as default-on |
+| ENV (`DatabaseManager.Holder`) is the unit of distribution and horizontal scaling; generation sync is today installed once per JVM on the top-level `RegistryManager`/`Store`, and non-pinned Holders pass `null` sync to their `RpcServer` | `docs/LAYER-MODEL-MEMO.md` §6, `host/JodooServerMain.java:182-183,265-266` | **Target model with verified implementation gap**; disclose before any scale claim |
+| Cross-node sync resolves conflicts by snapshot merge, not a distributed transaction; `WorkerPool` is in-process threads | `AGENTS.md` §5 lines 172/175, `docs/REGISTRY-SYNC.md` | Verified boundaries; must accompany every scale claim |
+| `jodoo-mem` 21.14x / 8-of-8 result | `docs/ROADMAP.md` §0 line 13 | Non-authoritative in-memory reference; exclude from marketing |
+| Built-in agent runtime, realtime bus, multi-database / `dbfilter`, HTTP auth + TLS, geospatial, IIoT, mail chatter, flex fields, PDF/QWeb assets | `AGENTS.md` §5 lines 178–183, `docs/ROADMAP.md` §0 line 11 | Implemented but opt-in; state the enabling flag and the boundary |
+| AI-era pillars (agent-native contract surface, identity/tenancy, transactional determinism, realtime fabric, shared UX, verifiable operations) | `docs/ROADMAP.md` §0 lines 21–62 | **Positioning direction only**; label as roadmap, not capability |
+| No Python translator; cross-model parent dot-path triggering pending; no QWeb/OWL runtime; `WorkerPool` is in-process threads; `com.sun.net.httpserver` is the HTTP ceiling | `AGENTS.md` §5 lines 161, 165, 172, 183; `docs/WEB-ADDON.md` | Verified boundaries; publish as risk FAQ |
+| AGPL-3.0 for core and bundled addons; CLA with `git commit -s` for contributors | `README.md` §6, `LICENSE`, `CLA.md`, `CONTRIBUTING.md` | Verified; required in any adoption or procurement discussion |
+| "No server-side onchange pipeline" vs R24 "server-side onchange, default_get and naming RPCs" | `AGENTS.md` §5 line 183 vs `docs/ROADMAP.md` line 97 | **Conflict — reconcile** against `src/jodoo/core/web/OnchangeService.java` and `RpcServer.java` before writing the RPC surface reference |
+
+**Existing visual assets** (all under `marketing/`): `marketing/jodoo-features.html` (six capability cells, English, 960x1440 printable plate), `marketing/DESIGN-PHILOSOPHY.md` (movement "Laminated Ledger"), and a 1920x2880 PNG screenshot of the capability plate held outside the repository in the system download directory. Only the capability plate is suitable for the evaluation pack, and its footer currently carries the stale 598/51/25 baseline.
+
+---
+
+## 5. Material inventory (MECE by buyer question)
+
+The four groups sit on one value stream; each asset must name its station before its mechanism:
+
+```
+NEED            EVIDENCE              ADOPTION            RETURN
+Group D/A       Group B               Group C             Group B/D
+recognise  ->   weigh and verify  ->  adopt and extend ->  named outcome
+                [P1 evidence layer: performance, agent, cross-node, benchmark]
+```
+
+`marketing/DESIGN-PHILOSOPHY.md` fixes the visual grammar of this spine; the inventory below fixes the content.
+
+Group A — **"What is this?"** (foundation, internal, prerequisite for all other assets)
+
+| Asset | Form | Primary evidence | Gate |
+| :--- | :--- | :--- | :--- |
+| Message house + fact ledger | This plan, §3–§4 | `AGENTS.md`, `docs/ROADMAP.md` §0 | Conflicts resolved |
+| Brand/visual tokens | Short note deriving colours, type roles and plate grammar | `marketing/DESIGN-PHILOSOPHY.md`, `marketing/jodoo-features.html` | Consistent with capability plate; value stream is the headline |
+| Layer terminology contract | Deployment layer model and usage rules | `docs/LAYER-MODEL-MEMO.md` (registered in `docs/README.md` §2) | Used for every cross-node and ENV claim |
+
+Group B — **"Is the architecture sound?"** (evaluation, external, CTO-facing)
+
+**Priority**: the first three rows and the benchmark note are P1 and ship before the other Group B assets; the executive brief is rewritten to lead with the customer outcome, then these as evidence. The Group C deployment topology guide is their adoption-side companion. Each brief opens with the value it protects, not with the mechanism.
+
+| Asset | Form | Primary evidence | Gate |
+| :--- | :--- | :--- | :--- |
+| Performance and concurrency brief (P1) | BLUF + ASCII shard/dispatch diagram, measured RPS with one-off qualification | `docs/CONCURRENCY-AND-SCALING.md` §1–§4, `src/jodoo/core/orm/ParallelMethods.java`, `features/concurrency_scaling.feature` | Transport ceiling and `directDispatch` trade-off stated |
+| Agent runtime note (P1) | Tool surface, bounded loop, `Env`/ACL path, enabling flag | `src/jodoo/core/agent/`, `AGENTS.md` §5 line 181, `features/agent_runtime.feature` | `ai.enabled=false` default stated; vision labelled as roadmap |
+| Cross-node scale brief (P1) | ASCII topology: nodes sharing one `Store`, `pg_notify`, generation convergence, queue fencing, explicit boundary box | `docs/REGISTRY-SYNC.md`, `docs/SERVER-AND-WORKER.md`, `AGENTS.md` §5 lines 172/175/180 | No distributed-transaction claim; in-process `WorkerPool` caveat |
+| Benchmark and fairness note (P1) | Conditions, environment, trial data, durable-commit caveat | `docs/BENCHMARK.md`, `scripts/bench_vs_odoo.py` | No unconditioned multiple |
+| Two-page executive brief | BLUF + ASCII component hierarchy, value-stream-first with P1 evidence | `README.md` §1–§4, `docs/ARCHITECTURE.md` | No roadmap item presented as shipped |
+| Architecture brief | Layered ASCII diagram: metadata / method layers / ORM / runtime / sync; feature-to-benefit table | `docs/ARCHITECTURE.md`, `docs/ORM-SEMANTICS.md`, `docs/META-MODEL.md` | Terminology per `docs/README.md` §5.3 |
+| Boundaries and risk FAQ | "Where does it stop" + licence/CLA answer | `AGENTS.md` §5, `LICENSE`, `CLA.md` | Every boundary stated with its opt-in flag |
+
+Group C — **"Can my team adopt it?"** (adoption, technical, depends on Group B)
+
+| Asset | Form | Primary evidence | Gate |
+| :--- | :--- | :--- | :--- |
+| Quickstart | Commands and first `ModelDef`/`Env` example | `README.md` §2, `run-server.sh`, `run-tests.sh` | Commands verified against current scripts |
+| Deployment topology guide | ASCII node diagram: shared `Store`, `pg_notify`, multi-DB, roles, TLS | `docs/REGISTRY-SYNC.md`, `docs/CONCURRENCY-AND-SCALING.md`, `AGENTS.md` §5 line 180 | Opt-in defaults explicit |
+| Addon and RPC surface reference | Route/protocol list with enabling flags | `docs/TODO-ADDON.md`, `docs/WEB-ADDON.md`, `src/jodoo/core/http/RpcServer.java` | onchange conflict resolved |
+| Addon AI extension contract | Reference for the implemented SPI: `AddonCode.aiTools()` / `aiProviders()`, generation-scoped `AiContributions` published with `Registry`, built-in/addon tool name-collision rejection | `src/jodoo/core/meta/AiContributions.java`, `AiToolSpec.java`, `AiProviderSpec.java`, `src/jodoo/core/agent/ToolRegistry.java`, `AgentService.java`, `src/jodoo/core/module/AddonCode.java`, `addons/ai_demo/`, `features/agent_runtime.feature` | Implemented (HEAD 5ae3bb3); caller `Env`/ACL, `ai.enabled` fail-fast and neutralisation disclosed; agent run lifecycle hooks remain a gap |
+
+Group D — **"Where do I encounter it?"** (distribution, last, reuses B and C)
+
+| Asset | Form | Primary evidence | Gate |
+| :--- | :--- | :--- | :--- |
+| README rewrite (first 40 lines) | Positioning, verified baseline, quickstart link, boundaries link | §4 fact ledger | `./run-tests.sh` PASS recorded |
+| Capability plate | Existing `marketing/jodoo-features.html` + PNG export; recast its six cells as value-stream stations naming customer outcomes, with mechanisms and data demoted to evidence ticks | `marketing/DESIGN-PHILOSOPHY.md`, §3 evidence layer, §4 ledger | Footer baseline corrected; no mechanism names as headlines |
+| Release announcement | Short technical announcement to developer/architect channels | Group B brief | Links to benchmark note and risk FAQ |
+
+---
+
+## 6. Release sequence
+
+```
+Phase 0  FACT INTEGRITY
+         run-tests.sh | reconcile 598/462/831 baselines | resolve onchange conflict
+         |             fix marketing/jodoo-features.html footer
+         v
+Phase 1  FOUNDATION      message house + fact ledger + brand tokens
+         |
+         v
+Phase 2  EVALUATION      [P1] performance/concurrency brief, agent runtime note,
+         |               cross-node scale brief, benchmark note
+         |               [P2] executive brief -> architecture brief -> risk FAQ
+         v
+Phase 3  ADOPTION        quickstart -> [P1] deployment topology -> addon/RPC reference
+         |
+         v
+Phase 4  DISTRIBUTION    README rewrite -> capability plate -> announcement
+```
+
+Dependent work stays sequential: no distribution asset ships before the fact ledger and the risk FAQ are stable, and P1 assets ship before P2 assets inside a phase. Independent P1 assets can be produced in parallel.
+
+---
+
+## 7. FDE foundation layer (customer PoC / technical evaluation)
+
+The FDE uses this plan as the single source of truth. No customer-facing claim is invented on site: every statement resolves to a §4 ledger row, and every boundary comes from `AGENTS.md` §5. The FDE's job in a PoC is to make the architecture observable, not to argue maturity.
+
+### 7.1 What an FDE inherits
+
+| PoC need | Reusable asset | Source path | On-site use |
+| :--- | :--- | :--- | :--- |
+| Verified claim set | Message house and fact ledger | §3–§4 of this plan, `README.md` §1–§4, `AGENTS.md` §3 | Answer architecture questions without improvising numbers |
+| Green gate before any demo | Full test entry point (`--filter`, `--list`, `--stack`, `--quiet --json`) plus JS tests | `run-tests.sh`, `run-js-tests.sh`, `README.md` §2 | Open the engagement with a reproducible PASS |
+| Runnable evaluation instance | Host launcher with `--check`, `--config`, `--set`, `--store-dir`, `--jdbc-url`, `--no-compile` | `run-server.sh`, `host/JodooServerMain.java`, `jodoo.properties.example` | Print effective config, then stand up a single node or a shared-store node |
+| Live probe surface | `/health`, `/health/live`, `/health/ready`, `/jsonrpc`, `/admin`, `/web`, `/web/dataset/*` | `README.md` §2, `src/jodoo/core/http/RpcServer.java`, `src/jodoo/core/web/WebApp.java` | Smoke-check the instance in front of the customer |
+| Worked addon example | Odoo-layout `todo` addon: manifest, models, controllers, views, security, i18n, board component | `addons/todo/`, `docs/TODO-ADDON.md` | Show a real model, method layer, controller and view without building one from zero |
+| Customer-specific extension | Addon scaffold and static verifier | `skills/jodoo-addon-dev-assistant/scripts/scaffold_addon.sh`, `verify_addon.sh`, `SKILL.md` §Scripts | Build the evaluation model in the same layout; `verify_addon.sh` is static checking, not a substitute for `./run-tests.sh` |
+| Fair comparison | Repeatable Odoo 19 benchmark with disclosed conditions | `scripts/bench_vs_odoo.py`, `docs/BENCHMARK.md`, `docs/ROADMAP.md` §0 line 13 | Run only with `synchronous_commit` and environment stated; destroy temporary containers, networks and volumes after the trial |
+| Honest limits | Boundaries and risk FAQ, licence note | `AGENTS.md` §5, `LICENSE`, `CLA.md`, Group B of §5 | Answer "where does it stop" and "what does adoption cost" |
+| Visual opener | Six-cell capability plate | `marketing/jodoo-features.html` | One-page architecture conversation starter; footer baseline must be corrected first |
+
+### 7.2 On-site run path
+
+```
+0  GREEN GATE     run-tests.sh (Java + JS) ; resolve §4 conflicts first
+   |
+1  STAND UP       run-server.sh --check -> --config/--set -> /health probes
+   |
+2  PROVE          /jsonrpc + /web/dataset/* + addons/todo demo
+   |              cross-check against features/*.feature
+   v
+3  EXTEND         scaffold_addon.sh -> ModelDef / Method layers
+   |              -> verify_addon.sh -> run-tests.sh
+   v
+4  DISCLOSE       boundaries FAQ + benchmark fairness note + AGPL/CLA note
+```
+
+Step 2 is where the customer is won: name the outcome first, then show observable behaviour tied to `features/*.feature`, not mechanism slides. Step 4 is mandatory even when the customer does not ask.
+
+**P1 demo order** (priority of the evidence layer, presented as successive value-stream stations rather than a technology tour): (1) parallel / concurrent path — `ParallelMethods` adaptive shard dispatch under a bounded harness, with the one-off RPS qualification and the transaction-ownership rule; (2) built-in agent — enable `ai.enabled`, run an allowlisted `ToolRegistry` call on the caller's `Env`, disclose the `ai.enabled=false` default; (3) cross-node — two nodes on separate virtual or physical hosts sharing one `Store`, publish a `Registry` generation and show convergence via `pg_notify` or `/admin registry_sync_now`; (4) performance and AI-era wrap-up from the benchmark note with conditions. Every step shows its enabling flag and its §3 boundary, and no step claims distributed transactions.
+
+### 7.3 Gaps to close before FDE deployment
+
+| Gap | Why it blocks the PoC | Closing artifact |
+| :--- | :--- | :--- |
+| Conflicting baselines across `README.md`, `AGENTS.md`, five mechanism docs and the poster footer | A customer who checks the repo sees inconsistent numbers | Phase 0 reconciliation |
+| onchange conflict (`AGENTS.md` §5 line 183 vs `docs/ROADMAP.md` line 97) | Ambiguity while demonstrating the RPC surface | Group C addon/RPC surface reference |
+| No single PoC runbook encoding §7.2 | Each FDE improvises the sequence and skips disclosure | New Group C asset: PoC runbook (planning only) |
+| No disclosure-ready limits/licence one-pager | Trust risk when opt-in defaults surface mid-demo | Group B boundaries and risk FAQ |
+| Evaluation instance starts from an empty store | Time lost before the first meaningful `Env` transaction | Group C quickstart extension with example data from `addons/todo/data/` |
+| Opt-in defaults not obvious (`server.authMode=none`, `ai.enabled=false`, `bus.enabled=false`, `RegistryPresets`) | A demo can silently overstate the shipped surface | Group B architecture brief + PoC runbook |
+
+### 7.4 FDE guardrails
+
+- Never demo an Open or Partially addressed roadmap item as shipped; the six AI-era pillars stay labelled as `docs/ROADMAP.md` §0 positioning.
+- Show the enabling flag for every opt-in capability during the demo, including authentication, TLS, agent runtime, bus, meta-model, IR and `res.*`.
+- Quote performance only with its fairness conditions; remove temporary Docker resources created for the comparison.
+- Re-run `./run-tests.sh` on the day of the evaluation and use that day's numbers, not a cached figure.
+- Any new customer claim discovered on site goes back into the §4 ledger before it is reused.
+
+---
+
+## 8. Red-team objections
+
+| Objection | Required response in the materials |
+| :--- | :--- |
+| "This is a prototype, not a platform." | State the prototype framing from `README.md` §1, then show the verification scale (51 specifications, baseline PASS, 14 mechanism documents). Do not argue production readiness. |
+| "AGPL-3.0 is a procurement blocker." | Put licence, CLA and `git commit -s` in the risk FAQ; no euphemism. |
+| "Is it Odoo-compatible?" | Describe semantic parity mechanism-by-mechanism and list §5 boundaries; never claim drop-in replacement or Python execution. |
+| "10x is a benchmark trick." | Publish `synchronous_commit` settings, PostgreSQL 16 environment, trial data, and the 2.28–3.67x durable-commit range in the same breath as the headline. |
+| "AI-agent support is vapour." | Label the six pillars as `docs/ROADMAP.md` §0 positioning; describe only opt-in, currently implemented surfaces (`ai.enabled`, `ToolRegistry`, `AgentLoop`, `bus.enabled`) with their defaults. |
+| "Cross-node means distributed transactions and OS-process workers." | State the boundary: `registry.syncEnabled=true` requires a shared `Store` and identical `baseDefs`, conflict resolution is snapshot merge rather than a distributed transaction, `WorkerPool` is in-process threads, and `RegistryJournal.publish` is serialized per JVM (`AGENTS.md` §5 lines 172/175). |
+| "Parallel execution breaks my transaction model." | Explain that `ParallelMethods` is explicit opt-in over disjoint shards with adaptive dispatch and that every write stays on the calling thread's single transaction (`src/jodoo/core/orm/ParallelMethods.java`). |
+| "Zero dependencies means reinvented, unproven infrastructure." | Point to `com.sun.net.httpserver` ceiling, in-process `WorkerPool`, and `MemoryStore` non-serializable transactions in `AGENTS.md` §5 line 172 as honest limits. |
+
+---
+
+## 9. Quality gate
+
+An asset ships only if all checks pass:
+
+1. **Fact check**: every number and capability resolves to a §4 ledger row and to at least three distinct sources across the asset set (`README.md`, `AGENTS.md`, `docs/` mechanism documents or `src/`).
+2. **Conflict handling**: contradictions are stated explicitly, with the current source state given priority (`references/citation_ethics.md` §3).
+3. **Structure**: SCQA or BLUF framing, MECE grouping, clear hierarchy, feature mapped to benefit.
+4. **Audience fit**: architect persona density, 5%/40% emotional saturation by asset type, ASCII-only diagrams, no Mermaid.
+5. **Integrity**: no Open/Partially addressed roadmap item written as verified; opt-in flags and known boundaries present; benchmark conditions preserved.
+6. **Style**: no vague hedging, tricolon padding, hollow superlatives, or stock transitions; lead with value rather than mechanism.
+7. **Conventions**: English only, repo-root-relative paths with line numbers for evidence, glossary terms exact, `./run-tests.sh` PASS after any production change (`docs/README.md` §5).
+8. **FDE readiness**: the assets an FDE needs for §7.2 steps 0–4 exist, opt-in flags are shown, and the §7.3 gaps are closed or explicitly accepted before an on-site evaluation.
+9. **P1 coverage**: every P1 theme (parallel/concurrent execution, built-in agent, cross-node scale, extreme performance / AI-era) has a verified mechanism, at least one evidence path, and its boundary in the asset; P1 assets are complete before P2 assets in the same phase.
+10. **Value stream primacy**: the asset states its station on the value stream and one customer-nameable outcome before any mechanism; P1 facts appear as checkable evidence behind that outcome; layer claims follow `docs/LAYER-MODEL-MEMO.md`.
+
+---
+
+## 10. Sources
+
+Direct evidence (code, specifications, scripts): `src/jodoo/core/` (notably `meta/Registry.java`, `meta/RegistryManager.java`, `orm/Env.java`, `orm/ParallelMethods.java`, `http/RpcServer.java`, `web/OnchangeService.java`, `web/WebApp.java`, `agent/`, `bus/`), `features/*.feature`, `test/jodoo/core/`, `scripts/bench_vs_odoo.py`, `run-tests.sh`, `run-js-tests.sh`, `run-server.sh`, `host/JodooServerMain.java`, `jodoo.properties.example`, `addons/todo/`, `skills/jodoo-addon-dev-assistant/scripts/`, `LICENSE`, `CLA.md`.
+
+Supportive evidence (documents): `README.md`, `AGENTS.md` §1/§3/§5, `docs/README.md` §2/§5, `docs/ARCHITECTURE.md`, `docs/ORM-SEMANTICS.md`, `docs/META-MODEL.md`, `docs/ACCESS-CONTROL.md`, `docs/SERVER-AND-WORKER.md`, `docs/CONCURRENCY-AND-SCALING.md`, `docs/REGISTRY-SYNC.md`, `docs/WEB-ADDON.md`, `docs/TODO-ADDON.md`, `docs/BENCHMARK.md`, `docs/ROADMAP.md` §0, `docs/LAYER-MODEL-MEMO.md`, `skills/jodoo-addon-dev-assistant/SKILL.md` §Scripts, `CONTRIBUTING.md`.
+
+Visual assets: `marketing/jodoo-features.html`, `marketing/DESIGN-PHILOSOPHY.md`.

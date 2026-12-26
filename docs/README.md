@@ -32,6 +32,7 @@ Relationship between the documentation set, code, and specifications: **document
 | [WEB-ADDON.md](./WEB-ADDON.md) | Physical split between the Odoo-style `web` addon (`addons/web/`) and the backend web layer (`src/jodoo/core/web/`), classpath resource loading, `ModuleManager` lifecycle, route ownership and `WebApp` boundary, layered semantic SDK and browser app, Odoo-style `define`/`patch` module loader, webclient protocol, tabbed shell, and ACL/security boundaries | Written |
 | [TODO-ADDON.md](./TODO-ADDON.md) | External `addons/` discovery, `addons/todo` declarative models and model methods, addon CRUD overrides and view object buttons, compiled Java addon business logic (`AddonCode`), typed XML data with `ref`, controller routes, `[assets]` bundle declarations, `window.jodooComponents` registry, and the `todo.board` JavaScript component | Written |
 | [BENCHMARK.md](./BENCHMARK.md) | Reproducible HTTP/JSON-RPC comparison of jodoo (memory and JDBC stores) against Odoo 19 on one aligned dynamic model, measured results, `Env.bootstrap` JDBC bottleneck attribution, and fairness boundaries | Written |
+| [LAYER-MODEL-MEMO.md](./LAYER-MODEL-MEMO.md) | Deployment layer terminology contract: host Node / VM / JVM / database ENV stack, Registry generation and Store/transaction layers, interface contracts, the documented generation-sync gap, and usage rules for documentation and marketing | Written |
 
 ## 3. Planned Documents (Not Yet Written)
 

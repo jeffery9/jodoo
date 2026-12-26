@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>JODOO — Capability Plate</title>
+<style>
+@font-face { font-family: "Plate Display"; src: url("file:///Users/jeffery/.codebuddy/skills/canvas-design/canvas-fonts/Gloock-Regular.ttf"); }
+@font-face { font-family: "Plate Mono"; src: url("file:///Users/jeffery/.codebuddy/skills/canvas-design/canvas-fonts/DMMono-Regular.ttf"); }
+@font-face { font-family: "Plate Sans"; src: url("file:///Users/jeffery/.codebuddy/skills/canvas-design/canvas-fonts/InstrumentSans-Regular.ttf"); }
+@font-face { font-family: "Plate Sans Bold"; src: url("file:///Users/jeffery/.codebuddy/skills/canvas-design/canvas-fonts/InstrumentSans-Bold.ttf"); }
+
+:root {
+  --ink: #14161B;
+  --paper: #EDE6DA;
+  --muted: #A9A69E;
+  --rule: #3C3F44;
+  --accent: #A26784;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: #0C0E11; }
+body { display: flex; justify-content: center; padding: 32px 0; }
+.plate {
+  position: relative;
+  width: 960px;
+  height: 1440px;
+  overflow: hidden;
+  padding: 62px 64px 54px;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: "Plate Sans", "Helvetica Neue", Arial, sans-serif;
+  display: flex;
+  flex-direction: column;
+}
+.mono { font-family: "Plate Mono", "SFMono-Regular", Menlo, Consolas, monospace; }
+.plate::before {
+  content: "";
+  position: absolute;
+  inset: 26px;
+  border: 1px solid #26292E;
+  pointer-events: none;
+}
+
+/* masthead */
+.topline {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  letter-spacing: .19em;
+  color: var(--muted);
+  padding-bottom: 15px;
+  border-bottom: 1px solid var(--rule);
+}
+h1 {
+  font-family: "Plate Display", "Didot", Georgia, serif;
+  font-weight: 400;
+  font-size: 152px;
+  line-height: .96;
+  letter-spacing: .015em;
+  margin: 28px 0 0 -4px;
+}
+.tagline {
+  margin-top: 14px;
+  font-family: "Plate Sans Bold", "Helvetica Neue", Arial, sans-serif;
+  font-size: 16px;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+}
+.premise {
+  margin-top: 13px;
+  font-size: 10px;
+  letter-spacing: .105em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.mast-rule {
+  margin-top: 26px;
+  height: 1px;
+  background: var(--rule);
+  position: relative;
+}
+.mast-rule::after {
+  content: "";
+  position: absolute;
+  left: 0; top: -3px;
+  width: 7px; height: 7px;
+  background: var(--accent);
+  border-radius: 50%;
+}
+
+/* capability grid */
+.grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: repeat(3, 1fr);
+  column-gap: 44px;
+  margin-top: 4px;
+}
+.cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 26px 0 22px;
+  border-bottom: 1px solid var(--rule);
+}
+.cell:nth-child(odd)::after {
+  content: "";
+  position: absolute;
+  right: -22px;
+  top: 26px;
+  bottom: 22px;
+  width: 1px;
+  background: #26292E;
+}
+.cell-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 10px;
+  letter-spacing: .18em;
+  color: var(--accent);
+}
+.cell-head .index { color: var(--muted); }
+.figure { height: 72px; margin: 16px 0 14px; display: block; }
+.figure svg { display: block; width: 100%; height: 72px; }
+h2 {
+  font-family: "Plate Display", "Didot", Georgia, serif;
+  font-weight: 400;
+  font-size: 27px;
+  line-height: 1.1;
+  letter-spacing: .01em;
+}
+.desc {
+  margin-top: 9px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #C9C4BA;
+  max-width: 350px;
+}
+.terms {
+  margin-top: auto;
+  padding-top: 12px;
+  font-size: 9.5px;
+  letter-spacing: .03em;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.terms b { color: var(--accent); font-weight: 400; }
+
+/* footer */
+.footer {
+  padding-top: 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  font-size: 10px;
+  letter-spacing: .13em;
+  color: var(--muted);
+}
+.footer .left { display: flex; flex-direction: column; gap: 8px; }
+.footer .strong { color: var(--paper); letter-spacing: .1em; }
+.corner { position: absolute; width: 13px; height: 13px; }
+.corner::before, .corner::after { content: ""; position: absolute; background: var(--rule); }
+.corner::before { left: 0; top: 6px; width: 13px; height: 1px; }
+.corner::after { top: 0; left: 6px; width: 1px; height: 13px; }
+.c-tl { top: 40px; left: 40px; }
+.c-tr { top: 40px; right: 40px; }
+.c-bl { bottom: 40px; left: 40px; }
+.c-br { bottom: 40px; right: 40px; }
+
+@page { size: 960px 1440px; margin: 0; }
+@media print {
+  body { padding: 0; background: none; }
+  .plate { width: 960px; height: 1440px; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+</style>
+</head>
+<body>
+<div class="plate">
+  <span class="corner c-tl"></span><span class="corner c-tr"></span>
+  <span class="corner c-bl"></span><span class="corner c-br"></span>
+
+  <div class="topline mono">
+    <span>CAPABILITY PLATE / NO. 01</span>
+    <span>SPECIMEN &nbsp;·&nbsp; JDK 17 &nbsp;·&nbsp; ZERO DEPENDENCIES</span>
+  </div>
+
+  <h1>JODOO</h1>
+  <div class="tagline">A pure JDK 17 dynamic Odoo core</div>
+  <div class="premise mono">Metadata + ordered function-layer chains + generation-immutable Registry</div>
+  <div class="mast-rule"></div>
+
+  <div class="grid">
+
+    <section class="cell">
+      <div class="cell-head mono"><span class="index">01 / FORM</span><span>NOT CLASSES</span></div>
+      <div class="figure"><svg viewBox="0 0 360 72" fill="none" stroke="#EDE6DA" stroke-width="1">
+        <rect x="0" y="8" width="52" height="20"/><rect x="0" y="34" width="52" height="20"/>
+        <rect x="64" y="21" width="52" height="20"/>
+        <path d="M52 18h8M52 44h8M116 31h18M134 18v26"/>
+        <rect x="150" y="12" width="56" height="40" stroke-width="1.6"/>
+        <path d="M206 32h18M224 20v24M224 32h16"/>
+        <rect x="240" y="8" width="24" height="20"/><rect x="268" y="8" width="24" height="20"/>
+        <rect x="240" y="34" width="24" height="20"/><rect x="268" y="34" width="24" height="20"/>
+        <path d="M296 18h64M296 44h64" stroke="#3C3F44"/>
+        <circle cx="342" cy="31" r="3" fill="#A26784" stroke="none"/>
+      </svg></div>
+      <h2>Metadata, not classes</h2>
+      <p class="desc">ModelDef contributions compose into an immutable Model. Records live in a generic (model, id) map — no class generation, no per-model DDL.</p>
+      <div class="terms mono">ModelDef <b>·</b> Model <b>·</b> Store <b>·</b> no bytecode</div>
+    </section>
+
+    <section class="cell">
+      <div class="cell-head mono"><span class="index">02 / TIME</span><span>ATOMIC PUBLISH</span></div>
+      <div class="figure"><svg viewBox="0 0 360 72" fill="none" stroke="#EDE6DA" stroke-width="1">
+        <path d="M0 8h360M0 22h360M0 36h360M0 50h360M0 64h360" stroke="#3C3F44"/>
+        <path d="M24 8h300M24 22h300" stroke="#EDE6DA"/>
+        <path d="M56 36h292" stroke="#A26784" stroke-width="1.6"/>
+        <path d="M24 50h300M24 64h300" stroke="#EDE6DA"/>
+        <path d="M24 2v66" stroke="#3C3F44"/>
+        <circle cx="24" cy="36" r="4" fill="#A26784" stroke="none"/>
+        <path d="M40 30v12M44 30v12M48 30v12" stroke="#A26784"/>
+        <rect x="312" y="30" width="1" height="12" fill="#EDE6DA"/>
+      </svg></div>
+      <h2>Generation isolation</h2>
+      <p class="desc">An Env is pinned to one Registry generation. Atomic publication lets in-flight work finish against the old view.</p>
+      <div class="terms mono">RegistryManager <b>·</b> AtomicReference <b>·</b> Env</div>
+    </section>
+
+    <section class="cell">
+      <div class="cell-head mono"><span class="index">03 / BEHAVIOUR</span><span>LAYER CHAIN</span></div>
+      <div class="figure"><svg viewBox="0 0 360 72" fill="none" stroke="#EDE6DA" stroke-width="1">
+        <path d="M0 10h96M0 24h132M0 38h168M0 52h204M0 66h240"/>
+        <path d="M96 10v14M132 24v14M168 38v14M204 52v14" stroke="#3C3F44"/>
+        <path d="M256 66h56M312 60l8 6-8 6" stroke="#A26784" stroke-width="1.5"/>
+        <rect x="278" y="6" width="82" height="26"/>
+        <path d="M286 19h66" stroke="#3C3F44"/>
+        <circle cx="328" cy="42" r="3" fill="#A26784" stroke="none"/>
+      </svg></div>
+      <h2>First-class method layers</h2>
+      <p class="desc">Methods are ordered function layers. invokeSuper walks the chain instead of Python MRO, with _inherit mixins and _inherits proxies.</p>
+      <div class="terms mono">Method <b>·</b> Call.invokeSuper <b>·</b> _inherit <b>·</b> _inherits</div>
+    </section>
+
+    <section class="cell">
+      <div class="cell-head mono"><span class="index">04 / DATA</span><span>ACTIVE RECORD</span></div>
+      <div class="figure"><svg viewBox="0 0 360 72" fill="none" stroke="#EDE6DA" stroke-width="1">
+        <rect x="0" y="8" width="18" height="18"/><rect x="22" y="8" width="18" height="18"/><rect x="44" y="8" width="18" height="18"/>
+        <rect x="0" y="30" width="18" height="18"/><rect x="22" y="30" width="18" height="18" fill="#A26784" stroke="#A26784"/><rect x="44" y="30" width="18" height="18"/>
+        <rect x="0" y="52" width="18" height="18"/><rect x="22" y="52" width="18" height="18"/><rect x="44" y="52" width="18" height="18"/>
+        <path d="M80 8h280M80 30h280M80 52h280" stroke="#3C3F44"/>
+        <path d="M80 8v44M160 8v44M240 8v44M320 8v44" stroke="#3C3F44"/>
+        <circle cx="160" cy="30" r="4" fill="#EDE6DA" stroke="none"/>
+        <circle cx="240" cy="52" r="4" fill="#A26784" stroke="none"/>
+        <path d="M164 30h72M240 48v-14" stroke="#A26784"/>
+      </svg></div>
+      <h2>Odoo-style ORM</h2>
+      <p class="desc">Env CRUD with undo-log transactions, Domain and Expr computes, constraints, ondelete propagation, read_group and external identifiers.</p>
+      <div class="terms mono">Env <b>·</b> Domain <b>·</b> Expr <b>·</b> ReadGroup <b>·</b> ir.model.data</div>
+    </section>
+
+    <section class="cell">
+      <div class="cell-head mono"><span class="index">05 / RUNTIME</span><span>TWO ROLES</span></div>
+      <div class="figure"><svg viewBox="0 0 360 72" fill="none" stroke="#EDE6DA" stroke-width="1">
+        <rect x="0" y="14" width="76" height="44"/><rect x="284" y="14" width="76" height="44"/>
+        <path d="M10 26h56M10 46h56M294 26h56M294 46h56" stroke="#3C3F44"/>
+        <circle cx="12" cy="36" r="2.5" fill="#A26784" stroke="none"/>
+        <circle cx="290" cy="36" r="2.5" fill="#A26784" stroke="none"/>
+        <rect x="96" y="24" width="20" height="24"/><rect x="120" y="24" width="20" height="24"/>
+        <rect x="144" y="24" width="20" height="24"/><rect x="168" y="24" width="20" height="24"/>
+        <rect x="192" y="24" width="20" height="24"/><rect x="216" y="24" width="20" height="24"/>
+        <path d="M76 36h18M238 36h44" stroke="#A26784" stroke-width="1.5"/>
+        <path d="M96 16v40M236 16v40" stroke="#3C3F44"/>
+      </svg></div>
+      <h2>http + cron workers</h2>
+      <p class="desc">Bounded HTTP admission with graceful drain; a durable cron job queue with lease fencing, backoff, dead-lettering and ir.cron scheduling.</p>
+      <div class="terms mono">WorkerSupervisor <b>·</b> WorkerPool <b>·</b> MemoryStore</div>
+    </section>
+
+    <section class="cell">
+      <div class="cell-head mono"><span class="index">06 / EDGE</span><span>CONVERGENCE</span></div>
+      <div class="figure"><svg viewBox="0 0 360 72" fill="none" stroke="#EDE6DA" stroke-width="1">
+        <rect x="0" y="22" width="60" height="28"/><rect x="150" y="22" width="60" height="28"/><rect x="300" y="22" width="60" height="28"/>
+        <path d="M60 36h90M210 36h90" stroke="#A26784" stroke-width="1.4" stroke-dasharray="4 4"/>
+        <path d="M30 22V8h120v14M180 22V8h120v14" stroke="#3C3F44"/>
+        <circle cx="90" cy="8" r="3" fill="#EDE6DA" stroke="none"/>
+        <circle cx="240" cy="8" r="3" fill="#A26784" stroke="none"/>
+        <path d="M30 50v14h120V50M180 50v14h120V50" stroke="#3C3F44"/>
+        <rect x="66" y="60" width="8" height="8"/>
+        <rect x="216" y="60" width="8" height="8" fill="#A26784" stroke="#A26784"/>
+        <path d="M0 68h360" stroke="#26292E"/>
+      </svg></div>
+      <h2>Sync, addons, webclient</h2>
+      <p class="desc">Registry generations converge across VMs; Odoo-style addons and a browser webclient run under three-layer access control.</p>
+      <div class="terms mono">RegistrySync <b>·</b> pg_notify <b>·</b> addons/ <b>·</b> ir.model.access</div>
+    </section>
+
+  </div>
+
+  <div class="footer mono">
+    <div class="left">
+      <span class="strong">598 JAVA CASES PASS &nbsp;·&nbsp; 51 JS TESTS PASS &nbsp;·&nbsp; 25 GHERKIN SPECS</span>
+      <span>VERIFIED BY ./run-tests.sh &nbsp;·&nbsp; 101 PRODUCTION CLASSES</span>
+    </div>
+    <span>AGPL-3.0 &nbsp;·&nbsp; PLATE 01</span>
+  </div>
+</div>
+</body>
+</html>
