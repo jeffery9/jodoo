@@ -25,6 +25,7 @@ public final class ResDefs {
     public static final String RES_USERS_APIKEYS = "res.users.apikeys";
     public static final String RES_USERS_APIKEYS_DESCRIPTION = "res.users.apikeys.description";
     public static final String RES_USERS_APIKEYS_SHOW = "res.users.apikeys.show";
+    public static final String RES_USERS_APIKEYS_LOG = "res.users.apikeys.log";
     public static final String RES_USERS_SETTINGS = "res.users.settings";
     public static final String RES_USERS_DELETION = "res.users.deletion";
     public static final String RES_USERS_IDENTITYCHECK = "res.users.identitycheck";
@@ -56,7 +57,8 @@ public final class ResDefs {
     public static List<String> names() {
         return List.of(RES_PARTNER, RES_PARTNER_CATEGORY, RES_PARTNER_INDUSTRY, RES_PARTNER_BANK,
                 RES_COMPANY, RES_USERS, RES_USERS_LOG, RES_USERS_APIKEYS,
-                RES_USERS_APIKEYS_DESCRIPTION, RES_USERS_APIKEYS_SHOW, RES_USERS_SETTINGS,
+                RES_USERS_APIKEYS_DESCRIPTION, RES_USERS_APIKEYS_SHOW, RES_USERS_APIKEYS_LOG,
+                RES_USERS_SETTINGS,
                 RES_USERS_DELETION, RES_USERS_IDENTITYCHECK, RES_GROUPS, RES_GROUPS_PRIVILEGE,
                 RES_BANK, RES_COUNTRY, RES_COUNTRY_GROUP, RES_COUNTRY_STATE, RES_CURRENCY,
                 RES_CURRENCY_RATE, RES_LANG, RES_DEVICE_LOG, RES_DEVICE, RES_CONFIG,
@@ -80,6 +82,7 @@ public final class ResDefs {
         out.add(usersApikeys());
         out.add(usersApikeysDescription());
         out.add(usersApikeysShow());
+        out.add(usersApikeysLog());
         out.add(usersSettings());
         out.add(usersDeletion());
         out.add(usersIdentitycheck());
@@ -434,6 +437,19 @@ public final class ResDefs {
                 .field(FieldDef.of("key_hash", FieldType.CHAR).mask("full").build())
                 .field(FieldDef.of("create_date", FieldType.DATETIME).build())
                 .field(FieldDef.of("expiration_date", FieldType.DATETIME).build())
+                .field(FieldDef.of("last_used", FieldType.DATETIME).build())
+                .build();
+    }
+
+    private static ModelDef usersApikeysLog() {
+        return ModelDef.define("base", RES_USERS_APIKEYS_LOG)
+                .recName("name")
+                .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("key_id", FieldType.INTEGER).required(true).build())
+                .field(FieldDef.of("user_id", FieldType.MANY2ONE).comodel(RES_USERS).build())
+                .field(FieldDef.of("action", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("timestamp", FieldType.DATETIME).build())
+                .field(FieldDef.of("detail", FieldType.CHAR).build())
                 .build();
     }
 

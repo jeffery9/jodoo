@@ -10,6 +10,7 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -24,6 +25,10 @@ import java.util.Map;
  */
 public final class ApiTokenService {
     public static final String MODEL = ResDefs.RES_USERS_APIKEYS;
+    public static final String LOG_MODEL = ResDefs.RES_USERS_APIKEYS_LOG;
+    public static final String ACTION_ISSUE = "issue";
+    public static final String ACTION_ROTATE = "rotate";
+    public static final String ACTION_REVOKE = "revoke";
     public static final String SCOPE_RPC = "rpc";
     public static final String SCOPE_ADMIN = "admin";
     private static final String BEARER = "Bearer ";
@@ -35,6 +40,11 @@ public final class ApiTokenService {
     /** Issues a token; only its SHA-256 hash and the declared expiry/scope are stored. */
     public static String issue(Env root, int userId, String name, String scope,
                                Instant expiresAt) throws Exception {
+        return issueInternal(root, userId, name, scope, expiresAt, ACTION_ISSUE);
+    }
+
+    private static String issueInternal(Env root, int userId, String name, String scope,
+                                        Instant expiresAt, String action) throws Exception {
         if (root == null) throw new IllegalArgumentException("root env is required");
         if (userId <= 0) throw new IllegalArgumentException("token requires a user");
         if (name == null || name.isBlank() || name.length() > 128)
@@ -47,9 +57,10 @@ public final class ApiTokenService {
         byte[] raw = new byte[SECRET_BYTES];
         RANDOM.nextBytes(raw);
         String secret = HexFormat.of().formatHex(raw);
-        root.create(MODEL, Map.of("name", name, "user_id", userId,
+        int id = root.create(MODEL, Map.of("name", name, "user_id", userId,
                 "scope", effectiveScope, "expiration_date", expiresAt.toString(),
                 "key_hash", hash(secret)));
+        audit(root, id, userId, action, name);
         return secret;
     }
 
@@ -69,8 +80,15 @@ public final class ApiTokenService {
 
     /** Revokes a token row; true only when the row existed. */
     public static boolean revoke(Env root, int id) {
+        return revokeInternal(root, id, ACTION_REVOKE);
+    }
+
+    private static boolean revokeInternal(Env root, int id, String action) {
         if (root == null || id <= 0 || root.readRaw(MODEL, id, "key_hash") == null) return false;
+        Map<String, Object> row = firstRow(root, id);
         root.unlink(MODEL, List.of(id));
+        audit(root, id, number(row == null ? null : row.get("user_id")), action,
+                text(row == null ? null : row.get("name")));
         return true;
     }
 
@@ -87,8 +105,8 @@ public final class ApiTokenService {
         int uid = row.get("user_id") instanceof Number u ? u.intValue() : 0;
         String name = String.valueOf(row.get("name"));
         return root.inTransaction(() -> {
-            revoke(root, id);
-            return issue(root, uid, name, scope, expiresAt);
+            revokeInternal(root, id, ACTION_ROTATE);
+            return issueInternal(root, uid, name, scope, expiresAt, ACTION_ROTATE);
         });
     }
 
@@ -98,11 +116,17 @@ public final class ApiTokenService {
         if (root == null) return null;
         Neutralization.assertInboundAllowed(root, "auth.api_token");
         Integer uid = null;
+        Integer matchedId = null;
         for (Map<String, Object> row : matchingRows(root, authorization)) {
             if (!scopeMatches(String.valueOf(row.get("scope")), requiredScope)) continue;
             if (!expiryAllows(String.valueOf(row.get("expiration_date")), nowMillis)) continue;
-            if (row.get("user_id") instanceof Number u && u.intValue() > 0) uid = u.intValue();
+            if (row.get("user_id") instanceof Number u && u.intValue() > 0
+                    && row.get("id") instanceof Number keyId) {
+                uid = u.intValue();
+                matchedId = keyId.intValue();
+            }
         }
+        if (uid != null && matchedId != null) touchLastUsed(root, matchedId, nowMillis);
         return uid;
     }
 
@@ -120,6 +144,42 @@ public final class ApiTokenService {
         }
         return matches;
     }
+
+
+    /** Lifecycle audit only: ordinary authentication updates last_used instead of growing a log. */
+    private static void audit(Env root, int keyId, int userId, String action, String detail) {
+        if (root == null || root.reg == null || root.reg.model(LOG_MODEL) == null) return;
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("name", action);
+        row.put("key_id", keyId);
+        if (userId > 0) row.put("user_id", userId);
+        row.put("action", action);
+        row.put("timestamp", Instant.now().toString());
+        row.put("detail", detail == null ? "" : detail.substring(0, Math.min(128, detail.length())));
+        try { root.create(LOG_MODEL, row); }
+        catch (Exception e) { throw new IllegalStateException("cannot record token audit", e); }
+    }
+
+    private static void touchLastUsed(Env root, int keyId, long nowMillis) {
+        if (root.reg == null || root.reg.model(MODEL) == null
+                || !root.reg.model(MODEL).fields.containsKey("last_used")) return;
+        try {
+            root.write(MODEL, List.of(keyId),
+                    Map.of("last_used", Instant.ofEpochMilli(nowMillis).toString()));
+        } catch (Exception e) {
+            throw new IllegalStateException("cannot record token last-used", e);
+        }
+    }
+
+    private static Map<String, Object> firstRow(Env root, int id) {
+        List<Map<String, Object>> rows = root.searchRead(MODEL,
+                List.of(List.of("id", "=", id)), List.of("name", "user_id"));
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private static int number(Object raw) { return raw instanceof Number n ? n.intValue() : 0; }
+
+    private static String text(Object raw) { return raw == null ? null : String.valueOf(raw); }
 
     private static String parseBearer(String authorization) {
         if (authorization == null || !authorization.startsWith(BEARER)) return null;

@@ -46,7 +46,7 @@ public final class ResModelTest {
             isTrue("missing ir.model row " + name, !env.search(MetaModelDefs.IR_MODEL,
                     List.of(List.of("model", "=", name))).isEmpty());
         }
-        eq(ResDefs.names().size(), 29);
+        eq(ResDefs.names().size(), 30);
         isTrue(ResDefs.isResModel("res.partner"));
         isFalse(ResDefs.isResModel("sale.order"));
     }

@@ -282,6 +282,43 @@ public class AccessTokensBddTest {
         }
     }
 
+    @Test("Given an issued rpc token that is used, rotated and revoked; when I authenticate twice and inspect the recorded audit rows; then last-used advances, every lifecycle action is recorded and no secret or hash appears in the audit")
+    public void tokenLifecycleWritesAuditAndLastUsed() throws Exception {
+        Runtime r = new Runtime();
+        String secret = ApiTokenService.issue(r.root, r.plain, "audit-me", "rpc", EXPIRY);
+        int id = firstTokenId(r);
+        eq(ApiTokenService.authenticate(r.root, ApiTokenService.bearer(secret), "rpc", NOW),
+                r.plain);
+        String firstUse = String.valueOf(r.root.read(ApiTokenService.MODEL, id, "last_used"));
+        isTrue(firstUse.startsWith("2023-11-14"), firstUse);
+        eq(ApiTokenService.authenticate(r.root, ApiTokenService.bearer(secret), "rpc",
+                NOW + 60_000L), r.plain);
+        String secondUse = String.valueOf(r.root.read(ApiTokenService.MODEL, id, "last_used"));
+        isFalse(secondUse.equals(firstUse), "last_used must advance");
+
+        String rotated = ApiTokenService.rotate(r.root, secret, "rpc", EXPIRY);
+        int rotatedId = firstTokenId(r);
+        isTrue(ApiTokenService.revoke(r.root, rotatedId), "revoked");
+        List<Map<String, Object>> logs = r.root.searchRead(ApiTokenService.LOG_MODEL,
+                List.of(), List.of());
+        size(logs, 4);
+        List<String> actions = logs.stream().map(row -> String.valueOf(row.get("action"))).toList();
+        isFalse(actions.contains("use"), "per-request use must not grow the audit log");
+        isTrue(actions.contains("issue"), String.valueOf(actions));
+        isTrue(actions.contains("rotate"), String.valueOf(actions));
+        isTrue(actions.contains("revoke"), String.valueOf(actions));
+        String rendered = String.valueOf(logs);
+        isFalse(rendered.contains(secret), "plaintext secret leaked into audit");
+        isFalse(rendered.contains(ApiTokenService.hash(secret)), "hash leaked into audit");
+        for (Map<String, Object> row : logs) {
+            eq(row.get("user_id"), r.plain);
+            isTrue(String.valueOf(row.get("timestamp")).length() > 8,
+                    String.valueOf(row.get("timestamp")));
+        }
+        throwsOf(IllegalArgumentException.class,
+                () -> ApiTokenService.rotate(r.root, rotated, "rpc; DROP TABLE", EXPIRY));
+    }
+
     @Test("Given an issued rpc token and a neutralized database; when token authentication is attempted directly and through the real server; then both paths fail closed before resolving any uid and succeed again after neutralization is cleared")
     public void neutralizedDatabaseRejectsBearerTokens() throws Exception {
         Runtime r = new Runtime();

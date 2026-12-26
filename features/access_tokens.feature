@@ -60,3 +60,8 @@ Feature: Identity-scoped access tokens
     Given an issued rpc token and a neutralized database
     When token authentication is attempted directly and through the real server
     Then both paths fail closed before resolving any uid and succeed again after neutralization is cleared
+
+  Scenario: Token lifecycle writes last-used and audit history without leaking secrets
+    Given an issued rpc token that is used, rotated and revoked
+    When I authenticate twice and inspect the recorded audit rows
+    Then last-used advances, every lifecycle action is recorded and no secret or hash appears in the audit
