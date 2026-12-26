@@ -26,6 +26,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -264,5 +265,39 @@ public class ConcurrencyScalingBddTest {
         numEq(attempted.get(), 4);
         for (int i = 0; i < ids.size(); i++)
             eq(env.read("sale.order", ids.get(i), "name"), "o" + (i + 1));
+    }
+
+    @Test("Given an Env with 12 draft sale.order records; when action_confirm is explicitly sharded over 4 shards; then every order is confirmed through the ordered method chain on its own Env; and shard results are merged in id order")
+    public void batchOrderConfirmationShardsTransactions() throws Exception {
+        Env env = parallelEnv();
+        List<Integer> ids = orders(env, 12);
+        Set<String> threads = ConcurrentHashMap.newKeySet();
+        List<Object> results = ParallelMethods.shards(env, ids, 4, (child, slice) -> {
+            threads.add(Thread.currentThread().getName());
+            return child.invoke("sale.order", slice, "action_confirm");
+        });
+        size(results, 4);
+        size(threads, 4);
+        eq(results, List.of("confirmed+", "confirmed+", "confirmed+", "confirmed+"));
+        for (String thread : threads) isTrue(thread.startsWith("jodoo-shard-"));
+        for (int id : ids) eq(env.read("sale.order", id, "state"), "confirmed");
+    }
+
+    @Test("Given an Env with 12 draft sale.order records and a confirmation that fails on one order; when action_confirm is explicitly sharded over 4 shards; then every order remains draft and the original exception propagates")
+    public void failingOrderConfirmationRollsBackEveryShard() throws Exception {
+        RegistryManager manager = new RegistryManager(Fixtures.baseModels());
+        Env seed = new Env(manager.current(), store);
+        List<Integer> ids = orders(seed, 12);
+        int failing = ids.get(9);
+        manager.addMethod("sale.order", "action_confirm", (c, a) -> {
+            if (c.ids.contains(failing)) throw new IllegalArgumentException("confirm boom");
+            return c.invokeSuper(a);
+        });
+        Env env = new Env(manager.current(), store);
+        Throwable thrown = throwsOf(IllegalArgumentException.class, () ->
+                ParallelMethods.shards(env, ids, 4, (child, slice) ->
+                        child.invoke("sale.order", slice, "action_confirm")));
+        eq(thrown.getMessage(), "confirm boom");
+        for (int id : ids) eq(env.read("sale.order", id, "state"), "draft");
     }
 }

@@ -59,3 +59,14 @@ Feature: Concurrent store and high-throughput HTTP serving
     Given an Env with 12 sale.order records
     When one of 4 shards throws after writing
     Then no record is changed and the original exception propagates
+
+  Scenario: Batch order confirmation shards confirmation transactions across cores
+    Given an Env with 12 draft sale.order records
+    When action_confirm is explicitly sharded over 4 shards
+    Then every order is confirmed through the ordered method chain on its own Env
+    And shard results are merged in id order
+
+  Scenario: A failing order confirmation rolls back every confirmation transaction
+    Given an Env with 12 draft sale.order records and a confirmation that fails on one order
+    When action_confirm is explicitly sharded over 4 shards
+    Then every order remains draft and the original exception propagates
