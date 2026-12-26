@@ -359,4 +359,58 @@ public class ConcurrencyScalingBddTest {
         for (int i = 0; i < ids.size(); i++)
             eq(env.read("sale.order", ids.get(i), "name"), "o" + (i + 1));
     }
+
+    @Test("Given a caller Env with an open transaction and 12 sale.order records; when one of 4 shards throws and the caller commits; then only the caller's own write is committed and no shard write leaks")
+    public void callerTransactionSurvivesFailingShardRollback() throws Exception {
+        Env env = parallelEnv();
+        List<Integer> ids = orders(env, 12);
+        int failing = ids.get(9);
+        env.beginTransaction();
+        int callerRow = env.create("sale.order", Map.of("name", "caller"));
+        Throwable thrown = throwsOf(IllegalArgumentException.class, () ->
+                ParallelMethods.shards(env, ids, 4, (child, slice) -> {
+                    for (int id : slice) child.write("sale.order", List.of(id), Map.of("name", "done"));
+                    if (slice.contains(failing)) throw new IllegalArgumentException("shard boom");
+                    return slice.size();
+                }));
+        eq(thrown.getMessage(), "shard boom");
+        env.commitTransaction();
+        eq(env.read("sale.order", callerRow, "name"), "caller");
+        for (int i = 0; i < ids.size(); i++)
+            eq(env.read("sale.order", ids.get(i), "name"), "o" + (i + 1));
+        size(store.ids("sale.order"), ids.size() + 1);
+    }
+
+    @Test("Given a caller Env with an open transaction and 12 sale.order records; when all shards commit and the caller rolls back its own transaction; then shard writes survive and only the caller's write is undone")
+    public void shardCommitsDoNotJoinTheCallerTransaction() throws Exception {
+        Env env = parallelEnv();
+        List<Integer> ids = orders(env, 12);
+        env.beginTransaction();
+        int callerRow = env.create("sale.order", Map.of("name", "caller"));
+        List<Integer> sizes = ParallelMethods.shards(env, ids, 4, (child, slice) -> {
+            for (int id : slice) child.write("sale.order", List.of(id), Map.of("name", "done"));
+            return slice.size();
+        });
+        eq(sizes, List.of(3, 3, 3, 3));
+        env.rollbackTransaction();
+        isNull(store.get("sale.order", callerRow));
+        for (int id : ids) eq(env.read("sale.order", id, "name"), "done");
+        size(store.ids("sale.order"), ids.size());
+    }
+
+    @Test("Given a caller Env with an open transaction and heavy independent subtasks; when tasks forks subtasks and the caller rolls back; then the caller's write is undone and no store transaction was disturbed")
+    public void tasksFanOutLeavesCallerTransactionStateUntouched() throws Exception {
+        Env env = parallelEnv();
+        List<Integer> ids = orders(env, 8);
+        env.beginTransaction();
+        int callerRow = env.create("sale.order", Map.of("name", "caller"));
+        List<Long> results = ParallelMethods.tasks(taskItems(), seed -> heavyTask(seed));
+        size(results, 8);
+        for (int i = 0; i < 8; i++) eq(results.get(i), heavyTask(i + 1));
+        env.rollbackTransaction();
+        isNull(store.get("sale.order", callerRow));
+        size(store.ids("sale.order"), ids.size());
+        for (int i = 0; i < ids.size(); i++)
+            eq(env.read("sale.order", ids.get(i), "name"), "o" + (i + 1));
+    }
 }

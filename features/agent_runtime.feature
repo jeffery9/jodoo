@@ -53,3 +53,18 @@ Feature: Built-in LLM-agnostic agent runtime
     Given an addon contributing duplicate or conflicting names and a factory returning a non-provider
     When contributions are published or the provider is resolved
     Then every attempt is rejected without changing the generation
+
+  Scenario: Contributed tool writes and the audit transcript roll back with the caller transaction
+    Given a published addon AI tool that creates a partner and a caller Env with an open transaction
+    When the agent run calls the tool and the caller rolls its transaction back
+    Then neither the business row nor the sudo-written audit transcript survives
+
+  Scenario: A failing contributed tool stays a tool result so the surrounding transaction can commit
+    Given a published addon AI tool that raises and a caller Env with an open transaction
+    When the agent run calls the tool and the caller commits
+    Then the run ends done with an error tool result and a persisted transcript
+
+  Scenario: A rolled-back registry generation restores the previous AI contribution table
+    Given a registry with published addon AI contributions
+    When the module publish is rolled back to the previous generation
+    Then the AI contribution table is withdrawn while the pinned generation stays immutable

@@ -185,3 +185,18 @@ Feature: ORM queries, computed fields and constraints
     Given the discovered mail addon package declaring code, data and security
     When ModuleManager installs and uninstalls mail
     Then mail.thread, chatter models, methods and ACL declarations become live and are withdrawn on uninstall
+
+  Scenario: Nested explicit transactions keep one undo-log boundary
+    Given a base runtime with a res.partner model
+    When an inner transaction commits and the outer transaction rolls back, then both commit
+    Then no row survives the outer rollback and both rows survive the full commit
+
+  Scenario: sudo, withUser and withContext views share the caller's transaction state
+    Given a base runtime with a res.partner model
+    When one view opens a transaction and another view commits or rolls it back
+    Then writes made through any view follow the shared undo-log boundary
+
+  Scenario: A constraint failure inside an explicit transaction does not abort the outer boundary
+    Given a base runtime with a sale order line constraint
+    When a write violates the constraint inside an open transaction and the caller commits
+    Then the constraint write is undone but earlier writes in the same transaction survive

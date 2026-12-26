@@ -59,6 +59,8 @@ public final class Env implements Reader, CallContext {
         String lastModel;
         Map<Integer, Map<String, Object>> lastTable;
         final List<Runnable> undo = new ArrayList<>();
+        /** Undo-log size at each nested begin, so a failed inner operation rolls back only itself. */
+        final List<Integer> undoMarks = new ArrayList<>();
         /** Optional store-level transaction bound to this undo-log boundary. */
         Store.Tx tx;
         int txDepth = 0;
@@ -288,9 +290,11 @@ public final class Env implements Reader, CallContext {
     private void begin() {
         if (state.txDepth++ == 0) {
             state.undo.clear();
+            state.undoMarks.clear();
             state.clearTransactionState();
             state.tx = store.openTransaction();
         }
+        state.undoMarks.add(state.undo.size());
     }
 
     private void commit() {
@@ -299,18 +303,32 @@ public final class Env implements Reader, CallContext {
             Store.Tx tx = state.tx;
             state.tx = null;
             state.undo.clear();
+            state.undoMarks.clear();
             state.clearTransactionState();
             if (tx != null) {
                 try { tx.commit(); }
                 catch (Exception e) { throw new IllegalStateException("commit store transaction", e); }
             }
+        } else if (!state.undoMarks.isEmpty()) {
+            state.undoMarks.remove(state.undoMarks.size() - 1);
         }
     }
 
-    private void abort() { if (state.txDepth > 0 && --state.txDepth == 0) rollback(); }
+    private void abort() {
+        if (state.txDepth == 0) return;
+        if (--state.txDepth == 0) { rollback(); return; }
+        if (state.undoMarks.isEmpty()) return;
+        int mark = state.undoMarks.remove(state.undoMarks.size() - 1);
+        for (int i = state.undo.size() - 1; i >= mark; i--) state.undo.get(i).run();
+        state.undo.subList(mark, state.undo.size()).clear();
+        state.todo.clear();
+        state.checks.clear();
+        state.rows.clear();
+    }
 
     private void rollback() {
         state.txDepth = 0;
+        state.undoMarks.clear();
         Store.Tx tx = state.tx;
         state.tx = null;
         state.clearTransactionState();

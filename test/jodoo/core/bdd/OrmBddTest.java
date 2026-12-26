@@ -323,4 +323,71 @@ public class OrmBddTest {
             }
         }
     }
+
+    @Test("Given a base runtime with a res.partner model; when an inner transaction commits and the outer transaction rolls back, then both commit; then no row survives the outer rollback and both rows survive the full commit")
+    public void ormNestedTransactionDepth() throws Exception {
+        Fixtures.Runtime r = base();
+        jodoo.core.orm.Env env = r.env();
+        env.beginTransaction();
+        int outer = Fixtures.partner(env, "Outer");
+        env.beginTransaction();
+        int inner = Fixtures.partner(env, "Inner");
+        env.commitTransaction();
+        eq(env.read("res.partner", outer, "name"), "Outer");
+        env.rollbackTransaction();
+        isNull(r.store().get("res.partner", outer));
+        isNull(r.store().get("res.partner", inner));
+        eq(r.store().ids("res.partner").size(), 0);
+
+        env.beginTransaction();
+        int first = Fixtures.partner(env, "First");
+        env.beginTransaction();
+        int second = Fixtures.partner(env, "Second");
+        env.commitTransaction();
+        env.commitTransaction();
+        eq(r.store().ids("res.partner").size(), 2);
+        eq(env.read("res.partner", first, "name"), "First");
+        eq(env.read("res.partner", second, "name"), "Second");
+    }
+
+    @Test("Given a base runtime with a res.partner model; when one view opens a transaction and another view commits or rolls it back; then writes made through any view follow the shared undo-log boundary")
+    public void ormEnvViewsShareTransactionState() throws Exception {
+        Fixtures.Runtime r = base();
+        jodoo.core.orm.Env env = r.env();
+        jodoo.core.orm.Env sudo = env.sudo();
+        jodoo.core.orm.Env user = env.withUser(7).withContext(Map.of("active_test", false));
+        eq(sudo.context(), env.context());
+        sudo.beginTransaction();
+        int viaSudo = Fixtures.partner(sudo, "ViaSudo");
+        int viaUser = Fixtures.partner(user, "ViaUser");
+        user.rollbackTransaction();
+        isNull(r.store().get("res.partner", viaSudo));
+        isNull(r.store().get("res.partner", viaUser));
+        eq(r.store().ids("res.partner").size(), 0);
+
+        sudo.beginTransaction();
+        int committed = Fixtures.partner(env, "Committed");
+        env.commitTransaction();
+        eq(env.read("res.partner", committed, "name"), "Committed");
+        eq(r.store().ids("res.partner").size(), 1);
+    }
+
+    @Test("Given a base runtime with a sale order line constraint; when a write violates the constraint inside an open transaction and the caller commits; then the constraint write is undone but earlier writes in the same transaction survive")
+    public void ormConstraintFailureKeepsOuterTransaction() throws Exception {
+        Fixtures.Runtime r = base();
+        jodoo.core.orm.Env env = r.env();
+        int pid = Fixtures.partner(env, "P1");
+        int oid = Fixtures.order(env, "SO1", pid);
+        int lid = env.create("sale.order.line",
+                Map.of("order_id", oid, "qty", 2, "price", 10.0));
+        env.beginTransaction();
+        int extra = Fixtures.partner(env, "Kept");
+        Throwable err = throwsOf(IllegalArgumentException.class,
+                () -> env.write("sale.order.line", List.of(lid), Map.of("qty", 0)));
+        isTrue(err.getMessage().contains("qty must be positive"), err.getMessage());
+        env.commitTransaction();
+        eq(env.read("res.partner", extra, "name"), "Kept");
+        eq(env.read("sale.order.line", lid, "qty"), 2);
+        numEq(env.read("sale.order.line", lid, "subtotal"), 20.0);
+    }
 }

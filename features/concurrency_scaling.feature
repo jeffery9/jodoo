@@ -87,3 +87,18 @@ Feature: Concurrent store and high-throughput HTTP serving
     Given a subtask that throws
     When tasks is called with the subtask list
     Then the original exception propagates and no record is written
+
+  Scenario: A caller transaction survives a failing shard rollback
+    Given a caller Env with an open transaction and 12 sale.order records
+    When one of 4 shards throws and the caller commits
+    Then only the caller's own write is committed and no shard write leaks
+
+  Scenario: Successful shard commits are independent of the caller transaction
+    Given a caller Env with an open transaction and 12 sale.order records
+    When all shards commit and the caller rolls back its own transaction
+    Then shard writes survive and only the caller's write is undone
+
+  Scenario: Adaptive tasks fan-out leaves the caller transaction state untouched
+    Given a caller Env with an open transaction and heavy independent subtasks
+    When tasks forks subtasks and the caller rolls back
+    Then the caller's write is undone and no store transaction was disturbed

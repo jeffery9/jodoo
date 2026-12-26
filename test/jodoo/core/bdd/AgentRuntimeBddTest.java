@@ -3,6 +3,7 @@ package jodoo.core.bdd;
 import com.sun.net.httpserver.HttpServer;
 import jodoo.core.agent.AgentLoop;
 import jodoo.core.agent.AgentService;
+import jodoo.core.agent.AiTool;
 import jodoo.core.agent.ModelProvider;
 import jodoo.core.agent.OpenAiModelProvider;
 import jodoo.core.agent.ToolRegistry;
@@ -323,5 +324,83 @@ public class AgentRuntimeBddTest {
         eq(alien.generation, 10L);
         throwsOf(IllegalArgumentException.class,
                 () -> AgentService.provider(alien, cfg, "unknown"));
+    }
+
+    private static Registry publishTool(Runtime r, AiToolSpec spec) {
+        return r.mgr.setModuleDefs(List.of(), Map.of(), new AiContributions(List.of(spec), List.of()));
+    }
+
+    private static ModelProvider oneToolCall(String name, String arguments) {
+        return scripted(List.of(
+                new ModelProvider.Reply("", List.of(
+                        new ModelProvider.ToolCall("call-1", name, arguments))),
+                ModelProvider.text("done")));
+    }
+
+    @Test("Given a published addon AI tool that creates a partner and a caller Env with an open transaction; when the agent run calls the tool and the caller rolls its transaction back; then neither the business row nor the sudo-written audit transcript survives")
+    public void contributedToolAndTranscriptRollBackWithCallerTransaction() throws Exception {
+        Runtime r = new Runtime();
+        AiToolSpec writer = new AiToolSpec("create_partner", "Create one partner",
+                Map.of("type", "object", "properties", Map.of("name", Map.of("type", "string"))),
+                Set.of("name"), (AiTool) (env, args) ->
+                        env.create("res.partner", Map.of("name", String.valueOf(args.get("name")))));
+        Registry reg = publishTool(r, writer);
+        Env env = new Env(reg, r.store);
+        int partners = r.store.ids("res.partner").size();
+        int runs = r.store.ids(AgentDefs.RUN).size();
+        int messages = r.store.ids(AgentDefs.MESSAGE).size();
+        env.beginTransaction();
+        AgentLoop.Result result = AgentService.run(env, "Create Bob",
+                oneToolCall("create_partner", "{\"name\":\"Bob\"}"), 4, 5_000);
+        eq(result.status(), "done");
+        eq(r.store.ids("res.partner").size(), partners + 1);
+        eq(r.store.ids(AgentDefs.RUN).size(), runs + 1);
+        env.rollbackTransaction();
+        eq(r.store.ids("res.partner").size(), partners);
+        eq(r.store.ids(AgentDefs.RUN).size(), runs);
+        eq(r.store.ids(AgentDefs.MESSAGE).size(), messages);
+        isTrue(new ToolRegistry(reg).names().contains("create_partner"));
+    }
+
+    @Test("Given a published addon AI tool that raises and a caller Env with an open transaction; when the agent run calls the tool and the caller commits; then the run ends done with an error tool result and a persisted transcript")
+    public void failingContributedToolKeepsCallerTransactionCommittable() throws Exception {
+        Runtime r = new Runtime();
+        AiToolSpec failing = new AiToolSpec("failing", "Always raises", Map.of(),
+                Set.of(), (AiTool) (env, args) -> { throw new IllegalStateException("tool boom"); });
+        Registry reg = publishTool(r, failing);
+        Env env = new Env(reg, r.store);
+        int partners = r.store.ids("res.partner").size();
+        env.beginTransaction();
+        int id = env.create("res.partner", Map.of("name", "Survivor"));
+        AgentLoop.Result result = AgentService.run(env, "Probe",
+                oneToolCall("failing", "{}"), 4, 5_000);
+        env.commitTransaction();
+        eq(result.status(), "done");
+        size(result.steps(), 1);
+        eq(result.steps().get(0).get("tool"), "failing");
+        isTrue(String.valueOf(result.steps().get(0).get("result")).contains("tool boom"),
+                String.valueOf(result.steps().get(0).get("result")));
+        eq(env.read(AgentDefs.RUN, result.runId(), "state"), "done");
+        List<?> msgs = (List<?>) AgentService.inspect(env, result.runId()).get("messages");
+        eq(msgs.size(), 4);
+        eq(env.read("res.partner", id, "name"), "Survivor");
+        eq(r.store.ids("res.partner").size(), partners + 1);
+    }
+
+    @Test("Given a registry with published addon AI contributions; when the module publish is rolled back to the previous generation; then the AI contribution table is withdrawn while the pinned generation stays immutable")
+    public void rolledBackGenerationRestoresAiContributions() throws Exception {
+        Runtime r = new Runtime();
+        Registry previous = r.mgr.current();
+        AiToolSpec tool = new AiToolSpec("partner_count", "Count partners", Map.of(),
+                Set.of(), (AiTool) (env, args) -> env.search("res.partner", jodoo.core.orm.Query.of()).size());
+        Registry published = publishTool(r, tool);
+        eq(published.ai.tools().size(), 1);
+        eq(new ToolRegistry(published).names().size(), 10);
+        r.mgr.rollback(previous, List.of());
+        eq(r.mgr.current(), previous);
+        isTrue(r.mgr.current().ai.tools().isEmpty());
+        eq(new ToolRegistry(r.mgr.current()).names().size(), 9);
+        eq(published.ai.tools().size(), 1);
+        eq(new ToolRegistry(published).names().size(), 10);
     }
 }
