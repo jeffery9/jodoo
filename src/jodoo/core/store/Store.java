@@ -203,6 +203,27 @@ public interface Store {
     default Integer countCandidates(String model, CandidateSpec spec) { return null; }
 
     /**
+     * One aggregated group returned by {@link #groupCandidates}: JSON-decoded
+     * group keys in request order, the smallest matching id in the group (used
+     * to preserve ascending-id group order), the matching row count and each
+     * requested {@code "field:op"} aggregate value in raw SQL numeric form.
+     */
+    record GroupRow(List<Object> keys, int firstId, int count, Map<String, Object> aggregates) {}
+
+    /**
+     * Optional parameterised SQL GROUP BY pushdown for {@code read_group} over
+     * an exact candidate specification. {@code groupFields} are validated local
+     * stored scalar field names and {@code aggregates} are validated
+     * {@code "field:op"} specs with op in count/sum/avg/min/max. Returns
+     * {@code null} when the store cannot push the request down, so callers fall
+     * back to candidate evaluation. Group keys merge missing and JSON null
+     * values into one null key, and ordering follows {@code firstId}.
+     */
+    default List<GroupRow> groupCandidates(String model, CandidateSpec spec,
+                                           List<String> groupFields,
+                                           List<String> aggregates) { return null; }
+
+    /**
      * Optional database transaction attached to an {@code Env} transaction boundary.
      * While open, all {@code Store} operations issued by the owning thread share one
      * connection; {@link #commit()} makes them durable and {@link #close()} rolls them

@@ -625,6 +625,116 @@ public final class JdbcStore implements Store {
         return field != null && field.matches("[a-z_][a-z0-9_]*");
     }
 
+    /**
+     * Pushes a read_group aggregation over an exact candidate specification into
+     * one parameterised SQL GROUP BY statement. Group field names and aggregate
+     * field names are bound parameters; missing and JSON null values collapse to
+     * one null group key through the CASE expression, and {@code MIN(id)} keeps
+     * the ascending-id group order used by the Java fallback.
+     */
+    @Override
+    public List<Store.GroupRow> groupCandidates(String model, CandidateSpec spec,
+                                                List<String> groupFields,
+                                                List<String> aggregates) {
+        if (spec == null || !spec.exact() || cachedModel(model) != null) return null;
+        if (groupFields == null || aggregates == null) return null;
+        for (String g : groupFields) if (!validField(g)) return null;
+        List<Object> params = new ArrayList<>();
+        List<String> items = new ArrayList<>();
+        items.add("/*agg:first*/ MIN(id)");
+        for (String g : groupFields) {
+            items.add("/*agg:g*/ (CASE WHEN (data::jsonb -> ?) IS NULL "
+                    + "OR jsonb_typeof(data::jsonb -> ?) = 'null' THEN NULL "
+                    + "ELSE (data::jsonb -> ?) END)");
+            params.add(g); params.add(g); params.add(g);
+        }
+        items.add("/*agg:rows*/ COUNT(*)");
+        List<String> aggKeys = new ArrayList<>();
+        for (String a : aggregates) {
+            int colon = a == null ? -1 : a.lastIndexOf(':');
+            if (colon <= 0 || colon == a.length() - 1) return null;
+            String field = a.substring(0, colon);
+            String op = a.substring(colon + 1);
+            if (!validField(field)) return null;
+            String built = groupAggregateSql(field, op, params);
+            if (built == null) return null;
+            aggKeys.add(field + ":" + op);
+            items.add(built);
+        }
+        params.add(model);
+        String where = candidateWhere(spec, params);
+        if (where == null) return null;
+        StringBuilder sql = new StringBuilder("SELECT ").append(String.join(", ", items))
+                .append(" FROM jodoo_record WHERE model=?").append(where);
+        if (!groupFields.isEmpty()) {
+            sql.append(" GROUP BY ");
+            for (int i = 0; i < groupFields.size(); i++) {
+                if (i > 0) sql.append(", ");
+                sql.append(i + 2);
+            }
+        }
+        List<Store.GroupRow> out = new ArrayList<>();
+        try (Connection c = borrow();
+             PreparedStatement ps = c.prepareStatement(sql.toString())) {
+            bind(ps, params);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    int col = 1;
+                    String firstText = rs.getString(col++);
+                    if (firstText == null) continue; // ungrouped aggregate over no rows
+                    int firstId = Integer.parseInt(firstText);
+                    List<Object> keys = new ArrayList<>();
+                    for (int i = 0; i < groupFields.size(); i++) {
+                        String text = rs.getString(col++);
+                        keys.add(text == null ? null : Json.parse(text));
+                    }
+                    int count = Integer.parseInt(rs.getString(col++));
+                    Map<String, Object> aggs = new LinkedHashMap<>();
+                    for (String key : aggKeys) {
+                        String text = rs.getString(col++);
+                        String op = key.substring(key.lastIndexOf(':') + 1);
+                        Object value;
+                        if (text == null) value = null;
+                        else if ("count".equals(op)) value = Integer.valueOf(text);
+                        else value = Double.valueOf(text);
+                        aggs.put(key, value);
+                    }
+                    out.add(new Store.GroupRow(keys, firstId, count, aggs));
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("groupCandidates " + model, e);
+        }
+        return out;
+    }
+
+    /** Null-guard expression for aggregate inputs; consumes two bound field params. */
+    private static String nonNullSql(String field, List<Object> params) {
+        params.add(field);
+        params.add(field);
+        return "((data::jsonb -> ?) IS NULL OR jsonb_typeof(data::jsonb -> ?) = 'null')";
+    }
+
+    /** One parameterised aggregate select item for {@code groupCandidates}. */
+    private static String groupAggregateSql(String field, String op, List<Object> params) {
+        return switch (op) {
+            case "count" -> "/*agg:count*/ COUNT(CASE WHEN " + nonNullSql(field, params)
+                    + " THEN NULL ELSE 1 END)";
+            case "sum" -> "/*agg:sum*/ COALESCE(SUM(CASE WHEN " + nonNullSql(field, params)
+                    + " THEN 0.0 ELSE " + numExprSql(field, params, "data::jsonb")
+                    + " END), 0.0)";
+            case "avg" -> "/*agg:avg*/ COALESCE(SUM(CASE WHEN " + nonNullSql(field, params)
+                    + " THEN 0.0 ELSE " + numExprSql(field, params, "data::jsonb")
+                    + " END) / NULLIF(COUNT(CASE WHEN " + nonNullSql(field, params)
+                    + " THEN NULL ELSE 1 END), 0), 0.0)";
+            case "min" -> "/*agg:min*/ MIN(CASE WHEN " + nonNullSql(field, params)
+                    + " THEN NULL ELSE " + numExprSql(field, params, "data::jsonb") + " END)";
+            case "max" -> "/*agg:max*/ MAX(CASE WHEN " + nonNullSql(field, params)
+                    + " THEN NULL ELSE " + numExprSql(field, params, "data::jsonb") + " END)";
+            default -> null;
+        };
+    }
+
     private static String orderClause(Store.OrderBy term, List<Object> params) {
         if ("id".equals(term.field()) && term.path().isEmpty())
             return "id " + (term.desc() ? "DESC" : "ASC");

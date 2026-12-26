@@ -81,3 +81,10 @@ Feature: JDBC prefix-domain query pushdown
     And the results match an in-memory store
     And a hostile anchor containing LIKE wildcards stays escaped and bound
     And parent_of domains use bound reverse-prefix equality predicates without a whole-model scan
+
+  Scenario: read_group aggregates are pushed into one parameterised GROUP BY query for exact domains
+    Given a JDBC store with 40 items carrying grouped numeric fields
+    When I run read_group over an exact domain with groups and sum, avg, min, max and count aggregates
+    Then one parameterised SQL GROUP BY query returns the groups without a whole-model row scan
+    And ungrouped and paged aggregations match an in-memory store
+    And non-exact domains fall back to candidate evaluation without pushing aggregation

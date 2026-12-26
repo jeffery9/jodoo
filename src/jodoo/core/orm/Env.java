@@ -1395,19 +1395,14 @@ public final class Env implements Reader, CallContext {
         requireConcrete(model);
         checkModel(model, "read");
         Query q = scoped(query);
-        if (enforced()) {
-            checkDomainFields(model, q.domain);
-            checkFields(model, groupBy == null ? List.of() : groupBy, "read");
-            List<Integer> allowed = search(model, Query.of());
-            List<Object> guard = new ArrayList<>();
-            if (!q.domain.isEmpty()) guard.add("&");
-            guard.addAll(q.domain);
-            guard.add(List.of("id", "in", allowed));
-            q = q.domain(guard);
-        }
+        checkDomainFields(model, q.domain);
+        checkFields(model, groupBy == null ? List.of() : groupBy, "read");
+        List<Object> rule = ruleDomain(model, "read");
+        List<Object> eff = q.effectiveDomain(model, reg);
         state.beginBatch();
         try {
-            List<Map<String, Object>> rows = ReadGroup.execute(sudo(), model, q, groupBy, aggregates);
+            List<Map<String, Object>> rows =
+                    ReadGroup.execute(sudo(), model, q, eff, rule, groupBy, aggregates);
             List<Map<String, Object>> out = new ArrayList<>(rows.size());
             for (Map<String, Object> row : rows)
                 out.add(jodoo.core.security.MaskingService.maskRow(this, model, row));

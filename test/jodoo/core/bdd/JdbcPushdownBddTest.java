@@ -533,4 +533,92 @@ public class JdbcPushdownBddTest {
             }
         }
     }
+
+    @Test("Given a JDBC store with 40 items carrying grouped numeric fields; when I run read_group over an exact domain with groups and sum, avg, min, max and count aggregates; then one parameterised SQL GROUP BY query returns the groups without a whole-model row scan, the grouped rows match an in-memory store, and non-exact domains fall back to candidate evaluation")
+    public void readGroupAggregatePushdown() throws Exception {
+        RegistryManager mgr = manager();
+        String url = FakeJdbc.url("pushdown-read-group");
+        FakeJdbc.Database db = FakeJdbc.db(url);
+        try (ConnectionPool pool = new ConnectionPool(url, "", "",
+                PoolConfig.builder().minIdle(1).maxSize(3).evictionPeriodMs(0).build())) {
+            Env mem = Env.bootstrap(mgr.current(), new MemoryStore());
+            Env jdbc = Env.bootstrap(mgr.current(), new JdbcStore(pool));
+            seed("pushdown-read-group", mem);
+            seed("pushdown-read-group", jdbc);
+
+            List<String> aggs = List.of("total:sum", "unit:avg", "qty:min", "qty:max",
+                    "name:count", "qty:count");
+            List<Object> exact = List.of("&", List.of("qty", ">=", 2), List.of("qty", "<=", 8));
+            Query grouped = Query.of().domain(exact).order("qty desc");
+            db.calls().clear();
+            List<Map<String, Object>> jdbcRows =
+                    jdbc.readGroup("t.item", grouped, List.of("qty"), aggs);
+            List<Map<String, Object>> memRows =
+                    mem.readGroup("t.item", grouped, List.of("qty"), aggs);
+            eq("grouped rows match memory", jdbcRows, memRows);
+            size("groups match the qty buckets", jdbcRows, 7);
+            List<FakeJdbc.SqlCall> groupQueries = db.calls().stream()
+                    .filter(c -> c.sql().startsWith("SELECT /*agg:first*/ MIN(id)")).toList();
+            size("one parameterised GROUP BY query", groupQueries, 1);
+            String sql = groupQueries.get(0).sql();
+            isTrue("GROUP BY aggregates were pushed down",
+                    sql.contains("GROUP BY 2") && sql.contains("COUNT(*)")
+                            && sql.contains("SUM(CASE WHEN")
+                            && sql.contains("COUNT(CASE WHEN")
+                            && sql.contains("MIN(CASE WHEN")
+                            && sql.contains("MAX(CASE WHEN")
+                            && sql.contains("NULLIF(COUNT("));
+            isTrue("field names and values stay bound parameters",
+                    groupQueries.get(0).params().contains("total")
+                            && groupQueries.get(0).params().contains("qty")
+                            && !sql.contains("total") && !sql.contains("Item-"));
+            isTrue("no candidate id query or whole-model row scan for the pushed aggregation",
+                    candidates(db).isEmpty() && db.calls().stream().noneMatch(c ->
+                            c.sql().startsWith("SELECT id, data FROM jodoo_record")));
+
+            db.calls().clear();
+            Query plain = Query.of().domain(exact);
+            eq("ungrouped aggregate matches memory",
+                    jdbc.readGroup("t.item", plain, List.of(),
+                            List.of("unit:sum", "qty:avg", "name:count")),
+                    mem.readGroup("t.item", plain, List.of(),
+                            List.of("unit:sum", "qty:avg", "name:count")));
+            List<FakeJdbc.SqlCall> ungrouped = db.calls().stream()
+                    .filter(c -> c.sql().startsWith("SELECT /*agg:first*/ MIN(id)")).toList();
+            size("one ungrouped aggregate query", ungrouped, 1);
+            isTrue("no GROUP BY on an ungrouped aggregate",
+                    !ungrouped.get(0).sql().contains("GROUP BY"));
+
+            db.calls().clear();
+            Query paged = Query.of().domain(exact).order("qty asc").limit(2).offset(1);
+            eq("paged read_group matches memory",
+                    jdbc.readGroup("t.item", paged, List.of("qty"), List.of("total:sum")),
+                    mem.readGroup("t.item", paged, List.of("qty"), List.of("total:sum")));
+            isTrue("paged read_group still pushes aggregation",
+                    db.calls().stream().anyMatch(c ->
+                            c.sql().startsWith("SELECT /*agg:first*/ MIN(id)"))
+                            && candidates(db).isEmpty());
+
+            db.calls().clear();
+            Query empty = Query.of().domain(List.of(List.of("qty", "=", 999)));
+            eq("empty grouping matches memory",
+                    jdbc.readGroup("t.item", empty, List.of("qty"), List.of("total:sum")),
+                    mem.readGroup("t.item", empty, List.of("qty"), List.of("total:sum")));
+            isTrue("empty grouping uses the pushed SQL query",
+                    db.calls().stream().anyMatch(c ->
+                            c.sql().startsWith("SELECT /*agg:first*/ MIN(id)")));
+
+            List<Object> inexact = List.of("|", List.of("name", "ilike", "Item-1%"),
+                    List.of("qty", "=", 2));
+            db.calls().clear();
+            eq("non-exact read_group falls back and matches memory",
+                    jdbc.readGroup("t.item", Query.of().domain(inexact), List.of("qty"),
+                            List.of("total:sum", "name:count")),
+                    mem.readGroup("t.item", Query.of().domain(inexact), List.of("qty"),
+                            List.of("total:sum", "name:count")));
+            isTrue("non-exact domain does not push aggregation",
+                    db.calls().stream().noneMatch(c ->
+                            c.sql().startsWith("SELECT /*agg:first*/ MIN(id)")));
+        }
+    }
 }

@@ -188,7 +188,24 @@ public class PerformanceRegressionTest {
                         memEnv.searchRead("sale.order", q, List.of("name", "state", "amount_total")),
                         jdbcEnv.searchRead("sale.order", q, List.of("name", "state", "amount_total")));
             }
+            for (List<Object> domain : List.<List<Object>>of(
+                    List.of(),
+                    List.of(List.of("state", "=", "draft")),
+                    List.of("|", List.of("state", "=", "draft"),
+                            List.of("state", "=", "done")))) {
+                for (Query q : List.of(Query.of().domain(domain),
+                        Query.of().domain(domain).order("state asc").limit(2))) {
+                    eq("sale.order read_group " + domain,
+                            memEnv.readGroup("sale.order", q, List.of("state"),
+                                    List.of("amount_total:sum", "amount_total:avg", "name:count")),
+                            jdbcEnv.readGroup("sale.order", q, List.of("state"),
+                                    List.of("amount_total:sum", "amount_total:avg", "name:count")));
+                }
+            }
             isTrue("FakeJdbc executed candidate lookups", db.calls().size() > 0);
+            isTrue("read_group aggregates were pushed into SQL GROUP BY",
+                    db.calls().stream().anyMatch(c ->
+                            c.sql().startsWith("SELECT /*agg:first*/ MIN(id)")));
         }
     }
 
