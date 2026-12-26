@@ -455,15 +455,15 @@ fairness conditions are identical.
 
 | Path | Run 1 median ms | Run 2 median ms | Speedup vs serial |
 | :--- | ---: | ---: | ---: |
-| `serial` | 52.368 | 49.651 | 1.00x |
-| `mode1_shards` | 10.177 | 9.816 | 5.06–5.15x |
-| `mode2_tasks` | 8.771 | 9.105 | 5.45–5.97x |
-| `combo_shards_tasks` | 8.269 | 9.182 | 5.41–6.33x |
-| `rollback_shards` | 10.460 | 8.871 | 5.01–5.60x |
-| `light_serial` | 0.200 | 0.170 | - |
-| `light_tasks` | 0.183 | 0.216 | - |
+| `serial` | 48.187 | 47.848 | 1.00x |
+| `mode1_shards` | 9.991 | 10.485 | 4.56–4.82x |
+| `mode2_tasks` | 8.381 | 8.505 | 5.63–5.75x |
+| `combo_shards_tasks` | 7.865 | 9.789 | 4.89–6.13x |
+| `rollback_shards` | 9.139 | 8.407 | 5.27–5.69x |
+| `light_serial` | 0.161 | 0.160 | - |
+| `light_tasks` | 0.182 | 0.197 | - |
 
-`light_tasks / light_serial` was 0.92–1.27x, i.e. within run-to-run noise: the
+`light_tasks / light_serial` was 1.13–1.23x, i.e. within run-to-run noise: the
 adaptive probe keeps trivial subtasks on the calling thread with no worker pool.
 The shard barrier's rollback path costs the same order of magnitude as the
 successful `mode1_shards` path.
