@@ -9,5 +9,6 @@ package jodoo.core.http;
 public interface WebhookIngestor {
     /** Verifies and routes one replay-windowed webhook request. */
     RpcServer.Reply ingest(int endpointId, String body, String signature,
-                            long timestampSeconds, String nonce) throws Exception;
+                            long timestampSeconds, String nonce,
+                            String authorization) throws Exception;
 }

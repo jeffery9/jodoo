@@ -42,6 +42,11 @@ Feature: Declarative webhook endpoints
     When signed, replayed, forged and hostile HTTP requests are posted to the webhook route
     Then only the first valid request routes, every rejection is a bounded JSON error and the disabled route stays closed
 
+  Scenario: The webhook route requires a token identity when tokens are enabled
+    Given a signed endpoint and a JodooServer with the token opt-in enabled
+    When the same signed request is posted without, with a forged and with a valid bearer token
+    Then only the valid token reaches the ingestor and neutralization still blocks it beforehand
+
   Scenario: Webhook writes follow the caller's ACL
     Given an endpoint registry with access control attached
     When a restricted user registers an endpoint or fires an event

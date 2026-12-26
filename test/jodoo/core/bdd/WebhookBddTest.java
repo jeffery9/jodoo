@@ -2,6 +2,7 @@ package jodoo.core.bdd;
 
 import com.sun.net.httpserver.HttpServer;
 import jodoo.core.config.ServerConfig;
+import jodoo.core.http.ApiTokenService;
 import jodoo.core.http.JodooServer;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.http.RpcServer;
@@ -155,12 +156,20 @@ public class WebhookBddTest {
     private static HttpResponse<String> postWebhook(HttpClient http, String url, String body,
                                                      String signature, String timestamp,
                                                      String nonce) throws Exception {
+        return postWebhook(http, url, body, signature, timestamp, nonce, null);
+    }
+
+    private static HttpResponse<String> postWebhook(HttpClient http, String url, String body,
+                                                     String signature, String timestamp,
+                                                     String nonce,
+                                                     String authorization) throws Exception {
         HttpRequest.Builder b = HttpRequest.newBuilder(new URI(url))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body));
         if (signature != null) b.header("X-Jodoo-Signature", signature);
         if (timestamp != null) b.header("X-Jodoo-Timestamp", timestamp);
         if (nonce != null) b.header("X-Jodoo-Nonce", nonce);
+        if (authorization != null) b.header("Authorization", authorization);
         return http.send(b.build(), HttpResponse.BodyHandlers.ofString());
     }
 
@@ -343,7 +352,7 @@ public class WebhookBddTest {
         RpcServer rpc = new RpcServer(rt.mgr, rt.store,
                 new ModuleManager(rt.mgr, rt.store), true, true, true);
         JodooServer srv = new JodooServer(rpc, ServerConfig.defaults())
-                .withWebhookIngestor((id, body, signature, timestamp, nonce) -> {
+                .withWebhookIngestor((id, body, signature, timestamp, nonce, authorization) -> {
                     DeliveryReceipt receipt = rt.hooks.ingest(rt.root, id, body,
                             signature, timestamp, nonce);
                     return new RpcServer.Reply(200, Json.stringify(Map.of(
@@ -395,6 +404,54 @@ public class WebhookBddTest {
                 disabled.stop();
             }
         } finally {
+            srv.stop();
+        }
+    }
+
+    @Test("Given a signed endpoint and a JodooServer with the token opt-in enabled; when the same signed request is posted without, with a forged and with a valid bearer token; then only the valid token reaches the ingestor and neutralization still blocks it beforehand")
+    public void webhookRouteRequiresTokenIdentityWhenOptedIn() throws Exception {
+        jodoo.core.res.GroupService.sync(rt.root);
+        int group = BddSupport.resGroup(rt.root, "User", null);
+        int company = BddSupport.resCompany(rt.root, "Alpha",
+                BddSupport.resCurrency(rt.root, "USD", "$"));
+        int plain = BddSupport.resUser(rt.root, "plain", "Plain", company, List.of(group));
+        String secret = ApiTokenService.issue(rt.root, plain, "webhook-caller", "rpc",
+                Instant.parse("2030-01-01T00:00:00Z"));
+        List<MessageEnvelope> routed = new ArrayList<>();
+        rt.messages.addRouter((env, envelope) -> routed.add(envelope));
+        RpcServer rpc = new RpcServer(rt.mgr, rt.store,
+                new ModuleManager(rt.mgr, rt.store), true, true, true);
+        JodooServer srv = new JodooServer(rpc,
+                ServerConfig.builder().apiTokensEnabled(true).build())
+                .withWebhookIngestor((id, body, signature, timestamp, nonce, authorization) -> {
+                    DeliveryReceipt receipt = rt.hooks.ingest(rt.root, id, body,
+                            signature, timestamp, nonce);
+                    return new RpcServer.Reply(200, Json.stringify(Map.of(
+                            "status", receipt.status().name(), "channel", receipt.channel())));
+                });
+        int port = srv.start();
+        try {
+            HttpClient http = HttpClient.newHttpClient();
+            String url = "http://127.0.0.1:" + port + "/webhook/" + endpointA;
+            long now = Instant.now().getEpochSecond();
+            String body = Json.stringify(Map.of("id", "token-http-1", "from", "agent-token",
+                    "body", "Token alert", "idempotency_key", "token-nonce"));
+            String signature = sign(now + ".token-nonce." + body, SECRET);
+            String ts = String.valueOf(now);
+            eq(postWebhook(http, url, body, signature, ts, "token-nonce").statusCode(), 401);
+            eq(postWebhook(http, url, body, signature, ts, "token-nonce",
+                    ApiTokenService.bearer("f".repeat(64))).statusCode(), 401);
+            size(routed, 0);
+            eq(postWebhook(http, url, body, signature, ts, "token-nonce",
+                    ApiTokenService.bearer(secret)).statusCode(), 200);
+            size(routed, 1);
+            Neutralization.setConfigOverride(true);
+            eq(postWebhook(http, url, body, signature, ts, "token-nonce-2",
+                    ApiTokenService.bearer(secret)).statusCode(), 403);
+            Neutralization.setConfigOverride(null);
+            size(routed, 1);
+        } finally {
+            Neutralization.setConfigOverride(null);
             srv.stop();
         }
     }

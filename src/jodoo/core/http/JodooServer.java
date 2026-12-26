@@ -474,9 +474,21 @@ public final class JodooServer implements WorkerRole {
         if (timestamp == null || !timestamp.matches("[0-9]{1,18}")
                 || nonce == null || !nonce.matches("[A-Za-z0-9_.:-]{1,64}"))
             return badWebhook("invalid webhook replay headers");
+        String authorization = headers.getFirst("Authorization");
+        try { Neutralization.assertInboundAllowedConfig("message.webhook"); }
+        catch (Neutralization.NeutralizedException e) {
+            return new RpcServer.Reply(403, Json.stringify(Map.of("error", "neutralized")));
+        }
+        if (rpc.apiTokensEnabled()) {
+            Integer uid = rpc.authenticatedUid(null, authorization, "/webhook");
+            if (uid == null || uid < 0)
+                return new RpcServer.Reply(401, Json.stringify(
+                        Map.of("error", "authentication required")));
+        }
         try {
             return ingestor.ingest(Integer.parseInt(rawId), body,
-                    headers.getFirst("X-Jodoo-Signature"), Long.parseLong(timestamp), nonce);
+                    headers.getFirst("X-Jodoo-Signature"), Long.parseLong(timestamp),
+                    nonce, authorization);
         } catch (Neutralization.NeutralizedException e) {
             return new RpcServer.Reply(403, Json.stringify(Map.of("error", "neutralized")));
         } catch (IllegalArgumentException e) {
