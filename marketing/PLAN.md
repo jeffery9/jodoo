@@ -11,11 +11,11 @@
 - **Situation**: business platforms are moving toward agent-driven callers, but the dominant ERP core synthesizes model classes through a Python metaclass and interprets expressions at runtime. jodoo runs Odoo-style semantics on a pure JDK 17 runtime with zero third-party dependencies, composing declarative `ModelDef` contributions into generation-immutable `Registry` objects (`README.md` §1, `AGENTS.md` §1, `docs/ROADMAP.md` §0 line 17).
 - **Complication**: an architect cannot evaluate this from a feature list alone. The differentiator is structural — a machine-readable schema, ordered function layers, `Env`-owned transactions, identity-scoped ACL — while the product is a prototype with explicitly documented semantic boundaries and opt-in subsystems (`AGENTS.md` §5). Overstating maturity destroys credibility with this audience faster than understating features.
 - **Question**: which verifiable facts answer "can I depend on this, where does it stop, and what does it cost to adopt?"
-- **Answer**: lead with the outcome the customer can name, then weigh it against the first-priority evidence quartet — parallel and concurrent execution, the built-in agent runtime, horizontal cross-node scale, and extreme performance as the AI-era argument — each backed by its evidence chain and its boundary in the same breath. Publish benchmark fairness conditions next to every multiple, and keep the AI-era *vision* labelled as direction while the agent and concurrency *mechanisms* are presented as implemented, opt-in code (`docs/ROADMAP.md` §0 lines 21–28, `AGENTS.md` §5 line 181).
+- **Answer**: lead with the business outcome the customer can name and the product's seat on the client business value stream, then weigh it against the first-priority evidence quartet — parallel and concurrent execution, the built-in agent runtime, horizontal cross-node scale, and extreme performance as the AI-era argument — each backed by its evidence chain and its boundary in the same breath. Publish benchmark fairness conditions next to every multiple, and keep the AI-era *vision* labelled as direction while the agent and concurrency *mechanisms* are presented as implemented, opt-in code (`docs/ROADMAP.md` §0 lines 21–28, `AGENTS.md` §5 line 181).
 
-**Narrative spine**: the customer value stream is the headline — recognise a need, weigh the evidence, adopt, then receive the return. P1 remains the priority order for *evidence* inside those stations, not the order in which the story is told. Mechanisms are checkable detail behind an outcome, never the opening gesture. `marketing/DESIGN-PHILOSOPHY.md` defines the visual grammar of that spine.
+**Narrative spine**: the client's business value stream is the headline — business change -> rule and model -> run and integrate -> verified outcome -> feedback. jodoo's value proposition is its seat on that stream: compress the distance, risk and cost between a changing business rule and a verified operational outcome, with human, programmatic and agent callers inside one identity and transaction boundary. The product capability supply chain (capability definition -> generation publish -> callers -> business return) is the verifiable evidence layer behind that proposition, not the headline. P1 remains the priority order for assembling that evidence, not the order in which the story is told. Mechanisms are checkable detail behind an outcome, never the opening gesture.
 
-**The one big insight**: the repository already contains proof for all four first-priority themes (51 Gherkin specifications, 14 mechanism documents, a repeatable Odoo 19 comparison, a one-off concurrency microbenchmark), but that proof is scattered across mechanism documents and the public-facing numbers have drifted out of sync with the code. Fact reconciliation plus a single P1 evidence pack is the highest-return action, ahead of any new general-purpose asset — provided the evidence pack is hung on the value stream rather than presented as a technology showcase.
+**The one big insight**: the repository already contains proof for all four first-priority themes (51 Gherkin specifications, 14 mechanism documents, a repeatable Odoo 19 comparison, a one-off concurrency microbenchmark), but that proof is scattered across mechanism documents and the public-facing numbers have drifted out of sync with the code. Fact reconciliation plus a single P1 evidence pack is the highest-return action, ahead of any new general-purpose asset — provided the evidence pack is hung on the business value stream behind the value proposition, rather than presented as a technology showcase.
 
 ---
 
@@ -25,13 +25,13 @@
 | :--- | :--- |
 | Persona | Architect / Manager (CTO, PM, principal engineer) |
 | Decision criteria | Scalability, technical debt, integration surface, standards compliance, licence and exit cost |
-| Narrative spine | Value stream first: need -> evidence -> adoption -> return. Every asset opens with an outcome the customer can name, then shows the checkable evidence, then the mechanism |
+| Narrative spine | Client business value stream first: business change -> rule and model -> run and integrate -> verified outcome -> feedback. The product's seat and value proposition lead; the capability supply chain and its checkable evidence follow; mechanism comes last |
 | Narrative priority | **P1 (first priority)**: parallel / concurrent execution, built-in AI agent, horizontal cross-node scale, extreme performance and the AI-era argument. Everything else is P2 and follows P1. This is the priority of the evidence layer, not of the headline |
 | Narrative style | Structural; "why" before "how"; bottom line up front |
 | Density | High on architecture and evidence, low on superlatives; BLUF executive summary then layered detail |
 | Emotional saturation | 5% for technical briefs, 40% for the pitch/positioning note |
 | Visual language | Component hierarchies, layered architecture and deployment topology in plain ASCII (no Mermaid) |
-| Forbidden | Roadmap items as shipped features, unqualified performance multiples, "production-ready", "drop-in Odoo replacement", "AI-native" without the roadmap qualifier, "distributed transactions", "agent enabled by default", mechanism names as headlines, technology-showcase openings |
+| Forbidden | Roadmap items as shipped features, unqualified performance multiples, "production-ready", "drop-in Odoo replacement", "AI-native" without the roadmap qualifier, "distributed transactions", "agent enabled by default", mechanism names as headlines, technology-showcase openings, the buyer evaluation journey presented as the value stream, the internal technical pipeline presented as the headline |
 
 **Terminology**: follows `docs/LAYER-MODEL-MEMO.md`, the single layer contract. One host Node (physical) runs many VMs; one VM runs many JVM processes; one JVM runs many database ENVs. ENV — the `DatabaseManager.Holder` per database — is the basic unit of distribution and horizontal scaling; `jodoo.core.orm.Env` is the transaction/request context inside it. `registry.nodeId` identifies a JVM-level sync node, not a host Node. "Cross-node" therefore means across ENVs/nodes, whether on virtual machines or physical hosts, including several JVMs on one host (`docs/REGISTRY-SYNC.md:98-109`). Convergence is `RegistrySync` over one shared `Store` with optional `pg_notify`; `RegistryJournal.publish` is serialized per JVM and cross-process atomicity is bounded by the `Store` backend (`AGENTS.md` §5 line 175).
 
@@ -41,9 +41,9 @@ Feature-to-benefit mapping is mandatory for every asset: each technical claim mu
 
 ## 3. Message house
 
-**Core statement**: shorten the path from a changing business rule to a verified operational outcome — a pure JDK 17 substrate whose schema stays readable at runtime, whose human and programmatic callers share one `Env` and ACL, and whose claims can be re-run rather than taken on trust (`README.md` §1, `docs/ROADMAP.md` §0 lines 21–28).
+**Core statement (headline)**: shorten the path from a changing business rule to a verified operational outcome — a pure JDK 17 substrate whose schema stays readable at runtime, whose human and programmatic callers share one `Env` and ACL, and whose claims can be re-run rather than taken on trust (`README.md` §1, `docs/ROADMAP.md` §0 lines 21–28).
 
-The table below is the **evidence layer** that backs each value-stream station, not the headline. P1 marks which evidence is assembled first; the six AI-era *pillars* remain a positioning direction, not a shipped guarantee, while the concurrency, agent and cross-node *mechanisms* are implemented and opt-in (`AGENTS.md` §5 line 181).
+The table below is the **evidence layer** of the product capability supply chain that backs the value proposition at each business value stream station, not the headline. P1 marks which evidence is assembled first; the six AI-era *pillars* remain a positioning direction, not a shipped guarantee, while the concurrency, agent and cross-node *mechanisms* are implemented and opt-in (`AGENTS.md` §5 line 181).
 
 | Priority | Pillar | Verified mechanism | Architect benefit | Evidence |
 | :--- | :--- | :--- | :--- | :--- |
@@ -66,7 +66,7 @@ Every published number or capability claim resolves to a row here. If the row is
 | :--- | :--- | :--- |
 | Pure JDK 17, `java.*` + `com.sun.net.httpserver` only; no generated model classes, no per-model DDL | `README.md` §1, `AGENTS.md` §1, §3 invariant 1/5 | Verified |
 | Current baseline: 831 Java PASS / 119 JS PASS / 0 FAIL; 167 production sources under `src/` + 7 under `addons/`; 51 `.feature`; 107 test sources; 14 mechanism documents | `docs/ROADMAP.md` §0 line 11; corroborated by 51 files in `features/` and the `agent/`, `bus/`, `geo/`, `iiot/`, `message/` packages | Verified by document and file count; re-run `./run-tests.sh` at publication |
-| Conflicting baseline: 598 Java / 51 JS / 101 classes / 25 `.feature` | `README.md:35`, `AGENTS.md:9`, `AGENTS.md:95`, `skills/jodoo-addon-dev-assistant/references/tdd-and-gates.md:12`, `marketing/jodoo-features.html:304` | **Conflict — stale.** Prioritize current source state and `docs/ROADMAP.md` §0; reconcile all five locations before any publication |
+| Conflicting baseline: 598 Java / 51 JS / 101 classes / 25 `.feature` | `README.md:35`, `AGENTS.md:9`, `AGENTS.md:95`, `skills/jodoo-addon-dev-assistant/references/tdd-and-gates.md:12` | **Conflict — stale.** Prioritize current source state and `docs/ROADMAP.md` §0; reconcile all four locations before any publication |
 | Older baseline: 462 PASS | `docs/SERVER-AND-WORKER.md:116`, `docs/CONFIGURATION.md:149`, `docs/REGISTRY-SYNC.md:140`, `docs/CONCURRENCY-AND-SCALING.md:106`, `docs/ACCESS-CONTROL.md:82` | **Conflict — stale.** Fix or footnote in the evaluation pack |
 | Fair-DB benchmark: 8 of 8 operations at >=10x (11.90x–32.79x, geometric mean 15.70x), jodoo `synchronous_commit=off` vs Odoo 19 default `on`; equal durable commit caps single-row insert/delete at 2.28–3.67x while reads and batch writes reach 9–30x | `docs/ROADMAP.md` §0 line 13, `docs/BENCHMARK.md`, `scripts/bench_vs_odoo.py` | Verified **with conditions**; never quote a multiple without the durability setting and environment |
 | One-off microbenchmark: 20,980 RPS default dispatch, 21,367 RPS `directDispatch`, ~95,000 RPS in-process; HTTP transport is the ceiling | `docs/CONCURRENCY-AND-SCALING.md` §4/§6 | Verified **with one-off microbenchmark qualification**; not a production commitment |
@@ -81,29 +81,28 @@ Every published number or capability claim resolves to a row here. If the row is
 | AGPL-3.0 for core and bundled addons; CLA with `git commit -s` for contributors | `README.md` §6, `LICENSE`, `CLA.md`, `CONTRIBUTING.md` | Verified; required in any adoption or procurement discussion |
 | "No server-side onchange pipeline" vs R24 "server-side onchange, default_get and naming RPCs" | `AGENTS.md` §5 line 183 vs `docs/ROADMAP.md` line 97 | **Conflict — reconcile** against `src/jodoo/core/web/OnchangeService.java` and `RpcServer.java` before writing the RPC surface reference |
 
-**Existing visual assets** (all under `marketing/`): `marketing/jodoo-features.html` (six capability cells, English, 960x1440 printable plate), `marketing/DESIGN-PHILOSOPHY.md` (movement "Laminated Ledger"), and a 1920x2880 PNG screenshot of the capability plate held outside the repository in the system download directory. Only the capability plate is suitable for the evaluation pack, and its footer currently carries the stale 598/51/25 baseline.
+**Visual assets**: none. The logo / visual-design task was cancelled and its materials removed (`jodoo-logo.svg`, `jodoo-logo-options.svg`, `DESIGN-PHILOSOPHY.md`, `jodoo-features.html`); `marketing/` now holds only this plan. No visual asset ships with the evaluation pack until a future design pass is commissioned.
 
 ---
 
 ## 5. Material inventory (MECE by buyer question)
 
-The four groups sit on one value stream; each asset must name its station before its mechanism:
+The material groups support one client business value stream; each asset must name the station it serves and the product's value proposition there before its mechanism:
 
 ```
-NEED            EVIDENCE              ADOPTION            RETURN
-Group D/A       Group B               Group C             Group B/D
-recognise  ->   weigh and verify  ->  adopt and extend ->  named outcome
-                [P1 evidence layer: performance, agent, cross-node, benchmark]
+CLIENT VALUE STREAM   business change -> rule & model -> run & integrate -> verified outcome -> feedback
+                                        [ jodoo's seat: compress distance, risk, cost ]
+CAPABILITY SUPPLY     definition -> generation publish -> callers (human / program / agent) -> business return
+                      [ P1 evidence: performance, agent, cross-node, benchmark ]
 ```
 
-`marketing/DESIGN-PHILOSOPHY.md` fixes the visual grammar of this spine; the inventory below fixes the content.
+The inventory below fixes the content.
 
 Group A — **"What is this?"** (foundation, internal, prerequisite for all other assets)
 
 | Asset | Form | Primary evidence | Gate |
 | :--- | :--- | :--- | :--- |
 | Message house + fact ledger | This plan, §3–§4 | `AGENTS.md`, `docs/ROADMAP.md` §0 | Conflicts resolved |
-| Brand/visual tokens | Short note deriving colours, type roles and plate grammar | `marketing/DESIGN-PHILOSOPHY.md`, `marketing/jodoo-features.html` | Consistent with capability plate; value stream is the headline |
 | Layer terminology contract | Deployment layer model and usage rules | `docs/LAYER-MODEL-MEMO.md` (registered in `docs/README.md` §2) | Used for every cross-node and ENV claim |
 
 Group B — **"Is the architecture sound?"** (evaluation, external, CTO-facing)
@@ -134,7 +133,6 @@ Group D — **"Where do I encounter it?"** (distribution, last, reuses B and C)
 | Asset | Form | Primary evidence | Gate |
 | :--- | :--- | :--- | :--- |
 | README rewrite (first 40 lines) | Positioning, verified baseline, quickstart link, boundaries link | §4 fact ledger | `./run-tests.sh` PASS recorded |
-| Capability plate | Existing `marketing/jodoo-features.html` + PNG export; recast its six cells as value-stream stations naming customer outcomes, with mechanisms and data demoted to evidence ticks | `marketing/DESIGN-PHILOSOPHY.md`, §3 evidence layer, §4 ledger | Footer baseline corrected; no mechanism names as headlines |
 | Release announcement | Short technical announcement to developer/architect channels | Group B brief | Links to benchmark note and risk FAQ |
 
 ---
@@ -144,9 +142,8 @@ Group D — **"Where do I encounter it?"** (distribution, last, reuses B and C)
 ```
 Phase 0  FACT INTEGRITY
          run-tests.sh | reconcile 598/462/831 baselines | resolve onchange conflict
-         |             fix marketing/jodoo-features.html footer
          v
-Phase 1  FOUNDATION      message house + fact ledger + brand tokens
+Phase 1  FOUNDATION      message house + fact ledger
          |
          v
 Phase 2  EVALUATION      [P1] performance/concurrency brief, agent runtime note,
@@ -156,10 +153,10 @@ Phase 2  EVALUATION      [P1] performance/concurrency brief, agent runtime note,
 Phase 3  ADOPTION        quickstart -> [P1] deployment topology -> addon/RPC reference
          |
          v
-Phase 4  DISTRIBUTION    README rewrite -> capability plate -> announcement
+Phase 4  DISTRIBUTION    README rewrite -> announcement
 ```
 
-Dependent work stays sequential: no distribution asset ships before the fact ledger and the risk FAQ are stable, and P1 assets ship before P2 assets inside a phase. Independent P1 assets can be produced in parallel.
+Dependent work stays sequential: no distribution asset ships before the fact ledger and the risk FAQ are stable, and P1 assets ship before P2 assets inside a phase. Independent P1 assets can be produced in parallel. Phase names describe the production sequence of assets, not stations of the client business value stream.
 
 ---
 
@@ -179,7 +176,6 @@ The FDE uses this plan as the single source of truth. No customer-facing claim i
 | Customer-specific extension | Addon scaffold and static verifier | `skills/jodoo-addon-dev-assistant/scripts/scaffold_addon.sh`, `verify_addon.sh`, `SKILL.md` §Scripts | Build the evaluation model in the same layout; `verify_addon.sh` is static checking, not a substitute for `./run-tests.sh` |
 | Fair comparison | Repeatable Odoo 19 benchmark with disclosed conditions | `scripts/bench_vs_odoo.py`, `docs/BENCHMARK.md`, `docs/ROADMAP.md` §0 line 13 | Run only with `synchronous_commit` and environment stated; destroy temporary containers, networks and volumes after the trial |
 | Honest limits | Boundaries and risk FAQ, licence note | `AGENTS.md` §5, `LICENSE`, `CLA.md`, Group B of §5 | Answer "where does it stop" and "what does adoption cost" |
-| Visual opener | Six-cell capability plate | `marketing/jodoo-features.html` | One-page architecture conversation starter; footer baseline must be corrected first |
 
 ### 7.2 On-site run path
 
@@ -199,13 +195,13 @@ The FDE uses this plan as the single source of truth. No customer-facing claim i
 
 Step 2 is where the customer is won: name the outcome first, then show observable behaviour tied to `features/*.feature`, not mechanism slides. Step 4 is mandatory even when the customer does not ask.
 
-**P1 demo order** (priority of the evidence layer, presented as successive value-stream stations rather than a technology tour): (1) parallel / concurrent path — `ParallelMethods` adaptive shard dispatch under a bounded harness, with the one-off RPS qualification and the transaction-ownership rule; (2) built-in agent — enable `ai.enabled`, run an allowlisted `ToolRegistry` call on the caller's `Env`, disclose the `ai.enabled=false` default; (3) cross-node — two nodes on separate virtual or physical hosts sharing one `Store`, publish a `Registry` generation and show convergence via `pg_notify` or `/admin registry_sync_now`; (4) performance and AI-era wrap-up from the benchmark note with conditions. Every step shows its enabling flag and its §3 boundary, and no step claims distributed transactions.
+**P1 demo order** (priority of the evidence layer; each item is shown as checkable evidence for a business value stream station, not as a technology tour): (1) parallel / concurrent path — `ParallelMethods` adaptive shard dispatch under a bounded harness, with the one-off RPS qualification and the transaction-ownership rule; (2) built-in agent — enable `ai.enabled`, run an allowlisted `ToolRegistry` call on the caller's `Env`, disclose the `ai.enabled=false` default; (3) cross-node — two nodes on separate virtual or physical hosts sharing one `Store`, publish a `Registry` generation and show convergence via `pg_notify` or `/admin registry_sync_now`; (4) performance and AI-era wrap-up from the benchmark note with conditions. Every step shows its enabling flag and its §3 boundary, and no step claims distributed transactions.
 
 ### 7.3 Gaps to close before FDE deployment
 
 | Gap | Why it blocks the PoC | Closing artifact |
 | :--- | :--- | :--- |
-| Conflicting baselines across `README.md`, `AGENTS.md`, five mechanism docs and the poster footer | A customer who checks the repo sees inconsistent numbers | Phase 0 reconciliation |
+| Conflicting baselines across `README.md`, `AGENTS.md` and five mechanism docs | A customer who checks the repo sees inconsistent numbers | Phase 0 reconciliation |
 | onchange conflict (`AGENTS.md` §5 line 183 vs `docs/ROADMAP.md` line 97) | Ambiguity while demonstrating the RPC surface | Group C addon/RPC surface reference |
 | No single PoC runbook encoding §7.2 | Each FDE improvises the sequence and skips disclosure | New Group C asset: PoC runbook (planning only) |
 | No disclosure-ready limits/licence one-pager | Trust risk when opt-in defaults surface mid-demo | Group B boundaries and risk FAQ |
@@ -250,7 +246,7 @@ An asset ships only if all checks pass:
 7. **Conventions**: English only, repo-root-relative paths with line numbers for evidence, glossary terms exact, `./run-tests.sh` PASS after any production change (`docs/README.md` §5).
 8. **FDE readiness**: the assets an FDE needs for §7.2 steps 0–4 exist, opt-in flags are shown, and the §7.3 gaps are closed or explicitly accepted before an on-site evaluation.
 9. **P1 coverage**: every P1 theme (parallel/concurrent execution, built-in agent, cross-node scale, extreme performance / AI-era) has a verified mechanism, at least one evidence path, and its boundary in the asset; P1 assets are complete before P2 assets in the same phase.
-10. **Value stream primacy**: the asset states its station on the value stream and one customer-nameable outcome before any mechanism; P1 facts appear as checkable evidence behind that outcome; layer claims follow `docs/LAYER-MODEL-MEMO.md`.
+10. **Value stream primacy**: the asset states its station on the client business value stream, the product's value proposition at that station and one customer-nameable outcome before any mechanism; capability supply chain and P1 facts appear only as checkable evidence behind that outcome; the buyer evaluation journey and the internal technical pipeline are never presented as the value stream; layer claims follow `docs/LAYER-MODEL-MEMO.md`.
 
 ---
 
@@ -259,5 +255,3 @@ An asset ships only if all checks pass:
 Direct evidence (code, specifications, scripts): `src/jodoo/core/` (notably `meta/Registry.java`, `meta/RegistryManager.java`, `orm/Env.java`, `orm/ParallelMethods.java`, `http/RpcServer.java`, `web/OnchangeService.java`, `web/WebApp.java`, `agent/`, `bus/`), `features/*.feature`, `test/jodoo/core/`, `scripts/bench_vs_odoo.py`, `run-tests.sh`, `run-js-tests.sh`, `run-server.sh`, `host/JodooServerMain.java`, `jodoo.properties.example`, `addons/todo/`, `skills/jodoo-addon-dev-assistant/scripts/`, `LICENSE`, `CLA.md`.
 
 Supportive evidence (documents): `README.md`, `AGENTS.md` §1/§3/§5, `docs/README.md` §2/§5, `docs/ARCHITECTURE.md`, `docs/ORM-SEMANTICS.md`, `docs/META-MODEL.md`, `docs/ACCESS-CONTROL.md`, `docs/SERVER-AND-WORKER.md`, `docs/CONCURRENCY-AND-SCALING.md`, `docs/REGISTRY-SYNC.md`, `docs/WEB-ADDON.md`, `docs/TODO-ADDON.md`, `docs/BENCHMARK.md`, `docs/ROADMAP.md` §0, `docs/LAYER-MODEL-MEMO.md`, `skills/jodoo-addon-dev-assistant/SKILL.md` §Scripts, `CONTRIBUTING.md`.
-
-Visual assets: `marketing/jodoo-features.html`, `marketing/DESIGN-PHILOSOPHY.md`.
