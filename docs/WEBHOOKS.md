@@ -45,10 +45,10 @@ R41 adds record-driven webhook endpoints on top of the R33 message channels. No 
 
 ## 6. Known boundaries
 
-- The endpoint URL allowlist is loopback-only. R31 config secret resolution, at-rest AES-GCM/HMAC protection beyond R35 masking, and redirect/private-network egress checks for remote hosts are not implemented.
+- The endpoint URL allowlist is loopback-only. `env:` config secret resolution is implemented, but at-rest AES-GCM/HMAC protection beyond R35 masking and redirect/private-network egress checks for remote hosts are not implemented.
 - The HTTP route needs a composed `WebhookIngestor`; the host does not yet reconstruct channels from persisted `webhook.endpoint` records (generation-pinned registration). There is no ORM-write / `base.automation` / bus event source; `fire` remains a programmatic entry point.
 - Signing secrets live in the service's in-process map plus the masked `webhook.endpoint.secret` field; endpoint `scope` is an exact fan-out filter, not an R42 token scope, and there is no at-rest protection beyond R35 masking.
 
 ## 7. Verification
 
-`features/webhook.feature` defines 9 Gherkin scenarios in 1:1 correspondence with `test/jodoo/core/bdd/WebhookBddTest.java`, registered in `TestSuite.CLASSES`: allowlisted registration and secret-free descriptors, event fan-out with independent receipts and audit, inbound replay window and signature fail-closed (including nonce non-consumption), neutralization and hostile-input rejection, bounded retry/backoff with per-attempt audit, HTTP ingress signature/replay headers with token identity, secret rotation and scope bounds, and caller-ACL enforcement. Tests use loopback `HttpServer` receivers only; full gate: `./run-tests.sh` → **940 Java / 139 JS PASS**.
+`features/webhook.feature` defines 10 Gherkin scenarios in 1:1 correspondence with `test/jodoo/core/bdd/WebhookBddTest.java`, registered in `TestSuite.CLASSES`: allowlisted registration and secret-free descriptors, event fan-out with independent receipts and audit, inbound replay window and signature fail-closed (including nonce non-consumption), neutralization and hostile-input rejection, bounded retry/backoff with per-attempt audit, HTTP ingress signature/replay headers with token identity, secret rotation, config-source secret resolution and scope bounds, and caller-ACL enforcement. Tests use loopback `HttpServer` receivers only; full gate: `./run-tests.sh` → **941 Java / 139 JS PASS**.

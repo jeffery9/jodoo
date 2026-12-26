@@ -12,6 +12,7 @@ import jodoo.core.message.DeliveryReceipt;
 import jodoo.core.message.MessageEnvelope;
 import jodoo.core.message.MessageService;
 import jodoo.core.message.WebhookDefs;
+import jodoo.core.message.WebhookSecretResolver;
 import jodoo.core.message.WebhookService;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.RegistryManager;
@@ -497,6 +498,42 @@ public class WebhookBddTest {
                 sign(now + ".rot-nonce." + body, rotated), now, "rot-nonce").status(),
                 DeliveryReceipt.Status.RECEIVED);
         eq(rt.hooks.rotate(rt.root, 999, "another-secret"), Boolean.FALSE);
+    }
+
+    @Test("Given an endpoint declared with an env secret reference and an injectable lookup; when the secret is resolved, rotated and hostile references are rejected; then signing uses only resolved values and descriptors and diagnostics stay credential-free")
+    public void webhookSecretsResolveFromConfigSources() throws Exception {
+        String resolved = "webhook-secret-env";
+        WebhookService hooks = new WebhookService(rt.messages,
+                new WebhookSecretResolver(name -> "JODOO_WEBHOOK_TEST".equals(name)
+                        ? resolved : null));
+        Map<String, Object> vals = endpoint("/a", "env:JODOO_WEBHOOK_TEST",
+                "config.secret", null, null, true);
+        int id = hooks.register(rt.root, vals);
+        eq(rt.root.read(WebhookDefs.ENDPOINT, id, "secret"), resolved);
+        size(hooks.fire(rt.root, "config.secret", "sale.order", "A", "B", "evt-env"), 1);
+        eq(receiver.signatures.get(receiver.signatures.size() - 1),
+                sign(receiver.signedBodies.get(receiver.signedBodies.size() - 1), resolved));
+        isFalse(String.valueOf(hooks.describe()).contains(resolved),
+                String.valueOf(hooks.describe()));
+        isFalse(String.valueOf(deliveries(rt)).contains(resolved),
+                String.valueOf(deliveries(rt)));
+
+        for (String hostile : List.of("env:", "env:unset", "env:BAD;RM", "env:JODOO_UNSET",
+                "file:/etc/passwd", " ", "x".repeat(257))) {
+            Map<String, Object> bad = endpoint("/a", hostile, "config.secret",
+                    null, null, true);
+            throwsOf(IllegalArgumentException.class, () -> hooks.register(rt.root, bad));
+        }
+        eq(rt.root.searchRead(WebhookDefs.ENDPOINT, List.of(), List.of("id")).size(), 3);
+
+        String rotated = "webhook-secret-inline";
+        isTrue(hooks.rotate(rt.root, id, rotated), "endpoint was registered");
+        size(hooks.fire(rt.root, "config.secret", "sale.order", "A", "B", "evt-env-2"), 1);
+        eq(receiver.signatures.get(receiver.signatures.size() - 1),
+                sign(receiver.signedBodies.get(receiver.signedBodies.size() - 1), rotated));
+        throwsOf(IllegalArgumentException.class,
+                () -> hooks.rotate(rt.root, id, "env:JODOO_UNSET"));
+        eq(rt.root.read(WebhookDefs.ENDPOINT, id, "secret"), rotated);
     }
 
     @Test("Given an endpoint registry with access control attached; when a restricted user registers an endpoint or fires an event; then both operations are denied without creating endpoint or delivery rows")

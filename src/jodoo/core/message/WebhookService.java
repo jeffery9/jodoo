@@ -32,13 +32,20 @@ public final class WebhookService {
     private static final int MAX_SEEN_NONCES = 4096;
 
     private final MessageService messages;
+    private final WebhookSecretResolver secretsResolver;
     private final Map<String, HttpGatewayChannel> channels = new LinkedHashMap<>();
     private final Map<String, String> secrets = new LinkedHashMap<>();
     private final LinkedHashSet<String> seenNonces = new LinkedHashSet<>();
 
     public WebhookService(MessageService messages) {
+        this(messages, new WebhookSecretResolver());
+    }
+
+    public WebhookService(MessageService messages, WebhookSecretResolver secretsResolver) {
         if (messages == null) throw new IllegalArgumentException("MessageService is required");
+        if (secretsResolver == null) throw new IllegalArgumentException("secret resolver is required");
         this.messages = messages;
+        this.secretsResolver = secretsResolver;
     }
 
     /** Creates one endpoint record and registers its signed channel. Returns the record id. */
@@ -46,7 +53,7 @@ public final class WebhookService {
         if (env == null || vals == null) throw new IllegalArgumentException("env and values are required");
         String name = text(vals.get("name"));
         String url = text(vals.get("url"));
-        String secret = text(vals.get("secret"));
+        String secret = secretsResolver.resolve(text(vals.get("secret")));
         String event = text(vals.get("event"));
         String model = text(vals.get("model_name"));
         String scope = text(vals.get("scope"));
@@ -165,8 +172,7 @@ public final class WebhookService {
     /** Replaces an endpoint's signing secret and its channel; false for an unknown endpoint. */
     public synchronized boolean rotate(Env env, int id, String newSecret) throws Exception {
         if (env == null || id <= 0) return false;
-        if (newSecret == null || newSecret.isBlank() || newSecret.length() > 256)
-            throw new IllegalArgumentException("webhook secret is required");
+        String resolved = secretsResolver.resolve(newSecret);
         Map<String, Object> row = first(env, WebhookDefs.ENDPOINT, id);
         if (row == null) return false;
         String url = text(row.get("url"));
@@ -174,13 +180,13 @@ public final class WebhookService {
         String channelId = "webhook." + id;
         String signatureId = text(row.get("signature_id"));
         HttpGatewayChannel channel = new HttpGatewayChannel(channelId, "webhook", url,
-                newSecret, null, signatureId == null ? Map.of()
+                resolved, null, signatureId == null ? Map.of()
                         : Map.of("X-Jodoo-Signature-Id", signatureId), 2_000);
-        env.write(WebhookDefs.ENDPOINT, List.of(id), Map.of("secret", newSecret));
+        env.write(WebhookDefs.ENDPOINT, List.of(id), Map.of("secret", resolved));
         messages.unregister(channelId);
         messages.register(channel);
         channels.put(channelId, channel);
-        secrets.put(channelId, newSecret);
+        secrets.put(channelId, resolved);
         return true;
     }
 

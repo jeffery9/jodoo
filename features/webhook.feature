@@ -52,6 +52,11 @@ Feature: Declarative webhook endpoints
     When its secret is rotated and events fire with matching and mismatching scopes
     Then only the new secret signs deliveries and verifies ingress, and only the matching scope fans out
 
+  Scenario: Endpoint secrets resolve from config sources without leaking into descriptors
+    Given an endpoint declared with an env secret reference and an injectable lookup
+    When the secret is resolved, rotated and hostile references are rejected
+    Then signing uses only resolved values and descriptors and diagnostics stay credential-free
+
   Scenario: Webhook writes follow the caller's ACL
     Given an endpoint registry with access control attached
     When a restricted user registers an endpoint or fires an event
