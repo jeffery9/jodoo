@@ -39,12 +39,16 @@ R41 adds record-driven webhook endpoints on top of the R33 message channels. No 
 2. A 300-second timestamp window and a `[A-Za-z0-9_.:-]{1,64}` nonce that must equal the body's `idempotency_key`.
 3. A bounded `LinkedHashSet` of at most 4096 `channel:timestamp:nonce` keys; replays and stale timestamps are rejected. A nonce is recorded only after signature verification succeeds, so a forged request cannot consume it.
 
-## 5. Known boundaries
+## 5. HTTP ingress
+
+`http.WebhookIngestor` is a functional SPI so `http` does not import `message`: `JodooServer.withWebhookIngestor` attaches an opt-in composer and `serve` routes `POST /webhook/<endpointId>` through it. The route returns 404 until an ingestor is attached, accepts only a 1–9 digit id, `X-Jodoo-Timestamp` (bounded decimal), `X-Jodoo-Nonce` (`[A-Za-z0-9_.:-]{1,64}`) and the `X-Jodoo-Signature` header, and maps ingest failures to bounded JSON 400 responses, R34 neutralization to 403, and non-POST methods to 405. The composed ingestor calls `WebhookService.ingest`, so the replay window, constant-time verification, `MessageService` routing and R34 gates are the same as the programmatic path.
+
+## 6. Known boundaries
 
 - The endpoint URL allowlist is loopback-only. Rotation, config secret resolution and redirect/private-network egress checks for remote hosts are not implemented.
-- There is no HTTP route for inbound webhooks, no ORM-write / `base.automation` / bus event source, no generation-pinned registration and no R42 token identity for machine callers. `fire` and `ingest` are programmatic entry points.
+- The HTTP route needs a composed `WebhookIngestor`; the host does not yet reconstruct channels from persisted `webhook.endpoint` records (generation-pinned registration). There is no ORM-write / `base.automation` / bus event source and no R42 token identity for machine callers; `fire` remains a programmatic entry point.
 - Signing secrets live in the service's in-process map plus the masked `webhook.endpoint.secret` field; there is no per-endpoint secret scope or at-rest protection beyond R35 masking.
 
-## 6. Verification
+## 7. Verification
 
-`features/webhook.feature` defines 6 Gherkin scenarios in 1:1 correspondence with `test/jodoo/core/bdd/WebhookBddTest.java`, registered in `TestSuite.CLASSES`: allowlisted registration and secret-free descriptors, event fan-out with independent receipts and audit, inbound replay window and signature fail-closed (including nonce non-consumption), neutralization and hostile-input rejection, bounded retry/backoff with per-attempt audit, and caller-ACL enforcement. Tests use loopback `HttpServer` receivers only; full gate: `./run-tests.sh` → **933 Java / 139 JS PASS**.
+`features/webhook.feature` defines 7 Gherkin scenarios in 1:1 correspondence with `test/jodoo/core/bdd/WebhookBddTest.java`, registered in `TestSuite.CLASSES`: allowlisted registration and secret-free descriptors, event fan-out with independent receipts and audit, inbound replay window and signature fail-closed (including nonce non-consumption), neutralization and hostile-input rejection, bounded retry/backoff with per-attempt audit, HTTP ingress signature/replay headers, and caller-ACL enforcement. Tests use loopback `HttpServer` receivers only; full gate: `./run-tests.sh` → **938 Java / 139 JS PASS**.

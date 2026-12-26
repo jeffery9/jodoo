@@ -37,6 +37,11 @@ Feature: Declarative webhook endpoints
     When the event fires with hostile retry declarations and then with valid ones
     Then hostile policies are rejected and each bounded attempt produces its own audit row
 
+  Scenario: An HTTP webhook route verifies signatures and replay headers
+    Given a real JodooServer with an opt-in webhook ingestor and a signed endpoint
+    When signed, replayed, forged and hostile HTTP requests are posted to the webhook route
+    Then only the first valid request routes, every rejection is a bounded JSON error and the disabled route stays closed
+
   Scenario: Webhook writes follow the caller's ACL
     Given an endpoint registry with access control attached
     When a restricted user registers an endpoint or fires an event

@@ -1,7 +1,10 @@
 package jodoo.core.bdd;
 
 import com.sun.net.httpserver.HttpServer;
+import jodoo.core.config.ServerConfig;
+import jodoo.core.http.JodooServer;
 import jodoo.core.http.RegistryPresets;
+import jodoo.core.http.RpcServer;
 import jodoo.core.integration.Neutralization;
 import jodoo.core.ir.AclService;
 import jodoo.core.message.DeliveryReceipt;
@@ -11,6 +14,7 @@ import jodoo.core.message.WebhookDefs;
 import jodoo.core.message.WebhookService;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.RegistryManager;
+import jodoo.core.module.ModuleManager;
 import jodoo.core.orm.AccessError;
 import jodoo.core.orm.Env;
 import jodoo.core.store.Json;
@@ -24,6 +28,10 @@ import jodoo.core.test.Test;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -142,6 +150,18 @@ public class WebhookBddTest {
 
     private static List<Map<String, Object>> deliveries(Runtime r) {
         return r.root.searchRead(WebhookDefs.DELIVERY, List.of(), List.of());
+    }
+
+    private static HttpResponse<String> postWebhook(HttpClient http, String url, String body,
+                                                     String signature, String timestamp,
+                                                     String nonce) throws Exception {
+        HttpRequest.Builder b = HttpRequest.newBuilder(new URI(url))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body));
+        if (signature != null) b.header("X-Jodoo-Signature", signature);
+        if (timestamp != null) b.header("X-Jodoo-Timestamp", timestamp);
+        if (nonce != null) b.header("X-Jodoo-Nonce", nonce);
+        return http.send(b.build(), HttpResponse.BodyHandlers.ofString());
     }
 
     @Test("Given an Env-backed webhook registry and a loopback HTTP receiver; when I register a signed endpoint and hostile endpoint declarations; then only the loopback allowlisted endpoint is registered and descriptors and ordinary reads never expose the signing secret")
@@ -314,6 +334,69 @@ public class WebhookBddTest {
         eq(failed.get(0).status(), DeliveryReceipt.Status.FAILED);
         eq(receiver.retryCalls.get() - before, 2);
         eq(deliveries(rt).size(), 5);
+    }
+
+    @Test("Given a real JodooServer with an opt-in webhook ingestor and a signed endpoint; when signed, replayed, forged and hostile HTTP requests are posted to the webhook route; then only the first valid request routes, every rejection is a bounded JSON error and the disabled route stays closed")
+    public void httpWebhookRouteVerifiesSignaturesAndReplay() throws Exception {
+        List<MessageEnvelope> routed = new ArrayList<>();
+        rt.messages.addRouter((env, envelope) -> routed.add(envelope));
+        RpcServer rpc = new RpcServer(rt.mgr, rt.store,
+                new ModuleManager(rt.mgr, rt.store), true, true, true);
+        JodooServer srv = new JodooServer(rpc, ServerConfig.defaults())
+                .withWebhookIngestor((id, body, signature, timestamp, nonce) -> {
+                    DeliveryReceipt receipt = rt.hooks.ingest(rt.root, id, body,
+                            signature, timestamp, nonce);
+                    return new RpcServer.Reply(200, Json.stringify(Map.of(
+                            "status", receipt.status().name(), "channel", receipt.channel())));
+                });
+        int port = srv.start();
+        try {
+            HttpClient http = HttpClient.newHttpClient();
+            String base = "http://127.0.0.1:" + port + "/webhook/" + endpointA;
+            long now = Instant.now().getEpochSecond();
+            String body = Json.stringify(Map.of("id", "http-1", "from", "agent-http",
+                    "body", "HTTP alert", "idempotency_key", "http-nonce"));
+            String signature = sign(now + ".http-nonce." + body, SECRET);
+            HttpResponse<String> ok = postWebhook(http, base, body, signature,
+                    String.valueOf(now), "http-nonce");
+            eq(ok.statusCode(), 200);
+            isTrue(ok.body().contains("RECEIVED"), ok.body());
+            size(routed, 1);
+            eq(routed.get(0).body(), "HTTP alert");
+
+            HttpResponse<String> replay = postWebhook(http, base, body, signature,
+                    String.valueOf(now), "http-nonce");
+            eq(replay.statusCode(), 400);
+            isFalse(replay.body().contains(SECRET), replay.body());
+            eq(postWebhook(http, base, body, "bad-signature",
+                    String.valueOf(now), "http-nonce-2").statusCode(), 400);
+            eq(postWebhook(http, base, body, signature,
+                    String.valueOf(now - 301), "http-nonce-3").statusCode(), 400);
+            eq(postWebhook(http, base, body, signature, null, "http-nonce-4").statusCode(), 400);
+            eq(postWebhook(http, "http://127.0.0.1:" + port + "/webhook/not-a-number",
+                    body, signature, String.valueOf(now), "http-nonce-5").statusCode(), 400);
+            eq(postWebhook(http, "http://127.0.0.1:" + port + "/webhook/999",
+                    body, signature, String.valueOf(now), "http-nonce-6").statusCode(), 400);
+            size(routed, 1);
+
+            Neutralization.setConfigOverride(true);
+            eq(postWebhook(http, base, body, signature,
+                    String.valueOf(now), "http-nonce-7").statusCode(), 403);
+            Neutralization.setConfigOverride(null);
+            size(routed, 1);
+
+            JodooServer disabled = new JodooServer(rpc, ServerConfig.defaults());
+            int disabledPort = disabled.start();
+            try {
+                eq(postWebhook(http, "http://127.0.0.1:" + disabledPort + "/webhook/"
+                        + endpointA, body, signature, String.valueOf(now), "http-nonce-8")
+                        .statusCode(), 404);
+            } finally {
+                disabled.stop();
+            }
+        } finally {
+            srv.stop();
+        }
     }
 
     @Test("Given an endpoint registry with access control attached; when a restricted user registers an endpoint or fires an event; then both operations are denied without creating endpoint or delivery rows")

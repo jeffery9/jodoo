@@ -3,11 +3,13 @@ package jodoo.core.http;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpsServer;
 import jodoo.core.bus.BusService;
 import jodoo.core.bus.WebSocketServer;
 import jodoo.core.config.JodooConfig;
 import jodoo.core.config.ServerConfig;
+import jodoo.core.integration.Neutralization;
 import jodoo.core.store.Json;
 import jodoo.core.http.RpcServer;
 import jodoo.core.runtime.WorkerRole;
@@ -59,6 +61,7 @@ public final class JodooServer implements WorkerRole {
     private final DatabaseManager databases;
     private volatile ServerConfig config;
     private volatile JodooConfig.Reloadable reloadable;
+    private volatile WebhookIngestor webhookIngestor;
     private final WorkerControl worker;
     private final WorkerAdmin workerAdmin;
     private final Semaphore connections;
@@ -187,6 +190,13 @@ public final class JodooServer implements WorkerRole {
     public int busPort() { return websocket == null ? 0 : websocket.port(); }
     public State state() { return state.get(); }
     public ServerConfig config() { return config; }
+
+    /** Opt-in R41 webhook ingress; the route returns 404 until an ingestor is attached. */
+    public JodooServer withWebhookIngestor(WebhookIngestor ingestor) {
+        if (ingestor == null) throw new IllegalArgumentException("webhook ingestor is required");
+        this.webhookIngestor = ingestor;
+        return this;
+    }
 
     /** Attaches a reloadable config source; only request-level keys may change live. */
     public JodooServer withReloadable(JodooConfig.Reloadable reloadable) {
@@ -318,6 +328,16 @@ public final class JodooServer implements WorkerRole {
                 String path = ex.getRequestURI().getPath();
                 String cookie = ex.getRequestHeaders().getFirst("Cookie");
                 String authorization = ex.getRequestHeaders().getFirst("Authorization");
+                if (path.startsWith("/webhook/")) {
+                    if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+                        error(ex, responded, 405, "method not allowed");
+                        return;
+                    }
+                    String webhookBody = readBody(ex, responded);
+                    if (!responded.get())
+                        reply(ex, responded, webhook(path, webhookBody, ex.getRequestHeaders()));
+                    return;
+                }
                 if (path.startsWith("/longpolling")) {
                     if (!config.busEnabled()) {
                         error(ex, responded, 404, "bus not enabled");
@@ -441,6 +461,35 @@ public final class JodooServer implements WorkerRole {
                     : new RpcServer.Reply(503, "{\"status\":\"draining\"}");
             default -> new RpcServer.Reply(404, "{\"error\":\"unknown route\"}");
         };
+    }
+
+    /** Bounded, credential-free admission for the R41 webhook route. */
+    private RpcServer.Reply webhook(String path, String body, Headers headers) {
+        WebhookIngestor ingestor = webhookIngestor;
+        if (ingestor == null) return new RpcServer.Reply(404, "{\"error\":\"unknown route\"}");
+        String rawId = path.substring("/webhook/".length());
+        if (!rawId.matches("[0-9]{1,9}")) return badWebhook("invalid webhook endpoint");
+        String timestamp = headers.getFirst("X-Jodoo-Timestamp");
+        String nonce = headers.getFirst("X-Jodoo-Nonce");
+        if (timestamp == null || !timestamp.matches("[0-9]{1,18}")
+                || nonce == null || !nonce.matches("[A-Za-z0-9_.:-]{1,64}"))
+            return badWebhook("invalid webhook replay headers");
+        try {
+            return ingestor.ingest(Integer.parseInt(rawId), body,
+                    headers.getFirst("X-Jodoo-Signature"), Long.parseLong(timestamp), nonce);
+        } catch (Neutralization.NeutralizedException e) {
+            return new RpcServer.Reply(403, Json.stringify(Map.of("error", "neutralized")));
+        } catch (IllegalArgumentException e) {
+            return badWebhook(e.getMessage());
+        } catch (Exception e) {
+            return badWebhook("webhook ingest failed");
+        }
+    }
+
+    private static RpcServer.Reply badWebhook(String message) {
+        String safe = message == null || message.isBlank() ? "invalid webhook request" : message;
+        if (safe.length() > 128) safe = safe.substring(0, 128);
+        return new RpcServer.Reply(400, Json.stringify(Map.of("error", safe)));
     }
 
     private RpcServer.Reply web(String method, String path, String query, String body, String cookie) {
