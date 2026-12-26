@@ -8,6 +8,7 @@ import jodoo.core.agent.ModelProvider;
 import jodoo.core.agent.OpenAiModelProvider;
 import jodoo.core.agent.ToolRegistry;
 import jodoo.core.config.ServerConfig;
+import jodoo.core.http.ApiTokenService;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.integration.Neutralization;
 import jodoo.core.ir.AgentDefs;
@@ -33,6 +34,7 @@ import jodoo.core.test.Test;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -513,5 +515,39 @@ public class AgentRuntimeBddTest {
         } finally {
             server.stop(0);
         }
+    }
+
+    @Test("Given an rpc-scoped token for a restricted user and an ACL-protected partner model; when the token uid builds the caller Env and a scripted provider requests create; then the tool result is an ACL error, no partner row is created and the run audit stores the token uid")
+    public void agentToolsKeepTokenResolvedIdentity() throws Exception {
+        Runtime r = new Runtime();
+        jodoo.core.res.GroupService.sync(r.root);
+        int group = BddSupport.resGroup(r.root, "User", null);
+        int company = BddSupport.resCompany(r.root, "Alpha",
+                BddSupport.resCurrency(r.root, "USD", "$"));
+        BddSupport.resUser(r.root, "admin", "Admin", company, List.of(group));
+        int plain = BddSupport.resUser(r.root, "plain", "Plain", company, List.of(group));
+        r.root.create(AclDefs.IR_MODEL_ACCESS, Map.of(
+                "name", "partner read", "model_id", BddSupport.modelId(r.root, "res.partner"),
+                "perm_read", true, "active", true));
+        String secret = ApiTokenService.issue(r.root, plain, "agent-token", "rpc",
+                Instant.parse("2030-01-01T00:00:00Z"));
+        Integer uid = ApiTokenService.authenticate(r.root, ApiTokenService.bearer(secret),
+                "rpc", 1_700_000_000_000L);
+        eq(uid, plain);
+        isNull(ApiTokenService.authenticate(r.root, ApiTokenService.bearer(secret),
+                "admin", 1_700_000_000_000L));
+        Env tokenEnv = new Env(r.mgr.current(), r.store, uid, new AclService());
+        ModelProvider provider = scripted(List.of(
+                new ModelProvider.Reply("", List.of(new ModelProvider.ToolCall("create",
+                        "{\"model\":\"res.partner\",\"vals\":{\"name\":\"Token escalated\"}}"))),
+                ModelProvider.text("done")));
+        int partnersBefore = r.store.ids("res.partner").size();
+        AgentLoop.Result result = AgentService.run(tokenEnv, "Token probe", provider, 4, 5_000);
+        eq(result.status(), "done");
+        size(result.steps(), 1);
+        isTrue(String.valueOf(result.steps().get(0).get("result")).contains("error"),
+                String.valueOf(result.steps().get(0).get("result")));
+        eq(r.store.ids("res.partner").size(), partnersBefore);
+        eq(r.root.read(AgentDefs.RUN, result.runId(), "uid"), plain);
     }
 }

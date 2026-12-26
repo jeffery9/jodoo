@@ -84,3 +84,8 @@ Feature: Built-in LLM-agnostic agent runtime
     Given an ACL-protected partner model and a deterministic provider requesting create
     When the restricted caller Env is derived from a sudo view
     Then the create tool result is an ACL error and no partner row is created
+
+  Scenario: Agent tool calls keep the identity resolved from a bearer token
+    Given an rpc-scoped token for a restricted user and an ACL-protected partner model
+    When the token uid builds the caller Env and a scripted provider requests create
+    Then the tool result is an ACL error, no partner row is created and the run audit stores the token uid

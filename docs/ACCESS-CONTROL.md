@@ -93,4 +93,4 @@ Token authentication is an explicit opt-in behind the strict `server.apiTokensEn
 
 ## 8. Verification
 
-`features/access_control.feature` defines 27 Gherkin scenarios (1:1 with `test/jodoo/core/bdd/AccessControlBddTest.java`) and `features/access_tokens.feature` defines 11 (1:1 with `AccessTokensBddTest.java`); `test/jodoo/core/ir/AclServiceTest.java` adds unit coverage for domain parsing, rule combination and metadata round-trip. Full gate: `./run-tests.sh` → **935 Java / 139 JS PASS**.
+`features/access_control.feature` defines 27 Gherkin scenarios (1:1 with `test/jodoo/core/bdd/AccessControlBddTest.java`) and `features/access_tokens.feature` defines 11 (1:1 with `AccessTokensBddTest.java`); `test/jodoo/core/ir/AclServiceTest.java` adds unit coverage for domain parsing, rule combination and metadata round-trip. Full gate: `./run-tests.sh` → **936 Java / 139 JS PASS**.
