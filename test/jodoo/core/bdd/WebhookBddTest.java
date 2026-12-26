@@ -1,6 +1,8 @@
 package jodoo.core.bdd;
 
 import com.sun.net.httpserver.HttpServer;
+import jodoo.core.bus.BusDefs;
+import jodoo.core.bus.BusService;
 import jodoo.core.config.ServerConfig;
 import jodoo.core.http.ApiTokenService;
 import jodoo.core.http.JodooServer;
@@ -8,12 +10,15 @@ import jodoo.core.http.RegistryPresets;
 import jodoo.core.http.RpcServer;
 import jodoo.core.integration.Neutralization;
 import jodoo.core.ir.AclService;
+import jodoo.core.ir.AutomationService;
 import jodoo.core.message.DeliveryReceipt;
+import jodoo.core.message.WebhookEventSource;
 import jodoo.core.message.MessageEnvelope;
 import jodoo.core.message.MessageService;
 import jodoo.core.message.WebhookDefs;
 import jodoo.core.message.WebhookSecretResolver;
 import jodoo.core.message.WebhookService;
+import jodoo.core.meta.AutomationHook;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.module.ModuleManager;
@@ -59,10 +64,16 @@ public class WebhookBddTest {
         final WebhookService hooks;
 
         Runtime() {
+            this(null, null);
+        }
+
+        /** Host composition over an existing store/registry, with a fresh channel registry. */
+        Runtime(RegistryManager manager, Store backing) {
             List<ModelDef> defs = new ArrayList<>(Fixtures.baseModels());
             defs.addAll(WebhookDefs.defs());
-            mgr = RegistryPresets.withResModels(defs);
-            store = new MemoryStore();
+            defs.addAll(BusDefs.defs());
+            mgr = manager == null ? RegistryPresets.withResModels(defs) : manager;
+            store = backing == null ? new MemoryStore() : backing;
             root = new Env(mgr.current(), store);
             messages = new MessageService(0, 0);
             hooks = new WebhookService(messages);
@@ -571,5 +582,95 @@ public class WebhookBddTest {
         eq(rt.root.searchRead(WebhookDefs.ENDPOINT, List.of(), List.of("id")).size(), 2);
         eq(deliveries(rt).size(), 0);
         eq(receiver.bodies.size(), 0);
+    }
+
+    @Test("Given persisted active endpoint records and a fresh host-composed webhook event source; when a business record is created, written and unlinked through Env; then each ORM trigger produces one signed delivery with bounded ids and fields, the base.automation delegate still runs and webhook internal writes never recurse")
+    public void ormWritesFanOutThroughHostComposedEventSource() throws Exception {
+        rt.hooks.register(rt.root, endpoint("/a", SECRET, "orm.on_create", "res.partner", "sig-a", true));
+        rt.hooks.register(rt.root, endpoint("/b", "webhook-secret-b", "orm.on_write", null, null, true));
+        rt.hooks.register(rt.root, endpoint("/b", "webhook-secret-b", "orm.on_unlink", null, null, true));
+
+        Runtime host = new Runtime(rt.mgr, rt.store);
+        eq(host.hooks.describe().size(), 0);
+        eq(host.hooks.restore(host.root), 5);
+        eq(host.hooks.describe().size(), 5);
+        eq(host.hooks.restore(host.root), 0);
+        isFalse(String.valueOf(host.hooks.describe()).contains(SECRET),
+                String.valueOf(host.hooks.describe()));
+
+        AtomicInteger automationRuns = new AtomicInteger();
+        AutomationHook automation = (ctx, trigger, model, ids, fields) -> {
+            automationRuns.incrementAndGet();
+            AutomationService.run(ctx, trigger, model, ids, fields);
+        };
+        WebhookEventSource source = new WebhookEventSource(host.hooks, automation);
+        host.mgr.automationHook(source);
+
+        int partner = host.root.create("res.partner", Map.of("name", "Ada"));
+        host.root.write("res.partner", List.of(partner), Map.of("email", "ada@example.test"));
+        host.root.unlink("res.partner", List.of(partner));
+
+        size(receiver.bodies, 3);
+        isTrue(receiver.bodies.get(0).contains("orm.on_create"), receiver.bodies.get(0));
+        isTrue(receiver.bodies.get(1).contains("orm.on_write"), receiver.bodies.get(1));
+        isTrue(receiver.bodies.get(2).contains("orm.on_unlink"), receiver.bodies.get(2));
+        isTrue(receiver.bodies.get(1).contains("email"), receiver.bodies.get(1));
+        isTrue(receiver.bodies.get(1).contains(String.valueOf(partner)), receiver.bodies.get(1));
+        eq(receiver.signatures.get(0), sign(receiver.bodies.get(0), SECRET));
+        eq(receiver.signatureIds.get(0), "sig-a");
+
+        List<Map<String, Object>> rows = deliveries(host);
+        size(rows, 3);
+        for (Map<String, Object> row : rows) {
+            eq(row.get("status"), "SENT");
+            isTrue(String.valueOf(row.get("event")).startsWith("orm."), String.valueOf(row));
+            isFalse(String.valueOf(row).contains(SECRET), String.valueOf(row));
+        }
+        isTrue(automationRuns.get() >= 3, "the base.automation delegate must still run");
+        isFalse(String.valueOf(host.messages.receipts()).contains(SECRET),
+                String.valueOf(host.messages.receipts()));
+    }
+
+    @Test("Given a bus-backed webhook event source with a bus.notification endpoint; when a write emits a bus notification and neutralization or skip_automation is set; then only the authorized, non-neutralized write fans out and no secret or chatter body leaks")
+    public void busNotificationsDriveWebhookFanOut() throws Exception {
+        rt.hooks.register(rt.root,
+                endpoint("/a", SECRET, "bus.notification", "res.partner", "sig-a", true));
+        Runtime host = new Runtime(rt.mgr, rt.store);
+        eq(host.hooks.restore(host.root), 3);
+        BusService bus = new BusService(host.mgr.current(), host.store);
+        WebhookEventSource source = new WebhookEventSource(host.hooks);
+        host.mgr.automationHook(source);
+        host.mgr.busHook(source.busHook(bus));
+
+        int partner = host.root.create("res.partner", Map.of("name", "Ada"));
+        eq(receiver.bodies.size(), 0);
+        host.root.write("res.partner", List.of(partner), Map.of("email", "ada@example.test"));
+        size(receiver.bodies, 1);
+        String body = receiver.bodies.get(0);
+        isTrue(body.contains("bus.notification"), body);
+        isTrue(body.contains("res.partner"), body);
+        isTrue(body.contains("email"), body);
+        isTrue(body.contains(String.valueOf(partner)), body);
+        eq(receiver.signatures.get(0), sign(body, SECRET));
+        isFalse(body.contains(SECRET), body);
+        size(deliveries(host), 1);
+        eq(deliveries(host).get(0).get("event"), "bus.notification");
+        size(host.store.ids(BusDefs.BUS), 1);
+
+        int before = receiver.bodies.size();
+        Neutralization.setConfigOverride(true);
+        host.root.write("res.partner", List.of(partner), Map.of("name", "Grace"));
+        eq(receiver.bodies.size(), before);
+        eq(host.root.read("res.partner", partner, "name"), "Grace");
+        Neutralization.setConfigOverride(null);
+
+        Env skipped = host.root.withContext(Map.of("skip_automation", true));
+        skipped.write("res.partner", List.of(partner), Map.of("email", "grace@example.test"));
+        eq(receiver.bodies.size(), before);
+        eq(host.root.read("res.partner", partner, "email"), "grace@example.test");
+        isFalse(String.valueOf(host.hooks.describe()).contains(SECRET),
+                String.valueOf(host.hooks.describe()));
+        isFalse(String.valueOf(host.messages.receipts()).contains(SECRET),
+                String.valueOf(host.messages.receipts()));
     }
 }

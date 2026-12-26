@@ -66,3 +66,14 @@ Feature: Declarative webhook endpoints
     Given an endpoint registry with access control attached
     When a restricted user registers an endpoint or fires an event
     Then both operations are denied without creating endpoint or delivery rows
+
+  Scenario: ORM writes fan out through host-composed persisted endpoints
+    Given persisted active endpoint records and a fresh host-composed webhook event source
+    When a business record is created, written and unlinked through Env
+    Then each ORM trigger produces one signed delivery with bounded ids and fields
+    And the base.automation delegate still runs and webhook internal writes never recurse
+
+  Scenario: Bus notifications drive webhook fan-out without leaking secrets
+    Given a bus-backed webhook event source with a bus.notification endpoint
+    When a write emits a bus notification and neutralization or skip_automation is set
+    Then only the authorized, non-neutralized write fans out and no secret or chatter body leaks

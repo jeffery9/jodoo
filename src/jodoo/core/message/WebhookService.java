@@ -96,6 +96,44 @@ public final class WebhookService {
         return id;
     }
 
+    /**
+     * Host composition of persisted endpoint records: rebuilds the signed
+     * channel registry from active rows, so a restarted host (or a newly
+     * composed database view) needs no hard-coded registrations. The secret is
+     * decrypted through {@link Env#readRaw} only to build the channel and is
+     * never returned; the SSRF allowlist and identifier bounds are re-applied
+     * to hostile persisted rows. Returns the number of composed channels.
+     */
+    public synchronized int restore(Env env) throws Exception {
+        if (env == null) throw new IllegalArgumentException("env is required");
+        int composed = 0;
+        for (Map<String, Object> row : env.searchRead(WebhookDefs.ENDPOINT, List.of(), List.of())) {
+            if (!(row.get("id") instanceof Number n) || !Boolean.TRUE.equals(row.get("active"))) continue;
+            int id = n.intValue();
+            String channelId = "webhook." + id;
+            if (channels.containsKey(channelId)) continue;
+            String url = text(row.get("url"));
+            validateEndpoint(url);
+            String event = text(row.get("event"));
+            String signatureId = text(row.get("signature_id"));
+            if (event == null || !SAFE_ID.matcher(event).matches()
+                    || (signatureId != null && !SAFE_ID.matcher(signatureId).matches()))
+                throw new IllegalArgumentException("persisted webhook declaration is invalid");
+            String secret = text(env.readRaw(WebhookDefs.ENDPOINT, id, "secret"));
+            if (secret == null || secret.isBlank() || secret.length() > 256)
+                throw new IllegalArgumentException("persisted webhook secret is invalid");
+            HttpGatewayChannel channel = new HttpGatewayChannel(channelId, "webhook", url, secret,
+                    null, signatureId == null ? Map.of()
+                            : Map.of("X-Jodoo-Signature-Id", signatureId), 2_000);
+            messages.unregister(channelId);
+            messages.register(channel);
+            channels.put(channelId, channel);
+            secrets.put(channelId, secret);
+            composed++;
+        }
+        return composed;
+    }
+
     /** Disables an endpoint and withdraws its channel; true only when it was active. */
     public synchronized boolean deactivate(Env env, int id) throws Exception {
         if (env == null || id <= 0) return false;
