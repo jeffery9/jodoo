@@ -405,6 +405,13 @@ public final class AddonPackage {
         return out;
     }
 
+    /** Returns in-place model extension deltas contributed by one addon package. */
+    public static List<AddonCode.ExtensionSpec> codeExtensions(String addon) {
+        List<AddonCode.ExtensionSpec> out = new ArrayList<>();
+        for (AddonCode impl : code(addon)) out.addAll(impl.extensions());
+        return out;
+    }
+
     /** Returns named Java method layers contributed by one addon package. */
     public static List<AddonCode.MethodSpec> codeMethods(String addon) {
         List<AddonCode.MethodSpec> out = new ArrayList<>();

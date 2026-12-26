@@ -67,6 +67,7 @@ public final class TestSuite {
             jodoo.core.bdd.WebclientAttachmentsBddTest.class,
             jodoo.core.bdd.AccessTokensBddTest.class,
             jodoo.core.bdd.WebhookBddTest.class,
+            jodoo.core.bdd.AddonExtensionBddTest.class,
             MetadataTest.class,
             ValuesJsonTest.class,
             ExprDomainTest.class,

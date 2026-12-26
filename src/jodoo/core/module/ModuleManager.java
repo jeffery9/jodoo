@@ -444,6 +444,14 @@ public final class ModuleManager {
                 for (FieldDef f : spec.fields()) b.field(f);
                 out.add(b.build());
             }
+            for (AddonCode.ExtensionSpec spec : AddonPackage.codeExtensions(name)) {
+                ModelDef.Builder b = ModelDef.extendFor(name, spec.inherit());
+                if (spec.recName() != null) b.recName(spec.recName());
+                for (FieldDef f : spec.fields()) b.field(f);
+                for (jodoo.core.meta.Constraint c : spec.constraints())
+                    b.constraint(c.fields(), c.method());
+                out.add(b.build());
+            }
             Map<String, ModelDef.Builder> code = new LinkedHashMap<>();
             for (AddonCode.MethodSpec spec : AddonPackage.codeMethods(name))
                 code.computeIfAbsent(spec.model(), m -> ModelDef.extendFor(name, m))

@@ -3,6 +3,7 @@ package jodoo.core.module;
 import jodoo.core.meta.AiProviderSpec;
 import jodoo.core.meta.AiToolSpec;
 import jodoo.core.meta.Call;
+import jodoo.core.meta.Constraint;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.Method;
 import jodoo.core.ir.ServerActionHandler;
@@ -38,6 +39,9 @@ public interface AddonCode extends ModuleHook {
     /** Java-defined models (fields and rec_name), in declaration order. */
     default List<ModelSpec> models() { return List.of(); }
 
+    /** Odoo _inherit-style in-place extensions of existing models, in declaration order. */
+    default List<ExtensionSpec> extensions() { return List.of(); }
+
     /** Named Java method layers added to models, in declaration order. */
     default List<MethodSpec> methods() { return List.of(); }
 
@@ -68,6 +72,38 @@ public interface AddonCode extends ModuleHook {
             for (FieldDef f : fields)
                 if (f == null || !METHOD.matcher(f.name).matches())
                     throw new IllegalArgumentException("invalid field in model: " + name);
+        }
+    }
+
+    /**
+     * One Odoo {@code _inherit}-style delta on a model owned by the core or by
+     * another addon. Only additive fields, {@code rec_name} and constraints are
+     * declared; the delta is published through {@code ModelDef.extendFor} and
+     * withdrawn with the addon's generation on uninstall.
+     */
+    record ExtensionSpec(String inherit, String recName, List<FieldDef> fields,
+                         List<Constraint> constraints) {
+        public ExtensionSpec(String inherit, List<FieldDef> fields) {
+            this(inherit, null, fields, List.of());
+        }
+        public ExtensionSpec {
+            if (inherit == null || !MODEL.matcher(inherit).matches())
+                throw new IllegalArgumentException("invalid extension inherit: " + inherit);
+            if (recName != null && !METHOD.matcher(recName).matches())
+                throw new IllegalArgumentException("invalid extension rec_name: " + recName);
+            fields = fields == null ? List.of() : List.copyOf(fields);
+            constraints = constraints == null ? List.of() : List.copyOf(constraints);
+            java.util.Set<String> names = new java.util.HashSet<>();
+            for (FieldDef f : fields) {
+                if (f == null || !METHOD.matcher(f.name).matches())
+                    throw new IllegalArgumentException("invalid field in extension: " + inherit);
+                if (!names.add(f.name))
+                    throw new IllegalArgumentException("duplicate extension field: " + f.name);
+            }
+            for (Constraint c : constraints) {
+                if (c == null || c.method() == null || !METHOD.matcher(c.method()).matches())
+                    throw new IllegalArgumentException("invalid extension constraint: " + inherit);
+            }
         }
     }
 

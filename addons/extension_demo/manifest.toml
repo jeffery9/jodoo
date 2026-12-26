@@ -1,0 +1,14 @@
+name = "extension_demo"
+version = "1.0"
+summary = "Addon-contributed incremental model extension"
+short_desc = "Model extension demo"
+description = "Example addon extending res.partner with an additive field and overriding an inherited method through compiled Java code"
+author = "jodoo"
+license = "AGPL-3"
+category = "Examples"
+application = false
+installable = true
+sequence = 600
+auto_install = false
+depends = []
+code = ["jodoo.addons.extension_demo.models.ExtensionDemoCode"]
