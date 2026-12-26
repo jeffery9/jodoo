@@ -17,8 +17,13 @@ import java.util.regex.Pattern;
  * for IR action contexts.</p>
  */
 public record AiToolSpec(String name, String description, Map<String, Object> parameters,
-                         Set<String> allowedArgs, Handler handler) {
+                         Set<String> allowedArgs, Handler handler, boolean pure) {
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]*");
+
+    public AiToolSpec(String name, String description, Map<String, Object> parameters,
+                      Set<String> allowedArgs, Handler handler) {
+        this(name, description, parameters, allowedArgs, handler, false);
+    }
 
     /** Untyped execution SPI; implementations receive an {@code Env} and an argument {@code Map}. */
     @FunctionalInterface

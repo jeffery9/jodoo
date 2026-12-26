@@ -72,6 +72,7 @@ public final class TestSuite {
             jodoo.core.bdd.AddonTestsBddTest.class,
             jodoo.core.bdd.AgentSessionBddTest.class,
             jodoo.core.bdd.AgentRoutingBddTest.class,
+            jodoo.core.bdd.AgentRuleReasoningBddTest.class,
             MetadataTest.class,
             ValuesJsonTest.class,
             ExprDomainTest.class,

@@ -23,9 +23,19 @@ import java.util.Set;
  */
 public final class ToolRegistry {
     public record Tool(String name, String description, Map<String, Object> parameters,
-                       Executor executor, Set<String> allowedArgs) {
+                       Executor executor, Set<String> allowedArgs, boolean pure) {
         public interface Executor { Object execute(Env env, Map<String, Object> args) throws Exception; }
+        public Tool(String name, String description, Map<String, Object> parameters,
+                    Executor executor, Set<String> allowedArgs) {
+            this(name, description, parameters, executor, allowedArgs, false);
+        }
     }
+
+    private static final Set<String> PURE_TOOLS = Set.of(
+            "search_read", "read", "get_action", "get_view", "metadata",
+            "get_rule_snapshot", "explain_record", "simulate_change");
+    public static final Set<String> REASONING_TOOLS = Set.of(
+            "get_rule_snapshot", "explain_record", "simulate_change");
 
     private final Map<String, Tool> tools = new LinkedHashMap<>();
 
@@ -114,14 +124,54 @@ public final class ToolRegistry {
                     return ModelIntrospector.fieldsGet(env.reg, model);
                 },
                 args("model")));
+        register(new Tool("get_rule_snapshot", "Read a generation-pinned, ACL-filtered rule snapshot",
+                schema("model", "string", "generation", "integer"),
+                (env, a) -> a.containsKey("generation")
+                        ? RuleSnapshotService.snapshot(env, str(a.get("model")),
+                                ((Number) a.get("generation")).longValue())
+                        : RuleSnapshotService.snapshot(env, str(a.get("model"))),
+                args("model", "generation"), true));
+        register(new Tool("explain_record", "Explain a record's process position with evidence pointers",
+                schema("model", "string", "record_id", "integer"),
+                (env, a) -> RuleSnapshotService.explain(env, str(a.get("model")),
+                        ((Number) a.get("record_id")).intValue()),
+                args("model", "record_id"), true));
+        register(new Tool("simulate_change", "Dry-run a change in a rollback-only sandbox Env",
+                schema("model", "string", "operation", "string", "record_id", "integer",
+                        "vals", "object"),
+                (env, a) -> RuleSnapshotService.simulateChange(env, str(a.get("model")),
+                        str(a.get("operation")), a.get("record_id") instanceof Number n
+                                ? n.intValue() : null,
+                        a.get("vals") instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of()),
+                args("model", "operation", "record_id", "vals"), true));
         for (AiToolSpec spec : reg.ai.tools()) {
             if (tools.containsKey(spec.name()))
                 throw new IllegalArgumentException(
                         "AI tool conflicts with a built-in tool: " + spec.name());
             register(new Tool(spec.name(), spec.description(), spec.parameters(),
-                    spec.handler()::execute, spec.allowedArgs()));
+                    spec.handler()::execute, spec.allowedArgs(), spec.pure()));
         }
         if (allowedNames != null) tools.keySet().retainAll(allowedNames);
+    }
+
+    /** Only pure, read-only and rollback-only tools allowed in a reasoning sandbox. */
+    public ToolRegistry sandboxTools() {
+        Map<String, Tool> pure = new LinkedHashMap<>();
+        for (Tool t : tools.values()) if (isPure(t.name())) pure.put(t.name(), t);
+        return new ToolRegistry(pure);
+    }
+
+    private ToolRegistry(Map<String, Tool> source) { tools.putAll(source); }
+
+    /** True for pure reasoning / read-only tools and explicitly pure addon tools. */
+    public boolean isPure(String name) {
+        Tool t = tools.get(name);
+        return t != null && (t.pure() || isPureTool(name));
+    }
+
+    /** True for built-in pure tools, independent of a generated Registry. */
+    public static boolean isPureTool(String name) {
+        return name != null && PURE_TOOLS.contains(name);
     }
 
     public List<ModelProvider.ToolSpec> specs() {

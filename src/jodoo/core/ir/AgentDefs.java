@@ -16,6 +16,7 @@ public final class AgentDefs {
     public static final String MESSAGE = "ai.agent.message";
     public static final String SESSION = "ai.agent.session";
     public static final String DEAD_LETTER = "ai.agent.dead_letter";
+    public static final String REASONING = "ai.agent.reasoning";
 
     private AgentDefs() {}
 
@@ -89,6 +90,19 @@ public final class AgentDefs {
                         .field(FieldDef.of("reason", FieldType.CHAR).required(true).build())
                         .field(FieldDef.of("body", FieldType.TEXT).build())
                         .field(FieldDef.of("generation", FieldType.INTEGER).defaultValue(0).build())
+                        .build(),
+                ModelDef.define("base", REASONING)
+                        .recName("conclusion")
+                        .field(FieldDef.of("session_id", FieldType.MANY2ONE)
+                                .comodel(SESSION).required(true).ondelete("cascade").build())
+                        .field(FieldDef.of("run_id", FieldType.MANY2ONE)
+                                .comodel(RUN).ondelete("cascade").build())
+                        .field(FieldDef.of("tool", FieldType.CHAR).required(true).build())
+                        .field(FieldDef.of("generation", FieldType.INTEGER).defaultValue(0).build())
+                        .field(FieldDef.of("snapshot_generation", FieldType.INTEGER).defaultValue(0).build())
+                        .field(FieldDef.of("conclusion", FieldType.TEXT).build())
+                        .field(FieldDef.of("evidence", FieldType.TEXT).build())
+                        .field(FieldDef.of("unknown", FieldType.BOOLEAN).defaultValue(false).build())
                         .build());
     }
 }

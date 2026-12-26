@@ -32,7 +32,7 @@ java -cp out:out-test jodoo.core.test.TestRunner
 ./run-js-tests.sh                                                # Executable browser SDK tests (node:test)
 ```
 
-Current baseline: **973 PASS / 0 FAIL** Java cases plus **146 PASS / 0 FAIL** JavaScript tests (196 production source files under `src/`, 58 `.feature` specifications, 103 registered test classes). No `main` demonstration or self-check entry points are placed under `src/`; build-time WebAssembly generation lives in `host/WasmBuild.java`, and verification is unified through `./run-tests.sh` (`TestRunner` followed by `run-js-tests.sh`).
+Current baseline: **978 PASS / 0 FAIL** Java cases plus **146 PASS / 0 FAIL** JavaScript tests (197 production source files under `src/`, 59 `.feature` specifications, 104 registered test classes). No `main` demonstration or self-check entry points are placed under `src/`; build-time WebAssembly generation lives in `host/WasmBuild.java`, and verification is unified through `./run-tests.sh` (`TestRunner` followed by `run-js-tests.sh`).
 
 ### Startup Entry Point
 
@@ -91,7 +91,7 @@ Startup settings can be loaded from a UTF-8 `.properties` file via `JodooConfig.
 | [docs/ACCESS-CONTROL.md](./docs/ACCESS-CONTROL.md) | Three-layer access control: `AccessControl` SPI, `ir.model.access`, `FieldDef.groups`, `ir.rule`, and `Env` checkpoints |
 | [docs/WEB-ADDON.md](./docs/WEB-ADDON.md) | Odoo-style `web` addon package (`addons/web`), backend web layer (`src/jodoo/core/web`), layered semantic SDK and component runtime, `apps/web-client` bridge and progressive shell surfaces, Odoo-style `define`/`patch` loader, classpath resources, webclient protocol, tabbed shell, and ACL integration |
 | [docs/TODO-ADDON.md](./docs/TODO-ADDON.md) | External `addons/` packages, Java-defined models, methods and HTTP controller routes, addon CRUD overrides, view object buttons, typed XML data with `ref`, browser asset serving, and the `todo.board` JavaScript component |
-| [AGENTS.md](./AGENTS.md) | Agent operating contract: class map, 33 core invariants, test plan, BDD/TDD loop, modularization boundaries |
+| [AGENTS.md](./AGENTS.md) | Agent operating contract: class map, 34 core invariants, test plan, BDD/TDD loop, modularization boundaries |
 | `features/` | 25 Gherkin behavioral specifications (pure specifications) |
 | `addons/todo/` | External Odoo-style `todo` addon following the Odoo physical layout: `manifest.toml`, `README.rst`, `DESCRIPTION.rst`, `icons/icon.png`, `models/TodoModels.java`, `controllers/TodoControllers.java`, `actions/TodoServerActions.java`, `views/todo_views.xml` with object buttons, `data/todo_server_actions.xml`, `data/todo_demo.xml`, `security/`, `i18n/`, `static/description/index.html`, and `static/src/` JavaScript board component |
 | `src/jodoo/core/` | Production implementation, partitioned into `meta/`, `orm/`, `runtime/`, `module/`, `ir/`, `res/`, `http/`, `worker/`, `config/`, `web/`; `web/` is the backend web layer (`WebBackend`, `WebApp`, `WebClientProtocol`, `SsrRenderer`, `web/wasm/`), while the Odoo-style `web` addon package lives in `addons/web/` |

@@ -6,7 +6,7 @@
 
 | Path | Nature | Responsibility |
 | :--- | :--- | :--- |
-| `AGENTS.md` | Operating contract | Project positioning, production class map, 33 core invariants, test plan, BDD/TDD loop, modularization boundaries |
+| `AGENTS.md` | Operating contract | Project positioning, production class map, 34 core invariants, test plan, BDD/TDD loop, modularization boundaries |
 | `docs/` | Technical documentation set | In-depth explanations of implemented mechanisms, semantic comparison with Odoo, performance magnitudes, and optimization routes |
 | `features/*.feature` | Pure behavioral specifications | Observable behavior in Gherkin; neither parsed nor executed |
 | `src/jodoo/core/` | Implementation | Pure JDK 17, zero-dependency runtime |
@@ -64,7 +64,7 @@ None. All mechanism documents originally planned here are now written and regist
 1. **Evidence standard**: mechanism descriptions must correspond to the actual implementation in `src/jodoo/core/` and cite file paths and line numbers; performance numbers must state the environment, model scale, and "one-off microbenchmark" qualification, never presenting a single measurement as a production commitment.
 2. **Path convention**: source, specification, and script paths inside documents are relative to the repository root `jodoo/` (the directory containing `run-tests.sh`); do not add a `../` prefix because the document resides in `docs/`.
 3. **Terminology consistency**: use the glossary in `AGENTS.md` and `ARCHITECTURE.md` §0 (`ModelDef`, `Model`, `Registry`, `Env`, `Layer`, `Method`, `Call`, `Store`); explicitly distinguish "Odoo Python" from "jodoo" when comparing with Odoo.
-4. **Invariants first**: documents must not conflict with the 33 core invariants in `AGENTS.md` §3; known boundaries in §5 must be reported faithfully, and unimplemented capabilities must never be written as verified.
+4. **Invariants first**: documents must not conflict with the 34 core invariants in `AGENTS.md` §3; known boundaries in §5 must be reported faithfully, and unimplemented capabilities must never be written as verified.
 5. **Position identification**: describe source state only as "consistent with the current implementation" plus file paths/line numbers; do not record HEAD commit hashes; historical traces are not rewritten in bulk when documents are updated.
 6. **Verification gate**: after any production code change, run `./run-tests.sh` and require all tests to pass; new behavior must first be written as scenarios in `features/*.feature`, then implemented as Java test cases through the TDD loop and registered in `TestSuite.CLASSES`.
 

@@ -29,8 +29,6 @@ public final class AgentSessionService {
     private static final int MAX_TOOL_OUTPUT = 32_768;
     private static final int MAX_TOOL_CALLS_PER_STEP = 8;
     private static final long DEFAULT_LEASE_MILLIS = 30_000L;
-    private static final Set<String> READ_ONLY_TOOLS =
-            Set.of("search_read", "read", "get_action", "get_view", "metadata");
     private static final Set<String> TERMINAL =
             Set.of("done", "error", "timeout", "max_iterations", "rejected");
 
@@ -88,7 +86,7 @@ public final class AgentSessionService {
     private final Set<String> allowedTools;
 
     public AgentSessionService(ProviderResolver resolver) {
-        this(resolver, name -> !READ_ONLY_TOOLS.contains(name), null);
+        this(resolver, name -> !ToolRegistry.isPureTool(name), null);
     }
 
     private AgentSessionService(ProviderResolver resolver, Predicate<String> approvalRequired,
@@ -279,6 +277,7 @@ public final class AgentSessionService {
                 String result = executeTool(env, tools, name, str(pending.get("arguments_json")), steps);
                 append(sys, sessionId, s.runId(), "tool", result, name,
                         str(pending.get("tool_call_id")), seq++);
+                recordReasoning(sys, sessionId, s.runId(), name, result);
                 sys.write(AgentDefs.SESSION, List.of(sessionId), clearPending());
             } else if (pending != null) {
                 return new StepResult(sessionId, "awaiting_human", "", iterations, List.of(), false);
@@ -324,6 +323,11 @@ public final class AgentSessionService {
                                     call.argumentsJson(), steps);
                             append(sys, sessionId, s.runId(), "tool", result, call.name(),
                                     call.id(), seq++);
+                            recordReasoning(sys, sessionId, s.runId(), call.name(), result);
+                            if (isUnknown(result)) {
+                                status = "awaiting_human";
+                                break;
+                            }
                         }
                         if (!gated && "running".equals(status) && iterations >= s.maxIterations())
                             status = "max_iterations";
@@ -517,6 +521,26 @@ public final class AgentSessionService {
             step.put("result", result);
             steps.add(step);
             return result;
+        }
+    }
+
+    /** R48: persists a reasoning conclusion and evidence alongside the durable transcript. */
+    private static void recordReasoning(Env sys, int sessionId, int runId, String tool,
+                                        String result) {
+        if (!ToolRegistry.REASONING_TOOLS.contains(tool)) return;
+        try {
+            Map<String, Object> parsed = Json.object(result);
+            RuleSnapshotService.recordReasoning(sys, sessionId, runId, tool, parsed);
+        } catch (Exception ignored) {
+            // Reasoning is auxiliary and never aborts the business step.
+        }
+    }
+
+    private static boolean isUnknown(String result) {
+        try {
+            return Boolean.TRUE.equals(Json.object(result).get("unknown"));
+        } catch (Exception ignored) {
+            return false;
         }
     }
 

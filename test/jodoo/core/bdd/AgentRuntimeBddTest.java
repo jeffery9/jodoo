@@ -406,13 +406,13 @@ public class AgentRuntimeBddTest {
                 Set.of(), (AiTool) (env, args) -> env.search("res.partner", jodoo.core.orm.Query.of()).size());
         Registry published = publishTool(r, tool);
         eq(published.ai.tools().size(), 1);
-        eq(new ToolRegistry(published).names().size(), 10);
+        eq(new ToolRegistry(published).names().size(), 13);
         r.mgr.rollback(previous, List.of());
         eq(r.mgr.current(), previous);
         isTrue(r.mgr.current().ai.tools().isEmpty());
-        eq(new ToolRegistry(r.mgr.current()).names().size(), 9);
+        eq(new ToolRegistry(r.mgr.current()).names().size(), 12);
         eq(published.ai.tools().size(), 1);
-        eq(new ToolRegistry(published).names().size(), 10);
+        eq(new ToolRegistry(published).names().size(), 13);
     }
 
     @Test("Given an installed addon contributing a scripted provider and a neutralized database; when a restricted user starts a run through the named provider; then the egress gate throws before any provider call or audit row, and clearing neutralization lets the same run finish with the caller's ACL intact")
