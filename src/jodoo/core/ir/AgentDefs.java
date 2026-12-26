@@ -17,6 +17,7 @@ public final class AgentDefs {
     public static final String SESSION = "ai.agent.session";
     public static final String DEAD_LETTER = "ai.agent.dead_letter";
     public static final String REASONING = "ai.agent.reasoning";
+    public static final String OBJECTIVE = "ai.agent.objective";
 
     private AgentDefs() {}
 
@@ -35,12 +36,20 @@ public final class AgentDefs {
                         .field(FieldDef.of("on_behalf_of_uid", FieldType.INTEGER).defaultValue(0).build())
                         .field(FieldDef.of("generation", FieldType.INTEGER).defaultValue(0).build())
                         .field(FieldDef.of("role", FieldType.CHAR).build())
+                        .field(FieldDef.of("objective_id", FieldType.INTEGER).defaultValue(0).build())
                         .field(FieldDef.of("envelope_id", FieldType.CHAR).build())
                         .field(FieldDef.of("correlation_id", FieldType.CHAR).build())
                         .field(FieldDef.of("provider_name", FieldType.CHAR).build())
                         .field(FieldDef.of("iteration_count", FieldType.INTEGER).defaultValue(0).build())
                         .field(FieldDef.of("resume_count", FieldType.INTEGER).defaultValue(0).build())
                         .field(FieldDef.of("context_budget_used", FieldType.INTEGER).defaultValue(0).build())
+                        .field(FieldDef.of("tool_calls_used", FieldType.INTEGER).defaultValue(0).build())
+                        .field(FieldDef.of("provider_calls_used", FieldType.INTEGER).defaultValue(0).build())
+                        .field(FieldDef.of("max_tool_calls", FieldType.INTEGER).defaultValue(16).build())
+                        .field(FieldDef.of("max_provider_calls", FieldType.INTEGER).defaultValue(16).build())
+                        .field(FieldDef.of("max_context_chars", FieldType.INTEGER).defaultValue(256_000).build())
+                        .field(FieldDef.of("max_wall_millis", FieldType.INTEGER).defaultValue(120_000).build())
+                        .field(FieldDef.of("started_at", FieldType.FLOAT).defaultValue(0).build())
                         .field(FieldDef.of("max_iterations", FieldType.INTEGER).defaultValue(8).build())
                         .field(FieldDef.of("timeout_millis", FieldType.INTEGER).defaultValue(30_000).build())
                         .field(FieldDef.of("system_prompt_hash", FieldType.CHAR).build())
@@ -103,6 +112,29 @@ public final class AgentDefs {
                         .field(FieldDef.of("conclusion", FieldType.TEXT).build())
                         .field(FieldDef.of("evidence", FieldType.TEXT).build())
                         .field(FieldDef.of("unknown", FieldType.BOOLEAN).defaultValue(false).build())
+                        .build(),
+                ModelDef.define("base", OBJECTIVE)
+                        .recName("name")
+                        .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                        .field(FieldDef.of("agent", FieldType.CHAR).required(true).build())
+                        .field(FieldDef.of("objective", FieldType.TEXT).required(true).build())
+                        .field(FieldDef.of("trigger_event", FieldType.CHAR).build())
+                        .field(FieldDef.of("trigger_model", FieldType.CHAR).build())
+                        .field(FieldDef.of("trigger_fields", FieldType.TEXT).build())
+                        .field(FieldDef.of("completion_model", FieldType.CHAR).build())
+                        .field(FieldDef.of("completion_domain", FieldType.TEXT).build())
+                        .field(FieldDef.of("auto_approve_tools", FieldType.TEXT).build())
+                        .field(FieldDef.of("max_iterations", FieldType.INTEGER).defaultValue(8).build())
+                        .field(FieldDef.of("max_tool_calls", FieldType.INTEGER).defaultValue(16).build())
+                        .field(FieldDef.of("max_provider_calls", FieldType.INTEGER).defaultValue(16).build())
+                        .field(FieldDef.of("max_context_chars", FieldType.INTEGER).defaultValue(64_000).build())
+                        .field(FieldDef.of("max_wall_millis", FieldType.INTEGER).defaultValue(30_000).build())
+                        .field(FieldDef.of("on_behalf_of_uid", FieldType.INTEGER).defaultValue(0).build())
+                        .field(FieldDef.of("handoff_policy", FieldType.SELECTION)
+                                .selection("awaiting_human", "dead_letter")
+                                .defaultValue("awaiting_human").build())
+                        .field(FieldDef.of("active", FieldType.BOOLEAN).defaultValue(true).build())
+                        .field(FieldDef.of("generation", FieldType.INTEGER).defaultValue(0).build())
                         .build());
     }
 }

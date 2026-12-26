@@ -118,6 +118,53 @@ public final class AgentRoleService {
         };
     }
 
+    /** R49: runs an agent objective on the agent uid ∩ delegating human uid ACL intersection. */
+    public static Env delegatedEnv(Env env, int agentUid, int onBehalfOfUid) {
+        return delegatedEnv(env, agentUid, onBehalfOfUid, null);
+    }
+
+    /** Delegated Env with an optional injected human ACL (used by ACL intersection tests). */
+    public static Env delegatedEnv(Env env, int agentUid, int onBehalfOfUid,
+                                   AccessControl humanControl) {
+        if (env == null || agentUid <= 0)
+            throw new IllegalArgumentException("env and agent uid are required");
+        AccessControl agentAcl = uidBound(env, agentUid, null);
+        AccessControl humanAcl = onBehalfOfUid > 0
+                ? uidBound(env, onBehalfOfUid, humanControl) : null;
+        return new Env(env.reg, env.store, agentUid, intersect(agentAcl, humanAcl))
+                .withContext(Map.of("skip_agent_trigger", true));
+    }
+
+    /** Binds an AccessControl evaluation to a fixed uid, independent of the caller's Env. */
+    private static AccessControl uidBound(Env env, int uid, AccessControl override) {
+        AccessControl delegate = override == null ? new AclService() : override;
+        return new AccessControl() {
+            private Env asUid(Env caller) {
+                return new Env(caller.reg, caller.store, uid, null);
+            }
+            @Override public void checkModel(Env caller, String model, String mode) {
+                delegate.checkModel(asUid(caller), model, mode);
+            }
+            @Override public void checkFields(Env caller, String model,
+                                              Collection<String> fields, String mode) {
+                delegate.checkFields(asUid(caller), model, fields, mode);
+            }
+            @Override public Set<String> visibleFields(Env caller, String model) {
+                return delegate.visibleFields(asUid(caller), model);
+            }
+            @Override public void checkRecords(Env caller, String model,
+                                               Collection<Integer> ids, String mode) {
+                delegate.checkRecords(asUid(caller), model, ids, mode);
+            }
+            @Override public void checkCreate(Env caller, String model, int id) {
+                delegate.checkCreate(asUid(caller), model, id);
+            }
+            @Override public List<Object> ruleDomain(Env caller, String model, String mode) {
+                return delegate.ruleDomain(asUid(caller), model, mode);
+            }
+        };
+    }
+
     /** Resolves the agent's own ACL from three-layer ir.model.access / ir.rule when present. */
     public static AccessControl agentAcl(Env env) {
         if (env != null && env.reg.model(jodoo.core.ir.AclDefs.IR_MODEL_ACCESS) != null)

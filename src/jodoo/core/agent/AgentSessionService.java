@@ -46,6 +46,14 @@ public final class AgentSessionService {
         public int resumeCount() { return num(row.get("resume_count")); }
         public int maxIterations() { return num(row.get("max_iterations")); }
         public int contextBudgetUsed() { return num(row.get("context_budget_used")); }
+        public int toolCallsUsed() { return num(row.get("tool_calls_used")); }
+        public int providerCallsUsed() { return num(row.get("provider_calls_used")); }
+        public int maxToolCalls() { return num(row.get("max_tool_calls")); }
+        public int maxProviderCalls() { return num(row.get("max_provider_calls")); }
+        public int maxContextChars() { return num(row.get("max_context_chars")); }
+        public long maxWallMillis() { return numLong(row.get("max_wall_millis")); }
+        public long startedAt() { return numLong(row.get("started_at")); }
+        public int objectiveId() { return num(row.get("objective_id")); }
         public long timeoutMillis() { return numLong(row.get("timeout_millis")); }
         public String providerName() { return str(row.get("provider_name")); }
         public String output() { return str(row.get("output")); }
@@ -102,6 +110,13 @@ public final class AgentSessionService {
         return new AgentSessionService(resolver, copy::contains, allowedTools);
     }
 
+    /** R49 objective autonomy: tools in this set execute without a per-step human gate. */
+    public AgentSessionService withAutoApproveTools(Set<String> tools) {
+        Set<String> copy = tools == null ? Set.of() : Set.copyOf(tools);
+        return new AgentSessionService(resolver,
+                name -> !copy.contains(name) && !ToolRegistry.isPureTool(name), allowedTools);
+    }
+
     /** Restricts every tool registry created by this service to the declared role subset. */
     public AgentSessionService withAllowedTools(Set<String> tools) {
         Set<String> copy = tools == null || tools.isEmpty() ? null : Set.copyOf(tools);
@@ -135,11 +150,15 @@ public final class AgentSessionService {
         vals.put("lease_owner", owner == null || owner.isBlank() ? "driver" : owner);
         vals.put("lease_epoch", 1);
         vals.put("lease_until", now + DEFAULT_LEASE_MILLIS);
+        vals.put("started_at", now);
         vals.put("rolled_back", env.transactionActive());
         Map<String, Object> attrs = attributes == null ? Map.of() : attributes;
         for (String key : List.of("role", "envelope_id", "correlation_id"))
             if (attrs.get(key) != null) vals.put(key, bounded(String.valueOf(attrs.get(key))));
         if (attrs.get("on_behalf_of_uid") instanceof Number n) vals.put("on_behalf_of_uid", n.intValue());
+        for (String key : List.of("objective_id", "max_tool_calls", "max_provider_calls",
+                "max_context_chars", "max_wall_millis"))
+            if (attrs.get(key) instanceof Number n) vals.put(key, n.intValue());
         int sessionId = sys.create(AgentDefs.SESSION, vals);
         Session provisional = get(sys, sessionId);
         try {
@@ -241,9 +260,14 @@ public final class AgentSessionService {
             syncRun(sys, sessionId, "paused", s.output(), vals.get("error"));
             return new StepResult(sessionId, "paused", s.output(), s.iterationCount(), List.of(), false);
         }
+        if (s.startedAt() > 0 && s.maxWallMillis() > 0
+                && now - s.startedAt() > s.maxWallMillis())
+            return finishStep(sys, s, "paused", "wall-clock budget exhausted", List.of(), false);
         if (s.iterationCount() >= s.maxIterations())
             return finishStep(sys, s, "max_iterations", s.output(), List.of(), false);
-        if (s.contextBudgetUsed() >= MAX_CONTEXT_CHARS || s.resumeCount() > MAX_RESUME_COUNT)
+        int contextLimit = s.maxContextChars() <= 0 ? MAX_CONTEXT_CHARS
+                : Math.min(MAX_CONTEXT_CHARS, s.maxContextChars());
+        if (s.contextBudgetUsed() >= contextLimit || s.resumeCount() > MAX_RESUME_COUNT)
             return finishStep(sys, s, "paused", "context or resume budget exhausted", List.of(), false);
         try {
             Neutralization.assertEgressAllowed(env, "ai.provider");
@@ -266,6 +290,8 @@ public final class AgentSessionService {
         int seq = nextSequence(sys, sessionId);
         int iterations = s.iterationCount();
         int context = s.contextBudgetUsed();
+        int toolCalls = s.toolCallsUsed();
+        int providerCalls = s.providerCallsUsed();
         String output = "";
         String status = "running";
         List<Map<String, Object>> steps = new ArrayList<>();
@@ -273,19 +299,30 @@ public final class AgentSessionService {
         try {
             Map<String, Object> pending = s.pendingToolCall();
             if (pending != null && Boolean.TRUE.equals(pending.get("approved"))) {
-                String name = str(pending.get("name"));
-                String result = executeTool(env, tools, name, str(pending.get("arguments_json")), steps);
-                append(sys, sessionId, s.runId(), "tool", result, name,
-                        str(pending.get("tool_call_id")), seq++);
-                recordReasoning(sys, sessionId, s.runId(), name, result);
-                sys.write(AgentDefs.SESSION, List.of(sessionId), clearPending());
+                if (toolCalls >= s.maxToolCalls()) {
+                    status = "paused";
+                    output = "tool call budget exhausted";
+                } else {
+                    toolCalls++;
+                    String name = str(pending.get("name"));
+                    String result = executeTool(env, tools, name, str(pending.get("arguments_json")), steps);
+                    append(sys, sessionId, s.runId(), "tool", result, name,
+                            str(pending.get("tool_call_id")), seq++);
+                    recordReasoning(sys, sessionId, s.runId(), name, result);
+                    sys.write(AgentDefs.SESSION, List.of(sessionId), clearPending());
+                }
             } else if (pending != null) {
                 return new StepResult(sessionId, "awaiting_human", "", iterations, List.of(), false);
             }
             if (System.nanoTime() >= deadline) status = "timeout";
             if ("running".equals(status)) {
-                List<ModelProvider.Message> history = rebuildMessages(sys, sessionId);
-                ModelProvider.Reply reply = provider.complete(AgentLoop.SYSTEM, history, tools.specs());
+                if (providerCalls >= s.maxProviderCalls()) {
+                    status = "paused";
+                    output = "provider call budget exhausted";
+                } else {
+                    providerCalls++;
+                    List<ModelProvider.Message> history = rebuildMessages(sys, sessionId);
+                    ModelProvider.Reply reply = provider.complete(AgentLoop.SYSTEM, history, tools.specs());
                 iterations++;
                 context += contextChars(history) + (reply.content() == null ? 0 : reply.content().length());
                 if (System.nanoTime() >= deadline) status = "timeout";
@@ -303,6 +340,11 @@ public final class AgentSessionService {
                         for (int i = 0; i < limit; i++) {
                             ModelProvider.ToolCall call = reply.toolCalls().get(i);
                             if (System.nanoTime() >= deadline) { status = "timeout"; break; }
+                            if (toolCalls >= s.maxToolCalls()) {
+                                status = "paused";
+                                output = "tool call budget exhausted";
+                                break;
+                            }
                             if (approvalRequired.test(call.name())) {
                                 Map<String, Object> gate = new LinkedHashMap<>();
                                 gate.put("name", call.name());
@@ -319,6 +361,7 @@ public final class AgentSessionService {
                                 gated = true;
                                 break;
                             }
+                            toolCalls++;
                             String result = executeTool(env, tools, call.name(),
                                     call.argumentsJson(), steps);
                             append(sys, sessionId, s.runId(), "tool", result, call.name(),
@@ -332,6 +375,7 @@ public final class AgentSessionService {
                         if (!gated && "running".equals(status) && iterations >= s.maxIterations())
                             status = "max_iterations";
                     }
+                }
                 }
             }
             if ("running".equals(status) && rolledBack)
@@ -348,6 +392,8 @@ public final class AgentSessionService {
             rolledBack = true;
             append(sys, sessionId, s.runId(), "assistant", "error: " + output, null, null, seq++);
         }
+        sys.write(AgentDefs.SESSION, List.of(sessionId), Map.of(
+                "tool_calls_used", toolCalls, "provider_calls_used", providerCalls));
         return finishStep(sys, s, status, output, steps, rolledBack,
                 iterations, context, "awaiting_human".equals(status));
     }

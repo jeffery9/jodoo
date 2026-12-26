@@ -81,6 +81,17 @@ public final class WebhookComposition {
         manager.automationHook(source);
         BusNotificationHook bus = manager.current().busHook;
         if (bus != null) manager.busHook(source.busHook(bus));
+        if (serverConfig != null && serverConfig.aiEnabled()
+                && manager.current().model(jodoo.core.ir.AgentDefs.OBJECTIVE) != null
+                && manager.current().model(jodoo.core.worker.WorkerDefs.JOB) != null) {
+            // R49 hook order: base.automation -> webhook fan-out -> agent objective triggers.
+            jodoo.core.worker.JobQueue queue = new jodoo.core.worker.JobQueue(manager, store,
+                    jodoo.core.config.WorkerConfig.builder().build());
+            manager.automationHook(jodoo.core.agent.AgentObjectiveService.listener(queue, source));
+            if (manager.current().busHook != null)
+                manager.busHook(jodoo.core.agent.AgentObjectiveService.busHook(queue,
+                        manager.current().busHook));
+        }
 
         WebhookIngestor ingestor = (endpointId, body, signature, timestampSeconds, nonce,
                                     authorization) -> {
