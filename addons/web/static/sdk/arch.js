@@ -114,18 +114,18 @@
           const name = a.name;
           if (!name || !/^[a-z][a-z0-9_]*$/.test(name)) return;
           out.push({ type: "object", name: name, string: a.string || name,
-            cls: a.class || "", modifiers: node.modifiers, confirm: a.confirm || "" });
+            cls: a.class || "", icon: a.icon || "", modifiers: node.modifiers, confirm: a.confirm || "" });
         } else if (type === "action") {
           const name = a.name;
           if (!name || !/^[a-zA-Z0-9_.-]+$/.test(name)) return;
           out.push({ type: "action", name: name, action: name, string: a.string || name,
-            cls: a.class || "", modifiers: node.modifiers, confirm: a.confirm || "" });
+            cls: a.class || "", icon: a.icon || "", modifiers: node.modifiers, confirm: a.confirm || "" });
         } else if (type === "url") {
           const url = a.url;
           if (!url || !/^(https?:\/\/|\/)/i.test(url) || /^\/\//.test(url)) return;
           out.push({ type: "url", name: a.name || "url", url: url,
             target: a.target === "_self" ? "_self" : "_blank",
-            string: a.string || "Link", cls: a.class || "", modifiers: node.modifiers });
+            string: a.string || "Link", cls: a.class || "", icon: a.icon || "", modifiers: node.modifiers });
         }
       });
       return out;

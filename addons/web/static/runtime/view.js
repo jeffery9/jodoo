@@ -72,13 +72,13 @@
         return '<button type="button" class="object-button ' + escapeHtml(btn.cls || "") + '"'
           + ' data-action="url-button" data-url="' + escapeHtml(url) + '"'
           + ' data-target="' + escapeHtml(btn.target || "_blank") + '"'
-          + idAttr + ">" + escapeHtml(btn.string) + "</button>";
+          + idAttr + ">" + runtime.iconHtml(btn.icon, "") + escapeHtml(btn.string) + "</button>";
       }
       return '<button type="button" class="object-button ' + escapeHtml(btn.cls || "") + '"'
         + ' data-action="object-button" data-object-button="' + escapeHtml(btn.name) + '"'
         + (btn.type ? ' data-button-type="' + escapeHtml(btn.type) + '"' : "")
         + (btn.action ? ' data-button-action="' + escapeHtml(btn.action) + '"' : "")
-        + idAttr + ">" + escapeHtml(btn.string) + "</button>";
+        + idAttr + ">" + runtime.iconHtml(btn.icon, "") + escapeHtml(btn.string) + "</button>";
     }
     selectedIds(container) {
       return Array.from(container.querySelectorAll("input[data-id]"))

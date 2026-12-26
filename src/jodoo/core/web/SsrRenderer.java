@@ -184,7 +184,8 @@ public final class SsrRenderer {
                     : String.valueOf(m.get("summary"));
             String initial = name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(java.util.Locale.ROOT);
             sb.append("<div class=\"card o_app_card\" data-app=\"").append(i).append("\">")
-                    .append("<div class=\"o_app_icon\" aria-hidden=\"true\">").append(escape(initial))
+                    .append("<div class=\"o_app_icon\" aria-hidden=\"true\">")
+                    .append(FaIcon.html(m.get("webIcon"), escape(initial)))
                     .append("</div><div class=\"o_app_meta\"><h3 class=\"o_app_name\">")
                     .append(escape(name)).append("</h3><p class=\"o_app_summary\">")
                     .append(escape(desc)).append("</p></div></div>");

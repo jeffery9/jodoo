@@ -487,9 +487,9 @@
     }
     syncNavbarTitle();
   }
-  function openTab(title, renderer) {
+  function openTab(title, renderer, icon) {
     const index = state.tabs.length;
-    state.tabs.push({ title: title, render: renderer });
+    state.tabs.push({ title: title, render: renderer, icon: icon || "" });
     state.activeTab = index;
     chrome.refresh();
     renderer();
@@ -584,7 +584,7 @@
         openTab(act.name || act.res_model,
           () => ui.openView(act.res_model, act.view_mode || "list,form,search",
             typeof act.domain === "string" ? sdk.Domain.parseString(act.domain) : (act.domain || []),
-            { resId: act.res_id }));
+            { resId: act.res_id }), act.icon);
         break;
       case "ir.actions.act_url":
         notify("URL action: " + (act.url || ""), "info");
@@ -698,7 +698,8 @@
     const open = (title, act) => {
       state.actionName = title;
       openTab(title, () => ui.openView(h.model,
-        (act && act.view_mode) || "list,form,search,kanban,graph,pivot,calendar", [], { hash: h }));
+        (act && act.view_mode) || "list,form,search,kanban,graph,pivot,calendar", [], { hash: h }),
+        act && act.icon);
     };
     if (h.action) {
       actions.loadAction({ xmlid: h.action, uid: session.uid })

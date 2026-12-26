@@ -418,3 +418,32 @@ body.o_client_fullscreen .topbar,body.o_client_fullscreen .tabs,body.o_client_fu
   .o_menu_section_link{padding:0 8px;font-size:12px}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none !important;transition:none !important}}
+
+/* R44 offline fa glyphs: original geometric SVGs tinted by currentColor, no external assets. */
+.fa{display:inline-block;width:1em;height:1em;vertical-align:-.125em;background-color:currentColor;mask-repeat:no-repeat;mask-position:center;mask-size:contain}
+.o_app_icon .fa{width:32px;height:32px}
+.fa-user{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E<circle cx='12' cy='8' r='4'/><path d='M4 21c0-4 3.6-7 8-7s8 3 8 7'/>%3C/svg%3E")}
+.fa-users{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E<circle cx='9' cy='8' r='3.5'/><path d='M2 20c0-3.5 3-6 7-6s7 2.5 7 6M16 5.2a3.5 3.5 0 0 1 0 6.6M18 14c2.5.8 4 2.8 4 6'/>%3C/svg%3E")}
+.fa-check{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E<path d='M4 12l5 5L20 6'/>%3C/svg%3E")}
+.fa-check-square{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E<rect x='3' y='3' width='18' height='18' rx='2'/><path d='M7 12l3.5 3.5L17 9'/>%3C/svg%3E")}
+.fa-times{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E<path d='M5 5l14 14M19 5L5 19'/>%3C/svg%3E")}
+.fa-plus{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E<path d='M12 4v16M4 12h16'/>%3C/svg%3E")}
+.fa-edit{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E<path d='M4 20h4l11-11-4-4L4 16v4zM13 7l4 4'/>%3C/svg%3E")}
+.fa-trash{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E<path d='M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6'/>%3C/svg%3E")}
+.fa-search{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E<circle cx='10.5' cy='10.5' r='6.5'/><path d='M15.5 15.5L21 21'/>%3C/svg%3E")}
+.fa-cog{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E<circle cx='12' cy='12' r='3'/><path d='M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1'/>%3C/svg%3E")}
+.fa-star{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E<path d='M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z'/>%3C/svg%3E")}
+.fa-calendar{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E<rect x='3' y='5' width='18' height='16' rx='2'/><path d='M7 3v4M17 3v4M3 10h18'/>%3C/svg%3E")}
+.fa-database{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E<ellipse cx='12' cy='6' rx='8' ry='3'/><path d='M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'/>%3C/svg%3E")}
+.fa-bell{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E<path d='M6 9a6 6 0 0 1 12 0c0 5 2 6 2 7H4c0-1 2-2 2-7zM10 20a2 2 0 0 0 4 0'/>%3C/svg%3E")}
+.fa-envelope{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E<rect x='3' y='5' width='18' height='14' rx='2'/><path d='M3 7l9 6 9-6'/>%3C/svg%3E")}
+.fa-folder{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E<path d='M3 6h6l2 2h10v11H3z'/>%3C/svg%3E")}
+.fa-tag{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E<path d='M3 3h8l10 10-8 8L3 11z'/><circle cx='7.5' cy='7.5' r='1.5'/>%3C/svg%3E")}
+.fa-home{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E<path d='M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6'/>%3C/svg%3E")}
+.fa-file{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E<path d='M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6'/>%3C/svg%3E")}
+.fa-list{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E<path d='M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01'/>%3C/svg%3E")}
+.fa-bar-chart{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round'%3E<path d='M4 20V11M10 20V4M16 20v-7M22 20H2'/>%3C/svg%3E")}
+.fa-th-large{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2'%3E<rect x='3' y='3' width='7' height='7' rx='1'/><rect x='14' y='3' width='7' height='7' rx='1'/><rect x='3' y='14' width='7' height='7' rx='1'/><rect x='14' y='14' width='7' height='7' rx='1'/>%3C/svg%3E")}
+.fa-table{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linejoin='round'%3E<rect x='3' y='4' width='18' height='16' rx='1'/><path d='M3 10h18M3 15h18M10 4v16'/>%3C/svg%3E")}
+.fa-lock{mask-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E<rect x='5' y='10' width='14' height='11' rx='2'/><path d='M8 10V7a4 4 0 0 1 8 0v3'/>%3C/svg%3E")}
+

@@ -46,7 +46,9 @@
             + ' data-action="select-app" data-app="' + i + '"'
             + (current ? ' aria-current="page"' : "") + xmlid + section + ">"
             + '<div class="o_app_icon" aria-hidden="true">'
-            + escapeHtml(String(app.shortDesc || app.name || "?").slice(0, 1).toUpperCase()) + "</div>"
+            + runtime.iconHtml(app.webIcon,
+              escapeHtml(String(app.shortDesc || app.name || "?").slice(0, 1).toUpperCase()))
+            + "</div>"
             + '<div class="o_app_meta"><h3 class="o_app_name">'
             + escapeHtml(app.shortDesc || app.name)
             + '</h3><p class="o_app_summary">' + escapeHtml(app.summary || app.category || "")
@@ -256,7 +258,8 @@
       const active = store.get("activeTab");
       return '<div data-region="tabs">' + tabs.map((t, i) =>
         '<button type="button" class="tab' + (active === i ? " active" : "")
-        + '" data-tab="' + i + '">' + escapeHtml(t.title)
+        + '" data-tab="' + i + '">' + runtime.iconHtml(t.icon, "")
+        + escapeHtml(t.title)
         + '<span class="close" data-close="' + i + '">x</span></button>').join("") + "</div>";
     }
   }
@@ -265,6 +268,11 @@
   const VIEW_ICONS = {
     list: "\u2630", form: "\u25A4", kanban: "\u25A6", graph: "\u25B7",
     pivot: "\u25A9", calendar: "\u25A3", dashboard: "\u25A0"
+  };
+  const VIEW_FA_ICONS = {
+    list: "fa fa-list", form: "fa fa-file", kanban: "fa fa-th-large",
+    graph: "fa fa-bar-chart", pivot: "fa fa-table", calendar: "fa fa-calendar",
+    dashboard: "fa fa-home"
   };
   class ViewSwitcher extends runtime.Component {
     static get viewType() { return "chrome-view-switcher"; }
@@ -278,7 +286,9 @@
         + (active === m ? " active" : "") + '" data-view="' + escapeHtml(m)
         + '" title="' + escapeHtml(m[0].toUpperCase() + m.slice(1)) + '" aria-label="'
         + escapeHtml(m) + '" aria-pressed="' + (active === m ? "true" : "false") + '">'
-        + '<span aria-hidden="true">' + (VIEW_ICONS[m] || "\u25A1") + "</span>"
+        + '<span aria-hidden="true">'
+        + runtime.iconHtml(VIEW_FA_ICONS[m], escapeHtml(VIEW_ICONS[m] || "\u25A1"))
+        + "</span>"
         + '<span class="o_view_switcher_label">' + escapeHtml(m) + "</span></button>").join("") + "</div>";
     }
 

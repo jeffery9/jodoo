@@ -134,6 +134,7 @@ public final class IrDefs {
         return ModelDef.define("base", IR_ACTIONS_ACTIONS)
                 .recName("name")
                 .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("icon", FieldType.CHAR).build())
                 .field(FieldDef.of("type", FieldType.CHAR).required(true).build())
                 .field(FieldDef.of("path", FieldType.CHAR).build())
                 .field(FieldDef.of("help", FieldType.TEXT).build())

@@ -535,3 +535,55 @@ test("Store exposes reactive keys to component effects and FieldBinder syncs dat
   assert.equal(root.querySelector('[data-bind-text="name"]').textContent, "New",
     "dispose stops every declarative binding");
 });
+
+test("Font Awesome specs resolve to allowlisted offline markup with safe fallbacks", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const fa = "<i class=\"fa fa-user\" aria-hidden=\"true\"></i>";
+  assert.equal(runtime.iconHtml("fa fa-user", "?"), fa);
+  assert.equal(runtime.iconHtml("fa-solid fa-user", "?"), fa);
+  assert.equal(runtime.iconHtml("fa-user", "?"), fa);
+  assert.equal(runtime.iconHtml("fa-brands fa-check", "?"),
+    "<i class=\"fa fa-check\" aria-hidden=\"true\"></i>");
+  assert.equal(runtime.iconHtml("lucide:database", "D"), "D");
+  assert.equal(runtime.iconHtml("\u2630", "\u2630"), "\u2630");
+  for (const hostile of ["fa fa-<script>", "fa fa-user\" onmouseover=\"x",
+    "fa fa-unknown", "javascript:alert(1)", "https://example.com/a",
+    "fa fa-" + "a".repeat(64), "fa fa-user fa-check"]) {
+    assert.equal(runtime.iconHtml(hostile, "&lt;?&gt;"), "&lt;?&gt;", hostile);
+  }
+
+  const apps = new runtime.AppsGrid({ store: new runtime.Store({ menus: {},
+    apps: [{ id: 1, name: "Web", shortDesc: "Web App", webIcon: "fa fa-user" }] }) }, {});
+  assert.ok(apps.html().includes("<div class=\"o_app_icon\" aria-hidden=\"true\">" + fa + "</div>"));
+
+  const sw = new runtime.ViewSwitcher({ store: new runtime.Store({
+    views: { list: {} }, viewType: "list" }) }, {});
+  assert.ok(sw.html().includes("<i class=\"fa fa-list\" aria-hidden=\"true\"></i>"));
+
+  const ctrl = { fields: {}, buttonHtml: runtime.Controller.prototype.buttonHtml };
+  assert.ok(ctrl.buttonHtml({ type: "object", name: "act", string: "Go",
+    icon: "fa fa-star" }, 1).includes("<i class=\"fa fa-star\" aria-hidden=\"true\"></i>"));
+
+  runtime.cogRegistry.add("fa.test", { label: "Star", icon: "fa fa-star" }, { force: true });
+  const cog = new runtime.Cog({ store: new runtime.Store({ model: "x" }),
+    model: "x", getSelectedIds: () => [1] }, {});
+  assert.ok(cog.html().includes("<i class=\"fa fa-star\" aria-hidden=\"true\"></i>"));
+});
+
+test("fa-icon resolver is declared consistently across all asset order tables", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const root = path.join(__dirname, "../..");
+  const manifest = fs.readFileSync(path.join(root, "addons/web/manifest.toml"), "utf8");
+  const html = fs.readFileSync(path.join(root, "addons/web/static/index.html"), "utf8");
+  const harness = fs.readFileSync(path.join(root, "test/js/dom-harness.js"), "utf8");
+  const helpers = fs.readFileSync(path.join(root, "test/js/helpers.js"), "utf8");
+  for (const [name, content, token] of [["manifest", manifest, "runtime/icon.js"],
+    ["html", html, "/web/runtime/icon.js"], ["harness", harness, '"icon"'],
+    ["helpers", helpers, '"icon"']]) {
+    assert.ok(content.includes(token), name + " must declare runtime/icon.js");
+  }
+  const faCss = fs.readFileSync(path.join(root, "addons/web/static/app.css"), "utf8");
+  assert.ok(faCss.includes(".fa-user{") && faCss.includes("data:image/svg+xml"));
+});

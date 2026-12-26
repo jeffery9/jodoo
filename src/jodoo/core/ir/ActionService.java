@@ -75,7 +75,7 @@ public final class ActionService {
         out.put("binding_type", row.get("binding_type"));
         if (env.reg.model(XmlIds.MODEL) != null)
             out.put("xmlid", XmlIds.externalId(env, actionModel, actionId));
-        copyIfPresent(out, row, "target", "context", "domain", "help", "path", "usage");
+        copyIfPresent(out, row, "target", "context", "domain", "help", "path", "usage", "icon");
         switch (actionModel) {
             case IrDefs.IR_ACTIONS_ACT_WINDOW -> {
                 copyIfPresent(out, row, "res_model", "view_mode", "view_id", "search_view_id",

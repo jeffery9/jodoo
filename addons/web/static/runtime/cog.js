@@ -143,7 +143,7 @@
         out.push({
           id: key,
           string: action.name || ("Action " + action.id),
-          group: "actions", icon: "\u2022", sequence: 80,
+          group: "actions", icon: action.icon || "\u2022", sequence: 80,
           visible: (c) => !!c.model && (!action.model_name || action.model_name === c.model),
           run: (c) => this.runBoundAction(action, c)
         });
@@ -206,7 +206,8 @@
           '<button type="button" class="o_menu_item' + (item.cls ? " " + escapeHtml(item.cls) : "") + '"'
           + ' data-action="cog-item" data-item="' + escapeHtml(item.id) + '"'
           + ' data-group="' + escapeHtml(item.group) + '">'
-          + '<span class="o_menu_item_icon" aria-hidden="true">' + escapeHtml(item.icon) + "</span>"
+          + '<span class="o_menu_item_icon" aria-hidden="true">'
+          + runtime.iconHtml(item.icon, escapeHtml(item.icon)) + "</span>"
           + '<span class="o_menu_item_label">' + escapeHtml(item.string) + "</span></button>").join("")
           || '<div class="o_cog_empty">No actions</div>')
         + "</div>").join('<div class="o_dropdown_divider"></div>');

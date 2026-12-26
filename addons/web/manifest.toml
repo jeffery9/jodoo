@@ -39,6 +39,7 @@ data = ["data/web_views.xml", "data/assets.xml"]
     # Runtime: DOM, views, widgets, shell and addon bridge.
     "static/runtime/component.js",
     "static/runtime/registry.js",
+    "static/runtime/icon.js",
     "static/runtime/store.js",
     "static/runtime/widgets.js",
     "static/runtime/binding.js",
