@@ -136,4 +136,30 @@ public class ServerActionScriptBddTest {
         }
         numEq(run(legacyCount), 6.0);
     }
+
+    @Test("Given registered server action languages and a brace executor; when brace code targets Java classes, unknown env/model methods, unknown members and injected functions; then static validation or the executor rejects every attempt; and whitelisted ORM calls still work and no host class or reflection result is returned")
+    public void hostileExpressionsStayInsideWhitelist() throws Exception {
+        setup();
+        int before = env.ids("res.partner").size();
+        Throwable hostClass = throwsOf(IllegalArgumentException.class,
+                () -> braceAction("HostClass", "return java.lang.Runtime.getRuntime();"));
+        isTrue(String.valueOf(hostClass.getMessage()).contains("unknown server action variable"));
+        isTrue(String.valueOf(throwsOf(IllegalArgumentException.class,
+                () -> run(braceAction("EnvMethod", "return env.getClass();"))).getMessage())
+                .contains("unknown env method"));
+        isTrue(String.valueOf(throwsOf(IllegalArgumentException.class,
+                () -> run(braceAction("ModelMethod", "return model.getClass();"))).getMessage())
+                .contains("unknown model method"));
+        isTrue(String.valueOf(throwsOf(IllegalArgumentException.class,
+                () -> run(braceAction("EnvMember", "return env.cr;"))).getMessage())
+                .contains("unknown env attribute"));
+        isTrue(String.valueOf(throwsOf(IllegalArgumentException.class,
+                () -> run(braceAction("EnvIndex", "return env['cr'];"))).getMessage())
+                .contains("cannot index"));
+        isTrue(String.valueOf(throwsOf(IllegalArgumentException.class,
+                () -> run(braceAction("FunctionMember", "return log.getClass();"))).getMessage())
+                .contains("cannot call"));
+        eq(run(braceAction("Whitelisted", "return env.model('res.partner')._name;")), "res.partner");
+        size(env.ids("res.partner"), before);
+    }
 }

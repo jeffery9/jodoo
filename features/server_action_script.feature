@@ -21,3 +21,9 @@ Feature: Indentation-free server action scripting
     Then budgets and Env ACL apply equally to brace and legacy languages
     And compiled handlers and legacy indentation blocks keep working
     And neutralization blocks script execution
+
+  Scenario: Hostile expressions cannot reach host classes, reflection or unknown methods
+    Given registered server action languages and a brace executor
+    When brace code targets Java classes, unknown env/model methods, unknown members and injected functions
+    Then static validation or the executor rejects every attempt
+    And whitelisted ORM calls still work and no host class or reflection result is returned
