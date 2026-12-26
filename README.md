@@ -32,7 +32,7 @@ java -cp out:out-test jodoo.core.test.TestRunner
 ./run-js-tests.sh                                                # Executable browser SDK tests (node:test)
 ```
 
-Current baseline: **598 PASS / 0 FAIL** Java cases plus **51 PASS / 0 FAIL** JavaScript tests (101 production classes, 25 `.feature` specifications, 59 registered test classes). No `main` demonstration or self-check entry points are placed under `src/`; build-time WebAssembly generation lives in `host/WasmBuild.java`, and verification is unified through `./run-tests.sh` (`TestRunner` followed by `run-js-tests.sh`).
+Current baseline: **950 PASS / 0 FAIL** Java cases plus **139 PASS / 0 FAIL** JavaScript tests (191 production source files under `src/`, 54 `.feature` specifications, 99 registered test classes). No `main` demonstration or self-check entry points are placed under `src/`; build-time WebAssembly generation lives in `host/WasmBuild.java`, and verification is unified through `./run-tests.sh` (`TestRunner` followed by `run-js-tests.sh`).
 
 ### Startup Entry Point
 
