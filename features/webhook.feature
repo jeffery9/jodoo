@@ -1,0 +1,38 @@
+# R41 built-in webhook subsystem, first slice: declarative endpoints, event fan-out,
+# delivery audit and a bounded inbound replay window. Outbound delivery reuses the
+# R33 message channel registry; no new event bus or network client is introduced.
+
+Feature: Declarative webhook endpoints
+  As a jodoo operator integrating external systems
+  I want declarative, signed and auditable webhook endpoints
+  So that ORM events can reach machine callers without hard-coded channel registration
+
+  Scenario: Endpoint records are allowlisted and descriptors stay secret-free
+    Given an Env-backed webhook registry and a loopback HTTP receiver
+    When I register a signed endpoint and hostile endpoint declarations
+    Then only the loopback allowlisted endpoint is registered
+    And descriptors and ordinary reads never expose the signing secret
+
+  Scenario: One event fans out to matching endpoints with independent receipts and audit
+    Given two active endpoints for the same event plus a filtered and an inactive one
+    When the event fires against the loopback receiver
+    Then each active matching endpoint receives one signed request
+    And one delivery audit row per endpoint records status, signature id and idempotency key
+    And deactivating an endpoint withdraws its channel from further fan-out
+
+  Scenario: Inbound webhooks require a valid signature and a bounded replay window
+    Given a signed endpoint and an inbound router
+    When a timestamped and nonced webhook is ingested and then replayed
+    Then the first request is routed once and every replay or stale timestamp is rejected
+    And a wrong signature is rejected without reaching the router or consuming the nonce
+
+  Scenario: Neutralization and hostile inputs fail closed before delivery
+    Given an active signed endpoint on a neutralized database
+    When I fire an event or ingest a webhook and then clear neutralization
+    Then both directions are blocked before the loopback receiver is touched
+    And oversized payloads and forged event identifiers are rejected
+
+  Scenario: Webhook writes follow the caller's ACL
+    Given an endpoint registry with access control attached
+    When a restricted user registers an endpoint or fires an event
+    Then both operations are denied without creating endpoint or delivery rows

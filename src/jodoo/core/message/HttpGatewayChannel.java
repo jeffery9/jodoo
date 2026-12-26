@@ -97,15 +97,26 @@ public final class HttpGatewayChannel implements MessageChannel {
      */
     public DeliveryReceipt ingestWebhook(Env env, MessageService messages,
                                          String rawBody, String signature) throws Exception {
+        return ingestWebhook(env, messages, rawBody, signature, "");
+    }
+
+    /**
+     * R41 replay-window variant: the signature covers {@code signedPrefix + rawBody},
+     * where the caller supplies a bounded {@code timestamp.nonce.} prefix.
+     */
+    public DeliveryReceipt ingestWebhook(Env env, MessageService messages, String rawBody,
+                                         String signature, String signedPrefix) throws Exception {
         Neutralization.assertInboundAllowed(env, "message.webhook");
         Neutralization.assertInboundAllowedConfig("message.webhook");
         if (rawBody == null || rawBody.isBlank()
                 || rawBody.getBytes(StandardCharsets.UTF_8).length > MAX_WEBHOOK_BYTES)
             throw new IllegalArgumentException("invalid webhook body");
+        if (signedPrefix == null || signedPrefix.length() > 256)
+            throw new IllegalArgumentException("invalid webhook signature prefix");
         if (secret != null && !secret.isEmpty()) {
             String actual = signature == null ? "" : signature;
             if (!MessageDigest.isEqual(actual.getBytes(StandardCharsets.UTF_8),
-                    sign(rawBody, secret).getBytes(StandardCharsets.UTF_8)))
+                    sign(signedPrefix + rawBody, secret).getBytes(StandardCharsets.UTF_8)))
                 throw new IllegalArgumentException("invalid webhook signature");
         }
         Map<String, Object> parsed = Json.object(rawBody);

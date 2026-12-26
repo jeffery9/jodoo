@@ -1,0 +1,272 @@
+package jodoo.core.bdd;
+
+import com.sun.net.httpserver.HttpServer;
+import jodoo.core.http.RegistryPresets;
+import jodoo.core.integration.Neutralization;
+import jodoo.core.ir.AclService;
+import jodoo.core.message.DeliveryReceipt;
+import jodoo.core.message.MessageEnvelope;
+import jodoo.core.message.MessageService;
+import jodoo.core.message.WebhookDefs;
+import jodoo.core.message.WebhookService;
+import jodoo.core.meta.ModelDef;
+import jodoo.core.meta.RegistryManager;
+import jodoo.core.orm.AccessError;
+import jodoo.core.orm.Env;
+import jodoo.core.store.Json;
+import jodoo.core.store.MemoryStore;
+import jodoo.core.store.Store;
+import jodoo.core.test.After;
+import jodoo.core.test.Fixtures;
+import jodoo.core.test.Before;
+import jodoo.core.test.Test;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static jodoo.core.test.Assert.*;
+
+/** Gherkin BDD scenarios from features/webhook.feature. */
+public class WebhookBddTest {
+    private static final String SECRET = "webhook-secret-a";
+
+    private static final class Runtime {
+        final RegistryManager mgr;
+        final Store store;
+        final Env root;
+        final MessageService messages;
+        final WebhookService hooks;
+
+        Runtime() {
+            List<ModelDef> defs = new ArrayList<>(Fixtures.baseModels());
+            defs.addAll(WebhookDefs.defs());
+            mgr = RegistryPresets.withResModels(defs);
+            store = new MemoryStore();
+            root = new Env(mgr.current(), store);
+            messages = new MessageService(0, 0);
+            hooks = new WebhookService(messages);
+        }
+    }
+
+    private static final class Receiver implements AutoCloseable {
+        final HttpServer http;
+        final List<String> bodies = new ArrayList<>();
+        final List<String> signatures = new ArrayList<>();
+        final List<String> signatureIds = new ArrayList<>();
+
+        Receiver() throws Exception {
+            http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            http.createContext("/a", ex -> {
+                bodies.add(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                signatures.add(String.valueOf(ex.getRequestHeaders().getFirst("X-Jodoo-Signature")));
+                signatureIds.add(String.valueOf(ex.getRequestHeaders().getFirst("X-Jodoo-Signature-Id")));
+                ex.sendResponseHeaders(200, -1);
+                ex.close();
+            });
+            http.createContext("/b", ex -> {
+                bodies.add(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                ex.sendResponseHeaders(200, -1);
+                ex.close();
+            });
+            http.start();
+        }
+
+        int port() { return http.getAddress().getPort(); }
+        String url(String path) { return "http://127.0.0.1:" + port() + path; }
+
+        @Override public void close() { http.stop(0); }
+    }
+
+    private Runtime rt;
+    private Receiver receiver;
+    private int endpointA;
+    private int endpointB;
+
+    @Before
+    public void setup() throws Exception {
+        Neutralization.setConfigOverride(null);
+        rt = new Runtime();
+        receiver = new Receiver();
+        endpointA = rt.hooks.register(rt.root, endpoint("/a", SECRET, "order.confirmed",
+                "sale.order", "sig-a", true));
+        endpointB = rt.hooks.register(rt.root, endpoint("/b", "webhook-secret-b",
+                "order.confirmed", null, null, true));
+    }
+
+    @After
+    public void teardown() {
+        receiver.close();
+        Neutralization.setConfigOverride(null);
+    }
+
+    private Map<String, Object> endpoint(String path, String secret, String event,
+                                         String model, String signatureId, boolean active) {
+        Map<String, Object> vals = new LinkedHashMap<>();
+        vals.put("name", "endpoint" + path.replace('/', '-'));
+        vals.put("url", receiver.url(path));
+        vals.put("secret", secret);
+        vals.put("event", event);
+        if (model != null) vals.put("model_name", model);
+        if (signatureId != null) vals.put("signature_id", signatureId);
+        vals.put("active", active);
+        return vals;
+    }
+
+    private static String sign(String payload, String secret) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            return Base64.getEncoder().encodeToString(
+                    mac.doFinal(payload.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new IllegalStateException("cannot sign webhook payload", e);
+        }
+    }
+
+    private static List<Map<String, Object>> deliveries(Runtime r) {
+        return r.root.searchRead(WebhookDefs.DELIVERY, List.of(), List.of());
+    }
+
+    @Test("Given an Env-backed webhook registry and a loopback HTTP receiver; when I register a signed endpoint and hostile endpoint declarations; then only the loopback allowlisted endpoint is registered and descriptors and ordinary reads never expose the signing secret")
+    public void endpointRegistrationIsAllowlistedAndSecretFree() throws Exception {
+        eq(rt.hooks.describe().size(), 2);
+        String descriptors = String.valueOf(rt.hooks.describe());
+        isFalse(descriptors.contains(SECRET), descriptors);
+        isFalse(descriptors.contains("sig-a"), descriptors);
+        Env restricted = new Env(rt.mgr.current(), rt.store, 9);
+        eq(restricted.read(WebhookDefs.ENDPOINT, List.of(endpointA),
+                List.of("secret")).get(0).get("secret"), "******");
+
+        Map<String, Object> hostile = endpoint("/a", SECRET, "order.confirmed", null, null, true);
+        for (String url : List.of("http://169.254.169.254/latest/meta-data",
+                "http://127.0.0.1:" + receiver.port() + "/a?token=" + SECRET,
+                "http://user:pass@127.0.0.1/a", "ftp://127.0.0.1/a",
+                "http://127.0.0.1:" + receiver.port() + "/a#frag")) {
+            hostile.put("url", url);
+            throwsOf(IllegalArgumentException.class, () -> rt.hooks.register(rt.root, hostile));
+        }
+        hostile.put("url", receiver.url("/a"));
+        hostile.put("event", "order.confirmed; DROP TABLE");
+        throwsOf(IllegalArgumentException.class, () -> rt.hooks.register(rt.root, hostile));
+        hostile.put("event", "order.confirmed");
+        hostile.put("secret", "");
+        throwsOf(IllegalArgumentException.class, () -> rt.hooks.register(rt.root, hostile));
+        eq(rt.root.searchRead(WebhookDefs.ENDPOINT, List.of(), List.of("id")).size(), 2);
+    }
+
+    @Test("Given two active endpoints for the same event plus a filtered and an inactive one; when the event fires against the loopback receiver; then each active matching endpoint receives one signed request, one delivery audit row per endpoint records status, signature id and idempotency key, and deactivating an endpoint withdraws its channel from further fan-out")
+    public void eventFanOutProducesIndependentReceiptsAndAudit() throws Exception {
+        int filtered = rt.hooks.register(rt.root, endpoint("/b", "webhook-secret-c",
+                "order.confirmed", "res.partner", null, true));
+        int inactive = rt.hooks.register(rt.root, endpoint("/b", "webhook-secret-d",
+                "order.confirmed", null, null, false));
+        List<DeliveryReceipt> receipts = rt.hooks.fire(rt.root, "order.confirmed",
+                "sale.order", "Order confirmed", "SO-1", "evt-1");
+        size(receipts, 2);
+        eq(receipts.get(0).status(), DeliveryReceipt.Status.SENT);
+        eq(receipts.get(1).status(), DeliveryReceipt.Status.SENT);
+        eq(receiver.bodies.size(), 2);
+        eq(receiver.signatures.size(), 1);
+        eq(receiver.signatures.get(0), sign(receiver.bodies.get(0), SECRET));
+        eq(receiver.signatureIds.get(0), "sig-a");
+        isTrue(receiver.bodies.get(0).contains("SO-1"), receiver.bodies.get(0));
+
+        List<Map<String, Object>> rows = deliveries(rt);
+        size(rows, 2);
+        eq(rows.get(0).get("status"), "SENT");
+        eq(rows.get(0).get("response_code"), 200);
+        eq(rows.get(0).get("idempotency_key"), "evt-1");
+        eq(rows.get(0).get("signature_id"), "sig-a");
+        isFalse(String.valueOf(rows).contains(SECRET), String.valueOf(rows));
+        isFalse(String.valueOf(rt.messages.receipts()).contains(SECRET));
+
+        isTrue(rt.hooks.deactivate(rt.root, endpointA), "endpoint A was active");
+        eq(rt.hooks.describe().size(), 3);
+        size(rt.hooks.fire(rt.root, "order.confirmed", "sale.order",
+                "Order confirmed", "SO-2", "evt-2"), 1);
+        eq(deliveries(rt).size(), 3);
+        size(rt.hooks.fire(rt.root, "other.event", "sale.order",
+                "Unknown", "SO-3", "evt-3"), 0);
+        eq(deliveries(rt).size(), 3);
+        eq(rt.root.read(WebhookDefs.ENDPOINT, filtered, "active"), Boolean.TRUE);
+        eq(rt.root.read(WebhookDefs.ENDPOINT, inactive, "active"), Boolean.FALSE);
+    }
+
+    @Test("Given a signed endpoint and an inbound router; when a timestamped and nonced webhook is ingested and then replayed; then the first request is routed once and every replay or stale timestamp is rejected, and a wrong signature is rejected without reaching the router or consuming the nonce")
+    public void inboundReplayWindowAndSignatureFailClosed() throws Exception {
+        List<MessageEnvelope> routed = new ArrayList<>();
+        rt.messages.addRouter((env, envelope) -> routed.add(envelope));
+        long now = Instant.now().getEpochSecond();
+        String first = Json.stringify(Map.of("id", "in-1", "from", "agent-1",
+                "body", "Sensor alert", "idempotency_key", "nonce-1"));
+        String signature = sign(now + ".nonce-1." + first, SECRET);
+        eq(rt.hooks.ingest(rt.root, endpointA, first, signature, now, "nonce-1").status(),
+                DeliveryReceipt.Status.RECEIVED);
+        size(routed, 1);
+        eq(routed.get(0).body(), "Sensor alert");
+        throwsOf(IllegalArgumentException.class,
+                () -> rt.hooks.ingest(rt.root, endpointA, first, signature, now, "nonce-1"));
+        throwsOf(IllegalArgumentException.class,
+                () -> rt.hooks.ingest(rt.root, endpointA, first,
+                        sign((now - 301) + ".nonce-3." + first, SECRET), now - 301, "nonce-3"));
+        String forged = Json.stringify(Map.of("id", "in-2", "from", "agent-2",
+                "body", "Forged", "idempotency_key", "nonce-2"));
+        throwsOf(IllegalArgumentException.class,
+                () -> rt.hooks.ingest(rt.root, endpointA, forged, "bad-signature", now, "nonce-2"));
+        eq(rt.hooks.ingest(rt.root, endpointA, forged,
+                sign(now + ".nonce-2." + forged, SECRET), now, "nonce-2").status(),
+                DeliveryReceipt.Status.RECEIVED);
+        throwsOf(IllegalArgumentException.class,
+                () -> rt.hooks.ingest(rt.root, endpointA, forged,
+                        sign(now + ".nonce-2." + forged, SECRET), now, "nonce-2"));
+        throwsOf(IllegalArgumentException.class,
+                () -> rt.hooks.ingest(rt.root, 999, first, signature, now, "nonce-4"));
+        size(routed, 2);
+        isFalse(String.valueOf(rt.messages.receipts()).contains(SECRET));
+    }
+
+    @Test("Given an active signed endpoint on a neutralized database; when I fire an event or ingest a webhook and then clear neutralization; then both directions are blocked before the loopback receiver is touched, and oversized payloads and forged event identifiers are rejected")
+    public void neutralizationAndHostileInputsFailClosed() throws Exception {
+        Neutralization.setConfigOverride(true);
+        int before = receiver.bodies.size();
+        throwsOf(Neutralization.NeutralizedException.class,
+                () -> rt.hooks.fire(rt.root, "order.confirmed", "sale.order", "A", "B", "evt-n"));
+        throwsOf(Neutralization.NeutralizedException.class,
+                () -> rt.hooks.ingest(rt.root, endpointA, "{}", "sig",
+                        Instant.now().getEpochSecond(), "nonce-n"));
+        eq(receiver.bodies.size(), before);
+        eq(deliveries(rt).size(), 0);
+        Neutralization.setConfigOverride(null);
+
+        throwsOf(IllegalArgumentException.class,
+                () -> rt.hooks.fire(rt.root, "order.confirmed", "sale.order",
+                        "Oversized", "x".repeat(70 * 1024), "evt-big"));
+        throwsOf(IllegalArgumentException.class,
+                () -> rt.hooks.fire(rt.root, "order.confirmed; DROP TABLE", "sale.order",
+                        "Forged", "B", "evt-bad"));
+        throwsOf(IllegalArgumentException.class,
+                () -> rt.hooks.fire(rt.root, "order.confirmed", "sale.order", "B", "B", ""));
+        eq(receiver.bodies.size(), before);
+        eq(deliveries(rt).size(), 0);
+    }
+
+    @Test("Given an endpoint registry with access control attached; when a restricted user registers an endpoint or fires an event; then both operations are denied without creating endpoint or delivery rows")
+    public void webhookWritesFollowCallerAcl() throws Exception {
+        Env restricted = new Env(rt.mgr.current(), rt.store, 9, new AclService());
+        Map<String, Object> vals = endpoint("/a", SECRET, "order.confirmed", null, null, true);
+        throwsOf(AccessError.class, () -> rt.hooks.register(restricted, vals));
+        throwsOf(AccessError.class,
+                () -> rt.hooks.fire(restricted, "order.confirmed", "sale.order", "A", "B", "evt-acl"));
+        eq(rt.root.searchRead(WebhookDefs.ENDPOINT, List.of(), List.of("id")).size(), 2);
+        eq(deliveries(rt).size(), 0);
+        eq(receiver.bodies.size(), 0);
+    }
+}

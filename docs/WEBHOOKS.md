@@ -1,0 +1,49 @@
+# Declarative Webhooks (R41, first slice)
+
+R41 adds record-driven webhook endpoints on top of the R33 message channels. No new event bus, network client library or callback interpreter is introduced: outbound delivery goes through `MessageService.send` / `HttpGatewayChannel`, and inbound requests are normalized by `HttpGatewayChannel.ingestWebhook` and routed by `MessageService.ingest`. This document describes the implemented first slice; the remaining acceptance items are listed in `docs/ROADMAP.md` §R41.
+
+## 1. Records and composition
+
+`src/jodoo/core/message/WebhookDefs.java` declares two ordinary `Env`-backed models, opt-in through `WebhookDefs.defs()` in the `RegistryPresets` composition root:
+
+| Model | Fields |
+| :--- | :--- |
+| `webhook.endpoint` | `name`, `url`, `secret` (`mask("full")`), `event`, `model_name`, `scope`, `signature_id`, `active` (default `false`), `max_attempts` (default 3), `backoff_millis` (default 0) |
+| `webhook.delivery` | `endpoint_id`, `event`, `status`, `response_code`, `idempotency_key`, `signature_id`, `timestamp` |
+
+`WebhookService` keeps the in-process `HttpGatewayChannel` registry (channel id `webhook.<record id>`), the signing secrets and the bounded inbound nonce window. Endpoints are disabled by default; every business write uses the caller's `Env` so `AclService`, field masking and record rules apply unchanged (invariant 22), with no implicit `sudo()`.
+
+## 2. Registration and SSRF allowlist
+
+`WebhookService.register(env, vals)` validates the declaration before creating a record: `name`, `event`, `model_name`, `scope` and `signature_id` are restricted to `[A-Za-z0-9_.:-]{1,64}`, the secret is non-blank and bounded to 256 characters, and `max_attempts` / `backoff_millis` are range-checked. `validateEndpoint` accepts only `http://` / `https://` URIs whose host is in the loopback allowlist (`127.0.0.1`, `localhost`, `::1`), and rejects user info, query strings and fragments. This prevents metadata-service SSRF and credential leakage through URLs at registration time.
+
+`describe()` exposes only credential-free channel descriptors (`id`, `kind`, `healthy`, endpoint without query). The `secret` field is masked on ordinary `Env` reads, and secrets appear in no descriptor, receipt or `webhook.delivery` row.
+
+`deactivate(env, id)` writes `active=false` and unregisters the channel, so it no longer receives fan-out.
+
+## 3. Event fan-out and delivery audit
+
+`fire(env, event, model, subject, body, idempotencyKey)` rejects forged identifiers and blank/oversized idempotency keys, then iterates active endpoint rows matching the event and optional `model_name` filter. For each channel it builds an outbound `MessageEnvelope` and calls `messages.send(env, envelope, List.of(channelId))`, so each endpoint gets an independent `DeliveryReceipt` and a failure in one channel does not suppress the others. One `webhook.delivery` audit row per receipt records status, response code, idempotency key, optional signature id and timestamp.
+
+`HttpGatewayChannel.send` applies the R34 `Neutralization.assertEgressAllowed` / `assertEgressAllowedConfig` gates before opening any socket, signs the JSON payload with HMAC-SHA256 in `X-Jodoo-Signature`, and forwards any `X-Jodoo-Signature-Id` header. Outbound bodies are bounded by `MessageEnvelope.MAX_BODY_BYTES = 64 KiB`; inbound webhook bodies are bounded by `HttpGatewayChannel.MAX_WEBHOOK_BYTES = 64 KiB`.
+
+## 4. Inbound replay window
+
+`ingestWebhook(env, messages, rawBody, signature)` gained a `signedPrefix` overload so the R41 signature covers `timestamp.nonce.` + `rawBody` instead of the bare body. Verification uses `MessageDigest.isEqual` (constant time), the body must be a bounded JSON object, and normalization produces an inbound `MessageEnvelope` routed through `MessageService.ingest`.
+
+`WebhookService.ingest(env, endpointId, rawBody, signature, timestampSeconds, nonce)` adds:
+
+1. `Neutralization.assertInboundAllowed(env, "message.webhook")` before any parsing or routing.
+2. A 300-second timestamp window and a `[A-Za-z0-9_.:-]{1,64}` nonce that must equal the body's `idempotency_key`.
+3. A bounded `LinkedHashSet` of at most 4096 `channel:timestamp:nonce` keys; replays and stale timestamps are rejected. A nonce is recorded only after signature verification succeeds, so a forged request cannot consume it.
+
+## 5. Known boundaries
+
+- The endpoint URL allowlist is loopback-only. Rotation, config secret resolution and redirect/private-network egress checks for remote hosts are not implemented.
+- `max_attempts` / `backoff_millis` are declarative fields only; this slice does not add per-endpoint retry/backoff execution beyond the existing bounded `MessageService` retry path.
+- There is no HTTP route for inbound webhooks, no ORM-write / `base.automation` / bus event source, no generation-pinned registration and no R42 token identity for machine callers. `fire` and `ingest` are programmatic entry points.
+- Signing secrets live in the service's in-process map plus the masked `webhook.endpoint.secret` field; there is no per-endpoint secret scope or at-rest protection beyond R35 masking.
+
+## 6. Verification
+
+`features/webhook.feature` defines 5 Gherkin scenarios in 1:1 correspondence with `test/jodoo/core/bdd/WebhookBddTest.java`, registered in `TestSuite.CLASSES`: allowlisted registration and secret-free descriptors, event fan-out with independent receipts and audit, inbound replay window and signature fail-closed (including nonce non-consumption), neutralization and hostile-input rejection, and caller-ACL enforcement. Tests use loopback `HttpServer` receivers only; full gate: `./run-tests.sh` → **929 Java / 139 JS PASS**.
