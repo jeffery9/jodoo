@@ -98,6 +98,7 @@ public final class RpcServer {
     private long busLongPollTimeoutMillis = 30_000L;
     private SessionStore sessions;
     private String authMode = "none";
+    private boolean apiTokens;
     private HttpServer server;
 
     public RpcServer(RegistryManager manager, Store store) {
@@ -166,6 +167,7 @@ public final class RpcServer {
                     ? new AclService() : null);
         this.addonRouter = new AddonRouter(manager, store, modules, this.acl);
         this.onchange = new OnchangeService(manager, store, this.acl);
+        this.apiTokens = resModels && manager.current().model(ApiTokenService.MODEL) != null;
     }
 
     /** Enables Odoo-style session authentication ("user") or leaves routes open ("none"). */
@@ -184,10 +186,22 @@ public final class RpcServer {
         return this;
     }
 
+    /** Enables or disables bearer-token authentication; enabled by default with res models. */
+    public RpcServer withApiTokens(boolean enabled) {
+        apiTokens = enabled;
+        return this;
+    }
+
+    public boolean apiTokensEnabled() { return apiTokens; }
+
     public String authMode() { return authMode; }
     public SessionStore sessions() { return sessions; }
     /** Returns the authenticated session uid, null when authMode is none, or -1 when unauthorized. */
     public Integer sessionUid(String cookie) { return authorize(null, cookie); }
+    /** Returns the uid authenticated by a bearer token or session, null when auth is off, -1 when rejected. */
+    public Integer authenticatedUid(String cookie, String authorization, String path) {
+        return authorize(path, cookie, authorization);
+    }
     public BusService bus() { return bus; }
 
     /** Enables the notification bus, registering {@code bus.bus} in the active registry. */
@@ -213,8 +227,10 @@ public final class RpcServer {
 
     public int start(int port) throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
-        server.createContext("/jsonrpc", ex -> respond(ex, handleJsonRpc(body(ex), cookie(ex))));
-        server.createContext("/admin", ex -> respond(ex, handleAdmin(body(ex), cookie(ex))));
+        server.createContext("/jsonrpc", ex -> respond(ex,
+                handleJsonRpc(body(ex), cookie(ex), ex.getRequestHeaders().getFirst("Authorization"))));
+        server.createContext("/admin", ex -> respond(ex,
+                handleAdmin(body(ex), cookie(ex), ex.getRequestHeaders().getFirst("Authorization"))));
         server.createContext("/health", ex -> respond(ex, handleHealth()));
         server.createContext("/longpolling", ex -> respond(ex, handleLongPoll(body(ex), cookie(ex))));
         server.createContext("/web", ex -> respond(ex, handleWeb(
@@ -273,6 +289,21 @@ public final class RpcServer {
         if (!"user".equals(authMode)) return null;
         SessionStore.Session s = sessions.get(SessionStore.sessionId(cookie));
         return s == null ? -1 : s.uid();
+    }
+
+    /** Resolves an R42 bearer token before falling back to session authentication. */
+    private Integer authorize(String path, String cookie, String authorization) {
+        if (apiTokens && authorization != null) {
+            Integer uid = ApiTokenService.authenticate(new Env(manager.current(), store),
+                    authorization, scopeFor(path), System.currentTimeMillis());
+            return uid == null ? -1 : uid;
+        }
+        return authorize(path, cookie);
+    }
+
+    private static String scopeFor(String path) {
+        return path != null && path.startsWith("/admin")
+                ? ApiTokenService.SCOPE_ADMIN : ApiTokenService.SCOPE_RPC;
     }
 
     private static Reply unauthorized() {
@@ -432,14 +463,18 @@ public final class RpcServer {
         return new Reply(200, Json.stringify(out));
     }
 
-    public Reply handleJsonRpc(String body) { return handleJsonRpc(body, null); }
+    public Reply handleJsonRpc(String body) { return handleJsonRpc(body, null, null); }
 
-    /** Handles JSON-RPC with session authentication and uid propagation when authMode is user. */
     public Reply handleJsonRpc(String body, String cookie) {
+        return handleJsonRpc(body, cookie, null);
+    }
+
+    /** Handles JSON-RPC with bearer-token or session authentication and uid propagation. */
+    public Reply handleJsonRpc(String body, String cookie, String authorization) {
         try {
             Map<String, Object> req = Json.object(body);
             Map<String, Object> params = asMap(req.get("params"));
-            Integer authUid = authorize("/jsonrpc", cookie);
+            Integer authUid = authorize("/jsonrpc", cookie, authorization);
             if (authUid != null) {
                 if (authUid < 0) return unauthorized();
                 Map<String, Object> ctx = asMap(params.get("context"));
@@ -689,12 +724,16 @@ public final class RpcServer {
         };
     }
 
-    public Reply handleAdmin(String body) { return handleAdmin(body, null); }
+    public Reply handleAdmin(String body) { return handleAdmin(body, null, null); }
 
-    /** Handles online administration; requires a superuser session when authMode is user. */
     public Reply handleAdmin(String body, String cookie) {
-        if ("user".equals(authMode)) {
-            Integer uid = authorize("/admin", cookie);
+        return handleAdmin(body, cookie, null);
+    }
+
+    /** Handles online administration; requires a superuser session or superuser admin token. */
+    public Reply handleAdmin(String body, String cookie, String authorization) {
+        if ("user".equals(authMode) || (apiTokens && authorization != null)) {
+            Integer uid = authorize("/admin", cookie, authorization);
             if (uid == null || uid < 0 || uid != Env.SUPERUSER_ID) return unauthorized();
         }
         try {

@@ -68,15 +68,23 @@ Rule selection and combination follow Odoo 19 `IrRule._compute_domain`:
 }}
 ```
 
-## 6. Known Boundaries
+## 6. API Tokens (R42)
 
-- No HTTP authentication, session tokens or TLS: the uid is supplied by the caller's RPC context; the host transport must authenticate callers before exposing the endpoint.
+`http.ApiTokenService` issues identity-scoped credentials stored in `res.users.apikeys`. A token belongs to a `res.users` row; Odoo's employee/user separation keeps `hr.employee.user_id` as the only bridge. `issue(root, userId, name, scope, expiresAt)` returns an opaque 32-byte hex secret once and persists only its SHA-256 hex digest in the masked `key_hash` field, plus `scope` and `expiration_date`. Ordinary `read` / `searchRead` never expose the hash; internal verification uses `Env.readRaw` on a root `Env`.
+
+`authenticate(root, authorization, requiredScope, nowMillis)` accepts only `Authorization: Bearer <64 lowercase hex>`, compares hashes with `MessageDigest.isEqual`, and fails closed on malformed headers, unknown hashes, expired rows and mismatched scopes. An empty stored scope grants every scope; `rpc` and `admin` are the built-in scopes. `revoke` unlinks the row, so revocation takes effect on the next request without any cache; `rotate` replaces a token inside one `Env.inTransaction`, so a rejected issue rolls the revocation back.
+
+`RpcServer.authenticatedUid` (via `authorize`) resolves a bearer token before falling back to the R22 session store. `JodooServer` forwards the `Authorization` header to `/jsonrpc` and `/admin`; `/web` remains session-only. The resolved uid is propagated into `params.context.uid`, so three-layer ACL applies with no `sudo()` and a forged uid returns 401. `/admin` additionally requires `uid == 1`. `authMode=none` keeps its no-auth behavior for callers that send no header, while any supplied bearer token must be valid. Feature spec: `features/access_tokens.feature`, `AccessTokensBddTest.java`.
+
+## 7. Known Boundaries
+
+- TLS is host-level configuration; interactive `/web` routes use R22 session cookies, API routes may use R42 bearer tokens, and `authMode=none` leaves the uid supplied by the caller's RPC context.
 - No Python `safe_eval`: only the literal domain forms and context variables listed in §4 are supported; Python expressions are rejected explicitly.
 - No `_inherits` parent-rule propagation into Odoo's `Domain(parent_field, 'any', domain)` form, and no `ir.rule` self-application guard (`_check_model_name`).
 - `ir.model.fields.groups` is a comma-separated `TEXT` xmlid list rather than Odoo's `ir_model_fields_group_rel` M2M table, avoiding a projection cycle when `withIrModels` runs without `res.*`.
 - Rules are read live on every operation; there is no ACL cache invalidation layer.
 - Service-coordinated derived writes (`ResAdmin`, `AttachmentService`, `IrModuleService`) use the caller's `Env`; a user granted `create` without `write` on those models may be denied during derived synchronization unless the corresponding write rule is also granted.
 
-## 7. Verification
+## 8. Verification
 
-`features/access_control.feature` defines 17 Gherkin scenarios (1:1 with `test/jodoo/core/bdd/AccessControlBddTest.java`); `test/jodoo/core/ir/AclServiceTest.java` adds unit coverage for domain parsing, rule combination and metadata round-trip. Full gate: `./run-tests.sh` → **462 PASS / 0 FAIL** (81 production classes, 51 registered test classes, 22 `.feature` specifications).
+`features/access_control.feature` defines 27 Gherkin scenarios (1:1 with `test/jodoo/core/bdd/AccessControlBddTest.java`) and `features/access_tokens.feature` defines 6 (1:1 with `AccessTokensBddTest.java`); `test/jodoo/core/ir/AclServiceTest.java` adds unit coverage for domain parsing, rule combination and metadata round-trip. Full gate: `./run-tests.sh` → **924 Java / 139 JS PASS**.

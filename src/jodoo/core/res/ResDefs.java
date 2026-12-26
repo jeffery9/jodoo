@@ -431,6 +431,7 @@ public final class ResDefs {
                 .field(FieldDef.of("user_id", FieldType.MANY2ONE)
                         .comodel(RES_USERS).required(true).ondelete("cascade").build())
                 .field(FieldDef.of("scope", FieldType.CHAR).build())
+                .field(FieldDef.of("key_hash", FieldType.CHAR).mask("full").build())
                 .field(FieldDef.of("create_date", FieldType.DATETIME).build())
                 .field(FieldDef.of("expiration_date", FieldType.DATETIME).build())
                 .build();

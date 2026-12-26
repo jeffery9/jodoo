@@ -317,6 +317,7 @@ public final class JodooServer implements WorkerRole {
             try {
                 String path = ex.getRequestURI().getPath();
                 String cookie = ex.getRequestHeaders().getFirst("Cookie");
+                String authorization = ex.getRequestHeaders().getFirst("Authorization");
                 if (path.startsWith("/longpolling")) {
                     if (!config.busEnabled()) {
                         error(ex, responded, 404, "bus not enabled");
@@ -379,7 +380,8 @@ public final class JodooServer implements WorkerRole {
                     // Soft request cancellation is disabled; admission permits still bound concurrency.
                     try {
                         RpcServer.Reply r = path.equals("/jsonrpc")
-                                ? jsonRpc(body, cookie) : admin(body, cookie);
+                                ? jsonRpc(body, cookie, authorization)
+                                : admin(body, cookie, authorization);
                         reply(ex, responded, r);
                     } catch (Exception e) {
                         failed.incrementAndGet();
@@ -387,7 +389,8 @@ public final class JodooServer implements WorkerRole {
                     }
                 } else {
                     Callable<RpcServer.Reply> task = path.equals("/jsonrpc")
-                            ? () -> jsonRpc(body, cookie) : () -> admin(body, cookie);
+                            ? () -> jsonRpc(body, cookie, authorization)
+                            : () -> admin(body, cookie, authorization);
                     Future<RpcServer.Reply> future = dispatchPool.submit(task);
                     try {
                         RpcServer.Reply reply = future.get(config.requestTimeoutMillis(), TimeUnit.MILLISECONDS);
@@ -446,23 +449,23 @@ public final class JodooServer implements WorkerRole {
                 target -> target.handleWeb(method, path, query, body, cookie));
     }
 
-    private RpcServer.Reply jsonRpc(String body, String cookie) {
-        if (databases == null) return rpc.handleJsonRpc(body, cookie);
+    private RpcServer.Reply jsonRpc(String body, String cookie, String authorization) {
+        if (databases == null) return rpc.handleJsonRpc(body, cookie, authorization);
         return databases.dispatch("POST", "/jsonrpc", null, body, cookie,
-                target -> target.handleJsonRpc(body, cookie));
+                target -> target.handleJsonRpc(body, cookie, authorization));
     }
 
-    private RpcServer.Reply admin(String body, String cookie) {
-        if (databases == null) return admin(body, cookie, rpc);
+    private RpcServer.Reply admin(String body, String cookie, String authorization) {
+        if (databases == null) return admin(body, cookie, authorization, rpc);
         return databases.dispatch("POST", "/admin", null, body, cookie,
-                target -> admin(body, cookie, target));
+                target -> admin(body, cookie, authorization, target));
     }
 
-    private RpcServer.Reply admin(String body, String cookie, RpcServer target) {
-        if ("user".equals(config.authMode())) {
-            SessionStore.Session s = rpc.sessions() == null ? null
-                    : rpc.sessions().get(SessionStore.sessionId(cookie));
-            if (s == null || s.uid() != jodoo.core.orm.Env.SUPERUSER_ID)
+    private RpcServer.Reply admin(String body, String cookie, String authorization,
+                                  RpcServer target) {
+        if ("user".equals(config.authMode()) || authorization != null) {
+            Integer uid = target.authenticatedUid(cookie, authorization, "/admin");
+            if (uid == null || uid != jodoo.core.orm.Env.SUPERUSER_ID)
                 return new RpcServer.Reply(401, Json.stringify(Map.of("error", "authentication required")));
         }
         Map<String, Object> req = null;
@@ -488,7 +491,7 @@ public final class JodooServer implements WorkerRole {
                 return new RpcServer.Reply(400, Json.stringify(Map.of("error", String.valueOf(e.getMessage()))));
             }
         }
-        return target.handleAdmin(body, cookie);
+        return target.handleAdmin(body, cookie, authorization);
     }
 
     private String readBody(HttpExchange ex, AtomicBoolean responded) throws IOException {

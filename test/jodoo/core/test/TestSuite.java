@@ -65,6 +65,7 @@ public final class TestSuite {
             jodoo.core.bdd.QwebAssetsBddTest.class,
             jodoo.core.bdd.ModuleSystemBddTest.class,
             jodoo.core.bdd.WebclientAttachmentsBddTest.class,
+            jodoo.core.bdd.AccessTokensBddTest.class,
             MetadataTest.class,
             ValuesJsonTest.class,
             ExprDomainTest.class,
