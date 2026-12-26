@@ -424,7 +424,70 @@ Full suite: 652 Java / 96 JS PASS.
 The numbers are therefore a comparison of these specific configurations on
 this specific workload, not a general statement about all ERP workloads.
 
-## 6. Cleanup
+## 6. In-process parallel primitives (jodoo-only)
+
+This section is **not** an Odoo comparison. It compares jodoo execution paths
+against each other on identical work: a serial baseline, mode 1 (batch
+transactions sharded across cores), mode 2 (independent steps fanned out inside
+one transaction), their combination, and the shard rollback path. The §3
+10x fair-DB numbers are single sequential request latencies and must not be
+combined with, or quoted alongside, the multiples below.
+
+Reproduce with `./scripts/bench_parallel.sh` (pure JDK, no third-party
+dependencies, no Docker, no Odoo target). The script recompiles `src/` into
+`out/` and runs `scripts/BenchParallel.java`; every path starts from a fresh
+`MemoryStore` and 64 `bench.order` records, performs the same 64 identical
+`heavy` computations plus one `action_confirm` per order, and is verified
+afterwards to have reached `confirmed` (or `draft` for the rollback path).
+
+Environment: JDK 17.0.4.1, macOS, 18 logical CPUs, `MemoryStore`, 64 orders,
+`shards=8`, 3 warmup rounds covering every path, 7 measured rounds, median of 7,
+two consecutive script runs. Numbers are indicative magnitudes from a
+one-off microbenchmark, not a production SLA.
+
+| Path | Run 1 median ms | Run 2 median ms | Speedup vs serial |
+| :--- | ---: | ---: | ---: |
+| `serial` | 52.368 | 49.651 | 1.00x |
+| `mode1_shards` | 10.177 | 9.816 | 5.06–5.15x |
+| `mode2_tasks` | 8.771 | 9.105 | 5.45–5.97x |
+| `combo_shards_tasks` | 8.269 | 9.182 | 5.41–6.33x |
+| `rollback_shards` | 10.460 | 8.871 | 5.01–5.60x |
+| `light_serial` | 0.200 | 0.170 | - |
+| `light_tasks` | 0.183 | 0.216 | - |
+
+`light_tasks / light_serial` was 0.92–1.27x, i.e. within run-to-run noise: the
+adaptive probe keeps trivial subtasks on the calling thread with no worker pool.
+The shard barrier's rollback path costs the same order of magnitude as the
+successful `mode1_shards` path.
+
+Fairness conditions and limits:
+
+* **Same work, different execution path**: 64 `heavy` computations plus the
+  same `action_confirm` method chain in every measured path; no path is given
+  fewer records, cheaper work or a warmer store.
+* **MemoryStore only**: `JdbcStore` serializes nearly all writes on one
+  `synchronized` monitor and uses a separate PostgreSQL connection pool, so
+  these multiples do **not** extend to the JDBC backend.
+* **Adaptive probe**: `ParallelMethods.tasks` times its first item and forks the
+  rest only above a 250 microsecond threshold derived from dispatch overhead
+  on this host; another CPU or JDK version can select a different branch, so
+  both `light_` rows are recorded to show the probe did not fork.
+* **Nested fan-out**: `tasks` bounds its workers by `availableProcessors()-1`
+  without knowing how many cores `shards` already occupies. With 8 shards this
+  can create up to 56 worker threads on 18 logical CPUs. No slowdown was
+  reproduced in this workload, but the structural oversubscription remains;
+  a concurrency budget is not implemented.
+* **Superseded ad-hoc numbers**: earlier throwaway measurements taken without
+  shared warmup, per-round fresh state or median selection reported 21 ms for
+  nested mode 1 + mode 2 and a 4.44x slowdown for a pure parallel lightweight
+  path. Neither is reproduced by this controlled benchmark; they are treated
+  as warmup and run-order bias and must not be quoted as evidence.
+* **Scope**: in-process ORM paths only; no HTTP admission, no JSON-RPC
+  transport, no cron worker pool, no browser rendering, no Odoo middleware
+  caches. This does not measure the request-level throughput in
+  `docs/CONCURRENCY-AND-SCALING.md` §4 either.
+
+## 7. Cleanup
 
 The benchmark containers and processes are temporary and should be removed
 after collecting results:
