@@ -445,6 +445,14 @@ Environment: JDK 17.0.4.1, macOS, 18 logical CPUs, `MemoryStore`, 64 orders,
 two consecutive script runs. Numbers are indicative magnitudes from a
 one-off microbenchmark, not a production SLA.
 
+The same script regenerates a self-contained SVG bar chart of the measured
+medians as `docs/benchmark-parallel.svg` (no external fonts, images, styles or
+scripts). The chart reflects the **latest** run, so its values need not equal
+the two recorded runs in the table below; the environment, workload and
+fairness conditions are identical.
+
+![In-process parallel primitives, jodoo-only](./benchmark-parallel.svg)
+
 | Path | Run 1 median ms | Run 2 median ms | Speedup vs serial |
 | :--- | ---: | ---: | ---: |
 | `serial` | 52.368 | 49.651 | 1.00x |
