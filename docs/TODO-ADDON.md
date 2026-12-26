@@ -6,7 +6,8 @@ are discovered from the classpath, installed through `ModuleManager`, and
 contribute Java-defined models, fields, method layers and HTTP controller routes,
 XML initialization data, browser assets, and JavaScript client components.
 `addons/todo` is the reference implementation: a personal task board with
-projects, task states, priorities, a JavaScript board component, controller
+projects, task states, priorities, a `js_class` kanban renderer over the standard
+webclient view stack, controller
 endpoints, and model methods authored entirely in Java inside the addon package.
 
 ## 1. Odoo Physical Layout
@@ -37,8 +38,8 @@ addons/
     └── static/
         ├── description/index.html        # Customer-facing description page
         └── src/
-            ├── css/todo_board.css        # Component stylesheet
-            └── js/todo_board.js          # todo.board client component
+            ├── css/todo_board.css        # Kanban card badge stylesheet
+            └── js/todo_board.js          # todo_board js_class kanban renderer
 ```
 
 Every standard Odoo addon directory has a concrete counterpart: `models/` and
@@ -105,8 +106,8 @@ syntax. Two additions make Odoo-style data files work with jodoo's typed fields:
 - XML text values are coerced to the target `FieldDef`'s `INTEGER`, `FLOAT`,
   `BOOLEAN`, or `MANY2ONE` type before `Env.create`/`Env.write` validation.
 
-The views file registers six primary views, three actions (including
-`ir.actions.client` `todo.action_todo_board` with tag `todo.board`), and four
+The views file registers six primary views, three `ir.actions.act_window` actions
+(including `todo.action_todo_board` with `view_mode="kanban,list,form"`), and four
 menus chained by `parent_id` and `action` references. Each row receives a
 `todo.<xmlid>` external identifier. `data/todo_demo.xml` holds three sample
 records with xmlid references; it is declared under `demo` rather than `data`,
@@ -280,25 +281,31 @@ registered component's `mount(container, action, jodoo)` inside a tab, and tab
 switching re-invokes the active tab's renderer. Selecting an application card
 whose root menu has no action opens its first actionable child menu.
 
-`addons/todo/static/src/js/todo_board.js` registers `todo.board` and
-implements:
+`addons/todo/static/src/js/todo_board.js` does not define a page. It registers an
+Odoo-style `js_class` view description (`todo_board`) whose Controller extends the
+generic `runtime.KanbanView`, and overrides only `cardDecoration` to add priority,
+due-date and project badges. The webclient view stack owns the page:
 
-- Three status columns (`To Do`, `In Progress`, `Done`) with per-column counts,
-  a search box, priority/project filters, and a show-cancelled toggle.
-- Task cards showing title, priority badge, state, project tag, due date, star
-  toggle, state-transition button (`Start`/`Complete`/`Reopen`), edit, and
-  delete. Star and state transitions call the addon controller endpoints
-  (`/todo/task/<id>/star`, `start`, `done`, `reset`), which in turn invoke the
-  Java model methods; create/edit/delete use `jodoo.dataset`.
-- A modal form for creating and editing tasks (`name`, `description`, `state`,
-  `priority`, `due_date`, `project_id`, `is_starred`).
-- All reads and writes pass through the caller's `Env`, so model, field, and
-  record access control applies identically to the standard views. All dynamic
-  strings pass through `escapeHtml`.
+- `todo.action_todo_board` is an `ir.actions.act_window` with
+  `view_mode="kanban,list,form"`, so the board opens the `ir.ui.view` kanban arch
+  through `ViewBuilder` / `View` / `WithSearch`, with the standard control panel,
+  search view, pager and view switcher.
+- `view_task_kanban` declares `js_class="todo_board"` and `default_group_by="state"`.
+  Columns, their order and their labels come from the server's `fields_get`
+  selection metadata, so every declared state renders even when empty; no column,
+  priority or state list is hardcoded in JavaScript.
+- Card fields and the `Star` / `Start` / `Complete` / `Reopen` buttons come from the
+  arch. Buttons dispatch through `ViewComponent.invokeObjectButton` and
+  `/web/dataset/call_kw`, reaching the same Java model methods as the former
+  controller endpoints.
+- Create and edit use the standard form view; search, filters and group-by use the
+  standard search view. All reads and writes pass through the caller's `Env`, so
+  model, field and record access control applies identically to every other view.
+  All dynamic strings pass through `escapeHtml`.
 
-`static/src/css/todo_board.css` uses only local CSS custom properties with
-fallbacks and system fonts; no external URL or third-party library appears in
-any addon asset.
+`static/src/css/todo_board.css` only styles the card badges (`.o_todo_badges`,
+`.o_todo_badge`) using local CSS custom properties with fallbacks and system fonts;
+no external URL or third-party library appears in any addon asset.
 
 ## 7. CRUD Overrides and View Object Buttons
 

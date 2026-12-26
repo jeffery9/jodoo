@@ -263,8 +263,9 @@ Dependency direction is one way: the semantic core (`bus`, `expr`, `domain`,
 `loader.js` provides the Odoo-style module/patch layer; `runtime` owns all DOM
 components, progressive shell surfaces, views and registry adapters on top of
 the canonical `sdk.registry`; `app.js` is only the composition root, while
-exposing `window.jodoo` and `window.jodooComponents` unchanged for addon
-components such as `todo.board`.
+exposing `window.jodoo` and `window.jodooComponents` unchanged for addon client
+actions, while addon views extend the stack through `js_class` descriptions such
+as `todo_board`.
 
 `ViewIrCompiler` compiles each combined view `<arch>` into a semantic JSON IR on
 the server once per distinct arch string (bounded cache) and `ViewService.getView`
@@ -285,6 +286,19 @@ with dirty tracking, `save()` delegation to `RPCClient.callKw`, and
 `OnchangeManager` calling `/web/dataset/onchange` for model method chains and
 computed-field diffs, while `DisplayNames` resolves relational labels through
 `name_get`.
+
+`KanbanView` groups by the arch's `default_group_by`, then the search groupby, then
+the first selection/many2one/boolean field. When the grouping field is a selection,
+its columns, order and labels come from the server's `fields_get` selection
+metadata, so every declared value renders even when empty; other grouping fields
+fall back to record buckets. `cardHtml` is the card presentation and
+`cardDecoration` is the extension hook: an addon registers a `js_class` view
+description in `sdk.registry.category("views")` whose Controller extends
+`KanbanView` and overrides only the decoration, never the page.
+`ActionContainer.openView` opens the first requested `view_mode` that is actually
+loaded (an explicit hash view or a requested record still wins), and `app.js`
+`applyHash` passes the deep-linked action's own `view_mode` rather than a
+hardcoded view order.
 
 `run-js-tests.sh` executes `test/js/*.test.js` with Node's built-in `node:test`
 and `node:assert` (no third-party packages) as the second stage of the unified
