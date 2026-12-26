@@ -4,8 +4,11 @@ import jodoo.core.agent.AgentObjectiveService;
 import jodoo.core.agent.AgentRoleService;
 import jodoo.core.agent.AgentSessionService;
 import jodoo.core.agent.ModelProvider;
+import jodoo.core.config.JodooConfig;
 import jodoo.core.config.WorkerConfig;
 import jodoo.core.http.RegistryPresets;
+import jodoo.core.http.RpcServer;
+import jodoo.core.http.WorkerSupervisor;
 import jodoo.core.integration.Neutralization;
 import jodoo.core.ir.AgentDefs;
 import jodoo.core.meta.AiAgentSpec;
@@ -31,6 +34,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -331,5 +335,64 @@ public class AgentObjectivesBddTest {
         for (int i = 0; i < AgentObjectiveService.MAX_DEPTH + 3; i++)
             listener.run(r.root, "on_write", "res.partner", List.of(id), Set.of("name"));
         isTrue(jobs(r).size() <= 2, "self-trigger bounded by dedupe and MAX_DEPTH");
+    }
+
+    @Test("Given a declared agent objective, an enabled AI host config and a cron WorkerPool attached with the objective handler; when an ORM event enqueues the objective job and the worker pool polls; then the pool claims the job automatically and drives the durable session to the verified completion state")
+    public void hostWorkerPoolClaimsAndCompletesObjectiveJob() throws Exception {
+        Runtime r = new Runtime();
+        publishRole(r, List.of("write", "get_rule_snapshot"));
+        objective(r, null);
+        int id = partner(r, "Acme");
+        ModelProvider provider = scripted(List.of(
+                new ModelProvider.Reply("", List.of(new ModelProvider.ToolCall("c1",
+                        "write", "{\"model\":\"res.partner\",\"ids\":[" + id
+                                + "],\"vals\":{\"name\":\"Acme Done\"}}"))),
+                ModelProvider.text("closed")));
+        Properties props = new Properties();
+        props.setProperty("server.httpEnabled", "false");
+        props.setProperty("worker.enabled", "true");
+        props.setProperty("worker.ownerId", "host-objective");
+        props.setProperty("worker.instances", "1");
+        props.setProperty("worker.maxWorkers", "2");
+        props.setProperty("worker.maxPerKind", "2");
+        props.setProperty("worker.pollIntervalMillis", "5");
+        props.setProperty("worker.cronEnabled", "false");
+        props.setProperty("worker.drainTimeoutMillis", "2000");
+        props.setProperty("ai.enabled", "true");
+        props.setProperty("ai.provider.endpoint", "http://127.0.0.1:1");
+        props.setProperty("ai.provider.model", "test-model");
+        JodooConfig cfg = JodooConfig.plain(props);
+        WorkerSupervisor supervisor = new WorkerSupervisor(cfg, r.mgr, r.store,
+                new RpcServer(r.mgr, r.store), null, null,
+                (env, objective) -> sessions(provider, List.of("write", "get_rule_snapshot")));
+        isTrue("cron role is enabled", supervisor.cron() != null);
+        JobQueue queue = supervisor.cron().queue();
+        AgentObjectiveService.TriggerResult trigger = AgentObjectiveService.onEvent(
+                r.root, queue, "orm.on_write", "res.partner", List.of(id), Set.of("name"), 1_000L);
+        size("one durable objective job", trigger.jobIds(), 1);
+        supervisor.start();
+        try {
+            long deadline = System.currentTimeMillis() + 5_000L;
+            while (System.currentTimeMillis() < deadline) {
+                if ("done".equals(queue.get(r.root, trigger.jobIds().get(0)).state())) break;
+                Thread.sleep(10L);
+            }
+        } finally {
+            supervisor.stop();
+        }
+        JobQueue.Job done = queue.get(r.root, trigger.jobIds().get(0));
+        eq("worker claim completes the objective job", done.state(), "done");
+        eq("the verified completion state is written", r.root.read("res.partner", id, "name"),
+                "Acme Done");
+        size("one durable session exists", sessions(r), 1);
+        eq("the session reaches done", r.root.read(AgentDefs.SESSION, sessionId(r), "state"),
+                "done");
+        isTrue("the job result cites rule and record evidence",
+                String.valueOf(done.result()).contains("evidence")
+                        && String.valueOf(done.result()).contains("res.partner"));
+        isTrue("no dangling running session",
+                r.root.read(AgentDefs.SESSION, r.root.search(AgentDefs.SESSION, List.of()),
+                        List.of("state")).stream()
+                        .noneMatch(row -> "running".equals(row.get("state"))));
     }
 }

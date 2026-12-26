@@ -10,6 +10,7 @@ import jodoo.core.orm.AccessControl;
 import jodoo.core.orm.Env;
 import jodoo.core.store.Json;
 import jodoo.core.worker.JobQueue;
+import jodoo.core.worker.WorkerControl;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -248,6 +249,32 @@ public final class AgentObjectiveService {
         out.put("matched_ids", matched);
         out.put("evidence", evidence);
         return out;
+    }
+
+    /** Registers the durable objective job handler on a worker pool for automatic claiming. */
+    public static WorkerControl handleJobs(WorkerControl worker,
+            java.util.function.BiFunction<Env, Map<String, Object>, AgentSessionService> sessions) {
+        if (worker == null || sessions == null)
+            throw new IllegalArgumentException("worker and session factory are required");
+        JobQueue queue = worker.queue();
+        worker.register(JOB_KIND, (env, job) -> {
+            Map<String, Object> payload = Json.object(job.payload());
+            int objectiveId = num(payload.get("objective_id"));
+            Env sys = new Env(env.reg, env.store);
+            Map<String, Object> objective = objectiveId <= 0 ? null
+                    : sys.store.get(AgentDefs.OBJECTIVE, objectiveId);
+            AgentSessionService service = sessions.apply(env,
+                    objective == null ? Map.of() : objective);
+            if (service == null) {
+                queue.fail(sys, job.id(), job.leaseEpoch(), job.leaseOwner(),
+                        "agent session service unavailable", System.currentTimeMillis());
+                return Json.stringify(Map.of("status", "dead",
+                        "reason", "agent session service unavailable"));
+            }
+            return Json.stringify(runJob(env, queue, job, service,
+                    System.currentTimeMillis()));
+        });
+        return worker;
     }
 
     /** AutomationHook joining the deterministic chain: automation → webhooks → agent triggers. */

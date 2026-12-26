@@ -29,3 +29,8 @@ Feature: Autonomous agent-user objectives and event-driven execution
     Given an objective with an ORM trigger and a self-trigger guard
     When duplicate events arrive and the agent writes the triggering model with skip_agent_trigger
     Then the business effect occurs once and the objective is not re-entered beyond MAX_DEPTH
+
+  Scenario: A host WorkerPool claims and completes an enqueued objective job without manual claiming
+    Given a declared agent objective, an enabled AI host config and a cron WorkerPool attached with the objective handler
+    When an ORM event enqueues the objective job and the worker pool polls
+    Then the pool claims the job automatically and drives the durable session to the verified completion state

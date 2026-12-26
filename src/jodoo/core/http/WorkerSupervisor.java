@@ -1,6 +1,11 @@
 package jodoo.core.http;
 
+import jodoo.core.agent.AgentObjectiveService;
+import jodoo.core.agent.AgentService;
+import jodoo.core.agent.AgentSessionService;
+import jodoo.core.ir.AgentDefs;
 import jodoo.core.meta.RegistryManager;
+import jodoo.core.orm.Env;
 import jodoo.core.store.Store;
 import jodoo.core.runtime.RegistrySync;
 import jodoo.core.runtime.WorkerRole;
@@ -13,6 +18,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiFunction;
 
 /**
  * Supervises jodoo's two worker roles independently:
@@ -50,6 +56,17 @@ public final class WorkerSupervisor implements AutoCloseable {
     /** Like the full constructor, adding per-database dbfilter routing. */
     public WorkerSupervisor(JodooConfig config, RegistryManager manager, Store store,
                             RpcServer rpc, RegistrySync registrySync, DatabaseManager databases) {
+        this(config, manager, store, rpc, registrySync, databases, null);
+    }
+
+    /**
+     * Full constructor with an optional per-objective session factory. When AI is enabled
+     * and the objective/session models exist, the cron pool claims {@code ai.agent.objective}
+     * jobs and drives them through {@link AgentObjectiveService#runJob}.
+     */
+    public WorkerSupervisor(JodooConfig config, RegistryManager manager, Store store,
+                            RpcServer rpc, RegistrySync registrySync, DatabaseManager databases,
+                            BiFunction<Env, Map<String, Object>, AgentSessionService> objectiveSessions) {
         if (config == null || manager == null || store == null || rpc == null)
             throw new IllegalArgumentException("config, manager, store and rpc are required");
         this.registrySync = registrySync;
@@ -58,6 +75,15 @@ public final class WorkerSupervisor implements AutoCloseable {
                 ? (cron == null ? new JodooServer(rpc, config.server(), null, databases)
                                 : new JodooServer(rpc, config.server(), cron, databases))
                 : null;
+        if (cron != null && config.server().aiEnabled()
+                && manager.current().model(AgentDefs.OBJECTIVE) != null
+                && manager.current().model(AgentDefs.SESSION) != null) {
+            BiFunction<Env, Map<String, Object>, AgentSessionService> factory =
+                    objectiveSessions != null ? objectiveSessions
+                            : (env, objective) -> AgentService.objectiveSessionService(
+                                    env, objective, config.server());
+            AgentObjectiveService.handleJobs(cron, factory);
+        }
         if (http != null) roles.add(http);
         if (cron != null) roles.add(cron);
     }

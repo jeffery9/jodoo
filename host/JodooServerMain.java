@@ -189,7 +189,8 @@ public final class JodooServerMain {
         AclService acl = new AclService();
         AttachmentFilestore filestore = filestore(config);
         WebApp webApp = new WebApp(manager, store, modules, acl, filestore);
-        RpcServer rpc = new RpcServer(manager, store, modules, true, true, true, sync, acl, webApp);
+        RpcServer rpc = new RpcServer(manager, store, modules, true, true, true, sync, acl, webApp)
+                .withAi(config.server());
         DbSettings db = new DbSettings(config, effectiveJdbcUrl, effectiveJdbcUser,
                 effectiveJdbcPassword, storeDir);
         DatabaseManager databases = db.active
@@ -200,7 +201,7 @@ public final class JodooServerMain {
         WebhookComposition.Composition webhooks = null;
         if (config.server().webhooksEnabled()) {
             try {
-                webhooks = WebhookComposition.compose(manager, store, null);
+                webhooks = WebhookComposition.compose(manager, store, null, config.server());
             } catch (Exception e) {
                 throw new IllegalStateException("cannot compose persisted webhooks", e);
             }

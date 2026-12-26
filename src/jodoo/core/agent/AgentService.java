@@ -2,12 +2,15 @@ package jodoo.core.agent;
 
 import jodoo.core.config.ServerConfig;
 import jodoo.core.integration.Neutralization;
+import jodoo.core.meta.AiAgentSpec;
 import jodoo.core.meta.AiContributions;
 import jodoo.core.meta.AiProviderSpec;
 import jodoo.core.meta.Registry;
 import jodoo.core.orm.Env;
 
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 
 /** Facade for starting and inspecting agent runs; disabled by default. */
 public final class AgentService {
@@ -84,6 +87,31 @@ public final class AgentService {
     public static AgentSessionService sessionService(ServerConfig config) {
         return new AgentSessionService((env, session) ->
                 provider(env.reg, config, session.providerName()));
+    }
+
+    /**
+     * R49 host worker: session service for one objective, applying the declared role's
+     * tool subset and the objective's bounded {@code auto_approve_tools} set.
+     */
+    public static AgentSessionService objectiveSessionService(Env env, Map<String, Object> objective,
+                                                              ServerConfig config) {
+        AgentSessionService base = sessionService(config);
+        Object rawRole = objective == null ? null : objective.get("agent");
+        String role = rawRole == null ? null : String.valueOf(rawRole);
+        AiAgentSpec spec = role == null ? null : env.reg.ai.role(role);
+        if (spec != null) base = base.withAllowedTools(Set.copyOf(spec.allowedTools()));
+        return base.withAutoApproveTools(autoApproveTools(
+                objective == null ? null : objective.get("auto_approve_tools")));
+    }
+
+    private static Set<String> autoApproveTools(Object raw) {
+        if (raw == null) return Set.of();
+        Set<String> out = new LinkedHashSet<>();
+        for (String part : String.valueOf(raw).split(",")) {
+            String name = part.trim();
+            if (!name.isEmpty()) out.add(name);
+        }
+        return Set.copyOf(out);
     }
 
     public static AgentSessionService.Session startSession(Env env, String prompt,
