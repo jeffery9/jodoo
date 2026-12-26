@@ -20,11 +20,12 @@ public final class MailDefs {
     public static final String ACTIVITY = "mail.activity";
     public static final String ACTIVITY_TYPE = "mail.activity.type";
     public static final String THREAD = "mail.thread";
+    public static final String ALIAS = "mail.alias";
 
     private MailDefs() {}
 
     public static List<ModelDef> defs() {
-        return List.of(thread(), message(), followers(), activityType(), activity());
+        return List.of(thread(), message(), followers(), alias(), activityType(), activity());
     }
 
     private static ModelDef thread() {
@@ -57,6 +58,7 @@ public final class MailDefs {
         return ModelDef.define("mail", MESSAGE)
                 .recName("subject")
                 .field(FieldDef.of("subject", FieldType.CHAR).build())
+                .field(FieldDef.of("message_id", FieldType.CHAR).build())
                 .field(FieldDef.of("body", FieldType.TEXT).build())
                 .field(FieldDef.of("message_type", FieldType.SELECTION)
                         .selection("comment", "notification", "email")
@@ -79,6 +81,22 @@ public final class MailDefs {
                 .field(FieldDef.of("partner_id", FieldType.MANY2ONE)
                         .comodel("res.partner").required(true).ondelete("cascade").build())
                 .field(FieldDef.of("subtype", FieldType.CHAR).defaultValue("comment").build())
+                .field(FieldDef.of("active", FieldType.BOOLEAN).defaultValue(true).build())
+                .build();
+    }
+
+    /** Odoo-style email alias: an inbound address bound to a mail.thread model. */
+    private static ModelDef alias() {
+        return ModelDef.define("mail", ALIAS)
+                .recName("alias_name")
+                .field(FieldDef.of("alias_name", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("alias_model", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("alias_defaults", FieldType.CHAR).defaultValue("{}").build())
+                .field(FieldDef.of("alias_force_thread_id", FieldType.INTEGER).build())
+                .field(FieldDef.of("alias_contact", FieldType.SELECTION)
+                        .selection("everyone", "partners", "followers", "employees")
+                        .defaultValue("everyone").build())
+                .field(FieldDef.of("alias_incoming_local", FieldType.BOOLEAN).defaultValue(false).build())
                 .field(FieldDef.of("active", FieldType.BOOLEAN).defaultValue(true).build())
                 .build();
     }

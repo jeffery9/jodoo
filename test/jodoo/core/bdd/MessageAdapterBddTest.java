@@ -3,10 +3,13 @@ package jodoo.core.bdd;
 import com.sun.net.httpserver.HttpServer;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.integration.Neutralization;
+import jodoo.core.ir.IrDefs;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.message.DeliveryReceipt;
 import jodoo.core.message.HttpGatewayChannel;
+import jodoo.core.message.MailTransportRegistry;
+import jodoo.core.message.MailboxEmailChannel;
 import jodoo.core.message.MessageEnvelope;
 import jodoo.core.message.MessageService;
 import jodoo.core.message.SmtpEmailChannel;
@@ -40,7 +43,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static jodoo.core.test.Assert.*;
 
-/** Loopback-only coverage for the R33 concrete SMTP and HTTP gateway adapters. */
+/** Loopback-only coverage for the R33 SMTP, POP3/IMAP mailbox and HTTP gateway adapters. */
 public class MessageAdapterBddTest {
     private RegistryManager mgr;
     private Store store;
@@ -201,5 +204,186 @@ public class MessageAdapterBddTest {
             eq(smtp.connections.get(), 0);
             eq(httpHits.get(), 0);
         } finally { http.stop(0); }
+    }
+
+    /** Minimal loopback POP3/IMAP server with scripted mailbox messages. */
+    private static final class LoopbackMailbox implements AutoCloseable {
+        final ServerSocket server;
+        final String protocol, raw;
+        final List<String> commands = new ArrayList<>();
+        final List<String> deletions = new ArrayList<>();
+        final AtomicInteger connections = new AtomicInteger();
+        Thread worker;
+
+        LoopbackMailbox(String protocol, String raw) throws Exception {
+            this.server = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"));
+            this.protocol = protocol;
+            this.raw = raw;
+        }
+
+        int port() { return server.getLocalPort(); }
+
+        void start() {
+            worker = new Thread(() -> {
+                try (Socket socket = server.accept()) {
+                    connections.incrementAndGet();
+                    try (BufferedReader in = new BufferedReader(new InputStreamReader(
+                                 socket.getInputStream(), StandardCharsets.UTF_8));
+                         BufferedWriter out = new BufferedWriter(new OutputStreamWriter(
+                                 socket.getOutputStream(), StandardCharsets.UTF_8))) {
+                        reply(out, protocol.equals("pop3") ? "+OK loopback POP3" : "* OK loopback IMAP");
+                        String line;
+                        while ((line = in.readLine()) != null) {
+                            commands.add(line);
+                            if (protocol.equals("pop3")) {
+                                if (line.startsWith("STAT")) reply(out, "+OK 1 " + raw.length());
+                                else if (line.startsWith("RETR")) {
+                                    reply(out, "+OK message follows");
+                                    for (String part : raw.split("\r\n", -1)) {
+                                        out.write((part.startsWith(".") ? "." : "") + part + "\r\n");
+                                    }
+                                    out.write(".\r\n");
+                                    out.flush();
+                                } else if (line.startsWith("DELE")) {
+                                    deletions.add(line);
+                                    reply(out, "+OK");
+                                } else reply(out, "+OK");
+                                if (line.startsWith("QUIT")) break;
+                            } else {
+                                String tag = line.substring(0, line.indexOf(' '));
+                                if (line.contains("UID SEARCH")) {
+                                    reply(out, "* SEARCH 1");
+                                    reply(out, tag + " OK SEARCH completed");
+                                } else if (line.contains("UID FETCH")) {
+                                    reply(out, "* 1 FETCH (UID 1 BODY[] {" + raw.getBytes(StandardCharsets.UTF_8).length + "}");
+                                    out.write(raw + ")\r\n");
+                                    out.flush();
+                                    reply(out, tag + " OK FETCH completed");
+                                } else if (line.contains("UID STORE")) {
+                                    deletions.add(line);
+                                    reply(out, tag + " OK STORE completed");
+                                } else reply(out, tag + " OK " + commandName(line));
+                                if (line.contains("LOGOUT")) break;
+                            }
+                        }
+                    }
+                } catch (Exception ignored) { /* test server shutdown */ }
+            });
+            worker.setDaemon(true);
+            worker.start();
+        }
+
+        private static String commandName(String line) {
+            for (String name : List.of("LOGIN", "SELECT", "LOGOUT"))
+                if (line.contains(name)) return name + " completed";
+            return "completed";
+        }
+
+        private static void reply(BufferedWriter out, String text) throws Exception {
+            out.write(text + "\r\n");
+            out.flush();
+        }
+
+        @Override public void close() throws Exception { server.close(); }
+    }
+
+    private static String mailboxMessage(String id, String body) {
+        return "From: Alice <alice@example.com>\r\n"
+                + "Subject: Mailbox alert\r\n"
+                + "Message-ID: <" + id + "@local>\r\n"
+                + "Content-Type: text/plain; charset=utf-8\r\n\r\n" + body + "\r\n";
+    }
+
+    @Test("Given an ir.mail_server row with an SMTP host; when the transport registry loads it and sends; then the configured host and from address are used and credentials stay out of descriptors")
+    public void smtpHostRecordsDriveOutboundChannels() throws Exception {
+        try (LoopbackSmtp smtp = new LoopbackSmtp()) {
+            int id = root.create(IrDefs.IR_MAIL_SERVER, Map.of(
+                    "name", "Primary SMTP", "smtp_host", "127.0.0.1",
+                    "smtp_port", smtp.port(), "smtp_encryption", "none",
+                    "email_from", "sender@example.com", "sequence", 5));
+            root.create(IrDefs.IR_MAIL_SERVER, Map.of(
+                    "name", "Disabled SMTP", "smtp_host", "127.0.0.1",
+                    "email_from", "disabled@example.com", "active", false));
+            smtp.start();
+            List<String> registered = MailTransportRegistry.register(root, messages);
+            eq(registered, List.of("smtp." + id));
+            List<Map<String, Object>> descriptors = messages.describe();
+            eq(descriptors.get(0).get("host"), "127.0.0.1");
+            eq(descriptors.get(0).get("port"), smtp.port());
+            eq(descriptors.get(0).get("from"), "sender@example.com");
+            eq(descriptors.get(0).get("tls"), false);
+
+            MessageEnvelope out = MessageEnvelope.outbound("n-1", "smtp." + id,
+                    List.of("ops@example.com"), "Alert", "Host body", "idem-host");
+            eq(messages.send(root, out, null).get(0).status(), DeliveryReceipt.Status.SENT);
+            isTrue(smtp.commands.contains("MAIL FROM:<sender@example.com>"),
+                    String.valueOf(smtp.commands));
+            isTrue(smtp.commands.contains("RCPT TO:<ops@example.com>"),
+                    String.valueOf(smtp.commands));
+            isTrue(smtp.data.contains("Host body"), String.valueOf(smtp.data));
+        }
+    }
+
+    @Test("Given fetchmail.server rows for POP3 and IMAP mailboxes; when MessageService polls them; then inbound mail normalizes into deduplicated envelopes and descriptors expose no password")
+    public void pop3AndImapMailboxesPollIntoEnvelopes() throws Exception {
+        String raw = mailboxMessage("mail-1", "Please confirm");
+        for (String protocol : List.of("pop3", "imap")) {
+            try (LoopbackMailbox mailbox = new LoopbackMailbox(protocol, raw)) {
+                String id = "mailbox_" + protocol;
+                MailboxEmailChannel channel = new MailboxEmailChannel(id, protocol, "127.0.0.1",
+                        mailbox.port(), "alice@example.com", "mailbox-secret", false, true,
+                        protocol.equals("imap") ? "INBOX" : "", 2000);
+                messages.register(channel);
+                List<MessageEnvelope> routed = new ArrayList<>();
+                messages.addRouter((env, envelope) -> routed.add(envelope));
+                mailbox.start();
+                eq(messages.receive(root, id, 10).size(), 1);
+                eq(routed.size(), 1);
+                eq(routed.get(0).sender(), "alice@example.com");
+                eq(routed.get(0).subject(), "Mailbox alert");
+                eq(routed.get(0).body(), "Please confirm");
+                eq(routed.get(0).metadata().get("mailbox_uid"), "1");
+                eq(routed.get(0).metadata().get("message_id"), "mail-1@local");
+                eq(routed.get(0).idempotencyKey(), "mailbox:" + id + ":mail-1@local");
+                isTrue(mailbox.commands.stream().anyMatch(c -> c.contains("alice@example.com")),
+                        protocol + " must authenticate");
+                isTrue(mailbox.deletions.isEmpty(), "keep=true must not delete or mark seen");
+                isFalse(String.valueOf(messages.describe()).contains("mailbox-secret"));
+                eq(messages.describe().get(0).get("protocol"), protocol);
+            }
+        }
+    }
+
+    @Test("Given fetchmail.server rows registered from records; when the mailbox is polled on a neutralized database or with a config override; then no socket is opened")
+    public void fetchmailRecordsRespectNeutralization() throws Exception {
+        String raw = mailboxMessage("mail-2", "Inbound body");
+        try (LoopbackMailbox mailbox = new LoopbackMailbox("imap", raw)) {
+            int id = root.create(IrDefs.FETCHMAIL_SERVER, Map.of(
+                    "name", "Loopback IMAP", "type", "imap", "server", "127.0.0.1",
+                    "port", mailbox.port(), "is_ssl", false, "user", "alice@example.com",
+                    "password", "mailbox-secret", "mailbox", "INBOX", "keep", false));
+            eq(MailTransportRegistry.register(root, messages), List.of("fetchmail." + id));
+            eq(messages.describe().get(0).get("port"), mailbox.port());
+            isFalse(String.valueOf(messages.describe()).contains("mailbox-secret"));
+            mailbox.start();
+            Neutralization.setNeutralized(root, true, "admin");
+            throwsOf(Neutralization.NeutralizedException.class,
+                    () -> messages.receive(root.sudo(), "fetchmail." + id, 10));
+            Neutralization.setNeutralized(root, false, "admin");
+            Neutralization.setConfigOverride(true);
+            throwsOf(Neutralization.NeutralizedException.class,
+                    () -> messages.receive(root.sudo(), "fetchmail." + id, 10));
+            isTrue(mailbox.connections.get() == 0, "poll must fail before connecting");
+            Neutralization.setConfigOverride(null);
+            eq(messages.receive(root, "fetchmail." + id, 10).size(), 1);
+            isTrue(mailbox.deletions.stream().anyMatch(c -> c.contains("UID STORE")),
+                    "keep=false must mark the message seen");
+            throwsOf(IllegalArgumentException.class,
+                    () -> new MailboxEmailChannel("bad", "smtp", "127.0.0.1", 993,
+                            "u", "p", true, true, "INBOX", 1000));
+            throwsOf(IllegalArgumentException.class,
+                    () -> new MailboxEmailChannel("bad", "imap", "mail.example.com", 993,
+                            "u", "p", false, true, "INBOX", 1000));
+        }
     }
 }

@@ -1,9 +1,15 @@
 package jodoo.core.bdd;
 
 import jodoo.addons.mail.models.MailDefs;
+import jodoo.addons.mail.models.MailInboundRouter;
 import jodoo.addons.mail.models.MailService;
 import jodoo.addons.mail.models.MailTrackHook;
 import jodoo.core.http.RegistryPresets;
+import jodoo.core.ir.IrDefs;
+import jodoo.core.message.DeliveryReceipt;
+import jodoo.core.message.MessageChannel;
+import jodoo.core.message.MessageEnvelope;
+import jodoo.core.message.MessageService;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
 import jodoo.core.meta.MetaAdmin;
@@ -30,7 +36,7 @@ import java.util.Map;
 
 import static jodoo.core.test.Assert.*;
 
-/** Gherkin BDD scenarios for R26 mail.thread messages, followers, tracking and activities. */
+/** Gherkin BDD scenarios for R26 mail.thread chatter and inbound email routing. */
 public class MailThreadBddTest {
     private static final String TICKET = "doc.ticket";
 
@@ -254,7 +260,7 @@ public class MailThreadBddTest {
         isTrue(AddonPackage.discover().contains("mail"));
         eq(AddonPackage.codeModels("mail").size(), MailDefs.defs().size());
         eq(AddonPackage.codeMethods("mail").size(), 7);
-        eq(AddonPackage.accessCsv("mail").size(), 4);
+        eq(AddonPackage.accessCsv("mail").size(), 5);
 
         RegistryManager mgr = RegistryPresets.withResModels(List.of());
         Store store = new MemoryStore();
@@ -266,7 +272,7 @@ public class MailThreadBddTest {
         isTrue(mgr.current().model(MailDefs.MESSAGE) == null);
         modules.install("mail");
         isTrue(mgr.current().model(MailDefs.THREAD).abstractModel);
-        for (String m : List.of(MailDefs.MESSAGE, MailDefs.FOLLOWERS,
+        for (String m : List.of(MailDefs.MESSAGE, MailDefs.FOLLOWERS, MailDefs.ALIAS,
                 MailDefs.ACTIVITY, MailDefs.ACTIVITY_TYPE))
             notNull(mgr.current().model(m));
         for (String method : List.of("message_post", "message_subscribe",
@@ -286,5 +292,112 @@ public class MailThreadBddTest {
         eq(env.read(MailDefs.MESSAGE, ids.get(0), "body"), "Installed");
         modules.uninstall("mail");
         isTrue(mgr.current().model(MailDefs.MESSAGE) == null);
+    }
+
+    @Test("Given a mail.alias bound to a mail.thread model; when an inbound envelope arrives at the alias; then message_new creates a record with defaults and posts an email message")
+    public void inboundAliasCreatesThread() throws Exception {
+        Fixtures.Runtime r = runtime();
+        Env env = r.env();
+        env.create(MailDefs.ALIAS, Map.of("alias_name", "support", "alias_model", TICKET,
+                "alias_defaults", "{\"state\":\"open\"}"));
+        MailInboundRouter.Route route = new MailInboundRouter().route(env,
+                inbound("mail-1", "alice@example.com", "Printer down", "Please help",
+                        Map.of("to", "support@example.com", "message_id", "mail-1@local")));
+        eq(route.disposition(), MailInboundRouter.Disposition.NEW);
+        eq(route.model(), TICKET);
+        eq(env.read(TICKET, route.resId(), "name"), "Printer down");
+        eq(env.read(TICKET, route.resId(), "state"), "open");
+        eq(env.read(MailDefs.MESSAGE, route.messageId(), "body"), "Please help");
+        eq(env.read(MailDefs.MESSAGE, route.messageId(), "message_type"), "email");
+        eq(env.read(MailDefs.MESSAGE, route.messageId(), "message_id"), "mail-1@local");
+        eq(env.read(MailDefs.MESSAGE, route.messageId(), "model"), TICKET);
+        eq(env.read(MailDefs.MESSAGE, route.messageId(), "res_id"), route.resId());
+    }
+
+    @Test("Given an existing chatter message; when a reply arrives at the catchall address with an In-Reply-To header; then message_route updates the same thread")
+    public void inboundReplyUpdatesExistingThread() throws Exception {
+        Fixtures.Runtime r = runtime();
+        Env env = r.env();
+        config(env, MailInboundRouter.CATCHALL_DOMAIN_PARAM, "example.com");
+        config(env, MailInboundRouter.CATCHALL_ALIAS_PARAM, "catchall");
+        int ticket = env.create(TICKET, Map.of("name", "Original"));
+        MailService.postEmail(env, TICKET, ticket, "First", "Original", "root@local", null);
+        MailInboundRouter.Route route = new MailInboundRouter().route(env,
+                inbound("mail-2", "alice@example.com", "Re: Original", "Follow up",
+                        Map.of("delivered_to", "catchall@example.com",
+                                "in_reply_to", "<root@local>",
+                                "references", "<unknown@local> <root@local>",
+                                "message_id", "mail-2@local")));
+        eq(route.disposition(), MailInboundRouter.Disposition.UPDATE);
+        eq(route.model(), TICKET);
+        eq(route.resId(), ticket);
+        eq(env.read(MailDefs.MESSAGE, route.messageId(), "body"), "Follow up");
+        eq(env.searchCount(MailDefs.MESSAGE,
+                Query.of().domain(List.of(List.of("model", "=", TICKET)))), 2);
+    }
+
+    @Test("Given an alias restricted to partners; when an unknown sender writes to it; then the message is rejected and no record is created")
+    public void inboundAliasEnforcesContactPolicy() throws Exception {
+        Fixtures.Runtime r = runtime();
+        Env env = r.env();
+        int partner = env.create(ResDefs.RES_PARTNER,
+                Map.of("name", "Alice", "email", "alice@example.com"));
+        env.create(MailDefs.ALIAS, Map.of("alias_name", "partners", "alias_model", TICKET,
+                "alias_contact", "partners"));
+        MailInboundRouter router = new MailInboundRouter();
+        eq(router.route(env, inbound("mail-3", "stranger@example.com", "Hi", "Body",
+                Map.of("to", "partners@example.com"))).disposition(),
+                MailInboundRouter.Disposition.REJECTED);
+        eq(env.searchCount(TICKET, Query.of()), 0);
+        MailInboundRouter.Route route = router.route(env,
+                inbound("mail-4", "alice@example.com", "Hi", "Body",
+                        Map.of("to", "partners@example.com")));
+        eq(route.disposition(), MailInboundRouter.Disposition.NEW);
+        eq(env.read(MailDefs.MESSAGE, route.messageId(), "author_id"), partner);
+    }
+
+    @Test("Given the R33 inbound router chain; when a scripted channel delivers an envelope; then the mail router posts it on the aliased thread")
+    public void inboundChannelDeliversThroughRouterChain() throws Exception {
+        Fixtures.Runtime r = runtime();
+        Env env = r.env();
+        env.create(MailDefs.ALIAS, Map.of("alias_name", "support", "alias_model", TICKET));
+        MessageEnvelope envelope = inbound("mail-5", "alice@example.com", "New ticket", "Body",
+                Map.of("to", "support@example.com", "message_id", "mail-5@local"));
+        MessageService messages = new MessageService();
+        messages.register(new ScriptedChannel(envelope));
+        messages.addRouter(new MailInboundRouter().asRouter());
+        eq(messages.receive(env, "mailbox", 10).size(), 1);
+        List<Map<String, Object>> rows = env.searchRead(MailDefs.MESSAGE,
+                List.of(List.of("message_id", "=", "mail-5@local")), List.of("body", "model"));
+        eq(rows.size(), 1);
+        eq(rows.get(0).get("body"), "Body");
+        eq(rows.get(0).get("model"), TICKET);
+    }
+
+    private static void config(Env env, String key, String value) throws Exception {
+        env.create(IrDefs.IR_CONFIG_PARAMETER, Map.of("key", key, "value", value));
+    }
+
+    private static MessageEnvelope inbound(String id, String sender, String subject,
+                                           String body, Map<String, Object> meta) {
+        return new MessageEnvelope(id, MessageEnvelope.Direction.INBOUND, "mailbox", List.of(),
+                sender, subject, body, meta, "inbound:" + id, null);
+    }
+
+    private static final class ScriptedChannel implements MessageChannel {
+        private final MessageEnvelope envelope;
+
+        ScriptedChannel(MessageEnvelope envelope) { this.envelope = envelope; }
+
+        @Override public String id() { return "mailbox"; }
+        @Override public String kind() { return "email"; }
+
+        @Override public DeliveryReceipt send(Env env, MessageEnvelope e) {
+            throw new IllegalArgumentException("inbound-only test channel");
+        }
+
+        @Override public List<MessageEnvelope> receive(Env env, int limit) {
+            return List.of(envelope);
+        }
     }
 }

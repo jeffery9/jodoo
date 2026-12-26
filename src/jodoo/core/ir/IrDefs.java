@@ -32,6 +32,8 @@ public final class IrDefs {
     public static final String IR_CONFIG_PARAMETER = "ir.config_parameter";
     public static final String IR_NEUTRALIZATION_LOG = "ir.neutralization.log";
     public static final String IR_MESSAGE_DELIVERY = "message.delivery";
+    public static final String IR_MAIL_SERVER = "ir.mail_server";
+    public static final String FETCHMAIL_SERVER = "fetchmail.server";
 
     /** Odoo 19 view modes; 'tree' is retained as the legacy alias of 'list'. */
     public static final List<String> VIEW_TYPES = List.of(
@@ -48,7 +50,8 @@ public final class IrDefs {
                 IR_ACTIONS_ACT_WINDOW_VIEW, IR_ACTIONS_ACT_WINDOW_CLOSE, IR_ACTIONS_ACT_URL,
                 IR_ACTIONS_CLIENT, IR_ACTIONS_SERVER, IR_ACTIONS_REPORT, REPORT_PAPERFORMAT,
                 IR_ACTIONS_TODO,
-                IR_ATTACHMENT, IR_ASSET, IR_CONFIG_PARAMETER, IR_NEUTRALIZATION_LOG, IR_MESSAGE_DELIVERY);
+                IR_ATTACHMENT, IR_ASSET, IR_CONFIG_PARAMETER, IR_NEUTRALIZATION_LOG, IR_MESSAGE_DELIVERY,
+                IR_MAIL_SERVER, FETCHMAIL_SERVER);
     }
 
     public static boolean isIrModel(String name) { return name != null && names().contains(name); }
@@ -72,6 +75,8 @@ public final class IrDefs {
         out.add(configParameter());
         out.add(neutralizationLog());
         out.add(messageDelivery());
+        out.add(mailServer());
+        out.add(fetchmailServer());
         return out;
     }
 
@@ -385,6 +390,41 @@ public final class IrDefs {
                 .field(FieldDef.of("idempotency_key", FieldType.CHAR).required(true).build())
                 .field(FieldDef.of("correlation_id", FieldType.CHAR).build())
                 .field(FieldDef.of("timestamp", FieldType.CHAR).required(true).build())
+                .build();
+    }
+
+    /** Odoo-style outgoing SMTP host, ordered by sequence like ir.mail_server. */
+    private static ModelDef mailServer() {
+        return ModelDef.define("base", IR_MAIL_SERVER)
+                .recName("name")
+                .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("smtp_host", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("smtp_port", FieldType.INTEGER).defaultValue(25).build())
+                .field(FieldDef.of("smtp_encryption", FieldType.SELECTION)
+                        .selection("none", "ssl").defaultValue("none").build())
+                .field(FieldDef.of("email_from", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("smtp_user", FieldType.CHAR).build())
+                .field(FieldDef.of("smtp_pass", FieldType.CHAR).mask("full").build())
+                .field(FieldDef.of("sequence", FieldType.INTEGER).defaultValue(10).build())
+                .field(FieldDef.of("active", FieldType.BOOLEAN).defaultValue(true).build())
+                .build();
+    }
+
+    /** Odoo-style incoming mailbox (POP3/IMAP), stored as fetchmail.server. */
+    private static ModelDef fetchmailServer() {
+        return ModelDef.define("base", FETCHMAIL_SERVER)
+                .recName("name")
+                .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("type", FieldType.SELECTION)
+                        .selection("pop3", "imap").required(true).build())
+                .field(FieldDef.of("server", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("port", FieldType.INTEGER).build())
+                .field(FieldDef.of("is_ssl", FieldType.BOOLEAN).defaultValue(true).build())
+                .field(FieldDef.of("user", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("password", FieldType.CHAR).mask("full").build())
+                .field(FieldDef.of("mailbox", FieldType.CHAR).defaultValue("INBOX").build())
+                .field(FieldDef.of("keep", FieldType.BOOLEAN).defaultValue(true).build())
+                .field(FieldDef.of("active", FieldType.BOOLEAN).defaultValue(true).build())
                 .build();
     }
 

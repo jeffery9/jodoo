@@ -8,6 +8,10 @@
     <field name="name">Followers</field>
     <field name="model">mail.followers</field>
   </record>
+  <record id="model_mail_alias" model="ir.model">
+    <field name="name">Email Alias</field>
+    <field name="model">mail.alias</field>
+  </record>
   <record id="model_mail_activity_type" model="ir.model">
     <field name="name">Activity Type</field>
     <field name="model">mail.activity.type</field>

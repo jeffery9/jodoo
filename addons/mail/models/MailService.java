@@ -34,6 +34,18 @@ public final class MailService {
         return ids.get(0);
     }
 
+    /** Posts an inbound email on a thread and pins its RFC 5322 Message-ID for reply threading. */
+    public static int postEmail(Env env, String model, int resId, String body, String subject,
+                                String messageId, Integer authorId) throws Exception {
+        int mid = post(env, model, List.of(resId), body, "mail.mt_comment", subject,
+                "email", null, null, null).get(0);
+        Map<String, Object> vals = new LinkedHashMap<>();
+        if (messageId != null && !messageId.isBlank()) vals.put("message_id", messageId);
+        if (authorId != null) vals.put("author_id", authorId);
+        if (!vals.isEmpty()) env.write(MailDefs.MESSAGE, List.of(mid), vals);
+        return mid;
+    }
+
     private static List<Integer> post(Env env, String model, Collection<Integer> ids, String body,
                                       String subtype, String subject, String messageType,
                                       String trackedField, String oldValue, String newValue)
