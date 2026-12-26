@@ -249,7 +249,7 @@
       for (let i = 0; i < COLOR_PALETTE.length; i++)
         dots += '<button type="button" class="o_color_dot' + (i === current ? " active" : "") + '"'
           + ' data-action="color-set" data-field="' + escapeHtml(name) + '" data-value="' + i + '"'
-          + ' style="background:' + COLOR_PALETTE[i] + '"' + (ro ? " disabled" : "")
+          + (ro ? " disabled" : "")
           + ' aria-label="Color ' + i + '" aria-pressed="'
           + (i === current ? "true" : "false") + '"></button>';
       return '<div class="o_color_picker" data-color="' + escapeHtml(name) + '">' + dots

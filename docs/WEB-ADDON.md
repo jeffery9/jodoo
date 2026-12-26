@@ -499,7 +499,7 @@ in the workspace. `app.css` uses Odoo Community Edition's single brand blue-purp
 Enterprise purple (`#714B67`) or teal (`#017E84`), and defines CSS variables for both
 themes, focus-visible outlines, responsive navbar menus, overlay/palette/drawer,
 skeleton shimmer with `prefers-reduced-motion`, and ARIA-compatible status regions. The
-CSP shell has no inline `<style>` or inline `<script>`.
+CSP shell has no inline `<style>`, inline `<script>` or generated inline `style` attributes: menu indentation and the 12-colour palette swatches use `data-depth`/`data-value` rules in `app.css` so `style-src 'self'` holds.
 
 **SSR skeleton and islands**: `SsrRenderer` renders the `/web` first screen on
 the server: app launcher cards, menu tree, crumb, status, and (when `?model=` is

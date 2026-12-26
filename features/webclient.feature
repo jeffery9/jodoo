@@ -599,6 +599,12 @@ Feature: Web application module and complete webclient protocol
     Then boolean_toggle, priority and color widgets expose Odoo field markup and persist typed values
     And graph and map views use theme CSS variables instead of hardcoded non-Odoo colours
 
+  Scenario: Generated webclient markup obeys the strict CSP without inline styles
+    Given the webclient source tree and the executable browser application harness
+    When I render menu sections and colour palette widgets under the strict style-src CSP
+    Then generated markup contains no inline style attributes
+    And menu indentation and palette backgrounds come from stylesheet attributes
+
   Scenario: One-to-many lines expose Odoo reorder handles and the pager offers first and last pages
     Given the webclient source tree and the executable browser application harness
     When I reorder an inline one2many row and navigate to the last page of a list

@@ -2287,6 +2287,30 @@ public class WebClientBddTest {
                 "browser suite must lock Odoo form widgets and persisted values");
     }
 
+    @Test("Given the webclient source tree and the executable browser application harness; when I render menu sections and colour palette widgets under the strict style-src CSP; then generated markup contains no inline style attributes and menu indentation and palette backgrounds come from stylesheet attributes")
+    public void strictCspMenuAndPaletteMarkup() throws Exception {
+        for (String asset : List.of("/web/runtime/chrome.js", "/web/runtime/widgets.js")) {
+            String js = get(asset, null).body();
+            isTrue(!js.contains(" style=\""),
+                    asset + " must not emit inline style attributes under style-src 'self'");
+        }
+        String chrome = get("/web/runtime/chrome.js", null).body();
+        isTrue(chrome.contains("MAX_MENU_INDENT") && chrome.contains("data-depth=\""),
+                "menu indentation must use stylesheet data-depth attributes");
+        String widgets = get("/web/runtime/widgets.js", null).body();
+        isTrue(widgets.contains("data-value=\"' + i + '\"")
+                        && !widgets.contains("background:"),
+                "palette dots must derive colours from data-value stylesheet rules");
+        String css = get("/web/app.css", null).body();
+        for (String token : List.of(
+                ".o_menu_section_link[data-depth=\"1\"]",
+                ".dropdown-menu_group.dropdown-header[data-depth=\"1\"]",
+                ".o_menu_section_link[data-depth=\"8\"]",
+                ".o_color_dot[data-value=\"0\"]{background:#FFFFFF}",
+                ".o_color_dot[data-value=\"11\"]{background:#7C7B7A}"))
+            isTrue(css.contains(token), "missing CSP-safe style rule: " + token);
+    }
+
     @Test("Given the webclient source tree and the executable browser application harness; when I reorder an inline one2many row and navigate to the last page of a list; then the x2many line shows accessible move controls and persists the reordered id list, and the control panel pager exposes first, previous, next and last page buttons")
     public void odooLineHandlesAndPagerNavigation() throws Exception {
         String widgets = get("/web/runtime/widgets.js", null).body();

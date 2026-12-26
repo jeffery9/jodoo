@@ -68,6 +68,7 @@
   class MenuNav extends runtime.Component {
     static get viewType() { return "chrome-nav"; }
     static get MAX_TOP_SECTIONS() { return 10; }
+    static get MAX_MENU_INDENT() { return 8; }
 
     constructor(props, env) {
       super(props, env);
@@ -90,7 +91,8 @@
         + (depth === 0 ? " o_nav_entry" : " sub dropdown-item")
         + (depth > 1 ? " o_dropdown_menu_group_entry" : "")
         + (active ? " active" : "");
-      const indent = depth > 0 ? ' style="padding-left:' + (20 + (depth - 1) * 12) + 'px"' : "";
+      const indent = depth > 0
+        ? ' data-depth="' + Math.min(depth, MenuNav.MAX_MENU_INDENT) + '"' : "";
       const tag = depth === 0 || subs.length ? "button" : "a";
       const typeAttr = tag === "button" ? ' type="button"' : "";
       const openAttr = subs.length
@@ -111,8 +113,8 @@
         if (!child) continue;
         const childSubs = (child.children || []).filter((gid) => menus[gid]);
         if (childSubs.length && depth > 0)
-          menu += '<div class="dropdown-menu_group dropdown-header" style="padding-left:'
-            + (20 + depth * 12) + 'px"' + (child.xmlid
+          menu += '<div class="dropdown-menu_group dropdown-header" data-depth="'
+            + Math.min(depth + 1, MenuNav.MAX_MENU_INDENT) + '"' + (child.xmlid
               ? ' data-menu-xmlid="' + escapeHtml(child.xmlid) + '"' : "")
             + ">" + escapeHtml(child.name) + "</div>";
         menu += this.entryHtml(child, menus, activeId, depth + 1, 0,

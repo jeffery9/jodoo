@@ -188,6 +188,11 @@ test("Odoo shell navigation marks active menu, renders nested submenus, closes o
   });
   const nav = new runtime.MenuNav({ store: store, onOpenMenu: () => {} }, {});
   nav.mount(h.byId("content"));
+  assert.equal(h.byId("content").querySelectorAll("[style]").length, 0,
+    "menu markup under strict CSP must not use inline style attributes");
+  const nestedLink = h.byId("content").querySelector(".o_menu_section_link[data-depth]");
+  assert.ok(nestedLink && nestedLink.dataset.depth,
+    "menu indentation must be driven by data-depth stylesheet attributes");
   const active = h.byId("content").querySelector('[aria-current="page"]');
   assert.ok(active, "active menu item carries aria-current");
   assert.equal(active.dataset.menu, "6");
@@ -811,6 +816,8 @@ test("Odoo form widgets expose boolean_toggle, priority and color pickers with s
   assert.equal(root.querySelectorAll(".o_priority_star").length, 4, "priority defaults to four stars");
   assert.equal(root.querySelectorAll(".o_priority_star.active").length, 2);
   assert.equal(root.querySelectorAll(".o_color_dot").length, 12, "color renders the Odoo 12-color palette");
+  assert.equal(root.querySelectorAll(".o_color_dot[style]").length, 0,
+    "color palette dots must not use inline styles under strict CSP");
   assert.equal(root.querySelector('.o_color_dot[data-value="3"]').getAttribute("aria-pressed"), "true");
 
   root.querySelector('.o_priority_star[data-value="3"]').click();
