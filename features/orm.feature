@@ -200,3 +200,48 @@ Feature: ORM queries, computed fields and constraints
     Given a base runtime with a sale order line constraint
     When a write violates the constraint inside an open transaction and the caller commits
     Then the constraint write is undone but earlier writes in the same transaction survive
+
+  Scenario: Nested operations share exactly one store transaction handle
+    Given a counting Store.Tx backend and a base runtime
+    When nested creates, a failed inner write and the outer commit all run in one boundary
+    Then the handle is opened once and committed once with the failed write undone
+
+  Scenario: An outer rollback closes the one store transaction without committing it
+    Given a counting Store.Tx backend and a base runtime
+    When nested creates run and the caller rolls the outer boundary back
+    Then the handle is opened once, closed once and never committed
+
+  Scenario: A failing store commit is wrapped and leaves no residual transaction state
+    Given a counting Store.Tx backend whose first commit fails
+    When the commit fails and later transactions commit and roll back
+    Then the error is wrapped, the handle is released and every later boundary opens exactly one handle
+
+  Scenario: Interleaved transactions on one store keep separate undo logs
+    Given two environments sharing one memory store
+    When both write concurrently and one commits while the other rolls back
+    Then only the committed row survives and no undo log is shared
+
+  Scenario: A rolled-back transaction releases pinned row revisions and locks
+    Given a JdbcStore row and an explicit transaction that pins it with FOR UPDATE
+    When that transaction rolls back and a fresh transaction locks and writes the same row
+    Then the lock is acquired twice and the committed value is visible with no borrowed connection left
+
+  Scenario: A revision conflict inside an explicit transaction rolls back the whole boundary
+    Given two environments on separate JdbcStore pools and a long-running explicit transaction
+    When an external write invalidates the pinned revision and the stale write fails
+    Then the earlier write in the same transaction is also undone and the external value survives
+
+  Scenario: Repeated mixed boundaries over several models leave no residual state
+    Given a counting Store.Tx backend and a base runtime
+    When twelve rounds of multi-model writes alternate between commit and rollback
+    Then each round opens exactly one handle and only committed rounds survive
+
+  Scenario: Deep savepoint marks restore exactly one layer and undo replays in reverse
+    Given a counting Store.Tx backend and a base runtime
+    When one nested inTransaction aborts and a rolled-back row was written three times
+    Then outer layers survive, the aborted layer vanishes and the original value is restored
+
+  Scenario: Queued compute and constraint work is discarded by a failed inner write
+    Given a base runtime with a computed order total and a line constraint
+    When a valid write, a failing inner write and another valid write share one transaction
+    Then totals follow the surviving writes and no stale computation is replayed

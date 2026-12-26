@@ -390,4 +390,325 @@ public class OrmBddTest {
         eq(env.read("sale.order.line", lid, "qty"), 2);
         numEq(env.read("sale.order.line", lid, "subtotal"), 20.0);
     }
+
+    /** MemoryStore with an observable, idempotent Store.Tx handle, like JdbcTx. */
+    private static final class CountingStore implements jodoo.core.store.Store {
+        private final jodoo.core.store.MemoryStore rows = new jodoo.core.store.MemoryStore();
+        int opened;
+        int commits;
+        int closes;
+        boolean failCommit;
+
+        @Override public Map<String, Object> get(String model, int id) { return rows.get(model, id); }
+        @Override public void put(String model, int id, Map<String, Object> data) { rows.put(model, id, data); }
+        @Override public int nextId(String model) { return rows.nextId(model); }
+        @Override public List<Integer> ids(String model) { return rows.ids(model); }
+        @Override public void delete(String model, int id) { rows.delete(model, id); }
+        @Override public Map<Integer, Map<String, Object>> getAll(String model, List<Integer> ids) {
+            return rows.getAll(model, ids);
+        }
+        @Override public Map<Integer, Map<String, Object>> getAllOfModel(String model) {
+            return rows.getAllOfModel(model);
+        }
+        @Override public boolean immutableRows() { return rows.immutableRows(); }
+        @Override public Object getField(String model, int id, String field) {
+            return rows.getField(model, id, field);
+        }
+        @Override public void indexField(String model, String field) { rows.indexField(model, field); }
+        @Override public java.util.Set<Integer> indexLookup(String model, String field, Object value) {
+            return rows.indexLookup(model, field, value);
+        }
+        @Override public long nextSequence(String name, int increment) {
+            return rows.nextSequence(name, increment);
+        }
+
+        @Override public jodoo.core.store.Store.Tx openTransaction() {
+            opened++;
+            return new jodoo.core.store.Store.Tx() {
+                private boolean closed;
+                @Override public void commit() throws Exception {
+                    try {
+                        commits++;
+                        if (failCommit) throw new java.io.IOException("commit failed");
+                    } finally { close(); }
+                }
+                @Override public void close() {
+                    if (closed) return;
+                    closed = true;
+                    closes++;
+                }
+            };
+        }
+
+        private jodoo.core.orm.Env env() {
+            return new jodoo.core.orm.Env(
+                    new jodoo.core.meta.RegistryManager(Fixtures.baseModels()).current(), this);
+        }
+    }
+
+    @Test("Given a counting Store.Tx backend and a base runtime; when nested creates, a failed inner write and the outer commit all run in one boundary; then the handle is opened once and committed once with the failed write undone")
+    public void ormNestedOperationsShareOneStoreTx() throws Exception {
+        CountingStore store = new CountingStore();
+        jodoo.core.orm.Env env = store.env();
+        int pid = Fixtures.partner(env, "P1");
+        int oid = Fixtures.order(env, "SO1", pid);
+        int lid = env.create("sale.order.line",
+                Map.of("order_id", oid, "qty", 2, "price", 10.0));
+        int opened = store.opened, commits = store.commits, closes = store.closes;
+        env.beginTransaction();
+        int a = Fixtures.partner(env, "A");
+        eq(store.opened, opened + 1);
+        throwsOf(IllegalArgumentException.class,
+                () -> env.write("sale.order.line", List.of(lid), Map.of("qty", 0)));
+        eq(store.opened, opened + 1);
+        eq(store.commits, commits);
+        eq(store.closes, closes);
+        int b = Fixtures.partner(env, "B");
+        env.commitTransaction();
+        eq(store.opened, opened + 1);
+        eq(store.commits, commits + 1);
+        eq(store.closes, closes + 1);
+        eq(env.read("sale.order.line", lid, "qty"), 2);
+        eq(env.read("res.partner", a, "name"), "A");
+        eq(env.read("res.partner", b, "name"), "B");
+    }
+
+    @Test("Given a counting Store.Tx backend and a base runtime; when nested creates run and the caller rolls the outer boundary back; then the handle is opened once, closed once and never committed")
+    public void ormOuterRollbackClosesOneStoreTx() throws Exception {
+        CountingStore store = new CountingStore();
+        jodoo.core.orm.Env env = store.env();
+        int opened = store.opened, commits = store.commits, closes = store.closes;
+        env.beginTransaction();
+        int a = Fixtures.partner(env, "A");
+        env.beginTransaction();
+        int b = Fixtures.partner(env, "B");
+        env.commitTransaction();
+        eq(store.commits, commits);
+        eq(store.closes, closes);
+        env.rollbackTransaction();
+        eq(store.opened, opened + 1);
+        eq(store.commits, commits);
+        eq(store.closes, closes + 1);
+        isNull(store.get("res.partner", a));
+        isNull(store.get("res.partner", b));
+        eq(store.ids("res.partner").size(), 0);
+    }
+
+    @Test("Given a counting Store.Tx backend whose first commit fails; when the commit fails and later transactions commit and roll back; then the error is wrapped, the handle is released and every later boundary opens exactly one handle")
+    public void ormFailingStoreCommitLeavesNoResidualState() throws Exception {
+        CountingStore store = new CountingStore();
+        jodoo.core.orm.Env env = store.env();
+        store.failCommit = true;
+        env.beginTransaction();
+        Fixtures.partner(env, "A");
+        Throwable err = throwsOf(IllegalStateException.class, () -> env.commitTransaction());
+        isTrue(err.getMessage().contains("commit store transaction"), err.getMessage());
+        eq(store.opened, 1);
+        eq(store.commits, 1);
+        eq(store.closes, 1);
+        store.failCommit = false;
+        int opened = store.opened, commits = store.commits, closes = store.closes;
+        env.beginTransaction();
+        int b = Fixtures.partner(env, "B");
+        env.commitTransaction();
+        eq(store.opened, opened + 1);
+        eq(store.commits, commits + 1);
+        eq(store.closes, closes + 1);
+        eq(env.read("res.partner", b, "name"), "B");
+        env.beginTransaction();
+        int c = Fixtures.partner(env, "C");
+        env.rollbackTransaction();
+        eq(store.opened, opened + 2);
+        eq(store.commits, commits + 1);
+        eq(store.closes, closes + 2);
+        isNull(store.get("res.partner", c));
+    }
+
+    @Test("Given two environments sharing one memory store; when both write concurrently and one commits while the other rolls back; then only the committed row survives and no undo log is shared")
+    public void ormInterleavedTransactionsKeepSeparateUndoLogs() throws Exception {
+        jodoo.core.store.MemoryStore store = new jodoo.core.store.MemoryStore();
+        jodoo.core.meta.Registry reg =
+                new jodoo.core.meta.RegistryManager(Fixtures.baseModels()).current();
+        jodoo.core.orm.Env a = new jodoo.core.orm.Env(reg, store);
+        jodoo.core.orm.Env b = new jodoo.core.orm.Env(reg, store);
+        java.util.concurrent.CyclicBarrier ready = new java.util.concurrent.CyclicBarrier(2);
+        java.util.concurrent.atomic.AtomicInteger committed = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger aborted = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.ExecutorService exec =
+                java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Future<?> first = exec.submit(() -> {
+                a.beginTransaction();
+                committed.set(Fixtures.partner(a, "Committed"));
+                ready.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                a.commitTransaction();
+                return null;
+            });
+            java.util.concurrent.Future<?> second = exec.submit(() -> {
+                b.beginTransaction();
+                aborted.set(Fixtures.partner(b, "Aborted"));
+                ready.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                b.rollbackTransaction();
+                return null;
+            });
+            first.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            second.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            exec.shutdownNow();
+        }
+        eq(store.ids("res.partner"), List.of(committed.get()));
+        isFalse(committed.get() == aborted.get());
+        eq(a.read("res.partner", committed.get(), "name"), "Committed");
+        isNull(store.get("res.partner", aborted.get()));
+    }
+
+    @Test("Given a JdbcStore row and an explicit transaction that pins it with FOR UPDATE; when that transaction rolls back and a fresh transaction locks and writes the same row; then the lock is acquired twice and the committed value is visible with no borrowed connection left")
+    public void ormRollbackReleasesPinnedRowsAndLocks() throws Exception {
+        String url = jodoo.core.runtime.FakeJdbc.url("bdd-tx-lock-release");
+        jodoo.core.runtime.FakeJdbc.Database db = jodoo.core.runtime.FakeJdbc.db(url);
+        try (jodoo.core.store.ConnectionPool pool = new jodoo.core.store.ConnectionPool(url, "", "",
+                jodoo.core.store.PoolConfig.builder().minIdle(1).maxSize(3)
+                        .evictionPeriodMs(0).build())) {
+            jodoo.core.store.JdbcStore store = new jodoo.core.store.JdbcStore(pool);
+            eq(store.putIfRevision("res.partner", 7, 0, Map.of("name", "Initial")), 1L);
+            jodoo.core.orm.Env env = new jodoo.core.orm.Env(
+                    new jodoo.core.meta.RegistryManager(Fixtures.baseModels()).current(), store);
+            env.beginTransaction();
+            env.lockRows("res.partner", List.of(7));
+            eq(env.read("res.partner", 7, "name"), "Initial");
+            env.rollbackTransaction();
+            env.beginTransaction();
+            env.lockRows("res.partner", List.of(7));
+            env.write("res.partner", List.of(7), Map.of("name", "After"));
+            env.commitTransaction();
+            eq(store.get("res.partner", 7).get("name"), "After");
+            eq(pool.getStats().active, 0);
+            long locks = db.calls().stream().filter(c -> c.sql().contains("FOR UPDATE")).count();
+            eq(locks, 2L);
+        }
+    }
+
+    @Test("Given two environments on separate JdbcStore pools and a long-running explicit transaction; when an external write invalidates the pinned revision and the stale write fails; then the earlier write in the same transaction is also undone and the external value survives")
+    public void ormRevisionConflictRollsBackWholeExplicitTransaction() throws Exception {
+        String url = jodoo.core.runtime.FakeJdbc.url("bdd-tx-conflict-boundary");
+        jodoo.core.runtime.FakeJdbc.db(url);
+        try (jodoo.core.store.ConnectionPool poolA = new jodoo.core.store.ConnectionPool(url, "", "",
+                jodoo.core.store.PoolConfig.builder().minIdle(1).maxSize(3)
+                        .evictionPeriodMs(0).build());
+             jodoo.core.store.ConnectionPool poolB = new jodoo.core.store.ConnectionPool(url, "", "",
+                     jodoo.core.store.PoolConfig.builder().minIdle(1).maxSize(3)
+                             .evictionPeriodMs(0).build())) {
+            jodoo.core.store.Store a = new jodoo.core.store.JdbcStore(poolA);
+            jodoo.core.store.Store b = new jodoo.core.store.JdbcStore(poolB);
+            eq(a.putIfRevision("res.partner", 7, 0, Map.of("name", "Initial")), 1L);
+            jodoo.core.meta.Registry reg =
+                    new jodoo.core.meta.RegistryManager(Fixtures.baseModels()).current();
+            jodoo.core.orm.Env ea = new jodoo.core.orm.Env(reg, a);
+            jodoo.core.orm.Env eb = new jodoo.core.orm.Env(reg, b);
+            ea.beginTransaction();
+            int earlier = Fixtures.partner(ea, "Earlier");
+            eq(ea.read("res.partner", 7, "name"), "Initial");
+            eb.write("res.partner", List.of(7), Map.of("name", "Other"));
+            Throwable err = throwsOf(IllegalStateException.class,
+                    () -> ea.write("res.partner", List.of(7), Map.of("name", "Stale")));
+            isTrue(err.getMessage().contains("concurrent write conflict"), err.getMessage());
+            ea.rollbackTransaction();
+            isNull(a.get("res.partner", earlier));
+            eq(a.get("res.partner", 7).get("name"), "Other");
+            eq(a.revision("res.partner", 7), 2L);
+            eq(poolA.getStats().active, 0);
+            eq(poolB.getStats().active, 0);
+        }
+    }
+
+    @Test("Given a counting Store.Tx backend and a base runtime; when twelve rounds of multi-model writes alternate between commit and rollback; then each round opens exactly one handle and only committed rounds survive")
+    public void ormRepeatedMixedBoundariesLeaveNoResidualState() throws Exception {
+        CountingStore store = new CountingStore();
+        jodoo.core.orm.Env env = store.env();
+        for (int round = 1; round <= 12; round++) {
+            int partners = store.ids("res.partner").size();
+            int opened = store.opened, commits = store.commits, closes = store.closes;
+            env.beginTransaction();
+            int partner = Fixtures.partner(env, "P" + round);
+            int order = Fixtures.order(env, "SO" + round, partner);
+            env.beginTransaction();
+            int line = env.create("sale.order.line",
+                    Map.of("order_id", order, "qty", 2, "price", 10.0));
+            env.commitTransaction();
+            boolean keep = round % 2 == 0;
+            if (keep) env.commitTransaction();
+            else env.rollbackTransaction();
+            eq(store.opened, opened + 1);
+            eq(store.commits, commits + (keep ? 1 : 0));
+            eq(store.closes, closes + 1);
+            if (keep) {
+                eq(env.read("res.partner", partner, "name"), "P" + round);
+                eq(env.read("sale.order.line", line, "qty"), 2);
+                eq(store.ids("res.partner").size(), partners + 1);
+            } else {
+                isNull(store.get("res.partner", partner));
+                isNull(store.get("sale.order.line", line));
+                eq(store.ids("res.partner").size(), partners);
+            }
+        }
+        eq(store.opened, 12);
+        eq(store.commits, 6);
+        eq(store.closes, 12);
+    }
+
+    @Test("Given a counting Store.Tx backend and a base runtime; when one nested inTransaction aborts and a rolled-back row was written three times; then outer layers survive, the aborted layer vanishes and the original value is restored")
+    public void ormDeepSavepointMarksAndReverseUndoReplay() throws Exception {
+        CountingStore store = new CountingStore();
+        jodoo.core.orm.Env env = store.env();
+        int original = Fixtures.partner(env, "Original");
+        int opened = store.opened, commits = store.commits, closes = store.closes;
+        env.beginTransaction();
+        int l1 = Fixtures.partner(env, "L1");
+        env.beginTransaction();
+        int l2 = Fixtures.partner(env, "L2");
+        throwsOf(IllegalStateException.class, () -> env.inTransaction(() -> {
+            Fixtures.partner(env, "Aborted");
+            throw new IllegalStateException("inner abort");
+        }));
+        eq(env.read("res.partner", l1, "name"), "L1");
+        eq(env.read("res.partner", l2, "name"), "L2");
+        eq(store.opened, opened + 1);
+        eq(store.commits, commits);
+        eq(store.closes, closes);
+        env.commitTransaction();
+        env.commitTransaction();
+        eq(store.commits, commits + 1);
+        eq(store.closes, closes + 1);
+        eq(store.ids("res.partner").size(), 3);
+
+        env.beginTransaction();
+        env.write("res.partner", List.of(original), Map.of("name", "First"));
+        env.write("res.partner", List.of(original), Map.of("name", "Second"));
+        env.write("res.partner", List.of(original), Map.of("name", "Third"));
+        env.rollbackTransaction();
+        eq(env.read("res.partner", original, "name"), "Original");
+        eq(store.ids("res.partner").size(), 3);
+    }
+
+    @Test("Given a base runtime with a computed order total and a line constraint; when a valid write, a failing inner write and another valid write share one transaction; then totals follow the surviving writes and no stale computation is replayed")
+    public void ormFailedInnerWriteDiscardsQueuedComputeWork() throws Exception {
+        Fixtures.Runtime r = base();
+        jodoo.core.orm.Env env = r.env();
+        int pid = Fixtures.partner(env, "P1");
+        int oid = Fixtures.order(env, "SO1", pid);
+        int lid = env.create("sale.order.line",
+                Map.of("order_id", oid, "qty", 2, "price", 10.0));
+        env.beginTransaction();
+        env.write("sale.order.line", List.of(lid), Map.of("qty", 5));
+        numEq(env.read("sale.order", oid, "amount_total"), 50.0);
+        throwsOf(IllegalArgumentException.class,
+                () -> env.write("sale.order.line", List.of(lid), Map.of("qty", 0)));
+        eq(env.read("sale.order.line", lid, "qty"), 5);
+        numEq(env.read("sale.order", oid, "amount_total"), 50.0);
+        env.write("sale.order.line", List.of(lid), Map.of("qty", 3));
+        env.commitTransaction();
+        eq(env.read("sale.order.line", lid, "qty"), 3);
+        numEq(env.read("sale.order.line", lid, "subtotal"), 30.0);
+        numEq(env.read("sale.order", oid, "amount_total"), 30.0);
+    }
 }
