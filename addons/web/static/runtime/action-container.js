@@ -115,9 +115,10 @@
         if (opt.hash) search.restore(opt.hash);
         else search.reset();
         const keys = runtime.switchableViewModes(stateViews);
+        const firstRequested = requested.find((mode) => keys.includes(mode));
         const viewType = opt.hash && opt.hash.view && keys.includes(opt.hash.view)
           ? opt.hash.view
-          : (opt.resId ? "form" : (keys.includes("list") ? "list" : keys[0]));
+          : (opt.resId ? "form" : (firstRequested || keys[0]));
         store.set("model", model);
         store.set("domain", domain || []);
         store.set("viewType", viewType);

@@ -444,6 +444,14 @@ Feature: Web application module and complete webclient protocol
     And attempting to switch to the search view is rejected
     And the search view still configures the control panel filters and group-bys
 
+  Scenario: Opening an action honours the first requested view_mode
+    Given a full res-enabled runtime with the installed web application
+    When the browser opens an action whose view_mode starts with kanban and also offers list and form
+    Then the kanban view is the initial view rather than the list
+    And a list-first action still opens the list
+    And a deep link to that action honours its view_mode instead of a hardcoded view order
+    And an explicit hash view or a requested record still wins over the view_mode order
+
   Scenario: The webclient fully implements the OWCS view system and view data contracts
     Given a full res-enabled runtime with the installed web application
     When I request the session, view descriptors and view runtime modules
@@ -607,6 +615,16 @@ Feature: Web application module and complete webclient protocol
     Given the webclient source tree and the executable browser application harness
     When I render a grouped kanban view over records with colour and priority fields
     Then each group header shows a record counter and each card carries an Odoo colour strip and priority stars
+
+  Scenario: Kanban columns come from server selection metadata and an addon js_class renderer only decorates cards
+    Given the webclient source tree and the executable browser application harness
+    When I render a kanban view whose arch declares default_group_by over a selection field
+    Then every declared selection value is a column with its server label, including empty columns with a zero counter
+    And the arch grouping field wins over the first selection field
+    When I load the todo addon asset and resolve the kanban arch js_class
+    Then the addon registers a js_class view description without replacing the generic kanban description
+    And the addon renderer inherits the selection-driven columns and decorates cards with server field labels
+    And the addon asset hardcodes no column, priority or state list and writes no page markup
 
   Scenario: ir.actions.report exposes report metadata and binding_type=report to the cog
     Given an ir.actions.report bound to res.partner

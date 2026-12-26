@@ -911,6 +911,103 @@ test("Kanban view renders Odoo group counters, colour strips and priority stars"
     "kanban cards expose Odoo priority stars");
 });
 
+test("Kanban columns come from server selection metadata and honour arch default_group_by", async () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sandbox.jodooSDK;
+  const runtime = h.sandbox.jodooRuntime;
+  const records = [
+    { id: 1, display_name: "Alpha", state: "todo" },
+    { id: 2, display_name: "Beta", state: "in_progress" }
+  ];
+  const env = { session: { uid: 1 }, notify: () => {} };
+  const store = new runtime.Store({});
+  const view = new runtime.KanbanView({
+    model: "todo.task",
+    state: store.data, store,
+    names: new sdk.DisplayNames(null),
+    search: { aggregate: "__count", limit: 20, offset: 0 },
+    fields: {
+      display_name: { type: "char", string: "Task" },
+      priority: { type: "selection", string: "Priority",
+        selection: [["low", "Low"], ["normal", "Normal"], ["high", "High"]] },
+      state: { type: "selection", string: "Status", selection: [
+        ["todo", "To Do"], ["in_progress", "In Progress"], ["done", "Done"],
+        ["cancelled", "Cancelled"]] }
+    },
+    irByType: { kanban: sdk.ArchCompiler.compile(
+      '<kanban default_group_by="state"><field name="display_name"/><field name="state"/></kanban>',
+      null) },
+    dataset: { searchRead: () => Promise.resolve({ records, total: records.length }) },
+    client: { callKw: () => Promise.resolve(true) }
+  }, env);
+  view.mount(h.byId("content"));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const root = h.byId("content");
+  assert.deepEqual(
+    Array.from(root.querySelectorAll(".o_kanban_header h4")).map((n) => n.textContent),
+    ["To Do", "In Progress", "Done", "Cancelled"],
+    "arch default_group_by wins over the first selection field and every declared value is a column");
+  assert.deepEqual(
+    Array.from(root.querySelectorAll(".o_kanban_counter")).map((n) => n.textContent),
+    ["1", "1", "0", "0"], "empty selection columns still render with a zero counter");
+});
+
+test("todo addon ships a js_class kanban renderer that decorates cards from field metadata", async () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const vm = require("node:vm");
+  const { ROOT } = require("./dom-harness");
+  const source = fs.readFileSync(
+    path.join(ROOT, "addons/todo/static/src/js/todo_board.js"), "utf8");
+  for (const banned of ["COLUMNS", "PRIORITIES", "STATES", "To Do", "In Progress",
+    "Cancelled", "jodooComponents", "todo-columns", "todo-modal"])
+    assert.equal(source.includes(banned), false,
+      "the todo asset must not redefine the page or hardcode selection lists: " + banned);
+
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sandbox.jodooSDK;
+  const runtime = h.sandbox.jodooRuntime;
+  vm.runInContext(source, h.sandbox, { filename: "todo_board.js" });
+  const views = sdk.registry.category("views");
+  assert.equal(views.contains("todo_board"), true, "todo registers a js_class view description");
+  assert.equal(views.contains("kanban"), true, "the generic kanban description stays intact");
+  const arch = '<kanban js_class="todo_board" default_group_by="state">'
+    + '<field name="display_name"/><field name="state"/><field name="priority"/>'
+    + '<field name="project_id"/></kanban>';
+  const descr = runtime.resolveViewDescription({ type: "kanban", arch: arch });
+  assert.notEqual(descr.Controller, runtime.KanbanView, "js_class resolves the addon renderer");
+  assert.equal(descr.type, "kanban");
+
+  const records = [{ id: 1, display_name: "Alpha", state: "todo", priority: "high", project_id: 7 }];
+  const store = new runtime.Store({});
+  const view = new descr.Controller({
+    model: "todo.task",
+    state: store.data, store,
+    names: new sdk.DisplayNames(null),
+    search: { aggregate: "__count", limit: 20, offset: 0 },
+    fields: {
+      display_name: { type: "char", string: "Task" },
+      state: { type: "selection", string: "Status",
+        selection: [["todo", "To Do"], ["done", "Done"]] },
+      priority: { type: "selection", string: "Priority",
+        selection: [["low", "Low"], ["normal", "Normal"], ["high", "High"]] },
+      project_id: { type: "many2one", string: "Project", comodel: "todo.project" }
+    },
+    irByType: { kanban: sdk.ArchCompiler.compile(arch, null) },
+    dataset: { searchRead: () => Promise.resolve({ records, total: records.length }) },
+    client: { callKw: () => Promise.resolve(true) }
+  }, { session: { uid: 1 }, notify: () => {} });
+  view.mount(h.byId("content"));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const root = h.byId("content");
+  assert.deepEqual(
+    Array.from(root.querySelectorAll(".o_kanban_header h4")).map((n) => n.textContent),
+    ["To Do", "Done"], "the addon renderer inherits selection-driven columns");
+  const badges = Array.from(root.querySelectorAll(".o_todo_badge")).map((n) => n.textContent);
+  assert.ok(badges.includes("High"), "card decoration uses the server selection label");
+  assert.ok(root.querySelector(".o_kanban_card"), "the generic kanban card layout is preserved");
+});
+
 test("Cog archive semantics treat a missing active field as active", () => {
   const h = createHarness({ deferApp: true });
   const runtime = h.sandbox.jodooRuntime;

@@ -695,14 +695,14 @@
     }
     if (!h.model) return false;
     state.action = h.action || null;
-    const open = (title) => {
+    const open = (title, act) => {
       state.actionName = title;
       openTab(title, () => ui.openView(h.model,
-        "list,form,search,kanban,graph,pivot,calendar", [], { hash: h }));
+        (act && act.view_mode) || "list,form,search,kanban,graph,pivot,calendar", [], { hash: h }));
     };
     if (h.action) {
       actions.loadAction({ xmlid: h.action, uid: session.uid })
-        .then((act) => open((act && act.name) || h.model))
+        .then((act) => open((act && act.name) || h.model, act))
         .catch(() => open(h.model));
     } else open(h.model);
     return true;

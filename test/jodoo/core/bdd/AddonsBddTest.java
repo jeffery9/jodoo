@@ -187,8 +187,8 @@ public class AddonsBddTest {
         eq(js.status(), 200);
         isTrue(css.contentType().startsWith("text/css"));
         isTrue(js.contentType().startsWith("application/javascript"));
-        isTrue(css.body().contains(".todo-board"));
-        isTrue(js.body().contains("jodooComponents.register(\"todo.board\""));
+        isTrue(css.body().contains(".o_todo_badge"));
+        isTrue(js.body().contains("sdk.registry.category(\"views\").add(\"todo_board\""));
         isTrue(!css.body().contains("http://") && !css.body().contains("https://"));
         isTrue(!js.body().contains("http://") && !js.body().contains("https://"));
         eq(app.handle("GET", "/web/addons/todo/manifest.toml", null).status(), 404);
@@ -211,16 +211,23 @@ public class AddonsBddTest {
                     "enterprise or non-community fallback colour must not appear: " + banned);
     }
 
-    @Test("Given the todo addon is installed; when I request /web/action/load for the todo board action; then the client component descriptor is returned")
-    public void clientActionDescriptor() {
+    @Test("Given the todo addon is installed; when I request /web/action/load for the todo board action; then the act_window descriptor opens the ir.ui.view kanban view whose arch selects the addon js_class renderer and the server grouping field")
+    public void boardActionDescriptor() {
         installTodo();
         WebApp.Response r = app.handle("GET", "/web/action/load", "xmlid=todo.action_todo_board");
         eq(r.status(), 200);
         Map<String, Object> out = json(r);
-        eq(out.get("type"), "ir.actions.client");
-        eq(out.get("tag"), "todo.board");
+        eq(out.get("type"), "ir.actions.act_window");
         eq(out.get("res_model"), "todo.task");
+        eq(out.get("view_mode"), "kanban,list,form");
         eq(out.get("executable"), true);
+        String arch = String.valueOf(env().read("ir.ui.view",
+                XmlIds.find(env(), "todo.view_task_kanban").resId(), "arch"));
+        isTrue(arch.contains("js_class=\"todo_board\"") && arch.contains("default_group_by=\"state\""),
+                "the kanban arch must select the addon renderer and the grouping field: " + arch);
+        for (String button : List.of("action_toggle_star", "action_start", "action_done", "action_reset"))
+            isTrue(arch.contains("name=\"" + button + "\""),
+                    "the kanban arch must declare the state transition button: " + button);
     }
 
     @Test("Given the todo addon is installed; when I post create, search_read, write and unlink calls for todo.task; then all four succeed")
@@ -252,7 +259,7 @@ public class AddonsBddTest {
         isNull(new Env(mgr.current(), store).store.get("todo.task", id));
     }
 
-    @Test("Given the web client shell and the todo board script; when I inspect the shell and the todo component; then component registration and dispatch are implemented")
+    @Test("Given the web client shell and the todo kanban renderer; when I inspect the shell and the addon view description; then the shell dispatches client actions and the addon only decorates the arch-driven kanban view without redefining the page or hardcoding selection lists")
     public void clientComponentContract() {
         String shell = WebBackend.html();
         String client = WebBackend.js();
@@ -262,13 +269,21 @@ public class AddonsBddTest {
         isTrue(client.contains("loadAssets(bootData.assets, bootData)"));
         isTrue(client.contains("components[act.tag]") && client.contains("ir.actions.client"));
         isTrue(client.contains("state.tabs[state.activeTab].render()"));
-        isTrue(board.contains("window.jodooComponents.register(\"todo.board\"")
-                && board.contains("label: \"To Do\"") && board.contains("label: \"Normal\""),
-                "todo board must register its component with human-readable selection labels");
-        for (String token : List.of("todo-columns", "todo-card", "todo-search", "todo-new",
-                "todo-star", "data-move", "jodoo.dataset.searchRead", "jodoo.dataset.callKw",
-                "escapeHtml", "in_progress", "cancelled"))
-            isTrue(board.contains(token), "missing todo component capability: " + token);
+        isTrue(board.contains("class TodoKanbanView extends runtime.KanbanView")
+                && board.contains("sdk.registry.category(\"views\").add(\"todo_board\""),
+                "todo must extend the generic kanban view through a js_class view description");
+        for (String token : List.of("cardDecoration", "this.fields[name]", "this.formatValue",
+                "escapeHtml", "static get viewType()"))
+            isTrue(board.contains(token), "missing todo kanban decoration capability: " + token);
+        for (String banned : List.of("COLUMNS", "PRIORITIES", "STATES", "label: \"To Do\"",
+                "label: \"Normal\"", "todo-columns", "todo-modal", "todo-toolbar",
+                "jodooComponents", "container.innerHTML"))
+            isTrue(!board.contains(banned),
+                    "the todo asset must not redefine the page or hardcode selection lists: " + banned);
+        String kanban = AddonPackage.text("web", "static/runtime/kanban-view.js");
+        for (String token : List.of("default_group_by", "kanbanColumns", "meta.selection",
+                "cardDecoration", "cardHtml"))
+            isTrue(kanban.contains(token), "missing arch-driven kanban capability: " + token);
     }
 
     @Test("Given the todo addon is installed; when I uninstall the todo addon; then its models, data and assets are withdrawn")
@@ -543,19 +558,19 @@ public class AddonsBddTest {
         eq(env().read("todo.task", id, "state"), "done");
     }
 
-    @Test("Given the web client shell and the todo board script; when I inspect the shell and the todo component; then the client exposes a controller helper with caller uid and the todo board calls addon controller routes for star and state transitions")
+    @Test("Given the web client shell and the arch-driven kanban view; when I inspect the shell and the view stack; then the client exposes a controller helper with caller uid and kanban cards dispatch the arch object buttons through the dataset")
     public void clientControllerHelper() {
         String shell = WebBackend.js();
-        String board = AddonPackage.text("todo", "static/src/js/todo_board.js");
         isTrue(shell.contains("function controller(method, path, body)"));
         isTrue(shell.contains("window.jodoo = {"));
         isTrue(shell.contains("dataset, controller,"));
         isTrue(AddonPackage.text("web", "static/sdk/rpc.js").contains("encodeURIComponent(this.uid)"));
-        isTrue(board.contains("jodoo.controller(\"POST\", \"/todo/task/\""));
-        isTrue(board.contains("/star") && board.contains("\"done\"")
-                && board.contains("\"start\"") && board.contains("\"reset\""));
-        isTrue(board.contains("function cardHtml(t, col)"));
-        isTrue(board.contains("inCol.map((t) => cardHtml(t, col))"));
+        String kanban = AddonPackage.text("web", "static/runtime/kanban-view.js");
+        isTrue(kanban.contains("this.visibleButtons(\"kanban\", rec)")
+                && kanban.contains("this.buttonHtml(b, r.id)"));
+        isTrue(kanban.contains("invokeObjectButton(target, [])"));
+        String view = AddonPackage.text("web", "static/runtime/view.js");
+        isTrue(view.contains("this.dataset.callKw(this.model, name, [ids]"));
     }
 
     @Test("Given a runtime with the todo addon installed; when I inspect the addon code declaration and the todo.task method chain; then the todo addon Java implementation is loaded from the classpath and the Java method layers are attributed to the todo module")
@@ -935,7 +950,7 @@ public class AddonsBddTest {
                 AddonPackage.ROOT + "todo/", "views/todo_views.xml", "todo");
         isTrue(views.size() >= 10, "views=" + views.size());
         isTrue(views.stream().anyMatch(r -> "ir.ui.view".equals(r.model())));
-        isTrue(views.stream().anyMatch(r -> "ir.actions.client".equals(r.model())));
+        isTrue(views.stream().anyMatch(r -> "ir.actions.act_window".equals(r.model())));
         isTrue(views.stream().anyMatch(r -> "ir.ui.menu".equals(r.model())));
         List<DataRow> demo = AddonPackage.parseXmlData(
                 AddonPackage.ROOT + "todo/", "data/todo_demo.xml", "todo");

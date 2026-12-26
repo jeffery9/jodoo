@@ -10,7 +10,7 @@ Feature: External addon packages, Java models, controllers and view integration
   Scenario: The addons directory exposes the todo package manifest
     When I discover addon packages on the classpath
     Then the todo package is present with a valid application manifest
-    And the manifest declares web as a dependency and a JavaScript board asset
+    And the manifest declares web as a dependency and a kanban renderer asset
 
   Scenario: Installing the todo addon publishes its models and launcher data
     Given a full res-enabled runtime with web installed
@@ -45,14 +45,16 @@ Feature: External addon packages, Java models, controllers and view integration
     Given the todo addon is installed
     When I request the todo stylesheet and script
     Then both responses are 200 with their respective content types
-    And the script registers the todo.board component
+    And the script registers the todo_board js_class kanban view description
     And traversal outside the package static directory is rejected
 
-  Scenario: The client action descriptor targets the JavaScript todo board
+  Scenario: The board action opens the ir.ui.view kanban view through the webclient view stack
     Given the todo addon is installed
     When I request /web/action/load for the todo board action
-    Then the descriptor has tag todo.board and targets todo.task
+    Then the descriptor is an act_window on todo.task with kanban first in view_mode
     And the descriptor is marked executable
+    And the kanban arch selects the todo_board js_class renderer and groups by the server state field
+    And the kanban arch declares the star and state transition object buttons
 
   Scenario: Todo tasks can be created, read, updated and deleted through dataset endpoints
     Given the todo addon is installed
@@ -60,13 +62,14 @@ Feature: External addon packages, Java models, controllers and view integration
     Then all four calls succeed with visible todo.task fields
     And the task is absent after the delete
 
-  Scenario: The browser client dispatches client actions to registered components
-    Given the web client shell and the todo board script
-    When I inspect the shell and the todo component
+  Scenario: The browser client dispatches client actions and the addon only decorates the arch-driven kanban view
+    Given the web client shell and the todo kanban renderer
+    When I inspect the shell and the addon view description
     Then the shell loads addon assets from bootstrap before rendering
     And the client exposes a component registry and dispatches ir.actions.client by tag
-    And the todo component renders columns, cards, search, create and state transitions
-    And the todo component displays human-readable status and priority labels
+    And the addon extends the generic kanban view through a js_class description and only decorates cards
+    And the addon hardcodes no column, priority or state list and writes no page markup
+    And the generic kanban view derives its columns and labels from the arch grouping field and server selection metadata
 
   Scenario: Uninstalling the todo addon withdraws its models, data and assets
     Given the todo addon is installed
@@ -137,11 +140,11 @@ Feature: External addon packages, Java models, controllers and view integration
     Then the request is refused with access denied
     And granting write rights allows the same model method to succeed
 
-  Scenario: The browser client exposes controller calls to addon components
-    Given the web client shell and the todo board script
-    When I inspect the shell and the todo component
+  Scenario: The browser client exposes controller calls and arch object buttons to addon views
+    Given the web client shell and the arch-driven kanban view
+    When I inspect the shell and the view stack
     Then the client exposes a controller helper with caller uid
-    And the todo board calls addon controller routes for star and state transitions
+    And kanban cards render the arch object buttons and dispatch them through the dataset
 
   Scenario: Addon Java code classes are loaded and contribute named method layers
     Given a runtime with the todo addon installed

@@ -695,6 +695,51 @@ test("navigating from an inline form sheet to another action clears inline form 
   assert.match(h.html("content"), /o_list_view/);
 });
 
+test("openView honours the first requested view_mode instead of always preferring list", async () => {
+  const backend = mockBackend();
+  const loaded = backend["/web/dataset/load_views"];
+  backend["/web/dataset/load_views"] = {
+    views: Object.assign({
+      kanban: { arch: '<kanban default_group_by="state"><field name="name"/>'
+        + '<field name="state"/></kanban>' }
+    }, loaded.views),
+    fields: loaded.fields,
+    generation: 3
+  };
+  const h = createHarness({ handlers: backend });
+  await h.settle();
+  h.openApp();
+  await h.settle();
+  assert.equal(h.app.state.viewType, "list", "a list-first action still opens the list");
+  h.app.actionContainer.openView("todo.task", "kanban,list,form");
+  await h.settle();
+  assert.equal(h.app.state.viewType, "kanban", "the first requested view_mode wins");
+  assert.match(h.html("content"), /o_kanban_view/);
+});
+
+test("a deep link honours the linked action view_mode instead of a hardcoded view order", async () => {
+  const backend = mockBackend();
+  const loaded = backend["/web/dataset/load_views"];
+  backend["/web/dataset/load_views"] = {
+    views: Object.assign({
+      kanban: { arch: '<kanban default_group_by="state"><field name="name"/>'
+        + '<field name="state"/></kanban>' }
+    }, loaded.views),
+    fields: loaded.fields,
+    generation: 3
+  };
+  backend["/web/action/load"] = {
+    type: "ir.actions.act_window", name: "Task Board", res_model: "todo.task",
+    view_mode: "kanban,list,form"
+  };
+  const h = createHarness({ handlers: backend,
+    location: { hash: "#action=todo.action_todo_board&model=todo.task" } });
+  await h.settle();
+  assert.equal(h.app.state.viewType, "kanban",
+    "the deep-linked action opens its first view_mode");
+  assert.match(h.html("content"), /o_kanban_view/);
+});
+
 test("control panel create/edit and save/discard follow the form mode and favorites persist", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();

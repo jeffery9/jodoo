@@ -26,7 +26,7 @@
     <field name="model">todo.task</field>
     <field name="type">kanban</field>
     <field name="mode">primary</field>
-    <field name="arch"><kanban><field name="name"/><field name="state"/><field name="priority"/><button type="object" name="action_toggle_star" string="Star"/><button type="object" name="action_done" string="Complete"/></kanban></field>
+    <field name="arch"><kanban js_class="todo_board" default_group_by="state"><field name="name"/><field name="state"/><field name="priority"/><field name="due_date"/><field name="project_id"/><field name="is_starred"/><button type="object" name="action_toggle_star" string="Star"/><button type="object" name="action_start" string="Start"/><button type="object" name="action_done" string="Complete"/><button type="object" name="action_reset" string="Reopen"/></kanban></field>
   </record>
   <record id="view_project_list" model="ir.ui.view">
     <field name="name">Projects List</field>
@@ -43,10 +43,10 @@
     <field name="arch"><form><field name="name"/><field name="description"/><field name="color"/><field name="active"/><button type="object" name="action_archive_tasks" string="Archive Tasks"/></form></field>
   </record>
 
-  <record id="action_todo_board" model="ir.actions.client">
+  <record id="action_todo_board" model="ir.actions.act_window">
     <field name="name">Task Board</field>
-    <field name="tag">todo.board</field>
     <field name="res_model">todo.task</field>
+    <field name="view_mode">kanban,list,form</field>
   </record>
   <record id="action_todo_task" model="ir.actions.act_window">
     <field name="name">Tasks</field>
