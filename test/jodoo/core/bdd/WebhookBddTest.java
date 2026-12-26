@@ -18,6 +18,7 @@ import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.orm.AccessError;
+import jodoo.core.security.MaskingService;
 import jodoo.core.orm.Env;
 import jodoo.core.store.Json;
 import jodoo.core.store.MemoryStore;
@@ -48,6 +49,7 @@ import static jodoo.core.test.Assert.*;
 /** Gherkin BDD scenarios from features/webhook.feature. */
 public class WebhookBddTest {
     private static final String SECRET = "webhook-secret-a";
+    private static final String KEY_ID = "webhook.secret";
 
     private static final class Runtime {
         final RegistryManager mgr;
@@ -115,6 +117,7 @@ public class WebhookBddTest {
     @Before
     public void setup() throws Exception {
         Neutralization.setConfigOverride(null);
+        MaskingService.setKey(KEY_ID, "webhook-test-key-material");
         rt = new Runtime();
         receiver = new Receiver();
         endpointA = rt.hooks.register(rt.root, endpoint("/a", SECRET, "order.confirmed",
@@ -127,6 +130,7 @@ public class WebhookBddTest {
     public void teardown() {
         receiver.close();
         Neutralization.setConfigOverride(null);
+        MaskingService.removeKey(KEY_ID);
     }
 
     private Map<String, Object> endpoint(String path, String secret, String event,
@@ -480,7 +484,7 @@ public class WebhookBddTest {
         isTrue(rt.hooks.rotate(rt.root, endpointA, rotated), "endpoint A was registered");
         throwsOf(IllegalArgumentException.class,
                 () -> rt.hooks.rotate(rt.root, endpointA, ""));
-        eq(rt.root.read(WebhookDefs.ENDPOINT, endpointA, "secret"), rotated);
+        eq(rt.root.readRaw(WebhookDefs.ENDPOINT, endpointA, "secret"), rotated);
         size(rt.hooks.fire(rt.root, "order.confirmed", "sale.order", "A", "B",
                 "evt-rotated", null), 2);
         String lastSignature = receiver.signatures.get(receiver.signatures.size() - 1);
@@ -509,7 +513,7 @@ public class WebhookBddTest {
         Map<String, Object> vals = endpoint("/a", "env:JODOO_WEBHOOK_TEST",
                 "config.secret", null, null, true);
         int id = hooks.register(rt.root, vals);
-        eq(rt.root.read(WebhookDefs.ENDPOINT, id, "secret"), resolved);
+        eq(rt.root.readRaw(WebhookDefs.ENDPOINT, id, "secret"), resolved);
         size(hooks.fire(rt.root, "config.secret", "sale.order", "A", "B", "evt-env"), 1);
         eq(receiver.signatures.get(receiver.signatures.size() - 1),
                 sign(receiver.signedBodies.get(receiver.signedBodies.size() - 1), resolved));
@@ -533,7 +537,28 @@ public class WebhookBddTest {
                 sign(receiver.signedBodies.get(receiver.signedBodies.size() - 1), rotated));
         throwsOf(IllegalArgumentException.class,
                 () -> hooks.rotate(rt.root, id, "env:JODOO_UNSET"));
-        eq(rt.root.read(WebhookDefs.ENDPOINT, id, "secret"), rotated);
+        eq(rt.root.readRaw(WebhookDefs.ENDPOINT, id, "secret"), rotated);
+    }
+
+    @Test("Given a registered masking key and a signed endpoint; when the stored row, the decrypted raw value and ordinary reads are inspected; then the store holds an AES-GCM envelope and no descriptor, audit row or restricted read exposes plaintext")
+    public void endpointSecretsAreProtectedAtRest() throws Exception {
+        Object stored = rt.store.getField(WebhookDefs.ENDPOINT, endpointA, "secret");
+        isTrue(String.valueOf(stored).startsWith("v1:" + KEY_ID + ":"),
+                String.valueOf(stored));
+        isFalse(String.valueOf(stored).contains(SECRET), String.valueOf(stored));
+        eq(rt.root.readRaw(WebhookDefs.ENDPOINT, endpointA, "secret"), SECRET);
+        Env restricted = new Env(rt.mgr.current(), rt.store, 9);
+        eq(restricted.read(WebhookDefs.ENDPOINT, List.of(endpointA),
+                List.of("secret")).get(0).get("secret"), "******");
+        size(rt.hooks.fire(rt.root, "order.confirmed", "sale.order", "A", "B",
+                "evt-at-rest"), 2);
+        isFalse(String.valueOf(rt.hooks.describe()).contains(SECRET),
+                String.valueOf(rt.hooks.describe()));
+        isFalse(String.valueOf(deliveries(rt)).contains(SECRET),
+                String.valueOf(deliveries(rt)));
+        isFalse(String.valueOf(rt.messages.receipts()).contains(SECRET),
+                String.valueOf(rt.messages.receipts()));
+        isTrue(MaskingService.hasKey(KEY_ID), "key must be registered");
     }
 
     @Test("Given an endpoint registry with access control attached; when a restricted user registers an endpoint or fires an event; then both operations are denied without creating endpoint or delivery rows")

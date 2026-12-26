@@ -57,6 +57,11 @@ Feature: Declarative webhook endpoints
     When the secret is resolved, rotated and hostile references are rejected
     Then signing uses only resolved values and descriptors and diagnostics stay credential-free
 
+  Scenario: Endpoint secrets are protected at rest
+    Given a registered masking key and a signed endpoint
+    When the stored row, the decrypted raw value and ordinary reads are inspected
+    Then the store holds an AES-GCM envelope and no descriptor, audit row or restricted read exposes plaintext
+
   Scenario: Webhook writes follow the caller's ACL
     Given an endpoint registry with access control attached
     When a restricted user registers an endpoint or fires an event

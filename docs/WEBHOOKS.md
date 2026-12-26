@@ -17,7 +17,7 @@ R41 adds record-driven webhook endpoints on top of the R33 message channels. No 
 
 `WebhookService.register(env, vals)` validates the declaration before creating a record: `name`, `event`, `model_name`, `scope` and `signature_id` are restricted to `[A-Za-z0-9_.:-]{1,64}`, the secret is non-blank and bounded to 256 characters, and `max_attempts` / `backoff_millis` are range-checked. `validateEndpoint` accepts only `http://` / `https://` URIs whose host is in the loopback allowlist (`127.0.0.1`, `localhost`, `::1`), and rejects user info, query strings and fragments. This prevents metadata-service SSRF and credential leakage through URLs at registration time.
 
-`describe()` exposes only credential-free channel descriptors (`id`, `kind`, `healthy`, endpoint without query). The `secret` field is masked on ordinary `Env` reads, and secrets appear in no descriptor, receipt or `webhook.delivery` row.
+`describe()` exposes only credential-free channel descriptors (`id`, `kind`, `healthy`, endpoint without query). The `secret` field declares `.protect("encrypt", "webhook.secret")` plus `.mask("full")`: compositions register the key through `MaskingService.setKey`, `Env.write` stores a versioned AES-GCM envelope, `Env.readRaw` decrypts it for internal rotation, and an ordinary restricted read returns `******`. Secrets appear in no descriptor, receipt or `webhook.delivery` row.
 
 `deactivate(env, id)` writes `active=false` and unregisters the channel, so it no longer receives fan-out.
 
@@ -45,10 +45,10 @@ R41 adds record-driven webhook endpoints on top of the R33 message channels. No 
 
 ## 6. Known boundaries
 
-- The endpoint URL allowlist is loopback-only. `env:` config secret resolution is implemented, but at-rest AES-GCM/HMAC protection beyond R35 masking and redirect/private-network egress checks for remote hosts are not implemented.
+- The endpoint URL allowlist is loopback-only. Redirect/private-network egress checks for remote hosts are not implemented, and the masking key must be registered by the composition root before endpoints are created.
 - The HTTP route needs a composed `WebhookIngestor`; the host does not yet reconstruct channels from persisted `webhook.endpoint` records (generation-pinned registration). There is no ORM-write / `base.automation` / bus event source; `fire` remains a programmatic entry point.
-- Signing secrets live in the service's in-process map plus the masked `webhook.endpoint.secret` field; endpoint `scope` is an exact fan-out filter, not an R42 token scope, and there is no at-rest protection beyond R35 masking.
+- Signing secrets live in the service's in-process map plus the masked `webhook.endpoint.secret` field; endpoint `scope` is an exact fan-out filter, not an R42 token scope.
 
 ## 7. Verification
 
-`features/webhook.feature` defines 10 Gherkin scenarios in 1:1 correspondence with `test/jodoo/core/bdd/WebhookBddTest.java`, registered in `TestSuite.CLASSES`: allowlisted registration and secret-free descriptors, event fan-out with independent receipts and audit, inbound replay window and signature fail-closed (including nonce non-consumption), neutralization and hostile-input rejection, bounded retry/backoff with per-attempt audit, HTTP ingress signature/replay headers with token identity, secret rotation, config-source secret resolution and scope bounds, and caller-ACL enforcement. Tests use loopback `HttpServer` receivers only; full gate: `./run-tests.sh` → **941 Java / 139 JS PASS**.
+`features/webhook.feature` defines 11 Gherkin scenarios in 1:1 correspondence with `test/jodoo/core/bdd/WebhookBddTest.java`, registered in `TestSuite.CLASSES`: allowlisted registration and secret-free descriptors, event fan-out with independent receipts and audit, inbound replay window and signature fail-closed (including nonce non-consumption), neutralization and hostile-input rejection, bounded retry/backoff with per-attempt audit, HTTP ingress signature/replay headers with token identity, secret rotation, config-source secret resolution, at-rest protection and scope bounds, and caller-ACL enforcement. Tests use loopback `HttpServer` receivers only; full gate: `./run-tests.sh` → **942 Java / 139 JS PASS**.
