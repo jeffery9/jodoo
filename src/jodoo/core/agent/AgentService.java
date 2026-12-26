@@ -1,6 +1,10 @@
 package jodoo.core.agent;
 
 import jodoo.core.config.ServerConfig;
+import jodoo.core.integration.Neutralization;
+import jodoo.core.meta.AiContributions;
+import jodoo.core.meta.AiProviderSpec;
+import jodoo.core.meta.Registry;
 import jodoo.core.orm.Env;
 
 import java.util.Map;
@@ -9,15 +13,61 @@ import java.util.Map;
 public final class AgentService {
     private AgentService() {}
 
+    /** Built-in OpenAI-compatible provider, used when no addon provider is registered. */
     public static ModelProvider provider(ServerConfig config) {
-        if (config == null || !config.aiEnabled())
-            throw new IllegalArgumentException("ai.enabled=false: agent runtime is disabled");
+        requireEnabled(config);
         return new OpenAiModelProvider(config.aiEndpoint(), config.aiModel(),
                 config.aiApiKey(), config.aiTimeoutMillis());
     }
 
+    /** Resolves the provider published by the caller's pinned registry generation. */
+    public static ModelProvider provider(Env env, ServerConfig config) {
+        if (env == null) throw new IllegalArgumentException("env is required");
+        Neutralization.assertEgressAllowed(env, "ai.provider");
+        return provider(env.reg, config);
+    }
+
+    /** Resolves the first addon provider of the generation, or falls back to the built-in one. */
+    public static ModelProvider provider(Registry reg, ServerConfig config) {
+        return provider(reg, config, null);
+    }
+
+    /**
+     * Resolves a named addon provider of the generation. A {@code null} name selects
+     * the first provider in addon install order; with no registered providers the
+     * built-in OpenAI-compatible provider is used.
+     */
+    public static ModelProvider provider(Registry reg, ServerConfig config, String name) {
+        requireEnabled(config);
+        AiContributions ai = reg == null ? AiContributions.EMPTY : reg.ai;
+        if (ai.providers().isEmpty()) {
+            if (name != null) throw new IllegalArgumentException("unknown AI provider: " + name);
+            return provider(config);
+        }
+        AiProviderSpec spec = name == null ? ai.providers().get(0) : ai.provider(name);
+        if (spec == null) throw new IllegalArgumentException("unknown AI provider: " + name);
+        Object created;
+        try {
+            created = spec.factory().create(config);
+        } catch (Exception e) {
+            throw new IllegalStateException(
+                    "AI provider " + spec.name() + " failed to initialize", e);
+        }
+        if (!(created instanceof ModelProvider resolved))
+            throw new IllegalArgumentException(
+                    "AI provider must return a ModelProvider: " + spec.name());
+        return resolved;
+    }
+
     public static AgentLoop.Result start(Env env, String prompt, ServerConfig config) throws Exception {
-        return run(env, prompt, provider(config), config.aiMaxIterations(), config.aiTimeoutMillis());
+        return run(env, prompt, provider(env, config),
+                config.aiMaxIterations(), config.aiTimeoutMillis());
+    }
+
+    public static AgentLoop.Result start(Env env, String prompt, ServerConfig config,
+                                        String providerName) throws Exception {
+        return run(env, prompt, provider(env.reg, config, providerName),
+                config.aiMaxIterations(), config.aiTimeoutMillis());
     }
 
     public static AgentLoop.Result run(Env env, String prompt, ModelProvider provider,
@@ -28,5 +78,10 @@ public final class AgentService {
 
     public static Map<String, Object> inspect(Env env, int runId) {
         return AgentLoop.inspect(env, runId);
+    }
+
+    private static void requireEnabled(ServerConfig config) {
+        if (config == null || !config.aiEnabled())
+            throw new IllegalArgumentException("ai.enabled=false: agent runtime is disabled");
     }
 }

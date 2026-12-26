@@ -1,5 +1,7 @@
 package jodoo.core.module;
 
+import jodoo.core.meta.AiProviderSpec;
+import jodoo.core.meta.AiToolSpec;
 import jodoo.core.meta.Call;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.Method;
@@ -24,7 +26,10 @@ import java.util.List;
  * ordered method chain, so they can override declarative {@code AddonMethod}
  * layers or base methods and delegate with {@link Call#invokeSuper(Object...)}.
  * All ORM calls receive the caller's {@link jodoo.core.orm.Env}, preserving
- * generation pinning and three-layer access control.</p>
+ * generation pinning and three-layer access control. An addon can also contribute
+ * AI tools and model-provider factories through {@link #aiTools()} and
+ * {@link #aiProviders()}; these are published with the same Registry generation
+ * and withdrawn on uninstall.</p>
  */
 public interface AddonCode extends ModuleHook {
     /** Addon name this implementation contributes to; must match the manifest name. */
@@ -41,6 +46,12 @@ public interface AddonCode extends ModuleHook {
 
     /** Compiled Java handlers for {@code ir.actions.server} rows, in declaration order. */
     default List<ServerActionSpec> serverActions() { return List.of(); }
+
+    /** AI tools exposed to the bounded agent loop, in declaration order. */
+    default List<AiToolSpec> aiTools() { return List.of(); }
+
+    /** AI model-provider factories contributed by this addon, in declaration order. */
+    default List<AiProviderSpec> aiProviders() { return List.of(); }
 
     /** One Java-defined model contribution: typed fields and optional rec_name. */
     record ModelSpec(String name, String recName, List<FieldDef> fields,

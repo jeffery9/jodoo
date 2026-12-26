@@ -31,6 +31,8 @@ public final class Registry {
     public final Map<String, Model> models = new LinkedHashMap<>();
     /** Immutable compiled Java server action handlers published by installed addons. */
     public final Map<String, ServerActionHandler> serverActions;
+    /** Immutable addon AI tools and provider factories published for this generation. */
+    public final AiContributions ai;
     /** Optional automation hook installed by the composition root (R29). */
     public AutomationHook automationHook;
     /** Optional tracked-diff hook installed by addons (R26/R30). */
@@ -93,8 +95,9 @@ public final class Registry {
     }
 
     private Registry(long generation, List<ModelDef> defs,
-                     Map<String, ? extends ServerActionHandler> serverActions) {
-        this(generation, defs, serverActions, null, null);
+                     Map<String, ? extends ServerActionHandler> serverActions,
+                     AiContributions ai) {
+        this(generation, defs, serverActions, ai, null, null);
     }
 
     /**
@@ -104,10 +107,11 @@ public final class Registry {
      */
     private Registry(long generation, List<ModelDef> defs,
                      Map<String, ? extends ServerActionHandler> serverActions,
-                     Registry base, Set<String> affected) {
+                     AiContributions ai, Registry base, Set<String> affected) {
         this.generation = generation;
         this.defs = List.copyOf(defs);
         this.serverActions = Map.copyOf(serverActions);
+        this.ai = ai == null ? AiContributions.EMPTY : ai;
         if (base == null || affected == null) {
             compose(null);
         } else {
@@ -124,12 +128,19 @@ public final class Registry {
     }
 
     public static Registry compose(long generation, List<ModelDef> defs) {
-        return compose(generation, defs, Map.of());
+        return compose(generation, defs, Map.of(), AiContributions.EMPTY);
     }
 
     public static Registry compose(long generation, List<ModelDef> defs,
                                    Map<String, ? extends ServerActionHandler> serverActions) {
-        return new Registry(generation, defs, serverActions);
+        return compose(generation, defs, serverActions, AiContributions.EMPTY);
+    }
+
+    /** Composes a generation with its generation-scoped addon AI contributions. */
+    public static Registry compose(long generation, List<ModelDef> defs,
+                                   Map<String, ? extends ServerActionHandler> serverActions,
+                                   AiContributions ai) {
+        return new Registry(generation, defs, serverActions, ai);
     }
 
     /**
@@ -140,7 +151,15 @@ public final class Registry {
     public static Registry composeIncremental(Registry base, long generation, List<ModelDef> defs,
                                               Map<String, ? extends ServerActionHandler> serverActions,
                                               Set<String> affected) {
-        return new Registry(generation, defs, serverActions, base, affected);
+        return composeIncremental(base, generation, defs, serverActions,
+                AiContributions.EMPTY, affected);
+    }
+
+    /** Incremental composition carrying the generation's addon AI contributions. */
+    public static Registry composeIncremental(Registry base, long generation, List<ModelDef> defs,
+                                              Map<String, ? extends ServerActionHandler> serverActions,
+                                              AiContributions ai, Set<String> affected) {
+        return new Registry(generation, defs, serverActions, ai, base, affected);
     }
 
     /**

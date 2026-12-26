@@ -23,6 +23,7 @@ public final class RegistryManager {
     private List<ModelDef> dynamicDefs = new ArrayList<>();
     private List<ModelDef> moduleDefs = new ArrayList<>();
     private Map<String, ? extends ServerActionHandler> moduleHandlers = Map.of();
+    private AiContributions moduleAi = AiContributions.EMPTY;
     private final AtomicReference<Registry> current;
     private final List<Consumer<Registry>> generationListeners = new CopyOnWriteArrayList<>();
     private final BootstrapLedger bootstrapLedger = new BootstrapLedger();
@@ -71,8 +72,8 @@ public final class RegistryManager {
         Registry prev = current == null ? null : current.get();
         Registry next = prev != null && affected != null
                 && affected.size() <= Math.max(8, prev.models.size() * 2 / 3)
-                ? Registry.composeIncremental(prev, generation, defs, handlers, affected)
-                : Registry.compose(generation, defs, handlers);
+                ? Registry.composeIncremental(prev, generation, defs, handlers, moduleAi, affected)
+                : Registry.compose(generation, defs, handlers, moduleAi);
         next.automationHook = automationHook;
         next.trackHook = trackHook;
         next.busHook = busHook;
@@ -147,16 +148,32 @@ public final class RegistryManager {
 
     /** Atomically publishes the complete set of installed module contributions in one generation. */
     public synchronized Registry setModuleDefs(List<ModelDef> nextModuleDefs) {
-        return setModuleDefs(nextModuleDefs, moduleHandlers);
+        return setModuleDefs(nextModuleDefs, moduleHandlers, moduleAi);
     }
 
     /** Atomically publishes module model contributions and compiled server action handlers. */
     public synchronized Registry setModuleDefs(List<ModelDef> nextModuleDefs,
                                                Map<String, ? extends ServerActionHandler> handlers) {
+        return setModuleDefs(nextModuleDefs, handlers, moduleAi);
+    }
+
+    /** Atomically publishes module contributions and their generation-scoped AI SPI table. */
+    public synchronized Registry setModuleDefs(List<ModelDef> nextModuleDefs,
+                                               Map<String, ? extends ServerActionHandler> handlers,
+                                               AiContributions ai) {
         List<ModelDef> candidate = List.copyOf(nextModuleDefs);
         Map<String, ServerActionHandler> nextHandlers = Map.copyOf(handlers);
-        Registry next = compose(current.get().generation + 1,
-                allDefs(candidate, dynamicDefs), nextHandlers);
+        AiContributions nextAi = ai == null ? AiContributions.EMPTY : ai;
+        AiContributions savedAi = moduleAi;
+        moduleAi = nextAi;
+        Registry next;
+        try {
+            next = compose(current.get().generation + 1,
+                    allDefs(candidate, dynamicDefs), nextHandlers);
+        } catch (RuntimeException e) {
+            moduleAi = savedAi;
+            throw e;
+        }
         moduleDefs = candidate;
         moduleHandlers = nextHandlers;
         current.set(next);
@@ -179,6 +196,7 @@ public final class RegistryManager {
     public synchronized Registry rollback(Registry previous, List<ModelDef> previousModuleDefs) {
         moduleDefs = List.copyOf(previousModuleDefs);
         moduleHandlers = previous.serverActions;
+        moduleAi = previous.ai;
         current.set(previous);
         notifyGeneration(previous);
         return previous;
@@ -348,6 +366,7 @@ public final class RegistryManager {
         List<ModelDef> defs = previous.defs();
         int base = Math.min(baseDefs.size(), defs.size());
         moduleDefs = new ArrayList<>(defs.subList(base, defs.size()));
+        moduleAi = previous.ai;
         dynamicDefs.clear();
         current.set(previous);
         notifyGeneration(previous);

@@ -1,0 +1,14 @@
+name = "ai_demo"
+version = "1.0"
+summary = "Addon-contributed AI tools and model providers"
+short_desc = "AI SPI demo"
+description = "Example addon publishing generation-scoped AI tools and model provider factories through compiled Java code"
+author = "jodoo"
+license = "AGPL-3"
+category = "Examples"
+application = false
+installable = true
+sequence = 500
+auto_install = false
+depends = []
+code = ["jodoo.addons.ai_demo.models.AiDemoModels"]

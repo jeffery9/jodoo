@@ -2,6 +2,7 @@ package jodoo.core.agent;
 
 import jodoo.core.ir.IrDefs;
 import jodoo.core.ir.ServerActionService;
+import jodoo.core.meta.AiToolSpec;
 import jodoo.core.meta.ModelIntrospector;
 import jodoo.core.meta.Registry;
 import jodoo.core.orm.Env;
@@ -33,7 +34,8 @@ public final class ToolRegistry {
                 schema("model", "string", "domain", "array", "fields", "array", "limit", "integer"),
                 (env, a) -> {
                     Query q = Query.of();
-                    if (a.containsKey("domain")) q = q.domain(new ArrayList<>(strings(a.get("domain"))));
+                    if (a.containsKey("domain") && a.get("domain") instanceof List<?> d)
+                        q = q.domain(new ArrayList<>(d));
                     if (a.containsKey("limit")) q = q.limit(((Number) a.get("limit")).intValue());
                     List<String> fields = a.containsKey("fields") ? strings(a.get("fields")) : List.of();
                     return env.searchRead(str(a.get("model")), q, fields);
@@ -106,6 +108,13 @@ public final class ToolRegistry {
                     return ModelIntrospector.fieldsGet(env.reg, model);
                 },
                 args("model")));
+        for (AiToolSpec spec : reg.ai.tools()) {
+            if (tools.containsKey(spec.name()))
+                throw new IllegalArgumentException(
+                        "AI tool conflicts with a built-in tool: " + spec.name());
+            register(new Tool(spec.name(), spec.description(), spec.parameters(),
+                    spec.handler()::execute, spec.allowedArgs()));
+        }
     }
 
     public List<ModelProvider.ToolSpec> specs() {

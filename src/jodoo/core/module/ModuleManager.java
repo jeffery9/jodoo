@@ -2,6 +2,7 @@ package jodoo.core.module;
 
 import jodoo.core.orm.Env;
 import jodoo.core.orm.XmlIds;
+import jodoo.core.meta.AiContributions;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
 import jodoo.core.meta.ModelDef;
@@ -112,7 +113,7 @@ public final class ModuleManager {
                 hook.preInit(bootstrapEnv(previous));
         Registry next;
         try {
-            next = manager.setModuleDefs(defsFor(nextOrder), handlersFor(nextOrder));
+            next = manager.setModuleDefs(defsFor(nextOrder), handlersFor(nextOrder), aiFor(nextOrder));
         } catch (RuntimeException e) {
             manager.rollback(previous, previousDefs);
             throw e;
@@ -249,7 +250,7 @@ public final class ModuleManager {
                         if (store.get(ref.model(), ref.id()) != null)
                             cleanup.unlink(ref.model(), List.of(ref.id()));
                     }
-                return manager.setModuleDefs(defsFor(nextOrder), handlersFor(nextOrder));
+                return manager.setModuleDefs(defsFor(nextOrder), handlersFor(nextOrder), aiFor(nextOrder));
             });
         } catch (Exception e) {
             manager.rollback(previous, previousDefs);
@@ -275,7 +276,8 @@ public final class ModuleManager {
         List<ModelDef> previousDefs = defsFor(installOrder);
         List<DataRef> created = new ArrayList<>();
         try {
-            Registry next = manager.setModuleDefs(defsFor(installOrder), handlersFor(installOrder));
+            Registry next = manager.setModuleDefs(defsFor(installOrder),
+                    handlersFor(installOrder), aiFor(installOrder));
             Env env = Env.bootstrap(next, store, Env.SUPERUSER_ID, null,
                     manager.bootstrapLedger());
             for (DataRow row : catalog.get(name).data) {
@@ -424,6 +426,11 @@ public final class ModuleManager {
     /** Resolves compiled server action handlers for the given install order. */
     private Map<String, ServerActionHandler> handlersFor(List<String> order) {
         return AddonPackage.serverActionHandlers(order);
+    }
+
+    /** Resolves the generation-scoped addon AI SPI table for the given install order. */
+    private AiContributions aiFor(List<String> order) {
+        return AddonPackage.aiContributions(order);
     }
 
     private List<ModelDef> defsFor(List<String> order) {

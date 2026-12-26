@@ -72,7 +72,7 @@ public final class AgentLoop {
                     output = content;
                     break;
                 }
-                messages.add(new ModelProvider.Message("assistant", content));
+                messages.add(new ModelProvider.Message("assistant", content, null, reply.toolCalls()));
                 for (ModelProvider.ToolCall call : reply.toolCalls()) {
                     String result;
                     try {
@@ -81,7 +81,7 @@ public final class AgentLoop {
                         result = bounded(Json.stringify(Map.of("error", String.valueOf(e.getMessage()))));
                     }
                     append(audit, runId, "tool", result, call.name(), ++seq);
-                    messages.add(new ModelProvider.Message("tool", result));
+                    messages.add(new ModelProvider.Message("tool", result, call.id(), List.of()));
                     Map<String, Object> step = new LinkedHashMap<>();
                     step.put("tool", call.name());
                     step.put("arguments", call.argumentsJson() == null ? "{}" : call.argumentsJson());

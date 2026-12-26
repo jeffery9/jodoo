@@ -36,7 +36,25 @@ public final class OpenAiModelProvider implements ModelProvider {
     public Reply complete(String system, List<Message> messages, List<ToolSpec> tools) throws Exception {
         List<Map<String, Object>> wire = new ArrayList<>();
         if (system != null && !system.isBlank()) wire.add(Map.of("role", "system", "content", system));
-        for (Message m : messages) wire.add(Map.of("role", m.role(), "content", m.content()));
+        for (Message m : messages) {
+            Map<String, Object> turn = new LinkedHashMap<>();
+            turn.put("role", m.role());
+            turn.put("content", m.content());
+            if (m.toolCallId() != null && !m.toolCallId().isBlank())
+                turn.put("tool_call_id", m.toolCallId());
+            if (!m.toolCalls().isEmpty()) {
+                List<Map<String, Object>> requested = new ArrayList<>();
+                for (ToolCall c : m.toolCalls()) {
+                    Map<String, Object> fn = new LinkedHashMap<>();
+                    fn.put("name", c.name());
+                    fn.put("arguments", c.argumentsJson() == null ? "{}" : c.argumentsJson());
+                    requested.add(Map.of("id", c.id() == null ? "" : c.id(),
+                            "type", "function", "function", fn));
+                }
+                turn.put("tool_calls", requested);
+            }
+            wire.add(turn);
+        }
         Map<String, Object> req = new LinkedHashMap<>();
         req.put("model", model);
         req.put("messages", wire);
@@ -75,7 +93,8 @@ public final class OpenAiModelProvider implements ModelProvider {
                     continue;
                 String name = fn.get("name") == null ? null : String.valueOf(fn.get("name"));
                 String args = fn.get("arguments") == null ? "{}" : String.valueOf(fn.get("arguments"));
-                if (name != null) calls.add(new ToolCall(name, args));
+                String id = call.get("id") == null ? "" : String.valueOf(call.get("id"));
+                if (name != null) calls.add(new ToolCall(id, name, args));
             }
         }
         return new ModelProvider.Reply(content, List.copyOf(calls));

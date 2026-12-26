@@ -28,3 +28,28 @@ Feature: Built-in LLM-agnostic agent runtime
     Given a local loopback /chat/completions endpoint
     When the OpenAI-compatible provider completes a request
     Then tool calls and text content are parsed from the response
+
+  Scenario: OpenAI-compatible provider round-trips tool call ids on the wire
+    Given a local loopback /chat/completions endpoint and a scripted tool call
+    When the provider completes a request carrying an assistant tool call and a tool result
+    Then the wire includes tool_calls with the call id and tool_call_id on the result turn
+
+  Scenario: search_read applies nested domains without flattening them
+    Given a registry with res.partner rows and a scripted tool call
+    When the agent calls search_read with a nested equality domain
+    Then only the matching row is returned and no invalid domain term is reported
+
+  Scenario: Addon AI contributions are published per generation and withdrawn on uninstall
+    Given an addon contributing one AI tool and one AI provider
+    When the addon is installed and then uninstalled
+    Then the registry generation carries the contributions only while installed
+
+  Scenario: An addon provider and tool are used by the agent runtime without bypass
+    Given an installed addon contributing a scripted provider and a read-only AI tool
+    When the agent runtime starts a run that calls the contributed tool
+    Then the contributed provider is used, the tool executes on the caller Env and the transcript is persisted
+
+  Scenario: Hostile AI contributions cannot shadow built-in tools or return alien providers
+    Given an addon contributing duplicate or conflicting names and a factory returning a non-provider
+    When contributions are published or the provider is resolved
+    Then every attempt is rejected without changing the generation

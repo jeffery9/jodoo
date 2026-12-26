@@ -11,9 +11,15 @@ import jodoo.core.http.RegistryPresets;
 import jodoo.core.ir.AgentDefs;
 import jodoo.core.ir.AclDefs;
 import jodoo.core.ir.AclService;
+import jodoo.core.meta.AiContributions;
+import jodoo.core.meta.AiProviderSpec;
+import jodoo.core.meta.AiToolSpec;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.ModelDef;
+import jodoo.core.meta.Registry;
 import jodoo.core.meta.RegistryManager;
+import jodoo.core.module.AddonPackage;
+import jodoo.core.module.ModuleManager;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.EnvRecordOps;
 import jodoo.core.orm.XmlIds;
@@ -29,6 +35,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static jodoo.core.test.Assert.*;
@@ -85,6 +92,8 @@ public class AgentRuntimeBddTest {
         eq(result.iterations(), 2);
         size(result.steps(), 1);
         isTrue(String.valueOf(result.steps().get(0).get("result")).contains("Acme"),
+                String.valueOf(result.steps()));
+        isFalse(String.valueOf(result.steps().get(0).get("result")).contains("invalid domain term"),
                 String.valueOf(result.steps()));
         eq(r.root.read(AgentDefs.RUN, result.runId(), "state"), "done");
         Map<String, Object> inspect = AgentService.inspect(r.root, result.runId());
@@ -191,5 +200,128 @@ public class AgentRuntimeBddTest {
         } finally {
             server.stop(0);
         }
+    }
+
+    @Test("Given a local loopback /chat/completions endpoint and a scripted tool call; when the provider completes a request carrying an assistant tool call and a tool result; then the wire includes tool_calls with the call id and tool_call_id on the result turn")
+    public void openAiProviderRoundTripsToolCallIds() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        List<String> body = new ArrayList<>();
+        server.createContext("/chat/completions", ex -> {
+            body.add(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] out = ("{\"choices\":[{\"message\":{\"content\":null,\"tool_calls\":["
+                    + "{\"id\":\"call-1\",\"function\":{\"name\":\"metadata\","
+                    + "\"arguments\":\"{\\\"model\\\":\\\"res.partner\\\"}\"}}]}}]}")
+                    .getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, out.length);
+            ex.getResponseBody().write(out);
+            ex.close();
+        });
+        server.start();
+        try {
+            OpenAiModelProvider provider = new OpenAiModelProvider(
+                    "http://127.0.0.1:" + server.getAddress().getPort() + "/chat/completions",
+                    "demo-model", "", 5_000);
+            ModelProvider.ToolCall requested = new ModelProvider.ToolCall("call-1",
+                    "metadata", "{\"model\":\"res.partner\"}");
+            ModelProvider.Reply reply = provider.complete("system", List.of(
+                    new ModelProvider.Message("user", "hi"),
+                    new ModelProvider.Message("assistant", "", null, List.of(requested)),
+                    new ModelProvider.Message("tool", "{}", "call-1", List.of())), List.of());
+            eq(reply.toolCalls().size(), 1);
+            eq(reply.toolCalls().get(0).id(), "call-1");
+            isTrue(body.get(0).contains("\"tool_calls\""), body.get(0));
+            isTrue(body.get(0).contains("\"tool_call_id\":\"call-1\""), body.get(0));
+            isTrue(body.get(0).contains("\"id\":\"call-1\""), body.get(0));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test("Given a registry with res.partner rows and a scripted tool call; when the agent calls search_read with a nested equality domain; then only the matching row is returned and no invalid domain term is reported")
+    public void nestedDomainReachesSearchRead() throws Exception {
+        Runtime r = new Runtime();
+        r.root.create("res.partner", Map.of("name", "Acme"));
+        r.root.create("res.partner", Map.of("name", "Other"));
+        ModelProvider provider = scripted(List.of(
+                new ModelProvider.Reply("", List.of(new ModelProvider.ToolCall("search_read",
+                        "{\"model\":\"res.partner\",\"domain\":[[\"name\",\"=\",\"Acme\"]],"
+                                + "\"fields\":[\"name\"]}"))),
+                ModelProvider.text("done")));
+        AgentLoop.Result result = AgentService.run(r.root, "Find Acme", provider, 4, 5_000);
+        eq(result.status(), "done");
+        size(result.steps(), 1);
+        String toolResult = String.valueOf(result.steps().get(0).get("result"));
+        isFalse(toolResult.contains("invalid domain term"), toolResult);
+        isFalse(toolResult.contains("error"), toolResult);
+        isTrue(toolResult.contains("Acme"), toolResult);
+        isFalse(toolResult.contains("Other"), toolResult);
+    }
+
+    @Test("Given an addon contributing one AI tool and one AI provider; when the addon is installed and then uninstalled; then the registry generation carries the contributions only while installed")
+    public void addonAiContributionsFollowGeneration() throws Exception {
+        Runtime r = new Runtime();
+        ModuleManager modules = new ModuleManager(r.mgr, r.store);
+        modules.register(AddonPackage.manifest("ai_demo"));
+        isTrue(r.mgr.current().ai.tools().isEmpty(), "no contributions before install");
+        modules.install("ai_demo");
+        Registry installed = r.mgr.current();
+        eq(installed.ai.tools().size(), 1);
+        eq(installed.ai.tools().get(0).name(), "partner_count");
+        eq(installed.ai.providers().size(), 1);
+        eq(installed.ai.providers().get(0).name(), "scripted");
+        modules.uninstall("ai_demo");
+        isTrue(r.mgr.current().ai.tools().isEmpty(), "tool withdrawn on uninstall");
+        isTrue(r.mgr.current().ai.providers().isEmpty(), "provider withdrawn on uninstall");
+        eq(installed.ai.tools().size(), 1);
+        eq(installed.ai.providers().size(), 1);
+    }
+
+    @Test("Given an installed addon contributing a scripted provider and a read-only AI tool; when the agent runtime starts a run that calls the contributed tool; then the contributed provider is used, the tool executes on the caller Env and the transcript is persisted")
+    public void addonProviderAndToolDriveAgentRun() throws Exception {
+        Runtime r = new Runtime();
+        ModuleManager modules = new ModuleManager(r.mgr, r.store);
+        modules.register(AddonPackage.manifest("ai_demo"));
+        modules.install("ai_demo");
+        Env env = new Env(r.mgr.current(), r.store);
+        env.create("res.partner", Map.of("name", "Acme"));
+        ServerConfig cfg = ServerConfig.builder().aiEnabled(true)
+                .aiEndpoint("http://127.0.0.1/chat/completions").aiModel("demo").build();
+        ModelProvider contributed = AgentService.provider(env, cfg);
+        isFalse(contributed instanceof OpenAiModelProvider, "addon provider takes precedence");
+        AgentLoop.Result result = AgentService.start(env, "Count partners", cfg);
+        eq(result.status(), "done");
+        eq(result.output(), "addon provider done");
+        eq(result.iterations(), 2);
+        size(result.steps(), 1);
+        eq(result.steps().get(0).get("tool"), "partner_count");
+        isTrue(String.valueOf(result.steps().get(0).get("result")).contains("1"),
+                String.valueOf(result.steps().get(0).get("result")));
+        Map<String, Object> inspect = AgentService.inspect(env, result.runId());
+        List<?> msgs = (List<?>) inspect.get("messages");
+        eq(msgs.size(), 4);
+        eq(((Map<?, ?>) msgs.get(2)).get("tool_name"), "partner_count");
+        eq(env.read(AgentDefs.RUN, result.runId(), "state"), "done");
+    }
+
+    @Test("Given an addon contributing duplicate or conflicting names and a factory returning a non-provider; when contributions are published or the provider is resolved; then every attempt is rejected without changing the generation")
+    public void hostileAiContributionsAreRejected() {
+        AiToolSpec tool = new AiToolSpec("partner_count", "Count partners", Map.of(),
+                Set.of(), (AiToolSpec.Handler) (e, a) -> 1);
+        throwsOf(IllegalArgumentException.class,
+                () -> new AiContributions(List.of(tool, tool), List.of()));
+        Registry shadowed = Registry.compose(9L, List.of(), Map.of(),
+                new AiContributions(List.of(new AiToolSpec("search_read", "Shadow", Map.of(),
+                        Set.of(), (AiToolSpec.Handler) (e, a) -> 0)), List.of()));
+        throwsOf(IllegalArgumentException.class, () -> new ToolRegistry(shadowed));
+        Registry alien = Registry.compose(10L, List.of(), Map.of(),
+                new AiContributions(List.of(),
+                        List.of(new AiProviderSpec("alien", cfg -> "not a provider"))));
+        ServerConfig cfg = ServerConfig.builder().aiEnabled(true)
+                .aiEndpoint("http://127.0.0.1/chat/completions").aiModel("demo").build();
+        throwsOf(IllegalArgumentException.class, () -> AgentService.provider(alien, cfg));
+        eq(alien.ai.providers().size(), 1);
+        eq(alien.generation, 10L);
+        throwsOf(IllegalArgumentException.class,
+                () -> AgentService.provider(alien, cfg, "unknown"));
     }
 }
