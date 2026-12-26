@@ -37,6 +37,7 @@ public final class WebhookDefs {
                 .field(FieldDef.of("endpoint_id", FieldType.INTEGER).required(true).build())
                 .field(FieldDef.of("event", FieldType.CHAR).build())
                 .field(FieldDef.of("status", FieldType.CHAR).build())
+                .field(FieldDef.of("attempt", FieldType.INTEGER).defaultValue(1).build())
                 .field(FieldDef.of("response_code", FieldType.INTEGER).defaultValue(0).build())
                 .field(FieldDef.of("idempotency_key", FieldType.CHAR).required(true).build())
                 .field(FieldDef.of("signature_id", FieldType.CHAR).build())

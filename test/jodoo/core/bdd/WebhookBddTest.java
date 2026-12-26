@@ -31,6 +31,7 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static jodoo.core.test.Assert.*;
 
@@ -61,6 +62,8 @@ public class WebhookBddTest {
         final List<String> bodies = new ArrayList<>();
         final List<String> signatures = new ArrayList<>();
         final List<String> signatureIds = new ArrayList<>();
+        final AtomicInteger retryCalls = new AtomicInteger();
+        final AtomicInteger retryFailures = new AtomicInteger();
 
         Receiver() throws Exception {
             http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -74,6 +77,12 @@ public class WebhookBddTest {
             http.createContext("/b", ex -> {
                 bodies.add(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
                 ex.sendResponseHeaders(200, -1);
+                ex.close();
+            });
+            http.createContext("/retry", ex -> {
+                bodies.add(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                int call = retryCalls.incrementAndGet();
+                ex.sendResponseHeaders(call <= retryFailures.get() ? 500 : 200, -1);
                 ex.close();
             });
             http.start();
@@ -256,6 +265,55 @@ public class WebhookBddTest {
                 () -> rt.hooks.fire(rt.root, "order.confirmed", "sale.order", "B", "B", ""));
         eq(receiver.bodies.size(), before);
         eq(deliveries(rt).size(), 0);
+    }
+
+    @Test("Given endpoints with declared retry policies and a receiver failing its first attempts; when the event fires with hostile retry declarations and then with valid ones; then hostile policies are rejected and each bounded attempt produces its own audit row")
+    public void endpointRetryPolicyIsBoundedAndAudited() throws Exception {
+        Map<String, Object> hostile = endpoint("/retry", "webhook-secret-r", "invoice.retry",
+                null, null, true);
+        for (Object attempts : List.of(9, -1, "three")) {
+            hostile.put("max_attempts", attempts);
+            throwsOf(IllegalArgumentException.class, () -> rt.hooks.register(rt.root, hostile));
+        }
+        hostile.put("max_attempts", 3);
+        hostile.put("backoff_millis", 1001);
+        throwsOf(IllegalArgumentException.class, () -> rt.hooks.register(rt.root, hostile));
+        eq(rt.root.searchRead(WebhookDefs.ENDPOINT, List.of(), List.of("id")).size(), 2);
+
+        hostile.put("backoff_millis", 1);
+        int retryId = rt.hooks.register(rt.root, hostile);
+        receiver.retryFailures.set(2);
+        List<DeliveryReceipt> receipts = rt.hooks.fire(rt.root, "invoice.retry", "sale.order",
+                "Retry", "R-1", "evt-retry");
+        size(receipts, 1);
+        eq(receipts.get(0).status(), DeliveryReceipt.Status.SENT);
+        eq(receiver.retryCalls.get(), 3);
+        List<Map<String, Object>> rows = deliveries(rt);
+        size(rows, 3);
+        eq(rows.get(0).get("status"), "FAILED");
+        eq(rows.get(1).get("status"), "FAILED");
+        eq(rows.get(2).get("status"), "SENT");
+        eq(rows.get(0).get("attempt"), 1);
+        eq(rows.get(1).get("attempt"), 2);
+        eq(rows.get(2).get("attempt"), 3);
+        for (Map<String, Object> row : rows) {
+            eq(row.get("endpoint_id"), retryId);
+            eq(row.get("idempotency_key"), "evt-retry");
+        }
+        isFalse(String.valueOf(rows).contains("webhook-secret-r"), String.valueOf(rows));
+
+        Map<String, Object> bounded = endpoint("/retry", "webhook-secret-s", "invoice.fail",
+                null, null, true);
+        bounded.put("max_attempts", 2);
+        rt.hooks.register(rt.root, bounded);
+        receiver.retryFailures.set(99);
+        int before = receiver.retryCalls.get();
+        List<DeliveryReceipt> failed = rt.hooks.fire(rt.root, "invoice.fail", "sale.order",
+                "Retry", "R-2", "evt-fail");
+        size(failed, 1);
+        eq(failed.get(0).status(), DeliveryReceipt.Status.FAILED);
+        eq(receiver.retryCalls.get() - before, 2);
+        eq(deliveries(rt).size(), 5);
     }
 
     @Test("Given an endpoint registry with access control attached; when a restricted user registers an endpoint or fires an event; then both operations are denied without creating endpoint or delivery rows")

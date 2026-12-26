@@ -9,7 +9,7 @@ R41 adds record-driven webhook endpoints on top of the R33 message channels. No 
 | Model | Fields |
 | :--- | :--- |
 | `webhook.endpoint` | `name`, `url`, `secret` (`mask("full")`), `event`, `model_name`, `scope`, `signature_id`, `active` (default `false`), `max_attempts` (default 3), `backoff_millis` (default 0) |
-| `webhook.delivery` | `endpoint_id`, `event`, `status`, `response_code`, `idempotency_key`, `signature_id`, `timestamp` |
+| `webhook.delivery` | `endpoint_id`, `event`, `status`, `attempt`, `response_code`, `idempotency_key`, `signature_id`, `timestamp` |
 
 `WebhookService` keeps the in-process `HttpGatewayChannel` registry (channel id `webhook.<record id>`), the signing secrets and the bounded inbound nonce window. Endpoints are disabled by default; every business write uses the caller's `Env` so `AclService`, field masking and record rules apply unchanged (invariant 22), with no implicit `sudo()`.
 
@@ -24,6 +24,8 @@ R41 adds record-driven webhook endpoints on top of the R33 message channels. No 
 ## 3. Event fan-out and delivery audit
 
 `fire(env, event, model, subject, body, idempotencyKey)` rejects forged identifiers and blank/oversized idempotency keys, then iterates active endpoint rows matching the event and optional `model_name` filter. For each channel it builds an outbound `MessageEnvelope` and calls `messages.send(env, envelope, List.of(channelId))`, so each endpoint gets an independent `DeliveryReceipt` and a failure in one channel does not suppress the others. One `webhook.delivery` audit row per receipt records status, response code, idempotency key, optional signature id and timestamp.
+
+`fire` reads `max_attempts` (1..5, default 3) and `backoff_millis` (0..1000, default 0) from each endpoint row and retries only that endpoint's `messages.send` call while its receipt is not `SENT`, sleeping `backoff_millis × attempt` between attempts. The receipt returned to the caller is the final one per endpoint, but every attempt writes its own `webhook.delivery` row carrying the attempt number, so a failing endpoint cannot suppress another endpoint's fan-out and the retry budget cannot be raised through hostile declarations. `Neutralization.assertEgressAllowed(env, "message.webhook")` runs before the first attempt.
 
 `HttpGatewayChannel.send` applies the R34 `Neutralization.assertEgressAllowed` / `assertEgressAllowedConfig` gates before opening any socket, signs the JSON payload with HMAC-SHA256 in `X-Jodoo-Signature`, and forwards any `X-Jodoo-Signature-Id` header. Outbound bodies are bounded by `MessageEnvelope.MAX_BODY_BYTES = 64 KiB`; inbound webhook bodies are bounded by `HttpGatewayChannel.MAX_WEBHOOK_BYTES = 64 KiB`.
 
@@ -40,10 +42,9 @@ R41 adds record-driven webhook endpoints on top of the R33 message channels. No 
 ## 5. Known boundaries
 
 - The endpoint URL allowlist is loopback-only. Rotation, config secret resolution and redirect/private-network egress checks for remote hosts are not implemented.
-- `max_attempts` / `backoff_millis` are declarative fields only; this slice does not add per-endpoint retry/backoff execution beyond the existing bounded `MessageService` retry path.
 - There is no HTTP route for inbound webhooks, no ORM-write / `base.automation` / bus event source, no generation-pinned registration and no R42 token identity for machine callers. `fire` and `ingest` are programmatic entry points.
 - Signing secrets live in the service's in-process map plus the masked `webhook.endpoint.secret` field; there is no per-endpoint secret scope or at-rest protection beyond R35 masking.
 
 ## 6. Verification
 
-`features/webhook.feature` defines 5 Gherkin scenarios in 1:1 correspondence with `test/jodoo/core/bdd/WebhookBddTest.java`, registered in `TestSuite.CLASSES`: allowlisted registration and secret-free descriptors, event fan-out with independent receipts and audit, inbound replay window and signature fail-closed (including nonce non-consumption), neutralization and hostile-input rejection, and caller-ACL enforcement. Tests use loopback `HttpServer` receivers only; full gate: `./run-tests.sh` → **929 Java / 139 JS PASS**.
+`features/webhook.feature` defines 6 Gherkin scenarios in 1:1 correspondence with `test/jodoo/core/bdd/WebhookBddTest.java`, registered in `TestSuite.CLASSES`: allowlisted registration and secret-free descriptors, event fan-out with independent receipts and audit, inbound replay window and signature fail-closed (including nonce non-consumption), neutralization and hostile-input rejection, bounded retry/backoff with per-attempt audit, and caller-ACL enforcement. Tests use loopback `HttpServer` receivers only; full gate: `./run-tests.sh` → **933 Java / 139 JS PASS**.

@@ -63,7 +63,7 @@ public final class WebhookService {
         if (secret == null || secret.isBlank() || secret.length() > 256)
             throw new IllegalArgumentException("webhook secret is required");
         validateEndpoint(url);
-        int maxAttempts = number(vals.get("max_attempts"), 3, 0, 5);
+        int maxAttempts = number(vals.get("max_attempts"), 3, 1, 5);
         int backoff = number(vals.get("backoff_millis"), 0, 0, 1000);
         boolean active = vals.get("active") instanceof Boolean b ? b : false;
 
@@ -112,6 +112,7 @@ public final class WebhookService {
                 || idempotencyKey == null || idempotencyKey.isBlank()
                 || idempotencyKey.length() > 512)
             throw new IllegalArgumentException("invalid webhook event or idempotency key");
+        Neutralization.assertEgressAllowed(env, "message.webhook");
         List<DeliveryReceipt> out = new ArrayList<>();
         for (Map<String, Object> row : env.searchRead(WebhookDefs.ENDPOINT, List.of(), List.of())) {
             if (!(row.get("id") instanceof Number n) || !Boolean.TRUE.equals(row.get("active"))) continue;
@@ -120,24 +121,32 @@ public final class WebhookService {
             if (filter != null && !filter.equals(model)) continue;
             String channelId = "webhook." + n.intValue();
             if (!channels.containsKey(channelId)) continue;
+            int maxAttempts = number(row.get("max_attempts"), 3, 1, 5);
+            long backoff = number(row.get("backoff_millis"), 0, 0, 1000);
             MessageEnvelope envelope = MessageEnvelope.outbound(
                     "webhook-event-" + idempotencyKey, channelId,
                     List.of(text(row.get("url")) == null ? "unknown" : text(row.get("url"))),
                     subject, body, idempotencyKey);
-            List<DeliveryReceipt> receipts = messages.send(env, envelope, List.of(channelId));
-            for (DeliveryReceipt receipt : receipts) {
-                out.add(receipt);
-                Map<String, Object> audit = new LinkedHashMap<>();
-                audit.put("endpoint_id", n.intValue());
-                audit.put("event", event);
-                audit.put("status", receipt.status().name());
-                audit.put("response_code", receipt.status() == DeliveryReceipt.Status.SENT ? 200 : 0);
-                audit.put("idempotency_key", idempotencyKey);
-                Object sig = row.get("signature_id");
-                if (sig != null) audit.put("signature_id", String.valueOf(sig));
-                audit.put("timestamp", Instant.now().toString());
-                env.create(WebhookDefs.DELIVERY, audit);
+            DeliveryReceipt last = null;
+            for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+                for (DeliveryReceipt receipt : messages.send(env, envelope, List.of(channelId))) {
+                    last = receipt;
+                    Map<String, Object> audit = new LinkedHashMap<>();
+                    audit.put("endpoint_id", n.intValue());
+                    audit.put("event", event);
+                    audit.put("status", receipt.status().name());
+                    audit.put("attempt", attempt);
+                    audit.put("response_code", receipt.status() == DeliveryReceipt.Status.SENT ? 200 : 0);
+                    audit.put("idempotency_key", idempotencyKey);
+                    Object sig = row.get("signature_id");
+                    if (sig != null) audit.put("signature_id", String.valueOf(sig));
+                    audit.put("timestamp", Instant.now().toString());
+                    env.create(WebhookDefs.DELIVERY, audit);
+                }
+                if (last != null && last.status() == DeliveryReceipt.Status.SENT) break;
+                if (attempt < maxAttempts && backoff > 0) Thread.sleep(backoff * attempt);
             }
+            if (last != null) out.add(last);
         }
         return List.copyOf(out);
     }

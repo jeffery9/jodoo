@@ -32,6 +32,11 @@ Feature: Declarative webhook endpoints
     Then both directions are blocked before the loopback receiver is touched
     And oversized payloads and forged event identifiers are rejected
 
+  Scenario: Endpoint-declared retries and backoff are bounded and audited
+    Given endpoints with declared retry policies and a receiver failing its first attempts
+    When the event fires with hostile retry declarations and then with valid ones
+    Then hostile policies are rejected and each bounded attempt produces its own audit row
+
   Scenario: Webhook writes follow the caller's ACL
     Given an endpoint registry with access control attached
     When a restricted user registers an endpoint or fires an event
