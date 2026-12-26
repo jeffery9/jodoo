@@ -1,6 +1,7 @@
 package jodoo.core.test;
 
 import jodoo.core.store.Json;
+import jodoo.core.module.AddonPackage;
 
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
@@ -113,8 +114,21 @@ public final class TestRunner {
     }
 
     private static List<Method> discover(String filter) {
+        List<Class<?>> classes = new ArrayList<>(TestSuite.CLASSES);
+        for (String addon : AddonPackage.testAddons()) {
+            for (String path : AddonPackage.tests(addon).java()) {
+                String relative = path.substring("tests/java/".length(),
+                        path.length() - ".java".length());
+                String fqn = relative.replace('/', '.');
+                try {
+                    classes.add(Class.forName(fqn));
+                } catch (ClassNotFoundException e) {
+                    throw new IllegalStateException("missing compiled addon test class: " + fqn, e);
+                }
+            }
+        }
         List<Method> out = new ArrayList<>();
-        for (Class<?> cls : TestSuite.CLASSES) {
+        for (Class<?> cls : classes) {
             List<Method> methods = new ArrayList<>();
             for (Method m : cls.getDeclaredMethods())
                 if (m.isAnnotationPresent(Test.class)) methods.add(m);

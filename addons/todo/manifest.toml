@@ -22,3 +22,6 @@ code = ["jodoo.addons.todo.models.TodoModels", "jodoo.addons.todo.controllers.To
     "static/src/js/todo_board.js",
     "static/src/xml/*.xml",
 ]
+[tests]
+java = ["tests/java/jodoo/addons/todo/TodoAddonTest.java"]
+js = ["tests/js/todo.test.js"]

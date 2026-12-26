@@ -331,6 +331,86 @@ public final class AddonPackage {
                 ? s.substring(1, s.length() - 1) : s;
     }
 
+    /** Ordered test source paths declared by one addon manifest, relative to the addon root. */
+    public record TestPaths(List<String> java, List<String> js) {}
+
+    /** Returns the declared Java and JavaScript test paths of one addon. */
+    public static TestPaths tests(String addon) {
+        if (!exists(addon)) return new TestPaths(List.of(), List.of());
+        return parseTestDeclarations(addon, text(addon, "manifest.toml"));
+    }
+
+    /** Validates and parses the optional {@code [tests]} section of an addon manifest. */
+    public static TestPaths parseTestDeclarations(String addon, String manifestText) {
+        if (!NAME.matcher(addon).matches())
+            throw new IllegalArgumentException("invalid addon name: " + addon);
+        Map<String, String> kv = parseToml(manifestText);
+        List<String> java = new ArrayList<>();
+        List<String> js = new ArrayList<>();
+        for (Map.Entry<String, String> e : kv.entrySet()) {
+            if (!e.getKey().startsWith("tests.")) continue;
+            String kind = e.getKey().substring("tests.".length());
+            if (!kind.equals("java") && !kind.equals("js"))
+                throw new IllegalArgumentException("unknown test declaration: " + kind);
+            for (String raw : splitArray(e.getValue())) {
+                String path = unquote(raw);
+                if (path.isEmpty()) continue;
+                validateTestPath(addon, path, kind);
+                (kind.equals("java") ? java : js).add(path);
+            }
+        }
+        return new TestPaths(List.copyOf(java), List.copyOf(js));
+    }
+
+    private static void validateTestPath(String addon, String path, String kind) {
+        String prefix = "java".equals(kind) ? "tests/java/" : "tests/js/";
+        String suffix = "java".equals(kind) ? ".java" : ".test.js";
+        String bodyRegex = "java".equals(kind) ? "[A-Za-z0-9_/]+" : "[A-Za-z0-9_./-]+";
+        if (path.startsWith("/") || path.contains("\\") || path.contains("..")
+                || path.contains("//") || path.length() > 200
+                || !path.startsWith(prefix) || !path.endsWith(suffix))
+            throw new IllegalArgumentException("invalid addon test path: " + path);
+        String body = path.substring(prefix.length(), path.length() - suffix.length());
+        if (body.isEmpty() || body.startsWith("/") || body.endsWith("/")
+                || !body.matches(bodyRegex))
+            throw new IllegalArgumentException("invalid addon test path: " + path);
+        URL url = AddonPackage.class.getResource(ROOT + addon);
+        if (url != null && "file".equals(url.getProtocol())) {
+            try {
+                Path root = Path.of(url.toURI()).toRealPath();
+                Path target = root.resolve(path);
+                if (Files.exists(target) && !target.toRealPath().startsWith(root))
+                    throw new IllegalArgumentException("addon test path escapes package: " + path);
+            } catch (Exception e) {
+                throw new IllegalArgumentException("invalid addon test path: " + path, e);
+            }
+        }
+    }
+
+    /** Discovered addons whose manifests are installable and whose dependencies resolve. */
+    public static List<String> testAddons() {
+        List<String> discovered = discover();
+        Map<String, ModuleManifest> manifests = new LinkedHashMap<>();
+        for (String name : discovered) manifests.put(name, manifest(name));
+        return testAddonNames(discovered, manifests::get);
+    }
+
+    /** Deterministic test-addon filter over explicit manifest lookups. */
+    public static List<String> testAddonNames(List<String> discovered,
+            java.util.function.Function<String, ModuleManifest> manifestOf) {
+        java.util.Set<String> known = new java.util.LinkedHashSet<>(discovered);
+        List<String> out = new ArrayList<>();
+        for (String name : discovered) {
+            ModuleManifest m = manifestOf.apply(name);
+            if (m == null || !m.installable) continue;
+            boolean resolved = true;
+            for (String dep : m.depends)
+                if (!known.contains(dep)) { resolved = false; break; }
+            if (resolved) out.add(name);
+        }
+        return out;
+    }
+
     /**
      * Expands a manifest asset glob inside an addon's {@code static/} tree in
      * sorted order. Exact paths pass through; {@code *} and {@code **} are the
