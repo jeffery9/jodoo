@@ -243,7 +243,8 @@ test("View and client action surface resolution drives handoff and fallback noti
   const runtime = h.sandbox.jodooRuntime;
   assert.equal(runtime.resolveViewSurface("tree").viewType, "list");
   assert.equal(runtime.resolveViewSurface("list").surface, "view.list");
-  assert.equal(runtime.resolveViewSurface("map"), null);
+  assert.equal(runtime.resolveViewSurface("map").viewType, "map");
+  assert.equal(runtime.resolveViewSurface("map").surface, "view.map");
   assert.equal(runtime.resolveClientActionSurface("missing.tag"), null);
   runtime.actionRegistry.add("todo.custom", { mount() {} });
   assert.equal(runtime.resolveClientActionSurface("todo.custom").surface, "action.todo.custom");
@@ -336,8 +337,11 @@ test("Application boot gate, view fallback and notification center actions respo
   await h.settle();
   h.app.state.viewType = "map";
   h.app.renderActiveView();
+  assert.equal(h.byId("content").dataset.shellActive, "native");
+  h.app.state.viewType = "unimplemented_view";
+  h.app.renderActiveView();
   assert.equal(h.byId("content").dataset.shellActive, "fallback");
-  assert.match(h.html("content"), /data-surface-fallback="view.map"/);
+  assert.match(h.html("content"), /data-surface-fallback="view.unimplemented_view"/);
   assert.match(h.html("content"), /data-fallback-reason="unimplemented-view-type"/);
 
   h.app.notify("A fresh alert", "warn");
@@ -586,4 +590,19 @@ test("fa-icon resolver is declared consistently across all asset order tables", 
   }
   const faCss = fs.readFileSync(path.join(root, "addons/web/static/app.css"), "utf8");
   assert.ok(faCss.includes(".fa-user{") && faCss.includes("data:image/svg+xml"));
+
+  const declared = [...manifest.matchAll(/"static\/((?:sdk|runtime)\/[^"]+\.js)"/g)]
+    .map(m => m[1]);
+  const htmlOrder = [...html.matchAll(/<script src="\/web\/((?:sdk|runtime)\/[^"]+\.js)" defer>/g)]
+    .map(m => m[1]);
+  assert.deepEqual(htmlOrder, declared, "index.html must load every declared script in order");
+  const orderFrom = (src) => {
+    const sdk = /const SDK_ORDER = \[([\s\S]*?)\];/.exec(src)[1]
+      .match(/"[^"]+"/g).map(s => s.slice(1, -1));
+    const rt = /const RUNTIME_ORDER = \[([\s\S]*?)\];/.exec(src)[1]
+      .match(/"[^"]+"/g).map(s => s.slice(1, -1));
+    return [...sdk.map(n => "sdk/" + n + ".js"), ...rt.map(n => "runtime/" + n + ".js")];
+  };
+  assert.deepEqual(orderFrom(harness), declared, "dom-harness order must match manifest");
+  assert.deepEqual(orderFrom(helpers), declared, "helpers order must match manifest");
 });

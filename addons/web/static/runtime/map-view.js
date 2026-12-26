@@ -5,10 +5,9 @@
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;"));
 
-  /** Controlled tile-source allowlist; no external URL is used by default. */
+  /** Offline-only tile sources: the CSP forbids external image references. */
   const TILE_SOURCES = Object.freeze({
-    none: "",
-    osm: "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+    none: ""
   });
 
   /** Parses the bounded WKT subset produced by the GEOMETRY field codec. */

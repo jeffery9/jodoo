@@ -345,6 +345,23 @@ public class QwebAssetsBddTest {
                 reordered.js().get(0), "/web/addons/web/static/app.js");
     }
 
+    @Test("Given the web addon manifest and static index.html; when both declare browser scripts; then every declared SDK and runtime script appears in the same order so no module becomes dead code")
+    public void indexHtmlLoadsEveryDeclaredWebScript() throws Exception {
+        String manifestText = AddonPackage.text("web", "manifest.toml");
+        List<String> declared = new ArrayList<>();
+        java.util.regex.Matcher entries = java.util.regex.Pattern
+                .compile("\"static/((?:sdk|runtime)/[^\"]+\\.js)\"").matcher(manifestText);
+        while (entries.find()) declared.add("/web/" + entries.group(1));
+        List<String> loaded = new ArrayList<>();
+        java.util.regex.Matcher scripts = java.util.regex.Pattern
+                .compile("<script src=\"(/web/(?:sdk|runtime)/[^\"]+\\.js)\" defer></script>")
+                .matcher(AddonPackage.text("web", "static/index.html"));
+        while (scripts.find()) loaded.add(scripts.group(1));
+        eq("index.html must load every declared SDK and runtime script in order", declared, loaded);
+        isTrue(AddonPackage.text("web", "static/index.html").contains("/web/app.js"),
+                "index.html must load app.js last");
+    }
+
     @Test("Given the web addon declaring an [assets] table in manifest.toml; when the backend bundle resolves; then ordered path lists, inferred kinds and inline-table directives replace XML asset declarations")
     public void webAddonDeclaresBundlesInItsManifest() throws Exception {
         WebApp web = app();

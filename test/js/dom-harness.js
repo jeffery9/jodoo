@@ -10,7 +10,7 @@ const SDK_ORDER = ["bus", "expr", "domain", "wasm", "modifiers", "arch", "rpc",
   "session", "reactive", "orm", "onchange", "action", "registry", "search", "shell", "loader", "attachment"];
 const RUNTIME_ORDER = ["component", "registry", "icon", "store", "widgets", "binding", "view", "shell", "menu", "chrome",
   "navbar", "cog", "control-panel", "action-container", "search-view", "list-view", "form-view",
-  "kanban-view", "chart-view", "bridge", "index"];
+  "kanban-view", "chart-view", "map-view", "bridge", "index"];
 const VOID_TAGS = new Set(["meta", "link", "input", "br", "img", "hr", "source", "area", "base", "col"]);
 const AUTO_CLOSE = {
   p: new Set(["p", "div", "table", "h3", "h4"]),
