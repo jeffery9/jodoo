@@ -40,7 +40,8 @@ src/jodoo/core/web/
 ```
 
 `addons/web/manifest.toml` declares `name = "web"`, `application = true`,
-`auto_install = true`, and `data = ["data/web_views.xml"]`.
+`auto_install = true`, `data = ["data/web_views.xml", "data/assets.xml"]`, and an
+`[assets]` table for the browser bundles.
 `data/web_views.xml` uses Odoo-style `<record model="..." id="..."><field name="...">`
 rows; the `<arch>` field carries view XML inside the data file, not inside Java
 source. `AddonPackage.parseXmlData` enables secure processing, disables DOCTYPE
@@ -502,8 +503,9 @@ DOM. The handoff therefore follows **islands**: the SSR page keeps its static
 regions (enhanced by `ui.bindHydratedDom()` plain DOM bindings) and reserves
 empty `data-island` / `data-template` placeholders. `runtime.mountIsland` renders
 a registered QWeb template into each placeholder from scratch, with a reactive
-effect driving local updates; static regions are never claimed by the component
-framework. Website/portal-style SEO pages may still use server-side QWeb
+effect driving local updates: island state reads `shellStore.get("generation")`
+and generation changes go through `shellStore.set`, so the tracked key re-renders
+the island; static regions are never claimed by the component framework. Website/portal-style SEO pages may still use server-side QWeb
 rendering, but no node-level hydration is claimed. If SSR fails (for example on an
 access error), the payload records `error` and the client falls back to the
 normal bootstrap path.

@@ -319,6 +319,7 @@ Feature: Web application module and complete webclient protocol
     Given the SSR skeleton and the qweb template controller
     When the client reads the initial state
     Then it pulls merged templates and mounts islands into placeholders instead of hydrating DOM
+    And island state tracks the reactive registry generation and re-renders on change
 
   Scenario: Server rendering excludes restricted fields for unprivileged callers
     Given a full res-enabled runtime with the installed web application

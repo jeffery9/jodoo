@@ -2747,7 +2747,7 @@ public class WebClientBddTest {
                 if (child instanceof Map<?, ?> m) irTags((Map<String, Object>) m, out);
     }
 
-    @Test("Given the SSR skeleton and the qweb template controller; when the client reads the initial state; then it pulls merged templates and mounts islands into placeholders instead of hydrating DOM")
+    @Test("Given the SSR skeleton and the qweb template controller; when the client reads the initial state; then it pulls merged templates and mounts reactive islands into placeholders instead of hydrating DOM")
     public void islandsSsrSkeleton() throws Exception {
         String html = get("/web", "uid=1").body();
         isTrue(html.contains("data-island=\"status\""), "SSR must reserve island placeholders");
@@ -2767,6 +2767,9 @@ public class WebClientBddTest {
         String app = get("/web/app.js", null).body();
         isTrue(app.contains("mountIslands(") && app.contains("node.innerHTML = \"\""),
                 "mounting must clear the placeholder like OWL");
+        isTrue(app.contains("shellStore.get(\"generation\")")
+                        && app.contains("shellStore.set(\"generation\""),
+                "island state must read and update a tracked reactive key");
         isTrue(app.contains("ui.bindHydratedDom()"),
                 "static SSR regions must be enhanced with plain DOM bindings");
         Map<String, Object> boot = Json.object(get("/web/bootstrap", "uid=1").body());

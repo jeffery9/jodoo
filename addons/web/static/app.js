@@ -382,7 +382,7 @@
     if (!gen) return;
     if (session.generation && Number(gen) !== Number(session.generation)) {
       session.generation = Number(gen);
-      state.generation = session.generation;
+      shellStore.set("generation", session.generation);
       $("status").textContent = "UID " + session.uid + " / generation " + session.generation;
       notify("Registry generation " + session.generation + " is now active", "info");
     }
@@ -676,9 +676,9 @@
       // The framework has no hydration: mounting clears the placeholder and
       // renders a fresh DOM subtree from the registered QWeb template.
       node.innerHTML = "";
-      const state = () => ({ title: (payload && payload.model) || "",
-        uid: session.uid, generation: state.generation });
-      const island = runtime.mountIsland(node, name, state);
+      const islandState = () => ({ title: (payload && payload.model) || "",
+        uid: session.uid, generation: shellStore.get("generation") || 0 });
+      const island = runtime.mountIsland(node, name, islandState);
       if (island) islands.push(island);
     }
     return islands;
@@ -727,7 +727,7 @@
     applySessionInfo(payload.session || { uid: payload.uid, generation: payload.generation });
     setMenus(payload.menus);
     state.apps = payload.apps || [];
-    state.generation = Number(payload.generation) || 0;
+    shellStore.set("generation", Number(payload.generation) || 0);
     session.generation = state.generation;
     $("status").textContent = "UID " + session.uid + " / generation " + state.generation;
     syncNavbarTitle();
@@ -794,7 +794,7 @@
       applySessionInfo(sess);
       setMenus(bootData.menus);
       state.apps = bootData.apps || [];
-      state.generation = bootData.generation || sess.generation || 0;
+      shellStore.set("generation", bootData.generation || sess.generation || 0);
       session.generation = state.generation;
       $("status").textContent = "UID " + session.uid + " / generation " + state.generation;
       return loadAssets(bootData.assets, bootData).then(() => {

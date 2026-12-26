@@ -233,7 +233,7 @@ test("app reads the qweb controller and mounts islands from the SSR initial stat
     if (entry.route === "/web/webclient/qweb/1234567890abcdef") {
       qwebCalls++;
       return { ok: true, text: () => Promise.resolve(
-        '<templates><t t-name="web.StatusIsland"><t t-esc="title"/></t></templates>') };
+        '<templates><t t-name="web.StatusIsland"><t t-esc="title"/> <t t-esc="generation"/></t></templates>') };
     }
     return null;
   } });
@@ -243,6 +243,12 @@ test("app reads the qweb controller and mounts islands from the SSR initial stat
   assert.equal(islandHost.getAttribute("data-island-mounted"), "1");
   assert.ok(islandHost.innerHTML.includes("todo.task"),
     "island renders a fresh subtree instead of hydrating SSR nodes");
+  assert.ok(islandHost.innerHTML.includes("7"),
+    "island state reads the app's reactive generation, not a shadowed value");
+  h.app.shellStore.set("generation", 9);
+  h.sandbox.jodooSDK.Reactive.flush();
+  assert.ok(islandHost.innerHTML.includes("9"),
+    "island re-renders when the registry generation changes");
   assert.ok(dom.document.head.querySelectorAll("*").some(
     (el) => el.attributes.href === "/web/assets/web.assets_backend/1234567890abcdef/compiled.css?checksum=abcd1234"),
     "compiled CSS with checksum must be linked");
