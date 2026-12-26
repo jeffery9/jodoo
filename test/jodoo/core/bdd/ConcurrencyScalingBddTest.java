@@ -12,6 +12,8 @@ import jodoo.core.test.Before;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
 import jodoo.core.config.WorkerConfig;
+import jodoo.core.orm.Env;
+import jodoo.core.orm.ParallelMethods;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -19,6 +21,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -27,6 +31,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static jodoo.core.test.Assert.*;
 
@@ -179,5 +184,85 @@ public class ConcurrencyScalingBddTest {
         isTrue(cfg.server().httpEnabled());
         isFalse(cfg.worker().enabled());
         numEq(cfg.worker().instances(), 4);
+    }
+
+    private Env parallelEnv() {
+        return new Env(new RegistryManager(Fixtures.baseModels()).current(), store);
+    }
+
+    private List<Integer> orders(Env env, int count) throws Exception {
+        List<Integer> ids = new ArrayList<>();
+        for (int i = 1; i <= count; i++)
+            ids.add(env.create("sale.order", Map.of("name", "o" + i)));
+        return ids;
+    }
+
+    @Test("Given an Env with 12 sale.order records; when a business method is explicitly sharded over 4 shards; then each shard has its own Env pinned to the caller's registry generation, uid and context; and the merged results follow the original id order")
+    public void parallelShardsIsolateEnvironments() throws Exception {
+        Env env = parallelEnv().withContext(Map.of("active_test", false));
+        List<Integer> ids = orders(env, 12);
+        List<Map<String, Object>> seen = Collections.synchronizedList(new ArrayList<>());
+        List<Integer> results = ParallelMethods.shards(env, ids, 4, (child, slice) -> {
+            Map<String, Object> observed = new HashMap<>();
+            observed.put("isolated", child != env);
+            observed.put("generation", child.reg == env.reg);
+            observed.put("uid", child.uid() == env.uid());
+            observed.put("context", child.context().equals(env.context()));
+            observed.put("thread", Thread.currentThread().getName());
+            observed.put("slice", slice);
+            seen.add(observed);
+            for (int id : slice) child.write("sale.order", List.of(id), Map.of("name", "done"));
+            return slice.get(0);
+        });
+        size(results, 4);
+        size(seen, 4);
+        eq(results, List.of(ids.get(0), ids.get(3), ids.get(6), ids.get(9)));
+        for (Map<String, Object> observed : seen) {
+            eq(observed.get("isolated"), true);
+            eq(observed.get("generation"), true);
+            eq(observed.get("uid"), true);
+            eq(observed.get("context"), true);
+            isTrue(String.valueOf(observed.get("thread")).startsWith("jodoo-shard-"));
+            isFalse(((List<?>) observed.get("slice")).isEmpty());
+        }
+        for (int id : ids) eq(env.read("sale.order", id, "name"), "done");
+    }
+
+    @Test("Given an Env with 3 sale.order records; when a business method requests 16 shards; then only 3 non-empty shards run and an empty id list starts no shard; and a non-positive shard count is rejected")
+    public void parallelShardsAreBounded() throws Exception {
+        Env env = parallelEnv();
+        List<Integer> ids = orders(env, 3);
+        List<List<Integer>> slices = Collections.synchronizedList(new ArrayList<>());
+        List<Integer> sizes = ParallelMethods.shards(env, ids, 16, (child, slice) -> {
+            slices.add(slice);
+            return slice.size();
+        });
+        size(slices, 3);
+        eq(sizes, List.of(1, 1, 1));
+        for (List<Integer> slice : slices) numEq(slice.size(), 1);
+        eq(ParallelMethods.shards(env, List.of(), 4, (child, slice) -> {
+            throw new IllegalStateException("body must not run");
+        }), List.of());
+        throwsOf(IllegalArgumentException.class, () -> ParallelMethods.shards(env, ids, 0,
+                (child, slice) -> slice.size()));
+    }
+
+    @Test("Given an Env with 12 sale.order records; when one of 4 shards throws after writing; then no record is changed and the original exception propagates")
+    public void parallelShardsRollBackOnFailure() throws Exception {
+        Env env = parallelEnv();
+        List<Integer> ids = orders(env, 12);
+        AtomicInteger attempted = new AtomicInteger();
+        int failing = ids.get(9);
+        Throwable thrown = throwsOf(IllegalArgumentException.class, () ->
+                ParallelMethods.shards(env, ids, 4, (child, slice) -> {
+                    attempted.incrementAndGet();
+                    for (int id : slice) child.write("sale.order", List.of(id), Map.of("name", "done"));
+                    if (slice.contains(failing)) throw new IllegalArgumentException("shard boom");
+                    return slice.size();
+                }));
+        eq(thrown.getMessage(), "shard boom");
+        numEq(attempted.get(), 4);
+        for (int i = 0; i < ids.size(); i++)
+            eq(env.read("sale.order", ids.get(i), "name"), "o" + (i + 1));
     }
 }

@@ -42,3 +42,20 @@ Feature: Concurrent store and high-throughput HTTP serving
     When I resolve properties with server.directDispatch, server.httpEnabled, worker.enabled and worker.instances
     Then directDispatch and httpEnabled are true
     And worker enabled is false and instances is 4
+
+  Scenario: Opt-in parallel shards isolate environments and keep results in id order
+    Given an Env with 12 sale.order records
+    When a business method is explicitly sharded over 4 shards
+    Then each shard has its own Env pinned to the caller's registry generation, uid and context
+    And the merged results follow the original id order
+
+  Scenario: Parallel shard count is bounded by ids and CPU cores
+    Given an Env with 3 sale.order records
+    When a business method requests 16 shards
+    Then only 3 non-empty shards run and an empty id list starts no shard
+    And a non-positive shard count is rejected
+
+  Scenario: A failing parallel shard rolls back every shard
+    Given an Env with 12 sale.order records
+    When one of 4 shards throws after writing
+    Then no record is changed and the original exception propagates
