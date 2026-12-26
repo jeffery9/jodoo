@@ -50,3 +50,15 @@ Feature: JSON-RPC and admin endpoints
     Given a res-enabled server with partners named Acme and Acme Tools
     When I call name_search with ilike, = and an unsupported operator
     Then ilike matches both partners, = matches only the exact name, and the unsupported operator returns an error
+
+  Scenario: Hostile JSON-RPC envelopes fail closed with a bounded error
+    Given a JSON-RPC server with meta models
+    When I post envelopes with truncated escapes, trailing content, non-object roots and deep nesting
+    Then every response is 400 with a parseable JSON error and no stack trace or hostile echo
+    And the generation is unchanged and a well-formed request still returns 200
+
+  Scenario: Non-finite numbers and malformed escapes never produce invalid JSON
+    Given a JSON-RPC server with an echo method
+    When I echo non-finite numbers, raw control characters and unicode escapes
+    Then non-finite numbers and raw control characters are rejected
+    And every response body is valid JSON without bare Infinity or NaN tokens

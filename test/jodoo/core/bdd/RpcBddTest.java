@@ -262,4 +262,78 @@ public class RpcBddTest {
         isTrue(String.valueOf(Json.object(denied.json()).get("error"))
                 .contains("unsupported name_search operator"));
     }
+
+    @Test("Given a JSON-RPC server with meta models; when I post envelopes with truncated escapes, trailing content, non-object roots and deep nesting; then every response is 400 with a parseable JSON error and no stack trace or hostile echo, the generation is unchanged and a well-formed request still returns 200")
+    public void rpcHostileEnvelopesFailClosed() throws Exception {
+        Fixtures.Runtime r = meta();
+        int pid = Fixtures.partner(r.env(), "P1");
+        XmlIds.register(r.env(), "base.partner_p1", "res.partner", pid, false);
+        RpcServer srv = new RpcServer(r.mgr(), r.store(),
+                new ModuleManager(r.mgr(), r.store()), true);
+        int port = srv.start(0);
+        try {
+            HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+            String base = "http://127.0.0.1:" + port;
+            List<String> hostile = List.of(
+                    "{\"jsonrpc\":\"2.0\",\"params\":{\"model\":\"x\\",
+                    "{\"params\":{\"args\":[\"\\u12\"]}}",
+                    "{\"params\":{\"args\":[\"\\uZZZZ\"]}}",
+                    "[]", "42", "null", "{} {}",
+                    "{" + "\"a\":".repeat(65) + "1" + "}".repeat(65),
+                    "{\"params\":{\"args\":[1e999]}}",
+                    "{\"params\":{\"args\":[\"a\u0001b\"]}}");
+            for (String body : hostile) {
+                HttpResponse<String> res = post(http, base, "/jsonrpc", body);
+                eq(body, res.statusCode(), 400);
+                Map<String, Object> error = Json.object(res.body());
+                isTrue(error.containsKey("error"), res.body());
+                String message = String.valueOf(error.get("error"));
+                isFalse(message.contains("\tat ") || message.contains("at jodoo")
+                        || message.contains("Exception"), message);
+                isFalse(message.contains("under radix 16")
+                        || message.contains("String index out of range")
+                        || message.contains("cannot be cast"), message);
+            }
+            eq(r.mgr().generation(), 1L);
+            eq(r.store().ids("res.partner").size(), 1);
+            HttpResponse<String> ok = post(http, base, "/jsonrpc",
+                    "{\"jsonrpc\":\"2.0\",\"method\":\"call_kw\",\"params\":{"
+                            + "\"model\":\"ir.model.data\",\"method\":\"xmlid_to_res_id\","
+                            + "\"args\":[\"base.partner_p1\"]}}");
+            eq(ok.statusCode(), 200);
+            eq(((Number) Json.object(ok.body()).get("result")).intValue(), pid);
+        } finally {
+            srv.stop();
+        }
+    }
+
+    @Test("Given a JSON-RPC server with an echo method; when I echo non-finite numbers, raw control characters and unicode escapes; then non-finite numbers and raw control characters are rejected, and every response body is valid JSON without bare Infinity or NaN tokens")
+    public void rpcHostilePayloadsNeverEmitInvalidJson() throws Exception {
+        Fixtures.Runtime r = meta();
+        r.mgr().addMethod("sale.order", "echo", (call, args) -> args.length == 0 ? "ok" : args[0]);
+        RpcServer srv = new RpcServer(r.mgr(), r.store(),
+                new ModuleManager(r.mgr(), r.store()), true);
+        String prefix = "{\"jsonrpc\":\"2.0\",\"params\":{\"model\":\"sale.order\","
+                + "\"method\":\"echo\",\"args\":[[],";
+        List<String> rejected = List.of("1e999", "-1e999", "\"a\u0001b\"");
+        for (String payload : rejected) {
+            RpcServer.Reply reply = srv.handleJsonRpc(prefix + payload + "]}}");
+            eq(payload, reply.status(), 400);
+            isTrue(Json.object(reply.json()).containsKey("error"), reply.json());
+        }
+        List<String> accepted = List.of("\"\\u0041\"", "\"line\\n\\t\"", "12", "-2.5");
+        for (String payload : accepted) {
+            RpcServer.Reply reply = srv.handleJsonRpc(prefix + payload + "]}}");
+            eq(payload, reply.status(), 200);
+            notNull(Json.object(reply.json()).get("result"));
+        }
+        List<String> bodies = new java.util.ArrayList<>();
+        for (String payload : rejected) bodies.add(srv.handleJsonRpc(prefix + payload + "]}}").json());
+        for (String payload : accepted) bodies.add(srv.handleJsonRpc(prefix + payload + "]}}").json());
+        for (String body : bodies) {
+            isFalse(body.contains(":Infinity") || body.contains(":NaN")
+                    || body.contains("[Infinity") || body.contains("[NaN"), body);
+            Json.object(body);
+        }
+    }
 }

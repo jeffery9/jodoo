@@ -30,6 +30,12 @@ Feature: CSV import/export and automated actions
     When the recursion bound is exceeded
     Then an error is raised and the originating write rolls back
 
+  Scenario: Hostile CSV import payloads fail closed without mutating records
+    Given a model with char, integer and boolean fields
+    When I import unterminated quotes, unknown columns, invalid typed values and formula payloads
+    Then each malformed import is rejected with no records created
+    And formula payloads are neutralized on export and a following well-formed import still succeeds
+
   Scenario: Automation respects ACL without implicit sudo
     Given an automation action that writes to a group-restricted field
     When a restricted user triggers that automation

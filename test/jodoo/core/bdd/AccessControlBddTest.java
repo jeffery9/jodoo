@@ -338,6 +338,75 @@ public class AccessControlBddTest {
         isTrue(body.containsKey("error"), String.valueOf(body));
     }
 
+    @Test("Given a global read ACL and a superuser-created document; when the unprivileged user switches to sudo and back to its own uid; then the secret field and model remain protected and both views share one transaction state")
+    public void aclSudoWithUserReattachesAcl() throws Exception {
+        aclRule("read all", null, true, true, false, false, false);
+        int id = doc("Doc", "top-secret", companyA, 3);
+        Env user = user(userPlain);
+        throwsOf(AccessError.class, () -> user.read(DOC, List.of(id), List.of("secret")));
+        Env roundTrip = user.sudo().withUser(userPlain);
+        eq(roundTrip.uid(), userPlain);
+        notNull(roundTrip.acl);
+        throwsOf(AccessError.class, () -> roundTrip.read(DOC, List.of(id), List.of("secret")));
+        user.beginTransaction();
+        int shared = roundTrip.sudo().create(DOC, Map.of("name", "Shared", "amount", 1));
+        roundTrip.commitTransaction();
+        eq(root.read(DOC, shared, "name"), "Shared");
+        user.rollbackTransaction();
+        eq(root.read(DOC, shared, "name"), "Shared");
+        eq(root.read(DOC, id, "secret"), "top-secret");
+    }
+
+    @Test("Given a global read, create and write ACL and a create-time record rule; when the user creates an allowed document in an outer transaction and a denied one in a nested transaction; then only the denied operation is rolled back and the outer commit keeps the allowed document")
+    public void aclDenialInsideNestedTransactionRollsBackOnlyItself() throws Exception {
+        aclRule("doc rw", null, true, true, true, true, false);
+        rule("amount at least 10", "[[\"amount\",\">=\",10]]", null, false, false, true, false);
+        Env user = user(userPlain);
+        user.beginTransaction();
+        int allowed = user.create(DOC, Map.of("name", "Allowed", "amount", 20));
+        throwsOf(AccessError.class, () -> user.inTransaction(() -> {
+            user.create(DOC, Map.of("name", "Denied", "amount", 3));
+            return null;
+        }));
+        eq(user.search(DOC, List.of()).size(), 1);
+        user.commitTransaction();
+        eq(root.search(DOC, List.of()).size(), 1);
+        eq(root.read(DOC, allowed, "name"), "Allowed");
+    }
+
+    @Test("Given a global read ACL and a read-side record rule; when the unprivileged user calls read_group, search_read and a compute-triggering write; then aggregates and reads include only allowed rows and never the secret field, and the compute flush leaves no denied row behind")
+    public void aclRecordRulesHoldAcrossAggregatesAndFlush() throws Exception {
+        aclRule("read all", null, true, true, false, false, false);
+        rule("read amount at least 10", "[[\"amount\",\">=\",10]]", null, true, false, false, false);
+        int low = doc("Low", "secret-low", companyA, 3);
+        int high = doc("High", "secret-high", companyA, 20);
+        Env user = user(userPlain);
+        eq(user.search(DOC, List.of()), List.of(high));
+        List<Map<String, Object>> grouped = user.readGroup(DOC, List.of(),
+                List.of("company_id"), List.of("amount:sum"));
+        size(grouped, 1);
+        isTrue(String.valueOf(grouped).contains("20"), String.valueOf(grouped));
+        isFalse(String.valueOf(grouped).contains("23"), String.valueOf(grouped));
+        List<Map<String, Object>> rows = user.searchRead(DOC, List.of(), List.of("name", "amount"));
+        size(rows, 1);
+        isFalse(String.valueOf(rows).contains("secret-low"), String.valueOf(rows));
+        List<Map<String, Object>> restricted = user.searchRead(DOC, List.of(), List.of("secret"));
+        size(restricted, 1);
+        isFalse(restricted.get(0).containsKey("secret"), String.valueOf(restricted));
+        isFalse(String.valueOf(restricted).contains("secret-high"), String.valueOf(restricted));
+
+        mgr.setCompute(DOC, "amount", "if(name == 'High', 20, 3)", "name");
+        Env computed = new Env(mgr.current(), store);
+        computed.write(DOC, List.of(low), Map.of("name", "Low2"));
+        computed.flush();
+        Env afterFlush = user(userPlain);
+        eq(afterFlush.search(DOC, List.of()), List.of(high));
+        throwsOf(AccessError.class,
+                () -> afterFlush.write(DOC, List.of(high), Map.of("name", "Changed")));
+        eq(root.read(DOC, high, "name"), "High");
+        eq(root.search(DOC, List.of()).size(), 2);
+    }
+
     @Test("Given a model ACL granting read to a named group; when an unprivileged user attempts to read; then the AccessError lists that group")
     public void accessErrorListsGroups() throws Exception {
         aclRule("reader", groupReader, true, true, false, false, false);

@@ -25,6 +25,11 @@ Feature: Field masking with dynamic redaction and at-rest protection
     When the meta model reloads declarations
     Then the mask policies and reveal groups remain active
 
+  Scenario: Masked values never reach an agent tool result or its persisted transcript
+    Given a restricted user, a masked contact field and a scripted agent provider
+    When the provider calls search_read on the masked field
+    Then tool results and transcript messages contain only masked values
+
   Scenario: Key rotation keeps old ciphertext readable while migrating fields to the active version
     Given a field encrypted with an initial masking key
     When the key is rotated and the stored field is migrated through Env

@@ -144,4 +144,29 @@ public class ValuesJsonTest {
         throwsOf(IllegalArgumentException.class, () -> Json.stringify(tooDeep));
         throwsOf(IllegalArgumentException.class, () -> Json.parse(null));
     }
+
+    @Test("Hostile JSON input fails closed with bounded errors and never emits invalid JSON")
+    public void jsonHostileInputFailsClosed() {
+        for (String hostile : List.of("\"abc\\", "[\"\\u12\"]", "{\"a\":\"\\uZZZZ\"}",
+                "[\"\\u\"]", "[\"raw\u0001control\"]", "[1e999]", "[-1e999]",
+                "{\"a\":1e999}", "{\"a\":NaN}", "[]", "42", "null")) {
+            if (hostile.equals("[]") || hostile.equals("42") || hostile.equals("null")) {
+                Throwable t = throwsOf(IllegalArgumentException.class, () -> Json.object(hostile));
+                isTrue(String.valueOf(t.getMessage()).contains("JSON root"), hostile);
+            } else {
+                Throwable t = throwsOf(IllegalArgumentException.class, () -> Json.parse(hostile));
+                String message = String.valueOf(t.getMessage());
+                isFalse(message.contains("String index out of range")
+                        || message.contains("under radix 16")
+                        || message.contains("For input string"), hostile + ": " + message);
+            }
+        }
+        throwsOf(IllegalArgumentException.class, () -> Json.object("null"));
+        throwsOf(IllegalArgumentException.class,
+                () -> Json.stringify(Double.POSITIVE_INFINITY));
+        throwsOf(IllegalArgumentException.class,
+                () -> Json.stringify(Map.of("x", Double.NaN)));
+        eq(Json.stringify(Json.parse("\"\\u0041\"")), "\"A\"");
+        eq(Json.stringify(Json.parse("[1e-999]")), "[0.0]");
+    }
 }

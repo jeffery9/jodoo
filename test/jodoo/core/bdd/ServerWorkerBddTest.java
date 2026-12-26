@@ -135,6 +135,68 @@ public class ServerWorkerBddTest {
         eq(post("/jsonrpc", "{\"x\":\"" + "a".repeat(200) + "\"}").statusCode(), 413);
     }
 
+    @Test("Given a bounded HTTP server with an attached worker; when I send /jsonrpc requests with negative, non-numeric and oversized Content-Length headers; then each response is 400 or 413 without a stack trace and /health still returns 200 with the same generation")
+    public void hostileContentLengthFraming() throws Exception {
+        long generation = ((Number) Json.object(get("/health").body()).get("generation")).longValue();
+        List<String> requests = List.of(
+                "POST /jsonrpc HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n"
+                        + "Content-Length: -1\r\n\r\n{}",
+                "POST /jsonrpc HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n"
+                        + "Content-Length: abc\r\n\r\n{}",
+                "POST /jsonrpc HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n"
+                        + "Content-Length: 100000\r\n\r\n{}",
+                "POST /jsonrpc HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n"
+                        + "Content-Length: 9007199254740993\r\n\r\n{}",
+                "POST /jsonrpc HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n"
+                        + "Content-Length: 5\r\n\r\n{}");
+        List<Integer> statuses = new java.util.ArrayList<>();
+        for (String request : requests) {
+            String response = rawRequest(request);
+            int status = Integer.parseInt(response.split(" ")[1]);
+            statuses.add(status);
+            isTrue(status == 400 || status == 413, response);
+            isFalse(response.contains("\tat ") || response.contains("at jodoo"), response);
+            if (status == 413) isTrue(response.contains("request body too large"), response);
+            if (response.contains("{\"error\":")) {
+                String json = response.substring(response.indexOf("{\"error\":"));
+                isTrue(Json.object(json).containsKey("error"), json);
+            }
+        }
+        isTrue(statuses.contains(400), String.valueOf(statuses));
+        isTrue(statuses.contains(413), String.valueOf(statuses));
+        HttpResponse<String> health = get("/health");
+        eq(health.statusCode(), 200);
+        eq(((Number) Json.object(health.body()).get("generation")).longValue(), generation);
+    }
+
+    @Test("Given a server with a 256-byte body limit; when I post deeply nested, truncated and non-object JSON bodies to /jsonrpc; then oversized bodies return 413 and small malformed bodies return 400 and the server still returns request identifiers on /health")
+    public void hostileBodiesUnderSmallLimit() throws Exception {
+        restart(ServerConfig.builder().maxBodyBytes(256).build(), defaultWorkerConfig(false));
+        eq(post("/jsonrpc", "[".repeat(200) + "]".repeat(200)).statusCode(), 413);
+        eq(post("/jsonrpc", "{\"x\":\"" + "a".repeat(300) + "\"}").statusCode(), 413);
+        for (String body : List.of("[]", "42", "{} {}", "[".repeat(64) + "]".repeat(64),
+                "{\"jsonrpc\":\"2.0\",\"params\":{\"model\":\"x\\",
+                "{\"params\":{\"args\":[\"\\u12\"]}}")) {
+            HttpResponse<String> res = post("/jsonrpc", body);
+            eq(body, res.statusCode(), 400);
+            isTrue(Json.object(res.body()).containsKey("error"), res.body());
+        }
+        HttpResponse<String> health = get("/health");
+        eq(health.statusCode(), 200);
+        isTrue(health.headers().firstValue("X-Request-Id").orElse("").startsWith("req-"));
+    }
+
+    private String rawRequest(String request) throws Exception {
+        try (java.net.Socket socket = new java.net.Socket("127.0.0.1", new URI(base).getPort())) {
+            socket.setSoTimeout(3000);
+            socket.getOutputStream().write(request.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            socket.getOutputStream().flush();
+            socket.shutdownOutput();
+            return new String(socket.getInputStream().readAllBytes(),
+                    java.nio.charset.StandardCharsets.UTF_8);
+        }
+    }
+
     @Test("Given a server with at most 1 concurrent request and 0 ms permit wait; when I hold the only request permit and send another request; then the rejected response status is 503 and after releasing the permit a new request returns 200")
     public void permitExhaustion() throws Exception {
         CountDownLatch started = new CountDownLatch(1);

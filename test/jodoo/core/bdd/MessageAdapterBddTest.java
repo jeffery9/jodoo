@@ -386,4 +386,37 @@ public class MessageAdapterBddTest {
                             "u", "p", false, true, "INBOX", 1000));
         }
     }
+
+    @Test("Given an ir.mail_server row with a masked smtp_pass and a registered SMTP channel; when a delivery succeeds and a hostile payload is rejected before sending; then descriptors, receipt details, delivery audits and normal reads never echo the password")
+    public void smtpCredentialNeverLeaksThroughDeliveryPaths() throws Exception {
+        String secret = "smtp-secret-42";
+        try (LoopbackSmtp smtp = new LoopbackSmtp()) {
+            int id = root.create(IrDefs.IR_MAIL_SERVER, Map.of(
+                    "name", "Primary SMTP", "smtp_host", "127.0.0.1",
+                    "smtp_port", smtp.port(), "smtp_encryption", "none",
+                    "email_from", "sender@example.com", "smtp_pass", secret, "sequence", 5));
+            smtp.start();
+            eq(MailTransportRegistry.register(root, messages), List.of("smtp." + id));
+            MessageEnvelope out = MessageEnvelope.outbound("n-secret-1", "smtp." + id,
+                    List.of("ops@example.com"), "Alert", "Body", "idem-secret-1");
+            eq(messages.send(root, out, null).get(0).status(), DeliveryReceipt.Status.SENT);
+            MessageEnvelope hostile = MessageEnvelope.outbound("n-secret-2", "smtp." + id,
+                    List.of("attacker; DROP TABLE"), "Alert", "Body", "idem-secret-2");
+            DeliveryReceipt failed = messages.send(root, hostile, null).get(0);
+            eq(failed.status(), DeliveryReceipt.Status.FAILED);
+            isFalse(failed.detail().contains(secret), failed.detail());
+
+            isFalse(String.valueOf(messages.describe()).contains(secret));
+            isFalse(String.valueOf(messages.receipts()).contains(secret));
+            List<Integer> audits = store.ids(IrDefs.IR_MESSAGE_DELIVERY);
+            isFalse(audits.isEmpty());
+            isFalse(String.valueOf(root.read(IrDefs.IR_MESSAGE_DELIVERY, audits, List.of()))
+                    .contains(secret));
+            Env reader = new Env(mgr.current(), store, 7, null);
+            eq(reader.read(IrDefs.IR_MAIL_SERVER, id, "smtp_pass"), "******");
+            isFalse(String.valueOf(reader.searchRead(IrDefs.IR_MAIL_SERVER,
+                    jodoo.core.orm.Query.of(), List.of())).contains(secret));
+            eq(root.readRaw(IrDefs.IR_MAIL_SERVER, id, "smtp_pass"), secret);
+        }
+    }
 }

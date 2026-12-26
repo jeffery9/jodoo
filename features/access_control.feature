@@ -141,6 +141,26 @@ Feature: Model, field and record access control
     When I authenticate with valid and invalid passwords, inspect session info and destroy the session
     Then only the valid login returns an opaque HttpOnly cookie, and expiry or destroy invalidates it
 
+  Scenario: A sudo view switching back to a non-superuser keeps the caller ACL
+    Given a global read ACL for the document model
+    And superuser created a document with a secret field
+    When the unprivileged user switches to sudo and back to its own uid
+    Then the secret field and the model remain protected
+    And the original user view and the round-tripped view share one transaction state
+
+  Scenario: An ACL denial inside a nested transaction rolls back only the denied operation
+    Given a global read, create and write ACL for the document model
+    And a global record rule requiring amount to be at least 10
+    When the user creates an allowed document in an outer transaction and a denied one in a nested transaction
+    Then only the denied operation is rolled back and the outer commit keeps the allowed document
+
+  Scenario: Record rules and field groups hold across aggregates and compute flush
+    Given a global read ACL for the document model
+    And a global record rule requiring amount to be at least 10
+    When the unprivileged user calls read_group, search_read and a compute-triggering write
+    Then aggregates and reads include only allowed rows and never the secret field
+    And the compute flush leaves no denied row behind
+
   Scenario: Session authentication enforces route access and blocks uid elevation
     Given a JodooServer with authMode user and an ACL-protected partner model
     When protected web, JSON-RPC and admin routes are called without a session or with a forged uid

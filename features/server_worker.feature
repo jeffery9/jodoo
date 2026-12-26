@@ -18,6 +18,17 @@ Feature: Bounded HTTP server and durable background worker
     When I post an oversized body to /jsonrpc
     Then the response status is 413
 
+  Scenario: Hostile Content-Length framing is rejected without losing the server
+    When I send /jsonrpc requests with negative, non-numeric and oversized Content-Length headers
+    Then each response is 400 or 413 without a stack trace
+    And /health still returns 200 with the same generation
+
+  Scenario: Deeply nested and malformed bodies are rejected under a small body limit
+    Given a server with a 256-byte body limit
+    When I post deeply nested, truncated and non-object JSON bodies to /jsonrpc
+    Then oversized bodies return 413 and small malformed bodies return 400
+    And the server still returns request identifiers on /health
+
   Scenario: Request permit exhaustion returns 503 and recovers
     Given a server with at most 1 concurrent request and 0 ms permit wait
     When I hold the only request permit and send another request

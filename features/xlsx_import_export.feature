@@ -14,3 +14,9 @@ Feature: Pure-JDK XLSX import and export
     Then the rows are created and updated atomically
     When a malformed or traversal-bearing archive is imported
     Then loading is rejected without crashing or mutating records
+
+  Scenario: Bounded XLSX archives reject hostile entry counts and oversized worksheets
+    Given a runtime with a workbook containing many entries and an oversized worksheet
+    When each hostile archive is read
+    Then every archive is rejected with a bounded limit error
+    And a valid workbook still imports its rows

@@ -1,5 +1,8 @@
 package jodoo.core.bdd;
 
+import jodoo.core.agent.AgentLoop;
+import jodoo.core.agent.AgentService;
+import jodoo.core.agent.ModelProvider;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.ir.AclDefs;
 import jodoo.core.meta.FieldDef;
@@ -224,5 +227,31 @@ public class FieldMaskingBddTest {
         } finally {
             MaskingService.removeKey(key);
         }
+    }
+
+    @Test("Given a restricted user, a masked contact field and a scripted agent provider; when the provider calls search_read on the masked field; then tool results and transcript messages contain only masked values")
+    public void maskedValuesStayOutOfAgentTranscript() throws Exception {
+        int id = createContact();
+        Env restricted = new Env(mgr.current(), store, plainUid, new jodoo.core.ir.AclService());
+        ModelProvider provider = (system, messages, tools) -> {
+            boolean toolSeen = messages.stream().anyMatch(m -> "tool".equals(m.role()));
+            if (toolSeen) return ModelProvider.text("done");
+            return new ModelProvider.Reply("", List.of(new ModelProvider.ToolCall("call-1",
+                    "search_read",
+                    "{\"model\":\"mask.contact\",\"fields\":[\"email\",\"card\"]}")));
+        };
+        AgentLoop.Result result = AgentService.run(restricted, "Find contact", provider, 4, 5_000);
+        eq(result.status(), "done");
+        size(result.steps(), 1);
+        String toolResult = String.valueOf(result.steps().get(0).get("result"));
+        isFalse(toolResult.contains("jane.doe@example.com"), toolResult);
+        isFalse(toolResult.contains("4111-1111-1111-4242"), toolResult);
+        isTrue(toolResult.contains("j***@example.com"), toolResult);
+        isTrue(toolResult.contains("****-****-****-4242"), toolResult);
+        Map<String, Object> inspect = AgentService.inspect(root, result.runId());
+        isFalse(String.valueOf(inspect).contains("jane.doe@example.com"), String.valueOf(inspect));
+        isFalse(String.valueOf(inspect).contains("4111-1111-1111-4242"));
+        eq(root.read(jodoo.core.ir.AgentDefs.RUN, result.runId(), "state"), "done");
+        eq(restricted.read(CONTACT, id, "email"), "j***@example.com");
     }
 }

@@ -51,6 +51,8 @@ public final class Env implements Reader, CallContext {
 
     /** Shared transaction and compute state across withUser/withAcl/sudo views. */
     private static final class State {
+        /** ACL of the owning Env; a sudo view switching back to a user must restore it. */
+        AccessControl ownerAcl;
         final Map<Registry.FieldKey, Set<Integer>> todo = new LinkedHashMap<>();
         final Map<String, Set<Integer>> checks = new LinkedHashMap<>();
         final Map<Registry.FieldKey, Expr.Node> compiled = new HashMap<>();
@@ -69,6 +71,8 @@ public final class Env implements Reader, CallContext {
         final Map<String, Map<Integer, Long>> expected = new HashMap<>();
         /** Row keys already pinned by FOR UPDATE inside this transaction. */
         final Set<String> locked = new HashSet<>();
+
+        State(AccessControl ownerAcl) { this.ownerAcl = ownerAcl; }
 
         void clearTransactionState() {
             expected.clear();
@@ -349,7 +353,7 @@ public final class Env implements Reader, CallContext {
     public Env(Registry reg, Store store) { this(reg, store, SUPERUSER_ID, null); }
     public Env(Registry reg, Store store, int uid) { this(reg, store, uid, null); }
     public Env(Registry reg, Store store, int uid, AccessControl acl) {
-        this(reg, store, uid, acl, new State());
+        this(reg, store, uid, acl, new State(acl));
     }
     private Env(Registry reg, Store store, int uid, AccessControl acl, State state) {
         this(reg, store, uid, acl, state, Map.of());
@@ -364,10 +368,20 @@ public final class Env implements Reader, CallContext {
         this.context = context;
     }
 
-    /** Returns a view of this environment running as another user, sharing the transaction state. */
-    public Env withUser(int uid) { return new Env(reg, store, uid, acl, state, context); }
+    /**
+     * Returns a view of this environment running as another user, sharing the transaction state.
+     * Switching back from a sudo view to a non-superuser restores the owning ACL so that
+     * {@code sudo().withUser(uid)} can never silently drop access control.
+     */
+    public Env withUser(int uid) {
+        AccessControl effective = uid != SUPERUSER_ID && acl == null ? state.ownerAcl : acl;
+        return new Env(reg, store, uid, effective, state, context);
+    }
     /** Returns a view of this environment with access control attached or replaced. */
-    public Env withAcl(AccessControl acl) { return new Env(reg, store, uid, acl, state, context); }
+    public Env withAcl(AccessControl acl) {
+        if (acl != null && state.ownerAcl == null) state.ownerAcl = acl;
+        return new Env(reg, store, uid, acl, state, context);
+    }
     /** Returns a superuser view bypassing all ACLs while sharing the transaction state (Odoo sudo()). */
     public Env sudo() { return new Env(reg, store, SUPERUSER_ID, null, state, context); }
     /** Returns a view with an Odoo-style context (active_test, default_*, ...), sharing state. */

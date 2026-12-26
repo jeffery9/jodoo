@@ -87,4 +87,44 @@ public class XlsxImportExportBddTest {
         throwsOf(java.io.IOException.class, () -> XlsxService.read(xxeBytes));
         eq(env.search(MODEL, List.of()).size(), 2);
     }
+
+    @Test("Given a runtime with a workbook containing many entries and an oversized worksheet; when each hostile archive is read; then every archive is rejected with a bounded limit error and a valid workbook still imports its rows")
+    public void boundedXlsxArchivesRejectHostileLimits() throws Exception {
+        Fixtures.Runtime r = Fixtures.tiny();
+        Env env = r.env();
+
+        ByteArrayOutputStream many = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(many)) {
+            for (int i = 0; i < 201; i++) {
+                zip.putNextEntry(new ZipEntry("xl/junk" + i + ".xml"));
+                zip.write("x".getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+        }
+        Throwable tooMany = throwsOf(IllegalArgumentException.class,
+                () -> XlsxService.read(many.toByteArray()));
+        isTrue(String.valueOf(tooMany.getMessage()).contains("too many entries"),
+                String.valueOf(tooMany.getMessage()));
+
+        ByteArrayOutputStream huge = new ByteArrayOutputStream();
+        byte[] zeros = new byte[64 * 1024];
+        try (ZipOutputStream zip = new ZipOutputStream(huge)) {
+            zip.putNextEntry(new ZipEntry("xl/worksheets/sheet1.xml"));
+            for (int i = 0; i < 300; i++) zip.write(zeros);
+            zip.closeEntry();
+        }
+        Throwable oversized = throwsOf(IllegalArgumentException.class,
+                () -> XlsxService.read(huge.toByteArray()));
+        isTrue(String.valueOf(oversized.getMessage()).contains("exceeds size limit"),
+                String.valueOf(oversized.getMessage()));
+        eq(env.search(MODEL, List.of()).size(), 0);
+
+        byte[] valid = XlsxService.write(List.of(
+                List.of("id", "name", "qty", "unit"),
+                List.of("", "Bounded", "3", "1.0")));
+        String base64 = java.util.Base64.getEncoder().encodeToString(valid);
+        CsvService.ImportResult imported = XlsxService.importXlsx(env, MODEL, base64, false);
+        isTrue(imported.ok(), String.valueOf(imported.errors()));
+        eq(env.search(MODEL, List.of()).size(), 1);
+    }
 }

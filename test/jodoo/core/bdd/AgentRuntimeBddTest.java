@@ -9,6 +9,7 @@ import jodoo.core.agent.OpenAiModelProvider;
 import jodoo.core.agent.ToolRegistry;
 import jodoo.core.config.ServerConfig;
 import jodoo.core.http.RegistryPresets;
+import jodoo.core.integration.Neutralization;
 import jodoo.core.ir.AgentDefs;
 import jodoo.core.ir.AclDefs;
 import jodoo.core.ir.AclService;
@@ -402,5 +403,115 @@ public class AgentRuntimeBddTest {
         eq(new ToolRegistry(r.mgr.current()).names().size(), 9);
         eq(published.ai.tools().size(), 1);
         eq(new ToolRegistry(published).names().size(), 10);
+    }
+
+    @Test("Given an installed addon contributing a scripted provider and a neutralized database; when a restricted user starts a run through the named provider; then the egress gate throws before any provider call or audit row, and clearing neutralization lets the same run finish with the caller's ACL intact")
+    public void agentEgressGateHoldsForRestrictedCallerAndNamedProvider() throws Exception {
+        Runtime r = new Runtime();
+        ModuleManager modules = new ModuleManager(r.mgr, r.store);
+        modules.register(AddonPackage.manifest("ai_demo"));
+        modules.install("ai_demo");
+        jodoo.core.res.GroupService.sync(r.root);
+        int group = BddSupport.resGroup(r.root, "User", null);
+        int company = BddSupport.resCompany(r.root, "Alpha",
+                BddSupport.resCurrency(r.root, "USD", "$"));
+        BddSupport.resUser(r.root, "admin", "Admin", company, List.of(group));
+        int plain = BddSupport.resUser(r.root, "plain", "Plain", company, List.of(group));
+        r.root.create(AclDefs.IR_MODEL_ACCESS, Map.of(
+                "name", "partner read", "model_id", BddSupport.modelId(r.root, "res.partner"),
+                "perm_read", true, "active", true));
+        Env user = new Env(r.mgr.current(), r.store, plain, new AclService());
+        ServerConfig cfg = ServerConfig.builder().aiEnabled(true)
+                .aiEndpoint("http://127.0.0.1/chat/completions").aiModel("demo").build();
+        Neutralization.setConfigOverride(null);
+        try {
+            Neutralization.setNeutralized(r.root, true, "admin");
+            int runs = r.store.ids(AgentDefs.RUN).size();
+            throwsOf(Neutralization.NeutralizedException.class,
+                    () -> AgentService.start(user, "Count partners", cfg, "scripted"));
+            throwsOf(Neutralization.NeutralizedException.class,
+                    () -> AgentService.start(user, "Count partners", cfg));
+            eq(r.store.ids(AgentDefs.RUN).size(), runs);
+            Neutralization.setNeutralized(r.root, false, "admin");
+        } finally {
+            Neutralization.setConfigOverride(null);
+        }
+        int partnersBefore = r.store.ids("res.partner").size();
+        AgentLoop.Result result = AgentService.start(user, "Count partners", cfg, "scripted");
+        eq(result.status(), "done");
+        eq(result.output(), "addon provider done");
+        eq(result.iterations(), 2);
+        size(result.steps(), 1);
+        eq(result.steps().get(0).get("tool"), "partner_count");
+        eq(String.valueOf(result.steps().get(0).get("result")),
+                String.valueOf(user.search("res.partner", List.of()).size()));
+        eq(r.store.ids("res.partner").size(), partnersBefore);
+    }
+
+    @Test("Given an ACL-protected partner model and a deterministic provider requesting create; when the restricted caller Env is derived from a sudo view; then the create tool result is an ACL error and no partner row is created")
+    public void agentToolsRespectAclOnSudoDerivedUserView() throws Exception {
+        Runtime r = new Runtime();
+        jodoo.core.res.GroupService.sync(r.root);
+        int group = BddSupport.resGroup(r.root, "User", null);
+        int company = BddSupport.resCompany(r.root, "Alpha",
+                BddSupport.resCurrency(r.root, "USD", "$"));
+        BddSupport.resUser(r.root, "admin", "Admin", company, List.of(group));
+        int plain = BddSupport.resUser(r.root, "plain", "Plain", company, List.of(group));
+        r.root.create(AclDefs.IR_MODEL_ACCESS, Map.of(
+                "name", "partner read", "model_id", BddSupport.modelId(r.root, "res.partner"),
+                "perm_read", true, "active", true));
+        Env user = new Env(r.mgr.current(), r.store, plain, new AclService());
+        Env derived = user.sudo().withUser(plain);
+        notNull(derived.acl);
+        ModelProvider provider = scripted(List.of(
+                new ModelProvider.Reply("", List.of(new ModelProvider.ToolCall("create",
+                        "{\"model\":\"res.partner\",\"vals\":{\"name\":\"Escalated\"}}"))),
+                ModelProvider.text("done")));
+        int partnersBefore = r.store.ids("res.partner").size();
+        AgentLoop.Result result = AgentService.run(derived, "Probe", provider, 4, 5_000);
+        eq(result.status(), "done");
+        size(result.steps(), 1);
+        isTrue(String.valueOf(result.steps().get(0).get("result")).contains("error"),
+                String.valueOf(result.steps().get(0).get("result")));
+        eq(r.store.ids("res.partner").size(), partnersBefore);
+        eq(r.root.read(AgentDefs.RUN, result.runId(), "uid"), plain);
+    }
+
+    @Test("Given a loopback chat completions endpoint and a configuration with an API key; when an agent run completes through the OpenAI-compatible provider; then the key is in the header only and absent from the request body, transcript and error output")
+    public void aiApiKeyStaysInAuthorizationHeaderOnly() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        List<String> auth = new ArrayList<>();
+        List<String> body = new ArrayList<>();
+        server.createContext("/chat/completions", ex -> {
+            auth.add(ex.getRequestHeaders().getFirst("Authorization"));
+            body.add(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] out = "{\"choices\":[{\"message\":{\"content\":\"Answer\"}}]}"
+                    .getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, out.length);
+            ex.getResponseBody().write(out);
+            ex.close();
+        });
+        server.start();
+        try {
+            Runtime r = new Runtime();
+            Env env = new Env(r.mgr.current(), r.store);
+            ServerConfig cfg = ServerConfig.builder().aiEnabled(true)
+                    .aiEndpoint("http://127.0.0.1:" + server.getAddress().getPort()
+                            + "/chat/completions")
+                    .aiModel("demo").aiApiKey("sk-secret-42").build();
+            AgentLoop.Result result = AgentService.start(env, "hi", cfg);
+            eq(result.status(), "done");
+            eq(auth.get(0), "Bearer sk-secret-42");
+            isFalse(body.get(0).contains("sk-secret-42"), body.get(0));
+            isFalse(result.output().contains("sk-secret-42"));
+            isFalse(String.valueOf(result.steps()).contains("sk-secret-42"));
+            Map<String, Object> inspect = AgentService.inspect(env, result.runId());
+            isFalse(String.valueOf(inspect).contains("sk-secret-42"),
+                    String.valueOf(inspect));
+            isFalse(String.valueOf(env.read(AgentDefs.RUN, result.runId(), "provider"))
+                    .contains("sk-secret-42"));
+        } finally {
+            server.stop(0);
+        }
     }
 }

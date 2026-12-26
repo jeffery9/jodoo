@@ -64,7 +64,23 @@ Feature: Built-in LLM-agnostic agent runtime
     When the agent run calls the tool and the caller commits
     Then the run ends done with an error tool result and a persisted transcript
 
+  Scenario: The AI API key appears only in the Authorization header
+    Given a loopback chat completions endpoint and a configuration with an API key
+    When an agent run completes through the OpenAI-compatible provider
+    Then the key is in the header only and absent from the request body, transcript and error output
+
   Scenario: A rolled-back registry generation restores the previous AI contribution table
     Given a registry with published addon AI contributions
     When the module publish is rolled back to the previous generation
     Then the AI contribution table is withdrawn while the pinned generation stays immutable
+
+  Scenario: Neutralization blocks agent egress for a restricted caller and a named addon provider
+    Given an installed addon contributing a scripted provider and a neutralized database
+    When a restricted user starts a run through the named provider
+    Then the egress gate throws before any provider call or audit row
+    And clearing neutralization lets the same run finish with the caller's ACL intact
+
+  Scenario: AI tools keep the caller ACL when the Env passed through a sudo view
+    Given an ACL-protected partner model and a deterministic provider requesting create
+    When the restricted caller Env is derived from a sudo view
+    Then the create tool result is an ACL error and no partner row is created

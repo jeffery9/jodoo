@@ -227,6 +227,39 @@ public class ImportAutomationBddTest {
         eq(r.store.ids(SECRET).size(), 0);
     }
 
+    @Test("Given a model with char, integer and boolean fields; when I import unterminated quotes, unknown columns, invalid typed values and formula payloads; then each malformed import is rejected with no records created, formula payloads are neutralized on export and a following well-formed import still succeeds")
+    public void hostileCsvImportsFailClosed() throws Exception {
+        Runtime r = new Runtime();
+        throwsOf(IllegalArgumentException.class, () -> CsvService.importCsv(r.root, DOC,
+                "name,amount\r\n\"unterminated,1\r\n", ',', false));
+        throwsOf(IllegalArgumentException.class, () -> CsvService.importCsv(r.root, DOC,
+                "name,ghost\r\nAlpha,1\r\n", ',', false));
+        eq(r.store.ids(DOC), List.of());
+
+        for (String csv : List.of("name,active\r\nAlpha,maybe\r\n",
+                "name,amount\r\nAlpha,not-a-number\r\n",
+                "name,amount\r\n,5\r\n", "name,.id\r\nAlpha,broken\r\n")) {
+            CsvService.ImportResult failed = CsvService.importCsv(r.root, DOC, csv, ',', false);
+            isFalse(failed.ok(), String.valueOf(failed.errors()));
+            isFalse(failed.errors().isEmpty(), csv);
+            eq(csv, r.store.ids(DOC), List.of());
+        }
+
+        String formula = "name,amount\r\n=cmd|'/C calc'!A0,1\r\n";
+        CsvService.ImportResult stored = CsvService.importCsv(r.root, DOC, formula, ',', false);
+        eq(stored.created(), 1);
+        int id = r.store.ids(DOC).get(0);
+        String exported = CsvService.exportCsv(r.root, DOC, List.of(id), List.of("name"), ',');
+        isTrue(exported.contains("'=cmd|'/C calc'!A0"), exported);
+        isFalse(CsvService.parse(exported, ',').get(1).get(1).startsWith("="), exported);
+
+        CsvService.ImportResult ok = CsvService.importCsv(r.root, DOC,
+                "name,amount\r\nBeta,2\r\n", ',', false);
+        eq(ok.created(), 1);
+        eq(ok.errors(), List.of());
+        eq(r.store.ids(DOC).size(), 2);
+    }
+
     @Test("Given tabular rows with spreadsheet formula payloads and numeric literals; when formatted as CSV; then formula cells are neutralized while numeric cells stay numeric")
     public void csvFormatNeutralizesFormulaPayloads() {
         List<List<String>> rows = List.of(

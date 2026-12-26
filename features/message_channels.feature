@@ -65,6 +65,11 @@ Feature: External message channels and multi-channel delivery
     When an envelope from a sender outside that policy arrives
     Then the route is rejected and no thread record is created
 
+  Scenario: Mail credentials stay out of descriptors, receipts, audits and ordinary reads
+    Given an ir.mail_server row with a masked smtp_pass and a registered SMTP channel
+    When a delivery succeeds and a hostile recipient is rejected before connecting
+    Then descriptors, receipt details, delivery audits and normal reads never echo the password
+
   Scenario: The R33 inbound router chain delivers into R26 chatter
     Given a scripted inbound channel and a registered mail inbound router
     When MessageService polls the channel

@@ -20,7 +20,12 @@ public final class Json {
     }
 
     @SuppressWarnings("unchecked")
-    public static Map<String, Object> object(String s) { return (Map<String, Object>) parse(s); }
+    public static Map<String, Object> object(String s) {
+        Object parsed = parse(s);
+        if (!(parsed instanceof Map<?, ?>))
+            throw new IllegalArgumentException("JSON root must be an object");
+        return (Map<String, Object>) parsed;
+    }
 
     public static String stringify(Object v) {
         return stringify(v, 1024);
@@ -57,7 +62,12 @@ public final class Json {
             }
             if (segment < n) sb.append(s, segment, n);
             sb.append('"');
-        } else if (v instanceof Number || v instanceof Boolean) sb.append(v);
+        } else if (v instanceof Number || v instanceof Boolean) {
+            if ((v instanceof Double d && !Double.isFinite(d))
+                    || (v instanceof Float f && !Float.isFinite(f)))
+                throw new IllegalArgumentException("non-finite JSON number");
+            sb.append(v);
+        }
         else if (v instanceof Map<?, ?> m) {
             sb.append('{');
             boolean first = true;
@@ -158,7 +168,11 @@ public final class Json {
             while (i < s.length()) {
                 char c = s.charAt(i++);
                 if (c == '"') return sb.toString();
+                if (c < 0x20)
+                    throw new IllegalArgumentException("unescaped control character at " + (i - 1));
                 if (c == '\\') {
+                    if (i >= s.length())
+                        throw new IllegalArgumentException("truncated escape at " + (i - 1));
                     char e = s.charAt(i++);
                     switch (e) {
                         case '"' -> sb.append('"');
@@ -168,7 +182,15 @@ public final class Json {
                         case 'r' -> sb.append('\r');
                         case 't' -> sb.append('\t');
                         case 'u' -> {
-                            sb.append((char) Integer.parseInt(s.substring(i, i + 4), 16));
+                            if (i + 4 > s.length())
+                                throw new IllegalArgumentException("truncated unicode escape at " + i);
+                            int code;
+                            try {
+                                code = Integer.parseInt(s.substring(i, i + 4), 16);
+                            } catch (NumberFormatException bad) {
+                                throw new IllegalArgumentException("bad unicode escape at " + i);
+                            }
+                            sb.append((char) code);
                             i += 4;
                         }
                         default -> throw new IllegalArgumentException("bad escape \\" + e);
@@ -196,8 +218,21 @@ public final class Json {
             while (i < s.length() && "+-0123456789.eE".indexOf(s.charAt(i)) >= 0) i++;
             String t = s.substring(start, i);
             if (t.isEmpty()) throw new IllegalArgumentException("expected number at " + start);
-            if (t.contains(".") || t.contains("e") || t.contains("E")) return Double.parseDouble(t);
-            long v = Long.parseLong(t);
+            if (t.contains(".") || t.contains("e") || t.contains("E")) {
+                double d;
+                try { d = Double.parseDouble(t); }
+                catch (NumberFormatException bad) {
+                    throw new IllegalArgumentException("invalid JSON number at " + start);
+                }
+                if (!Double.isFinite(d))
+                    throw new IllegalArgumentException("non-finite JSON number at " + start);
+                return d;
+            }
+            long v;
+            try { v = Long.parseLong(t); }
+            catch (NumberFormatException bad) {
+                throw new IllegalArgumentException("invalid JSON number at " + start);
+            }
             return v >= Integer.MIN_VALUE && v <= Integer.MAX_VALUE ? (Number) (int) v : v;
         }
 
