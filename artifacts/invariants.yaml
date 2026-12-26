@@ -1,0 +1,239 @@
+project: jodoo-agent-runtime
+version: 1
+source_revision: d66caa0033b8e3bb62f22ec7778182a4d759b7c1
+toolchain: {lean: "4.37.1", lake: "5.0.0-src+6be762c", mathlib: "none (Std/Init only)"}
+approved_by: Jeffery
+invariants:
+  - id: INV-AGENT-001
+    name: effective_acl_intersection
+    statement: "Effective permission = agent user ACL INTERSECT delegating user ACL; tool calls cannot exceed it; sudo() is restricted to system maintenance of session/transcript, never business writes."
+    classification: authorization
+    severity: critical
+    scope: {entities: [res.users, ai.agent.session, ToolRegistry], variables: [uid, onBehalfOf, acl]}
+    assumptions:
+      - id: ASSUME-AGENT-001
+        statement: "Acl is a total predicate over (uid, res) and every business tool call is gated by it."
+        owner: Jeffery (system owner)
+        holds_in_production: to be confirmed (R47/R49 Open)
+    methods:
+      architecture: {status: NOT_APPLICABLE, rationale: ""}
+      bdd: {status: REQUIRED, rationale: ""}
+      lean: {status: REQUIRED, rationale: "LEAN-AGENT-001 proves the intersection predicate"}
+      tla: {status: NOT_APPLICABLE, rationale: ""}
+      tdd: {status: REQUIRED, rationale: ""}
+      property: {status: OPTIONAL, rationale: ""}
+      database: {status: OPTIONAL, rationale: ""}
+      conformance: {status: REQUIRED, rationale: "R47/R49 Java implementation not built"}
+      e2e: {status: OPTIONAL, rationale: ""}
+      uat: {status: REQUIRED, rationale: ""}
+    assurance_level: A2
+    unverified: ["production ACL enforcement and sudo() boundary in Java", "ASSUME-AGENT-001"]
+    links: {requirements: [R47, R49], lean: [LEAN-AGENT-001], tla: [], code: [], tests: [], e2e: [], acceptance: []}
+
+  - id: INV-AGENT-002
+    name: single_active_lease
+    statement: "At most one driver holds a valid lease for a session at any time; lease_epoch increases monotonically and commits from an expired driver are rejected."
+    classification: safety
+    severity: critical
+    scope: {entities: [ai.agent.session, WorkerPool], variables: [leaseEpoch, driverEpoch]}
+    assumptions:
+      - id: ASSUME-AGENT-002
+        statement: "Lease epoch is unique per session and monotonic across lease renewals."
+        owner: Jeffery (system owner)
+        holds_in_production: to be confirmed (R46 Open)
+    methods:
+      architecture: {status: NOT_APPLICABLE, rationale: ""}
+      bdd: {status: REQUIRED, rationale: ""}
+      lean: {status: REQUIRED, rationale: "LEAN-AGENT-002 proves stale driver exclusion and epoch uniqueness"}
+      tla: {status: REQUIRED, rationale: "concurrent lease racing is out of Lean scope"}
+      tdd: {status: REQUIRED, rationale: ""}
+      property: {status: OPTIONAL, rationale: ""}
+      database: {status: OPTIONAL, rationale: ""}
+      conformance: {status: REQUIRED, rationale: ""}
+      e2e: {status: OPTIONAL, rationale: ""}
+      uat: {status: REQUIRED, rationale: ""}
+    assurance_level: A2
+    unverified: ["atomic lease acquisition under concurrency", "TLC model of interleavings (tlc unavailable)"]
+    links: {requirements: [R46], lean: [LEAN-AGENT-002], tla: [], code: [], tests: [], e2e: [], acceptance: []}
+
+  - id: INV-AGENT-003
+    name: bounded_monotone_budget
+    statement: "Session counters (iterations, tool_calls, context_chars, provider_calls) are monotone non-decreasing and bounded by configured limits; an over-budget session cannot advance."
+    classification: safety
+    severity: critical
+    scope: {entities: [ai.agent.session], variables: [used, limits, state]}
+    assumptions:
+      - id: ASSUME-AGENT-003
+        statement: "Each step increments each counter by at most one, preserves contextChars, and keeps limits immutable for the session."
+        owner: Jeffery (system owner)
+        holds_in_production: to be confirmed (R46/R49 Open)
+    methods:
+      architecture: {status: NOT_APPLICABLE, rationale: ""}
+      bdd: {status: REQUIRED, rationale: ""}
+      lean: {status: REQUIRED, rationale: "LEAN-AGENT-003 proves step preservation and over-budget exclusion"}
+      tla: {status: NOT_APPLICABLE, rationale: ""}
+      tdd: {status: REQUIRED, rationale: ""}
+      property: {status: OPTIONAL, rationale: ""}
+      database: {status: OPTIONAL, rationale: ""}
+      conformance: {status: REQUIRED, rationale: ""}
+      e2e: {status: OPTIONAL, rationale: ""}
+      uat: {status: REQUIRED, rationale: ""}
+    assurance_level: A2
+    unverified: ["Java counter accounting against actual token/character usage"]
+    links: {requirements: [R46, R49], lean: [LEAN-AGENT-003], tla: [], code: [], tests: [], e2e: [], acceptance: []}
+
+  - id: INV-AGENT-004
+    name: generation_binding
+    statement: "A session is bound to one generation; when current generation differs, business tools cannot advance and the session state must be paused or awaiting_human until explicit human migrate."
+    classification: safety
+    severity: critical
+    scope: {entities: [ai.agent.session, Registry], variables: [generation, currentGeneration, state]}
+    assumptions:
+      - id: ASSUME-AGENT-004
+        statement: "Registry generation mismatch is detected before every step and forces paused/awaiting_human."
+        owner: Jeffery (system owner)
+        holds_in_production: to be confirmed (R46 Open)
+    methods:
+      architecture: {status: NOT_APPLICABLE, rationale: ""}
+      bdd: {status: REQUIRED, rationale: ""}
+      lean: {status: REQUIRED, rationale: "LEAN-AGENT-004 proves mismatch exclusion and gate state"}
+      tla: {status: NOT_APPLICABLE, rationale: ""}
+      tdd: {status: REQUIRED, rationale: ""}
+      property: {status: OPTIONAL, rationale: ""}
+      database: {status: OPTIONAL, rationale: ""}
+      conformance: {status: REQUIRED, rationale: ""}
+      e2e: {status: OPTIONAL, rationale: ""}
+      uat: {status: REQUIRED, rationale: ""}
+    assurance_level: A2
+    unverified: ["human migrate workflow in Java"]
+    links: {requirements: [R46], lean: [LEAN-AGENT-004], tla: [], code: [], tests: [], e2e: [], acceptance: []}
+
+  - id: INV-AGENT-005
+    name: idempotent_event_effect
+    statement: "The same event_id / idempotency_key produces at most one jodoo.job and one business effect; retries do not write twice."
+    classification: safety
+    severity: critical
+    scope: {entities: [jodoo.job, InboundReceipt], variables: [idempotencyKey, keys]}
+    assumptions:
+      - id: ASSUME-AGENT-005
+        statement: "Persisted deduplication keys are unique and checked inside the same transaction as the business effect."
+        owner: Jeffery (system owner)
+        holds_in_production: to be confirmed (R47/R49 Open)
+    methods:
+      architecture: {status: NOT_APPLICABLE, rationale: ""}
+      bdd: {status: REQUIRED, rationale: ""}
+      lean: {status: REQUIRED, rationale: "LEAN-AGENT-005 proves finite-list dedup preservation and idempotence"}
+      tla: {status: REQUIRED, rationale: "duplicate delivery under retries is out of Lean scope"}
+      tdd: {status: REQUIRED, rationale: ""}
+      property: {status: OPTIONAL, rationale: ""}
+      database: {status: REQUIRED, rationale: ""}
+      conformance: {status: REQUIRED, rationale: ""}
+      e2e: {status: OPTIONAL, rationale: ""}
+      uat: {status: REQUIRED, rationale: ""}
+    assurance_level: A2
+    unverified: ["database uniqueness constraint and transactional dedup in Java"]
+    links: {requirements: [R17, R47, R49], lean: [LEAN-AGENT-005], tla: [], code: [], tests: [], e2e: [], acceptance: []}
+
+  - id: INV-AGENT-006
+    name: no_self_trigger_cycle
+    statement: "Agent writes carry skip_agent_trigger and trigger depth is bounded by MAX_DEPTH=3; no objective can self-trigger an infinite event chain."
+    classification: safety
+    severity: critical
+    scope: {entities: [base.automation, WebhookEventSource, AgentTriggerListener], variables: [skipAgentTrigger, triggerDepth, maxDepth]}
+    assumptions:
+      - id: ASSUME-AGENT-006
+        statement: "Ordering is base.automation -> WebhookEventSource -> AgentTriggerListener with skip flags propagated and limits immutable."
+        owner: Jeffery (system owner)
+        holds_in_production: to be confirmed (R49 Open)
+    methods:
+      architecture: {status: NOT_APPLICABLE, rationale: ""}
+      bdd: {status: REQUIRED, rationale: ""}
+      lean: {status: REQUIRED, rationale: "LEAN-AGENT-006 proves skip-stability and depth bound"}
+      tla: {status: REQUIRED, rationale: "event-loop liveness/interleavings out of Lean scope"}
+      tdd: {status: REQUIRED, rationale: ""}
+      property: {status: OPTIONAL, rationale: ""}
+      database: {status: OPTIONAL, rationale: ""}
+      conformance: {status: REQUIRED, rationale: ""}
+      e2e: {status: OPTIONAL, rationale: ""}
+      uat: {status: REQUIRED, rationale: ""}
+    assurance_level: A2
+    unverified: ["skip flag propagation through production automation and webhook code"]
+    links: {requirements: [R29, R41, R49], lean: [LEAN-AGENT-006], tla: [], code: [], tests: [], e2e: [], acceptance: []}
+
+  - id: INV-AGENT-007
+    name: no_dangling_running
+    statement: "After any Exception/Error or transaction rollback, session state is in {error, awaiting_human, paused, done, rejected} (never running) and the durable transcript is preserved."
+    classification: safety
+    severity: critical
+    scope: {entities: [ai.agent.session, ai.agent.message], variables: [state, transcriptPreserved]}
+    assumptions:
+      - id: ASSUME-AGENT-007
+        statement: "Session/transcript writes are committed independently from the business Env transaction."
+        owner: Jeffery (system owner)
+        holds_in_production: to be confirmed (R46 breaking change not implemented)
+    methods:
+      architecture: {status: NOT_APPLICABLE, rationale: ""}
+      bdd: {status: REQUIRED, rationale: ""}
+      lean: {status: REQUIRED, rationale: "LEAN-AGENT-007 proves failure transition never running and preserves transcript"}
+      tla: {status: NOT_APPLICABLE, rationale: ""}
+      tdd: {status: REQUIRED, rationale: ""}
+      property: {status: OPTIONAL, rationale: ""}
+      database: {status: OPTIONAL, rationale: ""}
+      conformance: {status: REQUIRED, rationale: ""}
+      e2e: {status: OPTIONAL, rationale: ""}
+      uat: {status: REQUIRED, rationale: ""}
+    assurance_level: A2
+    unverified: ["independent transcript persistence and crash recovery in Java"]
+    links: {requirements: [R21, R46], lean: [LEAN-AGENT-007], tla: [], code: [], tests: [], e2e: [], acceptance: []}
+
+  - id: INV-AGENT-008
+    name: completion_requires_assertion
+    statement: "done is reachable only via a rule/constraint/trigger-history-derived completion assertion; model text alone never establishes completion."
+    classification: safety
+    severity: critical
+    scope: {entities: [ai.agent.session, R48 reasoner], variables: [state, completionAsserted, modelSaysDone]}
+    assumptions:
+      - id: ASSUME-AGENT-008
+        statement: "completionAsserted is derived from generation-scoped rules/evidence pointers, not from provider output."
+        owner: Jeffery (system owner)
+        holds_in_production: to be confirmed (R48 Open)
+    methods:
+      architecture: {status: NOT_APPLICABLE, rationale: ""}
+      bdd: {status: REQUIRED, rationale: ""}
+      lean: {status: REQUIRED, rationale: "LEAN-AGENT-008 proves modelSaysDone cannot force done"}
+      tla: {status: NOT_APPLICABLE, rationale: ""}
+      tdd: {status: REQUIRED, rationale: ""}
+      property: {status: OPTIONAL, rationale: ""}
+      database: {status: OPTIONAL, rationale: ""}
+      conformance: {status: REQUIRED, rationale: ""}
+      e2e: {status: OPTIONAL, rationale: ""}
+      uat: {status: REQUIRED, rationale: ""}
+    assurance_level: A2
+    unverified: ["R48 rule-derived assertion implementation"]
+    links: {requirements: [R48, R49], lean: [LEAN-AGENT-008], tla: [], code: [], tests: [], e2e: [], acceptance: []}
+
+  - id: INV-AGENT-009
+    name: sandbox_no_side_effects
+    statement: "simulate_change allows only pure tools and always rolls back, producing no persistent business write or external I/O."
+    classification: safety
+    severity: critical
+    scope: {entities: [R48 simulate_change, ToolRegistry], variables: [sandbox, pendingTool, state, transcriptPreserved]}
+    assumptions:
+      - id: ASSUME-AGENT-009
+        statement: "Tool purity classification is sound and the sandbox aborts on any non-pure tool request."
+        owner: Jeffery (system owner)
+        holds_in_production: to be confirmed (R48 Open)
+    methods:
+      architecture: {status: NOT_APPLICABLE, rationale: ""}
+      bdd: {status: REQUIRED, rationale: ""}
+      lean: {status: REQUIRED, rationale: "LEAN-AGENT-009 proves non-pure tool exclusion and rollback-only state"}
+      tla: {status: NOT_APPLICABLE, rationale: ""}
+      tdd: {status: REQUIRED, rationale: ""}
+      property: {status: OPTIONAL, rationale: ""}
+      database: {status: OPTIONAL, rationale: ""}
+      conformance: {status: REQUIRED, rationale: ""}
+      e2e: {status: OPTIONAL, rationale: ""}
+      uat: {status: REQUIRED, rationale: ""}
+    assurance_level: A2
+    unverified: ["soundness of production tool purity tagging", "Env rollback enforcement in Java"]
+    links: {requirements: [R48], lean: [LEAN-AGENT-009], tla: [], code: [], tests: [], e2e: [], acceptance: []}

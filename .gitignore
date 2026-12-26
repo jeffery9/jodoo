@@ -2,4 +2,6 @@
 /out-host/
 /out-test/
 .DS_Store
+/artifacts/.lake/
+/artifacts/lake-manifest.json
 !.dockerignore
