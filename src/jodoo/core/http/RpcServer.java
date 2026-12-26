@@ -698,6 +698,18 @@ public final class RpcServer {
                     args.size() > 0 ? str(args.get(0)) : str(kw.get("prompt")), aiConfig).toMap();
             case "ai_agent_inspect" -> AgentLoop.inspect(env,
                     args.size() > 0 ? ((Number) args.get(0)).intValue() : 0);
+            case "ai_agent_session_start" -> AgentService.startSession(env,
+                    args.size() > 0 ? str(args.get(0)) : str(kw.get("prompt")), aiConfig,
+                    str(kw.get("owner")), System.currentTimeMillis()).toMap();
+            case "ai_agent_session_advance" -> AgentService.advance(env,
+                    args.size() > 0 ? ((Number) args.get(0)).intValue() : 0, aiConfig,
+                    str(kw.get("owner")), System.currentTimeMillis()).toMap();
+            case "ai_agent_session_handoff" -> AgentService.handoff(env,
+                    args.size() > 0 ? ((Number) args.get(0)).intValue() : 0, aiConfig,
+                    args.size() > 1 ? str(args.get(1)) : str(kw.get("decision")),
+                    args.size() > 2 ? str(args.get(2)) : str(kw.get("content")));
+            case "ai_agent_session_inspect" -> AgentService.inspectSession(env,
+                    args.size() > 0 ? ((Number) args.get(0)).intValue() : 0);
             case "csv_import" -> CsvService.importCsv(env, model,
                     args.size() > 0 ? str(args.get(0)) : str(kw.get("content")),
                     args.size() > 1 && args.get(1) != null && !str(args.get(1)).isEmpty()

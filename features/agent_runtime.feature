@@ -54,15 +54,15 @@ Feature: Built-in LLM-agnostic agent runtime
     When contributions are published or the provider is resolved
     Then every attempt is rejected without changing the generation
 
-  Scenario: Contributed tool writes and the audit transcript roll back with the caller transaction
+  Scenario: Contributed tool writes roll back while the durable session and transcript persist
     Given a published addon AI tool that creates a partner and a caller Env with an open transaction
     When the agent run calls the tool and the caller rolls its transaction back
-    Then neither the business row nor the sudo-written audit transcript survives
+    Then the business row rolls back while the session, run and transcript persist with a rolled_back marker
 
   Scenario: A failing contributed tool stays a tool result so the surrounding transaction can commit
     Given a published addon AI tool that raises and a caller Env with an open transaction
     When the agent run calls the tool and the caller commits
-    Then the run ends done with an error tool result and a persisted transcript
+    Then the run pauses for human takeover with an error tool result and a persisted transcript
 
   Scenario: The AI API key appears only in the Authorization header
     Given a loopback chat completions endpoint and a configuration with an API key

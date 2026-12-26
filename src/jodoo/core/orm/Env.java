@@ -400,6 +400,8 @@ public final class Env implements Reader, CallContext {
     public void beginTransaction() { begin(); }
     public void commitTransaction() throws Exception { commit(); }
     public void rollbackTransaction() { rollback(); }
+    /** True when this Env has an open undo-log transaction that a rollback could discard. */
+    public boolean transactionActive() { return state.txDepth > 0; }
 
     /** Odoo-style SQL cursor sharing this Env's transaction when one is active. */
     @Override public Cursor cr() {

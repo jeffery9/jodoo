@@ -80,6 +80,34 @@ public final class AgentService {
         return AgentLoop.inspect(env, runId);
     }
 
+    /** R46: durable session service resolving the provider pinned on each session. */
+    public static AgentSessionService sessionService(ServerConfig config) {
+        return new AgentSessionService((env, session) ->
+                provider(env.reg, config, session.providerName()));
+    }
+
+    public static AgentSessionService.Session startSession(Env env, String prompt,
+                                                           ServerConfig config, String owner,
+                                                           long now) throws Exception {
+        return sessionService(config).create(env, prompt, config.aiMaxIterations(),
+                config.aiTimeoutMillis(), owner, now);
+    }
+
+    public static AgentSessionService.StepResult advance(Env env, int sessionId,
+                                                         ServerConfig config, String owner,
+                                                         long now) throws Exception {
+        return sessionService(config).advance(env, sessionId, owner, now, 30_000L);
+    }
+
+    public static Map<String, Object> handoff(Env env, int sessionId, ServerConfig config,
+                                              String decision, String content) throws Exception {
+        return sessionService(config).handoff(env, sessionId, decision, content);
+    }
+
+    public static Map<String, Object> inspectSession(Env env, int sessionId) {
+        return new AgentSessionService((e, s) -> null).inspect(env, sessionId);
+    }
+
     private static void requireEnabled(ServerConfig config) {
         if (config == null || !config.aiEnabled())
             throw new IllegalArgumentException("ai.enabled=false: agent runtime is disabled");

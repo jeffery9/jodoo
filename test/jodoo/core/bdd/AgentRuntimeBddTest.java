@@ -340,8 +340,8 @@ public class AgentRuntimeBddTest {
                 ModelProvider.text("done")));
     }
 
-    @Test("Given a published addon AI tool that creates a partner and a caller Env with an open transaction; when the agent run calls the tool and the caller rolls its transaction back; then neither the business row nor the sudo-written audit transcript survives")
-    public void contributedToolAndTranscriptRollBackWithCallerTransaction() throws Exception {
+    @Test("Given a published addon AI tool that creates a partner and a caller Env with an open transaction; when the agent run calls the tool and the caller rolls its transaction back; then business writes roll back while the durable session and transcript persist with a rolled_back marker")
+    public void contributedToolRollsBackWhileSessionAndTranscriptPersist() throws Exception {
         Runtime r = new Runtime();
         AiToolSpec writer = new AiToolSpec("create_partner", "Create one partner",
                 Map.of("type", "object", "properties", Map.of("name", Map.of("type", "string"))),
@@ -355,17 +355,25 @@ public class AgentRuntimeBddTest {
         env.beginTransaction();
         AgentLoop.Result result = AgentService.run(env, "Create Bob",
                 oneToolCall("create_partner", "{\"name\":\"Bob\"}"), 4, 5_000);
-        eq(result.status(), "done");
+        eq(result.status(), "awaiting_human");
         eq(r.store.ids("res.partner").size(), partners + 1);
         eq(r.store.ids(AgentDefs.RUN).size(), runs + 1);
         env.rollbackTransaction();
         eq(r.store.ids("res.partner").size(), partners);
-        eq(r.store.ids(AgentDefs.RUN).size(), runs);
-        eq(r.store.ids(AgentDefs.MESSAGE).size(), messages);
+        eq(r.store.ids(AgentDefs.RUN).size(), runs + 1);
+        isTrue(r.store.ids(AgentDefs.MESSAGE).size() > messages, "transcript survives business rollback");
+        Map<String, Object> runRow = r.store.get(AgentDefs.RUN, result.runId());
+        Object sid = runRow.get("session_id");
+        isTrue(sid instanceof Number, "run links a durable session");
+        Map<String, Object> sessionRow = r.store.get(AgentDefs.SESSION, ((Number) sid).intValue());
+        isTrue(Boolean.TRUE.equals(sessionRow.get("rolled_back")), "session carries rolled_back marker");
+        List<?> msgs = (List<?>) AgentService.inspect(env, result.runId()).get("messages");
+        isTrue(String.valueOf(((Map<?, ?>) msgs.get(0)).get("content")).contains("rolled_back"),
+                String.valueOf(msgs.get(0)));
         isTrue(new ToolRegistry(reg).names().contains("create_partner"));
     }
 
-    @Test("Given a published addon AI tool that raises and a caller Env with an open transaction; when the agent run calls the tool and the caller commits; then the run ends done with an error tool result and a persisted transcript")
+    @Test("Given a published addon AI tool that raises and a caller Env with an open transaction; when the agent run calls the tool and the caller commits; then the run pauses for human takeover with an error tool result and a persisted transcript")
     public void failingContributedToolKeepsCallerTransactionCommittable() throws Exception {
         Runtime r = new Runtime();
         AiToolSpec failing = new AiToolSpec("failing", "Always raises", Map.of(),
@@ -378,14 +386,14 @@ public class AgentRuntimeBddTest {
         AgentLoop.Result result = AgentService.run(env, "Probe",
                 oneToolCall("failing", "{}"), 4, 5_000);
         env.commitTransaction();
-        eq(result.status(), "done");
+        eq(result.status(), "awaiting_human");
         size(result.steps(), 1);
         eq(result.steps().get(0).get("tool"), "failing");
         isTrue(String.valueOf(result.steps().get(0).get("result")).contains("tool boom"),
                 String.valueOf(result.steps().get(0).get("result")));
-        eq(env.read(AgentDefs.RUN, result.runId(), "state"), "done");
+        eq(env.read(AgentDefs.RUN, result.runId(), "state"), "awaiting_human");
         List<?> msgs = (List<?>) AgentService.inspect(env, result.runId()).get("messages");
-        eq(msgs.size(), 4);
+        isTrue(msgs.size() >= 4, "transcript persisted");
         eq(env.read("res.partner", id, "name"), "Survivor");
         eq(r.store.ids("res.partner").size(), partners + 1);
     }
