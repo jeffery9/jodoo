@@ -329,6 +329,10 @@ public final class JodooServer implements WorkerRole {
                 String cookie = ex.getRequestHeaders().getFirst("Cookie");
                 String authorization = ex.getRequestHeaders().getFirst("Authorization");
                 if (path.startsWith("/webhook/")) {
+                    if (!config.webhooksEnabled()) {
+                        error(ex, responded, 404, "webhooks not enabled");
+                        return;
+                    }
                     if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
                         error(ex, responded, 405, "method not allowed");
                         return;

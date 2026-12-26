@@ -3,7 +3,9 @@ package jodoo.core.bdd;
 import com.sun.net.httpserver.HttpServer;
 import jodoo.core.bus.BusDefs;
 import jodoo.core.bus.BusService;
+import jodoo.core.config.JodooConfig;
 import jodoo.core.config.ServerConfig;
+import jodoo.host.WebhookComposition;
 import jodoo.core.http.ApiTokenService;
 import jodoo.core.http.JodooServer;
 import jodoo.core.http.RegistryPresets;
@@ -370,7 +372,8 @@ public class WebhookBddTest {
         rt.messages.addRouter((env, envelope) -> routed.add(envelope));
         RpcServer rpc = new RpcServer(rt.mgr, rt.store,
                 new ModuleManager(rt.mgr, rt.store), true, true, true);
-        JodooServer srv = new JodooServer(rpc, ServerConfig.defaults())
+        JodooServer srv = new JodooServer(rpc,
+                ServerConfig.builder().webhooksEnabled(true).build())
                 .withWebhookIngestor((id, body, signature, timestamp, nonce, authorization) -> {
                     DeliveryReceipt receipt = rt.hooks.ingest(rt.root, id, body,
                             signature, timestamp, nonce);
@@ -441,7 +444,7 @@ public class WebhookBddTest {
         RpcServer rpc = new RpcServer(rt.mgr, rt.store,
                 new ModuleManager(rt.mgr, rt.store), true, true, true);
         JodooServer srv = new JodooServer(rpc,
-                ServerConfig.builder().apiTokensEnabled(true).build())
+                ServerConfig.builder().apiTokensEnabled(true).webhooksEnabled(true).build())
                 .withWebhookIngestor((id, body, signature, timestamp, nonce, authorization) -> {
                     DeliveryReceipt receipt = rt.hooks.ingest(rt.root, id, body,
                             signature, timestamp, nonce);
@@ -672,5 +675,68 @@ public class WebhookBddTest {
                 String.valueOf(host.hooks.describe()));
         isFalse(String.valueOf(host.messages.receipts()).contains(SECRET),
                 String.valueOf(host.messages.receipts()));
+    }
+
+    @Test("Given a strict server.webhooksEnabled key and persisted signed endpoint records; when the host composition opt-in is applied and an ORM write and signed ingress occur; then persisted channels, event fan-out, replay-window ingress and default-off behavior are verified")
+    public void strictHostOptInComposesPersistedWebhooks() throws Exception {
+        isFalse(JodooConfig.defaults().server().webhooksEnabled(),
+                "webhooks must be disabled by default");
+        eq(JodooConfig.envKey("server.webhooksEnabled"), "JODOO_SERVER_WEBHOOKSENABLED");
+        eq(JodooConfig.KEYS.size(), 53);
+        eq(JodooConfig.defaults().toProperties().size(), 53);
+
+        rt.hooks.register(rt.root, endpoint("/a", SECRET, "orm.on_write", "res.partner", "sig-a", true));
+        Runtime host = new Runtime(rt.mgr, rt.store);
+        eq(host.hooks.describe().size(), 0);
+        WebhookComposition.Composition composed =
+                WebhookComposition.compose(host.mgr, host.store, "host-webhook-key");
+        eq(composed.hooks().describe().size(), 3);
+        isTrue(host.mgr.current().automationHook instanceof WebhookEventSource,
+                "the host must install the ORM event source");
+        isFalse(String.valueOf(composed.hooks().describe()).contains(SECRET),
+                String.valueOf(composed.hooks().describe()));
+
+        RpcServer rpc = new RpcServer(host.mgr, host.store,
+                new ModuleManager(host.mgr, host.store), true, true, true);
+        JodooServer off = new JodooServer(rpc, ServerConfig.defaults())
+                .withWebhookIngestor(composed.ingestor());
+        int offPort = off.start();
+        try {
+            HttpClient http = HttpClient.newHttpClient();
+            long now = Instant.now().getEpochSecond();
+            String body = Json.stringify(Map.of("id", "host-1", "body", "Host alert",
+                    "idempotency_key", "host-nonce"));
+            String signature = sign(now + ".host-nonce." + body, SECRET);
+            eq(postWebhook(http, "http://127.0.0.1:" + offPort + "/webhook/" + endpointA,
+                    body, signature, String.valueOf(now), "host-nonce").statusCode(), 404);
+
+            JodooServer on = new JodooServer(rpc,
+                    ServerConfig.builder().webhooksEnabled(true).build())
+                    .withWebhookIngestor(composed.ingestor());
+            int onPort = on.start();
+            try {
+                String url = "http://127.0.0.1:" + onPort + "/webhook/" + endpointA;
+                HttpResponse<String> ok = postWebhook(http, url, body, signature,
+                        String.valueOf(now), "host-nonce");
+                eq(ok.statusCode(), 200);
+                isTrue(ok.body().contains("RECEIVED"), ok.body());
+                eq(postWebhook(http, url, body, signature,
+                        String.valueOf(now), "host-nonce").statusCode(), 400);
+                isFalse(ok.body().contains(SECRET), ok.body());
+            } finally {
+                on.stop();
+            }
+        } finally {
+            off.stop();
+        }
+
+        int partner = host.root.create("res.partner", Map.of("name", "Ada"));
+        host.root.write("res.partner", List.of(partner), Map.of("email", "ada@host.test"));
+        size(receiver.bodies, 1);
+        isTrue(receiver.bodies.get(0).contains("orm.on_write"), receiver.bodies.get(0));
+        eq(receiver.signatures.get(0), sign(receiver.bodies.get(0), SECRET));
+        size(composed.hooks().describe(), 3);
+        isFalse(String.valueOf(composed.messages().receipts()).contains(SECRET),
+                String.valueOf(composed.messages().receipts()));
     }
 }

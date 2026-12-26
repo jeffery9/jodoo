@@ -77,3 +77,8 @@ Feature: Declarative webhook endpoints
     Given a bus-backed webhook event source with a bus.notification endpoint
     When a write emits a bus notification and neutralization or skip_automation is set
     Then only the authorized, non-neutralized write fans out and no secret or chatter body leaks
+
+  Scenario: A strict startup key composes persisted webhooks in the real host
+    Given a strict server.webhooksEnabled key and persisted signed endpoint records
+    When the host composition opt-in is applied and an ORM write and signed ingress occur
+    Then persisted channels, event fan-out, replay-window ingress and default-off behavior are verified

@@ -22,6 +22,8 @@ server.tlsKeystore =
 server.tlsKeystorePassword =
 # Opt-in R42 bearer-token authentication for /jsonrpc and /admin
 server.apiTokensEnabled = false
+# Opt-in R41 host composition of persisted webhook endpoints (requires JODOO_WEBHOOK_SECRET_KEY)
+server.webhooksEnabled = false
 
 # Opt-in Odoo-style realtime bus (bus.bus + WebSocket + /longpolling/poll)
 bus.enabled = false

@@ -11,6 +11,7 @@ import jodoo.core.db.DatabaseCatalog;
 import jodoo.core.http.DatabaseManager;
 import jodoo.core.ir.AclService;
 import jodoo.core.ir.AttachmentFilestore;
+import jodoo.core.message.WebhookEventSource;
 import jodoo.core.module.AddonPackage;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.store.ConnectionPool;
@@ -196,6 +197,16 @@ public final class JodooServerMain {
                         filestore)
                 : null;
         WorkerSupervisor supervisor = new WorkerSupervisor(config, manager, store, rpc, sync, databases);
+        WebhookComposition.Composition webhooks = null;
+        if (config.server().webhooksEnabled()) {
+            try {
+                webhooks = WebhookComposition.compose(manager, store, null);
+            } catch (Exception e) {
+                throw new IllegalStateException("cannot compose persisted webhooks", e);
+            }
+            if (supervisor.http() != null)
+                supervisor.http().withWebhookIngestor(webhooks.ingestor());
+        }
         if (reloadable != null && supervisor.http() != null)
             supervisor.http().withReloadable(reloadable);
         Runtime.getRuntime().addShutdownHook(new Thread(supervisor::stop, "jodoo-shutdown"));
@@ -217,6 +228,10 @@ public final class JodooServerMain {
             System.out.println("  http: http://" + config.server().host() + ":"
                     + supervisor.http().port()
                     + " (/web, /jsonrpc, /admin, /health, /health/live, /health/ready)");
+        }
+        if (webhooks != null) {
+            System.out.println("  webhooks: enabled (endpoints="
+                    + webhooks.hooks().describe().size() + ")");
         }
         System.out.println("  Press Ctrl+C or send SIGTERM to drain and stop.");
         System.out.flush();
@@ -247,10 +262,13 @@ public final class JodooServerMain {
                 : new DatabaseCatalog.Jdbc(new ConnectionPool(db.jdbcUrl(),
                         db.jdbcUser() == null ? "" : db.jdbcUser(),
                         db.jdbcPassword() == null ? "" : db.jdbcPassword(), poolConfig));
+        String webhookKey = config.server().webhooksEnabled()
+                ? WebhookComposition.keyMaterial(null) : null;
         return new DatabaseManager(catalog, db.filter(), db.pinned(), db.list(), db.maxDatabases(),
                 name -> {
                     if (db.pinned().equals(name))
-                        return new DatabaseManager.Holder(name, store, manager, modules, acl, rpc);
+                        return composeWebhooks(new DatabaseManager.Holder(
+                                name, store, manager, modules, acl, rpc), webhookKey);
                     Store dbStore = dbStore(name, db, poolConfig);
                     RegistryManager dbMgr = RegistryPresets.withResModels(WorkerDefs.defs());
                     new jodoo.core.meta.MetaAdmin(dbMgr, dbStore,
@@ -265,8 +283,23 @@ public final class JodooServerMain {
                     RpcServer dbRpc = new RpcServer(dbMgr, dbStore, dbModules, true, true, true,
                             null, dbAcl, dbWeb).withAi(config.server())
                             .withApiTokens(config.server().apiTokensEnabled());
-                    return new DatabaseManager.Holder(name, dbStore, dbMgr, dbModules, dbAcl, dbRpc);
+                    return composeWebhooks(new DatabaseManager.Holder(
+                            name, dbStore, dbMgr, dbModules, dbAcl, dbRpc), webhookKey);
                 }, c -> null, c -> null);
+    }
+
+    /** Composes the webhook event sources on one database view's isolated runtime. */
+    private static DatabaseManager.Holder composeWebhooks(DatabaseManager.Holder holder,
+                                                          String keyMaterial) {
+        if (keyMaterial == null) return holder;
+        try {
+            if (!(holder.manager().current().automationHook instanceof WebhookEventSource))
+                WebhookComposition.compose(holder.manager(), holder.store(), keyMaterial);
+        } catch (Exception e) {
+            throw new IllegalStateException("cannot compose webhooks for database "
+                    + holder.name(), e);
+        }
+        return holder;
     }
 
     private static AttachmentFilestore filestore(JodooConfig config) {

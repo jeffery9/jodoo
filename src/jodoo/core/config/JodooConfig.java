@@ -36,6 +36,7 @@ public final class JodooConfig {
             "server.permitWaitMillis", "server.requestTimeoutMillis", "server.drainTimeoutMillis",
             "server.maxBodyBytes", "server.workers", "server.directDispatch", "server.httpEnabled",
             "server.authMode", "server.sessionTimeoutMillis", "server.tlsEnabled", "server.apiTokensEnabled",
+            "server.webhooksEnabled",
             "server.tlsKeystore", "server.tlsKeystorePassword",
             "bus.enabled", "bus.port", "bus.maxConnections", "bus.maxFrameBytes",
             "bus.pingIntervalMillis", "bus.longPollTimeoutMillis",
@@ -144,6 +145,7 @@ public final class JodooConfig {
         p.setProperty("server.sessionTimeoutMillis", String.valueOf(server.sessionTimeoutMillis()));
         p.setProperty("server.tlsEnabled", String.valueOf(server.tlsEnabled()));
         p.setProperty("server.apiTokensEnabled", String.valueOf(server.apiTokensEnabled()));
+        p.setProperty("server.webhooksEnabled", String.valueOf(server.webhooksEnabled()));
         p.setProperty("server.tlsKeystore", server.tlsKeystore());
         p.setProperty("server.tlsKeystorePassword", server.tlsKeystorePassword());
         p.setProperty("bus.enabled", String.valueOf(server.busEnabled()));
@@ -238,6 +240,7 @@ public final class JodooConfig {
                 .sessionTimeoutMillis(longVal(merged, "server.sessionTimeoutMillis"))
                 .tlsEnabled(boolVal(merged, "server.tlsEnabled"))
                 .apiTokensEnabled(boolVal(merged, "server.apiTokensEnabled"))
+                .webhooksEnabled(boolVal(merged, "server.webhooksEnabled"))
                 .tlsKeystore(str(merged, "server.tlsKeystore"))
                 .tlsKeystorePassword(str(merged, "server.tlsKeystorePassword"))
                 .busEnabled(boolVal(merged, "bus.enabled"))
