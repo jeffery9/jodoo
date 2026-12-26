@@ -70,6 +70,7 @@ public class WebhookBddTest {
         final HttpServer http;
         final List<String> bodies = new ArrayList<>();
         final List<String> signatures = new ArrayList<>();
+        final List<String> signedBodies = new ArrayList<>();
         final List<String> signatureIds = new ArrayList<>();
         final AtomicInteger retryCalls = new AtomicInteger();
         final AtomicInteger retryFailures = new AtomicInteger();
@@ -77,7 +78,9 @@ public class WebhookBddTest {
         Receiver() throws Exception {
             http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             http.createContext("/a", ex -> {
-                bodies.add(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                bodies.add(body);
+                signedBodies.add(body);
                 signatures.add(String.valueOf(ex.getRequestHeaders().getFirst("X-Jodoo-Signature")));
                 signatureIds.add(String.valueOf(ex.getRequestHeaders().getFirst("X-Jodoo-Signature-Id")));
                 ex.sendResponseHeaders(200, -1);
@@ -454,6 +457,46 @@ public class WebhookBddTest {
             Neutralization.setConfigOverride(null);
             srv.stop();
         }
+    }
+
+    @Test("Given a signed endpoint with a declared scope; when its secret is rotated and events fire with matching and mismatching scopes; then only the new secret signs deliveries and verifies ingress, and only the matching scope fans out")
+    public void endpointSecretRotationAndScopeConstrainFanOut() throws Exception {
+        Map<String, Object> scoped = endpoint("/b", "webhook-secret-scope",
+                "order.confirmed", null, null, true);
+        scoped.put("scope", "orders");
+        rt.hooks.register(rt.root, scoped);
+        size(rt.hooks.fire(rt.root, "order.confirmed", "sale.order", "A", "B",
+                "evt-scope-1", "orders"), 3);
+        size(rt.hooks.fire(rt.root, "order.confirmed", "sale.order", "A", "B",
+                "evt-scope-2", null), 2);
+        size(rt.hooks.fire(rt.root, "order.confirmed", "sale.order", "A", "B",
+                "evt-scope-3", "billing"), 2);
+        throwsOf(IllegalArgumentException.class,
+                () -> rt.hooks.fire(rt.root, "order.confirmed", "sale.order", "A", "B",
+                        "evt-scope-4", "orders; DROP TABLE"));
+
+        String rotated = "webhook-secret-rotated";
+        isTrue(rt.hooks.rotate(rt.root, endpointA, rotated), "endpoint A was registered");
+        throwsOf(IllegalArgumentException.class,
+                () -> rt.hooks.rotate(rt.root, endpointA, ""));
+        eq(rt.root.read(WebhookDefs.ENDPOINT, endpointA, "secret"), rotated);
+        size(rt.hooks.fire(rt.root, "order.confirmed", "sale.order", "A", "B",
+                "evt-rotated", null), 2);
+        String lastSignature = receiver.signatures.get(receiver.signatures.size() - 1);
+        eq(lastSignature, sign(receiver.signedBodies.get(receiver.signedBodies.size() - 1), rotated));
+        isFalse(String.valueOf(rt.hooks.describe()).contains(rotated),
+                String.valueOf(rt.hooks.describe()));
+
+        long now = Instant.now().getEpochSecond();
+        String body = Json.stringify(Map.of("id", "rot-1", "from", "agent",
+                "body", "Rotated", "idempotency_key", "rot-nonce"));
+        throwsOf(IllegalArgumentException.class,
+                () -> rt.hooks.ingest(rt.root, endpointA, body,
+                        sign(now + ".rot-nonce." + body, SECRET), now, "rot-nonce"));
+        eq(rt.hooks.ingest(rt.root, endpointA, body,
+                sign(now + ".rot-nonce." + body, rotated), now, "rot-nonce").status(),
+                DeliveryReceipt.Status.RECEIVED);
+        eq(rt.hooks.rotate(rt.root, 999, "another-secret"), Boolean.FALSE);
     }
 
     @Test("Given an endpoint registry with access control attached; when a restricted user registers an endpoint or fires an event; then both operations are denied without creating endpoint or delivery rows")

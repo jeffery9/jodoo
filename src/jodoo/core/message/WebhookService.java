@@ -108,10 +108,19 @@ public final class WebhookService {
     public synchronized List<DeliveryReceipt> fire(Env env, String event, String model,
                                                    String subject, String body,
                                                    String idempotencyKey) throws Exception {
+        return fire(env, event, model, subject, body, idempotencyKey, null);
+    }
+
+    /** Scope-bound variant: an endpoint that declares a scope only fires on an exact match. */
+    public synchronized List<DeliveryReceipt> fire(Env env, String event, String model,
+                                                   String subject, String body,
+                                                   String idempotencyKey,
+                                                   String scope) throws Exception {
         if (env == null || event == null || !SAFE_ID.matcher(event).matches()
                 || idempotencyKey == null || idempotencyKey.isBlank()
-                || idempotencyKey.length() > 512)
-            throw new IllegalArgumentException("invalid webhook event or idempotency key");
+                || idempotencyKey.length() > 512
+                || (scope != null && !SAFE_ID.matcher(scope).matches()))
+            throw new IllegalArgumentException("invalid webhook event, scope or idempotency key");
         Neutralization.assertEgressAllowed(env, "message.webhook");
         List<DeliveryReceipt> out = new ArrayList<>();
         for (Map<String, Object> row : env.searchRead(WebhookDefs.ENDPOINT, List.of(), List.of())) {
@@ -119,6 +128,8 @@ public final class WebhookService {
             if (!event.equals(row.get("event"))) continue;
             String filter = text(row.get("model_name"));
             if (filter != null && !filter.equals(model)) continue;
+            String endpointScope = text(row.get("scope"));
+            if (endpointScope != null && !endpointScope.equals(scope)) continue;
             String channelId = "webhook." + n.intValue();
             if (!channels.containsKey(channelId)) continue;
             int maxAttempts = number(row.get("max_attempts"), 3, 1, 5);
@@ -149,6 +160,28 @@ public final class WebhookService {
             if (last != null) out.add(last);
         }
         return List.copyOf(out);
+    }
+
+    /** Replaces an endpoint's signing secret and its channel; false for an unknown endpoint. */
+    public synchronized boolean rotate(Env env, int id, String newSecret) throws Exception {
+        if (env == null || id <= 0) return false;
+        if (newSecret == null || newSecret.isBlank() || newSecret.length() > 256)
+            throw new IllegalArgumentException("webhook secret is required");
+        Map<String, Object> row = first(env, WebhookDefs.ENDPOINT, id);
+        if (row == null) return false;
+        String url = text(row.get("url"));
+        validateEndpoint(url);
+        String channelId = "webhook." + id;
+        String signatureId = text(row.get("signature_id"));
+        HttpGatewayChannel channel = new HttpGatewayChannel(channelId, "webhook", url,
+                newSecret, null, signatureId == null ? Map.of()
+                        : Map.of("X-Jodoo-Signature-Id", signatureId), 2_000);
+        env.write(WebhookDefs.ENDPOINT, List.of(id), Map.of("secret", newSecret));
+        messages.unregister(channelId);
+        messages.register(channel);
+        channels.put(channelId, channel);
+        secrets.put(channelId, newSecret);
+        return true;
     }
 
     /** Verifies a replay-windowed, signed inbound webhook and routes it once. */

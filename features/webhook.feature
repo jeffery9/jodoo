@@ -47,6 +47,11 @@ Feature: Declarative webhook endpoints
     When the same signed request is posted without, with a forged and with a valid bearer token
     Then only the valid token reaches the ingestor and neutralization still blocks it beforehand
 
+  Scenario: Endpoint secrets rotate and endpoint scopes constrain fan-out
+    Given a signed endpoint with a declared scope
+    When its secret is rotated and events fire with matching and mismatching scopes
+    Then only the new secret signs deliveries and verifies ingress, and only the matching scope fans out
+
   Scenario: Webhook writes follow the caller's ACL
     Given an endpoint registry with access control attached
     When a restricted user registers an endpoint or fires an event
