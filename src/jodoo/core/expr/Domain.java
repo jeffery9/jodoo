@@ -359,10 +359,12 @@ public final class Domain {
     /**
      * Extracts a bounded DNF of AND branches from a prefix domain (AND/OR/NOT) for
      * parameterised SQL candidate pushdown. Only stored local fields with scalar
-     * expected values are converted; NOT, dot paths, hierarchy operators and
+     * expected values are converted; NOT, dot paths, {@code parent_of} and
      * unsupported leaves widen the candidate set by setting {@code exact=false},
-     * as does exceeding the branch budget. Invalid domains return {@code null} so
-     * the caller's normal {@link #compile} reports the error.
+     * as does exceeding the branch budget. {@code child_of} over a materialized
+     * {@code parent_path} narrows through bound prefix anchors but stays inexact.
+     * Invalid domains return {@code null} so the caller's normal {@link #compile}
+     * reports the error.
      */
     public static Store.CandidateSpec candidateSpec(Reader env, String model, List<Object> tokens) {
         if (tokens == null || tokens.isEmpty())
@@ -461,10 +463,55 @@ public final class Domain {
         if (!(head instanceof Collection<?> leaf) || leaf.size() != 3)
             throw new IllegalArgumentException("invalid domain term: " + head);
         Object[] arr = leaf.toArray();
+        List<List<Store.Leaf>> hierarchy = hierarchyCandidate(env, model,
+                String.valueOf(arr[1]), arr[2]);
+        if (hierarchy != null) return new SpecRes(hierarchy, false, pos + 1);
         Store.Leaf converted = candidateLeaf(env, model,
                 String.valueOf(arr[0]), String.valueOf(arr[1]), arr[2]);
         return new SpecRes(converted == null ? WIDEN : List.of(List.of(converted)),
                 converted != null && converted.exact(), pos + 1);
+    }
+
+    /**
+     * Candidate branches for {@code child_of} over a materialized {@code parent_path}.
+     * Every live root contributes its own path as a bound prefix anchor, and a root
+     * row matches its own anchor, so the prefix disjunction narrows exactly like
+     * {@link #hierarchy}. Returns {@code null} (widening) when the hierarchy is not
+     * materialized, a root is missing or carries no usable path, the anchor budget
+     * is exceeded, or the operator is {@code parent_of}. Leaves are never exact, so
+     * LIMIT/OFFSET is never pushed and exact evaluation still enforces ACL.
+     */
+    private static List<List<Store.Leaf>> hierarchyCandidate(Reader env, String model,
+                                                             String op, Object expected) {
+        if (!"child_of".equals(op)) return null;
+        Model m = env.model(model);
+        if (m == null) return null;
+        FieldDef path = m.fields.get("parent_path");
+        FieldDef parent = m.fields.get("parent_id");
+        if (path == null || path.type != FieldType.CHAR || m.proxyOf("parent_path") != null
+                || (path.compute != null && !path.store)) return null;
+        if (parent == null || parent.type != FieldType.MANY2ONE
+                || !model.equals(parent.comodel)) return null;
+        List<Integer> roots = new ArrayList<>();
+        for (Object v : asList(expected)) {
+            if (v == null) continue;
+            int id;
+            try { id = (int) Values.num(v); } catch (RuntimeException e) { return null; }
+            if (!roots.contains(id)) roots.add(id);
+        }
+        if (roots.isEmpty() || roots.size() > MAX_CANDIDATE_BRANCHES) return null;
+        List<List<Store.Leaf>> branches = new ArrayList<>();
+        try {
+            for (int root : roots) {
+                Object raw = env.read(model, root, "parent_path");
+                String anchor = raw == null ? "" : String.valueOf(raw);
+                if (anchor.isBlank() || anchor.length() > 512) return null;
+                branches.add(List.of(new Store.Leaf("parent_path", "startswith", anchor, false)));
+            }
+        } catch (RuntimeException e) {
+            return null;
+        }
+        return branches;
     }
 
     private static final int MAX_DOT_HOPS = 3;

@@ -3,7 +3,10 @@ package jodoo.core.bdd;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.ir.AclDefs;
 import jodoo.core.ir.AclService;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.FieldType;
 import jodoo.core.meta.MetaAdmin;
+import jodoo.core.meta.ModelDef;
 import jodoo.core.orm.EnvRecordOps;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.orm.Env;
@@ -447,6 +450,72 @@ public class JdbcPushdownBddTest {
                     db.calls().stream().noneMatch(c ->
                             c.sql().startsWith("SELECT COUNT(*) FROM jodoo_record"))
                             && !candidates(db).isEmpty());
+        }
+    }
+
+    @Test("Given a JDBC store with a self-referential hierarchy carrying a materialized parent_path; when I search with single-root, multi-root and conjoined child_of domains; then the candidate SQL contains bound parent_path prefix LIKE predicates with ESCAPE, no whole-model row scan is executed, no LIMIT clause is pushed, the results match an in-memory store, and parent_of domains keep widening without a prefix predicate")
+    public void childOfParentPathPrefixPushdown() throws Exception {
+        List<ModelDef> defs = new ArrayList<>(Fixtures.baseModels());
+        defs.add(ModelDef.define("dyn", "t.node")
+                .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("parent_id", FieldType.MANY2ONE).comodel("t.node").build())
+                .field(FieldDef.of("parent_path", FieldType.CHAR).build())
+                .build());
+        RegistryManager mgr = new RegistryManager(defs);
+        String url = FakeJdbc.url("pushdown-child-of");
+        FakeJdbc.Database db = FakeJdbc.db(url);
+        try (ConnectionPool pool = new ConnectionPool(url, "", "",
+                PoolConfig.builder().minIdle(1).maxSize(3).evictionPeriodMs(0).build())) {
+            Env mem = Env.bootstrap(mgr.current(), new MemoryStore());
+            Env jdbc = Env.bootstrap(mgr.current(), new JdbcStore(pool));
+            for (Env e : List.of(mem, jdbc)) {
+                int root = e.create("t.node", Map.of("name", "Root"));
+                int a = e.create("t.node", Map.of("name", "A", "parent_id", root));
+                int b = e.create("t.node", Map.of("name", "B", "parent_id", a));
+                e.create("t.node", Map.of("name", "C", "parent_id", b));
+                e.create("t.node", Map.of("name", "Other"));
+            }
+
+            List<List<Object>> domains = List.of(
+                    List.of(List.of("parent_id", "child_of", 1)),
+                    List.of(List.of("parent_id", "child_of", List.of(1, 3))),
+                    List.of("&", List.of("parent_id", "child_of", 1),
+                            List.of("name", "!=", "B")));
+            for (List<Object> domain : domains) {
+                db.calls().clear();
+                eq("child_of search matches memory " + domain,
+                        mem.search("t.node", domain), jdbc.search("t.node", domain));
+                List<FakeJdbc.SqlCall> queries = candidates(db);
+                size("one candidate query per child_of search", queries, 1);
+                String sql = queries.get(0).sql();
+                isTrue("bound parent_path prefix predicate",
+                        sql.contains("data::jsonb ->> ?") && sql.contains("LIKE ? ESCAPE '!'"));
+                isTrue("anchor stays a bound parameter",
+                        queries.get(0).params().contains("parent_path") && !sql.contains("1/"));
+                isTrue("no LIMIT on a hierarchy candidate query", !sql.contains("LIMIT ?"));
+                isTrue("no whole-model row scan", db.calls().stream().noneMatch(c ->
+                        c.sql().startsWith(
+                                "SELECT id, data FROM jodoo_record WHERE model=? ORDER BY id")));
+            }
+
+            List<Object> hostile = List.of(List.of("parent_id", "child_of", 1));
+            for (Env e : List.of(mem, jdbc))
+                e.write("t.node", List.of(1), Map.of("parent_path", "1/!%_x/"));
+            db.calls().clear();
+            eq("hostile anchor matches memory",
+                    mem.search("t.node", hostile), jdbc.search("t.node", hostile));
+            List<FakeJdbc.SqlCall> hostileQueries = candidates(db);
+            size("one candidate query for a hostile anchor", hostileQueries, 1);
+            isTrue("anchor wildcards are escaped and bound",
+                    hostileQueries.get(0).params().contains("1/!!!%!_x/%")
+                            && !hostileQueries.get(0).sql().contains("1/!%_x/"));
+
+            List<Object> widening = List.of(List.of("parent_id", "parent_of", 4));
+            db.calls().clear();
+            eq("parent_of still matches memory",
+                    mem.search("t.node", widening), jdbc.search("t.node", widening));
+            isTrue("parent_of widens without a prefix predicate",
+                    candidates(db).stream().noneMatch(c -> c.sql().contains("LIKE ? ESCAPE '!'")));
         }
     }
 }

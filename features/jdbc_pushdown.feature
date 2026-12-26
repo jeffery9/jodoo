@@ -72,3 +72,12 @@ Feature: JDBC prefix-domain query pushdown
     And no LIMIT clause is pushed for dot-path ordering
     And no whole-model row scan is executed
     And the results match an in-memory store
+
+  Scenario: child_of over a materialized parent_path uses bound prefix candidate SQL
+    Given a JDBC store with a self-referential hierarchy carrying a materialized parent_path
+    When I search with single-root, multi-root and conjoined child_of domains
+    Then the candidate SQL contains bound parent_path prefix LIKE predicates with ESCAPE
+    And no whole-model row scan is executed and no LIMIT clause is pushed
+    And the results match an in-memory store
+    And a hostile anchor containing LIKE wildcards stays escaped and bound
+    And parent_of domains keep widening without a prefix predicate

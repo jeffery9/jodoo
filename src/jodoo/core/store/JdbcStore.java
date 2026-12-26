@@ -779,6 +779,24 @@ public final class JdbcStore implements Store {
             return new PredicateSql("((" + col + " -> ?) IS NOT NULL AND ("
                     + expr + " " + op + " ?))", params);
         }
+        if ("startswith".equals(op)) {
+            if (!(expected instanceof CharSequence raw)) return null;
+            String anchor = raw.toString();
+            if (anchor.isEmpty() || anchor.length() > 512) return null;
+            StringBuilder sqlPattern = new StringBuilder();
+            for (int i = 0; i < anchor.length(); i++) {
+                char c = anchor.charAt(i);
+                if (c == '!') sqlPattern.append("!!");
+                else if (c == '%') sqlPattern.append("!%");
+                else if (c == '_') sqlPattern.append("!_");
+                else sqlPattern.append(c);
+            }
+            sqlPattern.append('%');
+            List<Object> params = new ArrayList<>();
+            params.add(field);
+            params.add(sqlPattern.toString());
+            return new PredicateSql(col + " ->> ? LIKE ? ESCAPE '!'", params);
+        }
         if ("like".equals(op) || "ilike".equals(op)
                 || "not like".equals(op) || "not ilike".equals(op)) {
             if (!(expected instanceof CharSequence raw)) return null;
