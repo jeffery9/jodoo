@@ -1,5 +1,7 @@
 package jodoo.host;
 
+import jodoo.core.agent.AgentMessageRouter;
+import jodoo.core.config.ServerConfig;
 import jodoo.core.http.RpcServer;
 import jodoo.core.http.WebhookIngestor;
 import jodoo.core.message.DeliveryReceipt;
@@ -52,6 +54,13 @@ public final class WebhookComposition {
     /** Installs persisted endpoints and the ORM / bus event sources on one runtime. */
     public static Composition compose(RegistryManager manager, Store store,
                                       String configuredKeyMaterial) throws Exception {
+        return compose(manager, store, configuredKeyMaterial, null);
+    }
+
+    /** Composes webhooks and, when ai.enabled, the R47 internal agent message router. */
+    public static Composition compose(RegistryManager manager, Store store,
+                                      String configuredKeyMaterial, ServerConfig serverConfig)
+            throws Exception {
         if (manager == null || store == null)
             throw new IllegalArgumentException("manager and store are required");
         String material = keyMaterial(configuredKeyMaterial);
@@ -62,6 +71,8 @@ public final class WebhookComposition {
             if (manager.current().model(def.name) == null) manager.addModel(def);
 
         MessageService messages = new MessageService(0, 0);
+        if (serverConfig != null && serverConfig.aiEnabled())
+            messages.addRouter(new AgentMessageRouter(serverConfig));
         WebhookService hooks = new WebhookService(messages);
         Env root = new Env(manager.current(), store);
         hooks.restore(root);

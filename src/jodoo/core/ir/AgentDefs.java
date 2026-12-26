@@ -15,6 +15,7 @@ public final class AgentDefs {
     public static final String RUN = "ai.agent.run";
     public static final String MESSAGE = "ai.agent.message";
     public static final String SESSION = "ai.agent.session";
+    public static final String DEAD_LETTER = "ai.agent.dead_letter";
 
     private AgentDefs() {}
 
@@ -30,6 +31,7 @@ public final class AgentDefs {
                         .field(FieldDef.of("run_id", FieldType.MANY2ONE)
                                 .comodel(RUN).ondelete("set_null").build())
                         .field(FieldDef.of("uid", FieldType.INTEGER).defaultValue(0).build())
+                        .field(FieldDef.of("on_behalf_of_uid", FieldType.INTEGER).defaultValue(0).build())
                         .field(FieldDef.of("generation", FieldType.INTEGER).defaultValue(0).build())
                         .field(FieldDef.of("role", FieldType.CHAR).build())
                         .field(FieldDef.of("envelope_id", FieldType.CHAR).build())
@@ -61,6 +63,8 @@ public final class AgentDefs {
                         .field(FieldDef.of("provider", FieldType.CHAR).build())
                         .field(FieldDef.of("iterations", FieldType.INTEGER).defaultValue(0).build())
                         .field(FieldDef.of("uid", FieldType.INTEGER).defaultValue(0).build())
+                        .field(FieldDef.of("agent", FieldType.CHAR).build())
+                        .field(FieldDef.of("envelope_id", FieldType.CHAR).build())
                         .field(FieldDef.of("session_id", FieldType.MANY2ONE)
                                 .comodel(SESSION).ondelete("set_null").build())
                         .build(),
@@ -76,6 +80,15 @@ public final class AgentDefs {
                         .field(FieldDef.of("tool_name", FieldType.CHAR).build())
                         .field(FieldDef.of("tool_call_id", FieldType.CHAR).build())
                         .field(FieldDef.of("sequence", FieldType.INTEGER).defaultValue(0).build())
+                        .build(),
+                ModelDef.define("base", DEAD_LETTER)
+                        .recName("envelope_id")
+                        .field(FieldDef.of("envelope_id", FieldType.CHAR).required(true).build())
+                        .field(FieldDef.of("channel", FieldType.CHAR).build())
+                        .field(FieldDef.of("sender", FieldType.CHAR).build())
+                        .field(FieldDef.of("reason", FieldType.CHAR).required(true).build())
+                        .field(FieldDef.of("body", FieldType.TEXT).build())
+                        .field(FieldDef.of("generation", FieldType.INTEGER).defaultValue(0).build())
                         .build());
     }
 }

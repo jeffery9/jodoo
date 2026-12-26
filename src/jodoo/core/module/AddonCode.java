@@ -1,5 +1,6 @@
 package jodoo.core.module;
 
+import jodoo.core.meta.AiAgentSpec;
 import jodoo.core.meta.AiProviderSpec;
 import jodoo.core.meta.AiToolSpec;
 import jodoo.core.meta.Call;
@@ -57,6 +58,9 @@ public interface AddonCode extends ModuleHook {
 
     /** AI model-provider factories contributed by this addon, in declaration order. */
     default List<AiProviderSpec> aiProviders() { return List.of(); }
+
+    /** R47 internal agent roles published with this generation. */
+    default List<AiAgentSpec> aiRoles() { return List.of(); }
 
     /** One Java-defined model contribution: typed fields and optional rec_name. */
     record ModelSpec(String name, String recName, List<FieldDef> fields,

@@ -85,25 +85,40 @@ public final class AgentSessionService {
 
     private final ProviderResolver resolver;
     private final Predicate<String> approvalRequired;
+    private final Set<String> allowedTools;
 
     public AgentSessionService(ProviderResolver resolver) {
-        this(resolver, name -> !READ_ONLY_TOOLS.contains(name));
+        this(resolver, name -> !READ_ONLY_TOOLS.contains(name), null);
     }
 
-    private AgentSessionService(ProviderResolver resolver, Predicate<String> approvalRequired) {
+    private AgentSessionService(ProviderResolver resolver, Predicate<String> approvalRequired,
+                                Set<String> allowedTools) {
         if (resolver == null) throw new IllegalArgumentException("provider resolver is required");
         this.resolver = resolver;
         this.approvalRequired = approvalRequired;
+        this.allowedTools = allowedTools;
     }
 
     public AgentSessionService withApprovalTools(Set<String> tools) {
         Set<String> copy = tools == null ? Set.of() : Set.copyOf(tools);
-        return new AgentSessionService(resolver, copy::contains);
+        return new AgentSessionService(resolver, copy::contains, allowedTools);
+    }
+
+    /** Restricts every tool registry created by this service to the declared role subset. */
+    public AgentSessionService withAllowedTools(Set<String> tools) {
+        Set<String> copy = tools == null || tools.isEmpty() ? null : Set.copyOf(tools);
+        return new AgentSessionService(resolver, approvalRequired, copy);
     }
 
     /** Creates a durable session and its linked ai.agent.run, claiming the initial lease. */
     public Session create(Env env, String prompt, int maxIterations, long timeoutMillis,
                           String owner, long now) throws Exception {
+        return create(env, prompt, maxIterations, timeoutMillis, owner, now, Map.of());
+    }
+
+    /** Creates a durable session carrying R47 role / envelope / delegation attributes. */
+    public Session create(Env env, String prompt, int maxIterations, long timeoutMillis,
+                          String owner, long now, Map<String, Object> attributes) throws Exception {
         if (env == null) throw new IllegalArgumentException("env is required");
         if (prompt == null || prompt.isBlank()) throw new IllegalArgumentException("prompt is required");
         if (maxIterations < 1 || maxIterations > 64)
@@ -123,6 +138,10 @@ public final class AgentSessionService {
         vals.put("lease_epoch", 1);
         vals.put("lease_until", now + DEFAULT_LEASE_MILLIS);
         vals.put("rolled_back", env.transactionActive());
+        Map<String, Object> attrs = attributes == null ? Map.of() : attributes;
+        for (String key : List.of("role", "envelope_id", "correlation_id"))
+            if (attrs.get(key) != null) vals.put(key, bounded(String.valueOf(attrs.get(key))));
+        if (attrs.get("on_behalf_of_uid") instanceof Number n) vals.put("on_behalf_of_uid", n.intValue());
         int sessionId = sys.create(AgentDefs.SESSION, vals);
         Session provisional = get(sys, sessionId);
         try {
@@ -133,9 +152,15 @@ public final class AgentSessionService {
         } catch (RuntimeException ignored) {
             // Resolver may be unavailable at creation; step resolves it when needed.
         }
-        int runId = sys.create(AgentDefs.RUN, Map.of(
-                "state", "running", "prompt", prompt, "uid", env.uid,
-                "provider", "ModelProvider", "session_id", sessionId));
+        Map<String, Object> runVals = new LinkedHashMap<>();
+        runVals.put("state", "running");
+        runVals.put("prompt", prompt);
+        runVals.put("uid", env.uid);
+        runVals.put("provider", "ModelProvider");
+        runVals.put("session_id", sessionId);
+        for (String key : List.of("agent", "envelope_id"))
+            if (attrs.get(key) != null) runVals.put(key, bounded(String.valueOf(attrs.get(key))));
+        int runId = sys.create(AgentDefs.RUN, runVals);
         sys.write(AgentDefs.SESSION, List.of(sessionId), Map.of("run_id", runId));
         int seq = 0;
         if (env.transactionActive())
@@ -239,7 +264,7 @@ public final class AgentSessionService {
         }
         if (provider == null)
             return failStep(sys, sessionId, s, new IllegalStateException("provider unavailable"), nextSequence(sys, sessionId));
-        ToolRegistry tools = new ToolRegistry(env.reg);
+        ToolRegistry tools = toolsFor(env.reg);
         int seq = nextSequence(sys, sessionId);
         int iterations = s.iterationCount();
         int context = s.contextBudgetUsed();
@@ -337,6 +362,21 @@ public final class AgentSessionService {
         syncRun(sys, sessionId, "paused", s.output(), vals.get("error"));
     }
 
+    /** Transitions a failed ingress run to human takeover without exposing raw error text. */
+    public void pauseForHuman(Env env, int sessionId, String reason) throws Exception {
+        Env sys = system(env);
+        Session s = get(sys, sessionId);
+        if (s == null || "done".equals(s.state()) || "rejected".equals(s.state())
+                || "timeout".equals(s.state()) || "max_iterations".equals(s.state())) return;
+        Map<String, Object> vals = new LinkedHashMap<>();
+        vals.put("state", "awaiting_human");
+        vals.put("error", reason == null ? "awaiting human handoff" : reason);
+        vals.put("lease_owner", null);
+        vals.put("lease_until", 0);
+        sys.write(AgentDefs.SESSION, List.of(sessionId), vals);
+        syncRun(sys, sessionId, "awaiting_human", s.output(), vals.get("error"));
+    }
+
     /**
      * Human takeover: approve / revise / reject a pending call or migrate a generation-pinned
      * session. Re-checks owner uid, ACL and neutralization, and audits the decision with actor uid.
@@ -369,7 +409,7 @@ public final class AgentSessionService {
                 throw new IllegalArgumentException("session generation unchanged");
             Map<String, Object> pending = s.pendingToolCall();
             if (pending != null) {
-                if (!new ToolRegistry(env.reg).names().contains(str(pending.get("name"))))
+                if (!toolsFor(env.reg).names().contains(str(pending.get("name"))))
                     throw new IllegalArgumentException("pending tool unavailable in new generation: "
                             + pending.get("name"));
                 pending.put("approved", true);
@@ -578,6 +618,10 @@ public final class AgentSessionService {
         Map<String, Object> vals = new LinkedHashMap<>();
         vals.put("pending_tool_call", null);
         return vals;
+    }
+
+    private ToolRegistry toolsFor(jodoo.core.meta.Registry reg) {
+        return allowedTools == null ? new ToolRegistry(reg) : new ToolRegistry(reg, allowedTools);
     }
 
     private static Env system(Env env) {

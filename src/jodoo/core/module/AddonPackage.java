@@ -1,6 +1,7 @@
 package jodoo.core.module;
 
 import jodoo.core.store.Json;
+import jodoo.core.meta.AiAgentSpec;
 import jodoo.core.meta.AiContributions;
 import jodoo.core.meta.AiProviderSpec;
 import jodoo.core.meta.AiToolSpec;
@@ -539,15 +540,24 @@ public final class AddonPackage {
         return out;
     }
 
+    /** Returns AI agent role declarations contributed by one addon package. */
+    public static List<AiAgentSpec> codeAiRoles(String addon) {
+        List<AiAgentSpec> out = new ArrayList<>();
+        for (AddonCode impl : code(addon)) out.addAll(impl.aiRoles());
+        return out;
+    }
+
     /** Returns the generation-scoped AI SPI table for installed addons in install order. */
     public static AiContributions aiContributions(Collection<String> addons) {
         List<AiToolSpec> tools = new ArrayList<>();
         List<AiProviderSpec> providers = new ArrayList<>();
+        List<AiAgentSpec> roles = new ArrayList<>();
         for (String name : addons) {
             tools.addAll(codeAiTools(name));
             providers.addAll(codeAiProviders(name));
+            roles.addAll(codeAiRoles(name));
         }
-        return new AiContributions(tools, providers);
+        return new AiContributions(tools, providers, roles);
     }
 
     /** Returns HTTP controller routes declared by one addon package, code routes first. */

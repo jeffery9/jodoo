@@ -30,6 +30,12 @@ public final class ToolRegistry {
     private final Map<String, Tool> tools = new LinkedHashMap<>();
 
     public ToolRegistry(Registry reg) {
+        this(reg, null);
+    }
+
+    /** R47 role-scoped tool registry: only names in the declared allowlist are exposed. */
+    public ToolRegistry(Registry reg, Set<String> allowedNames) {
+        if (reg == null) throw new IllegalArgumentException("registry is required");
         register(new Tool("search_read", "Search and read records of a model",
                 schema("model", "string", "domain", "array", "fields", "array", "limit", "integer"),
                 (env, a) -> {
@@ -115,6 +121,7 @@ public final class ToolRegistry {
             register(new Tool(spec.name(), spec.description(), spec.parameters(),
                     spec.handler()::execute, spec.allowedArgs()));
         }
+        if (allowedNames != null) tools.keySet().retainAll(allowedNames);
     }
 
     public List<ModelProvider.ToolSpec> specs() {

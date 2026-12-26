@@ -268,7 +268,7 @@ public final class JodooServerMain {
                 name -> {
                     if (db.pinned().equals(name))
                         return composeWebhooks(new DatabaseManager.Holder(
-                                name, store, manager, modules, acl, rpc), webhookKey);
+                                name, store, manager, modules, acl, rpc), webhookKey, config.server());
                     Store dbStore = dbStore(name, db, poolConfig);
                     RegistryManager dbMgr = RegistryPresets.withResModels(WorkerDefs.defs());
                     new jodoo.core.meta.MetaAdmin(dbMgr, dbStore,
@@ -284,17 +284,18 @@ public final class JodooServerMain {
                             null, dbAcl, dbWeb).withAi(config.server())
                             .withApiTokens(config.server().apiTokensEnabled());
                     return composeWebhooks(new DatabaseManager.Holder(
-                            name, dbStore, dbMgr, dbModules, dbAcl, dbRpc), webhookKey);
+                            name, dbStore, dbMgr, dbModules, dbAcl, dbRpc), webhookKey, config.server());
                 }, c -> null, c -> null);
     }
 
     /** Composes the webhook event sources on one database view's isolated runtime. */
     private static DatabaseManager.Holder composeWebhooks(DatabaseManager.Holder holder,
-                                                          String keyMaterial) {
+                                                          String keyMaterial,
+                                                          jodoo.core.config.ServerConfig server) {
         if (keyMaterial == null) return holder;
         try {
             if (!(holder.manager().current().automationHook instanceof WebhookEventSource))
-                WebhookComposition.compose(holder.manager(), holder.store(), keyMaterial);
+                WebhookComposition.compose(holder.manager(), holder.store(), keyMaterial, server);
         } catch (Exception e) {
             throw new IllegalStateException("cannot compose webhooks for database "
                     + holder.name(), e);

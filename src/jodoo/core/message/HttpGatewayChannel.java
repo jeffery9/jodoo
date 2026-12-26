@@ -127,8 +127,15 @@ public final class HttpGatewayChannel implements MessageChannel {
         String envelopeId = text(parsed.get("id"));
         if (key == null || key.isBlank()) key = sign(rawBody, "idempotency");
         if (envelopeId == null || envelopeId.isBlank()) envelopeId = key;
-        MessageEnvelope envelope = MessageEnvelope.inbound(envelopeId, id,
-                sender == null ? "unknown" : sender, subject, body, key);
+        Map<String, Object> safeMetadata = new LinkedHashMap<>();
+        for (String criteriaKey : List.of("message_kind", "domain", "model", "xmlid")) {
+            String value = text(parsed.get(criteriaKey));
+            if (value != null && !value.isBlank() && value.length() <= 128)
+                safeMetadata.put(criteriaKey, value);
+        }
+        MessageEnvelope envelope = new MessageEnvelope(envelopeId, MessageEnvelope.Direction.INBOUND,
+                id, List.of(), sender == null ? "unknown" : sender, subject, body, safeMetadata,
+                key, null);
         return messages.ingest(env, envelope);
     }
 
@@ -162,7 +169,8 @@ public final class HttpGatewayChannel implements MessageChannel {
 
     private static String text(Object o) { return o == null ? null : String.valueOf(o); }
 
-    private static String sign(String payload, String secret) {
+    /** HMAC-SHA256 signature over {@code signedPrefix + rawBody}; also usable by ingress tests. */
+    public static String sign(String payload, String secret) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
