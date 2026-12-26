@@ -300,4 +300,63 @@ public class ConcurrencyScalingBddTest {
         eq(thrown.getMessage(), "confirm boom");
         for (int id : ids) eq(env.read("sale.order", id, "state"), "draft");
     }
+
+    private static long heavyTask(int seed) {
+        long acc = seed;
+        for (int i = 1; i < 200000; i++) acc += (acc * 31 + i) % 1000003L;
+        return acc;
+    }
+
+    private static List<Integer> taskItems() {
+        List<Integer> items = new ArrayList<>();
+        for (int i = 1; i <= 8; i++) items.add(i);
+        return items;
+    }
+
+    @Test("Given 8 independent subtasks that each cost more than the dispatch overhead; when tasks is called with the subtask list; then the first subtask runs on the calling thread and the rest run on worker threads; and results are merged in input order")
+    public void heavyTasksDispatchToWorkerThreads() throws Exception {
+        String caller = Thread.currentThread().getName();
+        Set<String> threads = ConcurrentHashMap.newKeySet();
+        List<Long> results = ParallelMethods.tasks(taskItems(), seed -> {
+            threads.add(Thread.currentThread().getName());
+            return heavyTask(seed);
+        });
+        size(results, 8);
+        for (int i = 0; i < 8; i++) eq(results.get(i), heavyTask(i + 1));
+        isTrue(threads.contains(caller));
+        isTrue(threads.stream().anyMatch(n -> n.startsWith("jodoo-task-")));
+    }
+
+    @Test("Given 8 trivial independent subtasks; when tasks is called with the subtask list; then every subtask runs on the calling thread; and results are merged in input order")
+    public void trivialTasksStayOnCallingThread() throws Exception {
+        String caller = Thread.currentThread().getName();
+        Set<String> threads = ConcurrentHashMap.newKeySet();
+        List<Integer> results = ParallelMethods.tasks(taskItems(), i -> {
+            threads.add(Thread.currentThread().getName());
+            return i * 2;
+        });
+        eq(results, List.of(2, 4, 6, 8, 10, 12, 14, 16));
+        size(threads, 1);
+        isTrue(threads.contains(caller));
+        eq(ParallelMethods.tasks(List.<Integer>of(), i -> i), List.of());
+        eq(ParallelMethods.tasks(List.of(7), i -> i * 2), List.of(14));
+        throwsOf(IllegalArgumentException.class,
+                () -> ParallelMethods.tasks(null, (Integer i) -> i));
+    }
+
+    @Test("Given a subtask that throws; when tasks is called with the subtask list; then the original exception propagates and no record is written")
+    public void failingTaskPropagatesWithoutWrites() throws Exception {
+        Env env = parallelEnv();
+        List<Integer> ids = orders(env, 12);
+        Throwable thrown = throwsOf(IllegalArgumentException.class, () ->
+                ParallelMethods.tasks(taskItems(), i -> {
+                    heavyTask(i);
+                    if (i == 6) throw new IllegalArgumentException("task boom");
+                    return i;
+                }));
+        eq(thrown.getMessage(), "task boom");
+        size(store.ids("sale.order"), ids.size());
+        for (int i = 0; i < ids.size(); i++)
+            eq(env.read("sale.order", ids.get(i), "name"), "o" + (i + 1));
+    }
 }

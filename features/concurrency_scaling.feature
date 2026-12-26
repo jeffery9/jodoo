@@ -70,3 +70,20 @@ Feature: Concurrent store and high-throughput HTTP serving
     Given an Env with 12 draft sale.order records and a confirmation that fails on one order
     When action_confirm is explicitly sharded over 4 shards
     Then every order remains draft and the original exception propagates
+
+  Scenario: Heavy independent subtasks are dispatched to worker threads in input order
+    Given 8 independent subtasks that each cost more than the dispatch overhead
+    When tasks is called with the subtask list
+    Then the first subtask runs on the calling thread and the rest run on worker threads
+    And results are merged in input order
+
+  Scenario: Trivial subtasks stay on the calling thread
+    Given 8 trivial independent subtasks
+    When tasks is called with the subtask list
+    Then every subtask runs on the calling thread
+    And results are merged in input order
+
+  Scenario: A failing pure-computation subtask propagates the original exception
+    Given a subtask that throws
+    When tasks is called with the subtask list
+    Then the original exception propagates and no record is written

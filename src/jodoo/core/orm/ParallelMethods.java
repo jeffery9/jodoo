@@ -22,14 +22,29 @@ import java.util.concurrent.atomic.AtomicReference;
  * own transaction boundary. No shard commits before all shards have finished;
  * when any shard fails, all shards roll back and the original exception is
  * rethrown. {@code Env.invoke} and the ordered method chain are unchanged.
+ *
+ * <p>{@link #tasks} is the complementary, side-effect-free primitive for steps
+ * inside one transaction: it fans out independent pure computations or reads and
+ * leaves every write to the calling thread's single transaction. Dispatch is
+ * adaptive: the first item runs on the calling thread as a cost probe, and the
+ * remaining items are forked only when that cost exceeds the measured fork
+ * overhead, so trivial subtasks never pay for a worker pool.</p>
  */
 public final class ParallelMethods {
     private static final String ROLLBACK_MESSAGE = "parallel shards rolled back";
+    /** Measured per-shard fork and barrier overhead is about 220 microseconds. */
+    private static final long MIN_TASK_NANOS = 250_000L;
 
     /** Body of one shard; receives a private environment and its disjoint id slice. */
     @FunctionalInterface
     public interface Shard<T> {
         T run(Env env, List<Integer> ids) throws Exception;
+    }
+
+    /** One independent, side-effect-free subtask inside the caller's transaction. */
+    @FunctionalInterface
+    public interface Task<T, R> {
+        R run(T item) throws Exception;
     }
 
     private ParallelMethods() {}
@@ -94,6 +109,53 @@ public final class ParallelMethods {
             List<Future<T>> futures = pool.invokeAll(tasks);
             List<T> out = new ArrayList<>(count);
             for (Future<T> f : futures) {
+                try { out.add(f.get()); }
+                catch (ExecutionException e) { throw rethrow(e.getCause()); }
+            }
+            return Collections.unmodifiableList(out);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    /**
+     * Runs independent pure-computation subtasks, returning results in input order.
+     * The first item is a probe on the calling thread; only when it exceeds the
+     * dispatch overhead are the remaining items forked onto worker threads.
+     */
+    public static <T, R> List<R> tasks(List<T> items, Task<T, R> body) throws Exception {
+        if (items == null || body == null)
+            throw new IllegalArgumentException("items and body are required");
+        if (items.isEmpty()) return List.of();
+        List<T> pinned = List.copyOf(items);
+        List<R> out = new ArrayList<>(pinned.size());
+        long started = System.nanoTime();
+        R first = body.run(pinned.get(0));
+        long probeNanos = System.nanoTime() - started;
+        out.add(first);
+        if (pinned.size() == 1) return Collections.unmodifiableList(out);
+
+        int workers = Math.min(pinned.size() - 1,
+                Runtime.getRuntime().availableProcessors() - 1);
+        if (probeNanos < MIN_TASK_NANOS || workers < 1) {
+            for (int i = 1; i < pinned.size(); i++) out.add(body.run(pinned.get(i)));
+            return Collections.unmodifiableList(out);
+        }
+        AtomicLong threadIndex = new AtomicLong();
+        ThreadFactory factory = r -> {
+            Thread t = new Thread(r, "jodoo-task-" + threadIndex.incrementAndGet());
+            t.setDaemon(true);
+            return t;
+        };
+        ExecutorService pool = new ThreadPoolExecutor(workers, workers, 0L,
+                TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>(), factory);
+        try {
+            List<Callable<R>> pending = new ArrayList<>(pinned.size() - 1);
+            for (int i = 1; i < pinned.size(); i++) {
+                T item = pinned.get(i);
+                pending.add(() -> body.run(item));
+            }
+            for (Future<R> f : pool.invokeAll(pending)) {
                 try { out.add(f.get()); }
                 catch (ExecutionException e) { throw rethrow(e.getCause()); }
             }
