@@ -263,7 +263,8 @@ public final class JodooServerMain {
                     WebApp dbWeb = new WebApp(dbMgr, dbStore, dbModules, dbAcl,
                             filestore == null ? null : filestore.forDatabase(name));
                     RpcServer dbRpc = new RpcServer(dbMgr, dbStore, dbModules, true, true, true,
-                            null, dbAcl, dbWeb).withAi(config.server());
+                            null, dbAcl, dbWeb).withAi(config.server())
+                            .withApiTokens(config.server().apiTokensEnabled());
                     return new DatabaseManager.Holder(name, dbStore, dbMgr, dbModules, dbAcl, dbRpc);
                 }, c -> null, c -> null);
     }

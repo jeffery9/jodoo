@@ -1,11 +1,13 @@
 package jodoo.core.bdd;
 
+import jodoo.core.config.JodooConfig;
 import jodoo.core.config.ServerConfig;
 import jodoo.core.http.ApiTokenService;
 import jodoo.core.http.JodooServer;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.http.RpcServer;
 import jodoo.core.http.SessionStore;
+import jodoo.core.integration.Neutralization;
 import jodoo.core.ir.AclDefs;
 import jodoo.core.ir.AclService;
 import jodoo.core.meta.MetaAdmin;
@@ -26,6 +28,7 @@ import java.net.http.HttpResponse;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 
 import static jodoo.core.test.Assert.*;
 
@@ -205,7 +208,7 @@ public class AccessTokensBddTest {
         String plainSecret = ApiTokenService.issue(r.root, r.plain, "agent", "rpc", EXPIRY);
         JodooServer srv = new JodooServer(
                 new RpcServer(r.mgr, r.store, new ModuleManager(r.mgr, r.store), true, true, true),
-                ServerConfig.builder().authMode("user").build());
+                ServerConfig.builder().authMode("user").apiTokensEnabled(true).build());
         int port = srv.start();
         try {
             HttpClient http = HttpClient.newHttpClient();
@@ -228,6 +231,80 @@ public class AccessTokensBddTest {
             eq(post(http, base + "/jsonrpc", body, ApiTokenService.bearer(rpcAdminSecret))
                     .statusCode(), 200);
         } finally {
+            srv.stop();
+        }
+    }
+
+    @Test("Given the strict startup configuration schema and a res-enabled runtime; when I resolve defaults, an explicit opt-in, an environment variable name and an unknown key; then tokens are disabled by default, the opt-in is validated, and the unknown key is rejected")
+    public void strictConfigKeyKeepsTokensDisabledByDefault() {
+        isFalse(JodooConfig.defaults().server().apiTokensEnabled(),
+                "tokens must be disabled by default");
+        eq(JodooConfig.envKey("server.apiTokensEnabled"), "JODOO_SERVER_APITOKENSENABLED");
+        Properties props = new Properties();
+        props.setProperty("server.apiTokensEnabled", "true");
+        isTrue(JodooConfig.plain(props).server().apiTokensEnabled(), "opt-in must resolve");
+        props.setProperty("server.apiTokensEnabled", "yes-please");
+        throwsOf(IllegalArgumentException.class, () -> JodooConfig.plain(props));
+        props.setProperty("server.apiTokensEnabled", "true");
+        props.setProperty("server.apiTokens.enabled", "true");
+        throwsOf(IllegalArgumentException.class, () -> JodooConfig.plain(props));
+        isTrue(JodooConfig.defaults().toProperties().getProperty("server.apiTokensEnabled") != null,
+                "key must round-trip");
+        isFalse(ServerConfig.builder().apiTokensEnabled(true).build().toBuilder()
+                .apiTokensEnabled(false).build().apiTokensEnabled(),
+                "builder copy-with must preserve the key");
+    }
+
+    @Test("Given a running JodooServer with authMode user and an issued rpc token; when I post JSON-RPC with the bearer token before and after enabling the key; then the default configuration rejects it with 401 and the opt-in returns 200")
+    public void realServerRequiresExplicitApiTokenOptIn() throws Exception {
+        Runtime r = new Runtime();
+        String secret = ApiTokenService.issue(r.root, r.admin, "opt-in-token", "rpc", EXPIRY);
+        String body = rpc("res.partner", "search", List.of());
+        JodooServer off = new JodooServer(
+                new RpcServer(r.mgr, r.store, new ModuleManager(r.mgr, r.store), true, true, true),
+                ServerConfig.builder().authMode("user").build());
+        int offPort = off.start();
+        try {
+            eq(post(HttpClient.newHttpClient(), "http://127.0.0.1:" + offPort + "/jsonrpc",
+                    body, ApiTokenService.bearer(secret)).statusCode(), 401);
+        } finally {
+            off.stop();
+        }
+        JodooServer on = new JodooServer(
+                new RpcServer(r.mgr, r.store, new ModuleManager(r.mgr, r.store), true, true, true),
+                ServerConfig.builder().authMode("user").apiTokensEnabled(true).build());
+        int onPort = on.start();
+        try {
+            eq(post(HttpClient.newHttpClient(), "http://127.0.0.1:" + onPort + "/jsonrpc",
+                    body, ApiTokenService.bearer(secret)).statusCode(), 200);
+        } finally {
+            on.stop();
+        }
+    }
+
+    @Test("Given an issued rpc token and a neutralized database; when token authentication is attempted directly and through the real server; then both paths fail closed before resolving any uid and succeed again after neutralization is cleared")
+    public void neutralizedDatabaseRejectsBearerTokens() throws Exception {
+        Runtime r = new Runtime();
+        String secret = ApiTokenService.issue(r.root, r.admin, "neutralized-token", "rpc", EXPIRY);
+        String bearer = ApiTokenService.bearer(secret);
+        JodooServer srv = new JodooServer(
+                new RpcServer(r.mgr, r.store, new ModuleManager(r.mgr, r.store), true, true, true),
+                ServerConfig.builder().authMode("user").apiTokensEnabled(true).build());
+        int port = srv.start();
+        try {
+            Neutralization.setConfigOverride(true);
+            throwsOf(Neutralization.NeutralizedException.class,
+                    () -> ApiTokenService.authenticate(r.root, bearer, "rpc", NOW));
+            eq(post(HttpClient.newHttpClient(), "http://127.0.0.1:" + port + "/jsonrpc",
+                    rpc("res.partner", "search", List.of()), bearer).statusCode(), 401);
+            eq(post(HttpClient.newHttpClient(), "http://127.0.0.1:" + port + "/admin",
+                    "{\"action\":\"worker_roles\"}", bearer).statusCode(), 401);
+            Neutralization.setConfigOverride(null);
+            eq(ApiTokenService.authenticate(r.root, bearer, "rpc", NOW), r.admin);
+            eq(post(HttpClient.newHttpClient(), "http://127.0.0.1:" + port + "/jsonrpc",
+                    rpc("res.partner", "search", List.of()), bearer).statusCode(), 200);
+        } finally {
+            Neutralization.setConfigOverride(null);
             srv.stop();
         }
     }

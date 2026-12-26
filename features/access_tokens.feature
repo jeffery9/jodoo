@@ -40,8 +40,23 @@ Feature: Identity-scoped access tokens
     And the failed rotation leaves the new token valid
 
   Scenario: A real server accepts bearer tokens on /jsonrpc and /admin without a session
-    Given a running JodooServer with authMode user and a superuser admin token
+    Given a running JodooServer with authMode user, token opt-in and a superuser admin token
     When I post JSON-RPC and admin requests with the bearer token only
     Then both requests return 200 without any cookie
     And a non-superuser token cannot reach /admin
     And /jsonrpc still rejects a revoked token with 401
+
+  Scenario: The strict configuration key keeps token authentication disabled by default
+    Given the strict startup configuration schema and a res-enabled runtime
+    When I resolve defaults, an explicit opt-in, an environment variable name and an unknown key
+    Then tokens are disabled by default, the opt-in is validated, and the unknown key is rejected
+
+  Scenario: A real server only accepts bearer tokens after the explicit opt-in
+    Given a running JodooServer with authMode user and an issued rpc token
+    When I post JSON-RPC with the bearer token before and after enabling the key
+    Then the default configuration rejects it with 401 and the opt-in returns 200
+
+  Scenario: A neutralized database rejects token-authenticated integrations
+    Given an issued rpc token and a neutralized database
+    When token authentication is attempted directly and through the real server
+    Then both paths fail closed before resolving any uid and succeed again after neutralization is cleared

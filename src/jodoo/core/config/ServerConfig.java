@@ -12,6 +12,7 @@ public final class ServerConfig {
     public static final int DEFAULT_MAX_BODY_BYTES = 4 * 1024 * 1024;
     public static final String DEFAULT_AUTH_MODE = "none";
     public static final long DEFAULT_SESSION_TIMEOUT_MILLIS = 1_800_000L;
+    public static final boolean DEFAULT_API_TOKENS_ENABLED = false;
     public static final boolean DEFAULT_BUS_ENABLED = false;
     public static final int DEFAULT_BUS_PORT = 0;
     public static final int DEFAULT_BUS_MAX_CONNECTIONS = 64;
@@ -33,6 +34,7 @@ public final class ServerConfig {
     private final String authMode;
     private final long sessionTimeoutMillis;
     private final boolean tlsEnabled;
+    private final boolean apiTokensEnabled;
     private final String tlsKeystore;
     private final String tlsKeystorePassword;
     private final boolean busEnabled;
@@ -59,7 +61,8 @@ public final class ServerConfig {
         this.maxBodyBytes = b.maxBodyBytes; this.workers = b.workers;
         this.directDispatch = b.directDispatch; this.httpEnabled = b.httpEnabled;
         this.authMode = b.authMode; this.sessionTimeoutMillis = b.sessionTimeoutMillis;
-        this.tlsEnabled = b.tlsEnabled; this.tlsKeystore = b.tlsKeystore;
+        this.tlsEnabled = b.tlsEnabled; this.apiTokensEnabled = b.apiTokensEnabled;
+        this.tlsKeystore = b.tlsKeystore;
         this.tlsKeystorePassword = b.tlsKeystorePassword;
         this.busEnabled = b.busEnabled; this.busPort = b.busPort;
         this.busMaxConnections = b.busMaxConnections; this.busMaxFrameBytes = b.busMaxFrameBytes;
@@ -89,6 +92,7 @@ public final class ServerConfig {
     public String authMode() { return authMode; }
     public long sessionTimeoutMillis() { return sessionTimeoutMillis; }
     public boolean tlsEnabled() { return tlsEnabled; }
+    public boolean apiTokensEnabled() { return apiTokensEnabled; }
     public String tlsKeystore() { return tlsKeystore; }
     public String tlsKeystorePassword() { return tlsKeystorePassword; }
     public boolean busEnabled() { return busEnabled; }
@@ -115,7 +119,7 @@ public final class ServerConfig {
                 .requestTimeoutMillis(requestTimeoutMillis).drainTimeoutMillis(drainTimeoutMillis)
                 .maxBodyBytes(maxBodyBytes).workers(workers).directDispatch(directDispatch)
                 .httpEnabled(httpEnabled).authMode(authMode).sessionTimeoutMillis(sessionTimeoutMillis)
-                .tlsEnabled(tlsEnabled).tlsKeystore(tlsKeystore)
+                .tlsEnabled(tlsEnabled).apiTokensEnabled(apiTokensEnabled).tlsKeystore(tlsKeystore)
                 .tlsKeystorePassword(tlsKeystorePassword)
                 .busEnabled(busEnabled).busPort(busPort).busMaxConnections(busMaxConnections)
                 .busMaxFrameBytes(busMaxFrameBytes).busPingIntervalMillis(busPingIntervalMillis)
@@ -141,6 +145,7 @@ public final class ServerConfig {
         private String authMode = DEFAULT_AUTH_MODE;
         private long sessionTimeoutMillis = DEFAULT_SESSION_TIMEOUT_MILLIS;
         private boolean tlsEnabled = false;
+        private boolean apiTokensEnabled = DEFAULT_API_TOKENS_ENABLED;
         private String tlsKeystore = "";
         private String tlsKeystorePassword = "";
         private boolean busEnabled = DEFAULT_BUS_ENABLED;
@@ -175,6 +180,7 @@ public final class ServerConfig {
         public Builder authMode(String v) { authMode = v; return this; }
         public Builder sessionTimeoutMillis(long v) { sessionTimeoutMillis = v; return this; }
         public Builder tlsEnabled(boolean v) { tlsEnabled = v; return this; }
+        public Builder apiTokensEnabled(boolean v) { apiTokensEnabled = v; return this; }
         public Builder tlsKeystore(String v) { tlsKeystore = v; return this; }
         public Builder tlsKeystorePassword(String v) { tlsKeystorePassword = v; return this; }
         public Builder busEnabled(boolean v) { busEnabled = v; return this; }

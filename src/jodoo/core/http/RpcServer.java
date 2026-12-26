@@ -294,9 +294,13 @@ public final class RpcServer {
     /** Resolves an R42 bearer token before falling back to session authentication. */
     private Integer authorize(String path, String cookie, String authorization) {
         if (apiTokens && authorization != null) {
-            Integer uid = ApiTokenService.authenticate(new Env(manager.current(), store),
-                    authorization, scopeFor(path), System.currentTimeMillis());
-            return uid == null ? -1 : uid;
+            try {
+                Integer uid = ApiTokenService.authenticate(new Env(manager.current(), store),
+                        authorization, scopeFor(path), System.currentTimeMillis());
+                return uid == null ? -1 : uid;
+            } catch (Neutralization.NeutralizedException blocked) {
+                return -1;
+            }
         }
         return authorize(path, cookie);
     }

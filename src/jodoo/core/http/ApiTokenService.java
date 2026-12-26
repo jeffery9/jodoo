@@ -1,5 +1,6 @@
 package jodoo.core.http;
 
+import jodoo.core.integration.Neutralization;
 import jodoo.core.orm.Env;
 import jodoo.core.res.ResDefs;
 
@@ -95,6 +96,7 @@ public final class ApiTokenService {
     public static Integer authenticate(Env root, String authorization, String requiredScope,
                                        long nowMillis) {
         if (root == null) return null;
+        Neutralization.assertInboundAllowed(root, "auth.api_token");
         Integer uid = null;
         for (Map<String, Object> row : matchingRows(root, authorization)) {
             if (!scopeMatches(String.valueOf(row.get("scope")), requiredScope)) continue;

@@ -20,6 +20,8 @@ server.sessionTimeoutMillis = 1800000
 server.tlsEnabled = false
 server.tlsKeystore =
 server.tlsKeystorePassword =
+# Opt-in R42 bearer-token authentication for /jsonrpc and /admin
+server.apiTokensEnabled = false
 
 # Opt-in Odoo-style realtime bus (bus.bus + WebSocket + /longpolling/poll)
 bus.enabled = false
