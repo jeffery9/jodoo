@@ -72,6 +72,8 @@ Rule selection and combination follow Odoo 19 `IrRule._compute_domain`:
 
 `http.ApiTokenService` issues identity-scoped credentials stored in `res.users.apikeys`. A token belongs to a `res.users` row; Odoo's employee/user separation keeps `hr.employee.user_id` as the only bridge. `issue(root, userId, name, scope, expiresAt)` returns an opaque 32-byte hex secret once and persists only its SHA-256 hex digest in the masked `key_hash` field, plus `scope` and `expiration_date`. Ordinary `read` / `searchRead` never expose the hash; internal verification uses `Env.readRaw` on a root `Env`.
 
+Hostile bearer input is bounded by `http.TokenRateLimiter`, owned by each `RpcServer` rather than by process-global state. Buckets are keyed by the SHA-256 digest of the presented credential; after 5 failures within 60 seconds that credential short-circuits to 401 before the hash store is scanned, a successful authentication clears its bucket, and tracking is capped at 1024 buckets with a credential-free `describe()`. Neutralization rejections are not counted as hostile input.
+
 Token hashes and audit rows are per-database: a token issued in one `DatabaseManager` holder cannot authenticate another holder because each database owns its `RegistryManager` and `Store`. `features/access_tokens.feature` locks this with `DatabaseManager.dispatch("db=beta")` / `("db=alpha")` regression on `/jsonrpc`, and the host applies the `server.apiTokensEnabled` key to each database view through `RpcServer.withApiTokens`.
 
 Lifecycle auditing stays bounded: `res.users.apikeys.log` records `issue`, `rotate` and `revoke` with the key id, owning uid, action, timestamp and a 128-character name detail, but never a secret or hash. Rotation writes its two rows inside the same `Env.inTransaction` as the replace, so a rejected rotation rolls the audit back. Ordinary successful `authenticate` calls do not append a log row; they advance the `last_used` DATETIME on the matched key, so per-request authentication cannot grow the audit log without bound.
@@ -84,6 +86,7 @@ Token authentication is an explicit opt-in behind the strict `server.apiTokensEn
 
 ## 7. Known Boundaries
 
+- Token scopes are route-level (`rpc`, `admin`), not a per-method/tool allowlist; the high-entropy opaque secret is stored as an unsalted SHA-256 digest rather than through `PasswordHasher`, which remains reserved for human passwords.
 - TLS is host-level configuration; interactive `/web` routes use R22 session cookies, API routes may use R42 bearer tokens, and `authMode=none` leaves the uid supplied by the caller's RPC context.
 - No Python `safe_eval`: only the literal domain forms and context variables listed in §4 are supported; Python expressions are rejected explicitly.
 - No `_inherits` parent-rule propagation into Odoo's `Domain(parent_field, 'any', domain)` form, and no `ir.rule` self-application guard (`_check_model_name`).
@@ -93,4 +96,4 @@ Token authentication is an explicit opt-in behind the strict `server.apiTokensEn
 
 ## 8. Verification
 
-`features/access_control.feature` defines 27 Gherkin scenarios (1:1 with `test/jodoo/core/bdd/AccessControlBddTest.java`) and `features/access_tokens.feature` defines 11 (1:1 with `AccessTokensBddTest.java`); `test/jodoo/core/ir/AclServiceTest.java` adds unit coverage for domain parsing, rule combination and metadata round-trip. Full gate: `./run-tests.sh` → **936 Java / 139 JS PASS**.
+`features/access_control.feature` defines 27 Gherkin scenarios (1:1 with `test/jodoo/core/bdd/AccessControlBddTest.java`) and `features/access_tokens.feature` defines 12 (1:1 with `AccessTokensBddTest.java`); `test/jodoo/core/ir/AclServiceTest.java` adds unit coverage for domain parsing, rule combination and metadata round-trip. Full gate: `./run-tests.sh` → **937 Java / 139 JS PASS**.

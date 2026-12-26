@@ -99,6 +99,7 @@ public final class RpcServer {
     private SessionStore sessions;
     private String authMode = "none";
     private boolean apiTokens;
+    private final TokenRateLimiter tokenLimiter = new TokenRateLimiter();
     private HttpServer server;
 
     public RpcServer(RegistryManager manager, Store store) {
@@ -193,6 +194,8 @@ public final class RpcServer {
     }
 
     public boolean apiTokensEnabled() { return apiTokens; }
+    /** Read-only bounds plus failure counts for this server's hostile-input limiter. */
+    public TokenRateLimiter tokenLimiter() { return tokenLimiter; }
 
     public String authMode() { return authMode; }
     public SessionStore sessions() { return sessions; }
@@ -294,9 +297,13 @@ public final class RpcServer {
     /** Resolves an R42 bearer token before falling back to session authentication. */
     private Integer authorize(String path, String cookie, String authorization) {
         if (apiTokens && authorization != null) {
+            long now = System.currentTimeMillis();
+            if (!tokenLimiter.allowed(authorization, now)) return -1;
             try {
                 Integer uid = ApiTokenService.authenticate(new Env(manager.current(), store),
-                        authorization, scopeFor(path), System.currentTimeMillis());
+                        authorization, scopeFor(path), now);
+                if (uid == null) tokenLimiter.recordFailure(authorization, now);
+                else tokenLimiter.recordSuccess(authorization);
                 return uid == null ? -1 : uid;
             } catch (Neutralization.NeutralizedException blocked) {
                 return -1;

@@ -70,3 +70,8 @@ Feature: Identity-scoped access tokens
     Given a DatabaseManager with alpha and beta databases and a token issued only in alpha
     When the same bearer token is presented to alpha and beta through database dispatch
     Then alpha accepts it, beta rejects it with 401 and neither token nor audit rows cross the boundary
+
+  Scenario: Hostile bearer input is rate limited without locking out valid tokens
+    Given an rpc token and a server with a bounded hostile-input failure window
+    When the same forged bearer credential is retried past its budget
+    Then authentication short-circuits for that credential, valid tokens still authenticate and limiter state stays bounded and credential-free

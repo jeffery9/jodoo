@@ -8,6 +8,7 @@ import jodoo.core.http.DatabaseManager;
 import jodoo.core.http.JodooServer;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.http.RpcServer;
+import jodoo.core.http.TokenRateLimiter;
 import jodoo.core.http.SessionStore;
 import jodoo.core.integration.Neutralization;
 import jodoo.core.ir.AclDefs;
@@ -320,6 +321,44 @@ public class AccessTokensBddTest {
         }
         throwsOf(IllegalArgumentException.class,
                 () -> ApiTokenService.rotate(r.root, rotated, "rpc; DROP TABLE", EXPIRY));
+    }
+
+    @Test("Given an rpc token and a server with a bounded hostile-input failure window; when the same forged bearer credential is retried past its budget; then authentication short-circuits for that credential, valid tokens still authenticate and limiter state stays bounded and credential-free")
+    public void hostileBearerInputIsRateLimited() throws Exception {
+        Runtime r = new Runtime();
+        String secret = ApiTokenService.issue(r.root, r.admin, "limiter-token", "rpc", EXPIRY);
+        RpcServer srv = server(r, "none").withApiTokens(true);
+        TokenRateLimiter limiter = srv.tokenLimiter();
+        String forged = ApiTokenService.bearer("a".repeat(64));
+        for (int i = 0; i < 5; i++) {
+            eq(srv.authenticatedUid(null, forged, "/jsonrpc"), Integer.valueOf(-1));
+        }
+        eq(limiter.failures(forged), 5);
+        isFalse(limiter.allowed(forged, System.currentTimeMillis()),
+                "repeated hostile credential must be blocked early");
+        eq(srv.authenticatedUid(null, forged, "/jsonrpc"), Integer.valueOf(-1));
+        eq(srv.authenticatedUid(null, ApiTokenService.bearer(secret), "/jsonrpc"), r.admin);
+        eq(limiter.failures(ApiTokenService.bearer(secret)), 0);
+        isFalse(String.valueOf(limiter.describe()).contains("a".repeat(64)),
+                String.valueOf(limiter.describe()));
+
+        for (int i = 0; i < 20; i++) {
+            eq(srv.authenticatedUid(null, ApiTokenService.bearer(String.format("%064x", i + 1)),
+                    "/jsonrpc"), Integer.valueOf(-1));
+        }
+        isTrue(limiter.tracked() <= TokenRateLimiter.DEFAULT_MAX_BUCKETS,
+                String.valueOf(limiter.tracked()));
+
+        TokenRateLimiter small = new TokenRateLimiter(2, 1_000, 4);
+        for (int i = 0; i < 6; i++)
+            small.recordFailure(ApiTokenService.bearer(String.format("%064x", i)), 10_000);
+        isTrue(small.tracked() <= 4, String.valueOf(small.tracked()));
+        small.recordFailure(forged, 10_000);
+        small.recordFailure(forged, 10_100);
+        isFalse(small.allowed(forged, 10_200), "within the window");
+        isTrue(small.allowed(forged, 12_000), "window must expire");
+        small.recordSuccess(forged);
+        eq(small.failures(forged), 0);
     }
 
     @Test("Given a DatabaseManager with alpha and beta databases and a token issued only in alpha; when the same bearer token is presented to alpha and beta through database dispatch; then alpha accepts it, beta rejects it with 401 and neither token nor audit rows cross the boundary")
