@@ -67,8 +67,9 @@ disabled.
 values): `name`, `version`, `summary`, `short_desc`, `description`, `author`,
 `license`, `category`, `application`, `installable`, `sequence`, `auto_install`,
 `depends`, `excludes`, `models`, `data`, `demo`, `controllers`, `code`,
-`assets.css`, `assets.js`, and `icon`. `todo` declares `installable`,
-`sequence`, `data`, `demo`, `code`, `assets.css`, `assets.js`, and `icon`;
+`[assets]`, and `icon`. The `[assets]` table maps a bundle name to an ordered
+path list; `todo` declares `installable`,
+`sequence`, `data`, `demo`, `code`, `"web.assets_backend"`, and `icon`;
 `models` and `controllers` are optional compatibility keys for addons
 that choose declarative JSON contributions. `todo` sets `auto_install = true`
 so a fresh server starts with the board available; remove the flag for on-demand

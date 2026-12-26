@@ -10,8 +10,59 @@ category = "Web"
 application = true
 auto_install = true
 data = ["data/web_views.xml", "data/assets.xml"]
-assets."web.assets_backend".css = ["static/app.css"]
-assets."web.assets_backend".js = ["static/sdk/bus.js", "static/sdk/expr.js", "static/sdk/domain.js", "static/sdk/wasm.js", "static/sdk/modifiers.js", "static/sdk/arch.js", "static/sdk/rpc.js", "static/sdk/session.js", "static/sdk/reactive.js", "static/sdk/orm.js", "static/sdk/onchange.js", "static/sdk/action.js", "static/sdk/registry.js", "static/sdk/search.js", "static/sdk/shell.js", "static/sdk/loader.js", "static/sdk/attachment.js", "static/runtime/component.js", "static/runtime/registry.js", "static/runtime/store.js", "static/runtime/widgets.js", "static/runtime/binding.js", "static/runtime/view.js", "static/runtime/shell.js", "static/runtime/menu.js", "static/runtime/chrome.js", "static/runtime/navbar.js", "static/runtime/cog.js", "static/runtime/control-panel.js", "static/runtime/action-container.js", "static/runtime/search-view.js", "static/runtime/list-view.js", "static/runtime/form-view.js", "static/runtime/kanban-view.js", "static/runtime/chart-view.js", "static/runtime/map-view.js", "static/runtime/bridge.js", "static/runtime/index.js"]
-assets."web.assets_backend".xml = ["static/src/xml/web_islands.xml"]
-assets."web.assets_backend".include = ["web.assets_common"]
-assets."web.assets_common".js = ["static/app.js"]
+
+# One bundle per key, one ordered path per line. The file extension selects the
+# kind (css/scss/js/xml); inline tables carry Odoo ir.asset directives.
+[assets]
+"web.assets_backend" = [
+    "static/app.css",
+
+    # SDK: no DOM, no rendering, no composition.
+    "static/sdk/bus.js",
+    "static/sdk/expr.js",
+    "static/sdk/domain.js",
+    "static/sdk/wasm.js",
+    "static/sdk/modifiers.js",
+    "static/sdk/arch.js",
+    "static/sdk/rpc.js",
+    "static/sdk/session.js",
+    "static/sdk/reactive.js",
+    "static/sdk/orm.js",
+    "static/sdk/onchange.js",
+    "static/sdk/action.js",
+    "static/sdk/registry.js",
+    "static/sdk/search.js",
+    "static/sdk/shell.js",
+    "static/sdk/loader.js",
+    "static/sdk/attachment.js",
+
+    # Runtime: DOM, views, widgets, shell and addon bridge.
+    "static/runtime/component.js",
+    "static/runtime/registry.js",
+    "static/runtime/store.js",
+    "static/runtime/widgets.js",
+    "static/runtime/binding.js",
+    "static/runtime/view.js",
+    "static/runtime/shell.js",
+    "static/runtime/menu.js",
+    "static/runtime/chrome.js",
+    "static/runtime/navbar.js",
+    "static/runtime/cog.js",
+    "static/runtime/control-panel.js",
+    "static/runtime/action-container.js",
+    "static/runtime/search-view.js",
+    "static/runtime/list-view.js",
+    "static/runtime/form-view.js",
+    "static/runtime/kanban-view.js",
+    "static/runtime/chart-view.js",
+    "static/runtime/map-view.js",
+    "static/runtime/bridge.js",
+    "static/runtime/index.js",
+
+    "static/src/xml/web_islands.xml",
+    { directive = "include", path = "web.assets_common" },
+]
+
+"web.assets_common" = [
+    "static/app.js",
+]

@@ -24,11 +24,13 @@ import java.util.regex.Pattern;
 
 /**
  * Odoo-style server-side QWeb asset pipeline. Installed addons declare named
- * bundles in {@code data/assets.xml} as {@code <template id="web.assets_backend">}
- * with {@code <link rel="stylesheet" href="...">} and {@code <script src="...">}
- * children pointing to their own {@code static/} resources. Bundles are resolved
- * in installed-addon order, content-addressed with a SHA-256 version, and served
- * through strict whitelisted URLs; no external URL or path traversal is allowed.
+ * bundles in the {@code [assets]} table of {@code manifest.toml}: each bundle maps
+ * to an ordered list of {@code static/} paths, with inline tables for the seven
+ * directives. Legacy {@code data/assets.xml} {@code <template id="web.assets_backend">}
+ * children remain a fallback for addons without a manifest declaration for a
+ * bundle. Bundles are resolved in installed-addon order, content-addressed with a
+ * SHA-256 version, and served through strict whitelisted URLs; no external URL or
+ * path traversal is allowed.
  *
  * <p>Ordering is purely declarative: module dependency level, manifest declaration
  * order, then {@code ir.asset.sequence}. The bundler never builds a dependency
@@ -165,7 +167,7 @@ public final class AssetPipeline {
         List<Asset> out = new ArrayList<>();
         for (String addon : modules.installed()) {
             for (AddonPackage.Asset declared : manifestBundleAssets(addon, bundle)) {
-                if ("include".equals(declared.kind())) continue;
+                if ("include".equals(declared.directive())) continue;
                 for (String path : AddonPackage.expandStatic(addon, declared.path(),
                         declared.kind())) {
                     Asset asset = validateAsset(addon, declared.kind(),
@@ -275,20 +277,8 @@ public final class AssetPipeline {
             int level = depths.get(addon);
             List<AddonPackage.Asset> declared = manifestBundleAssets(addon, bundle);
             if (!declared.isEmpty()) {
-                for (AddonPackage.Asset d : declared) {
-                    if ("include".equals(d.kind())) {
-                        String child = d.path().trim();
-                        if (!NAME.matcher(child).matches() || child.equals(bundle))
-                            throw new IllegalArgumentException("invalid included asset bundle: " + child);
-                        out.add(new Directive(bundle, "include", child, "", 0, true, level));
-                        continue;
-                    }
-                    for (String path : AddonPackage.expandStatic(addon, d.path(), d.kind())) {
-                        Asset asset = validateAsset(addon, d.kind(),
-                                "/web/addons/" + addon + "/" + path);
-                        out.add(new Directive(bundle, "append", asset.url(), "", 0, true, level));
-                    }
-                }
+                for (AddonPackage.Asset d : declared)
+                    out.addAll(manifestDirectives(addon, bundle, d, level));
                 continue;
             }
             out.addAll(xmlDirectives(addon, bundle, level));
@@ -296,15 +286,39 @@ public final class AssetPipeline {
         return out;
     }
 
-    /** Manifest declarations of one bundle; flat keys belong to the backend bundle. */
+    /** Manifest declarations of one bundle from the addon's {@code [assets]} table. */
     private static List<AddonPackage.Asset> manifestBundleAssets(String addon, String bundle) {
         return AddonPackage.assets(addon).stream()
-                .filter(a -> bundle.equals(a.bundle().isEmpty() ? BACKEND : a.bundle()))
-                .filter(a -> List.of("css", "scss", "js", "xml", "include").contains(a.kind()))
+                .filter(a -> bundle.equals(a.bundle()))
                 .toList();
     }
 
-    /** Legacy data/assets.xml declarations for an addon without manifest bundle keys. */
+    /**
+     * Converts one manifest entry into Odoo ir.asset directives. Plain paths are
+     * {@code append}; inline tables may use any of the seven directives. A glob
+     * expands to one directive per static resource, in sorted order.
+     */
+    private static List<Directive> manifestDirectives(String addon, String bundle,
+                                                       AddonPackage.Asset d, int level) {
+        String directive = d.directive();
+        if (!IrDefs.ASSET_DIRECTIVES.contains(directive))
+            throw new IllegalArgumentException("unknown asset directive: " + directive);
+        if ("include".equals(directive)) {
+            String child = d.path().trim();
+            if (!NAME.matcher(child).matches() || child.equals(bundle))
+                throw new IllegalArgumentException("invalid included asset bundle: " + child);
+            return List.of(new Directive(bundle, directive, child, "", 0, true, level));
+        }
+        String target = d.target().isEmpty() ? "" : assetOf(addonResource(addon, d.target())).url();
+        List<Directive> out = new ArrayList<>();
+        for (String path : AddonPackage.expandStatic(addon, d.path(), d.kind())) {
+            Asset asset = validateAsset(addon, d.kind(), "/web/addons/" + addon + "/" + path);
+            out.add(new Directive(bundle, directive, asset.url(), target, 0, true, level));
+        }
+        return out;
+    }
+
+    /** Legacy data/assets.xml declarations for an addon without an {@code [assets]} declaration. */
     private static List<Directive> xmlDirectives(String addon, String bundle, int level) {
         List<Directive> out = new ArrayList<>();
         if (!AddonPackage.exists(addon, ASSET_FILE)) return out;
@@ -592,7 +606,7 @@ public final class AssetPipeline {
         out.add(bundle);
         for (String addon : modules.installed()) {
             for (AddonPackage.Asset declared : manifestBundleAssets(addon, bundle))
-                if ("include".equals(declared.kind())
+                if ("include".equals(declared.directive())
                         && NAME.matcher(declared.path().trim()).matches())
                     collectBundles(modules, declared.path().trim(), out, depth + 1);
             if (!AddonPackage.exists(addon, ASSET_FILE)) continue;

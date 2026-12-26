@@ -33,7 +33,33 @@ public class AddonPackageTest {
         eq(assets.get(1).kind(), "scss");
         eq(assets.get(2).kind(), "js");
         eq(assets.get(3).kind(), "xml");
+        isTrue(assets.stream().allMatch(a -> "web.assets_backend".equals(a.bundle())
+                && "append".equals(a.directive()) && a.target().isEmpty()),
+                "plain paths are append directives of their bundle");
         isTrue(AddonPackage.assets("unknown").isEmpty());
+    }
+
+    @Test("An [assets] table keeps bundle order, multiline arrays and inline-table directives")
+    public void assetsTableParsing() {
+        Map<String, String> kv = AddonPackage.parseToml("""
+                name = "demo"
+                [assets]
+                "web.assets_backend" = [
+                    "static/src/a.js", # ordered path
+                    { directive = "before", path = "static/src/b.js", target = "static/src/a.js" },
+                ]
+                "web.assets_common" = ["static/app.js"]
+                """);
+        eq(kv.get("name"), "demo");
+        String list = kv.get("assets.\"web.assets_backend\"");
+        isTrue(list.contains("static/src/a.js"), "multiline arrays keep their paths");
+        isTrue(list.contains("directive = \"before\"") && list.contains("target = \"static/src/a.js\""),
+                "inline-table directives survive comments and line breaks");
+        isTrue(!list.contains("# ordered path"), "comments inside arrays are stripped");
+        eq(kv.get("assets.\"web.assets_common\""), "[\"static/app.js\"]");
+        isTrue(AddonPackage.assets("web").stream().anyMatch(a -> "include".equals(a.directive())
+                        && "web.assets_common".equals(a.path()) && a.kind().isEmpty()),
+                "include is a directive, not a kind");
     }
 
     @Test("XML data parsing resolves ref attributes and rejects unsafe paths")

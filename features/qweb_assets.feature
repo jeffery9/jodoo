@@ -37,10 +37,10 @@ Feature: Server-side QWeb asset pipeline
     When the bundler assembles the file list
     Then the order comes only from declarations and the browser loader resolves dependencies
 
-  Scenario: The web addon declares its bundles in manifest.toml
-    Given the web addon declaring its bundles in manifest.toml
+  Scenario: The web addon declares its bundles in an [assets] table
+    Given the web addon declaring an [assets] table in manifest.toml
     When the backend bundle resolves
-    Then manifest bundle keys, globs and include replace XML asset declarations
+    Then ordered path lists, inferred kinds and inline-table directives replace XML asset declarations
 
   Scenario: ir.asset records stay consistent across all bundle routes
     Given an active ir.asset record

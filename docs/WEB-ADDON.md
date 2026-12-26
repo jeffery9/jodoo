@@ -359,14 +359,31 @@ odoo.define("todo.field_patch", ["web.fields"], function (fields) {
 });
 ```
 
-All bundles are declared in `manifest.toml`, including the `web` addon itself:
-`assets."web.assets_backend".css|scss|js|xml`, `include` for child bundles such as
-`web.assets_common`, and flat `assets.css` / `assets.scss` / `assets.js` /
-`assets.xml` keys for addons contributing to `web.assets_backend`. Paths support
-`*` / `**` globs, expanded server-side in sorted order by
+All bundles are declared in an Odoo-style `[assets]` table in `manifest.toml`,
+including the `web` addon itself. Each key is a bundle name and its value is an
+ordered list of paths; the extension selects the kind (`css`, `scss`, `js`,
+`xml`), so neither the bundle nor the kind is hidden in the key:
+
+```toml
+[assets]
+"web.assets_backend" = [
+    "static/app.css",
+    "static/sdk/bus.js",
+    "static/src/xml/web_islands.xml",
+    { directive = "include", path = "web.assets_common" },
+]
+
+"web.assets_common" = [
+    "static/app.js",
+]
+```
+
+Plain entries imply `append`; inline tables express any of the seven Odoo
+directives with `directive`, `path` and optional `target` (relative to the
+addon). Paths support `*` / `**` globs, expanded server-side in sorted order by
 `AddonPackage.expandStatic`. `data/assets.xml` remains the declaration source of
 `data-module` / `data-deps` module metadata and is used for asset children only
-for addons without manifest bundle keys. Addon assets are discovered from
+for addons without an `[assets]` declaration for that bundle. Addon assets are discovered from
 **installed/enabled addons only** by `AddonPackage.assets` /
 `AssetPipeline.addonManifestAssets`. They join `web.assets_backend` in install order
 as validated `static/` resources, so content-addressed bundle versions,
@@ -379,10 +396,10 @@ is never treated as an executable module.
 
 **Odoo 19 asset declarations and ordering**: `ir.asset` (in `IrDefs`) centrally
 declares `name`, `bundle`, `directive`, `path`, `target`, `sequence` and `active`.
-`AssetPipeline` reads manifest bundle keys, falls back to `data/assets.xml`
-children (`<link>`, `<script>` and `<asset>` with `directive` / `target`
-attributes) for legacy addons, and collects every active `ir.asset` row for the
-requested bundle. Every route (`manifest.json`, versioned files, `/web/sdk/*`,
+`AssetPipeline` reads the `[assets]` table (path lists and inline-table
+directives), falls back to `data/assets.xml` children (`<link>`, `<script>` and
+`<asset>` with `directive` / `target` attributes) for legacy addons, and collects
+every active `ir.asset` row for the requested bundle. Every route (`manifest.json`, versioned files, `/web/sdk/*`,
 `/web/webclient/qweb/`, `/web/bootstrap`, compiled products) resolves the same
 record-aware bundle; `manifest.json` exposes `files` with the exact versioned
 route and index of each asset. All **seven**

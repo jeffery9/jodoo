@@ -164,8 +164,9 @@ function-layer chain of the Java ORM.
 
 ## Addon Browser Components
 
-An addon declares `assets.css` and `assets.js` in `manifest.toml`; `loadAssets` appends them
-in module install order after `/web/bootstrap`. Components register with
+An addon declares its paths in the `[assets]` table of `manifest.toml` under a bundle key
+such as `"web.assets_backend"`; `loadAssets` appends them in module install order after
+`/web/bootstrap`. Components register with
 `window.jodooComponents.register(tag, { mount })` and are dispatched by `ir.actions.client`
 with `action.tag`. Use `window.jodoo.dataset` / `window.jodoo.controller` for ACL-enforced
 backend calls, and always escape dynamic values with `window.jodoo.escapeHtml`.

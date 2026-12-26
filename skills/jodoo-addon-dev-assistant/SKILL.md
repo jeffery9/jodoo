@@ -94,7 +94,7 @@ Classify placement → Write Gherkin + BDD (red) → Implement addon core (green
      discovery and `Class.forName` work identically in tests and at runtime.
 4. **Extend the webclient** (when needed): register core modules with `sdk.define`, use
    `odoo.define` for addon modules and `odoo.patch` for field widgets or view renderers with
-   `this._super(...args)`, and declare scripts in `manifest.toml` `assets.js`.
+   `this._super(...args)`, and declare scripts in the `manifest.toml` `[assets]` table.
 5. **Verify**: run `./run-tests.sh` (full gate), `bash -n` on shell scripts, `node --check` on every
    JS asset, XML well-formedness, and a host smoke test for route/enablement changes. Update
    `README.md`, `AGENTS.md`, and `docs/*` counts and behavior descriptions.

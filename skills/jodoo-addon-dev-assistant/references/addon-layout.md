@@ -45,7 +45,7 @@ equal the directory name.
 | `code` | `[]` | Fully-qualified compiled `AddonCode` class names |
 | `models`, `controllers` | `[]` | Legacy JSON declaration paths (compatibility only) |
 | `data`, `demo` | `[]` | XML initialization data and on-demand demo data |
-| `assets.css`, `assets.js` | `[]` | Browser assets served to installed addons |
+| `[assets]` | empty | Bundle name to ordered path list; extension selects css/scss/js/xml, inline tables carry directives |
 
 `data` XML uses `<record id="..." model="...">` with `<field name="...">` values; an unprefixed
 `id` is attributed to the current addon, and `ref="module.xmlid"` resolves through `XmlIds`.

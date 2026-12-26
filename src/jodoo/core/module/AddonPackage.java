@@ -44,16 +44,24 @@ import java.util.regex.Pattern;
 public final class AddonPackage {
     public static final String ROOT = "/addons/";
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]*");
-    private static final Pattern ASSET_KEY = Pattern.compile(
-            "^assets\\.(?:\"([a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)*)\"\\.)?"
-                    + "(css|scss|js|xml|include)$");
+    private static final Pattern ASSET_BUNDLE = Pattern.compile(
+            "[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+");
     private static final Pattern CLASS_NAME = Pattern.compile(
             "[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)*");
     private static final Map<String, AddonCode> CODE_CACHE = new ConcurrentHashMap<>();
 
-    /** One browser asset contributed by an installed addon. */
-    public record Asset(String addon, String kind, String path, String bundle) {
-        public Asset(String addon, String kind, String path) { this(addon, kind, path, ""); }
+    /**
+     * One Odoo-style asset declaration: a bundle, a directive and a path or target.
+     * Plain paths imply {@code append}; the path extension selects the kind.
+     */
+    public record Asset(String addon, String bundle, String directive, String path, String target) {
+        public String kind() {
+            if (path.endsWith(".css")) return "css";
+            if (path.endsWith(".scss")) return "scss";
+            if (path.endsWith(".js")) return "js";
+            if (path.endsWith(".xml")) return "xml";
+            return "";
+        }
     }
 
     /** One row of the Odoo-standard {@code security/ir.model.access.csv} file. */
@@ -232,29 +240,92 @@ public final class AddonPackage {
     }
 
     /**
-     * Returns the browser assets declared by one installed addon. Odoo-style
-     * bundle keys ({@code assets."web.assets_backend".js}) carry their bundle;
-     * flat keys ({@code assets.js}) belong to the default backend bundle and are
-     * assigned by {@code AssetPipeline}. {@code include} names a child bundle.
+     * Returns the Odoo-style asset declarations of one addon. The {@code [assets]}
+     * table maps a bundle name to an ordered list of paths (globs allowed) and
+     * inline-table directives such as
+     * {@code { directive = "include", path = "web.assets_common" }}.
      */
     public static List<Asset> assets(String addon) {
         if (!exists(addon)) return List.of();
         Map<String, String> kv = parseToml(text(addon, "manifest.toml"));
-        java.util.LinkedHashSet<String> bundles = new java.util.LinkedHashSet<>();
-        bundles.add("");
-        for (String key : kv.keySet()) {
-            java.util.regex.Matcher m = ASSET_KEY.matcher(key);
-            if (m.matches()) bundles.add(m.group(1) == null ? "" : m.group(1));
-        }
         List<Asset> out = new ArrayList<>();
-        for (String bundle : bundles)
-            for (String kind : List.of("css", "scss", "js", "xml", "include")) {
-                String key = bundle.isEmpty() ? "assets." + kind
-                        : "assets.\"" + bundle + "\"" + "." + kind;
-                for (String file : parseList(kv.getOrDefault(key, "[]")))
-                    out.add(new Asset(addon, kind, file, bundle));
+        for (Map.Entry<String, String> e : kv.entrySet()) {
+            if (!e.getKey().startsWith("assets.")) continue;
+            String bundle = e.getKey().substring("assets.".length()).replace("\"", "");
+            if (!ASSET_BUNDLE.matcher(bundle).matches())
+                throw new IllegalArgumentException("invalid asset bundle: " + bundle);
+            for (String entry : splitArray(e.getValue())) {
+                if (entry.startsWith("{")) {
+                    Map<String, String> spec = inlineTable(entry);
+                    for (String key : spec.keySet())
+                        if (!List.of("directive", "path", "target").contains(key))
+                            throw new IllegalArgumentException("unknown asset directive field: " + key);
+                    String path = spec.getOrDefault("path", "");
+                    String directive = spec.getOrDefault("directive", "append");
+                    if (path.isBlank() || directive.isBlank())
+                        throw new IllegalArgumentException("asset directive requires a directive and path: " + entry);
+                    out.add(new Asset(addon, bundle, directive, path,
+                            spec.getOrDefault("target", "")));
+                } else {
+                    String path = unquote(entry);
+                    if (path.isEmpty()) continue;
+                    Asset plain = new Asset(addon, bundle, "append", path, "");
+                    if (plain.kind().isEmpty())
+                        throw new IllegalArgumentException("unsupported asset type: " + path);
+                    out.add(plain);
+                }
             }
+        }
         return out;
+    }
+
+    /** Splits a TOML array (or inline table body) at top-level commas. */
+    private static List<String> splitArray(String value) {
+        String s = value.trim();
+        if ((s.startsWith("[") && s.endsWith("]")) || (s.startsWith("{") && s.endsWith("}")))
+            s = s.substring(1, s.length() - 1);
+        List<String> out = new ArrayList<>();
+        int depth = 0;
+        char quote = 0;
+        StringBuilder current = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (quote != 0) {
+                current.append(c);
+                if (c == quote) quote = 0;
+                continue;
+            }
+            if (c == '"' || c == '\'') { quote = c; current.append(c); continue; }
+            if (c == '[' || c == '{') depth++;
+            else if (c == ']' || c == '}') depth--;
+            else if (c == ',' && depth == 0) {
+                if (!current.toString().isBlank()) out.add(current.toString().trim());
+                current.setLength(0);
+                continue;
+            }
+            current.append(c);
+        }
+        if (!current.toString().isBlank()) out.add(current.toString().trim());
+        return out;
+    }
+
+    private static Map<String, String> inlineTable(String entry) {
+        String s = entry.trim();
+        if (s.startsWith("{") && s.endsWith("}")) s = s.substring(1, s.length() - 1);
+        Map<String, String> out = new LinkedHashMap<>();
+        for (String pair : splitArray(s)) {
+            int eq = pair.indexOf('=');
+            if (eq > 0) out.put(pair.substring(0, eq).trim(), unquote(pair.substring(eq + 1).trim()));
+        }
+        return out;
+    }
+
+    private static String unquote(String value) {
+        String s = value.trim();
+        if (s.length() < 2) return s;
+        char quote = s.charAt(0);
+        return (quote == '"' || quote == '\'') && s.charAt(s.length() - 1) == quote
+                ? s.substring(1, s.length() - 1) : s;
     }
 
     /**
@@ -503,21 +574,76 @@ public final class AddonPackage {
         return f;
     }
 
-    /** Minimal flat TOML subset: {@code key = string | boolean | [list]}. */
+    /**
+     * Parses the flat key/value subset used by addon manifests, plus {@code [table]}
+     * sections and multi-line arrays. Section keys are prefixed onto their keys,
+     * so {@code [assets]} with {@code "web.assets_backend" = [...]} yields
+     * {@code assets."web.assets_backend"}.
+     */
     public static Map<String, String> parseToml(String content) {
         Map<String, String> out = new LinkedHashMap<>();
+        String section = "";
+        StringBuilder pending = new StringBuilder();
         for (String line : content.split("\\R")) {
             String s = line.trim();
             if (s.isEmpty() || s.startsWith("#")) continue;
+            if (!pending.isEmpty()) {
+                pending.append(' ').append(stripComment(s));
+                if (balanced(pending.toString())) {
+                    putLine(out, section, pending.toString());
+                    pending.setLength(0);
+                }
+                continue;
+            }
+            if (s.startsWith("[") && s.endsWith("]")) {
+                section = s.substring(1, s.length() - 1).trim();
+                continue;
+            }
             int eq = s.indexOf('=');
             if (eq <= 0) throw new IllegalArgumentException("invalid manifest line: " + line);
-            String key = s.substring(0, eq).trim();
-            String value = s.substring(eq + 1).trim();
-            if (value.startsWith("\"") && value.endsWith("\"") && value.length() >= 2)
-                value = value.substring(1, value.length() - 1);
-            out.put(key, value);
+            String value = stripComment(s.substring(eq + 1).trim());
+            if (value.startsWith("[") && !balanced(value)) {
+                pending.append(s.substring(0, eq + 1)).append(' ').append(value);
+                continue;
+            }
+            putLine(out, section, s);
         }
+        if (!pending.isEmpty()) throw new IllegalArgumentException("unterminated manifest array");
         return out;
+    }
+
+    private static void putLine(Map<String, String> out, String section, String line) {
+        int eq = line.indexOf('=');
+        if (eq <= 0) throw new IllegalArgumentException("invalid manifest line: " + line);
+        String key = line.substring(0, eq).trim();
+        String value = stripComment(line.substring(eq + 1).trim());
+        if (value.startsWith("\"") && value.endsWith("\"") && value.length() >= 2)
+            value = value.substring(1, value.length() - 1);
+        out.put(section.isEmpty() ? key : section + "." + key, value);
+    }
+
+    private static String stripComment(String s) {
+        char quote = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (quote != 0) { if (c == quote) quote = 0; continue; }
+            if (c == '"' || c == '\'') quote = c;
+            else if (c == '#') return s.substring(0, i).trim();
+        }
+        return s;
+    }
+
+    private static boolean balanced(String s) {
+        int depth = 0;
+        char quote = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (quote != 0) { if (c == quote) quote = 0; continue; }
+            if (c == '"' || c == '\'') quote = c;
+            else if (c == '[' || c == '{') depth++;
+            else if (c == ']' || c == '}') depth--;
+        }
+        return depth == 0 && quote == 0;
     }
 
     public static List<String> parseList(String value) {

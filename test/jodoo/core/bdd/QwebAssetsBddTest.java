@@ -345,16 +345,25 @@ public class QwebAssetsBddTest {
                 reordered.js().get(0), "/web/addons/web/static/app.js");
     }
 
-    @Test("Given the web addon declaring its bundles in manifest.toml; when the backend bundle resolves; then manifest bundle keys, globs and include replace XML asset declarations")
+    @Test("Given the web addon declaring an [assets] table in manifest.toml; when the backend bundle resolves; then ordered path lists, inferred kinds and inline-table directives replace XML asset declarations")
     public void webAddonDeclaresBundlesInItsManifest() throws Exception {
         WebApp web = app();
+        String manifestText = AddonPackage.text("web", "manifest.toml");
+        isTrue(manifestText.contains("[assets]") && manifestText.contains("\"web.assets_backend\" = ["),
+                "bundles must be keys of the assets table");
+        isTrue(manifestText.contains("\n    \"static/sdk/bus.js\","),
+                "paths must be an ordered, readable list");
+        isTrue(!manifestText.contains("assets.\"web.assets_backend\"."),
+                "kinds must not be encoded in manifest keys");
         List<AddonPackage.Asset> declared = AddonPackage.assets("web");
         isTrue(declared.stream().anyMatch(a -> "web.assets_backend".equals(a.bundle())
-                        && "css".equals(a.kind()) && "static/app.css".equals(a.path())),
-                "web shell assets must come from manifest bundle keys");
+                        && "append".equals(a.directive()) && "css".equals(a.kind())
+                        && "static/app.css".equals(a.path())),
+                "web shell assets must come from the assets table with inferred kinds");
         isTrue(declared.stream().anyMatch(a -> "web.assets_backend".equals(a.bundle())
-                        && "include".equals(a.kind()) && "web.assets_common".equals(a.path())),
-                "manifest must declare nested bundles");
+                        && "include".equals(a.directive()) && a.kind().isEmpty()
+                        && "web.assets_common".equals(a.path()) && a.target().isEmpty()),
+                "include must be an inline-table directive, not a kind");
         isTrue(declared.stream().anyMatch(a -> "web.assets_common".equals(a.bundle())
                         && "js".equals(a.kind()) && "static/app.js".equals(a.path())),
                 "child bundle must declare app.js");
@@ -362,7 +371,7 @@ public class QwebAssetsBddTest {
                         && "js".equals(a.kind())).count() >= 37,
                 "every shell script must be declared in the manifest");
         AssetPipeline.Bundle bundle = AssetPipeline.resolve(web.modules(), AssetPipeline.BACKEND);
-        eq("the first asset still comes from the manifest css key",
+        eq("the first asset still comes from the assets table",
                 bundle.assets().get(0).resource(), "static/app.css");
         eq("the included bundle still supplies app.js last",
                 bundle.js().get(bundle.js().size() - 1), "/web/addons/web/static/app.js");
