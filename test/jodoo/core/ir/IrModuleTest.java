@@ -260,7 +260,7 @@ public class IrModuleTest {
         modules.register(manifest("agpl_probe"));
         Assert.eq("AGPL-3", env.read(IrModuleDefs.IR_MODULE_MODULE,
                 row(IrModuleDefs.IR_MODULE_MODULE, "agpl_probe"), "license"));
-        for (String addon : List.of("base", "todo", "web"))
+        for (String addon : List.of("base", "project", "web"))
             Assert.eq("AGPL-3", jodoo.core.module.AddonPackage.manifest(addon).license);
     }
 }

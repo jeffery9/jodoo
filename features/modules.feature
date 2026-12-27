@@ -39,9 +39,9 @@ Feature: Odoo-style business modules
     Then auto_install orders independent modules by sequence before the dependent module
 
   Scenario: Demo data stays separate from install data and loads on demand
-    Given a runtime with the todo addon installed
-    When I load the todo demo data
-    Then todo task and project demo rows are created
+    Given a runtime with the project addon installed
+    When I load the project demo data
+    Then project task and project demo rows are created
 
   Scenario: noupdate flags protect records during module upgrade
     Given a base runtime
@@ -54,17 +54,17 @@ Feature: Odoo-style business modules
     Then hooks run in pre-init, data, post-init and uninstall order
 
   Scenario: Manifest and application metadata expose Odoo catalog fields
-    Given a runtime with the todo addon installed
-    When I inspect the todo manifest, module info and /web/apps entry
+    Given a runtime with the project addon installed
+    When I inspect the project manifest, module info and /web/apps entry
     Then installable, sequence, icon and demo are declared
     And /web/apps exposes the real icon URL, author, license and version
 
   Scenario: Enabled and disabled module states survive a restart
-    Given a runtime with the todo addon installed
-    When I uninstall the todo addon and restore the module catalog from the store
-    Then the todo addon stays disabled even though it is auto_install
-    When I install the todo addon again and restore the module catalog from the store
-    Then the todo addon is installed again
+    Given a runtime with the project addon installed
+    When I uninstall the project addon and restore the module catalog from the store
+    Then the project addon stays disabled even though it is auto_install
+    When I install the project addon again and restore the module catalog from the store
+    Then the project addon is installed again
 
   Scenario: Uninstalling a module removes rows of its own models
     Given a base runtime

@@ -116,14 +116,17 @@ public class ModulesBddTest {
         eq(modules.installAuto(), List.of("early", "late", "child"));
     }
 
-    @Test("Given the todo addon installed; when I load demo data; then demo rows are created on demand")
+    @Test("Given the project addon installed; when I load demo data; then demo rows are created on demand")
     public void demoDataLoadsOnDemand() throws Exception {
-        TodoRuntime rt = todoRuntime();
-        eq(rt.env().searchCount("todo.task", Query.of()), 0);
-        eq(rt.env().searchCount("todo.project", Query.of()), 0);
-        isTrue(rt.modules.installDemo("todo") > 0);
-        isTrue(rt.env().searchCount("todo.task", Query.of()) > 0);
-        isTrue(rt.env().searchCount("todo.project", Query.of()) > 0);
+        ProjectRuntime rt = projectRuntime();
+        eq(rt.env().searchCount("project.task", Query.of()), 0);
+        eq(rt.env().searchCount("project.project", Query.of()), 0);
+        isTrue(rt.modules.installDemo("project") > 0);
+        isTrue(rt.env().searchCount("project.task", Query.of()) > 0);
+        isTrue(rt.env().searchCount("project.project", Query.of()) > 0);
+        isTrue(rt.env().searchCount("project.service", Query.of()) > 0);
+        isTrue(rt.env().searchCount("project.resource", Query.of()) > 0);
+        isTrue(rt.env().searchCount("project.assignment", Query.of()) > 0);
     }
 
     @Test("Given XML data with noupdate; when I upgrade a module; then protected rows are preserved")
@@ -139,8 +142,8 @@ public class ModulesBddTest {
         env.write("res.partner", List.of(row), Map.of("name", "Custom"));
         modules.upgrade("cfg");
         eq(env.read("res.partner", row, "name"), "Custom");
-        isTrue(AddonPackage.parseXmlData(AddonPackage.ROOT + "todo/",
-                "security/todo_security.xml", "todo").stream().allMatch(d -> d.noupdate()));
+        isTrue(AddonPackage.parseXmlData(AddonPackage.ROOT + "project/",
+                "security/project_security.xml", "project").stream().allMatch(d -> d.noupdate()));
     }
 
     @Test("Given a module with lifecycle hooks; when I install and uninstall; then hooks run in order")
@@ -165,28 +168,29 @@ public class ModulesBddTest {
         eq(log, List.of("pre", "post:1", "uninstall"));
     }
 
-    @Test("Given the todo addon; when I inspect manifest, module info and /web/apps; then catalog fields and the root-menu app are exposed")
+    @Test("Given the project addon; when I inspect manifest, module info and /web/apps; then catalog fields and the root-menu app are exposed")
     public void odooCatalogMetadataExposed() throws Exception {
-        TodoRuntime rt = todoRuntime();
-        ModuleManifest manifest = AddonPackage.manifest("todo");
+        ProjectRuntime rt = projectRuntime();
+        ModuleManifest manifest = AddonPackage.manifest("project");
         isTrue(manifest.installable);
         eq(manifest.sequence, 100);
         eq(manifest.icon, "icons/icon.png");
         isTrue(!manifest.demo.isEmpty());
-        ModuleInfo info = rt.modules.info("todo");
+        ModuleInfo info = rt.modules.info("project");
         eq(info.sequence(), 100);
         eq(info.icon(), "icons/icon.png");
         isTrue(info.installable());
         Map<String, Object> out = Json.object(rt.app.handle("GET", "/web/apps", null).body());
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> apps = (List<Map<String, Object>>) out.get("apps");
-        Map<String, Object> todo = apps.stream().filter(a -> "To-Do".equals(a.get("name")))
+        Map<String, Object> project = apps.stream()
+                .filter(a -> "Project Management".equals(a.get("name")))
                 .findFirst().orElse(null);
-        notNull(todo, "the root menu is the application entry");
-        eq(todo.get("xmlid"), "todo.menu_todo");
-        eq(todo.get("webIcon"), "lucide:check-square");
-        eq(String.valueOf(todo.get("id")), String.valueOf(todo.get("menuId")));
-        isTrue(apps.stream().noneMatch(a -> "todo".equals(a.get("name"))),
+        notNull(project, "the root menu is the application entry");
+        eq(project.get("xmlid"), "project.menu_project");
+        eq(project.get("webIcon"), "lucide:briefcase");
+        eq(String.valueOf(project.get("id")), String.valueOf(project.get("menuId")));
+        isTrue(apps.stream().noneMatch(a -> "project".equals(a.get("name"))),
                 "module names are not app names");
     }
 
@@ -210,11 +214,11 @@ public class ModulesBddTest {
                 .searchRead("x.note", List.of(), List.of()).isEmpty());
     }
 
-    @Test("Given a runtime with the todo addon installed; when I uninstall or install the todo addon and restore the module catalog from the store; then the persisted state survives a restart without forcing auto_install")
+    @Test("Given a runtime with the project addon installed; when I uninstall or install the project addon and restore the module catalog from the store; then the persisted state survives a restart without forcing auto_install")
     public void restoreModuleStateFromStore() throws Exception {
-        TodoRuntime r = todoRuntime();
-        isTrue(r.modules().installed().contains("todo"));
-        r.modules().uninstall("todo");
+        ProjectRuntime r = projectRuntime();
+        isTrue(r.modules().installed().contains("project"));
+        r.modules().uninstall("project");
 
         RegistryManager secondMgr = RegistryPresets.withResModels(WorkerDefs.defs());
         new MetaAdmin(secondMgr, r.store(), jodoo.core.orm.EnvRecordOps.factory(secondMgr, r.store()));
@@ -222,19 +226,19 @@ public class ModulesBddTest {
         WebBackend.installAuto(second);
         AddonPackage.registerAll(second);
         second.restore(r.store());
-        isTrue(!second.installed().contains("todo"), "explicitly uninstalled auto_install module stays disabled");
-        isTrue(secondMgr.current().model("todo.task") == null);
+        isTrue(!second.installed().contains("project"), "explicitly uninstalled auto_install module stays disabled");
+        isTrue(secondMgr.current().model("project.task") == null);
 
         new ModuleMetaAdmin(secondMgr, r.store(), second);
-        second.install("todo");
+        second.install("project");
         RegistryManager thirdMgr = RegistryPresets.withResModels(WorkerDefs.defs());
         new MetaAdmin(thirdMgr, r.store(), jodoo.core.orm.EnvRecordOps.factory(thirdMgr, r.store()));
         ModuleManager third = new ModuleManager(thirdMgr, r.store());
         WebBackend.installAuto(third);
         AddonPackage.registerAll(third);
         third.restore(r.store());
-        isTrue(third.installed().contains("todo"));
-        notNull(thirdMgr.current().model("todo.task"));
+        isTrue(third.installed().contains("project"));
+        notNull(thirdMgr.current().model("project.task"));
     }
 
     @Test("Given a module owning x.a and another model referencing it with set_null, cascade and restrict; "
@@ -288,7 +292,7 @@ public class ModulesBddTest {
         isNull(store.get("x.ref", ref2));
     }
 
-    private static TodoRuntime todoRuntime() throws Exception {
+    private static ProjectRuntime projectRuntime() throws Exception {
         RegistryManager mgr = RegistryPresets.withResModels(WorkerDefs.defs());
         Store store = new MemoryStore();
         new MetaAdmin(mgr, store, jodoo.core.orm.EnvRecordOps.factory(mgr, store));
@@ -297,9 +301,9 @@ public class ModulesBddTest {
         WebBackend.installAuto(modules);
         WebApp app = new WebApp(mgr, store, modules, new AclService());
         AddonPackage.installAuto(modules);
-        return new TodoRuntime(mgr, store, modules, app, new Env(mgr.current(), store));
+        return new ProjectRuntime(mgr, store, modules, app, new Env(mgr.current(), store));
     }
 
-    private record TodoRuntime(RegistryManager mgr, Store store, ModuleManager modules,
+    private record ProjectRuntime(RegistryManager mgr, Store store, ModuleManager modules,
                                WebApp app, Env env) {}
 }

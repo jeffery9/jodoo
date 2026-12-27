@@ -139,7 +139,7 @@ public class ServerActionBddTest {
                 && "res.partner".equals(m.get("res_model")), "expected act_window descriptor");
     }
 
-    @Test("Given the todo addon; when I install and uninstall it; then its compiled handler is published and withdrawn")
+    @Test("Given the project addon; when I install and uninstall it; then its compiled handler is published and withdrawn")
     public void addonHandlerLifecycle() throws Exception {
         RegistryManager addonMgr = RegistryPresets.withResModels(
                 jodoo.core.worker.WorkerDefs.defs());
@@ -149,15 +149,15 @@ public class ServerActionBddTest {
         new ModuleMetaAdmin(addonMgr, addonStore, modules);
         WebBackend.installAuto(modules);
         AddonPackage.registerAll(modules);
-        modules.install("todo");
-        isTrue(addonMgr.current().serverActions.containsKey("todo.archive_done"),
+        modules.install("project");
+        isTrue(addonMgr.current().serverActions.containsKey("project.archive_done"),
                 "installed addon must publish compiled handler");
-        modules.uninstall("todo");
-        isTrue(!addonMgr.current().serverActions.containsKey("todo.archive_done"),
+        modules.uninstall("project");
+        isTrue(!addonMgr.current().serverActions.containsKey("project.archive_done"),
                 "uninstalled addon must withdraw compiled handler");
         Env addonEnv = new Env(addonMgr.current(), addonStore);
         int action = IrAdmin.validateAndCreate(addonEnv, IrDefs.IR_ACTIONS_SERVER,
-                Map.of("name", "Demo Archive", "state", "code", "code", "todo.archive_done",
+                Map.of("name", "Demo Archive", "state", "code", "code", "project.archive_done",
                         "model_id", modelId(addonEnv, "res.partner")));
         isTrue(throwsOf(IllegalArgumentException.class,
                 () -> ServerActionService.execute(addonEnv, action, Map.of()))

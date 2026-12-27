@@ -1,0 +1,6 @@
+﻿id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_project_task,project.task.access,project.model_project_task,,1,0,0,0
+access_project_project,project.project.access,project.model_project_project,,1,0,0,0
+access_project_service,project.service.access,project.model_project_service,,1,0,0,0
+access_project_resource,project.resource.access,project.model_project_resource,,1,0,0,0
+access_project_assignment,project.assignment.access,project.model_project_assignment,,1,0,0,0

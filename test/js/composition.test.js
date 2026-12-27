@@ -959,26 +959,26 @@ test("Kanban columns come from server selection metadata and honour arch default
     ["1", "1", "0", "0"], "empty selection columns still render with a zero counter");
 });
 
-test("todo addon ships a js_class kanban renderer that decorates cards from field metadata", async () => {
+test("project addon ships a js_class kanban renderer that decorates cards from field metadata", async () => {
   const fs = require("node:fs");
   const path = require("node:path");
   const vm = require("node:vm");
   const { ROOT } = require("./dom-harness");
   const source = fs.readFileSync(
-    path.join(ROOT, "addons/todo/static/src/js/todo_board.js"), "utf8");
+    path.join(ROOT, "addons/project/static/src/js/project_board.js"), "utf8");
   for (const banned of ["COLUMNS", "PRIORITIES", "STATES", "To Do", "In Progress",
-    "Cancelled", "jodooComponents", "todo-columns", "todo-modal"])
+    "Cancelled", "jodooComponents", "project-columns", "project-modal"])
     assert.equal(source.includes(banned), false,
-      "the todo asset must not redefine the page or hardcode selection lists: " + banned);
+      "the project asset must not redefine the page or hardcode selection lists: " + banned);
 
   const h = createHarness({ deferApp: true });
   const sdk = h.sandbox.jodooSDK;
   const runtime = h.sandbox.jodooRuntime;
-  vm.runInContext(source, h.sandbox, { filename: "todo_board.js" });
+  vm.runInContext(source, h.sandbox, { filename: "project_board.js" });
   const views = sdk.registry.category("views");
-  assert.equal(views.contains("todo_board"), true, "todo registers a js_class view description");
+  assert.equal(views.contains("project_board"), true, "project registers a js_class view description");
   assert.equal(views.contains("kanban"), true, "the generic kanban description stays intact");
-  const arch = '<kanban js_class="todo_board" default_group_by="state">'
+  const arch = '<kanban js_class="project_board" default_group_by="state">'
     + '<field name="display_name"/><field name="state"/><field name="priority"/>'
     + '<field name="project_id"/></kanban>';
   const descr = runtime.resolveViewDescription({ type: "kanban", arch: arch });
@@ -988,7 +988,7 @@ test("todo addon ships a js_class kanban renderer that decorates cards from fiel
   const records = [{ id: 1, display_name: "Alpha", state: "todo", priority: "high", project_id: 7 }];
   const store = new runtime.Store({});
   const view = new descr.Controller({
-    model: "todo.task",
+    model: "project.task",
     state: store.data, store,
     names: new sdk.DisplayNames(null),
     search: { aggregate: "__count", limit: 20, offset: 0 },
@@ -998,7 +998,7 @@ test("todo addon ships a js_class kanban renderer that decorates cards from fiel
         selection: [["todo", "To Do"], ["done", "Done"]] },
       priority: { type: "selection", string: "Priority",
         selection: [["low", "Low"], ["normal", "Normal"], ["high", "High"]] },
-      project_id: { type: "many2one", string: "Project", comodel: "todo.project" }
+      project_id: { type: "many2one", string: "Project", comodel: "project.project" }
     },
     irByType: { kanban: sdk.ArchCompiler.compile(arch, null) },
     dataset: { searchRead: () => Promise.resolve({ records, total: records.length }) },
@@ -1010,7 +1010,7 @@ test("todo addon ships a js_class kanban renderer that decorates cards from fiel
   assert.deepEqual(
     Array.from(root.querySelectorAll(".o_kanban_header h4")).map((n) => n.textContent),
     ["To Do", "Done"], "the addon renderer inherits selection-driven columns");
-  const badges = Array.from(root.querySelectorAll(".o_todo_badge")).map((n) => n.textContent);
+  const badges = Array.from(root.querySelectorAll(".o_project_badge")).map((n) => n.textContent);
   assert.ok(badges.includes("High"), "card decoration uses the server selection label");
   assert.ok(root.querySelector(".o_kanban_card"), "the generic kanban card layout is preserved");
 });

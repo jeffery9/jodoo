@@ -94,60 +94,60 @@ public class QwebAssetsBddTest {
     public void addonManifestAssetsFollowInstallState() throws Exception {
         WebApp web = app();
         AssetPipeline.Bundle before = AssetPipeline.resolve(web.modules(), AssetPipeline.BACKEND);
-        isTrue(before.assets().stream().noneMatch(a -> "todo".equals(a.addon())),
+        isTrue(before.assets().stream().noneMatch(a -> "project".equals(a.addon())),
                 "a disabled addon must not contribute assets");
 
-        web.modules().register(AddonPackage.manifest("todo"));
-        web.modules().install("todo");
+        web.modules().register(AddonPackage.manifest("project"));
+        web.modules().install("project");
         AssetPipeline.Bundle installed = AssetPipeline.resolve(web.modules(), AssetPipeline.BACKEND);
         isTrue(!installed.version().equals(before.version()), "bundle version follows install state");
         List<AssetPipeline.Asset> declared = AssetPipeline.addonManifestAssets(web.modules());
-        isTrue(declared.stream().anyMatch(a -> "todo".equals(a.addon())
-                        && "js".equals(a.kind()) && "static/src/js/todo_board.js".equals(a.resource())),
+        isTrue(declared.stream().anyMatch(a -> "project".equals(a.addon())
+                        && "js".equals(a.kind()) && "static/src/js/project_board.js".equals(a.resource())),
                 "addon manifest JS must be discovered");
-        isTrue(declared.stream().anyMatch(a -> "todo".equals(a.addon())
-                        && "css".equals(a.kind()) && "static/src/css/todo_board.css".equals(a.resource())),
+        isTrue(declared.stream().anyMatch(a -> "project".equals(a.addon())
+                        && "css".equals(a.kind()) && "static/src/css/project_board.css".equals(a.resource())),
                 "addon manifest CSS must be discovered");
-        isTrue(declared.stream().anyMatch(a -> "todo".equals(a.addon())
-                        && "xml".equals(a.kind()) && "static/src/xml/todo_board.xml".equals(a.resource())),
+        isTrue(declared.stream().anyMatch(a -> "project".equals(a.addon())
+                        && "xml".equals(a.kind()) && "static/src/xml/project_board.xml".equals(a.resource())),
                 "addon component template XML must be discovered");
-        isTrue(installed.xml().contains("/web/addons/todo/static/src/xml/todo_board.xml"),
+        isTrue(installed.xml().contains("/web/addons/project/static/src/xml/project_board.xml"),
                 "bundle descriptor must expose component templates");
-        isTrue(!installed.tags().contains("todo_board.xml"),
+        isTrue(!installed.tags().contains("project_board.xml"),
                 "QWeb templates are not executable script tags");
         for (AssetPipeline.Asset asset : declared)
             isTrue(installed.assets().contains(asset), "bundle must contain " + asset.url());
 
-        int index = installed.indexOf("todo", "static/src/js/todo_board.js", "js");
+        int index = installed.indexOf("project", "static/src/js/project_board.js", "js");
         isTrue(index > 0, "declared JS must have a bundle index");
         WebApp.Response served = web.handle("GET", "/web/assets/" + AssetPipeline.BACKEND
                 + "/" + installed.version() + "/" + index + ".js", null);
         eq(served.status(), 200);
-        eq(served.body(), AddonPackage.text("todo", "static/src/js/todo_board.js"));
-        int templateIndex = installed.indexOf("todo", "static/src/xml/todo_board.xml", "xml");
+        eq(served.body(), AddonPackage.text("project", "static/src/js/project_board.js"));
+        int templateIndex = installed.indexOf("project", "static/src/xml/project_board.xml", "xml");
         isTrue(templateIndex > 0, "declared template must have a bundle index");
         WebApp.Response template = web.handle("GET", "/web/assets/" + AssetPipeline.BACKEND
                 + "/" + installed.version() + "/" + templateIndex + ".xml", null);
         eq(template.status(), 200);
         eq(template.contentType(), "application/xml; charset=utf-8");
-        isTrue(template.body().contains("t-name=\"todo.Board\""));
+        isTrue(template.body().contains("t-name=\"project.Board\""));
 
         AssetPipeline.ModuleManifest manifest = AssetPipeline.moduleManifest(
                 web.modules(), AssetPipeline.BACKEND);
-        isTrue(manifest.modules().stream().anyMatch(e -> e.name().startsWith("todo.app.")
-                        && "static/src/js/todo_board.js".equals(e.resource())),
+        isTrue(manifest.modules().stream().anyMatch(e -> e.name().startsWith("project.app.")
+                        && "static/src/js/project_board.js".equals(e.resource())),
                 "addon client component must be a declared module");
         isTrue(manifest.modules().stream().noneMatch(e -> e.resource().endsWith(".xml")),
                 "template XML must not become an executable JS module");
         EsModuleBundler.Bundle app = EsModuleBundler.build(web.modules(), "web.app");
-        isTrue(app.modules().stream().anyMatch(n -> n.startsWith("todo.app.")),
+        isTrue(app.modules().stream().anyMatch(n -> n.startsWith("project.app.")),
                 "ESM web.app bundle must include addon client components");
         isTrue(app.source().contains("window.jodooComponents"), "bundle must embed the component source");
 
         Map<String, Object> boot = (Map<String, Object>) jodoo.core.store.Json.object(
                 web.handle("GET", "/web/bootstrap", "uid=1").body());
         List<Map<String, Object>> assets = (List<Map<String, Object>>) boot.get("assets");
-        isTrue(assets.stream().anyMatch(a -> "/web/addons/todo/static/src/js/todo_board.js"
+        isTrue(assets.stream().anyMatch(a -> "/web/addons/project/static/src/js/project_board.js"
                         .equals(a.get("path"))),
                 "bootstrap descriptors must come from the installed bundle");
         isTrue(assets.stream().noneMatch(a -> "xml".equals(a.get("kind"))
@@ -158,10 +158,10 @@ public class QwebAssetsBddTest {
         isTrue(String.valueOf(compiled.get("css")).contains("?checksum="),
                 "compiled CSS URL must carry the attachment checksum");
 
-        web.modules().disable("todo");
+        web.modules().disable("project");
         AssetPipeline.Bundle disabled = AssetPipeline.resolve(web.modules(), AssetPipeline.BACKEND);
         eq("disabling an addon restores the exact bundle", disabled.version(), before.version());
-        isTrue(disabled.assets().stream().noneMatch(a -> "todo".equals(a.addon())));
+        isTrue(disabled.assets().stream().noneMatch(a -> "project".equals(a.addon())));
         Map<String, Object> bootAfter = (Map<String, Object>) jodoo.core.store.Json.object(
                 web.handle("GET", "/web/bootstrap", "uid=1").body());
         isTrue(((List<?>) bootAfter.get("assets")).isEmpty());
@@ -240,8 +240,8 @@ public class QwebAssetsBddTest {
     @SuppressWarnings("unchecked")
     public void compiledBundlesUseAttachmentChecksums() throws Exception {
         WebApp web = app();
-        web.modules().register(AddonPackage.manifest("todo"));
-        web.modules().install("todo");
+        web.modules().register(AddonPackage.manifest("project"));
+        web.modules().install("project");
         AssetPipeline.Bundle bundle = AssetPipeline.resolve(web.modules(), AssetPipeline.BACKEND);
         String base = "/web/assets/" + AssetPipeline.BACKEND + "/" + bundle.version() + "/compiled.";
         WebApp.Response js = web.handle("GET", base + "js", null);
@@ -295,11 +295,11 @@ public class QwebAssetsBddTest {
 
         WebApp.Response css = web.handle("GET", base + "css", null);
         eq(css.status(), 200);
-        isTrue(text(css).contains(".o_todo_board{color:#017e84;}"),
+        isTrue(text(css).contains(".o_project_board{color:#017e84;}"),
                 "SCSS variables must compile into CSS");
-        isTrue(text(css).contains(".o_todo_board.o_done{opacity:0.6;}"),
+        isTrue(text(css).contains(".o_project_board.o_done{opacity:0.6;}"),
                 "SCSS nesting and the & selector must compile into CSS");
-        int scssIndex = bundle.indexOf("todo", "static/src/scss/todo_board.scss", "scss");
+        int scssIndex = bundle.indexOf("project", "static/src/scss/project_board.scss", "scss");
         WebApp.Response scss = web.handle("GET", "/web/assets/" + AssetPipeline.BACKEND
                 + "/" + bundle.version() + "/" + scssIndex + ".css", null);
         eq(scss.status(), 200);
@@ -309,8 +309,8 @@ public class QwebAssetsBddTest {
         WebApp.Response qweb = web.handle("GET", bundle.qwebUrl(), null);
         eq(qweb.status(), 200);
         eq(qweb.contentType(), "application/xml; charset=utf-8");
-        isTrue(qweb.body().contains("t-name=\"todo.Board\""), "qweb controller merges templates");
-        isTrue(qweb.body().contains("\n  <t t-name=\"todo.Board\""),
+        isTrue(qweb.body().contains("t-name=\"project.Board\""), "qweb controller merges templates");
+        isTrue(qweb.body().contains("\n  <t t-name=\"project.Board\""),
                 "XML templates must keep their original whitespace");
         eq("qweb output is a plain concatenation", qweb.body(), AssetBundleCompiler.qweb(bundle));
         org.w3c.dom.Document qwebDoc = javax.xml.parsers.DocumentBuilderFactory.newInstance()

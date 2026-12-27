@@ -12,22 +12,22 @@ import static jodoo.core.test.Assert.*;
 /** Unit-level verification of the classpath addon package loader. */
 public class AddonPackageTest {
 
-    @Test("The addon loader discovers the todo package and reads its manifest and assets")
+    @Test("The addon loader discovers the project package and reads its manifest and assets")
     public void discoverAndManifest() {
-        isTrue(AddonPackage.discover().contains("todo"));
-        isTrue(AddonPackage.exists("todo"));
-        isTrue(AddonPackage.exists("todo", "static/src/js/todo_board.js"));
-        isTrue(!AddonPackage.exists("todo", "static/src/js/missing.js"));
-        ModuleManifest m = AddonPackage.manifest("todo");
+        isTrue(AddonPackage.discover().contains("project"));
+        isTrue(AddonPackage.exists("project"));
+        isTrue(AddonPackage.exists("project", "static/src/js/project_board.js"));
+        isTrue(!AddonPackage.exists("project", "static/src/js/missing.js"));
+        ModuleManifest m = AddonPackage.manifest("project");
         m.validate();
-        eq(m.name, "todo");
+        eq(m.name, "project");
         eq(m.depends, List.of("web"));
         eq(m.models.size(), 0);
-        eq(AddonPackage.codeModels("todo").size(), 2);
-        eq(AddonPackage.controllers("todo").size(), 11);
-        isTrue(!AddonPackage.exists("todo", "models/todo.json"));
-        isTrue(!AddonPackage.exists("todo", "controllers/todo.json"));
-        List<AddonPackage.Asset> assets = AddonPackage.assets("todo");
+        eq(AddonPackage.codeModels("project").size(), 5);
+        eq(AddonPackage.controllers("project").size(), 22);
+        isTrue(!AddonPackage.exists("project", "models/project.json"));
+        isTrue(!AddonPackage.exists("project", "controllers/project.json"));
+        List<AddonPackage.Asset> assets = AddonPackage.assets("project");
         eq(assets.size(), 4);
         eq(assets.get(0).kind(), "css");
         eq(assets.get(1).kind(), "scss");
@@ -64,17 +64,17 @@ public class AddonPackageTest {
 
     @Test("XML data parsing resolves ref attributes and rejects unsafe paths")
     public void xmlDataAndPathGuards() {
-        List<DataRow> rows = AddonPackage.parseXmlData("/addons/todo/", "views/todo_views.xml", "todo");
+        List<DataRow> rows = AddonPackage.parseXmlData("/addons/project/", "views/project_views.xml", "project");
         isTrue(rows.size() >= 10);
-        DataRow boardMenu = rows.stream().filter(r -> "menu_todo_board".equals(r.xmlId()))
+        DataRow boardMenu = rows.stream().filter(r -> "menu_project_board".equals(r.xmlId()))
                 .findFirst().orElse(null);
         notNull(boardMenu);
-        eq(boardMenu.values().get("parent_id"), new XmlRef("todo.menu_todo"));
-        eq(boardMenu.values().get("action"), new XmlRef("todo.action_todo_board"));
-        for (String bad : List.of("../manifest.toml", "/addons/todo/manifest.toml",
-                "static/../manifest.toml", "static\\todo_board.js")) {
+        eq(boardMenu.values().get("parent_id"), new XmlRef("project.menu_project"));
+        eq(boardMenu.values().get("action"), new XmlRef("project.action_project_board"));
+        for (String bad : List.of("../manifest.toml", "/addons/project/manifest.toml",
+                "static/../manifest.toml", "static\\project_board.js")) {
             try {
-                AddonPackage.text("todo", bad);
+                AddonPackage.text("project", bad);
                 isTrue(false, "expected path rejection: " + bad);
             } catch (IllegalArgumentException expected) {
                 isTrue(true);
@@ -91,8 +91,8 @@ public class AddonPackageTest {
     @Test("Flat TOML parsing and XmlRef validation handle lists and blank references")
     public void tomlAndXmlRef() {
         Map<String, String> kv = AddonPackage.parseToml(
-                "# comment\nname = \"todo\"\nauto_install = true\ndepends = [\"web\", \"base\"]\n");
-        eq(kv.get("name"), "todo");
+                "# comment\nname = \"project\"\nauto_install = true\ndepends = [\"web\", \"base\"]\n");
+        eq(kv.get("name"), "project");
         eq(kv.get("auto_install"), "true");
         eq(AddonPackage.parseList(kv.get("depends")), List.of("web", "base"));
         try {

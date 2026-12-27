@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+  <record id="demo_service_implementation" model="project.service">
+    <field name="name">Implementation</field>
+    <field name="code">IMPL</field>
+    <field name="category">implementation</field>
+    <field name="unit">hour</field>
+    <field name="rate">120.0</field>
+    <field name="billable">true</field>
+    <field name="description">Delivery and configuration work for product launches</field>
+  </record>
+  <record id="demo_service_support" model="project.service">
+    <field name="name">Support</field>
+    <field name="code">SUP</field>
+    <field name="category">support</field>
+    <field name="unit">hour</field>
+    <field name="rate">90.0</field>
+    <field name="billable">true</field>
+    <field name="description">Operational support and incident handling</field>
+  </record>
+  <record id="demo_resource_lead" model="project.resource">
+    <field name="name">Implementation Lead</field>
+    <field name="code">R-LEAD</field>
+    <field name="resource_type">human</field>
+    <field name="capacity">8.0</field>
+    <field name="cost_rate">80.0</field>
+    <field name="description">Senior consultant leading implementation engagements</field>
+  </record>
+  <record id="demo_resource_reviewer" model="project.resource">
+    <field name="name">Release Reviewer</field>
+    <field name="code">R-REV</field>
+    <field name="resource_type">human</field>
+    <field name="capacity">4.0</field>
+    <field name="cost_rate">70.0</field>
+    <field name="description">Reviewer for launch readiness and release checklists</field>
+  </record>
+  <record id="demo_project_launch" model="project.project">
+    <field name="name">Product Launch</field>
+    <field name="code">LAUNCH</field>
+    <field name="description">Demo project for the project management board</field>
+    <field name="state">in_progress</field>
+    <field name="priority">high</field>
+    <field name="date_start">2026-01-05</field>
+    <field name="date_end">2026-03-31</field>
+    <field name="budget">25000.0</field>
+    <field name="manager_id" ref="demo_resource_lead"/>
+    <field name="color">3</field>
+  </record>
+  <record id="demo_task_prepare_notes" model="project.task">
+    <field name="name">Prepare release notes</field>
+    <field name="description">Draft the customer-facing release notes</field>
+    <field name="state">todo</field>
+    <field name="priority">high</field>
+    <field name="project_id" ref="demo_project_launch"/>
+    <field name="service_id" ref="demo_service_implementation"/>
+    <field name="planned_hours">6.0</field>
+    <field name="effective_hours">0.0</field>
+  </record>
+  <record id="demo_task_review_checklist" model="project.task">
+    <field name="name">Review launch checklist</field>
+    <field name="description">Verify the readiness checklist before launch</field>
+    <field name="state">in_progress</field>
+    <field name="priority">normal</field>
+    <field name="project_id" ref="demo_project_launch"/>
+    <field name="service_id" ref="demo_service_support"/>
+    <field name="planned_hours">4.0</field>
+    <field name="effective_hours">2.0</field>
+  </record>
+  <record id="demo_assignment_lead" model="project.assignment">
+    <field name="name">Prepare release notes - Implementation Lead</field>
+    <field name="task_id" ref="demo_task_prepare_notes"/>
+    <field name="project_id" ref="demo_project_launch"/>
+    <field name="resource_id" ref="demo_resource_lead"/>
+    <field name="service_id" ref="demo_service_implementation"/>
+    <field name="hours">6.0</field>
+    <field name="state">confirmed</field>
+    <field name="description">Lead consultant drafts the release notes</field>
+  </record>
+  <record id="demo_assignment_reviewer" model="project.assignment">
+    <field name="name">Review launch checklist - Release Reviewer</field>
+    <field name="task_id" ref="demo_task_review_checklist"/>
+    <field name="project_id" ref="demo_project_launch"/>
+    <field name="resource_id" ref="demo_resource_reviewer"/>
+    <field name="service_id" ref="demo_service_support"/>
+    <field name="hours">4.0</field>
+    <field name="state">planned</field>
+    <field name="description">Reviewer double-checks the launch checklist</field>
+  </record>
+</odoo>

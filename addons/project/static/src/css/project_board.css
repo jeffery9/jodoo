@@ -1,0 +1,7 @@
+.o_project_badges{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:8px 0}
+.o_project_badge{font-size:10px;padding:2px 7px;border-radius:999px;background:var(--panel,#F8F9FA);border:1px solid var(--border,#DFDFDF);color:var(--muted,#7C7B7A)}
+.o_project_badge.o_project_priority{background:var(--odoo-purple-soft,#EFECF7);border-color:#DAD3EA;color:var(--odoo-purple,#71639E)}
+.o_project_badge.o_project_service_id{background:var(--odoo-purple-soft,#EFECF7);border-color:#DAD3EA;color:var(--odoo-purple,#71639E)}
+.o_project_badge.o_project_project_id{background:var(--ok-bg,#E9F7EF);border-color:#C5E9D3;color:var(--ok,#008000)}
+.o_project_badge.o_project_due_date{color:var(--muted,#7C7B7A)}
+.o_kanban_card .o_project_badges{margin-bottom:0}

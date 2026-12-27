@@ -382,16 +382,16 @@ Feature: Web application module and complete webclient protocol
     And the browser shell parses the normalized flat menu map into navigable menus
 
   Scenario: View descriptors expose selection and relation metadata for editable browser forms
-    Given a full res-enabled runtime with the installed web and todo addons
-    When I request /web/dataset/load_views for the todo task form
+    Given a full res-enabled runtime with the installed web and project addons
+    When I request /web/dataset/load_views for the project task form
     Then selection fields carry their allowed values and defaults
     And browser widgets render flat or paired selection options without truncating codes
     And new record forms preselect valid option defaults
     And relation fields carry their comodel for browser widgets
 
   Scenario: Selection metadata exposes Odoo-style human-readable labels to browser widgets
-    Given an installed todo addon
-    When I request /web/dataset/load_views and /jsonrpc fields_get for todo.task
+    Given an installed project addon
+    When I request /web/dataset/load_views and /jsonrpc fields_get for project.task
     Then selection fields carry [value, label] pairs with Odoo CE display labels
     And field labels survive meta-model and declarative codec round-trips
 
@@ -627,7 +627,7 @@ Feature: Web application module and complete webclient protocol
     When I render a kanban view whose arch declares default_group_by over a selection field
     Then every declared selection value is a column with its server label, including empty columns with a zero counter
     And the arch grouping field wins over the first selection field
-    When I load the todo addon asset and resolve the kanban arch js_class
+    When I load the project addon asset and resolve the kanban arch js_class
     Then the addon registers a js_class view description without replacing the generic kanban description
     And the addon renderer inherits the selection-driven columns and decorates cards with server field labels
     And the addon asset hardcodes no column, priority or state list and writes no page markup
@@ -652,10 +652,10 @@ Feature: Web application module and complete webclient protocol
     When I request /report/html over HTTP
     Then the raw document is served
 
-  Scenario: The todo addon ships bound QWeb PDF and HTML report actions
-    Given the todo addon report data
+  Scenario: The project addon ships bound QWeb PDF and HTML report actions
+    Given the project addon report data
     When I inspect its manifest and QWeb template
-    Then PDF and HTML reports are bound to todo.task
+    Then PDF and HTML reports are bound to project.task
 
   Scenario: Report actions generate a document URL and invoke the host report handler
     Given an ir.actions.report action in the semantic SDK

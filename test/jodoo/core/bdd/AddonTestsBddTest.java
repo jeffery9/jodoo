@@ -41,17 +41,18 @@ public class AddonTestsBddTest {
         new ModuleMetaAdmin(mgr, store, modules);
         AddonPackage.registerAll(modules);
         modules.install(WebBackend.NAME);
-        modules.install("todo");
+        modules.install("project");
         app = new WebApp(mgr, store, modules, new AclService());
     }
 
     @Test("Given an addon manifest with a [tests] section declaring Java and JavaScript test files; when test declarations are read through AddonPackage; then both ordered path lists are returned in deterministic addon order")
     public void manifestDeclaresAddonTests() {
-        AddonPackage.TestPaths paths = AddonPackage.tests("todo");
-        eq(paths.java(), List.of("tests/java/jodoo/addons/todo/TodoAddonTest.java"));
-        eq(paths.js(), List.of("tests/js/todo.test.js"));
-        eq(paths.features(), List.of());
-        isTrue(AddonPackage.testAddons().contains("todo"), "todo must contribute tests");
+        AddonPackage.TestPaths paths = AddonPackage.tests("project");
+        eq(paths.java(), List.of("tests/java/jodoo/addons/project/ProjectAddonTest.java",
+                "tests/java/jodoo/addons/project/ProjectManagementBddTest.java"));
+        eq(paths.js(), List.of("tests/js/project.test.js"));
+        eq(paths.features(), List.of("tests/features/project_management.feature"));
+        isTrue(AddonPackage.testAddons().contains("project"), "project must contribute tests");
         isTrue(AddonPackage.testAddons().equals(
                 AddonPackage.testAddons().stream().sorted().toList()),
                 "discovery order must be deterministic");
@@ -61,12 +62,12 @@ public class AddonTestsBddTest {
     public void hostileTestDeclarationsFailClosed() throws Exception {
         long before = mgr.generation();
         List<Map.Entry<String, String>> hostile = List.of(
-                Map.entry("java", "tests/java/../TodoAddonTest.java"),
-                Map.entry("java", "/tests/java/TodoAddonTest.java"),
-                Map.entry("java", "tests/java/TodoAddonTest.txt"),
-                Map.entry("js", "tests/js/todo.test.png"),
-                Map.entry("java", "static/src/js/todo_board.js"),
-                Map.entry("java", "tests/java\\TodoAddonTest.java"),
+                Map.entry("java", "tests/java/../ProjectAddonTest.java"),
+                Map.entry("java", "/tests/java/ProjectAddonTest.java"),
+                Map.entry("java", "tests/java/ProjectAddonTest.txt"),
+                Map.entry("js", "tests/js/project.test.png"),
+                Map.entry("java", "static/src/js/project_board.js"),
+                Map.entry("java", "tests/java\\ProjectAddonTest.java"),
                 Map.entry("js", "tests/js/../../etc/passwd"),
                 Map.entry("features", "tests/features/../evil.feature"),
                 Map.entry("features", "tests/features/evil.txt"),
@@ -75,7 +76,7 @@ public class AddonTestsBddTest {
         for (Map.Entry<String, String> entry : hostile) {
             String manifest = "[tests]\n" + entry.getKey() + " = [\"" + entry.getValue() + "\"]\n";
             try {
-                AddonPackage.parseTestDeclarations("todo", manifest);
+                AddonPackage.parseTestDeclarations("project", manifest);
                 isTrue(false, "hostile test path accepted: " + entry.getValue());
             } catch (IllegalArgumentException expected) {
                 // fail closed
@@ -84,16 +85,16 @@ public class AddonTestsBddTest {
         eq("registry generation unchanged", mgr.generation(), before);
     }
 
-    @Test("Given the todo addon is installed with declared Java and JavaScript tests; when the web app is asked for /web/addons/todo/tests/...; then every test path returns 404 and no test source is copied into out/addons")
+    @Test("Given the project addon is installed with declared Java and JavaScript tests; when the web app is asked for /web/addons/project/tests/...; then every test path returns 404 and no test source is copied into out/addons")
     public void addonTestsAreNotServedAsBrowserAssets() throws Exception {
-        for (String path : AddonPackage.tests("todo").java()) {
-            eq(app.handle("GET", "/web/addons/todo/" + path, null).status(), 404);
-            isTrue(!Files.exists(Path.of("out/addons/todo/" + path)),
+        for (String path : AddonPackage.tests("project").java()) {
+            eq(app.handle("GET", "/web/addons/project/" + path, null).status(), 404);
+            isTrue(!Files.exists(Path.of("out/addons/project/" + path)),
                     "test source must not be copied into out/addons: " + path);
         }
-        for (String path : AddonPackage.tests("todo").js()) {
-            eq(app.handle("GET", "/web/addons/todo/" + path, null).status(), 404);
-            isTrue(!Files.exists(Path.of("out/addons/todo/" + path)),
+        for (String path : AddonPackage.tests("project").js()) {
+            eq(app.handle("GET", "/web/addons/project/" + path, null).status(), 404);
+            isTrue(!Files.exists(Path.of("out/addons/project/" + path)),
                     "test source must not be copied into out/addons: " + path);
         }
     }
@@ -107,6 +108,7 @@ public class AddonTestsBddTest {
         expectedFeatures.put("hr", List.of("tests/features/hr_org_units.feature"));
         expectedFeatures.put("mail", List.of("tests/features/inbound_messages.feature"));
         expectedFeatures.put("message_center", List.of("tests/features/inbound_message_center.feature"));
+        expectedFeatures.put("project", List.of("tests/features/project_management.feature"));
         for (Map.Entry<String, List<String>> entry : expectedFeatures.entrySet()) {
             String addon = entry.getKey();
             AddonPackage.TestPaths paths = AddonPackage.tests(addon);

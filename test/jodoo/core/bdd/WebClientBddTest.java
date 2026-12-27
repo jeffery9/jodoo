@@ -281,17 +281,17 @@ public class WebClientBddTest {
         isTrue(apps.stream().map(a -> String.valueOf(((Map<?, ?>) a).get("name")))
                         .toList().contains("Meta Models"),
                 "a root menu is an app even when its addon is not marked application");
-        isTrue(apps.stream().noneMatch(a -> List.of(WebBackend.NAME, "todo")
+        isTrue(apps.stream().noneMatch(a -> List.of(WebBackend.NAME, "project")
                         .contains(String.valueOf(((Map<?, ?>) a).get("name")))),
                 "module catalog names are not app names");
     }
 
-    @Test("Given an installed todo addon; when I request /web/dataset/load_views for its form; then field metadata carries selections, defaults and comodels")
+    @Test("Given an installed project addon; when I request /web/dataset/load_views for its form; then field metadata carries selections, defaults and comodels")
     @SuppressWarnings("unchecked")
     public void webFieldMetadataDrivesBrowserWidgets() {
         AddonPackage.installAuto(modules);
         WebApp.Response r = get("/web/dataset/load_views",
-                "model=todo.task&views=form,list,search&uid=1");
+                "model=project.task&views=form,list,search&uid=1");
         eq(r.status(), 200);
         Map<String, Object> fields = (Map<String, Object>) json(r).get("fields");
         Map<?, ?> state = (Map<?, ?>) fields.get("state");
@@ -301,15 +301,15 @@ public class WebClientBddTest {
         eq(state.get("default"), "todo");
         Map<?, ?> project = (Map<?, ?>) fields.get("project_id");
         notNull(project);
-        eq(project.get("comodel"), "todo.project");
+        eq(project.get("comodel"), "project.project");
     }
 
-    @Test("Given an installed todo addon; when I request /web/dataset/load_views and /jsonrpc fields_get for todo.task; then selection fields carry [value, label] pairs with Odoo CE display labels and field labels survive meta-model and declarative codec round-trips")
+    @Test("Given an installed project addon; when I request /web/dataset/load_views and /jsonrpc fields_get for project.task; then selection fields carry [value, label] pairs with Odoo CE display labels and field labels survive meta-model and declarative codec round-trips")
     @SuppressWarnings("unchecked")
     public void selectionMetadataExposesOdooDisplayLabels() {
         AddonPackage.installAuto(modules);
         WebApp.Response r = get("/web/dataset/load_views",
-                "model=todo.task&views=form,list,search&uid=1");
+                "model=project.task&views=form,list,search&uid=1");
         eq(r.status(), 200);
         Map<String, Object> fields = (Map<String, Object>) json(r).get("fields");
         Object expectedState = List.of(List.of("todo", "To Do"), List.of("in_progress", "In Progress"),
@@ -319,7 +319,7 @@ public class WebClientBddTest {
                 List.of(List.of("low", "Low"), List.of("normal", "Normal"), List.of("high", "High")));
         RpcServer rpc = new RpcServer(mgr, store, modules, true, true, true);
         RpcServer.Reply reply = rpc.handleJsonRpc("{\"jsonrpc\":\"2.0\",\"method\":\"call\","
-                + "\"params\":{\"model\":\"todo.task\",\"method\":\"fields_get\",\"args\":[],"
+                + "\"params\":{\"model\":\"project.task\",\"method\":\"fields_get\",\"args\":[],"
                 + "\"context\":{\"uid\":1}}}");
         eq(reply.status(), 200);
         Map<String, Object> rpcFields = (Map<String, Object>) Json.object(reply.json()).get("result");
@@ -331,7 +331,7 @@ public class WebClientBddTest {
         FieldDef decoded = jodoo.core.meta.MetaModelCodec.decodeField(row, Map.of());
         eq(decoded.labelFor("todo"), "To Do");
         eq(decoded.labelFor("in_progress"), "In Progress");
-        ModelDef model = ModelDef.define("todo", "todo.task").field(def).build();
+        ModelDef model = ModelDef.define("project", "project.task").field(def).build();
         List<ModelDef> viaJson = jodoo.core.meta.DeclarativeModelDefCodec.decode(
                 jodoo.core.meta.DeclarativeModelDefCodec.encode(List.of(model)));
         eq(viaJson.get(0).fields.get(0).labelFor("todo"), "To Do");
@@ -458,7 +458,7 @@ public class WebClientBddTest {
     @Test("Given a server action; when I request /web/action/load; then it is marked executable")
     public void serverActionExecutable() throws Exception {
         root.create(IrDefs.IR_ACTIONS_SERVER, Map.of("name", "Handler", "state", "code",
-                "code", "todo.archive_done", "model_name", ResDefs.RES_PARTNER,
+                "code", "project.archive_done", "model_name", ResDefs.RES_PARTNER,
                 "model_id", BddSupport.modelId(root, ResDefs.RES_PARTNER)));
         int id = root.searchRead(IrDefs.IR_ACTIONS_SERVER, List.of(), List.of("id")).get(0)
                 .get("id") instanceof Number n ? n.intValue() : 0;
@@ -466,7 +466,7 @@ public class WebClientBddTest {
                 "action_model=" + IrDefs.IR_ACTIONS_SERVER + "&action_id=" + id);
         eq(r.status(), 200);
         eq(json(r).get("executable"), true);
-        eq(json(r).get("code"), "todo.archive_done");
+        eq(json(r).get("code"), "project.archive_done");
     }
 
     @Test("Given three partners; when I request /web/dataset/search_read; then domain, order and paging apply")
@@ -1712,30 +1712,30 @@ public class WebClientBddTest {
             isTrue(spec.contains(token), "missing executable OWCS action contract: " + token);
 
         partnerFixtures();
-        XmlIds.register(root, "todo.action_todo_task", IrDefs.IR_ACTIONS_ACT_WINDOW, partnerAction, false);
-        root.write(IrDefs.IR_ACTIONS_ACT_WINDOW, List.of(partnerAction), Map.of("path", "todo_task_act"));
+        XmlIds.register(root, "project.action_project_task", IrDefs.IR_ACTIONS_ACT_WINDOW, partnerAction, false);
+        root.write(IrDefs.IR_ACTIONS_ACT_WINDOW, List.of(partnerAction), Map.of("path", "project_task_act"));
         int clientAction = IrAdmin.validateAndCreate(root, IrDefs.IR_ACTIONS_CLIENT,
-                Map.of("name", "Board", "tag", "todo.board"));
+                Map.of("name", "Board", "tag", "project.board"));
         int serverAction = IrAdmin.validateAndCreate(root, IrDefs.IR_ACTIONS_SERVER,
-                Map.of("name", "Handler", "state", "code", "code", "todo.archive_done",
+                Map.of("name", "Handler", "state", "code", "code", "project.archive_done",
                         "model_name", ResDefs.RES_PARTNER,
                         "model_id", BddSupport.modelId(root, ResDefs.RES_PARTNER)));
 
-        WebApp.Response byXmlid = get("/web/action/load", "action_id=todo.action_todo_task&uid=1");
+        WebApp.Response byXmlid = get("/web/action/load", "action_id=project.action_project_task&uid=1");
         eq(byXmlid.status(), 200);
         eq(json(byXmlid).get("type"), "ir.actions.act_window");
-        eq(get("/web/action/load", "action_id=todo_task_act&uid=1").status(), 200);
+        eq(get("/web/action/load", "action_id=project_task_act&uid=1").status(), 200);
         eq(get("/web/action/load", "action_id=" + partnerAction + "&uid=1").status(), 200);
-        eq(get("/web/action/load", "action_id=todo.missing.action&uid=1").status(), 400);
+        eq(get("/web/action/load", "action_id=project.missing.action&uid=1").status(), 400);
 
         String breadcrumbs = Json.stringify(Map.of("uid", 1, "actions", List.of(
-                Map.of("action", "todo.action_todo_task"),
+                Map.of("action", "project.action_project_task"),
                 Map.of("model", ResDefs.RES_PARTNER, "resId", "new"),
                 Map.of("model", ResDefs.RES_PARTNER, "resId", partnerA),
                 Map.of("action", IrDefs.IR_ACTIONS_CLIENT + "," + clientAction),
                 Map.of("action", IrDefs.IR_ACTIONS_CLIENT + "," + clientAction),
                 Map.of("action", IrDefs.IR_ACTIONS_SERVER + "," + serverAction),
-                Map.of("action", "todo.missing.action"))));
+                Map.of("action", "project.missing.action"))));
         WebApp.Response crumbs = post("/web/action/load_breadcrumbs", breadcrumbs);
         eq(crumbs.status(), 200);
         @SuppressWarnings("unchecked")
@@ -1906,7 +1906,7 @@ public class WebClientBddTest {
                 "/web/sdk/nope.js",
                 "/web/addons/web/../../src/jodoo/core/web/WebApp.java",
                 "/web/addons/web/static/../manifest.toml",
-                "/web/addons/todo/static/src/js/todo.js",
+                "/web/addons/project/static/src/js/project.js",
                 "/web/addons/../../src/jodoo/core/web/WebApp.java")) {
             WebApp.Response r = get(path, null);
             eq("traversal or non-whitelisted asset must be rejected: " + path, r.status(), 404);
@@ -2689,17 +2689,17 @@ public class WebClientBddTest {
         }
     }
 
-    @Test("Given the todo addon report data; when I inspect its manifest and QWeb template; then PDF and HTML reports are bound to todo.task")
-    public void todoAddonDeclaresReportData() throws Exception {
-        isTrue(AddonPackage.text("todo", "manifest.toml").contains("data/todo_reports.xml"));
-        isTrue(AddonPackage.manifest("todo").data.stream()
+    @Test("Given the project addon report data; when I inspect its manifest and QWeb template; then PDF and HTML reports are bound to project.task")
+    public void projectAddonDeclaresReportData() throws Exception {
+        isTrue(AddonPackage.text("project", "manifest.toml").contains("data/project_reports.xml"));
+        isTrue(AddonPackage.manifest("project").data.stream()
                 .anyMatch(d -> IrDefs.IR_ACTIONS_REPORT.equals(d.model())
                         && "action_report_task_pdf".equals(d.xmlId())));
-        String xml = AddonPackage.text("todo", "data/todo_reports.xml");
-        for (String token : List.of("ir.ui.view", "todo.report_task", "t-foreach=\"docs\"",
+        String xml = AddonPackage.text("project", "data/project_reports.xml");
+        for (String token : List.of("ir.ui.view", "project.report_task", "t-foreach=\"docs\"",
                 "ir.actions.report", "qweb-pdf", "qweb-html", "binding_type",
                 "print_report_name", "binding_model_id"))
-            isTrue(xml.contains(token), "missing todo report token: " + token);
+            isTrue(xml.contains(token), "missing project report token: " + token);
         isTrue(get("/web/sdk/action.js", null).body().contains("/web/action/report"));
         isTrue(get("/web/app.js", null).body().contains("openReportResult"));
     }

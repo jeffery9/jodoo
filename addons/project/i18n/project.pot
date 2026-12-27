@@ -1,0 +1,91 @@
+# Translation template for the project addon.
+msgid ""
+msgstr ""
+"Project-Id-Version: project 2.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: \n"
+
+#. module: project
+#: model:ir.ui.menu,name:project.menu_project
+msgid "Project Management"
+msgstr ""
+
+#. module: project
+#: model:ir.ui.menu,name:project.menu_project_board
+msgid "Task Board"
+msgstr ""
+
+#. module: project
+#: model:ir.ui.menu,name:project.menu_project_task
+msgid "All Tasks"
+msgstr ""
+
+#. module: project
+#: model:ir.ui.menu,name:project.menu_project_project
+msgid "Projects"
+msgstr ""
+
+#. module: project
+#: model:ir.ui.menu,name:project.menu_project_service
+msgid "Services"
+msgstr ""
+
+#. module: project
+#: model:ir.ui.menu,name:project.menu_project_resource
+msgid "Resources"
+msgstr ""
+
+#. module: project
+#: model:ir.ui.menu,name:project.menu_project_assignment
+msgid "Allocations"
+msgstr ""
+
+#. module: project
+#: model:ir.ui.view,name:project.view_task_form
+msgid "Tasks Form"
+msgstr ""
+
+#. module: project
+#: model:ir.ui.view,name:project.view_project_form
+msgid "Projects Form"
+msgstr ""
+
+#. module: project
+#: model:ir.ui.view,name:project.view_service_form
+msgid "Services Form"
+msgstr ""
+
+#. module: project
+#: model:ir.ui.view,name:project.view_resource_form
+msgid "Resources Form"
+msgstr ""
+
+#. module: project
+#: model:ir.ui.view,name:project.view_assignment_form
+msgid "Allocations Form"
+msgstr ""
+
+#. module: project
+#: model:ir.actions.act_window,name:project.action_project_task
+msgid "Tasks"
+msgstr ""
+
+#. module: project
+#: model:ir.actions.act_window,name:project.action_project_project
+msgid "Projects"
+msgstr ""
+
+#. module: project
+#: model:ir.actions.act_window,name:project.action_project_service
+msgid "Services"
+msgstr ""
+
+#. module: project
+#: model:ir.actions.act_window,name:project.action_project_resource
+msgid "Resources"
+msgstr ""
+
+#. module: project
+#: model:ir.actions.act_window,name:project.action_project_assignment
+msgid "Allocations"
+msgstr ""

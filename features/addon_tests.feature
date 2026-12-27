@@ -24,8 +24,8 @@ Feature: Addon-owned Java, JavaScript and Gherkin tests
     And the addon packages own their BDD features and tests outside the core test tree
 
   Scenario: Addon tests are never served as browser assets
-    Given the todo addon is installed with declared Java and JavaScript tests
-    When the web app is asked for /web/addons/todo/tests/...
+    Given the project addon is installed with declared Java and JavaScript tests
+    When the web app is asked for /web/addons/project/tests/...
     Then every test path returns 404 and no test source is copied into out/addons
 
   Scenario: Disabled or unresolvable addons are excluded from test discovery

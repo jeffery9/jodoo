@@ -1,0 +1,28 @@
+name = "project"
+version = "2.0"
+summary = "Project management with services, resources and allocations"
+short_desc = "Projects"
+description = "Projects, tasks, service catalog, service resources and resource allocations with a js_class kanban renderer over the webclient view stack"
+author = "jodoo"
+license = "AGPL-3"
+category = "Project"
+application = true
+installable = true
+sequence = 100
+icon = "icons/icon.png"
+auto_install = true
+depends = ["web"]
+data = ["views/project_views.xml", "data/project_server_actions.xml", "data/project_reports.xml"]
+demo = ["data/project_demo.xml"]
+code = ["jodoo.addons.project.models.ProjectModels", "jodoo.addons.project.controllers.ProjectControllers", "jodoo.addons.project.actions.ProjectServerActions"]
+[assets]
+"web.assets_backend" = [
+    "static/src/css/*.css",
+    "static/src/scss/project_board.scss",
+    "static/src/js/project_board.js",
+    "static/src/xml/*.xml",
+]
+[tests]
+java = ["tests/java/jodoo/addons/project/ProjectAddonTest.java", "tests/java/jodoo/addons/project/ProjectManagementBddTest.java"]
+js = ["tests/js/project.test.js"]
+features = ["tests/features/project_management.feature"]

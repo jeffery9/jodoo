@@ -1,0 +1,25 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+
+test("project addon declares and ships its own JavaScript test and js_class board", () => {
+  const root = path.join(__dirname, "../..");
+  const manifest = fs.readFileSync(path.join(root, "manifest.toml"), "utf8");
+  assert.ok(manifest.includes("[tests]") && manifest.includes("tests/js/project.test.js"));
+  assert.ok(manifest.includes("tests/features/project_management.feature"));
+  const board = fs.readFileSync(path.join(root, "static/src/js/project_board.js"), "utf8");
+  assert.ok(board.includes('sdk.registry.category("views").add("project_board"'));
+  assert.ok(board.includes("cardDecoration") && board.includes("service_id"));
+  const feature = fs.readFileSync(
+    path.join(root, "tests/features/project_management.feature"), "utf8");
+  assert.ok(feature.includes("service resource"));
+  const models = fs.readFileSync(path.join(root, "models/ProjectModels.java"), "utf8");
+  for (const name of ["project.service", "project.resource", "project.assignment",
+    "calculate_cost", "workload_summary"]) {
+    assert.ok(models.includes(name), "missing model capability: " + name);
+  }
+  const views = fs.readFileSync(path.join(root, "views/project_views.xml"), "utf8");
+  assert.ok(views.includes("Project Management") && views.includes("lucide:briefcase"));
+});

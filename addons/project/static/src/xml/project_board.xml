@@ -1,0 +1,7 @@
+<templates>
+  <t t-name="project.Board" owl="1">
+    <div class="o_project_board">
+      <t t-esc="title"/>
+    </div>
+  </t>
+</templates>

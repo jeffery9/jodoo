@@ -35,10 +35,10 @@ Feature: server actions executing business code
     Then the execution result is an act_window descriptor for res.partner
 
   Scenario: A compiled addon handler is published on install and withdrawn on uninstall
-    Given the todo addon is installed
-    Then the registry exposes the server action handler "todo.archive_done"
-    When I uninstall the todo addon
-    Then executing a server action with code "todo.archive_done" fails with "unknown server action handler"
+    Given the project addon is installed
+    Then the registry exposes the server action handler "project.archive_done"
+    When I uninstall the project addon
+    Then executing a server action with code "project.archive_done" fails with "unknown server action handler"
 
   Scenario: Malformed server actions and cyclic multi chains are rejected
     When I create a server action with state "code" and blank code

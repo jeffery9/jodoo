@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo noupdate="1">
+  <record id="rule_project_task_starred" model="ir.rule">
+    <field name="name">Starred tasks are visible to board users</field>
+    <field name="model_id">project.task</field>
+    <field name="domain_force">[('is_starred', '=', True)]</field>
+    <field name="perm_read">1</field>
+    <field name="perm_write">0</field>
+    <field name="perm_create">0</field>
+    <field name="perm_unlink">0</field>
+  </record>
+  <record id="rule_project_resource_active" model="ir.rule">
+    <field name="name">Active service resources are visible to schedulers</field>
+    <field name="model_id">project.resource</field>
+    <field name="domain_force">[('active', '=', True)]</field>
+    <field name="perm_read">1</field>
+    <field name="perm_write">0</field>
+    <field name="perm_create">0</field>
+    <field name="perm_unlink">0</field>
+  </record>
+  <record id="rule_project_assignment_active" model="ir.rule">
+    <field name="name">Cancelled allocations are hidden from schedulers</field>
+    <field name="model_id">project.assignment</field>
+    <field name="domain_force">[('state', '!=', 'cancelled')]</field>
+    <field name="perm_read">1</field>
+    <field name="perm_write">0</field>
+    <field name="perm_create">0</field>
+    <field name="perm_unlink">0</field>
+  </record>
+</odoo>
