@@ -20,6 +20,7 @@ Activate this skill for any work on `jodoo/addons/*` or the addon/webclient cont
 - Extending a model owned by the core or another addon (`_inherit`-style delta) or declaring a
   method's dispatch kind (`MODEL` / `RECORD`).
 - Declaring HTTP controller routes in Java and calling them from browser components.
+- Contributing generation-scoped addon AI tools, model providers, agent roles or agent skills (`aiTools()` / `aiProviders()` / `aiRoles()` / `aiSkills()`), or reviewing skill allowlists, prompts and audit fields.
 - Enabling, disabling, upgrading, or debugging on-demand module activation and persisted state.
 - Authoring views, menus, actions, XML data, ACL CSV, record rules, demo data, i18n, or browser assets.
 - Extending `addons/web` (semantic SDK, `odoo.define` / `odoo.patch`) or troubleshooting backend web routes.
@@ -35,7 +36,7 @@ business logic, presentation/data assets, and the specifications and tests for i
 | Path inside `addons/<name>/` | Responsibility |
 | :--- | :--- |
 | `manifest.toml` | Package contract: `name`, `version`, `depends`, `code`, `data`, `demo`, `[assets]`, and `[tests]` (`java`, `js`, `features`) |
-| `models/`, `controllers/`, `actions/` | Compiled Java `AddonCode` models, methods, hooks, controllers, and server actions |
+| `models/`, `controllers/`, `actions/` | Compiled Java `AddonCode` models, methods, hooks, controllers, server actions and generation-scoped AI contributions (`aiTools()`, `aiProviders()`, `aiRoles()`, `aiSkills()`) |
 | `views/`, `data/`, `security/`, `i18n/` | Views/actions/menus, initialization and demo XML, ACL CSV, translation catalog |
 | `static/`, `icons/` | Browser assets and application icon; never test files |
 | `tests/features/*.feature` | Addon-owned pure Gherkin BDD specifications, declared in `[tests] features` |
@@ -122,7 +123,11 @@ complements Gherkin and Java tests; it never replaces them.
    records survive. Declarative `models/*.json` (`ModuleSpec` / `AddonMethod`) and
    `controllers/*.json` are a frozen compatibility path and must not be extended. XML/CSV files
    carry metadata and initialization data only; `security/` and `i18n/` are parsed and validated,
-   never implicitly written into ACL or rules.
+   never implicitly written into ACL or rules. Addon AI contributions belong in `AddonCode`
+   (`aiTools()`, `aiProviders()`, `aiRoles()`, `aiSkills()`) and are published and withdrawn with
+   the `Registry` generation; an agent skill carries bounded static instructions, a non-empty
+   tool allowlist and an optional named provider and must declare every tool it needs in that
+   allowlist without bypassing `ToolRegistry`, ACL or neutralization.
 3. **On-demand activation**: every addon is compiled into the classpath but loaded only when
    enabled. Use `auto_install = false` for opt-in addons; `ModuleManifest.codeClasses` keeps class
    names inert until `ModuleManager` resolves them on install/upgrade/uninstall. Persisted

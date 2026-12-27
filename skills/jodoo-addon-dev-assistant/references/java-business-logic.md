@@ -108,6 +108,43 @@ a named model method (`method=...`), `state=formula` evaluates a safe `Expr` (`v
 `Registry.serverActions` only while the addon is installed and always run on the caller's
 `Env`.
 
+## AI Contributions and Agent Skills
+
+An addon extends the built-in agent runtime through generation-scoped overrides on
+`AddonCode`; each list is empty by default and is published atomically with the addon's
+`Registry` generation and withdrawn on uninstall/rollback:
+
+- `aiTools()` — `AiToolSpec(name, description, inputSchema, allowedArgs, handler)`; handlers
+  receive the caller's `Env` and must validate hostile input themselves.
+- `aiProviders()` — `AiProviderSpec(name, factory)` where the factory returns a `ModelProvider`.
+- `aiRoles()` — `AiAgentSpec` internal agent role declarations with allowlisted tools and routing.
+- `aiSkills()` — `AiSkillSpec(name, description, instructions, allowedTools[, providerName])`;
+  name matches `^[a-z][a-z0-9_.-]{0,39}$`, description is required (max 256 chars),
+  instructions are required (max 8,192 chars), `allowedTools` is a non-empty unique list of
+  tool names, and `providerName` optionally names one of the generation's providers.
+
+```java
+@Override
+public List<AiSkillSpec> aiSkills() {
+    return List.of(new AiSkillSpec("partner_review",
+            "Review accessible partners with a read-only count and summary",
+            "Use partner_count to count accessible partner records. Do not modify data.",
+            List.of("partner_count", "search_read"), "scripted"));
+}
+```
+
+At runtime `AgentSkillService` validates the skill and every declared tool against the current
+generation, resolves the named provider (or the default provider) behind
+`Neutralization.assertEgressAllowed` and `ai.enabled`, composes `Skill <name>: <description>`
+plus instructions into `ai.agent.session.system_prompt` (audited with `system_prompt_hash` and
+`skill` on both `ai.agent.session` and `ai.agent.run`), and runs the loop with
+`new ToolRegistry(reg, allowedTools)`. Tools still execute on the caller's `Env`, so ACL errors
+surface as tool error steps and restricted callers cannot escalate; unknown skills, missing
+tools/providers and a disabled runtime fail with `IllegalArgumentException` before any provider
+call or audit row. `ai_agent_skill_list` omits instructions, `ai_agent_skill_describe` includes
+them, and `ai_agent_skill_run` starts the skill. Addon-owned skill behavior belongs in the
+addon's own `tests/features/` and `tests/java/` (see `addons/ai/`).
+
 ## Environment, ACL and Boundaries
 
 - `Env` pins one immutable `Registry` generation and a caller `uid`; `env.sudo()` bypasses
