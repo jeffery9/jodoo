@@ -1,0 +1,238 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+  <record id="view_ai_agent_session_list" model="ir.ui.view">
+    <field name="name">Agent Sessions List</field>
+    <field name="model">ai.agent.session</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="prompt"/><field name="state"/><field name="skill"/><field name="provider_name"/><field name="uid"/><field name="iteration_count"/><field name="tool_calls_used"/><field name="run_id"/><field name="started_at"/></list></field>
+  </record>
+  <record id="view_ai_agent_session_form" model="ir.ui.view">
+    <field name="name">Agent Sessions Form</field>
+    <field name="model">ai.agent.session</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="prompt"/><field name="state"/><field name="skill"/><field name="provider_name"/><field name="role"/><field name="uid"/><field name="on_behalf_of_uid"/><field name="run_id"/><field name="objective_id"/><field name="generation"/></group><group><field name="iteration_count"/><field name="tool_calls_used"/><field name="provider_calls_used"/><field name="max_iterations"/><field name="max_tool_calls"/><field name="max_provider_calls"/><field name="context_budget_used"/><field name="max_context_chars"/><field name="timeout_millis"/><field name="max_wall_millis"/><field name="started_at"/><field name="rolled_back"/></group><group><field name="envelope_id"/><field name="correlation_id"/><field name="lease_owner"/><field name="lease_epoch"/><field name="lease_until"/><field name="system_prompt_hash"/></group><group><field name="output"/><field name="error"/><field name="system_prompt"/><field name="pending_tool_call"/></group></form></field>
+  </record>
+  <record id="view_ai_agent_session_search" model="ir.ui.view">
+    <field name="name">Agent Sessions Search</field>
+    <field name="model">ai.agent.session</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="prompt"/><field name="state"/><field name="skill"/><field name="provider_name"/><field name="uid"/><field name="run_id"/><filter name="running" string="Running" domain="[('state','=','running')]"/><filter name="awaiting_human" string="Awaiting Human" domain="[('state','=','awaiting_human')]"/><filter name="done" string="Done" domain="[('state','=','done')]"/></search></field>
+  </record>
+  <record id="view_ai_agent_session_kanban" model="ir.ui.view">
+    <field name="name">Agent Sessions Kanban</field>
+    <field name="model">ai.agent.session</field>
+    <field name="type">kanban</field>
+    <field name="mode">primary</field>
+    <field name="arch"><kanban js_class="ai_session_board" default_group_by="state"><field name="prompt"/><field name="state"/><field name="skill"/><field name="provider_name"/><field name="iteration_count"/><field name="tool_calls_used"/><field name="run_id"/><field name="started_at"/></kanban></field>
+  </record>
+
+  <record id="view_ai_agent_run_list" model="ir.ui.view">
+    <field name="name">Agent Runs List</field>
+    <field name="model">ai.agent.run</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="prompt"/><field name="state"/><field name="skill"/><field name="provider"/><field name="uid"/><field name="iterations"/><field name="session_id"/><field name="error"/></list></field>
+  </record>
+  <record id="view_ai_agent_run_form" model="ir.ui.view">
+    <field name="name">Agent Runs Form</field>
+    <field name="model">ai.agent.run</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="prompt"/><field name="state"/><field name="skill"/><field name="agent"/><field name="provider"/><field name="uid"/><field name="iterations"/><field name="session_id"/><field name="envelope_id"/></group><group><field name="output"/><field name="error"/></group></form></field>
+  </record>
+  <record id="view_ai_agent_run_search" model="ir.ui.view">
+    <field name="name">Agent Runs Search</field>
+    <field name="model">ai.agent.run</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="prompt"/><field name="state"/><field name="skill"/><field name="provider"/><field name="uid"/><field name="session_id"/><filter name="running" string="Running" domain="[('state','=','running')]"/><filter name="done" string="Done" domain="[('state','=','done')]"/></search></field>
+  </record>
+
+  <record id="view_ai_agent_message_list" model="ir.ui.view">
+    <field name="name">Agent Messages List</field>
+    <field name="model">ai.agent.message</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="session_id"/><field name="run_id"/><field name="sequence"/><field name="role"/><field name="tool_name"/><field name="content"/></list></field>
+  </record>
+  <record id="view_ai_agent_message_form" model="ir.ui.view">
+    <field name="name">Agent Messages Form</field>
+    <field name="model">ai.agent.message</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="session_id"/><field name="run_id"/><field name="sequence"/><field name="role"/><field name="tool_name"/><field name="tool_call_id"/><field name="content"/></group></form></field>
+  </record>
+  <record id="view_ai_agent_message_search" model="ir.ui.view">
+    <field name="name">Agent Messages Search</field>
+    <field name="model">ai.agent.message</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="content"/><field name="role"/><field name="tool_name"/><field name="run_id"/><field name="session_id"/></search></field>
+  </record>
+
+  <record id="view_ai_agent_objective_list" model="ir.ui.view">
+    <field name="name">Agent Objectives List</field>
+    <field name="model">ai.agent.objective</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="agent"/><field name="active"/><field name="handoff_policy"/><field name="trigger_event"/><field name="trigger_model"/><field name="max_iterations"/><field name="on_behalf_of_uid"/></list></field>
+  </record>
+  <record id="view_ai_agent_objective_form" model="ir.ui.view">
+    <field name="name">Agent Objectives Form</field>
+    <field name="model">ai.agent.objective</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="agent"/><field name="objective"/><field name="active"/><field name="handoff_policy"/><field name="trigger_event"/><field name="trigger_model"/><field name="trigger_fields"/><field name="completion_model"/><field name="completion_domain"/></group><group><field name="auto_approve_tools"/><field name="max_iterations"/><field name="max_tool_calls"/><field name="max_provider_calls"/><field name="max_context_chars"/><field name="max_wall_millis"/><field name="on_behalf_of_uid"/><field name="generation"/></group></form></field>
+  </record>
+  <record id="view_ai_agent_objective_search" model="ir.ui.view">
+    <field name="name">Agent Objectives Search</field>
+    <field name="model">ai.agent.objective</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="agent"/><field name="active"/><field name="handoff_policy"/></search></field>
+  </record>
+
+  <record id="view_ai_agent_dead_letter_list" model="ir.ui.view">
+    <field name="name">Agent Dead Letters List</field>
+    <field name="model">ai.agent.dead_letter</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="envelope_id"/><field name="channel"/><field name="sender"/><field name="reason"/><field name="generation"/></list></field>
+  </record>
+  <record id="view_ai_agent_dead_letter_form" model="ir.ui.view">
+    <field name="name">Agent Dead Letters Form</field>
+    <field name="model">ai.agent.dead_letter</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="envelope_id"/><field name="channel"/><field name="sender"/><field name="reason"/><field name="generation"/><field name="body"/></group></form></field>
+  </record>
+  <record id="view_ai_agent_dead_letter_search" model="ir.ui.view">
+    <field name="name">Agent Dead Letters Search</field>
+    <field name="model">ai.agent.dead_letter</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="envelope_id"/><field name="channel"/><field name="sender"/><field name="reason"/></search></field>
+  </record>
+
+  <record id="view_ai_agent_reasoning_list" model="ir.ui.view">
+    <field name="name">Agent Reasoning List</field>
+    <field name="model">ai.agent.reasoning</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="session_id"/><field name="run_id"/><field name="tool"/><field name="conclusion"/><field name="unknown"/><field name="generation"/><field name="snapshot_generation"/></list></field>
+  </record>
+  <record id="view_ai_agent_reasoning_form" model="ir.ui.view">
+    <field name="name">Agent Reasoning Form</field>
+    <field name="model">ai.agent.reasoning</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="session_id"/><field name="run_id"/><field name="tool"/><field name="unknown"/><field name="generation"/><field name="snapshot_generation"/><field name="conclusion"/><field name="evidence"/></group></form></field>
+  </record>
+  <record id="view_ai_agent_reasoning_search" model="ir.ui.view">
+    <field name="name">Agent Reasoning Search</field>
+    <field name="model">ai.agent.reasoning</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="tool"/><field name="conclusion"/><field name="session_id"/><field name="run_id"/></search></field>
+  </record>
+
+  <record id="action_ai_console" model="ir.actions.client">
+    <field name="name">AI Management Console</field>
+    <field name="tag">ai.console</field>
+    <field name="res_model">ai.agent.session</field>
+    <field name="context">{}</field>
+  </record>
+  <record id="action_ai_chatbox" model="ir.actions.client">
+    <field name="name">AI Chatbox</field>
+    <field name="tag">ai.chatbox</field>
+    <field name="res_model">ai.agent.session</field>
+    <field name="context">{}</field>
+  </record>
+  <record id="action_ai_session" model="ir.actions.act_window">
+    <field name="name">Agent Sessions</field>
+    <field name="res_model">ai.agent.session</field>
+    <field name="view_mode">kanban,list,form,search</field>
+  </record>
+  <record id="action_ai_run" model="ir.actions.act_window">
+    <field name="name">Agent Runs</field>
+    <field name="res_model">ai.agent.run</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+  <record id="action_ai_message" model="ir.actions.act_window">
+    <field name="name">Agent Messages</field>
+    <field name="res_model">ai.agent.message</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+  <record id="action_ai_objective" model="ir.actions.act_window">
+    <field name="name">Agent Objectives</field>
+    <field name="res_model">ai.agent.objective</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+  <record id="action_ai_dead_letter" model="ir.actions.act_window">
+    <field name="name">Agent Dead Letters</field>
+    <field name="res_model">ai.agent.dead_letter</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+  <record id="action_ai_reasoning" model="ir.actions.act_window">
+    <field name="name">Agent Reasoning</field>
+    <field name="res_model">ai.agent.reasoning</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <record id="menu_ai" model="ir.ui.menu">
+    <field name="name">AI</field>
+    <field name="web_icon">lucide:sparkles</field>
+    <field name="sequence">50</field>
+  </record>
+  <record id="menu_ai_console" model="ir.ui.menu">
+    <field name="name">Management Console</field>
+    <field name="parent_id" ref=".menu_ai"/>
+    <field name="sequence">5</field>
+    <field name="action" ref=".action_ai_console"/>
+  </record>
+  <record id="menu_ai_chatbox" model="ir.ui.menu">
+    <field name="name">Chatbox</field>
+    <field name="parent_id" ref=".menu_ai"/>
+    <field name="sequence">10</field>
+    <field name="action" ref=".action_ai_chatbox"/>
+  </record>
+  <record id="menu_ai_sessions" model="ir.ui.menu">
+    <field name="name">Sessions</field>
+    <field name="parent_id" ref=".menu_ai"/>
+    <field name="sequence">20</field>
+    <field name="action" ref=".action_ai_session"/>
+  </record>
+  <record id="menu_ai_runs" model="ir.ui.menu">
+    <field name="name">Runs</field>
+    <field name="parent_id" ref=".menu_ai"/>
+    <field name="sequence">30</field>
+    <field name="action" ref=".action_ai_run"/>
+  </record>
+  <record id="menu_ai_messages" model="ir.ui.menu">
+    <field name="name">Messages</field>
+    <field name="parent_id" ref=".menu_ai"/>
+    <field name="sequence">40</field>
+    <field name="action" ref=".action_ai_message"/>
+  </record>
+  <record id="menu_ai_objectives" model="ir.ui.menu">
+    <field name="name">Objectives</field>
+    <field name="parent_id" ref=".menu_ai"/>
+    <field name="sequence">50</field>
+    <field name="action" ref=".action_ai_objective"/>
+  </record>
+  <record id="menu_ai_dead_letters" model="ir.ui.menu">
+    <field name="name">Dead Letters</field>
+    <field name="parent_id" ref=".menu_ai"/>
+    <field name="sequence">60</field>
+    <field name="action" ref=".action_ai_dead_letter"/>
+  </record>
+  <record id="menu_ai_reasoning" model="ir.ui.menu">
+    <field name="name">Reasoning</field>
+    <field name="parent_id" ref=".menu_ai"/>
+    <field name="sequence">70</field>
+    <field name="action" ref=".action_ai_reasoning"/>
+  </record>
+</odoo>

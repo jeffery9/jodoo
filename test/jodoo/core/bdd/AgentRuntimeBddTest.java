@@ -265,6 +265,8 @@ public class AgentRuntimeBddTest {
     public void addonAiContributionsFollowGeneration() throws Exception {
         Runtime r = new Runtime();
         ModuleManager modules = new ModuleManager(r.mgr, r.store);
+        modules.register(AddonPackage.manifest("base"));
+        modules.register(AddonPackage.manifest("web"));
         modules.register(AddonPackage.manifest("ai"));
         isTrue(r.mgr.current().ai.tools().isEmpty(), "no contributions before install");
         modules.install("ai");
@@ -288,6 +290,8 @@ public class AgentRuntimeBddTest {
     public void addonProviderAndToolDriveAgentRun() throws Exception {
         Runtime r = new Runtime();
         ModuleManager modules = new ModuleManager(r.mgr, r.store);
+        modules.register(AddonPackage.manifest("base"));
+        modules.register(AddonPackage.manifest("web"));
         modules.register(AddonPackage.manifest("ai"));
         modules.install("ai");
         Env env = new Env(r.mgr.current(), r.store);
@@ -423,6 +427,8 @@ public class AgentRuntimeBddTest {
     public void agentEgressGateHoldsForRestrictedCallerAndNamedProvider() throws Exception {
         Runtime r = new Runtime();
         ModuleManager modules = new ModuleManager(r.mgr, r.store);
+        modules.register(AddonPackage.manifest("base"));
+        modules.register(AddonPackage.manifest("web"));
         modules.register(AddonPackage.manifest("ai"));
         modules.install("ai");
         jodoo.core.res.GroupService.sync(r.root);

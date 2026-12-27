@@ -1,8 +1,8 @@
 name = "ai"
 version = "1.0"
-summary = "Agent runtime extensions: AI tools, model providers and agent skills"
+summary = "Agent runtime extensions: AI tools, model providers, agent skills, chatbox and management console"
 short_desc = "AI"
-description = "Read-only partner count AI tool, deterministic scripted model provider and addon-contributed agent skills for the built-in agent runtime"
+description = "Read-only partner count AI tool, deterministic scripted model provider, addon-contributed agent skills and the AI chatbox and management console for agent sessions, runs, messages, objectives, dead letters and reasoning records"
 author = "jodoo"
 license = "AGPL-3"
 category = "AI"
@@ -10,8 +10,15 @@ application = false
 installable = true
 sequence = 250
 auto_install = false
-depends = []
+depends = ["base", "web"]
+data = ["views/ai_views.xml"]
 code = ["jodoo.addons.ai.models.AiModels"]
+[assets]
+"web.assets_backend" = [
+    "static/src/css/ai_console.css",
+    "static/src/js/ai_console.js",
+]
 [tests]
-java = ["tests/java/jodoo/addons/ai/AgentSkillBddTest.java"]
-features = ["tests/features/agent_skills.feature"]
+java = ["tests/java/jodoo/addons/ai/AgentSkillBddTest.java", "tests/java/jodoo/addons/ai/AiConsoleBddTest.java"]
+js = ["tests/js/ai_console.test.js"]
+features = ["tests/features/agent_skills.feature", "tests/features/ai_console.feature"]

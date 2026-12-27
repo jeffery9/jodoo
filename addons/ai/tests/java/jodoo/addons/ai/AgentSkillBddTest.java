@@ -42,6 +42,8 @@ public class AgentSkillBddTest {
 
     private static ModuleManager installAi(Runtime r) throws Exception {
         ModuleManager modules = new ModuleManager(r.mgr, r.store);
+        modules.register(AddonPackage.manifest("base"));
+        modules.register(AddonPackage.manifest("web"));
         modules.register(AddonPackage.manifest("ai"));
         modules.install("ai");
         return modules;
@@ -63,10 +65,14 @@ public class AgentSkillBddTest {
     public void addonContributionsFollowInstallLifecycle() throws Exception {
         Runtime r = new Runtime();
         ModuleManager modules = new ModuleManager(r.mgr, r.store);
+        modules.register(AddonPackage.manifest("base"));
+        modules.register(AddonPackage.manifest("web"));
         modules.register(AddonPackage.manifest("ai"));
         isTrue(r.mgr.current().ai.tools().isEmpty(), "no tool before install");
         isTrue(r.mgr.current().ai.skills().isEmpty(), "no skill before install");
-        eq(modules.install("ai"), List.of("ai"));
+        List<String> installedOrder = modules.install("ai");
+        isTrue(installedOrder.contains("ai"), "install must include ai");
+        isTrue(installedOrder.contains("web"), "install must include the web dependency");
         Registry installed = r.mgr.current();
         eq(installed.ai.tools().size(), 1);
         eq(installed.ai.tools().get(0).name(), "partner_count");
