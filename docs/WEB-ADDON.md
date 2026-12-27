@@ -338,7 +338,11 @@ render from an external template file:
      the parent registers children with `this.add(child, "name")` and
      `Component.mountInto` / `mountChildren` mounts each child into its slot.
      `Component.patchHtml` MUST preserve live `[data-slot]` hosts across
-     re-renders.
+     re-renders and MUST add, update or remove slot hosts to match the next
+     template (including when `[data-region]` blocks are patched). A parent
+     MUST NOT clear, replace or directly mutate a mounted child's DOM; props
+     changes are delivered through `onWillUpdateProps` and child props are
+     read-only.
    - Children receive inputs through `props` and `env` (services, registries)
      and MUST be independently mountable; they MUST NOT query parent DOM or the
      global `document`. Communication uses props callbacks, env services, or the
@@ -360,8 +364,12 @@ render from an external template file:
      concatenation, template literals or `innerHTML`; `Component.html()` MUST
      render the declared template through `runtime.renderTemplate`. JS provides
      data, getters and helper fragments returned as `runtime.markSafe(...)` for
-     `t-out`; untrusted values are escaped with `t-esc`, `t-att-*` or
-     `escapeHtml`. Inline `style`, `eval(` and `new Function` are forbidden by CSP.
+     `t-out` only for leaf inline content (text, badges, icons, formatted
+     cells); lists, tables, forms, dialogs, buttons and any element carrying
+     event or extension hooks MUST be template markup (`t-foreach`/`t-if`/
+     `t-call` or child components), never HTML strings. Untrusted values are
+     escaped with `t-esc`, `t-att-*` or `escapeHtml`. Inline `style`, `eval(`
+     and `new Function` are forbidden by CSP.
 
 3. **Template composition and extension.**
    - Split reusable markup into named partials invoked with `t-call` and
