@@ -32,6 +32,8 @@ java -cp out:out-test jodoo.core.test.TestRunner
 ./run-js-tests.sh                                                # Executable browser SDK tests (node:test)
 ```
 
+VS Code tasks (`.vscode/tasks.json`) and Java settings (`.vscode/settings.json`) run the same flow: the default build task `jodoo: build Java` compiles `src`, `host` and addon production Java, then writes `out-ide/jodoo-classpath.jar`; `jodoo: test all` runs `./run-tests.sh` after that build, `jodoo: JS tests` runs `./run-js-tests.sh`, and `jodoo: run server (check)` runs `./run-server.sh --check`. The Red Hat Java extension indexes `src`, `test` and each addon's `tests/java` directly; addon `models/`, `actions/` and `controllers/` directories use flat Odoo-style paths instead of Java package directories, so their compiled classes are consumed through the referenced `out-ide/*.jar` classpath and diagnostics for those flat files are filtered. Re-run `jodoo: build Java` after changing addon Java so tests and the editor see the new classes.
+
 Current baseline: **1037 PASS / 0 FAIL** Java cases plus **157 PASS / 0 FAIL** JavaScript tests (202 production source files under `src/`, 61 core + 9 addon-owned `.feature` specifications, 105 core registered test classes plus 11 addon-owned Java test classes). No `main` demonstration or self-check entry points are placed under `src/`; build-time WebAssembly generation lives in `host/WasmBuild.java`, and verification is unified through `./run-tests.sh` (`TestRunner` followed by `run-js-tests.sh`).
 
 ### Startup Entry Point

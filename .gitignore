@@ -1,6 +1,8 @@
 /out/
 /out-host/
 /out-test/
+/out-ide/
+!/.vscode/
 .DS_Store
 /artifacts/.lake/
 /artifacts/lake-manifest.json

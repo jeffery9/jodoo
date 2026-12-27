@@ -1,0 +1,41 @@
+{
+  "java.project.sourcePaths": [
+    "src",
+    "test",
+    "addons/ai/tests/java",
+    "addons/document/tests/java",
+    "addons/hr/tests/java",
+    "addons/mail/tests/java",
+    "addons/message_center/tests/java",
+    "addons/todo/tests/java"
+  ],
+  "java.project.referencedLibraries": [
+    "out-ide/*.jar"
+  ],
+  "java.project.resourceFilters": [
+    "node_modules",
+    "\\.git",
+    "out",
+    "out-test",
+    "out-host"
+  ],
+  "java.diagnostic.filter": [
+    "**/addons/*/models/*.java",
+    "**/addons/todo/actions/*.java",
+    "**/addons/todo/controllers/*.java",
+    "**/host/*.java",
+    "**/test/fixtures/addons/**/models/*.java"
+  ],
+  "files.exclude": {
+    "out": true,
+    "out-test": true,
+    "out-host": true,
+    "out-ide": true
+  },
+  "search.exclude": {
+    "out": true,
+    "out-test": true,
+    "out-host": true,
+    "out-ide": true
+  }
+}
