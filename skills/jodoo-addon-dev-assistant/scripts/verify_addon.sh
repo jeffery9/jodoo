@@ -33,25 +33,56 @@ ok
 
 KV_FILE="$(mktemp)"
 trap 'rm -f "$KV_FILE"' EXIT
+
+emit_kv() {
+  local key="$1" value="$2"
+  if awk -F= -v k="$key" '$1 == k { found++ } END { exit !(found > 0) }' "$KV_FILE"; then
+    bad "duplicate manifest key: $key"
+  fi
+  printf '%s=%s\n' "$key" "$value" >> "$KV_FILE"
+}
+
 SECTION=""
+IN_ARRAY=0
+ARRAY_KEY=""
+ARRAY_VAL=""
 while IFS= read -r line || [ -n "$line" ]; do
   line="${line%%#*}"
-  [[ "$line" =~ ^[[:space:]]*$ ]] && continue
+  line="${line#"${line%%[![:space:]]*}"}"
+  line="${line%"${line##*[![:space:]]}"}"
+  [ -z "$line" ] && continue
+  if [ "$IN_ARRAY" -eq 1 ]; then
+    ARRAY_VAL="$ARRAY_VAL $line"
+    if [ "$line" = "]" ]; then
+      emit_kv "$ARRAY_KEY" "$ARRAY_VAL"
+      IN_ARRAY=0
+      ARRAY_KEY=""
+      ARRAY_VAL=""
+    fi
+    continue
+  fi
   if [[ "$line" =~ ^\[([A-Za-z0-9_.-]+)\]$ ]]; then
     SECTION="${BASH_REMATCH[1]}"
     continue
   fi
-  if [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_.]*)[[:space:]]*=[[:space:]]*(.*)$ ]]; then
+  if [[ "$line" =~ ^\"?([A-Za-z0-9_][A-Za-z0-9_.-]*)\"?[[:space:]]*=[[:space:]]*(.*)$ ]]; then
     key="${BASH_REMATCH[1]}"
+    value="${BASH_REMATCH[2]}"
     if [ -n "$SECTION" ]; then key="$SECTION.$key"; fi
-    if awk -F= -v k="$key" '$1 == k { found++ } END { exit !(found > 0) }' "$KV_FILE"; then
-      bad "duplicate manifest key: $key"
+    if [ "${value:0:1}" = "[" ] && [ "${value: -1}" != "]" ]; then
+      IN_ARRAY=1
+      ARRAY_KEY="$key"
+      ARRAY_VAL="$value"
+    else
+      emit_kv "$key" "$value"
     fi
-    printf '%s=%s\n' "$key" "${BASH_REMATCH[2]}" >> "$KV_FILE"
   else
     bad "unsupported manifest line: $line"
   fi
 done < "$manifest"
+if [ "$IN_ARRAY" -eq 1 ]; then
+  bad "unterminated manifest array: $ARRAY_KEY"
+fi
 
 kv() {
   awk -F= -v k="$1" '$1 == k { sub(/^[^=]*=/, ""); print; exit }' "$KV_FILE"
@@ -90,6 +121,29 @@ for group in data demo assets.css assets.js; do
     if [ -f "$DIR/$rel" ]; then ok; else bad "missing $group file: $rel"; fi
   done
 done
+
+# [assets] bundle declarations: every plain path entry must exist (globs must match).
+while IFS='=' read -r asset_key asset_val; do
+  case "$asset_key" in assets.*) ;; *) continue ;; esac
+  for rel in $(parse_list "$asset_val"); do
+    case "$rel" in
+      */*|*.css|*.js|*.xml|*.scss) ;;
+      *) continue ;;
+    esac
+    case "$rel" in
+      *'*'*)
+        if find "$DIR" -path "$DIR/$rel" -type f -print -quit | grep -q .; then
+          ok
+        else
+          bad "missing assets file: $rel"
+        fi
+        ;;
+      *)
+        if [ -f "$DIR/$rel" ]; then ok; else bad "missing assets file: $rel"; fi
+        ;;
+    esac
+  done
+done < "$KV_FILE"
 
 # Addon-owned test declarations: [tests] java / js / features.
 for spec in "tests.java:tests/java/:.java" "tests.js:tests/js/:.test.js" "tests.features:tests/features/:.feature"; do
