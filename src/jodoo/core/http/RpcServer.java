@@ -6,6 +6,7 @@ import jodoo.core.bus.BusDefs;
 import jodoo.core.bus.BusService;
 import jodoo.core.agent.AgentLoop;
 import jodoo.core.agent.AgentService;
+import jodoo.core.agent.AgentSkillService;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.config.ServerConfig;
 import jodoo.core.meta.Model;
@@ -710,6 +711,13 @@ public final class RpcServer {
                     args.size() > 2 ? str(args.get(2)) : str(kw.get("content")));
             case "ai_agent_session_inspect" -> AgentService.inspectSession(env,
                     args.size() > 0 ? ((Number) args.get(0)).intValue() : 0);
+            case "ai_agent_skill_list" -> AgentSkillService.list(env);
+            case "ai_agent_skill_describe" -> AgentSkillService.describe(env,
+                    args.size() > 0 ? str(args.get(0)) : str(kw.get("name")));
+            case "ai_agent_skill_run" -> AgentService.startSkill(env,
+                    args.size() > 0 ? str(args.get(0)) : str(kw.get("skill")),
+                    args.size() > 1 ? str(args.get(1)) : str(kw.get("prompt")),
+                    aiConfig).toMap();
             case "csv_import" -> CsvService.importCsv(env, model,
                     args.size() > 0 ? str(args.get(0)) : str(kw.get("content")),
                     args.size() > 1 && args.get(1) != null && !str(args.get(1)).isEmpty()

@@ -56,6 +56,8 @@ public final class AgentSessionService {
         public int objectiveId() { return num(row.get("objective_id")); }
         public long timeoutMillis() { return numLong(row.get("timeout_millis")); }
         public String providerName() { return str(row.get("provider_name")); }
+        public String skill() { return str(row.get("skill")); }
+        public String systemPrompt() { return str(row.get("system_prompt")); }
         public String output() { return str(row.get("output")); }
         public String error() { return str(row.get("error")); }
         public Map<String, Object> pendingToolCall() {
@@ -138,6 +140,9 @@ public final class AgentSessionService {
             throw new IllegalArgumentException("invalid maxIterations: " + maxIterations);
         Neutralization.assertEgressAllowed(env, "ai.provider");
         long timeout = Math.max(1, Math.min(timeoutMillis, MAX_TIMEOUT_MILLIS));
+        Map<String, Object> attrs = attributes == null ? Map.of() : attributes;
+        String systemPrompt = attrs.get("system_prompt") instanceof String sp && !sp.isBlank()
+                ? boundedSystemPrompt(sp) : AgentLoop.SYSTEM;
         Env sys = system(env);
         Map<String, Object> vals = new LinkedHashMap<>();
         vals.put("state", "running");
@@ -146,14 +151,14 @@ public final class AgentSessionService {
         vals.put("generation", env.reg.generation);
         vals.put("max_iterations", maxIterations);
         vals.put("timeout_millis", timeout);
-        vals.put("system_prompt_hash", Integer.toHexString(AgentLoop.SYSTEM.hashCode()));
+        vals.put("system_prompt", systemPrompt);
+        vals.put("system_prompt_hash", Integer.toHexString(systemPrompt.hashCode()));
         vals.put("lease_owner", owner == null || owner.isBlank() ? "driver" : owner);
         vals.put("lease_epoch", 1);
         vals.put("lease_until", now + DEFAULT_LEASE_MILLIS);
         vals.put("started_at", now);
         vals.put("rolled_back", env.transactionActive());
-        Map<String, Object> attrs = attributes == null ? Map.of() : attributes;
-        for (String key : List.of("role", "envelope_id", "correlation_id"))
+        for (String key : List.of("role", "envelope_id", "correlation_id", "skill"))
             if (attrs.get(key) != null) vals.put(key, bounded(String.valueOf(attrs.get(key))));
         if (attrs.get("on_behalf_of_uid") instanceof Number n) vals.put("on_behalf_of_uid", n.intValue());
         for (String key : List.of("objective_id", "max_tool_calls", "max_provider_calls",
@@ -175,7 +180,7 @@ public final class AgentSessionService {
         runVals.put("uid", env.uid);
         runVals.put("provider", "ModelProvider");
         runVals.put("session_id", sessionId);
-        for (String key : List.of("agent", "envelope_id"))
+        for (String key : List.of("agent", "envelope_id", "skill"))
             if (attrs.get(key) != null) runVals.put(key, bounded(String.valueOf(attrs.get(key))));
         int runId = sys.create(AgentDefs.RUN, runVals);
         sys.write(AgentDefs.SESSION, List.of(sessionId), Map.of("run_id", runId));
@@ -322,7 +327,10 @@ public final class AgentSessionService {
                 } else {
                     providerCalls++;
                     List<ModelProvider.Message> history = rebuildMessages(sys, sessionId);
-                    ModelProvider.Reply reply = provider.complete(AgentLoop.SYSTEM, history, tools.specs());
+                    ModelProvider.Reply reply = provider.complete(
+                            s.systemPrompt() == null || s.systemPrompt().isBlank()
+                                    ? AgentLoop.SYSTEM : s.systemPrompt(),
+                            history, tools.specs());
                 iterations++;
                 context += contextChars(history) + (reply.content() == null ? 0 : reply.content().length());
                 if (System.nanoTime() >= deadline) status = "timeout";
@@ -715,6 +723,10 @@ public final class AgentSessionService {
         if (value == null) return "null";
         return value.length() <= MAX_TOOL_OUTPUT ? value
                 : value.substring(0, MAX_TOOL_OUTPUT) + "...[truncated]";
+    }
+
+    private static String boundedSystemPrompt(String value) {
+        return value.length() <= 16_384 ? value : value.substring(0, 16_384) + "...[truncated]";
     }
 
     private static String str(Object o) { return o == null ? null : String.valueOf(o); }

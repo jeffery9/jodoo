@@ -2,6 +2,7 @@ package jodoo.core.module;
 
 import jodoo.core.meta.AiAgentSpec;
 import jodoo.core.meta.AiProviderSpec;
+import jodoo.core.meta.AiSkillSpec;
 import jodoo.core.meta.AiToolSpec;
 import jodoo.core.meta.Call;
 import jodoo.core.meta.Constraint;
@@ -30,8 +31,8 @@ import java.util.List;
  * layers or base methods and delegate with {@link Call#invokeSuper(Object...)}.
  * All ORM calls receive the caller's {@link jodoo.core.orm.Env}, preserving
  * generation pinning and three-layer access control. An addon can also contribute
- * AI tools and model-provider factories through {@link #aiTools()} and
- * {@link #aiProviders()}; these are published with the same Registry generation
+ * AI tools, model-provider factories and agent skills through {@link #aiTools()},
+ * {@link #aiProviders()} and {@link #aiSkills()}; these are published with the same Registry generation
  * and withdrawn on uninstall.</p>
  */
 public interface AddonCode extends ModuleHook {
@@ -61,6 +62,9 @@ public interface AddonCode extends ModuleHook {
 
     /** R47 internal agent roles published with this generation. */
     default List<AiAgentSpec> aiRoles() { return List.of(); }
+
+    /** Generation-scoped agent skills published with this addon. */
+    default List<AiSkillSpec> aiSkills() { return List.of(); }
 
     /** One Java-defined model contribution: typed fields and optional rec_name. */
     record ModelSpec(String name, String recName, List<FieldDef> fields,

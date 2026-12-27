@@ -35,6 +35,13 @@ public final class AgentService {
         return provider(reg, config, null);
     }
 
+    /** Resolves a named addon provider through the caller's Env egress gate. */
+    public static ModelProvider provider(Env env, ServerConfig config, String name) {
+        if (env == null) throw new IllegalArgumentException("env is required");
+        Neutralization.assertEgressAllowed(env, "ai.provider");
+        return provider(env.reg, config, name);
+    }
+
     /**
      * Resolves a named addon provider of the generation. A {@code null} name selects
      * the first provider in addon install order; with no registered providers the
@@ -69,8 +76,22 @@ public final class AgentService {
 
     public static AgentLoop.Result start(Env env, String prompt, ServerConfig config,
                                         String providerName) throws Exception {
-        return run(env, prompt, provider(env.reg, config, providerName),
+        return run(env, prompt, provider(env, config, providerName),
                 config.aiMaxIterations(), config.aiTimeoutMillis());
+    }
+
+    /** Runs the declared addon skill with its allowed tools and composed system prompt. */
+    public static AgentLoop.Result startSkill(Env env, String skillName, String prompt,
+                                              ServerConfig config) throws Exception {
+        return AgentSkillService.start(env, skillName, prompt, config);
+    }
+
+    /** Runs a declared addon skill with an injected provider. */
+    public static AgentLoop.Result runSkill(Env env, String skillName, String prompt,
+                                            ModelProvider provider, int maxIterations,
+                                            long timeoutMillis) throws Exception {
+        return AgentSkillService.run(env, skillName, prompt, provider,
+                maxIterations, timeoutMillis);
     }
 
     public static AgentLoop.Result run(Env env, String prompt, ModelProvider provider,

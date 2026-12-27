@@ -40,12 +40,21 @@ public final class AgentLoop {
 
     public static Result run(Env env, String prompt, ModelProvider provider, ToolRegistry tools,
                              int maxIterations, long timeoutMillis) throws Exception {
+        return run(env, prompt, provider, tools, maxIterations, timeoutMillis, Map.of());
+    }
+
+    /** Runs the bounded loop with generation-scoped skill attributes (skill name and system prompt). */
+    public static Result run(Env env, String prompt, ModelProvider provider, ToolRegistry tools,
+                             int maxIterations, long timeoutMillis,
+                             Map<String, Object> attributes) throws Exception {
         if (provider == null || tools == null)
             throw new IllegalArgumentException("provider and tools are required");
         AgentSessionService sessions = new AgentSessionService((e, session) -> provider)
-                .withApprovalTools(Set.of());
+                .withApprovalTools(Set.of())
+                .withAllowedTools(tools.names());
         AgentSessionService.Session session = sessions.create(env, prompt, maxIterations,
-                timeoutMillis, "driver", System.currentTimeMillis());
+                timeoutMillis, "driver", System.currentTimeMillis(),
+                attributes == null ? Map.of() : attributes);
         List<Map<String, Object>> steps = new ArrayList<>();
         String state = session.state();
         String output = "";
