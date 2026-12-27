@@ -66,11 +66,15 @@ public interface AddonCode extends ModuleHook {
     /** Generation-scoped agent skills published with this addon. */
     default List<AiSkillSpec> aiSkills() { return List.of(); }
 
-    /** One Java-defined model contribution: typed fields and optional rec_name. */
+    /** One Java-defined model contribution: typed fields, optional rec_name and parents. */
     record ModelSpec(String name, String recName, List<FieldDef> fields,
-                     boolean abstractModel) {
+                     boolean abstractModel, List<String> inherit) {
         public ModelSpec(String name, String recName, List<FieldDef> fields) {
-            this(name, recName, fields, false);
+            this(name, recName, fields, false, List.of());
+        }
+        public ModelSpec(String name, String recName, List<FieldDef> fields,
+                         boolean abstractModel) {
+            this(name, recName, fields, abstractModel, List.of());
         }
         public ModelSpec {
             if (name == null || !MODEL.matcher(name).matches())
@@ -78,9 +82,14 @@ public interface AddonCode extends ModuleHook {
             if (recName != null && !METHOD.matcher(recName).matches())
                 throw new IllegalArgumentException("invalid rec_name: " + recName);
             fields = fields == null ? List.of() : List.copyOf(fields);
+            inherit = inherit == null ? List.of() : List.copyOf(inherit);
             for (FieldDef f : fields)
                 if (f == null || !METHOD.matcher(f.name).matches())
                     throw new IllegalArgumentException("invalid field in model: " + name);
+            for (String parent : inherit)
+                if (parent == null || !MODEL.matcher(parent).matches())
+                    throw new IllegalArgumentException("invalid inherit for model " + name
+                            + ": " + parent);
         }
     }
 

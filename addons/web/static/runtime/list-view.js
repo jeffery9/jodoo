@@ -6,6 +6,7 @@
   /** List component with sorting, paging, grouping, aggregates, selection and actions. */
   class ListView extends runtime.ViewComponent {
     static get viewType() { return "list"; }
+    static get template() { return "web.ListView"; }
 
     constructor(props, env) {
       super(props, env);
@@ -64,18 +65,28 @@
         }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
     }
 
-    html() {
-      if (this.state.mode === "groups") return this.groupsHtml();
-      return this.recordsHtml();
+    listColumns() {
+      return this.irFieldNames("list") || this.visibleFieldNames().slice(0, 8);
     }
 
-    groupsHtml() {
+    sortArrow(column) {
+      const order = this.search.order;
+      if (order === column) return '<span class="o_sort_arrow">\u25b2</span>';
+      return order === column + " desc" ? '<span class="o_sort_arrow">\u25bc</span>' : "";
+    }
+
+    groupHeadsHtml() {
       const groups = this.state.groupFields || [];
-      const head = groups.map((g) => "<th>" + escapeHtml(this.fieldLabel(g)) + "</th>").join("");
       const label = this.search.aggregate === "__count" ? "Count" : this.search.aggregate;
+      return runtime.markSafe(groups.map((g) =>
+        "<th>" + escapeHtml(this.fieldLabel(g)) + "</th>").join("")
+        + "<th>" + escapeHtml(label) + "</th><th></th>");
+    }
+
+    groupRowsHtml() {
+      const groups = this.state.groupFields || [];
       const expanded = this.props.state.expandedGroups;
-      let html = '<div class="o_list_view"><table class="o_list_table"><thead><tr>'
-        + head + "<th>" + escapeHtml(label) + "</th><th></th></tr></thead><tbody>";
+      let html = "";
       for (const r of this.state.groups) {
         const key = groups.map((g) => this.formatValue(g, r[g])).join(" / ");
         const open = expanded.has(key);
@@ -85,25 +96,24 @@
           + '<td class="o_list_count">' + escapeHtml(this.aggregateValue(r)) + "</td>"
           + '<td><button type="button" class="o_group_toggle" data-action="expand" data-key="'
           + escapeHtml(key) + '" aria-label="' + (open ? "Collapse" : "Expand") + '">'
-          + (open ? "\u25BE" : "\u25B8") + "</button></td></tr>";
+          + (open ? "\u25be" : "\u25b8") + "</button></td></tr>";
         if (open)
           html += '<tr class="group-items" data-key="' + escapeHtml(key)
             + '" data-domain="' + escapeHtml(JSON.stringify(r.__domain || []))
             + '"><td colspan="' + (groups.length + 2) + '"><div class="skeleton"><div class="skeleton-line"></div></div></td></tr>';
       }
-      return html + "</tbody></table></div>";
+      return runtime.markSafe(html);
     }
 
-    recordsHtml() {
-      const records = this.props.state.records || [];
-      const cols = this.irFieldNames("list") || this.visibleFieldNames().slice(0, 8);
-      const order = this.search.order;
-      const arrow = (c) => order === c
-        ? '<span class="o_sort_arrow">▲</span>'
-        : (order === c + " desc" ? '<span class="o_sort_arrow">▼</span>' : "");
-      const head = cols.map((c) =>
+    recordHeadsHtml() {
+      return runtime.markSafe(this.listColumns().map((c) =>
         '<th data-action="sort" data-sort="' + escapeHtml(c) + '">'
-        + escapeHtml(this.fieldLabel(c)) + arrow(c) + "</th>").join("");
+        + escapeHtml(this.fieldLabel(c)) + this.sortArrow(c) + "</th>").join(""));
+    }
+
+    recordRowsHtml() {
+      const records = this.props.state.records || [];
+      const cols = this.listColumns();
       const body = records.length ? records.map((r) =>
         '<tr class="o_data_row" data-action="edit" data-id="' + escapeHtml(r.id) + '">'
         + '<td class="o_list_record_selector"><input type="checkbox" data-action="select-row" data-id="'
@@ -117,11 +127,7 @@
         : '<tr><td colspan="' + (cols.length + 2) + '">'
           + window.jodooSDK.Shell.EmptyState.html("No records",
             "Adjust search filters or create a new record.") + "</td></tr>";
-      return '<div class="o_list_view"><table class="o_list_table"><thead><tr>'
-        + '<th class="o_list_record_selector"><input type="checkbox" data-action="select-all"'
-        + ' id="select-all" aria-label="Select all records"></th>'
-        + head + '<th class="o_list_record_actions"></th></tr></thead><tbody>'
-        + body + "</tbody></table></div>";
+      return runtime.markSafe(body);
     }
 
     onAction(action, event, target) {

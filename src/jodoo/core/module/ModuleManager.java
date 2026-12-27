@@ -441,6 +441,7 @@ public final class ModuleManager {
                 ModelDef.Builder b = ModelDef.define(name, spec.name());
                 if (spec.abstractModel()) b.mixin();
                 if (spec.recName() != null) b.recName(spec.recName());
+                for (String parent : spec.inherit()) b.inherit(parent);
                 for (FieldDef f : spec.fields()) b.field(f);
                 out.add(b.build());
             }

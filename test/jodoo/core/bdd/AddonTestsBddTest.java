@@ -106,7 +106,8 @@ public class AddonTestsBddTest {
                 "tests/features/document_management.feature",
                 "tests/features/document_workflow.feature"));
         expectedFeatures.put("hr", List.of("tests/features/hr_org_units.feature"));
-        expectedFeatures.put("mail", List.of("tests/features/inbound_messages.feature"));
+        expectedFeatures.put("mail", List.of("tests/features/inbound_messages.feature",
+                "tests/features/mail_components.feature"));
         expectedFeatures.put("message_center", List.of("tests/features/inbound_message_center.feature"));
         expectedFeatures.put("project", List.of("tests/features/project_management.feature"));
         for (Map.Entry<String, List<String>> entry : expectedFeatures.entrySet()) {

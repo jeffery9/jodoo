@@ -7,6 +7,7 @@
   /** Kanban component with grouped record cards and object buttons. */
   class KanbanView extends runtime.ViewComponent {
     static get viewType() { return "kanban"; }
+    static get template() { return "web.KanbanView"; }
 
     onMounted() { this.load(); }
 
@@ -80,7 +81,7 @@
       const stars = priority > 0
         ? '<div class="o_kanban_priority" aria-label="Priority ' + priority + '">'
           + "\u2605".repeat(Math.min(5, priority)) + "</div>" : "";
-      return '<div class="kanban-card o_kanban_card o_kanban_record' + colorCls
+      return runtime.markSafe('<div class="kanban-card o_kanban_card o_kanban_record' + colorCls
         + '" data-action="open" data-id="' + escapeHtml(r.id) + '">'
         + stars + "<strong>"
         + escapeHtml(rec.get("display_name") || "#" + r.id) + "</strong>"
@@ -92,22 +93,17 @@
           .map((b) => {
             const button = this.buttonElement(b, r.id);
             return button ? button.outerHTML : "";
-          }).join("") + "</div></div>";
+          }).join("") + "</div></div>");
     }
 
-    html() {
+    columns() {
       const group = this.kanbanGroups();
-      const columns = this.kanbanColumns(group, this.props.state.records || []);
-      let html = '<div class="kanban o_kanban_view">';
-      if (!columns.length) html += window.jodooSDK.Shell.EmptyState.html("No records", "No cards to display.");
-      for (const col of columns) {
-        html += '<div class="kanban-col o_kanban_group"><div class="o_kanban_header"><h4>'
-          + escapeHtml(col.label) + '</h4><span class="o_kanban_counter" aria-label="'
-          + col.rows.length + ' records">' + col.rows.length + "</span></div>";
-        for (const r of col.rows) html += this.cardHtml(r);
-        html += "</div>";
-      }
-      return html + "</div>";
+      return this.kanbanColumns(group, this.props.state.records || []);
+    }
+
+    emptyStateHtml() {
+      return runtime.markSafe(window.jodooSDK.Shell.EmptyState.html(
+        "No records", "No cards to display."));
     }
 
     onAction(action, event, target) {

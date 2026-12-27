@@ -199,7 +199,7 @@
   /** Fixed search layer component composing the descriptor's Controller. */
   class WithSearch extends runtime.Component {
     static get viewType() { return "with-search"; }
-    html() { return '<div class="o_with_search" data-slot="controller"></div>'; }
+    static get template() { return "web.WithSearch"; }
   }
 
   function archJsClass(arch) {

@@ -12,6 +12,7 @@
   /** Bar chart component driven by read_group aggregates. */
   class GraphView extends runtime.ViewComponent {
     static get viewType() { return "graph"; }
+    static get template() { return "web.GraphView"; }
     onMounted() { this.load(); }
     load() {
       const token = this.renderToken;
@@ -24,13 +25,20 @@
           this.render();
         }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
     }
-    html() {
-      const groups = this.state.groupFields || chartGroups(this);
+    graphFields() {
+      return this.state.groupFields || chartGroups(this);
+    }
+    groupLabelsText() {
+      return this.graphFields().map((g) => this.fieldLabel(g)).join(" / ");
+    }
+    aggregateLabel() {
+      return this.search.aggregate === "__count" ? "Count" : this.search.aggregate;
+    }
+    barsHtml() {
+      const groups = this.graphFields();
       const rows = this.state.groups || [];
       const max = Math.max(1, ...rows.map((r) => Number(this.aggregateValue(r)) || 0));
-      const label = this.search.aggregate === "__count" ? "Count" : this.search.aggregate;
-      let svg = '<svg viewBox="0 0 640 260" class="chart" role="img" aria-label="Bar chart">';
-      svg += '<rect x="0" y="0" width="640" height="260" fill="var(--surface)"/>';
+      let svg = "";
       const width = rows.length ? Math.floor(560 / rows.length) : 560;
       rows.forEach((r, i) => {
         const value = Number(this.aggregateValue(r)) || 0;
@@ -41,9 +49,7 @@
         svg += '<text x="' + (40 + i * width + 8) + '" y="235" font-size="11" fill="var(--muted)">'
           + escapeHtml(key.slice(0, 12)) + "</text>";
       });
-      svg += "</svg>";
-      return "<h3>Graph by " + escapeHtml(groups.map((g) => this.fieldLabel(g)).join(" / "))
-        + " (" + escapeHtml(label) + ")</h3>" + svg;
+      return runtime.markSafe(svg);
     }
     groupLabel(field, value) {
       return value == null || value === "" ? "None" : this.formatValue(field, value);
@@ -53,6 +59,7 @@
   /** Pivot table component driven by read_group aggregates. */
   class PivotView extends runtime.ViewComponent {
     static get viewType() { return "pivot"; }
+    static get template() { return "web.PivotView"; }
     onMounted() { this.load(); }
     load() {
       const token = this.renderToken;
@@ -64,22 +71,27 @@
           this.render();
         }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
     }
-    html() {
-      const groups = this.state.groupFields || chartGroups(this);
-      const label = this.search.aggregate === "__count" ? "Count" : this.search.aggregate;
-      const body = (this.state.groups || []).map((r) => "<tr>" + groups.map((g) =>
-        "<td>" + escapeHtml(r[g] == null || r[g] === "" ? "None" : this.formatValue(g, r[g])) + "</td>").join("")
-        + "<td>" + escapeHtml(this.aggregateValue(r)) + "</td></tr>").join("");
-      return "<h3>Pivot by " + escapeHtml(groups.map((g) => this.fieldLabel(g)).join(" / "))
-        + '</h3><table><thead><tr>' + groups.map((g) =>
-          "<th>" + escapeHtml(this.fieldLabel(g)) + "</th>").join("")
-        + "<th>" + escapeHtml(label) + "</th></tr></thead><tbody>" + body + "</tbody></table>";
+    pivotFields() {
+      return this.state.groupFields || chartGroups(this);
+    }
+    groupLabelsText() {
+      return this.pivotFields().map((g) => this.fieldLabel(g)).join(" / ");
+    }
+    aggregateLabel() {
+      return this.search.aggregate === "__count" ? "Count" : this.search.aggregate;
+    }
+    pivotRows() {
+      return this.state.groups || [];
+    }
+    cellValue(field, row) {
+      return row[field] == null || row[field] === "" ? "None" : this.formatValue(field, row[field]);
     }
   }
 
   /** Month-based calendar component. */
   class CalendarView extends runtime.ViewComponent {
     static get viewType() { return "calendar"; }
+    static get template() { return "web.CalendarView"; }
     onMounted() { this.load(); }
     dateField() {
       return Object.keys(this.fields).find((c) => {
@@ -96,11 +108,22 @@
         this.render();
       }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
     }
-    html() {
-      const field = this.state.dateField || this.dateField();
-      if (!field) return "";
+    calendarField() {
+      return this.state.dateField || this.dateField();
+    }
+    monthInfo() {
       const month = this.props.state.calendarMonth || new Date();
-      const year = month.getFullYear(), mo = month.getMonth();
+      return { year: month.getFullYear(), month: month.getMonth() };
+    }
+    monthLabel(month) {
+      const pad = (n) => (n < 10 ? "0" : "") + n;
+      return month.year + "-" + pad(month.month + 1);
+    }
+    calendarDays() {
+      const field = this.calendarField();
+      if (!field) return [];
+      const month = this.monthInfo();
+      const pad = (n) => (n < 10 ? "0" : "") + n;
       const byDay = new Map();
       for (const r of this.props.state.records || []) {
         const day = String(r[field] || "").slice(0, 10);
@@ -108,19 +131,14 @@
         if (!byDay.has(day)) byDay.set(day, []);
         byDay.get(day).push(r.name || "#" + r.id);
       }
-      const pad = (n) => (n < 10 ? "0" : "") + n;
-      const prefix = year + "-" + pad(mo + 1) + "-";
-      const days = new Date(year, mo + 1, 0).getDate();
-      let html = '<div class="toolbar"><button type="button" data-action="prev">Prev</button>'
-        + '<span class="pager">' + year + "-" + pad(mo + 1) + "</span>"
-        + '<button type="button" data-action="next">Next</button></div><div class="calendar">';
+      const prefix = month.year + "-" + pad(month.month + 1) + "-";
+      const days = new Date(month.year, month.month + 1, 0).getDate();
+      const out = [];
       for (let d = 1; d <= days; d++) {
         const key = prefix + pad(d);
-        html += '<div class="day"><span>' + d + "</span>" +
-          (byDay.get(key) || []).map((n) => "<p>" + escapeHtml(n) + "</p>").join("") +
-          "</div>";
+        out.push({ number: d, entries: byDay.get(key) || [] });
       }
-      return "<h3>Calendar (" + escapeHtml(field) + ")</h3>" + html + "</div>";
+      return out;
     }
     onAction(action) {
       const month = this.props.state.calendarMonth || new Date();
@@ -133,6 +151,7 @@
   /** Dashboard summary component. */
   class DashboardView extends runtime.ViewComponent {
     static get viewType() { return "dashboard"; }
+    static get template() { return "web.DashboardView"; }
     onMounted() { this.load(); }
     load() {
       const token = this.renderToken;
@@ -143,13 +162,14 @@
           this.render();
         }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
     }
-    html() {
-      const d = this.state.data || { total: 0, records: [] };
-      return '<div class="apps">' +
-        '<div class="card"><h3>' + escapeHtml(this.model) + "</h3><p>" +
-        escapeHtml(d.total) + " records</p></div>" +
-        (d.records || []).map((r) => '<div class="card"><h3>' +
-          escapeHtml(r.name || "#" + r.id) + "</h3></div>").join("") + "</div>";
+    dashTotal() {
+      return (this.state.data || { total: 0 }).total;
+    }
+    dashRecords() {
+      return (this.state.data || { records: [] }).records || [];
+    }
+    recordLabel(r) {
+      return r.name || "#" + r.id;
     }
   }
 

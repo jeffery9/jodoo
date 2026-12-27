@@ -324,6 +324,42 @@ test("Field widgets declare delegated change actions without string patching", (
     "form must not patch widget markup by string replacement");
 });
 
+test("FormView composes field components as mounted children in slot hosts", async () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sandbox.jodooSDK;
+  const runtime = h.sandbox.jodooRuntime;
+  const dataset = {
+    searchRead: () => Promise.resolve({
+      records: [{ id: 7, name: "Task A", state: "todo", active: true }], total: 1
+    })
+  };
+  const form = new runtime.FormView({
+    model: "todo.task", resId: 7, inline: true, dialog: false,
+    fields: {
+      name: { type: "char", string: "Name" },
+      state: { type: "selection", string: "State", selection: [["todo", "Todo"]] },
+      active: { type: "boolean", string: "Active" }
+    },
+    irByType: { form: sdk.ArchCompiler.compile(
+      '<form><group><field name="name"/><field name="state"/><field name="active"/></group></form>', null) },
+    dataset, client: { callKw: () => Promise.resolve(true) }
+  }, { session: { uid: 1 }, onchange: { run: () => Promise.resolve(null) }, notify: () => {} });
+  form.mount(h.byId("content"));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const root = h.byId("content");
+  for (const name of ["name", "state", "active"]) {
+    const component = form._fieldComponents[name];
+    assert.ok(component instanceof runtime.FieldComponent, name + " must be a field component");
+    assert.equal(component.mounted, true, name + " component must be mounted");
+    assert.ok(component.el && component.el.getAttribute("data-slot") === "field:" + name,
+      name + " component must live in its form slot host");
+    assert.ok(root.querySelector('[data-field-wrap="' + name + '"] [name="' + name + '"]'),
+      name + " control must render inside the field wrapper");
+  }
+  assert.ok(root.querySelector('[data-slot="field:name"] .o_form_label'),
+    "composed field component templates render the form label");
+});
+
 test("ActionContainer, ControlPanel and Cog compose the Odoo action chrome", () => {
   const h = createHarness({ deferApp: true });
   const runtime = h.sandbox.jodooRuntime;
@@ -384,6 +420,7 @@ test("Runtime registries are canonical registry adapters with one source of trut
   const sdk = h.sdk;
   const runtime = h.sandbox.jodooRuntime;
   assert.equal(runtime.formatterRegistry.canonical, sdk.registry.category("formatters"));
+  assert.equal(runtime.fieldComponentRegistry.canonical, sdk.registry.category("field_components"));
   assert.equal(runtime.widgetRegistry.canonical, sdk.registry.category("fields"));
   assert.equal(runtime.actionRegistry.canonical, sdk.registry.category("actions"));
   assert.equal(runtime.rendererRegistry.canonical, sdk.registry.category("renderers"));
@@ -859,27 +896,94 @@ test("Odoo typed form widgets render safe monetary, percentage, contact, url and
   const h = createHarness({ deferApp: true });
   const widgets = h.sandbox.jodooRuntime.widgets;
   const options = { action: "field-change" };
-  const monetary = widgets.html("price", { type: "monetary", symbol: "$" }, "12.5", false, false, options);
+  const monetaryMeta = { type: "float", widget: "monetary", symbol: "$" };
+  const monetary = widgets.html("price", monetaryMeta, "12.5", false, false, options);
   assert.match(monetary, /o_field_monetary/);
   assert.match(monetary, /o_currency_symbol">\$</);
-  assert.equal(widgets.read({ value: "12.5" }, { type: "monetary" }), 12.5);
-  const percentage = widgets.html("rate", { type: "percentage" }, "7.5", false, false, options);
+  assert.equal(widgets.read({ value: "12.5" }, monetaryMeta), 12.5);
+  const percentageMeta = { type: "float", widget: "percentage" };
+  const percentage = widgets.html("rate", percentageMeta, "7.5", false, false, options);
   assert.match(percentage, /o_field_percentage/);
   assert.match(percentage, /o_percentage_symbol/);
-  assert.equal(widgets.read({ value: "7.5" }, { type: "percentage" }), 7.5);
-  assert.match(widgets.html("email", { type: "email" }, "a@b.com", false, false, options),
+  assert.equal(widgets.read({ value: "7.5" }, percentageMeta), 7.5);
+  assert.match(widgets.html("email", { type: "char", widget: "email" }, "a@b.com", false, false, options),
     /type="email" class="o_field_email"/);
-  assert.match(widgets.html("phone", { type: "phone" }, "+1", false, false, options),
+  assert.match(widgets.html("phone", { type: "char", widget: "phone" }, "+1", false, false, options),
     /type="tel" class="o_field_phone"/);
-  const url = widgets.html("website", { type: "url" }, "https://example.com", false, false, options);
+  const urlMeta = { type: "char", widget: "url" };
+  const url = widgets.html("website", urlMeta, "https://example.com", false, false, options);
   assert.match(url, /o_field_url_link" href="https:\/\/example\.com"/);
   assert.match(url, /rel="noopener noreferrer"/);
-  assert.ok(!widgets.html("website", { type: "url" }, "javascript:alert(1)", false, false, options)
+  assert.ok(!widgets.html("website", urlMeta, "javascript:alert(1)", false, false, options)
     .includes("<a"), "url widget must not turn unsafe protocols into links");
-  const image = widgets.html("avatar", { type: "image" }, "/web/content/7", false, false, options);
+  const imageMeta = { type: "char", widget: "image" };
+  const image = widgets.html("avatar", imageMeta, "/web/content/7", false, false, options);
   assert.match(image, /<img src="\/web\/content\/7"/);
-  assert.ok(!widgets.html("avatar", { type: "image" }, '"><script>alert(1)</script>', false, false, options)
+  assert.ok(!widgets.html("avatar", imageMeta, '"><script>alert(1)</script>', false, false, options)
     .includes("<img"), "image widget must only render same-origin attachment URLs");
+});
+
+test("Form arch widgets force widget behavior and appearance over default field components", async () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sandbox.jodooSDK;
+  const runtime = h.sandbox.jodooRuntime;
+  const writes = [];
+  const dataset = {
+    searchRead: () => Promise.resolve({
+      records: [{ id: 9, active: false, flag: true, rating: 3, amount: 12.5, email: "a@b.com" }],
+      total: 1
+    }),
+    callKw: (model, method, args) => { writes.push([model, method, args]); return Promise.resolve(true); }
+  };
+  const env = {
+    session: { uid: 1, context: () => ({}) },
+    onchange: { run: () => Promise.resolve(null) }, notify: () => {}
+  };
+  const arch = '<form><group><field name="active"/><field name="flag" widget="boolean_toggle"/>'
+    + '<field name="rating" widget="priority"/><field name="amount" widget="percentage"/>'
+    + '<field name="email" widget="email"/></group></form>';
+  const form = new runtime.FormView({
+    model: "todo.task", resId: 9, inline: true, dialog: false,
+    fields: {
+      active: { type: "boolean", string: "Active" },
+      flag: { type: "boolean", string: "Flag" },
+      rating: { type: "integer", string: "Rating" },
+      amount: { type: "float", string: "Amount" },
+      email: { type: "char", string: "Email" }
+    },
+    irByType: { form: sdk.ArchCompiler.compile(arch, null) },
+    dataset, client: { callKw: dataset.callKw }
+  }, env);
+  form.mount(h.byId("content"));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const root = h.byId("content");
+  const active = root.querySelector('[data-field-wrap="active"]');
+  assert.ok(active.querySelector('input[type="checkbox"]'), "boolean default renders a checkbox");
+  assert.ok(!active.querySelector(".o_boolean_toggle"), "boolean default is not the toggle widget");
+  const flag = root.querySelector('[data-field-wrap="flag"]');
+  assert.ok(flag.querySelector(".o_boolean_toggle .o_switch"),
+    "widget boolean_toggle forces the switch appearance over the boolean default");
+  assert.equal(flag.querySelector('input[type="checkbox"]').checked, true);
+  assert.equal(root.querySelectorAll('[data-field-wrap="rating"] .o_priority_star').length, 4);
+  assert.equal(root.querySelectorAll('[data-field-wrap="rating"] .o_priority_star.active').length, 3);
+  assert.ok(root.querySelector('[data-field-wrap="amount"] .o_percentage_symbol'));
+  assert.ok(root.querySelector('[data-field-wrap="email"] input[type="email"]'));
+  assert.equal(form.binder.fields.rating.widget, "priority",
+    "the binder must read and write fields through their arch widget override");
+  root.querySelector('[data-field-wrap="rating"] .o_priority_star[data-value="4"]').click();
+  const email = root.querySelector('[data-field-wrap="email"] input[name="email"]');
+  email.value = "updated@example.com";
+  email.fireInput();
+  assert.equal(form.record.get("rating"), 4);
+  assert.equal(form.record.get("email"), "updated@example.com");
+  form.save();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const update = writes.find((w) => w[1] === "write");
+  assert.ok(update, "saving the form writes the parent record");
+  assert.equal(update[2][1].rating, 4);
+  assert.equal(update[2][1].email, "updated@example.com");
+  assert.equal(form.record.get("amount"), 12.5,
+    "untouched widget fields keep their typed value");
 });
 
 test("Kanban view renders Odoo group counters, colour strips and priority stars", async () => {

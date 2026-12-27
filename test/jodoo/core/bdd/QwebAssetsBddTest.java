@@ -321,7 +321,13 @@ public class QwebAssetsBddTest {
         org.w3c.dom.NodeList nodes = qwebDoc.getElementsByTagName("t");
         for (int i = 0; i < nodes.getLength(); i++)
             if (((org.w3c.dom.Element) nodes.item(i)).hasAttribute("t-name")) named++;
-        eq("all named addon templates must be merged", named, 2);
+        eq("all named addon templates must be merged", named, 33);
+        isTrue(qweb.body().contains("t-name=\"web.FormView\"")
+                        && qweb.body().contains("t-name=\"web.ListView\"")
+                        && qweb.body().contains("t-name=\"web.KanbanView\"")
+                        && qweb.body().contains("t-name=\"web.FieldChar\"")
+                        && qweb.body().contains("t-name=\"web.FieldX2many\""),
+                "web addon registers its view and field component templates");
         eq(web.handle("GET", AssetPipeline.QWEB_ROUTE + "0000000000000000", null).status(), 404);
     }
 

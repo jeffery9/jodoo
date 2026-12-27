@@ -79,6 +79,7 @@ test("app mounts ir.actions.client by tag with dict params and Odoo target seman
       root.textContent = "Client " + action.params.panel;
     }
   });
+  h.byId("content").innerHTML = '<div class="empty-state" role="status">Select an application</div>';
   await h.app.actions.doAction({ type: "ir.actions.client", tag: "web.client_test",
     name: "Client Test", target: "current",
     context: '{"active_test": false}', params: '{"panel": "sales"}' });
@@ -87,6 +88,8 @@ test("app mounts ir.actions.client by tag with dict params and Odoo target seman
   assert.equal(JSON.stringify(mounted[0].params), '{"panel":"sales"}');
   assert.equal(JSON.stringify(mounted[0].context), '{"active_test":false}');
   assert.match(h.html("content"), /Client sales/);
+  assert.equal(h.html("content").includes("Select an application"), false,
+    "client action replaces the launcher empty state");
 
   await h.app.actions.doAction({ type: "ir.actions.client", tag: "web.client_test",
     name: "Dialog Test", target: "new", params: { panel: "dialog" } });
@@ -99,6 +102,8 @@ test("app mounts ir.actions.client by tag with dict params and Odoo target seman
     name: "Full Test", target: "fullscreen", params: { panel: "full" } });
   assert.equal(h.sandbox.document.body.classList.contains("o_client_fullscreen"), true);
   assert.match(h.html("content"), /Client full/);
+  assert.equal(h.html("content").includes("Client sales"), false,
+    "client action replaces the previous view");
 
   await h.app.actions.doAction({ type: "ir.actions.client", tag: "web.client_test",
     name: "Main Test", target: "main", params: { panel: "main" } });

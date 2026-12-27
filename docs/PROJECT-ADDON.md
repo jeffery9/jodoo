@@ -360,7 +360,11 @@ sequentially before rendering the shell, so addon components are registered
 before any user action. `openAction` dispatches `ir.actions.client` to the
 registered component's `mount(container, action, jodoo)` inside a tab, and tab
 switching re-invokes the active tab's renderer. Selecting an application card
-whose root menu has no action opens its first actionable child menu.
+whose root menu has no action opens its first actionable child menu. Client
+action components MUST follow the component composition and template-file
+convention in `docs/WEB-ADDON.md` §7: render from template files registered in
+`runtime.templates` and compose lower-level components instead of returning
+inline structural HTML from JavaScript.
 
 `addons/project/static/src/js/project_board.js` does not define a page. It registers an
 Odoo-style `js_class` view description (`project_board`) whose Controller extends the
@@ -480,9 +484,11 @@ runner compiles and executes them against the installed addon while keeping
 `*/tests` out of served assets and production outputs.
 
 The JavaScript component runner is a lightweight tag registry rather than
-Odoo's QWeb/OWL asset pipeline: components are plain browser scripts that mount
-into the content container and use the `jodoo` dataset and controller APIs.
-There is no server-side JavaScript execution, no Python `ir.actions.server`
+Odoo's QWeb/OWL asset pipeline: registered components are plain browser scripts
+invoked with `mount(container, action, jodoo)` and use the `jodoo` dataset and
+controller APIs. Their rendering MUST still follow the component composition and
+template-file convention in `docs/WEB-ADDON.md` §7. There is no server-side
+JavaScript execution, no Python `ir.actions.server`
 execution (server actions run authored code blocks, compiled Java handlers,
 model methods or safe `Expr` formulas), no TLS or session-cookie authentication (controller `auth='user'`
 relies on the `uid` supplied by the caller, as in the rest of the JSON-RPC

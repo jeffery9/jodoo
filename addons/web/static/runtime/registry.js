@@ -43,6 +43,7 @@
   runtime.RuntimeRegistry = RuntimeRegistry;
   runtime.componentRegistry = new RuntimeRegistry("component", "runtime.components");
   runtime.viewRegistry = new RuntimeRegistry("view", "runtime.views");
+  runtime.fieldComponentRegistry = new RuntimeRegistry("fieldComponent", "field_components");
   runtime.widgetRegistry = new RuntimeRegistry("widget", "fields");
   runtime.rendererRegistry = new RuntimeRegistry("renderer", "renderers");
   runtime.actionRegistry = new RuntimeRegistry("action", "actions");

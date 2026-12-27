@@ -26,7 +26,8 @@ public final class MailModels implements AddonCode, TrackHookProvider {
     public List<ModelSpec> models() {
         List<ModelSpec> out = new ArrayList<>();
         for (ModelDef d : MailDefs.defs())
-            out.add(new ModelSpec(d.name, d.recName, List.copyOf(d.fields), d.abstractModel));
+            out.add(new ModelSpec(d.name, d.recName, List.copyOf(d.fields), d.abstractModel,
+                    List.copyOf(d.inherit)));
         return out;
     }
 

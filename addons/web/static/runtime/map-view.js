@@ -72,6 +72,7 @@
   /** Odoo-style map view: offline SVG projection with a controlled tile allowlist. */
   class MapView extends runtime.ViewComponent {
     static get viewType() { return "map"; }
+    static get template() { return "web.MapView"; }
     onMounted() { this.load(); }
     load() {
       const token = this.renderToken;
@@ -96,7 +97,10 @@
         defaultZoom: Number(attr("default_zoom", "2")) || 2
       };
     }
-    html() {
+    geoLabel() {
+      return this.mapOptions().geoField || "coordinates";
+    }
+    svgBodyHtml() {
       const opt = this.mapOptions();
       const records = (this.props.state && this.props.state.records) || [];
       const items = [];
@@ -116,8 +120,8 @@
       }
       const bounds = { minX, minY, maxX, maxY };
       const width = 640, height = 360;
-      let svg = '<svg viewBox="0 0 ' + width + " " + height + '" class="map-view" role="img" aria-label="Map view">';
-      svg += '<rect x="0" y="0" width="' + width + '" height="' + height + '" fill="var(--surface-alt)"/>';
+      let svg = '<rect x="0" y="0" width="' + width + '" height="' + height
+        + '" fill="var(--surface-alt)"/>';
       for (let x = 40; x < width; x += 80)
         svg += '<line x1="' + x + '" y1="0" x2="' + x + '" y2="' + height + '" stroke="var(--border)"/>';
       for (let y = 40; y < height; y += 80)
@@ -133,26 +137,27 @@
         const title = item.record[opt.nameField] || ("#" + item.record.id);
         svg += '<title>' + escapeHtml(title) + "</title>";
       }
-      svg += "</svg>";
+      return runtime.markSafe(svg);
+    }
+    tileNoteHtml() {
+      const opt = this.mapOptions();
       const tileUrl = TILE_SOURCES[opt.tileSource] || "";
-      const tileNote = tileUrl ? '<p class="map-tiles" data-tile-source="' + escapeHtml(opt.tileSource)
-        + '" data-tile-url="' + escapeHtml(tileUrl) + '">Tiles: ' + escapeHtml(opt.tileSource) + "</p>"
-        : '<p class="map-tiles" data-tile-source="none">Offline map grid (no external tiles)</p>';
-      return "<h3>Map (" + escapeHtml(opt.geoField || "coordinates") + ")</h3>" + svg + tileNote;
+      if (tileUrl)
+        return runtime.markSafe('<p class="map-tiles" data-tile-source="' + escapeHtml(opt.tileSource)
+          + '" data-tile-url="' + escapeHtml(tileUrl) + '">Tiles: ' + escapeHtml(opt.tileSource) + "</p>");
+      return runtime.markSafe('<p class="map-tiles" data-tile-source="none">Offline map grid (no external tiles)</p>');
     }
   }
 
-  /** Read-only geometry widget for list/form views. */
-  runtime.widgetRegistry.add("geometry", {
-    html(name, meta, value) {
-      return '<input type="text" name="' + escapeHtml(name) + '" readonly'
-        + ' value="' + escapeHtml(value) + '">';
-    },
-    read(el) { return el.value; }
-  });
+  /** Read-only geometry field component for list/form views. */
+  class FieldGeometry extends runtime.FieldComponent {
+    static get template() { return "web.FieldGeometry"; }
+    static read(el) { return el.value; }
+  }
 
   runtime.TILE_SOURCES = TILE_SOURCES;
   runtime.parseWkt = parseWkt;
   runtime.MapView = MapView;
+  (runtime.fieldComponentRegistry || runtime.widgetRegistry).add("geometry", FieldGeometry);
   runtime.viewRegistry.add("map", MapView, { sequence: 80 });
 })();

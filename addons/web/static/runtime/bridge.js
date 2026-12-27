@@ -4,8 +4,14 @@
   const sdk = window.jodooSDK;
 
   const REGISTRY_BY_KIND = {
+    widget: () => runtime.widgetRegistry,
+    widgets: () => runtime.widgetRegistry,
     field: () => runtime.widgetRegistry,
     fields: () => runtime.widgetRegistry,
+    field_component: () => runtime.fieldComponentRegistry,
+    fieldComponent: () => runtime.fieldComponentRegistry,
+    field_components: () => runtime.fieldComponentRegistry,
+    fieldComponents: () => runtime.fieldComponentRegistry,
     view: () => runtime.viewRegistry,
     views: () => runtime.viewRegistry,
     renderer: () => runtime.rendererRegistry,
@@ -57,6 +63,9 @@
       get runtime() { return runtime; },
       register: dispatchRegister,
       registerField: (name, value, options) => dispatchRegister("field", name, value, options),
+      registerWidget: (name, value, options) => dispatchRegister("widget", name, value, options),
+      registerFieldComponent: (name, value, options) =>
+        dispatchRegister("field_component", name, value, options),
       registerView: (name, value, options) => dispatchRegister("view", name, value, options),
       registerRenderer: (name, value, options) => dispatchRegister("renderer", name, value, options),
       registerAction: (name, value, options) => dispatchRegister("action", name, value, options),

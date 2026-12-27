@@ -839,6 +839,7 @@ public class WebClientBddTest {
                 "shell must load sdk, then runtime, then app.js");
         String component = get("/web/runtime/component.js", null).body();
         String registry = get("/web/runtime/registry.js", null).body();
+        String fields = get("/web/runtime/fields.js", null).body();
         String widgets = get("/web/runtime/widgets.js", null).body();
         String view = get("/web/runtime/view.js", null).body();
         for (String token : List.of("class Component", "setState", "mount(", "unmount()", "data-action",
@@ -851,8 +852,10 @@ public class WebClientBddTest {
         for (String token : List.of("class RuntimeRegistry", "getEntries", "componentRegistry",
                 "viewRegistry", "widgetRegistry"))
             isTrue(registry.contains(token), "missing runtime registry capability: " + token);
-        for (String token : List.of("register(", "many2one", "selection", "format("))
-            isTrue(widgets.contains(token), "missing field widget capability: " + token);
+        String fieldSources = fields + widgets;
+        for (String token : List.of("registerFieldComponent(", "many2one", "selection",
+                "registerWidget(", "format("))
+            isTrue(fieldSources.contains(token), "missing field widget capability: " + token);
         for (String token : List.of("class Controller", "class View", "class WithSearch",
                 "class ViewBuilder", "build(", "mount("))
             isTrue(view.contains(token), "missing view builder capability: " + token);
@@ -1283,6 +1286,7 @@ public class WebClientBddTest {
                 "Odoo design system must stay self-contained");
         isTrue(!css.contains("#017E84") && !css.contains("--odoo-teal"),
                 "Community Edition palette must not use Enterprise teal accents");
+        String viewTemplates = AddonPackage.text("web", "static/src/xml/web_views.xml");
         Map<String, String> chrome = Map.of(
                 "chrome.js", "o_app_icon",
                 "search-view.js", "o_searchview_facets",
@@ -1291,7 +1295,7 @@ public class WebClientBddTest {
                 "kanban-view.js", "o_kanban_view");
         for (Map.Entry<String, String> entry : chrome.entrySet()) {
             String js = get("/web/runtime/" + entry.getKey(), null).body();
-            isTrue(js.contains(entry.getValue()),
+            isTrue((js + viewTemplates).contains(entry.getValue()),
                     "missing Odoo chrome in " + entry.getKey() + ": " + entry.getValue());
         }
         partnerFixtures();
@@ -1320,6 +1324,7 @@ public class WebClientBddTest {
                 ".o_control_panel_breadcrumb", ".o_control_panel_pager",
                 ".o_cog_button", ".o_action_menu", ".o_menu_item"))
             isTrue(css.contains(token), "missing advanced component style: " + token);
+        String viewTemplates = AddonPackage.text("web", "static/src/xml/web_views.xml");
         for (Map.Entry<String, List<String>> entry : Map.of(
                 "cog.js", List.of("class Cog", "cogRegistry", "o_action_menu", "data-item="),
                 "control-panel.js", List.of("class ControlPanel", "data-slot=\"cog\"",
@@ -1328,8 +1333,8 @@ public class WebClientBddTest {
                         "renderActiveView(", "openView(", "close(")).entrySet()) {
             String js = get("/web/runtime/" + entry.getKey(), null).body();
             for (String token : entry.getValue())
-                isTrue(js.contains(token), "missing advanced component capability in "
-                        + entry.getKey() + ": " + token);
+                isTrue((js + viewTemplates).contains(token),
+                        "missing advanced component capability in " + entry.getKey() + ": " + token);
         }
         String appJs = WebBackend.js();
         for (String token : List.of("new runtime.ControlPanel(", "new runtime.ActionContainer(",
@@ -1360,7 +1365,8 @@ public class WebClientBddTest {
     @Test("Given Odoo control panel, cog and search favorites semantics; when I inspect the shell and query model-bound actions; then read/edit and save/discard buttons, two-group multi-record cog actions and persisted favorites are available")
     @SuppressWarnings("unchecked")
     public void odooControlPanelCogGroupsAndSearchFavorites() throws Exception {
-        String panel = get("/web/runtime/control-panel.js", null).body();
+        String panel = get("/web/runtime/control-panel.js", null).body()
+                + AddonPackage.text("web", "static/src/xml/web_views.xml");
         for (String token : List.of("data-action=\"cp-create\"", "data-action=\"cp-edit\"",
                 "data-action=\"cp-save\"", "data-action=\"cp-discard\"",
                 "get mode()", "o_control_panel_left", "o_control_panel_right"))
@@ -1373,7 +1379,8 @@ public class WebClientBddTest {
         String cp = get("/web/runtime/control-panel.js", null).body();
         isTrue(cp.contains("onSave:") || WebBackend.js().contains("onSave:"),
                 "edit mode must wire Save to the active form");
-        String searchView = get("/web/runtime/search-view.js", null).body();
+        String searchView = get("/web/runtime/search-view.js", null).body()
+                + AddonPackage.text("web", "static/src/xml/web_views.xml");
         for (String token : List.of("o_favorites_menu", "favorite-save", "favorite-remove",
                 "data-action=\"favorite\""))
             isTrue(searchView.contains(token), "missing search favorites control: " + token);
@@ -1450,19 +1457,23 @@ public class WebClientBddTest {
                 "loadAction({ xmlid: h.action"))
             isTrue(app.contains(token), "missing Odoo navbar or view switcher wiring: " + token);
         String list = get("/web/runtime/list-view.js", null).body();
+        String listTemplates = list + AddonPackage.text("web", "static/src/xml/web_views.xml");
         for (String token : List.of("classList.toggle(\"selected\"", "o_data_row", "o_list_view"))
-            isTrue(list.contains(token), "missing Odoo list selection styling: " + token);
-        isTrue(list.contains("o_list_buttons") == false,
+            isTrue(listTemplates.contains(token), "missing Odoo list selection styling: " + token);
+        isTrue(listTemplates.contains("o_list_buttons") == false,
                 "list view must not duplicate the control panel toolbar");
-        String search = get("/web/runtime/search-view.js", null).body();
+        String search = get("/web/runtime/search-view.js", null).body()
+                + AddonPackage.text("web", "static/src/xml/web_views.xml");
         isTrue(search.contains("o_search_options") && !search.contains("id=\"search-apply\""),
                 "search bar must rely on live search without a redundant Search button");
         String actionContainer = get("/web/runtime/action-container.js", null).body();
         String form = get("/web/runtime/form-view.js", null).body();
+        String formTemplate = AddonPackage.text("web", "static/src/xml/web_views.xml");
         for (String token : List.of("o_form_sheet_container", "openForm(model, id)", "closeForm(rerender)"))
             isTrue(actionContainer.contains(token), "missing inline form ownership: " + token);
-        for (String token : List.of("o_form_sheet_bg", "o_form_sheet_title", "o_form_editable", "onFormTitle"))
-            isTrue(form.contains(token), "missing Odoo inline form sheet: " + token);
+        for (String token : List.of("o_form_sheet_bg", "o_form_sheet_title", "o_form_editable"))
+            isTrue(formTemplate.contains(token), "missing Odoo inline form sheet template: " + token);
+        isTrue(form.contains("onFormTitle"), "missing Odoo inline form sheet: onFormTitle");
         String css = get("/web/app.css", null).body();
         for (String token : List.of(".search-bar{display:grid", ".view-switcher{grid-column:2",
                 ".o_menu_section_item.open>.o_menu_section_dropdown{display:flex}",
@@ -2116,7 +2127,11 @@ public class WebClientBddTest {
         isTrue(app.contains("onBreadcrumb: () => uiConfig.onFormClose()"),
                 "breadcrumb navigation must return to the action");
         String form = get("/web/runtime/form-view.js", null).body();
-        isTrue(form.contains("this.props.dialog ? this.formButtonsHtml() : \"\""),
+        String formTemplate = AddonPackage.text("web", "static/src/xml/web_views.xml");
+        isTrue(formTemplate.contains("t-elif=\"props.dialog\"")
+                        && formTemplate.contains("formButtonsHtml()")
+                        && formTemplate.indexOf("formButtonsHtml()")
+                                < formTemplate.indexOf("t-else=\"\""),
                 "inline form must not duplicate control panel Save and Discard");
         String list = get("/web/runtime/list-view.js", null).body();
         isTrue(list.contains("all.indeterminate"), "select-all must expose indeterminate state");
@@ -2137,13 +2152,17 @@ public class WebClientBddTest {
 
     @Test("Given the webclient source tree and the executable browser application harness; when I render a form with x2many fields and arch widget attributes, add a related line and remove another; then x2many widgets render labelled relation rows, add-line and remove controls, and many2many_tags chips, and saving the form writes integer id lists rather than string values")
     public void inlineX2manyRelationEditing() throws Exception {
+        String fields = get("/web/runtime/fields.js", null).body();
         String widgets = get("/web/runtime/widgets.js", null).body();
-        isTrue(widgets.contains("register(\"one2many\"") && widgets.contains("register(\"many2many\"")
-                && widgets.contains("register(\"many2many_tags\""),
+        String templates = AddonPackage.text("web", "static/src/xml/web_views.xml");
+        isTrue(fields.contains("registerFieldComponent(\"one2many\"")
+                && fields.contains("registerFieldComponent(\"many2many\"")
+                && widgets.contains("registerWidget(\"many2many_tags\""),
                 "x2many fields must not fall back to the char input widget");
+        String markup = fields + widgets + templates;
         for (String token : List.of("o_x2many_list", "o_x2many_row", "o_x2many_add",
                 "o_x2many_remove", "data-x2many", "parseIds", "many2many_tags"))
-            isTrue(widgets.contains(token), "missing Odoo x2many widget semantics: " + token);
+            isTrue(markup.contains(token), "missing Odoo x2many widget semantics: " + token);
         String form = get("/web/runtime/form-view.js", null).body();
         for (String token : List.of("x2many-add", "x2many-remove", "names: this.names",
                 "widget: spec.widget", "fieldMeta(spec)"))
@@ -2168,7 +2187,8 @@ public class WebClientBddTest {
                 && container.contains("editForm()") && container.contains("formResId"),
                 "inline forms must open existing records readonly and expose editForm");
         String form = get("/web/runtime/form-view.js", null).body();
-        isTrue(form.contains("o_form_readonly") && form.contains("setReadonly(flag)")
+        String formTemplate = AddonPackage.text("web", "static/src/xml/web_views.xml");
+        isTrue(formTemplate.contains("o_form_readonly") && form.contains("setReadonly(flag)")
                 && form.contains("this.readonly || mods.readonly"),
                 "form view must honour readonly mode for controls and statusbar semantics");
         String app = WebBackend.js();
@@ -2263,10 +2283,12 @@ public class WebClientBddTest {
     @Test("Given the webclient source tree and the executable browser application harness; when I inspect form widgets, chart and map SVG markup and the stylesheet; then boolean_toggle, priority and color widgets expose Odoo field markup and persist typed values, and graph and map views use theme CSS variables instead of hardcoded non-Odoo colours")
     public void odooWidgetAndThemeAlignment() throws Exception {
         String widgets = get("/web/runtime/widgets.js", null).body();
-        for (String token : List.of("register(\"boolean_toggle\"", "register(\"priority\"",
-                "register(\"color\"", "o_boolean_toggle", "o_switch", "o_priority_star",
+        String templates = AddonPackage.text("web", "static/src/xml/web_views.xml");
+        String widgetSources = widgets + templates;
+        for (String token : List.of("registerWidget(\"boolean_toggle\"", "registerWidget(\"priority\"",
+                "registerWidget(\"color\"", "o_boolean_toggle", "o_switch", "o_priority_star",
                 "o_color_picker", "o_color_dot", "COLOR_PALETTE"))
-            isTrue(widgets.contains(token), "missing Odoo widget: " + token);
+            isTrue(widgetSources.contains(token), "missing Odoo widget: " + token);
         String form = get("/web/runtime/form-view.js", null).body();
         isTrue(form.contains("priority-set") && form.contains("color-set"),
                 "form view must handle priority and color widget actions");
@@ -2290,7 +2312,8 @@ public class WebClientBddTest {
 
     @Test("Given the webclient source tree and the executable browser application harness; when I render menu sections and colour palette widgets under the strict style-src CSP; then generated markup contains no inline style attributes and menu indentation and palette backgrounds come from stylesheet attributes")
     public void strictCspMenuAndPaletteMarkup() throws Exception {
-        for (String asset : List.of("/web/runtime/chrome.js", "/web/runtime/widgets.js")) {
+        for (String asset : List.of("/web/runtime/chrome.js", "/web/runtime/fields.js",
+                "/web/runtime/widgets.js")) {
             String js = get(asset, null).body();
             isTrue(!js.contains(" style=\""),
                     asset + " must not emit inline style attributes under style-src 'self'");
@@ -2299,8 +2322,11 @@ public class WebClientBddTest {
         isTrue(chrome.contains("MAX_MENU_INDENT") && chrome.contains("data-depth=\""),
                 "menu indentation must use stylesheet data-depth attributes");
         String widgets = get("/web/runtime/widgets.js", null).body();
-        isTrue(widgets.contains("data-value=\"' + i + '\"")
-                        && !widgets.contains("background:"),
+        String templates = AddonPackage.text("web", "static/src/xml/web_views.xml");
+        isTrue(!templates.contains(" style=\""),
+                "field component templates must not emit inline style attributes under style-src 'self'");
+        isTrue(templates.contains("t-att-data-value") && widgets.contains("COLOR_PALETTE")
+                        && !widgets.contains("background:") && !templates.contains("background:"),
                 "palette dots must derive colours from data-value stylesheet rules");
         String css = get("/web/app.css", null).body();
         for (String token : List.of(
@@ -2314,9 +2340,11 @@ public class WebClientBddTest {
 
     @Test("Given the webclient source tree and the executable browser application harness; when I reorder an inline one2many row and navigate to the last page of a list; then the x2many line shows accessible move controls and persists the reordered id list, and the control panel pager exposes first, previous, next and last page buttons")
     public void odooLineHandlesAndPagerNavigation() throws Exception {
+        String fields = get("/web/runtime/fields.js", null).body();
         String widgets = get("/web/runtime/widgets.js", null).body();
-        isTrue(widgets.contains("o_x2many_handle") && widgets.contains("o_x2many_move")
-                && widgets.contains("data-action=\"x2many-move\"") && widgets.contains("ordered = meta.type === \"one2many\""),
+        String markup = fields + widgets + AddonPackage.text("web", "static/src/xml/web_views.xml");
+        isTrue(markup.contains("o_x2many_handle") && markup.contains("o_x2many_move")
+                && markup.contains("data-action=\"x2many-move\"") && markup.contains("ordered = meta.type === \"one2many\""),
                 "one2many rows must expose Odoo-style reorder handles");
         String form = get("/web/runtime/form-view.js", null).body();
         isTrue(form.contains("action === \"x2many-move\"") && form.contains("nextIndex"),
@@ -2337,9 +2365,11 @@ public class WebClientBddTest {
 
     @Test("Given the webclient source tree and the executable browser application harness; when I render typed form fields with currency, percentage, contact, url and image widgets; then fields show Odoo prefixes, suffixes and semantic input types using defined theme tokens, and unsafe url protocols and image sources are never rendered as active links or images")
     public void odooTypedFieldWidgets() throws Exception {
-        String widgets = get("/web/runtime/widgets.js", null).body();
-        for (String token : List.of("register(\"monetary\"", "register(\"percentage\"",
-                "register(\"email\"", "register(\"phone\"", "register(\"url\"", "register(\"image\"",
+        String widgets = get("/web/runtime/widgets.js", null).body()
+                + AddonPackage.text("web", "static/src/xml/web_views.xml");
+        for (String token : List.of("registerWidget(\"monetary\"", "registerWidget(\"percentage\"",
+                "registerWidget(\"email\"", "registerWidget(\"phone\"", "registerWidget(\"url\"",
+                "registerWidget(\"image\"",
                 "safeHttpUrl(", "safeImageUrl(", "o_currency_symbol", "o_percentage_symbol",
                 "o_field_email", "o_field_phone", "o_field_url_link", "noopener noreferrer"))
             isTrue(widgets.contains(token), "missing Odoo typed widget: " + token);
@@ -2354,7 +2384,8 @@ public class WebClientBddTest {
 
     @Test("Given the webclient source tree and the executable browser application harness; when I render a grouped kanban view over records with colour and priority fields; then each group header shows a record counter and each card carries an Odoo colour strip and priority stars")
     public void odooKanbanGroupAndCardSemantics() throws Exception {
-        String kanban = get("/web/runtime/kanban-view.js", null).body();
+        String kanban = get("/web/runtime/kanban-view.js", null).body()
+                + AddonPackage.text("web", "static/src/xml/web_views.xml");
         for (String token : List.of("o_kanban_counter", "o_kanban_record", "o_kanban_color_",
                 "o_kanban_priority", "Number(r.color)", "Number(r.priority)"))
             isTrue(kanban.contains(token), "missing Odoo kanban semantic: " + token);

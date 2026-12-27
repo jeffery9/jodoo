@@ -18,9 +18,9 @@ if [[ "$COMPILE" -eq 1 ]]; then
   done)
   if [ -d addons ]; then
     if [ -d out/addons ]; then rm -r out/addons; fi
-    ADDON_JAVA=$(find addons -name '*.java' -type f)
+    ADDON_JAVA=$(find addons -path '*/tests' -prune -o -name '*.java' -type f -print)
     if [ -n "$ADDON_JAVA" ]; then javac -d out -cp out $ADDON_JAVA; fi
-    (cd addons && find . -type f | while IFS= read -r f; do
+    (cd addons && find . -path '*/tests' -prune -o -type f -print | while IFS= read -r f; do
       mkdir -p "../out/addons/$(dirname "$f")"; cp "$f" "../out/addons/$f";
     done)
   fi

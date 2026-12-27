@@ -152,7 +152,7 @@ test("widgets and map-view escape hostile values when loaded without component.j
   };
   vm.createContext(sandbox);
   const root = path.resolve(__dirname, "../..");
-  for (const name of ["widgets", "map-view"])
+  for (const name of ["fields", "widgets", "map-view"])
     vm.runInContext(fs.readFileSync(path.join(root, "addons/web/static/runtime", name + ".js"), "utf8"),
       sandbox, { filename: name + ".js" });
   const payload = '"><img src=x onerror=alert(1)>';

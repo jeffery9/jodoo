@@ -32,6 +32,9 @@
 
     static get viewType() { return ""; }
 
+    /** QWeb template name (t-name) rendered by the default html(). */
+    static get template() { return null; }
+
     service(name) {
       if (!this.env) throw new Error("component has no environment");
       if (typeof this.env.get === "function") return this.env.get(name);
@@ -91,41 +94,111 @@
       return value;
     }
 
-    html() { return ""; }
+    /**
+     * Renders the component's registered template when it declares one; a
+     * component without static template keeps returning an empty string.
+     */
+    html() {
+      const name = this.constructor.template;
+      if (!name) return "";
+      if (!runtime.templates || !runtime.templates[name]) {
+        // Templates arrive asynchronously (qweb/addon assets); render once they exist.
+        this._awaitTemplate(name);
+        return "";
+      }
+      const markup = runtime.renderTemplate(name, this.templateScope());
+      return markup === null ? "" : markup;
+    }
+
+    /** Registers this component to re-render when its template gets registered. */
+    _awaitTemplate(name) {
+      if (!runtime.templateWaiters) runtime.templateWaiters = new Set();
+      this._awaitingTemplate = name;
+      runtime.templateWaiters.add(this);
+    }
+
+    /**
+     * Template scope resolving component fields and bound methods by name, so
+     * QWeb expressions (t-esc, t-if, t-foreach, t-out) never call unbound methods.
+     * Locals written by t-set live on the proxy target; nested scopes own theirs.
+     */
+    templateScope() {
+      const component = this;
+      const locals = Object.create(null);
+      const resolve = (key) => {
+        if (Object.prototype.hasOwnProperty.call(locals, key))
+          return { found: true, value: locals[key] };
+        if (key in component) {
+          const value = component[key];
+          return { found: true,
+            value: typeof value === "function" ? value.bind(component) : value };
+        }
+        return { found: false, value: undefined };
+      };
+      let scope = null;
+      scope = new Proxy(locals, {
+        has(_target, key) {
+          return typeof key === "string" && resolve(key).found;
+        },
+        get(_target, key) {
+          return typeof key === "string" ? resolve(key).value : undefined;
+        },
+        set(target, key, value, receiver) {
+          if (typeof key !== "string") return false;
+          if (receiver && receiver !== scope) {
+            Object.defineProperty(receiver, key,
+              { value: value, writable: true, enumerable: true, configurable: true });
+            return true;
+          }
+          target[key] = value;
+          return true;
+        }
+      });
+      return scope;
+    }
+
     afterRender() {}
 
-    /** Patches only changed [data-region] blocks; never clobbers [data-slot] hosts. */
+    /** Patches changed [data-region] blocks and preserves live [data-slot] hosts. */
     patchHtml(markup) {
       if (!this.el || markup === null || markup === undefined) return this;
       const html = String(markup);
       if (this.el.innerHTML === html) return this;
-      const hasRegions = typeof this.el.querySelector === "function"
-        && this.el.querySelector("[data-region]");
-      const nextHasRegions = /data-region=/.test(html);
-      if (!hasRegions && !nextHasRegions) {
-        this.el.innerHTML = html;
-        return this;
-      }
-      if (!hasRegions) {
-        this.el.innerHTML = html;
-        return this;
-      }
       const template = document.createElement("div");
       template.innerHTML = html;
+      const hasRegions = typeof this.el.querySelector === "function"
+        && this.el.querySelector("[data-region]");
       const nextRegions = template.querySelectorAll("[data-region]");
-      if (!nextRegions.length) {
-        this.el.innerHTML = html;
+      if (hasRegions && nextRegions.length) {
+        for (const next of nextRegions) {
+          const key = next.getAttribute("data-region");
+          const current = findByAttr(this.el, "data-region", key);
+          if (!current) continue;
+          if (current.innerHTML !== next.innerHTML) current.innerHTML = next.innerHTML;
+          for (const attr of Array.from(next.attributes))
+            if (attr.name !== "data-region" && current.getAttribute(attr.name) !== attr.value)
+              current.setAttribute(attr.name, attr.value);
+        }
         return this;
       }
-      for (const next of nextRegions) {
-        const key = next.getAttribute("data-region");
-        const current = findByAttr(this.el, "data-region", key);
+      const nextSlots = Array.from(template.querySelectorAll("[data-slot]") || []);
+      const liveSlots = typeof this.el.querySelectorAll === "function"
+        ? Array.from(this.el.querySelectorAll("[data-slot]") || []) : [];
+      for (const nextSlot of nextSlots) {
+        const name = nextSlot.getAttribute("data-slot");
+        const current = liveSlots.find((el) => el.getAttribute("data-slot") === name);
         if (!current) continue;
-        if (current.innerHTML !== next.innerHTML) current.innerHTML = next.innerHTML;
-        for (const attr of Array.from(next.attributes))
-          if (attr.name !== "data-region" && current.getAttribute(attr.name) !== attr.value)
+        for (const attr of Array.from(nextSlot.attributes))
+          if (attr.name !== "data-slot" && current.getAttribute(attr.name) !== attr.value)
             current.setAttribute(attr.name, attr.value);
+        const parent = nextSlot.parentNode;
+        if (!parent) continue;
+        parent.insertBefore(current, nextSlot);
+        parent.removeChild(nextSlot);
       }
+      while (this.el.firstChild) this.el.removeChild(this.el.firstChild);
+      for (const child of Array.from(template.childNodes || template.children || []))
+        this.el.appendChild(child);
       return this;
     }
 
@@ -136,6 +209,7 @@
     renderNow() {
       if (!this.el) return this;
       this.patchHtml(this.html());
+      this.mountPendingChildren();
       this.afterRender();
       return this;
     }
@@ -165,8 +239,14 @@
     }
 
     mountChildren() {
+      return this.mountPendingChildren();
+    }
+
+    /** Mounts every child whose [data-slot] host is present and still unmounted. */
+    mountPendingChildren() {
       if (!this.el) return this;
       for (const entry of this.children) {
+        if (entry.child.mounted) continue;
         const host = entry.slot ? findByAttr(this.el, "data-slot", entry.slot) : this.el;
         if (host) entry.child.mountInto(host);
       }
@@ -180,6 +260,8 @@
 
     unmount() {
       if (!this.mounted) return this;
+      if (runtime.templateWaiters) runtime.templateWaiters.delete(this);
+      this._awaitingTemplate = null;
       this.unmountChildren();
       this.onWillUnmount();
       if (this._renderDispose) this._renderDispose();
@@ -297,6 +379,19 @@
     domAppend(node, children);
     return node;
   }
+
+  /** Re-renders components that mounted before their QWeb template was registered. */
+  runtime.flushTemplateWaiters = function flushTemplateWaiters() {
+    const waiters = runtime.templateWaiters;
+    if (!waiters || !waiters.size) return;
+    for (const component of Array.from(waiters)) {
+      const name = component._awaitingTemplate;
+      if (!component.mounted || !name || !runtime.templates || !runtime.templates[name]) continue;
+      waiters.delete(component);
+      component._awaitingTemplate = null;
+      component.renderNow();
+    }
+  };
 
   runtime.Component = Component;
   runtime.escapeHtml = escapeHtml;

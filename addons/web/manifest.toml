@@ -41,6 +41,7 @@ data = ["data/web_views.xml", "data/assets.xml"]
     "static/runtime/registry.js",
     "static/runtime/icon.js",
     "static/runtime/store.js",
+    "static/runtime/fields.js",
     "static/runtime/widgets.js",
     "static/runtime/binding.js",
     "static/runtime/view.js",
@@ -61,6 +62,7 @@ data = ["data/web_views.xml", "data/assets.xml"]
     "static/runtime/index.js",
 
     "static/src/xml/web_islands.xml",
+    "static/src/xml/web_views.xml",
     { directive = "include", path = "web.assets_common" },
 ]
 

@@ -546,9 +546,14 @@
     syncNavbarTitle();
     const target = payload.target || "current";
     document.body.classList.remove("o_client_fullscreen");
+    const mountContent = () => {
+      const content = $("content");
+      if (content) runtime.dom.clear(content);
+      return component.mount(content, payload, window.jodoo);
+    };
     if (target === "new") {
       const modal = $("modal");
-      if (!modal) return openTab(title, () => component.mount($("content"), payload, window.jodoo));
+      if (!modal) return openTab(title, mountContent);
       const header = runtime.dom.create("div", { class: "o_dialog_header" }, [
         runtime.dom.create("h3", { text: title }),
         runtime.dom.create("button", { type: "button", class: "o_dialog_close",
@@ -571,7 +576,7 @@
       state.tabs = [];
       state.activeTab = null;
     }
-    return openTab(title, () => component.mount($("content"), payload, window.jodoo));
+    return openTab(title, mountContent);
   }
 
   actions.setUncommittedChangesCheck(() => {

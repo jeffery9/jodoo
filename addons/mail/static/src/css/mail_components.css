@@ -1,0 +1,87 @@
+.o_mail_chatter,.o_mail_activities,.o_mail_discuss{max-width:1280px;margin:0 auto;padding:18px;display:flex;flex-direction:column;gap:14px;color:var(--ink)}
+.o_mail_chatter_header,.o_mail_activities_header,.o_mail_discuss_header{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 18px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow)}
+.o_mail_chatter_header h2,.o_mail_activities_header h2,.o_mail_discuss_header h2{margin:0 0 4px;font-size:19px;color:var(--ink)}
+.o_mail_chatter_header p,.o_mail_activities_header p,.o_mail_discuss_header p{margin:0;color:var(--muted);font-size:12px}
+.o_mail_chatter_actions,.o_mail_activities_actions,.o_mail_discuss_actions,.o_mail_composer_actions{display:flex;flex-wrap:wrap;gap:8px}
+.o_mail_chatter_actions button,.o_mail_activities_actions button,.o_mail_discuss_actions button,.o_mail_composer_actions button,.o_mail_chatter_section button,.o_mail_activity_card button,.o_mail_discuss button{padding:6px 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--ink);font-size:12px;cursor:pointer}
+.o_mail_chatter_actions button:hover,.o_mail_activities_actions button:hover,.o_mail_discuss_actions button:hover,.o_mail_composer_actions button:hover,.o_mail_chatter_section button:hover,.o_mail_activity_card button:hover,.o_mail_discuss button:hover{border-color:var(--odoo-purple)}
+.o_mail_chatter button.btn-primary,.o_mail_activities button.btn-primary,.o_mail_discuss button.btn-primary{border-color:var(--odoo-purple);background:var(--odoo-purple);color:#FFFFFF;font-weight:700}
+.o_mail_error{padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--error-bg);color:var(--error);font-size:12px;overflow-wrap:anywhere}
+.o_mail_loading,.o_mail_empty,.o_mail_hint{padding:18px;border:1px dashed var(--border);border-radius:var(--radius);background:var(--surface);color:var(--muted);font-size:12px;text-align:center}
+.o_mail_count{font-size:11px;color:var(--muted)}
+.o_mail_section_head,.o_mail_discuss_channel_head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.o_mail_section_head h3,.o_mail_discuss_channel_head h3,.o_mail_chatter_section h3,.o_mail_activity_schedule h3,.o_mail_channel_create h3{margin:0;font-size:15px;color:var(--ink)}
+.o_mail_chatter_layout,.o_mail_discuss_layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(240px,1fr);gap:14px;align-items:start}
+.o_mail_discuss_layout{grid-template-columns:minmax(220px,300px) minmax(0,1fr)}
+.o_mail_chatter_stream,.o_mail_chatter_section,.o_mail_activities_list,.o_mail_activity_schedule,.o_mail_discuss_channels,.o_mail_discuss_stream,.o_mail_channel_create{padding:14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);min-width:0}
+.o_mail_chatter_side{display:flex;flex-direction:column;gap:14px;min-width:0}
+.o_mail_chatter_messages,.o_mail_discuss_messages{display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow-y:auto;margin-bottom:12px}
+.o_mail_chatter_message,.o_mail_discuss_message{padding:10px 12px;border:1px solid var(--border);border-left:3px solid var(--odoo-purple);border-radius:var(--radius);background:var(--surface);font-size:12px}
+.o_mail_chatter_notification,.o_mail_discuss_notification{border-left-color:var(--warn);background:var(--warn-bg)}
+.o_mail_chatter_email,.o_mail_discuss_email{border-left-color:var(--ok);background:var(--ok-bg)}
+.o_mail_chatter_message_head,.o_mail_discuss_message_head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:4px;font-size:11px;color:var(--muted)}
+.o_mail_chatter_type,.o_mail_discuss_type{padding:1px 7px;border-radius:999px;border:1px solid var(--border);background:var(--surface-alt);color:var(--odoo-purple)}
+.o_mail_chatter_subject{display:block;font-size:13px;color:var(--ink);overflow-wrap:anywhere}
+.o_mail_chatter_body,.o_mail_discuss_body{margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
+.o_mail_chatter_body p{margin:0 0 6px}
+.o_mail_chatter_body p:last-child{margin-bottom:0}
+.o_mail_chatter_body ul,.o_mail_chatter_body ol{margin:4px 0 6px;padding-left:20px}
+.o_mail_chatter_body li{margin:2px 0}
+.o_mail_chatter_body a{color:var(--odoo-purple);text-decoration:underline}
+.o_mail_chatter_body b,.o_mail_chatter_body strong{font-weight:700;color:var(--ink)}
+.o_mail_chatter_body blockquote{margin:4px 0;padding:4px 10px;border-left:3px solid var(--border);color:var(--muted)}
+.o_mail_chatter_body code,.o_mail_chatter_body pre{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;background:var(--surface-alt);border:1px solid var(--border);border-radius:4px;padding:1px 4px}
+.o_mail_chatter_body pre{padding:8px;overflow-x:auto}
+.o_mail_chatter_tracked{display:block;margin-top:4px;font-size:11px;color:var(--muted)}
+.o_mail_chatter_timeline{position:relative;padding-left:22px}
+.o_mail_chatter_timeline::before{content:"";position:absolute;left:5px;top:8px;bottom:8px;width:2px;border-radius:2px;background:var(--border)}
+.o_mail_chatter_timeline .o_mail_chatter_message{position:relative}
+.o_mail_chatter_timeline .o_mail_chatter_message::before{content:"";position:absolute;left:-20px;top:15px;width:8px;height:8px;border-radius:50%;background:var(--odoo-purple);box-shadow:0 0 0 3px var(--surface),0 0 0 4px var(--border)}
+.o_mail_chatter_timeline .o_mail_chatter_notification::before{background:var(--warn)}
+.o_mail_chatter_timeline .o_mail_chatter_email::before{background:var(--ok)}
+.o_mail_chatter_composer,.o_mail_discuss_composer{display:flex;flex-direction:column;gap:8px}
+.o_mail_chatter_composer textarea,.o_mail_discuss_composer textarea,.o_mail_channel_create input,.o_mail_channel_create select,.o_mail_schedule_grid input,.o_mail_schedule_grid select,.o_mail_follower_subscribe select{padding:6px 9px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--ink);font-size:13px}
+.o_mail_chatter_composer textarea:focus,.o_mail_discuss_composer textarea:focus,.o_mail_channel_create input:focus,.o_mail_schedule_grid input:focus{border-color:var(--odoo-purple);outline:none}
+.o_mail_follower_list,.o_mail_chatter_activity_list{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:6px}
+.o_mail_follower,.o_mail_chatter_activity{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-alt);font-size:12px}
+.o_mail_follower_name,.o_mail_chatter_activity_summary{color:var(--ink);overflow-wrap:anywhere}
+.o_mail_chatter_activity_type{font-size:11px;color:var(--odoo-purple)}
+.o_mail_chatter_activity_deadline{font-size:11px;color:var(--muted)}
+.o_mail_chatter_activity_actions{display:flex;gap:6px}
+.o_mail_follower_subscribe{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.o_mail_filters{display:flex;flex-wrap:wrap;gap:6px}
+.o_mail_filter{padding:4px 10px;border:1px solid var(--border);border-radius:999px;background:var(--surface);color:var(--muted);font-size:11px;cursor:pointer}
+.o_mail_filter:hover{border-color:var(--odoo-purple);color:var(--ink)}
+.o_mail_filter.active{background:var(--odoo-purple);border-color:var(--odoo-purple);color:#FFFFFF;font-weight:700}
+.o_mail_activity_grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.o_mail_activity_card,.o_mail_activity_schedule .o_mail_activity_card{padding:12px 14px;border:1px solid var(--border);border-left:3px solid var(--odoo-purple);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:6px;font-size:12px}
+.o_mail_activity_card.o_mail_activity_done{border-left-color:var(--ok)}
+.o_mail_activity_card.o_mail_activity_cancelled{border-left-color:var(--muted)}
+.o_mail_activity_card_head{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.o_mail_activity_state{padding:1px 7px;border-radius:999px;border:1px solid var(--border);background:var(--odoo-purple-soft);color:var(--odoo-purple);font-size:10px}
+.o_mail_activity_type{font-size:11px;color:var(--muted)}
+.o_mail_activity_summary{font-size:13px;color:var(--ink);overflow-wrap:anywhere}
+.o_mail_activity_meta{display:flex;flex-wrap:wrap;gap:8px;font-size:11px;color:var(--muted)}
+.o_mail_activity_card_actions{display:flex;flex-wrap:wrap;gap:6px}
+.o_mail_schedule_grid,.o_mail_channel_create_grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 14px;margin-bottom:10px}
+.o_mail_schedule_grid .field,.o_mail_channel_create_grid .field,.o_mail_schedule_grid label,.o_mail_channel_create_grid label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+.o_mail_activity_badges{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 0}
+.o_mail_activity_badge{font-size:10px;line-height:1.4;padding:2px 7px;border-radius:999px;background:var(--surface-alt);border:1px solid var(--border);color:var(--muted);white-space:nowrap;overflow-wrap:anywhere}
+.o_mail_activity_badge.o_mail_activity_state,.o_mail_activity_badge.o_mail_activity_activity_type_id{background:var(--odoo-purple-soft);border-color:var(--border);color:var(--odoo-purple)}
+.o_mail_activity_badge.o_mail_activity_date_deadline{background:var(--warn-bg);border-color:var(--border);color:var(--warn)}
+.o_mail_channel_list{display:flex;flex-direction:column;gap:6px;max-height:65vh;overflow-y:auto}
+.o_mail_channel{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;padding:8px 10px;border:1px solid var(--border);border-left:3px solid transparent;border-radius:var(--radius);background:var(--surface);text-align:left;cursor:pointer;font-size:12px}
+.o_mail_channel:hover{border-color:var(--odoo-purple);background:var(--surface-alt)}
+.o_mail_channel.active{border-left-color:var(--odoo-purple);background:var(--odoo-purple-soft)}
+.o_mail_channel_head{display:flex;flex-wrap:wrap;gap:6px;align-items:center;width:100%}
+.o_mail_channel_name{font-weight:700;color:var(--ink);overflow-wrap:anywhere}
+.o_mail_channel_type{padding:1px 7px;border-radius:999px;border:1px solid var(--border);background:var(--surface-alt);color:var(--muted);font-size:10px}
+.o_mail_channel_desc{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.o_mail_discuss_channel_type{padding:1px 7px;border-radius:999px;border:1px solid var(--border);background:var(--odoo-purple-soft);color:var(--odoo-purple);font-size:10px}
+.o_mail_chatter_embedded{max-width:none;margin:0;padding:0}
+.o_mail_chatter_embedded .o_mail_chatter_header{padding:12px 14px;box-shadow:none}
+.o_mail_chatter_embedded .o_mail_chatter_header h2{font-size:15px}
+.o_mail_chatter_embedded .o_mail_chatter_stream,.o_mail_chatter_embedded .o_mail_chatter_section{box-shadow:none}
+.o_mail_chatter_schedule{margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
+.o_mail_chatter_schedule h4{margin:0 0 8px;font-size:12px;color:var(--ink)}
+@media (max-width: 760px){.o_mail_chatter_layout,.o_mail_discuss_layout{grid-template-columns:1fr}}

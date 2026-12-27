@@ -20,4 +20,8 @@
     <field name="name">Activity</field>
     <field name="model">mail.activity</field>
   </record>
+  <record id="model_mail_channel" model="ir.model">
+    <field name="name">Discuss Channel</field>
+    <field name="model">mail.channel</field>
+  </record>
 </odoo>

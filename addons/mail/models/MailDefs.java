@@ -22,11 +22,13 @@ public final class MailDefs {
     public static final String THREAD = "mail.thread";
     public static final String ALIAS = "mail.alias";
     public static final String INBOUND = "mail.inbound.message";
+    public static final String CHANNEL = "mail.channel";
 
     private MailDefs() {}
 
     public static List<ModelDef> defs() {
-        return List.of(thread(), message(), followers(), alias(), activityType(), activity(), inbound());
+        return List.of(thread(), channel(), message(), followers(), alias(),
+                activityType(), activity(), inbound());
     }
 
     private static ModelDef thread() {
@@ -52,6 +54,20 @@ public final class MailDefs {
                         a.length > 3 && a[3] != null ? ((Number) a[3]).intValue() : c.env.uid()))
                 .method("message_track", (c, a) -> MailService.track(
                         Env.of(c.env), c.model.name, c.ids, a[0], a[1]))
+                .build();
+    }
+
+    /** Odoo-style discuss channel: a mail.thread model owning its messages. */
+    private static ModelDef channel() {
+        return ModelDef.define("mail", CHANNEL)
+                .inherit(THREAD)
+                .recName("name")
+                .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("description", FieldType.TEXT).build())
+                .field(FieldDef.of("channel_type", FieldType.SELECTION)
+                        .selection("channel", "chat", "group")
+                        .defaultValue("channel").build())
+                .field(FieldDef.of("active", FieldType.BOOLEAN).defaultValue(true).build())
                 .build();
     }
 

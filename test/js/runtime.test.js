@@ -95,6 +95,80 @@ test("Field widgets render and read typed controls", () => {
   assert.match(widgets.get({ type: "badge" }).html("tag"), /<b>tag<\/b>/);
 });
 
+test("Field components by type and widgets overriding defaults render from registered QWeb templates", () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sdk;
+  const runtime = h.sandbox.jodooRuntime;
+  const widgets = runtime.widgets;
+  assert.equal(typeof runtime.FieldComponent, "function");
+  assert.equal(runtime.fieldComponentRegistry.canonical,
+    sdk.registry.category("field_components"));
+  const fieldComponents = {
+    char: "web.FieldChar", text: "web.FieldText", html: "web.FieldText",
+    boolean: "web.FieldBoolean", selection: "web.FieldSelection",
+    integer: "web.FieldInteger", float: "web.FieldFloat", date: "web.FieldDate",
+    datetime: "web.FieldDateTime", many2one: "web.FieldMany2one",
+    one2many: "web.FieldX2many", many2many: "web.FieldX2many",
+    monetary: "web.FieldMonetary", geometry: "web.FieldGeometry"
+  };
+  for (const [type, template] of Object.entries(fieldComponents)) {
+    const Widget = widgets.get({ type });
+    assert.equal(typeof Widget, "function", type + " must resolve to a field component class");
+    assert.equal(Widget, runtime.fieldComponentRegistry.find(type),
+      type + " default must come from the field component registry");
+    assert.ok(Widget.prototype instanceof runtime.Component, type + " must extend Component");
+    assert.equal(Widget.template, template);
+    assert.ok(runtime.templates[template], "missing field template " + template);
+    assert.equal(widgets.component({ type }), Widget);
+  }
+  const overrides = [
+    ["boolean", "boolean_toggle", "web.FieldBooleanToggle", "web.FieldBoolean"],
+    ["integer", "priority", "web.FieldPriority", "web.FieldInteger"],
+    ["integer", "color", "web.FieldColor", "web.FieldInteger"],
+    ["many2many", "many2many_tags", "web.FieldX2many", "web.FieldX2many"],
+    ["float", "monetary", "web.FieldMonetary", "web.FieldFloat"],
+    ["float", "percentage", "web.FieldPercentage", "web.FieldFloat"],
+    ["char", "email", "web.FieldEmail", "web.FieldChar"],
+    ["char", "phone", "web.FieldPhone", "web.FieldChar"],
+    ["char", "url", "web.FieldUrl", "web.FieldChar"],
+    ["char", "image", "web.FieldImage", "web.FieldChar"]
+  ];
+  for (const [type, widget, template, baseTemplate] of overrides) {
+    const Widget = widgets.get({ type, widget });
+    assert.equal(Widget, runtime.widgetRegistry.find(widget),
+      widget + " must resolve from the widget registry when requested");
+    assert.equal(runtime.widgetRegistry.has(widget), true);
+    assert.notEqual(Widget, runtime.fieldComponentRegistry.find(type),
+      widget + " must force itself over the default " + type + " field component");
+    assert.equal(Widget.template, template);
+    assert.equal(widgets.get({ type }).template, baseTemplate,
+      type + " without a widget keeps the default field component");
+    assert.equal(widgets.component({ type, widget }), Widget);
+  }
+  const booleanDefault = widgets.html("active", { type: "boolean" }, true, false, false,
+    { action: "field-change" });
+  const booleanToggle = widgets.html("active", { type: "boolean", widget: "boolean_toggle" },
+    true, false, false, { action: "field-change" });
+  assert.match(booleanDefault, /type="checkbox"/);
+  assert.ok(!booleanDefault.includes("o_boolean_toggle"));
+  assert.match(booleanToggle, /o_boolean_toggle/);
+  assert.match(booleanToggle, /o_switch/);
+  assert.match(widgets.html("priority", { type: "integer", widget: "priority" }, 2, false, false,
+    { action: "field-change" }), /o_priority_star/);
+  assert.match(widgets.html("rate", { type: "float", widget: "percentage" }, 7.5, false, false,
+    { action: "field-change" }), /o_percentage_symbol/);
+  assert.match(widgets.html("email", { type: "char", widget: "email" }, "a@b.com", false, false,
+    { action: "field-change" }), /type="email"/);
+  const Widget = widgets.component({ type: "char" });
+  const component = new Widget({ name: "name", meta: { type: "char" }, value: "A",
+    readonly: false, required: false, options: { action: "field-change" } });
+  const markup = component.html();
+  assert.match(markup, /<input type="text"/);
+  assert.match(markup, /data-action="field-change"/);
+  assert.ok(!markup.includes("o_form_label"),
+    "standalone field templates omit the form label");
+});
+
 test("MenuTree parses hierarchical menus and resolves app and action targets", () => {
   const h = createHarness({ deferApp: true });
   const MenuTree = h.sandbox.jodooRuntime.MenuTree;
@@ -417,6 +491,195 @@ test("QWeb templates declared by addon bundles register by t-name", () => {
   runtime.registerTemplates('<templates><t t-name="todo.Board" owl="1"><div t-esc="title"/></t></templates>');
   assert.ok(runtime.templates["todo.Board"], "template must be registered by t-name");
   assert.equal(runtime.templates["todo.Board"].tagName.toLowerCase(), "t");
+});
+
+test("QWeb templates parse as XML so table rows keep their structure", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const mimes = [];
+  const Original = h.sandbox.DOMParser;
+  h.sandbox.DOMParser = function RecordingDOMParser() {
+    const parser = new Original();
+    return {
+      parseFromString(text, mime) {
+        mimes.push(mime);
+        return parser.parseFromString(text, mime);
+      }
+    };
+  };
+  runtime.registerTemplates('<templates><t t-name="todo.Rows">'
+    + '<table><thead><tr><th>Head</th></tr></thead>'
+    + '<tbody><tr><td>Row</td></tr></tbody></table></t></templates>');
+  assert.equal(mimes[0], "application/xml", "HTML parsing foster-parents <t> out of tables");
+  const rendered = runtime.renderTemplate("todo.Rows", {});
+  assert.equal(rendered, "<table><thead><tr><th>Head</th></tr></thead>"
+    + "<tbody><tr><td>Row</td></tr></tbody></table>");
+});
+
+test("component templates render QWeb directives through static get template()", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  runtime.registerTemplates('<templates><t t-name="todo.Card">'
+    + '<div t-att-class="\'card\' + (\' is-on\' if active else \'\')" data-ignored="x" t-unknown="drop">'
+    + '<h3 t-esc="title"></h3>'
+    + '<t t-set="count" t-value="len(items)"></t>'
+    + '<t t-if="not items"><p class="empty">No items</p></t>'
+    + '<t t-elif="count == 1"><p class="one">Single</p></t>'
+    + '<t t-else=""><ul><t t-foreach="items" t-as="item">'
+    + '<li><span t-esc="item"></span><t t-out="suffix"></t></li>'
+    + '</t></ul></t>'
+    + '<t t-out="safe"></t><t t-out="unsafe"></t>'
+    + '</div></t></templates>');
+  class Card extends runtime.Component {
+    static get template() { return "todo.Card"; }
+  }
+  const card = new Card({}, {});
+  card.title = "<b>Hi</b>";
+  card.active = true;
+  card.items = ["a", "b"];
+  card.suffix = runtime.markSafe("<em>!</em>");
+  card.safe = runtime.markSafe("<em>ok</em>");
+  card.unsafe = "<script>x</script>";
+  const host = h.document.createElement("div");
+  host.innerHTML = "<p>old</p>";
+  h.document.body.appendChild(host);
+  card.mountInto(host);
+  assert.match(host.innerHTML, /class="card is-on"/);
+  assert.equal(host.innerHTML.includes("t-unknown"), false, "unknown directives are dropped");
+  const heading = host.querySelector("h3");
+  assert.equal(heading.textContent, "<b>Hi</b>", "t-esc escapes markup");
+  assert.equal(host.querySelectorAll("b").length, 0);
+  assert.equal(host.innerHTML.includes("No items"), false);
+  assert.equal(host.innerHTML.includes("Single"), false);
+  assert.match(host.innerHTML, /<li><span>a<\/span><em>!<\/em><\/li><li><span>b<\/span><em>!<\/em><\/li>/,
+    "t-foreach binds items and t-out emits marked markup only");
+  assert.equal(host.querySelector("script"), null, "unmarked t-out values are escaped");
+  assert.ok(host.textContent.includes("<script>x</script>"), "escaped markup stays text");
+  card.unmount();
+  assert.equal(runtime.renderTemplate("todo.Missing", {}), null);
+});
+
+test("FormView declares and renders its web.FormView template", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  assert.equal(runtime.FormView.template, "web.FormView");
+  assert.ok(runtime.templates["web.FormView"], "web.FormView template comes from the web addon bundle");
+  const html = runtime.renderTemplate("web.FormView", {
+    ready: false
+  });
+  assert.match(html, /class="panel"><div class="skeleton"/);
+  const dialog = runtime.renderTemplate("web.FormView", {
+    ready: true,
+    props: { dialog: true },
+    readonly: false,
+    formTitle: () => "New record",
+    statusbarHtml: () => "",
+    formGroupsHtml: () => runtime.markSafe('<div class="form-group"></div>'),
+    formButtonsHtml: () => runtime.markSafe('<button data-action="save">Save</button>')
+  });
+  assert.match(dialog, /class="panel o_form_view"/);
+  assert.match(dialog, /data-action="cancel" aria-label="Close"/);
+  assert.match(dialog, /class="actions o_form_actions"><button data-action="save">Save<\/button>/);
+  const inline = runtime.renderTemplate("web.FormView", {
+    ready: true,
+    props: {},
+    readonly: true,
+    formTitle: () => "Acme",
+    statusbarHtml: () => runtime.markSafe('<div class="o_form_statusbar"></div>'),
+    formGroupsHtml: () => runtime.markSafe('<div class="form-group"></div>'),
+    attachmentsHtml: () => "",
+    chatterHtml: () => runtime.markSafe('<div class="o_form_chatter_slot" data-slot="chatter"></div>')
+  });
+  assert.match(inline, /class="o_form_view o_form_readonly"/);
+  assert.match(inline, /<h2>Acme<\/h2>/);
+  assert.match(inline, /<div class="o_form_chatter_slot" data-slot="chatter"><\/div>/);
+});
+
+test("all view types render from registered templates", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const types = ["search", "list", "form", "kanban", "graph", "pivot", "calendar",
+    "dashboard", "map"];
+  for (const type of types) {
+    const Ctor = runtime.viewRegistry.find(type);
+    assert.equal(typeof Ctor, "function", "view type must register a controller: " + type);
+    assert.equal(typeof Ctor.template, "string", "view must declare a template: " + type);
+    assert.ok(runtime.templates[Ctor.template], "view template must be registered: " + Ctor.template);
+  }
+  assert.equal(runtime.WithSearch.template, "web.WithSearch");
+  assert.equal(runtime.ControlPanel.template, "web.ControlPanel");
+});
+
+test("component templates compose child components through slots and t-call partials", async () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  runtime.registerTemplates('<templates>'
+    + '<t t-name="todo.Partial"><em t-esc="label"></em></t>'
+    + '<t t-name="todo.ChildPartial"><span class="child" t-esc="state.n"></span></t>'
+    + '<t t-name="todo.Parent"><div class="parent">'
+    + '<t t-call="todo.Partial"><t t-set="label" t-value="title"></t></t>'
+    + '<b class="count" t-esc="state.count"></b><div data-slot="child"></div></div></t>'
+    + '</templates>');
+  class Child extends runtime.Component {
+    static get template() { return "todo.ChildPartial"; }
+    constructor(props, env) {
+      super(props, env);
+      this.state.n = 1;
+    }
+  }
+  class Parent extends runtime.Component {
+    static get template() { return "todo.Parent"; }
+    constructor(props, env) {
+      super(props, env);
+      this.title = "Hello";
+      this.state.count = 1;
+      this.add(new Child({}, env), "child");
+    }
+  }
+  const host = h.byId("content");
+  const parent = new Parent({}, null);
+  parent.mount(host);
+  assert.equal(host.querySelector(".parent em").textContent, "Hello",
+    "t-call renders a registered partial with variables set in its body");
+  const child = host.querySelector('[data-slot="child"] .child');
+  assert.equal(child.textContent, "1");
+  child.dataset.kept = "yes";
+  parent.setState({ count: 2 });
+  assert.equal(host.querySelector(".parent .count").textContent, "2");
+  assert.equal(host.querySelector('[data-slot="child"] .child').dataset.kept, "yes",
+    "re-rendering a template keeps mounted child component DOM");
+  assert.equal(parent.children[0].child.mounted, true);
+  parent.unmount();
+  assert.equal(parent.children[0].child.mounted, false);
+});
+
+test("components mounted before their template is registered compose once templates load", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  class Child extends runtime.Component {
+    static get template() { return "todo.LateChild"; }
+  }
+  class Parent extends runtime.Component {
+    static get template() { return "todo.LateParent"; }
+    constructor(props, env) {
+      super(props, env);
+      this.add(new Child({}, env), "late");
+    }
+  }
+  const host = h.byId("content");
+  const parent = new Parent({}, null);
+  parent.mount(host);
+  assert.equal(parent.children[0].child.mounted, false,
+    "no slot exists before the template is known");
+  runtime.registerTemplates('<templates>'
+    + '<t t-name="todo.LateChild"><em class="late-child">ready</em></t>'
+    + '<t t-name="todo.LateParent"><div class="late-parent"><div data-slot="late"></div></div></t>'
+    + '</templates>');
+  assert.ok(host.querySelector(".late-parent"), "template arrival renders the mounted component");
+  assert.ok(host.querySelector('[data-slot="late"] .late-child'),
+    "child component mounts into the slot once the parent template renders");
+  assert.equal(parent.children[0].child.mounted, true);
+  parent.unmount();
 });
 
 test("qweb controller and compiled bundle URLs are strictly whitelisted", () => {

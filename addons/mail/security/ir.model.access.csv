@@ -6,3 +6,4 @@ access_mail_activity_type,mail.activity.type.access,mail.model_mail_activity_typ
 access_mail_activity,mail.activity.access,mail.model_mail_activity,,1,1,1,1
 
 access_mail_inbound_message,mail.inbound.message.access,mail.model_mail_inbound_message,,1,1,1,0
+access_mail_channel,mail.channel.access,mail.model_mail_channel,,1,1,1,1

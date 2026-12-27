@@ -10,6 +10,7 @@
    */
   class ControlPanel extends runtime.Component {
     static get viewType() { return "control-panel"; }
+    static get template() { return "web.ControlPanel"; }
 
     constructor(props, env) {
       super(props, env);
@@ -52,7 +53,8 @@
       const from = total ? offset + 1 : 0;
       const to = offset + Math.min(limit, Math.max(0, total - offset));
       const lastOffset = Math.max(0, Math.floor((total - 1) / limit) * limit);
-      return '<button type="button" class="o_pager_button o_pager_first" data-action="cp-page-first"'
+      return runtime.markSafe(
+        '<button type="button" class="o_pager_button o_pager_first" data-action="cp-page-first"'
         + (offset <= 0 ? " disabled" : "") + ' aria-label="First page">\u00ab</button>'
         + '<button type="button" class="o_pager_button" data-action="cp-page-prev"'
         + (offset <= 0 ? " disabled" : "") + ' aria-label="Previous page">\u2039</button>'
@@ -60,7 +62,7 @@
         + '<button type="button" class="o_pager_button" data-action="cp-page-next"'
         + (offset + limit >= total ? " disabled" : "") + ' aria-label="Next page">\u203a</button>'
         + '<button type="button" class="o_pager_button o_pager_last" data-action="cp-page-last"'
-        + (offset >= lastOffset ? " disabled" : "") + ' aria-label="Last page">\u00bb</button>';
+        + (offset >= lastOffset ? " disabled" : "") + ' aria-label="Last page">\u00bb</button>');
     }
 
     /** Odoo read mode shows Create/Edit; edit mode shows Save/Discard. */
@@ -68,41 +70,31 @@
       if (!this.props.model) return "";
       const cls = ' class="o_control_panel_button"';
       if (this.mode === "edit") {
-        return '<button type="button"' + cls + ' data-action="cp-save">Save</button>'
-          + '<button type="button"' + cls + ' data-action="cp-discard">Discard</button>';
+        return runtime.markSafe('<button type="button"' + cls
+          + ' data-action="cp-save">Save</button>'
+          + '<button type="button"' + cls + ' data-action="cp-discard">Discard</button>');
       }
       const selected = this.selectedIds();
-      return '<button type="button"' + cls
+      return runtime.markSafe('<button type="button"' + cls
         + ' data-action="cp-create">Create</button>'
         + '<button type="button"' + cls + ' data-action="cp-edit"'
-        + (selected.length !== 1 ? " disabled" : "") + ">Edit</button>";
+        + (selected.length !== 1 ? " disabled" : "") + ">Edit</button>");
     }
 
     breadcrumbHtml(title) {
       const parts = String(title || "").split(" / ").filter(Boolean);
       if (parts.length < 2)
-        return '<span class="o_breadcrumb_current">' + escapeHtml(title) + "</span>";
-      return parts.slice(0, -1).map((part, i) =>
+        return runtime.markSafe('<span class="o_breadcrumb_current">' + escapeHtml(title) + "</span>");
+      return runtime.markSafe(parts.slice(0, -1).map((part, i) =>
         '<button type="button" class="o_breadcrumb_link" data-action="cp-breadcrumb"'
         + ' data-index="' + i + '">' + escapeHtml(part) + "</button>"
         + '<span class="o_breadcrumb_separator" aria-hidden="true">/</span>').join("")
         + '<span class="o_breadcrumb_current">' + escapeHtml(parts[parts.length - 1])
-        + "</span>";
+        + "</span>");
     }
 
-    html() {
-      const title = this.props.title || this.props.actionName || this.props.model || "";
-      const pager = this.pagerHtml();
-      return '<div class="o_control_panel_main">'
-        + '<div class="o_control_panel_left">'
-        + '<div class="o_control_panel_breadcrumb" data-region="breadcrumb">'
-        + this.breadcrumbHtml(title) + "</div>"
-        + '<div class="o_control_panel_buttons" data-region="buttons">'
-        + this.buttonsHtml() + "</div></div>"
-        + '<div class="o_control_panel_right">'
-        + '<div class="o_control_panel_pager" data-region="pager">' + pager + "</div>"
-        + '<div class="o_control_panel_actions" data-slot="cog"></div></div>'
-        + '</div><div class="o_control_panel_secondary" data-slot="search"></div>';
+    panelTitle() {
+      return this.props.title || this.props.actionName || this.props.model || "";
     }
 
     onAction(action, event, target) {

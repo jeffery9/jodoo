@@ -84,6 +84,8 @@
     category: Registry.category,
     field: Registry.category("field"),
     fields: Registry.category("fields"),
+    field_components: Registry.category("field_components"),
+    fieldComponents: Registry.category("field_components"),
     view: Registry.category("views"),
     views: Registry.category("views"),
     renderer: Registry.category("renderer"),

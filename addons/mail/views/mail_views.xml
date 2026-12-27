@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+  <!-- mail.message: chatter messages, tracked notifications, email and discuss posts. -->
+  <record id="view_mail_message_list" model="ir.ui.view">
+    <field name="name">Messages List</field>
+    <field name="model">mail.message</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="subject"/><field name="model"/><field name="res_id"/><field name="message_type"/><field name="subtype"/><field name="author_id"/><field name="tracked_field"/><field name="old_value"/><field name="new_value"/><field name="message_id"/></list></field>
+  </record>
+  <record id="view_mail_message_form" model="ir.ui.view">
+    <field name="name">Messages Form</field>
+    <field name="model">mail.message</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="subject"/><field name="message_type"/><field name="subtype"/><field name="author_id"/><field name="message_id"/></group><group><field name="model"/><field name="res_id"/><field name="tracked_field"/><field name="old_value"/><field name="new_value"/></group><group><field name="body"/></group></form></field>
+  </record>
+  <record id="view_mail_message_search" model="ir.ui.view">
+    <field name="name">Messages Search</field>
+    <field name="model">mail.message</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="subject"/><field name="body"/><field name="model"/><field name="message_type"/><field name="author_id"/><filter name="comments" string="Comments" domain="[('message_type','=','comment')]"/><filter name="notifications" string="Notifications" domain="[('message_type','=','notification')]"/><filter name="emails" string="Email" domain="[('message_type','=','email')]"/></search></field>
+  </record>
+
+  <!-- mail.followers: thread followers. -->
+  <record id="view_mail_followers_list" model="ir.ui.view">
+    <field name="name">Followers List</field>
+    <field name="model">mail.followers</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="res_model"/><field name="res_id"/><field name="partner_id"/><field name="subtype"/><field name="active"/></list></field>
+  </record>
+  <record id="view_mail_followers_form" model="ir.ui.view">
+    <field name="name">Followers Form</field>
+    <field name="model">mail.followers</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="res_model"/><field name="res_id"/><field name="partner_id"/><field name="subtype"/><field name="active"/></group></form></field>
+  </record>
+  <record id="view_mail_followers_search" model="ir.ui.view">
+    <field name="name">Followers Search</field>
+    <field name="model">mail.followers</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="res_model"/><field name="res_id"/><field name="partner_id"/><field name="subtype"/><field name="active"/></search></field>
+  </record>
+
+  <!-- mail.activity: scheduled activities and their lifecycle. -->
+  <record id="view_mail_activity_list" model="ir.ui.view">
+    <field name="name">Activities List</field>
+    <field name="model">mail.activity</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="res_model"/><field name="res_id"/><field name="activity_type_id"/><field name="summary"/><field name="date_deadline"/><field name="user_id"/><field name="state"/><button type="object" name="action_done" string="Done"/><button type="object" name="action_cancel" string="Cancel"/></list></field>
+  </record>
+  <record id="view_mail_activity_form" model="ir.ui.view">
+    <field name="name">Activities Form</field>
+    <field name="model">mail.activity</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><field name="state" widget="statusbar"/><group><field name="res_model"/><field name="res_id"/><field name="activity_type_id"/><field name="summary"/><field name="date_deadline"/><field name="user_id"/></group><group><field name="note"/></group><button type="object" name="action_done" string="Done" class="btn-primary"/><button type="object" name="action_cancel" string="Cancel"/></form></field>
+  </record>
+  <record id="view_mail_activity_search" model="ir.ui.view">
+    <field name="name">Activities Search</field>
+    <field name="model">mail.activity</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="res_model"/><field name="res_id"/><field name="activity_type_id"/><field name="summary"/><field name="user_id"/><field name="date_deadline"/><field name="state"/><filter name="planned" string="Planned" domain="[('state','=','planned')]"/><filter name="done" string="Done" domain="[('state','=','done')]"/><filter name="cancelled" string="Cancelled" domain="[('state','=','cancelled')]"/></search></field>
+  </record>
+  <record id="view_mail_activity_kanban" model="ir.ui.view">
+    <field name="name">Activities Kanban</field>
+    <field name="model">mail.activity</field>
+    <field name="type">kanban</field>
+    <field name="mode">primary</field>
+    <field name="arch"><kanban js_class="mail_activity_board" default_group_by="state"><field name="res_model"/><field name="res_id"/><field name="activity_type_id"/><field name="summary"/><field name="date_deadline"/><field name="user_id"/><field name="state"/></kanban></field>
+  </record>
+
+  <!-- mail.activity.type: activity types. -->
+  <record id="view_mail_activity_type_list" model="ir.ui.view">
+    <field name="name">Activity Types List</field>
+    <field name="model">mail.activity.type</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="summary"/><field name="days_to_deadline"/></list></field>
+  </record>
+  <record id="view_mail_activity_type_form" model="ir.ui.view">
+    <field name="name">Activity Types Form</field>
+    <field name="model">mail.activity.type</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="summary"/><field name="days_to_deadline"/></group></form></field>
+  </record>
+  <record id="view_mail_activity_type_search" model="ir.ui.view">
+    <field name="name">Activity Types Search</field>
+    <field name="model">mail.activity.type</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="summary"/></search></field>
+  </record>
+
+  <!-- mail.channel: discuss channels. -->
+  <record id="view_mail_channel_list" model="ir.ui.view">
+    <field name="name">Channels List</field>
+    <field name="model">mail.channel</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="channel_type"/><field name="description"/><field name="active"/></list></field>
+  </record>
+  <record id="view_mail_channel_form" model="ir.ui.view">
+    <field name="name">Channels Form</field>
+    <field name="model">mail.channel</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="channel_type"/><field name="active"/></group><group><field name="description"/></group></form></field>
+  </record>
+  <record id="view_mail_channel_search" model="ir.ui.view">
+    <field name="name">Channels Search</field>
+    <field name="model">mail.channel</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="description"/><field name="channel_type"/><field name="active"/></search></field>
+  </record>
+
+  <!-- Client actions for chatter, activities and discuss components. -->
+  <record id="action_mail_chatter" model="ir.actions.client">
+    <field name="name">Chatter</field>
+    <field name="tag">mail.chatter</field>
+    <field name="context">{}</field>
+  </record>
+  <record id="action_mail_activities" model="ir.actions.client">
+    <field name="name">Activities</field>
+    <field name="tag">mail.activity</field>
+    <field name="res_model">mail.activity</field>
+    <field name="context">{}</field>
+  </record>
+  <record id="action_mail_discuss" model="ir.actions.client">
+    <field name="name">Discuss</field>
+    <field name="tag">mail.discuss</field>
+    <field name="res_model">mail.channel</field>
+    <field name="context">{}</field>
+  </record>
+
+  <!-- Window actions. -->
+  <record id="action_mail_message" model="ir.actions.act_window">
+    <field name="name">Messages</field>
+    <field name="res_model">mail.message</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+  <record id="action_mail_followers" model="ir.actions.act_window">
+    <field name="name">Followers</field>
+    <field name="res_model">mail.followers</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+  <record id="action_mail_activity" model="ir.actions.act_window">
+    <field name="name">Activities</field>
+    <field name="res_model">mail.activity</field>
+    <field name="view_mode">list,kanban,form,search</field>
+  </record>
+  <record id="action_mail_activity_type" model="ir.actions.act_window">
+    <field name="name">Activity Types</field>
+    <field name="res_model">mail.activity.type</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+  <record id="action_mail_channel" model="ir.actions.act_window">
+    <field name="name">Channels</field>
+    <field name="res_model">mail.channel</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- Discuss root menu and nested entries. -->
+  <record id="menu_mail" model="ir.ui.menu">
+    <field name="name">Discuss</field>
+    <field name="web_icon">lucide:message-square</field>
+    <field name="sequence">55</field>
+  </record>
+  <record id="menu_mail_chatter" model="ir.ui.menu">
+    <field name="name">Chatter</field>
+    <field name="parent_id" ref=".menu_mail"/>
+    <field name="sequence">5</field>
+    <field name="action" ref=".action_mail_chatter"/>
+  </record>
+  <record id="menu_mail_discuss" model="ir.ui.menu">
+    <field name="name">Discuss</field>
+    <field name="parent_id" ref=".menu_mail"/>
+    <field name="sequence">10</field>
+    <field name="action" ref=".action_mail_discuss"/>
+  </record>
+  <record id="menu_mail_activities" model="ir.ui.menu">
+    <field name="name">Activities</field>
+    <field name="parent_id" ref=".menu_mail"/>
+    <field name="sequence">20</field>
+    <field name="action" ref=".action_mail_activities"/>
+  </record>
+  <record id="menu_mail_messages" model="ir.ui.menu">
+    <field name="name">Messages</field>
+    <field name="parent_id" ref=".menu_mail"/>
+    <field name="sequence">30</field>
+    <field name="action" ref=".action_mail_message"/>
+  </record>
+  <record id="menu_mail_followers" model="ir.ui.menu">
+    <field name="name">Followers</field>
+    <field name="parent_id" ref=".menu_mail"/>
+    <field name="sequence">40</field>
+    <field name="action" ref=".action_mail_followers"/>
+  </record>
+  <record id="menu_mail_activity_planner" model="ir.ui.menu">
+    <field name="name">Activity Planner</field>
+    <field name="parent_id" ref=".menu_mail"/>
+    <field name="sequence">50</field>
+    <field name="action" ref=".action_mail_activity"/>
+  </record>
+  <record id="menu_mail_activity_types" model="ir.ui.menu">
+    <field name="name">Activity Types</field>
+    <field name="parent_id" ref=".menu_mail"/>
+    <field name="sequence">60</field>
+    <field name="action" ref=".action_mail_activity_type"/>
+  </record>
+  <record id="menu_mail_channels" model="ir.ui.menu">
+    <field name="name">Channels</field>
+    <field name="parent_id" ref=".menu_mail"/>
+    <field name="sequence">70</field>
+    <field name="action" ref=".action_mail_channel"/>
+  </record>
+</odoo>

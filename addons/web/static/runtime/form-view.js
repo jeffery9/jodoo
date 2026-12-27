@@ -8,6 +8,7 @@
   /** Form component: grouped arch layout, reactive modifiers, onchange and save. */
   class FormView extends runtime.ViewComponent {
     static get viewType() { return "form"; }
+    static get template() { return "web.FormView"; }
 
     constructor(props, env) {
       super(props, env);
@@ -18,6 +19,8 @@
       this.attachments = [];
       this.chatter = [];
       this.chatterEnabled = false;
+      this._chatterSlot = null;
+      this._fieldComponents = Object.create(null);
       this.delegate("change", "[data-action='attachment-upload']", (e, target) =>
         this.onAttachmentUpload(e, target));
       this.delegate("click", "[data-action='chatter-post']", (e, target) =>
@@ -36,7 +39,7 @@
       before.then((row) => {
         this.record = new sdk.RecordProxy(this.model, row, this.client, this.fields);
         this.layout = sdk.ArchCompiler.layout(this.props.irByType.form, "form");
-        this.binder = new runtime.FieldBinder(this.record, this.fields, {
+        this.binder = new runtime.FieldBinder(this.record, this.binderFields(), {
           onChange: () => this.refreshModifiers()
         });
         this.ready = true;
@@ -60,6 +63,9 @@
     }
 
     onWillUnmount() {
+      this.unmountEmbeddedChatter();
+      for (const name of Object.keys(this._fieldComponents || {}))
+        delete this._fieldComponents[name];
       if (this.binder) this.binder.dispose();
       this.binder = null;
       if (this._keyTarget && this._keydown)
@@ -129,8 +135,9 @@
     statusbarHtml(buttons) {
       const pills = this.statusbarPillsHtml();
       if (!pills && !buttons) return "";
-      return '<div class="o_form_statusbar"><div class="o_statusbar_status">' + pills
-        + '</div><div class="o_statusbar_buttons">' + (buttons || "") + "</div></div>";
+      return runtime.markSafe('<div class="o_form_statusbar"><div class="o_statusbar_status">'
+        + pills + '</div><div class="o_statusbar_buttons">' + (buttons || "")
+        + "</div></div>");
     }
 
     formTitle() {
@@ -140,34 +147,17 @@
     }
 
     formButtonsHtml() {
-      return (this.id ? '<button type="button" data-action="delete">Delete</button>' : "")
+      return runtime.markSafe((this.id
+        ? '<button type="button" data-action="delete">Delete</button>' : "")
         + '<button type="button" data-action="cancel">Discard</button>'
-        + '<button type="button" class="primary" data-action="save">Save</button>';
+        + '<button type="button" class="primary" data-action="save">Save</button>');
     }
 
-    html() {
-      if (!this.ready) return '<div class="panel"><div class="skeleton"><div class="skeleton-line"></div></div></div>';
-      const form = this.layout.groups.map((group) =>
+    formGroupsHtml() {
+      return runtime.markSafe(this.layout.groups.map((group) =>
         '<div class="form-group o_form_group">' + (group.label
           ? '<h4 class="group-label">' + escapeHtml(group.label) + "</h4>" : "")
-        + group.fields.map((spec) => this.fieldHtml(spec)).join("") + "</div>").join("");
-      const title = this.formTitle();
-      const buttons = this.props.dialog ? this.formButtonsHtml() : "";
-      if (!this.props.dialog) {
-        // Odoo inline form sheet: statusbar actions live here; Save/Discard belong to the control panel.
-        return '<div class="o_form_view ' + (this.readonly ? "o_form_readonly" : "o_form_editable") + '">'
-          + this.statusbarHtml(buttons)
-          + '<div class="o_form_sheet_bg"><div class="o_form_sheet">'
-          + '<div class="o_form_sheet_title"><h2>' + escapeHtml(title) + "</h2></div>"
-          + form + this.attachmentsHtml() + this.chatterHtml() + "</div></div></div>";
-      }
-      return '<div class="panel o_form_view">'
-        + '<div class="o_dialog_header"><h3>' + escapeHtml(title)
-        + '</h3><button type="button" class="o_dialog_close"'
-        + ' data-action="cancel" aria-label="Close">×</button></div>'
-        + '<div class="o_dialog_body">' + this.statusbarHtml()
-        + '<div class="o_form_sheet o_form_sheet_bg">' + form + '</div></div>'
-        + '<div class="actions o_form_actions">' + buttons + "</div></div>";
+        + group.fields.map((spec) => this.fieldHtml(spec)).join("") + "</div>").join(""));
     }
 
     get readonly() { return !!this.props.readonly; }
@@ -181,12 +171,14 @@
     }
 
     afterRender() {
+      this.syncFieldComponents();
       if (this.binder && this.el) this.binder.rebind(this.el);
       if (this._modifierDispose) {
         this._modifierDispose();
         this._modifierDispose = null;
       }
       if (this.record && this.layout && this.el) this.bindModifiers();
+      this.mountEmbeddedChatter();
     }
 
     setReadonly(flag) {
@@ -201,21 +193,69 @@
       return spec && spec.widget ? Object.assign({}, meta, { widget: spec.widget }) : meta;
     }
 
+    /** Field metadata with arch widget overrides, used by the two-way binder. */
+    binderFields() {
+      const fields = Object.assign(Object.create(null), this.fields || {});
+      for (const spec of (this.layout && this.layout.fields) || []) {
+        if (!spec || !spec.widget) continue;
+        fields[spec.name] = Object.assign({}, fields[spec.name] || {},
+          { widget: spec.widget });
+      }
+      return fields;
+    }
+
+    ensureFieldComponent(spec, Widget, props) {
+      let component = this._fieldComponents[spec.name];
+      if (component && component.constructor !== Widget) {
+        component.unmount();
+        this.children = this.children.filter((entry) => entry.child !== component);
+        component = null;
+      }
+      if (!component) {
+        component = new Widget(props, this.env);
+        this._fieldComponents[spec.name] = component;
+        this.add(component, "field:" + spec.name);
+      } else {
+        component.updateProps(props);
+      }
+      return component;
+    }
+
+    syncFieldComponents() {
+      for (const name of Object.keys(this._fieldComponents || {})) {
+        const component = this._fieldComponents[name];
+        if (component && component.mounted && typeof component.syncFromRecord === "function")
+          component.syncFromRecord();
+      }
+    }
+
     fieldHtml(spec) {
       const meta = this.fieldMeta(spec);
       const mods = sdk.Modifier.evaluate(spec.modifiers, this.record, this.modifierEnv(this.record));
-      const readonly = this.readonly || mods.readonly || spec.readonly || meta.readonly
-        || (meta.compute && !meta.inverse);
-      const required = mods.required || spec.required;
-      const invisible = mods.invisible || spec.invisible;
+      const readonly = Boolean(this.readonly || mods.readonly || spec.readonly || meta.readonly
+        || (meta.compute && !meta.inverse));
+      const required = Boolean(mods.required || spec.required);
+      const invisible = Boolean(mods.invisible || spec.invisible);
+      const label = spec.string || this.fieldLabel(spec.name);
+      const options = { placeholder: spec.placeholder, action: "field-change",
+        names: this.names, widget: spec.widget || "" };
+      const Widget = runtime.widgets.component(meta);
+      if (!Widget) {
+        return '<div class="field' + (invisible ? " is-hidden" : "") + '" data-field-wrap="'
+          + escapeHtml(spec.name) + '"><label class="o_form_label">'
+          + escapeHtml(label) + (required ? " *" : "") + "</label>"
+          + runtime.widgets.html(spec.name, meta, this.record.get(spec.name), readonly, required,
+            options)
+          + "</div>";
+      }
+      this.ensureFieldComponent(spec, Widget, {
+        name: spec.name, meta: meta, record: this.record,
+        readonly: readonly, required: required,
+        placeholder: spec.placeholder || null, options: options, label: label,
+        names: this.names
+      });
       return '<div class="field' + (invisible ? " is-hidden" : "") + '" data-field-wrap="'
-        + escapeHtml(spec.name) + '"><label class="o_form_label">'
-        + escapeHtml(spec.string || this.fieldLabel(spec.name))
-        + (required ? " *" : "") + "</label>"
-        + runtime.widgets.html(spec.name, meta, this.record.get(spec.name), readonly, required,
-          { placeholder: spec.placeholder, action: "field-change", names: this.names,
-            widget: spec.widget || "" })
-        + "</div>";
+        + escapeHtml(spec.name) + '" data-slot="field:' + escapeHtml(spec.name) + '"></div>';
     }
 
     bindReactivity() {
@@ -320,10 +360,10 @@
           + escapeHtml(row.name || "attachment") + '">' + escapeHtml(row.name || "attachment")
           + "</a></li>";
       }).join("");
-      return '<div class="o_attachments"><h4>Attachments</h4>'
+      return runtime.markSafe('<div class="o_attachments"><h4>Attachments</h4>'
         + '<ul class="o_attachment_list">' + items + "</ul>"
         + '<label class="o_attachment_upload">Upload'
-        + '<input type="file" data-action="attachment-upload" class="o_hidden"/></label></div>';
+        + '<input type="file" data-action="attachment-upload" class="o_hidden"/></label></div>');
     }
 
     loadAttachments() {
@@ -365,6 +405,59 @@
         .catch((e) => this.notify(e && e.message ? e.message : e, "error"));
     }
 
+    embeddedChatterComponent() {
+      const registry = window.jodooComponents;
+      if (!registry || typeof registry.get !== "function") return null;
+      const component = registry.get("mail.chatter");
+      return component && typeof component.mount === "function" ? component : null;
+    }
+
+    mountEmbeddedChatter() {
+      if (!this.el || !this.chatterEnabledForRecord()) return;
+      if (!runtime.findByAttr(this.el, "data-slot", "chatter")) return;
+      if (!this.embeddedChatterComponent()) return;
+      if (!this._chatterSlot) {
+        const component = this.embeddedChatterComponent();
+        const payload = { embedded: true,
+          params: { model: this.model, res_id: this.id } };
+        const slot = {
+          _instance: null,
+          _host: null,
+          mount: (container) => {
+            slot.mountInto(container);
+            return slot;
+          },
+          mountInto: (host) => {
+            if (slot._host === host && slot._instance) return;
+            slot.unmount();
+            try {
+              slot._instance = component.mount(host, payload, window.jodoo || null);
+              slot._host = host;
+            } catch (e) {
+              slot._instance = null;
+              slot._host = null;
+              this.notify(e && e.message ? e.message : e, "error");
+            }
+          },
+          unmount: () => {
+            const mounted = slot._instance;
+            slot._instance = null;
+            slot._host = null;
+            if (mounted && typeof mounted.unmount === "function") {
+              try { mounted.unmount(); } catch (e) { /* already detached */ }
+            }
+          }
+        };
+        this._chatterSlot = slot;
+        this.add(slot, "chatter");
+      }
+      this.mountChildren();
+    }
+
+    unmountEmbeddedChatter() {
+      if (this._chatterSlot) this._chatterSlot.unmount();
+    }
+
     /** Odoo chatter panel: tracked notifications, user comments and a note composer. */
     chatterEnabledForRecord() {
       return Boolean(this.id && this.chatterEnabled && this.client);
@@ -390,17 +483,21 @@
       return this.chatterMessageElements().map((el) => el.outerHTML).join("");
     }
 
+    /** Uses the mail addon chatter component when registered, else legacy markup. */
     chatterHtml() {
       if (!this.chatterEnabledForRecord()) return "";
-      return '<div class="o_chatter"><h4>Chatter</h4>'
+      if (this.embeddedChatterComponent())
+        return runtime.markSafe('<div class="o_form_chatter_slot" data-slot="chatter"></div>');
+      return runtime.markSafe('<div class="o_chatter"><h4>Chatter</h4>'
         + '<ul class="o_chatter_messages">' + this.chatterMessagesHtml() + "</ul>"
         + '<div class="o_chatter_composer"><textarea data-action="chatter-body"'
         + ' rows="2" placeholder="Log a note..."></textarea>'
-        + '<button type="button" data-action="chatter-post">Post</button></div></div>';
+        + '<button type="button" data-action="chatter-post">Post</button></div></div>');
     }
 
     loadChatter() {
       if (!this.chatterEnabledForRecord()) return Promise.resolve();
+      if (this.embeddedChatterComponent()) return Promise.resolve();
       return this.client.callKw("mail.message", "search_read",
         [[["model", "=", this.model], ["res_id", "=", this.id]],
           ["body", "subject", "message_type", "tracked_field", "old_value", "new_value"]],
@@ -438,7 +535,7 @@
         const field = target.dataset.field;
         const value = target.dataset.value;
         let control = null;
-        for (const el of this.el.querySelectorAll("[name]"))
+        for (const el of this.el.querySelectorAll("[data-field-wrap] [name]"))
           if (el.name === field) { control = el; break; }
         if (control) control.value = value;
         this.onAction("field-change", event,
@@ -532,7 +629,7 @@
 
     save() {
       if (!this.record) return;
-      this.el.querySelectorAll("[name]").forEach((el) => {
+      this.el.querySelectorAll("[data-field-wrap] [name]").forEach((el) => {
         const spec = this.layout.fields.find((f) => f.name === el.name);
         const meta = spec ? this.fieldMeta(spec) : (this.fields[el.name] || {});
         if (meta.compute && !meta.inverse) return;

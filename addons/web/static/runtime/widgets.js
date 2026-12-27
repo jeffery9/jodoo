@@ -5,34 +5,73 @@
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;"));
   const widgets = runtime.widgetRegistry;
+  const fieldsApi = runtime.fields;
+  const {
+    FieldChar, FieldBoolean, FieldInteger, FieldFloat, FieldMany2many, FieldMonetary
+  } = runtime.fieldClasses || {};
 
-  function register(name, widget, options) { widgets.add(name, widget, options); return runtime; }
-  function actionAttr(options) {
-    return options && options.action
-      ? ' data-action="' + escapeHtml(options.action) + '"' : "";
+  /** Widgets force a different component behavior/appearance for a field. */
+  function registerWidget(name, widget, options) {
+    widgets.add(name, widget, options);
+    return runtime;
   }
+  /** Legacy registration entry point for field widgets. */
+  function register(name, widget, options) { return registerWidget(name, widget, options); }
+  /** Compatibility alias delegating default field component registration to fields.js. */
+  function registerFieldComponent(name, component, options) {
+    return fieldsApi.register(name, component, options);
+  }
+  function widgetOverride(meta) {
+    const name = meta && meta.widget ? meta.widget : "";
+    if (!name || !widgets || typeof widgets.find !== "function") return null;
+    return widgets.find(name) || null;
+  }
+  /**
+   * Resolves the component for a field: an explicit widget (arch widget,
+   * meta.widget or options.widget) forces itself over the field type default.
+   */
   function get(meta) {
+    const override = widgetOverride(meta);
+    if (override) return override;
     const type = meta && meta.type ? meta.type : "char";
-    const widget = meta && meta.widget ? meta.widget : "";
-    return (widget ? widgets.find(widget) : null)
-        || widgets.find(type) || widgets.get("char");
+    const base = fieldsApi.get(type);
+    if (base) return base;
+    // Legacy field types registered directly as plain widget objects.
+    const legacy = widgets && typeof widgets.find === "function" ? widgets.find(type) : null;
+    if (legacy && !fieldsApi.isComponent(legacy)) return legacy;
+    return fieldsApi.defaultComponent(type) || legacy || null;
+  }
+  function component(meta) {
+    const widget = get(meta);
+    return widget && fieldsApi.isComponent(widget) ? widget : null;
   }
   function html(name, meta, value, readonly, required, extra) {
     const options = extra || {};
     const effectiveMeta = options.widget && !(meta && meta.widget === options.widget)
       ? Object.assign({}, meta, { widget: options.widget }) : (meta || {});
-    const ro = readonly || (meta && meta.readonly) ? " disabled" : "";
-    const req = required || (meta && meta.required) ? " required" : "";
-    const placeholder = options.placeholder
-      ? ' placeholder="' + escapeHtml(options.placeholder) + '"' : "";
-    return get(effectiveMeta).html(name, effectiveMeta, value == null ? "" : value,
-      ro, req, placeholder, options);
+    const widget = get(effectiveMeta);
+    const props = fieldsApi.componentProps(name, effectiveMeta, value, readonly, required, options);
+    if (widget && fieldsApi.isComponent(widget))
+      return fieldsApi.renderComponent(widget, props);
+    if (widget && typeof widget.html === "function") {
+      const ro = readonly || (meta && meta.readonly) ? " disabled" : "";
+      const req = required || (meta && meta.required) ? " required" : "";
+      const placeholder = options.placeholder
+        ? ' placeholder="' + escapeHtml(options.placeholder) + '"' : "";
+      return widget.html(name, effectiveMeta, value == null ? "" : value,
+        ro, req, placeholder, options);
+    }
+    return fieldsApi.fallbackHtml(props);
   }
-  function read(el, meta) { return get(meta).read(el, meta); }
+  function read(el, meta) {
+    const widget = get(meta);
+    if (widget && typeof widget.read === "function") return widget.read(el, meta);
+    return el.value;
+  }
   /** Writes a record value back into a DOM control (record -> view binding). */
   function write(el, value, meta) {
     const widget = get(meta);
-    if (typeof widget.write === "function") {
+    if (widget && typeof widget.write === "function") {
       widget.write(el, value, meta);
       return;
     }
@@ -44,255 +83,6 @@
     const next = value == null ? "" : String(value);
     if (el.value !== next) el.value = next;
   }
-  /** Accepts both [code, label] pairs and the server's flat selection string lists. */
-  function selectionOptions(meta) {
-    return (meta && Array.isArray(meta.selection) ? meta.selection : []).map((s) =>
-      Array.isArray(s) ? [s[0], s[1] || s[0]] : [s, s]);
-  }
-  function format(value, meta) {
-    if (value === null || value === undefined || value === "") return "";
-    const m = meta || {};
-    if (m.type === "boolean") return value === true || value === "true" || value === 1 ? "Yes" : "No";
-    if (m.type === "selection") {
-      for (const [code, label] of selectionOptions(m))
-        if (String(code) === String(value)) return String(label);
-    }
-    return String(value);
-  }
-
-  register("char", {
-    html(name, meta, value, ro, req, placeholder, options) {
-      return '<input type="text" name="' + escapeHtml(name) + '"' + actionAttr(options)
-        + ' value="' + escapeHtml(value) + '"' + ro + req + placeholder + ">";
-    },
-    read(el) { return el.value; }
-  });
-  register("text", {
-    html(name, meta, value, ro, req, placeholder, options) {
-      return '<textarea name="' + escapeHtml(name) + '"' + actionAttr(options)
-        + ro + req + placeholder + ">" + escapeHtml(value) + "</textarea>";
-    },
-    read(el) { return el.value; }
-  });
-  register("html", {
-    html(name, meta, value, ro, req, placeholder, options) {
-      return widgets.get("text").html(name, meta, value, ro, req, placeholder, options);
-    },
-    read(el) { return el.value; }
-  });
-  register("boolean", {
-    html(name, meta, value, ro, req, placeholder, options) {
-      const checked = value === true || value === "true" || value === 1;
-      return '<input type="checkbox" name="' + escapeHtml(name) + '"' + actionAttr(options)
-        + (checked ? " checked" : "") + ro + ">";
-    },
-    read(el) { return el.checked; }
-  });
-  register("selection", {
-    html(name, meta, value, ro, req, placeholder, options) {
-      const pairs = selectionOptions(meta);
-      const matched = pairs.some(([code]) => String(value) === String(code));
-      const entries = pairs.map(([code, label], i) =>
-        '<option value="' + escapeHtml(code) + '"'
-        + (matched ? (String(value) === String(code) ? " selected" : "")
-          : (i === 0 ? " selected" : "")) + ">"
-        + escapeHtml(label) + "</option>").join("");
-      return '<select name="' + escapeHtml(name) + '"' + actionAttr(options)
-        + ro + req + ">" + entries + "</select>";
-    },
-    read(el) {
-      if (el.value === "" && el.options && el.options.length && el.selectedIndex < 0)
-        return el.options[0].value;
-      return el.value;
-    }
-  });
-  register("integer", {
-    html(name, meta, value, ro, req, placeholder, options) {
-      return '<input type="number" step="1" name="' + escapeHtml(name) + '"'
-        + actionAttr(options) + ' value="' + escapeHtml(value) + '"' + ro + req + ">";
-    },
-    read(el) { return el.value === "" ? null : Number(el.value); }
-  });
-  register("float", {
-    html(name, meta, value, ro, req, placeholder, options) {
-      return '<input type="number" step="any" name="' + escapeHtml(name) + '"'
-        + actionAttr(options) + ' value="' + escapeHtml(value) + '"' + ro + req + ">";
-    },
-    read(el) { return el.value === "" ? null : Number(el.value); }
-  });
-  register("date", {
-    html(name, meta, value, ro, req, placeholder, options) {
-      return '<input type="date" name="' + escapeHtml(name) + '"' + actionAttr(options)
-        + ' value="' + escapeHtml(String(value == null ? "" : value).slice(0, 10)) + '"'
-        + ro + req + ">";
-    },
-    read(el) { return el.value; }
-  });
-  register("datetime", {
-    html(name, meta, value, ro, req, placeholder, options) {
-      return '<input type="datetime-local" name="' + escapeHtml(name) + '"'
-        + actionAttr(options) + ' value="'
-        + escapeHtml(String(value == null ? "" : value).slice(0, 16)) + '"' + ro + req + ">";
-    },
-    read(el) { return el.value; }
-  });
-  register("many2one", {
-    html(name, meta, value, ro, req, placeholder, options) {
-      return '<select name="' + escapeHtml(name) + '"' + actionAttr(options)
-        + ' data-relational="' + escapeHtml(meta.comodel || "") + '"' + ro
-        + req + '><option value="">None</option></select>';
-    },
-    read(el) { return el.value === "" ? null : Number(el.value); }
-  });
-
-  /** Parses [1,2] / JSON / scalar ids from an x2many control without eval. */
-  function parseIds(value) {
-    if (Array.isArray(value))
-      return value.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0);
-    if (typeof value === "number")
-      return Number.isSafeInteger(value) && value > 0 ? [value] : [];
-    if (typeof value === "string" && value.trim()) {
-      try {
-        const parsed = JSON.parse(value);
-        return Array.isArray(parsed)
-          ? parsed.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0) : [];
-      } catch (e) { return []; }
-    }
-    return [];
-  }
-
-  /** Odoo x2many inline list: labelled rows, add-line selector and remove buttons. */
-  function x2manyHtml(name, meta, value, ro, req, placeholder, options) {
-    const opts = options || {};
-    const ids = parseIds(value);
-    const names = opts.names;
-    const comodel = meta.comodel || "";
-    const label = (id) => names && typeof names.get === "function"
-      ? (names.get(comodel, id) || "#" + id) : "#" + id;
-    const field = escapeHtml(name);
-    const tags = opts.widget === "many2many_tags";
-    const ordered = meta.type === "one2many";
-    const rows = ids.map((id, i) => '<li class="o_x2many_row' + (tags ? " o_tag" : "") + '" data-id="' + id + '">'
-      + (!ro && ordered
-        ? '<span class="o_x2many_handle">'
-          + '<button type="button" class="o_x2many_move" data-action="x2many-move"'
-          + ' data-direction="up" data-field="' + field + '" data-id="' + id + '"'
-          + (i === 0 ? " disabled" : "")
-          + ' aria-label="Move ' + escapeHtml(label(id)) + ' up">\u25B2</button>'
-          + '<button type="button" class="o_x2many_move" data-action="x2many-move"'
-          + ' data-direction="down" data-field="' + field + '" data-id="' + id + '"'
-          + (i === ids.length - 1 ? " disabled" : "")
-          + ' aria-label="Move ' + escapeHtml(label(id)) + ' down">\u25BC</button>'
-          + "</span>"
-        : "")
-      + '<span class="o_x2many_label">' + escapeHtml(label(id)) + "</span>"
-      + (ro ? "" : '<button type="button" class="o_x2many_remove"'
-        + ' data-action="x2many-remove" data-field="' + field + '" data-id="' + id + '"'
-        + ' aria-label="Remove ' + escapeHtml(label(id)) + '">\u00d7</button>')
-      + "</li>").join("");
-    const add = ro ? "" : '<select class="o_x2many_add" data-action="x2many-add"'
-      + ' data-field="' + field + '" data-comodel="' + escapeHtml(comodel) + '"'
-      + ' aria-label="Add ' + escapeHtml(meta.string || name) + '">'
-      + '<option value="">Add line...</option></select>';
-    return '<div class="o_x2many' + (tags ? " o_x2many_tags" : "") + '" data-x2many="' + field + '"'
-      + ' data-comodel="' + escapeHtml(comodel) + '"><ul class="o_x2many_list">'
-      + rows + "</ul>" + add
-      + '<input type="hidden" name="' + field + '" data-action="field-change"'
-      + ' value="' + escapeHtml(JSON.stringify(ids)) + '"></div>';
-  }
-  const x2manyWrite = (el, value) => {
-    const next = JSON.stringify(parseIds(value));
-    if (el.value !== next) el.value = next;
-  };
-  register("one2many", { html: x2manyHtml, read: (el) => parseIds(el.value), write: x2manyWrite });
-  register("many2many", { html: x2manyHtml, read: (el) => parseIds(el.value), write: x2manyWrite });
-  register("many2many_tags", { html: x2manyHtml, read: (el) => parseIds(el.value), write: x2manyWrite });
-
-  /** Odoo boolean_toggle switch widget. */
-  register("boolean_toggle", {
-    html(name, meta, value, ro, req, placeholder, options) {
-      const checked = value === true || value === "true" || value === 1;
-      return '<label class="o_boolean_toggle' + (ro ? " disabled" : "") + '">'
-        + '<input type="checkbox" name="' + escapeHtml(name) + '"' + actionAttr(options)
-        + (checked ? " checked" : "") + ro + '>'
-        + '<span class="o_switch" aria-hidden="true"></span></label>';
-    },
-    read(el) { return el.checked; }
-  });
-
-  /** Odoo star priority widget backed by a bounded integer value. */
-  register("priority", {
-    html(name, meta, value, ro, req, placeholder, options) {
-      const max = Math.max(1, Math.min(10, Number(meta.priority) || 4));
-      const current = Math.max(0, Math.min(max, Number(value) || 0));
-      let stars = "";
-      for (let i = 1; i <= max; i++)
-        stars += '<button type="button" class="o_priority_star'
-          + (i <= current ? " active" : "") + '" data-action="priority-set" data-field="'
-          + escapeHtml(name) + '" data-value="' + i + '"' + (ro ? " disabled" : "")
-          + ' aria-label="Priority ' + i + '" aria-pressed="'
-          + (i <= current ? "true" : "false") + '">\u2605</button>';
-      return '<div class="o_priority" data-priority="' + escapeHtml(name) + '">' + stars
-        + '<input type="hidden" name="' + escapeHtml(name) + '" data-action="field-change"'
-        + ' value="' + current + '"></div>';
-    },
-    read(el) { return Number(el.value) || 0; }
-  });
-
-  /** Odoo 12-color integer palette picker widget. */
-  const COLOR_PALETTE = ["#FFFFFF", "#F0B429", "#E86F51", "#F18EAA", "#B45AAF", "#8C75D2",
-    "#5C8DD6", "#4FB3A3", "#58B96C", "#A2B86B", "#8D6E63", "#7C7B7A"];
-  register("color", {
-    html(name, meta, value, ro, req, placeholder, options) {
-      const current = Math.max(0, Math.min(COLOR_PALETTE.length - 1, Number(value) || 0));
-      let dots = "";
-      for (let i = 0; i < COLOR_PALETTE.length; i++)
-        dots += '<button type="button" class="o_color_dot' + (i === current ? " active" : "") + '"'
-          + ' data-action="color-set" data-field="' + escapeHtml(name) + '" data-value="' + i + '"'
-          + (ro ? " disabled" : "")
-          + ' aria-label="Color ' + i + '" aria-pressed="'
-          + (i === current ? "true" : "false") + '"></button>';
-      return '<div class="o_color_picker" data-color="' + escapeHtml(name) + '">' + dots
-        + '<input type="hidden" name="' + escapeHtml(name) + '" data-action="field-change"'
-        + ' value="' + current + '"></div>';
-    },
-    read(el) { return Number(el.value) || 0; }
-  });
-
-  register("monetary", {
-    html(name, meta, value, ro, req, placeholder, options) {
-      const symbol = meta && meta.symbol ? String(meta.symbol) : "";
-      return '<div class="o_field_monetary">'
-        + (symbol ? '<span class="o_currency_symbol">' + escapeHtml(symbol) + "</span>" : "")
-        + '<input type="number" step="any" name="' + escapeHtml(name) + '"'
-        + actionAttr(options) + ' value="' + escapeHtml(value) + '"' + ro + req + placeholder + ">"
-        + "</div>";
-    },
-    read(el) { return el.value === "" ? null : Number(el.value); }
-  });
-  register("percentage", {
-    html(name, meta, value, ro, req, placeholder, options) {
-      return '<div class="o_field_percentage">'
-        + '<input type="number" step="any" name="' + escapeHtml(name) + '"'
-        + actionAttr(options) + ' value="' + escapeHtml(value) + '"' + ro + req + placeholder + ">"
-        + '<span class="o_percentage_symbol" aria-hidden="true">%</span></div>';
-    },
-    read(el) { return el.value === "" ? null : Number(el.value); }
-  });
-  register("email", {
-    html(name, meta, value, ro, req, placeholder, options) {
-      return '<input type="email" class="o_field_email" name="' + escapeHtml(name) + '"'
-        + actionAttr(options) + ' value="' + escapeHtml(value) + '"' + ro + req + placeholder + ">";
-    },
-    read(el) { return el.value; }
-  });
-  register("phone", {
-    html(name, meta, value, ro, req, placeholder, options) {
-      return '<input type="tel" class="o_field_phone" name="' + escapeHtml(name) + '"'
-        + actionAttr(options) + ' value="' + escapeHtml(value) + '"' + ro + req + placeholder + ">";
-    },
-    read(el) { return el.value; }
-  });
 
   /** Only http(s) and same-origin relative URLs are rendered as clickable links. */
   function safeHttpUrl(raw) {
@@ -300,34 +90,134 @@
     if (/^https?:\/\//i.test(value) || /^\/(?!\/)/.test(value)) return value;
     return "";
   }
-  register("url", {
-    html(name, meta, value, ro, req, placeholder, options) {
-      const href = safeHttpUrl(value);
-      return '<div class="o_field_url">'
-        + '<input type="text" name="' + escapeHtml(name) + '"' + actionAttr(options)
-        + ' value="' + escapeHtml(value) + '"' + ro + req + placeholder + ">"
-        + (href ? '<a class="o_field_url_link" href="' + escapeHtml(href)
-          + '" target="_blank" rel="noopener noreferrer">Open link</a>' : "") + "</div>";
-    },
-    read(el) { return el.value; }
-  });
-
   /** Only same-origin /web/content and /web/image attachment URLs render as images. */
   function safeImageUrl(raw) {
     const value = String(raw == null ? "" : raw).trim();
     return /^\/web\/(content|image)\/[A-Za-z0-9_=.-]+$/.test(value) ? value : "";
   }
-  register("image", {
-    html(name, meta, value, ro, req, placeholder, options) {
-      const src = safeImageUrl(value);
-      return '<div class="o_field_image">'
-        + (src ? '<img src="' + escapeHtml(src) + '" alt="' + escapeHtml((meta && meta.string) || name) + '">'
-          : '<span class="o_image_empty" aria-hidden="true">\u25A3</span>')
-        + '<input type="hidden" name="' + escapeHtml(name) + '" data-action="field-change"'
-        + ' value="' + escapeHtml(value) + '"></div>';
-    },
-    read(el) { return el.value; }
-  });
+
+  class FieldMany2manyTags extends FieldMany2many {
+    get tags() { return true; }
+  }
+  class FieldBooleanToggle extends FieldBoolean {
+    static get template() { return "web.FieldBooleanToggle"; }
+    toggleClass() { return "o_boolean_toggle" + (this.readonly ? " disabled" : ""); }
+  }
+  class FieldPriority extends FieldInteger {
+    static get template() { return "web.FieldPriority"; }
+    static read(el) { return Number(el.value) || 0; }
+    maxStars() { return Math.max(1, Math.min(10, Number(this.meta.priority) || 4)); }
+    currentStar() {
+      return Math.max(0, Math.min(this.maxStars(), Number(this.value) || 0));
+    }
+    stars() {
+      const max = this.maxStars();
+      const current = this.currentStar();
+      const out = [];
+      for (let i = 1; i <= max; i++)
+        out.push({
+          value: i, active: i <= current,
+          pressed: i <= current ? "true" : "false",
+          disabled: this.readonly, ariaLabel: "Priority " + i
+        });
+      return out;
+    }
+    syncFromRecord() {
+      if (!this.el || !this.mounted) return;
+      const current = this.currentStar();
+      const hidden = this.el.querySelector('input[type="hidden"][name]');
+      if (hidden && hidden.value !== String(current)) hidden.value = String(current);
+      const stars = this.el.querySelectorAll(".o_priority_star");
+      for (let i = 0; i < stars.length; i++) {
+        const active = (i + 1) <= current;
+        stars[i].classList.toggle("active", active);
+        stars[i].setAttribute("aria-pressed", active ? "true" : "false");
+      }
+    }
+  }
+  /** Odoo 12-color integer palette picker widget. */
+  const COLOR_PALETTE = ["#FFFFFF", "#F0B429", "#E86F51", "#F18EAA", "#B45AAF", "#8C75D2",
+    "#5C8DD6", "#4FB3A3", "#58B96C", "#A2B86B", "#8D6E63", "#7C7B7A"];
+  class FieldColor extends FieldInteger {
+    static get template() { return "web.FieldColor"; }
+    static read(el) { return Number(el.value) || 0; }
+    currentColor() {
+      return Math.max(0, Math.min(COLOR_PALETTE.length - 1, Number(this.value) || 0));
+    }
+    dots() {
+      const current = this.currentColor();
+      const out = [];
+      for (let i = 0; i < COLOR_PALETTE.length; i++)
+        out.push({
+          value: i, active: i === current,
+          pressed: i === current ? "true" : "false",
+          disabled: this.readonly, ariaLabel: "Color " + i
+        });
+      return out;
+    }
+    syncFromRecord() {
+      if (!this.el || !this.mounted) return;
+      const current = this.currentColor();
+      const hidden = this.el.querySelector('input[type="hidden"][name]');
+      if (hidden && hidden.value !== String(current)) hidden.value = String(current);
+      const dots = this.el.querySelectorAll(".o_color_dot");
+      for (let i = 0; i < dots.length; i++) {
+        const active = i === current;
+        dots[i].classList.toggle("active", active);
+        dots[i].setAttribute("aria-pressed", active ? "true" : "false");
+      }
+    }
+  }
+  class FieldPercentage extends FieldFloat {
+    static get template() { return "web.FieldPercentage"; }
+  }
+  class FieldEmail extends FieldChar {
+    static get template() { return "web.FieldEmail"; }
+  }
+  class FieldPhone extends FieldChar {
+    static get template() { return "web.FieldPhone"; }
+  }
+  class FieldUrl extends FieldChar {
+    static get template() { return "web.FieldUrl"; }
+    safeHref() { return safeHttpUrl(this.value); }
+    syncFromRecord() {
+      if (!this.el || !this.mounted) return;
+      const href = safeHttpUrl(this.value);
+      const box = this.el.querySelector(".o_field_url") || this.el;
+      const link = box.querySelector(".o_field_url_link");
+      if (!href) {
+        if (link && link.parentNode) link.parentNode.removeChild(link);
+        return;
+      }
+      if (link) {
+        if (link.getAttribute("href") !== href) link.setAttribute("href", href);
+        return;
+      }
+      const control = box.querySelector("[name]");
+      const anchor = runtime.dom.create("a",
+        { class: "o_field_url_link", href: href, target: "_blank", rel: "noopener noreferrer" },
+        "Open link");
+      if (control && control.parentNode) control.parentNode.insertBefore(anchor, control.nextSibling);
+      else box.appendChild(anchor);
+    }
+  }
+  class FieldImage extends FieldChar {
+    static get template() { return "web.FieldImage"; }
+    imageSrc() { return safeImageUrl(this.value); }
+    imageAlt() { return (this.meta && this.meta.string) || this.name; }
+  }
+
+  /* Widgets force a different component behavior and appearance for a field. */
+  registerWidget("many2many_tags", FieldMany2manyTags);
+  registerWidget("boolean_toggle", FieldBooleanToggle);
+  registerWidget("priority", FieldPriority);
+  registerWidget("color", FieldColor);
+  registerWidget("monetary", FieldMonetary);
+  registerWidget("percentage", FieldPercentage);
+  registerWidget("email", FieldEmail);
+  registerWidget("phone", FieldPhone);
+  registerWidget("url", FieldUrl);
+  registerWidget("image", FieldImage);
 
   /* --- OWS §13.1 field_format_registry: canonical formatter exports and 22 keys --- */
   const formatters = Object.create(null);
@@ -369,7 +259,7 @@
   formatters.formatFloatTime = formatters.formatDuration;
   formatters.formatSelection = (v, meta) => {
     if (isEmpty(v)) return "";
-    for (const [code, label] of selectionOptions(meta))
+    for (const [code, label] of fieldsApi.selectionOptions(meta))
       if (String(code) === String(v)) return String(label);
     return String(v);
   };
@@ -409,14 +299,17 @@
   for (const [key, fn] of Object.entries(FORMATTER_KEYS))
     runtime.formatterRegistry.add(key, fn, { force: true });
 
-  format = function format(value, meta) {
+  function format(value, meta) {
     if (value === null || value === undefined || value === "") return "";
     const m = meta || {};
     const formatter = runtime.formatterRegistry.find(m.type);
     if (typeof formatter === "function") return formatter(value, m, extractOptions(meta));
     return String(value);
-  };
+  }
 
   runtime.formatters = formatters;
-  runtime.widgets = { register, get, html, read, write, format };
+  runtime.widgets = {
+    register, registerWidget, registerFieldComponent, get, html, read, write,
+    format, component
+  };
 })();

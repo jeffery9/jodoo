@@ -261,7 +261,7 @@ public class MailThreadBddTest {
         isTrue(AddonPackage.discover().contains("mail"));
         eq(AddonPackage.codeModels("mail").size(), MailDefs.defs().size());
         eq(AddonPackage.codeMethods("mail").size(), 7);
-        eq(AddonPackage.accessCsv("mail").size(), 6);
+        eq(AddonPackage.accessCsv("mail").size(), 7);
 
         RegistryManager mgr = RegistryPresets.withResModels(List.of());
         Store store = new MemoryStore();

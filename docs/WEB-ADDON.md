@@ -25,7 +25,7 @@ addons/web/
     ├── app.css            # Self-contained responsive design system (light/dark)
     ├── app.js             # Thin shell assembly, services and hash routing
     ├── sdk/               # 15 framework-free semantic modules
-    ├── runtime/           # 13 component, registry, widget, view and addon-bridge modules
+    ├── runtime/           # Component, registry, field-component, widget, view and addon-bridge modules
     └── wasm/
         └── domain.wasm    # Build-time WebAssembly MVP domain kernel
 
@@ -229,7 +229,8 @@ addons/web/static/
 ├── runtime/                   # All DOM, components, views and addon bridge (window.jodooRuntime)
 │   ├── component.js           # Component: props, state, mount/unmount, delegated data-action, bus cleanup
 │   ├── registry.js            # RuntimeRegistry: compatibility adapters over canonical sdk.registry
-│   ├── widgets.js             # Field widgets: html / read / format / register / get
+│   ├── fields.js              # Default field components by field type: FieldComponent, fieldClasses, fields API
+│   ├── widgets.js             # Widget overrides by widget name plus formatters: registerWidget / html / read / write / format
 │   ├── view.js                # View / WithSearch / Controller / ViewBuilder, view descriptions
 │   ├── shell.js               # SHELL_SURFACES, takeover gate, ShellOutlet, CommandPalette, Drawer, Theme, ShellUi
 │   ├── menu.js                # MenuTree: flat menu map -> apps, subsections and actionable items
@@ -249,10 +250,10 @@ addons/web/static/
     └── domain.wasm            # Build-time WebAssembly MVP domain kernel
 ```
 
-`WebApp.sdkAsset` serves `/web/sdk/<name>.js` from a strict fifteen-file whitelist
-and `WebApp.runtimeAsset` serves `/web/runtime/<name>.js` from a strict
-nineteen-file whitelist, both returning `application/javascript; charset=utf-8`
-or 404 for unknown modules. `index.html` loads the SDK scripts with `defer`
+`WebApp.sdkAsset` serves `/web/sdk/<name>.js` and `WebApp.runtimeAsset`
+serves `/web/runtime/<name>.js` from the resolved `web.assets_backend` manifest
+bundle only, both returning `application/javascript; charset=utf-8` or 404 for
+unknown modules. `index.html` loads the SDK scripts with `defer`
 first, then runtime modules, then `/web/app.js`; `window.jodooSDK` and
 `window.jodooRuntime` are the only channels between layers. The SDK has no DOM,
 rendering or composition: `runtime/index.js` injects `DOMParser` into
@@ -281,9 +282,12 @@ layout from the IR, and `Modifier.evaluate` applies record-aware `invisible` /
 `readonly` / `required` modifiers before rendering and on every field change.
 `runtime.ViewBuilder` mounts `search`, `list`, `form`, `kanban`, `graph`,
 `pivot`, `calendar` and `dashboard` components with a `renderToken` guard;
-`runtime.widgets` supplies field widgets; `ViewComponent` centralizes domain,
-aggregates, object buttons and CSV export. Form edits go through `RecordProxy`
-with dirty tracking, `save()` delegation to `RPCClient.callKw`, and
+`runtime.fields` supplies the default field component per field type
+(`field_components` category, `runtime.fieldComponentRegistry`), `runtime.widgets`
+supplies forced widget overrides keyed by arch `widget` names (`fields` category,
+`runtime.widgetRegistry`) and the formatter registry; `ViewComponent` centralizes
+domain, aggregates, object buttons and CSV export. Form edits go through
+`RecordProxy` with dirty tracking, `save()` delegation to `RPCClient.callKw`, and
 `OnchangeManager` calling `/web/dataset/onchange` for model method chains and
 computed-field diffs, while `DisplayNames` resolves relational labels through
 `name_get`.
@@ -313,10 +317,170 @@ action manager, module loader and patching, search view semantics, shell
 services, runtime components/registries/widgets/MenuTree/bridge, WebAssembly
 kernel, and browser asset contracts.
 
-**Boundaries**: QWeb directives are limited to `t-if`, `t-foreach` and `t-as`;
-there is no Vue/OWL runtime, WebSocket bus, or runtime source compilation.
-Modifier evaluation is client-side only; onchange evaluation is server-side
-through `OnchangeService` with three-layer ACL filtering.
+**Boundaries**: the template renderer supports `t-name`, `t-esc`, `t-out`,
+`t-if`, `t-elif`, `t-else`, `t-foreach`, `t-as`, `t-key`, `t-set`, `t-value`,
+`t-call` and `t-att-*` attributes (plus DOM slots `data-slot` and patch regions
+`data-region`); there is no Vue/OWL runtime, WebSocket bus, or runtime source
+compilation. Modifier evaluation is client-side only; onchange evaluation is
+server-side through `OnchangeService` with three-layer ACL filtering.
+
+### Component composition and template files (mandatory)
+
+Every UI component MUST be built from composed lower-level components and MUST
+render from an external template file:
+
+1. **Composition over duplication.**
+   - A high-level component (view, control panel, shell chrome, form section,
+     chatter) owns layout and orchestration only; it MUST compose lower-level
+     components (field components, search view, cog, child panels, mail
+     components) instead of re-implementing or copy-pasting their markup and logic.
+   - Parent templates declare child hosts as `<div data-slot="name"></div>`;
+     the parent registers children with `this.add(child, "name")` and
+     `Component.mountInto` / `mountChildren` mounts each child into its slot.
+     `Component.patchHtml` MUST preserve live `[data-slot]` hosts across
+     re-renders.
+   - Children receive inputs through `props` and `env` (services, registries)
+     and MUST be independently mountable; they MUST NOT query parent DOM or the
+     global `document`. Communication uses props callbacks, env services, or the
+     event bus (`this.emit` / `this.on`).
+   - A component used in two places MUST exist once as a reusable child component
+     (or shared `t-call` partial), never duplicated. Inheritance is reserved for
+     registry class contracts (views, field components, widgets, kanban board
+     renderers); structural reuse uses composition.
+
+2. **Template files.**
+   - Every component with DOM output MUST declare `static get template()`
+     referencing a `<t t-name="...">` template and MUST keep its markup in
+     `addons/web/static/src/xml/*.xml` (web components, `web.<Component>`) or
+     `addons/<name>/static/src/xml/*.xml` (addon components,
+     `<addon>.<Component>`). Template files are declared in manifest `[assets]`
+     (or legacy `data/assets.xml`) and registered into `runtime.templates` via
+     `runtime.registerTemplates` before component scripts execute.
+   - Components MUST NOT build their structural markup with JS string
+     concatenation, template literals or `innerHTML`; `Component.html()` MUST
+     render the declared template through `runtime.renderTemplate`. JS provides
+     data, getters and helper fragments returned as `runtime.markSafe(...)` for
+     `t-out`; untrusted values are escaped with `t-esc`, `t-att-*` or
+     `escapeHtml`. Inline `style`, `eval(` and `new Function` are forbidden by CSP.
+
+3. **Template composition and extension.**
+   - Split reusable markup into named partials invoked with `t-call` and
+     parameterised with `<t t-set="name" t-value="..."/>` children; mark
+     in-place patch blocks with `data-region="name"`. Keep template names and
+     slot names stable because addons extend through them.
+   - Extension points: (a) register a same-named `<t t-name="...">` template to
+     override its markup (later-loaded addon templates replace the registration
+     through `runtime.registerTemplates`), or subclass the component and
+     override only `static get template()` to point at a new template; (b)
+     insert or replace a child component through a `data-slot` host and
+     `Component.add(child, "slot")`; (c) patch behaviour on the class prototype
+     with `odoo.patch(Class.prototype, ...)`. Never fork an entire template or
+     component to change one region.
+
+```xml
+<!-- addons/my_addon/static/src/xml/card.xml -->
+<templates>
+  <t t-name="my_addon.Card">
+    <section class="o_card"><header data-slot="header"></header>
+      <t t-call="my_addon.CardBody"><t t-set="label" t-value="title"/></t>
+    </section>
+  </t>
+  <t t-name="my_addon.CardBody"><p t-esc="label"/></t>
+</templates>
+```
+
+```js
+class Card extends runtime.Component {
+  static get template() { return "my_addon.Card"; }
+  constructor(props, env) { super(props, env); this.title = props.title || ""; }
+  onMounted() { this.add(new CardHeader(this.props, this.env), "header"); }
+}
+```
+
+Current migration debt: views, field components and widgets already render from
+template files; `runtime/shell.js` (`ShellOutlet`), `runtime/chrome.js`
+(`AppsGrid`, `MenuNav`, `TabBar`, `ViewSwitcher`), `runtime/cog.js` and
+`addons/mail/static/src/js/mail_components.js` (`MailChatter`, `MailActivities`,
+`MailDiscuss`) still produce markup inside JS `html()` methods and MUST be
+migrated to template files and child-component composition when touched.
+
+### Field component and widget development convention
+
+Field rendering uses two registries with different purposes, files and precedence:
+
+| Concept | Registry / API | File | Key | Meaning |
+| :--- | :--- | :--- | :--- | :--- |
+| Field component | `runtime.fieldComponentRegistry` (`field_components`) / `runtime.fields.register(type, Class)` | `addons/web/static/runtime/fields.js` | field `type` (`char`, `text`, `html`, `boolean`, `selection`, `integer`, `float`, `date`, `datetime`, `many2one`, `one2many`, `many2many`, `monetary`, `geometry`) | Default behaviour and appearance of a field type |
+| Widget | `runtime.widgetRegistry` (`fields`) / `runtime.widgets.registerWidget(name, Class)` | `addons/web/static/runtime/widgets.js` | arch `widget="..."` name (`boolean_toggle`, `priority`, `color`, `many2many_tags`, `monetary`, `percentage`, `email`, `phone`, `url`, `image`) | Forced override of the field component's behaviour and appearance |
+
+Resolution order is fixed in `runtime.widgets.get(meta)`: explicit widget
+override (`meta.widget` or arch `widget`) -> default field component for
+`meta.type` (`runtime.fields.get(type)`) -> legacy plain-object widget entry ->
+`runtime.fields.defaultComponent(type)` (`char` fallback). `runtime.widgets.html`,
+`read`, `write` and `component` all resolve through `get`; `runtime.fields.*`
+never consults widget overrides. `geometry` is registered as a default field
+component from `runtime/map-view.js` (`FieldGeometry extends runtime.FieldComponent`).
+
+File ownership and load order:
+
+- Default field components, the `FieldComponent` base class and the `runtime.fields`
+  API live in `addons/web/static/runtime/fields.js`; the widget override classes,
+  `registerWidget` and the `formatters` registry (22 keys) live in
+  `addons/web/static/runtime/widgets.js`.
+- `widgets.js` consumes `runtime.fieldClasses` and `runtime.fields`, so
+  `fields.js` MUST load before `widgets.js`: keep `static/runtime/fields.js`
+  immediately before `static/runtime/widgets.js` in `manifest.toml`,
+  `static/index.html`, `test/js/helpers.js`, `test/js/dom-harness.js`, and declare
+  `data-deps="component,runtime.registry,runtime.fields"` on the
+  `runtime.widgets` module in `data/assets.xml`.
+
+Component class contract:
+
+- Extend `runtime.FieldComponent` (or an existing default component) and declare a
+  QWeb template through `static get template()`. Templates are named `web.<Component>`
+  and declared in `addons/web/static/src/xml/web_views.xml`; the template object is
+  mounted as a slot host by the view. Widget overrides normally subclass the matching
+  default component and change only the template or behaviour (`boolean_toggle` ->
+  `FieldBoolean`, `priority`/`color` -> `FieldInteger`, `percentage` -> `FieldFloat`,
+  `email`/`phone`/`url`/`image` -> `FieldChar`, `many2many_tags` -> `FieldMany2many`,
+  `monetary` -> `FieldMonetary`).
+- Declare `static read(el)` returning the typed record value: `el.checked` for
+  boolean, `Number(el.value)` or `null` when empty for integer/float/monetary,
+  `parseIds(el.value)` for x2many, `Number(el.value)` or `null` for many2one ids.
+  Provide `static write(el, value, meta)` when the DOM control needs a non-default
+  write strategy; `FieldBinder` reads and writes records through these methods.
+- `mountInto(container)` is called by the view; override `afterRender()` and
+  `syncFromRecord()` to derive DOM state (classes, hidden inputs, link targets,
+  stars, chips) and `updateProps(next)` for reactive changes. Components must not
+  hold cross-instance state or query the global `document`.
+- Template scope exposes getters `name`, `meta`, `options`, `record`, `value`,
+  `readonly`, `required`, `placeholder`, `label`, `action`, `widget` and helpers
+  `labelText()`, `textValue()`, plus component-specific helpers (`checkedAttr`,
+  `optionsHtml`, `dateValue`, `hiddenValue`, `rows()`, `imageSrc`, `safeHref`).
+- Rendering safety: escape every dynamic value through `escapeHtml` / `t-esc`;
+  `t-out` emits trusted markup only when wrapped by `runtime.markSafe()`. Links must
+  pass `safeHttpUrl`, image sources must pass `safeImageUrl`, and selection options
+  must use `selectionOptions` (accepts flat lists and `[code, label]` pairs). Inline
+  `style` attributes, `eval(` and `new Function` are forbidden by CSP.
+
+Registration and extension:
+
+- Register default field components with `runtime.fields.register(type, Class,
+  options?)` (alias `window.jodooBridge.registerFieldComponent`, forced registry
+  `sdk.registry.category("field_components")`); register widget overrides with
+  `runtime.widgets.registerWidget(name, Class, options?)` (legacy alias
+  `runtime.widgets.register` / `register("widget", ...)` / `window.jodooBridge.registerWidget`,
+  canonical category `sdk.registry.category("fields")`). Never write a widget override
+  into `fields.js` or a default field component into the `fields` widget category.
+- Extend an existing class with `odoo.patch(Class.prototype, { ... })` and change
+  behaviour through `this._super(...)`; replace appearance by subclassing the class
+  and registering a new widget name.
+- Relevant verification: registry mapping and template resolution in
+  `test/js/runtime.test.js`, arch `widget` precedence and interactions (priority,
+  color, many2many_tags, percentage, email, x2many edit) in
+  `test/js/composition.test.js`, component-free sandbox compatibility in
+  `test/js/app-contract.test.js`, and asset order/module dependencies in
+  `test/jodoo/core/bdd/WebClientBddTest.java`.
 
 ## 8. Odoo-style `define` and `patch`
 
@@ -352,24 +516,24 @@ the semantic SDK, with no build step and no dynamic code generation:
 | `web.app` | `window.jodoo` facade |
 | `web.bus`, `web.rpc`, `web.session`, `web.actions` | SDK singletons |
 | `web.registry` | `sdk.registry` (`field`, `renderer`, `action`) |
-| `web.fields`, `web.renderers` | `runtime.widgets` and `runtime.viewRegistry` |
+| `web.fields`, `web.renderers` | `runtime.widgets` (widget overrides, formatters and legacy field-component registration) and `runtime.viewRegistry`; default field components are exported by `runtime.fields` and `runtime.fieldClasses` |
 | `web.onchange` | `sdk.OnchangeManager` |
 | `web.runtime` | `window.jodooRuntime` |
 | `web.shell` | `{ services, shell, theme, palette, drawer }` |
 | `web.wasm` | `sdk.wasmDomain` WebAssembly kernel wrapper |
 | `web.core` | `{ bus, client, session, actions, registry }` |
 
-Field widgets and view renderers are plain objects with methods (`html`,
-`read`, `render`), so addon scripts can extend them without replacing the
-registry entry:
+Field components and view renderers are classes (field components extend
+`runtime.FieldComponent`; see §7 "Field component and widget development
+convention"), so addon scripts extend behaviour by patching the class prototype
+without replacing the registry entry:
 
 ```js
-odoo.define("project.field_patch", ["web.fields"], function (fields) {
-  const char = fields.get("char");
-  odoo.patch(char, {
-    html(name, meta, value, ro) {
-      const out = this._super(name, meta, value, ro);
-      return out + ' data-todo="1"';
+odoo.define("project.field_patch", ["web.runtime"], function (runtime) {
+  odoo.patch(runtime.fieldClasses.FieldChar.prototype, {
+    labelText() {
+      const base = this._super();
+      return base ? base + " (custom)" : base;
     }
   });
 });
@@ -541,7 +705,8 @@ sets the current app from that descriptor, then `MenuTree.firstActionableItem` r
 app's first action, matching Odoo's `menuService.getCurrentApp()` / app selection.
 `ModelIntrospector.fieldsGet` exposes `selection`, `default`, `comodel`, `inverse`, and
 `related` so browser widgets render complete options and new forms preselect field defaults;
-`runtime/widgets.js` accepts both flat selection value lists and `[code, label]` pairs.
+`runtime/fields.js` accepts both flat selection value lists and `[code, label]`
+pairs (`selectionOptions`).
 
 **`apps/web-client` absorption**: `runtime/shell.js` defines
 `SHELL_SURFACES` and `CORE_SHELL_SURFACES`, an ordered `shellSurfaceRegistry`
@@ -597,14 +762,17 @@ view render tokens and `/web/dataset/onchange` stale-response protection.
 child hosts. `runtime/chrome.js` composes `AppsGrid`, `MenuNav`, `TabBar` and
 `ViewSwitcher` as child components under `ShellChrome`, so `app.js` no longer
 renders shell chrome with `innerHTML` or rebinds tab and switcher listeners.
-`runtime/widgets.js` accepts `options.action` so form controls declare their
-`data-action` natively instead of relying on regex patching in `FormView`.
+`runtime/fields.js` accepts `options.action` in `componentProps` so form controls
+declare their `data-action` natively instead of relying on regex patching in
+`FormView`.
 
 **Declarative automatic reactivity and two-way field binding**: `sdk/reactive.js` supplies a DOM-free reactive core (`key`, `track`, `trigger`, `effect`, `computed`, `batch`, `untrack`, `toRaw`, `reactive`, `flush`). Dependencies are collected per-key during effect execution, automatically unsubscribed on every re-run and on disposal, and flushed in bounded microtask rounds so cascading `computed` values settle together without infinite loops. `RecordProxy` and `Store` expose field-level reactive keys (`get` tracks, `set`/`setSilent`/`patch`/`discard` trigger), so effects depend only on the fields they actually read. `runtime/component.js` adds `useState`, `useComputed`, `effect` and an automatic render effect (opt out with `static get autoRender() { return false; }`); all effects are disposed on `unmount`. `sdk/orm.js` `RecordProxy.subscribe(listener)` emits
 `(record, field)` on `set`, `setSilent`, `discard` and `read`, while
 `registerOnchange` keeps its narrower server-onchange semantics (no recursion
-from `setSilent`). `runtime/widgets.js` adds `write(el, value, meta)` alongside
-`read` (handling checkboxes, x2many JSON hidden inputs and scalar controls).
+from `setSilent`). `runtime/widgets.js` exposes `write(el, value, meta)` alongside `read`, resolving the
+effective field component (widget override or type default) and delegating to its
+`static read` / `static write`, with checkbox, x2many JSON hidden input and scalar
+control fallbacks.
 `runtime/binding.js` `FieldBinder` binds a form root to its `RecordProxy` with declarative effects: `input`/`change` events write DOM values into the record (with array-equality guards), one reactive effect keeps all `[name]` controls in sync, and `data-bind-text`, `data-bind-visible`, `data-bind-hidden`, `data-bind-value` and `data-bind-attr` attributes bind Odoo expression ASTs against reactive record fields. `FormView` installs one `FieldBinder` per mounted record, rebinds after re-renders, drives `invisible`/`readonly`/`required` modifiers through a single reactive effect (`bindModifiers`) with no manual `refreshModifiers()` orchestration, and disposes everything on unmount. Because `FormView` opts out of whole-form auto render, fine-grained DOM updates preserve node identity and input focus.
 The three-layer boundary is strict: `sdk` never touches `document`, `DOMParser`,
 `localStorage` or `sessionStorage`; `runtime` owns every DOM component, the OWS

@@ -1,0 +1,26 @@
+# Mail addon chatter, activity and discuss components: a mail.thread discuss
+# channel model, component views/actions/menus/assets and web dispatch for
+# posting channel messages and scheduling/completing activities.
+
+Feature: Mail chatter, activity and discuss components
+
+  Scenario: The mail addon installs its chatter, activity and discuss views and assets and withdraws the channel model
+    Given the mail addon package is registered with its channel model and assets
+    When ModuleManager installs it and then uninstalls it
+    Then mail.channel inherits mail.thread while installed and its messages post to mail.message
+    And the chatter, activity and discuss views, actions, menus and declared assets are live while installed
+    And uninstalling withdraws mail.channel and its rows
+
+  Scenario: Discuss messages and scheduled activities dispatch through the web client
+    Given the installed mail addon and a discuss channel created through call_kw
+    When I post a channel message and schedule then complete an activity through the web client
+    Then the posted mail.message is linked to the channel with its body and subtype
+    And the scheduled mail.activity is linked to the channel and its done state persists
+    And the chatter, discuss and activity JavaScript and CSS assets are served while tests return 404
+
+  Scenario: Form views of mail.thread models embed chatter and schedule activities
+    Given the installed mail addon and a mail.thread record whose form advertises chatter
+    When I open the record form and schedule an activity from the embedded chatter
+    Then the form embeds the mail.chatter component instead of legacy chatter markup
+    And the embedded chatter renders sanitized messages, followers and planned activities
+    And scheduling calls activity_schedule for that record and closes the schedule form

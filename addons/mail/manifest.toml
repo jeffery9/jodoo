@@ -10,9 +10,15 @@ application = false
 installable = true
 sequence = 200
 auto_install = false
-depends = ["base"]
-data = ["data/mail_models.xml"]
+depends = ["base", "web"]
+data = ["data/mail_models.xml", "views/mail_views.xml"]
 code = ["jodoo.addons.mail.models.MailModels"]
+[assets]
+"web.assets_backend" = [
+    "static/src/css/mail_components.css",
+    "static/src/js/mail_components.js",
+]
 [tests]
-java = ["tests/java/jodoo/addons/mail/InboundMessagesBddTest.java", "tests/java/jodoo/addons/mail/MailThreadBddTest.java"]
-features = ["tests/features/inbound_messages.feature"]
+java = ["tests/java/jodoo/addons/mail/InboundMessagesBddTest.java", "tests/java/jodoo/addons/mail/MailComponentsBddTest.java", "tests/java/jodoo/addons/mail/MailThreadBddTest.java"]
+js = ["tests/js/mail_components.test.js"]
+features = ["tests/features/inbound_messages.feature", "tests/features/mail_components.feature"]
