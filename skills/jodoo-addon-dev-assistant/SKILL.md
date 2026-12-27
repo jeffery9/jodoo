@@ -1,6 +1,6 @@
 ---
 name: jodoo-addon-dev-assistant
-description: This skill should be used when developing, extending, or reviewing Odoo-style addons for the pure-JDK jodoo runtime, including manifest.toml declarations, addon-owned BDD features and Java/JS tests declared under [tests], compiled Java AddonCode models/methods/controllers, _inherit-style incremental model extensions, declared MODEL/RECORD method kinds, module lifecycle and on-demand enablement, three-layer ACL, addon XML/CSV/static assets, webclient SDK and Odoo-style define/patch, and TDD verification. Use for requests such as "create a jodoo addon", "add a Java model method or controller route", "add addon BDD feature or tests", "declare [tests] in addon manifest", "override CRUD in an addon", "extend a model owned by another addon", "declare a model-level or record-level method", "enable or uninstall an addon on demand", "implement an Odoo-style patch in the webclient", "撰写 jodoo addon", "在 addon 重载 crud", "在 addon 增量扩展模型", "声明 model 方法或 record 方法", or "实现 odoo define patch".
+description: This skill should be used when developing, extending, or reviewing Odoo-style addons for the pure-JDK jodoo runtime, including manifest.toml declarations, addon-owned BDD features and Java/JS tests declared under [tests], compiled Java AddonCode models/methods/controllers, _inherit-style incremental model extensions, declared MODEL/RECORD method kinds, module lifecycle and on-demand enablement, three-layer ACL, addon XML/CSV/static assets, webclient SDK and Odoo-style define/patch, TDD verification, and encouraged formal invariant proof practice. Use for requests such as "create a jodoo addon", "add a Java model method or controller route", "add addon BDD feature or tests", "declare [tests] in addon manifest", "prove an addon invariant", "override CRUD in an addon", "extend a model owned by another addon", "declare a model-level or record-level method", "enable or uninstall an addon on demand", "implement an Odoo-style patch in the webclient", "撰写 jodoo addon", "在 addon 重载 crud", "在 addon 增量扩展模型", "声明 model 方法或 record 方法", or "实现 odoo define patch".
 agent_created: true
 ---
 
@@ -15,6 +15,8 @@ Activate this skill for any work on `jodoo/addons/*` or the addon/webclient cont
 - Defining models, typed fields, CRUD overrides, view button actions, or business methods in compiled Java.
 - Adding, moving, or reviewing addon-owned BDD features, Java tests, JS tests, or `manifest.toml`
   `[tests]` declarations.
+- Reasoning about or proving safety-critical addon invariants (ACL, lifecycle, state machines,
+  idempotency, concurrency).
 - Extending a model owned by the core or another addon (`_inherit`-style delta) or declaring a
   method's dispatch kind (`MODEL` / `RECORD`).
 - Declaring HTTP controller routes in Java and calling them from browser components.
@@ -77,6 +79,34 @@ Ownership rules:
    `extensions()`, that addon owns the feature and tests describing the delta. Do not add them to
    the target model's addon or the core test tree.
 
+## Formal Proof Practice (Encouraged)
+
+Practicing formal reasoning and proof is **encouraged** for safety-critical addon behavior — ACL
+and record-rule boundaries, workflow state machines, lifecycle/uninstall withdrawal, idempotency,
+atomic generation publishing, persistence invariants, and concurrency/lease protocols. It
+complements Gherkin and Java tests; it never replaces them.
+
+1. **State invariants precisely**: name each invariant, define its scope (entities, state
+   variables), assumptions, and one-sentence formal proposition (for example "only an authorized
+   active assignment grants unit access"). Keep the statement independent of implementation
+   trivia so it can be checked against both model and code.
+2. **Build a small proof when it pays off**: follow the existing repository precedent in
+   `artifacts/invariants.yaml`, `artifacts/lakefile.lean`, `artifacts/lean-*.lean`, and
+   `artifacts/lean-*.md` (pure model, pinned toolchain). Prefer a minimal pure model over
+   re-implementing production Java. For addon work, place new proof artifacts alongside the
+   existing `artifacts/` convention and keep them out of the runtime classpath.
+3. **Be honest about the boundary**: state assumptions explicitly, list out-of-scope properties
+   (for example liveness, interleavings, or production conformance) as unverified, and do not
+   claim a model proof proves the Java implementation. Proven theorems still require matching
+   BDD scenarios and Java tests on the production path.
+4. **No fake proofs**: never use `sorry`, `admit`, `unsafe`, or custom axioms to make a proof
+   close; audit `#print axioms` and report the actual build command and exit status. If the proof
+   toolchain is unavailable or a check was not run, mark it unverified instead of claiming it.
+5. **Zero runtime dependency impact**: proof tooling stays in isolated verification artifacts and
+   never adds a Java/JS dependency, Python source, or build-time requirement to the addon runtime.
+   If a formal model exposes an ambiguity or counterexample, fix the invariant/specification or
+   implementation before proceeding.
+
 ## Non-Negotiable Gates
 
 1. **Pure JDK 17, zero dependencies**: no Python in `src/`, `addons/`, or `host/`; no third-party
@@ -132,6 +162,7 @@ Ownership rules:
 | :--- | :--- |
 | Starting any addon task | `references/addon-layout.md` |
 | Adding/moving addon BDD features, Java/JS tests, or `[tests]` declarations | `references/addon-layout.md` and `references/tdd-and-gates.md` |
+| Hardening safety-critical addon invariants with formal reasoning/proof | "Formal Proof Practice (Encouraged)" above and `artifacts/invariants.yaml`, `artifacts/lean-*.md` |
 | Writing Java models, methods, CRUD overrides, hooks, controllers, ACL | `references/java-business-logic.md` |
 | Extending a foreign model with `extensions()`, or declaring `MODEL` / `RECORD` kinds | `docs/ADDON-EXTENSION.md` and `addons/extension_demo/` |
 | Working on `addons/web`, SDK modules, `define`/`patch`, or backend web routes | `references/webclient-and-sdk.md` |
@@ -151,7 +182,8 @@ Classify placement → Write addon Gherkin + BDD (red) → Implement addon core 
    modification; avoid introducing a second declaration source for the same model. Decide
    ownership first: a model the addon owns is declared with `models()`, a model owned by the core
    or another addon is extended in place with `extensions()`. Decide which addon owns the
-   behavior's feature and tests; they follow the owning addon.
+   behavior's feature and tests; they follow the owning addon. Identify any safety-critical
+   invariant and, when useful, sketch or check a small formal proof alongside the scenario.
 2. **Write the failing scenario**: add a scenario to the owning addon's
    `addons/<name>/tests/features/<slug>.feature` and the 1:1 `@Test` to
    `addons/<name>/tests/java/jodoo/addons/<name>/<Name>BddTest.java`, asserting observable behavior
@@ -217,5 +249,7 @@ target directory and refuses to overwrite an existing addon.
       recordset, no `self` field reads on `MODEL`) across every entry point the addon exposes.
 - [ ] ACL CSV, XML, and JS assets parse cleanly; browser assets stay CSP-safe and self-contained.
 - [ ] 1:1 Gherkin scenario and BDD `@Test` added; `./run-tests.sh` passes with zero failures.
+- [ ] Safety-critical invariants (if applicable) have a precise statement, documented
+      assumptions/out-of-scope boundary, and an honest proof or proof attempt record.
 - [ ] Documentation and counts synchronized; static checks and any claimed runtime smoke test
       were actually executed; work committed in logical English Conventional Commits.

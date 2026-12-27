@@ -56,6 +56,13 @@ Stop the background server and remove the temporary store afterwards. Report exa
 checks ran and their results; never upgrade a static check or an unexecuted smoke test into a
 runtime claim.
 
+For safety-critical invariants (ACL boundaries, workflow state machines, lifecycle withdrawal,
+idempotency, concurrency/lease protocols), formal proof practice is encouraged alongside BDD/TDD:
+state the invariant and assumptions precisely, keep any pure proof model under `artifacts/` using
+the existing Lean/Lake precedent, report the actual build/axiom audit results, and list out-of-scope
+or unverified properties. Model proofs do not prove production Java conformance and never replace
+`./run-tests.sh`; never introduce a runtime dependency for proof tooling.
+
 ## Documentation Synchronization
 
 Update these files whenever behavior or counts change:
