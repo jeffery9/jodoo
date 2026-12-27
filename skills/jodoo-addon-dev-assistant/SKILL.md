@@ -164,7 +164,7 @@ complements Gherkin and Java tests; it never replaces them.
 | Adding/moving addon BDD features, Java/JS tests, or `[tests]` declarations | `references/addon-layout.md` and `references/tdd-and-gates.md` |
 | Hardening safety-critical addon invariants with formal reasoning/proof | "Formal Proof Practice (Encouraged)" above and `artifacts/invariants.yaml`, `artifacts/lean-*.md` |
 | Writing Java models, methods, CRUD overrides, hooks, controllers, ACL | `references/java-business-logic.md` |
-| Extending a foreign model with `extensions()`, or declaring `MODEL` / `RECORD` kinds | `docs/ADDON-EXTENSION.md` and `addons/extension_demo/` |
+| Extending a foreign model with `extensions()`, or declaring `MODEL` / `RECORD` kinds | `docs/ADDON-EXTENSION.md` and `test/fixtures/addons/extension_demo/` |
 | Working on `addons/web`, SDK modules, `define`/`patch`, or backend web routes | `references/webclient-and-sdk.md` |
 | Writing scenarios, running gates, updating docs, committing | `references/tdd-and-gates.md` |
 

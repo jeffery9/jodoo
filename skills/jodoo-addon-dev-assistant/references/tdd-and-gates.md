@@ -14,7 +14,7 @@ Mirror production subsystems under `test/jodoo/core/<subsystem>/` for core unit 
 
 Current baseline: 60 core + 5 addon-owned `.feature` files, 66 core `*BddTest` classes plus 7
 addon-owned Java test classes, 632 core BDD `@Test` cases, 198 production sources under `src/`
-plus 23 production sources under `addons/`, **1020 PASS / 0 FAIL** Java cases and **152 PASS / 0
+plus 22 production sources under `addons/`, **1020 PASS / 0 FAIL** Java cases and **152 PASS / 0
 FAIL** JavaScript tests in `./run-tests.sh`. Recompute these counts with:
 
 ```bash

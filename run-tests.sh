@@ -14,6 +14,11 @@ if [ -d addons ]; then
     mkdir -p "../out/addons/$(dirname "$f")"; cp "$f" "../out/addons/$f";
   done)
 fi
+if [ -d test/fixtures/addons ]; then
+  (cd test/fixtures/addons && find . -type f -print | while IFS= read -r f; do
+    mkdir -p "../../../out/addons/$(dirname "$f")"; cp "$f" "../../../out/addons/$f";
+  done)
+fi
 java -cp out jodoo.host.WasmBuild
 java -cp out jodoo.host.EsmBuild
 javac -d out-test -cp out $(find test -name '*.java')
