@@ -200,7 +200,10 @@ Classify placement → Write addon Gherkin + BDD (red) → Implement addon core 
      `call.invokeSuper(args)` and forward controller actions through `env.invoke(...)`.
    - Add views/actions/menus in `views/*.xml`, initialization data in `data/*.xml`, demo data in
      `data/*_demo.xml`, ACL in `security/ir.model.access.csv` (no UTF-8 BOM), and browser assets
-     under `static/`.
+     under `static/`. Declare XML in `data` and CSS/JS bundles in `[assets]`; for high-UX flows,
+     add a `js_class` kanban board and an `ir.actions.client` component registered through
+     `window.jodooComponents.register(tag, { mount })`, with dedicated CSS tokens and a
+     `[tests] js` test (see `references/webclient-and-sdk.md`, "Addon Browser Components").
    - Keep tests under `tests/java/`, `tests/js/`, and `tests/features/`; never under `static/`.
    - Copy new addon Java and resources into `out/` using the existing build scripts so classpath
      discovery and `Class.forName` work identically in tests and at runtime.

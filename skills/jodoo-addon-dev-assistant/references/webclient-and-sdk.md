@@ -170,3 +170,28 @@ such as `"web.assets_backend"`; `loadAssets` appends them in module install orde
 `window.jodooComponents.register(tag, { mount })` and are dispatched by `ir.actions.client`
 with `action.tag`. Use `window.jodoo.dataset` / `window.jodoo.controller` for ACL-enforced
 backend calls, and always escape dynamic values with `window.jodoo.escapeHtml`.
+
+A complete addon UX surface declares both sides in the package:
+
+- **Views, actions and menus**: list primary views in `views/<name>_views.xml` and list the
+  file in `manifest.toml` `data`; declare window actions with valid `view_mode` values, a
+  nested `ir.ui.menu` tree using `.action_*` / `.menu_*` refs, and an `ir.actions.client`
+  record whose `tag` matches the component registry tag and whose `res_model` exists.
+- **Kanban board renderer**: put `<kanban js_class="<board_key>" default_group_by="...">`
+  in the kanban arch, subclass `runtime.KanbanView`, override `cardDecoration(record)` to
+  append metadata badges from `this.fields` / `this.formatValue`, and register the subclass
+  with `sdk.registry.category("views").add("<board_key>", {type: "kanban", Controller, props})`.
+- **Client action component**: subclass `runtime.Component` with escaped fragment `html()`,
+  `data-action` handlers in `onAction`, and `mount(container, payload, jodoo)` receiving
+  `window.jodoo`; use `dataset.callKw(model, method, args, kwargs)` for model methods,
+  `dataset.loadViews` / `dataset.searchRead` / `dataset.readGroup` for view data,
+  `names.load` for display names, `jodoo.openForm` / `jodoo.ui.openView` for navigation, and
+  `jodoo.notify` for feedback. Declare model-level methods with `MethodKind.MODEL` so
+  `callKw` passes the argument list directly; record-level methods take `[[id], ...args]`.
+- **Dedicated styles**: keep a `static/src/css/<name>.css` using `web` theme tokens
+  (`--surface`, `--border`, `--odoo-purple`, `--warn/--ok/--error`); never add inline styles,
+  `<script>`, external URLs, `innerHTML`, `eval(` or `new Function`.
+- **Tests and gates**: add `[tests] js = ["tests/js/<name>.test.js"]` alongside Java BDD
+  tests, cover manifest/data/assets plus rendering, escaping and backend dispatch, and run
+  `verify_addon.sh` (it validates `[assets]` files and multi-line TOML arrays) plus
+  `node --check` and `./run-tests.sh`.
