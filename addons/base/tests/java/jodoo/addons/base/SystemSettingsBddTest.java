@@ -98,13 +98,19 @@ public class SystemSettingsBddTest {
 
     private static String viewPrefix(String model) {
         return switch (model) {
-            case "res.config.settings" -> "view_res_config_settings";
+            case "res.config.settings" -> "res_config_settings_view";
             case "report.paperformat" -> "view_report_paperformat";
             case "fetchmail.server" -> "view_fetchmail_server";
             case "ir.module.module.dependency" -> "view_ir_module_dependency";
             case "ir.module.module.exclusion" -> "view_ir_module_exclusion";
             default -> "view_" + model.replace('.', '_');
         };
+    }
+
+    private static String actionPrefix(String model) {
+        return model.equals("res.config.settings")
+                ? "action_res_config_settings"
+                : viewPrefix(model).replaceFirst("^view_", "action_");
     }
 
     @SuppressWarnings("unchecked")
@@ -185,7 +191,7 @@ public class SystemSettingsBddTest {
 
         Map<String, Integer> actionIds = new LinkedHashMap<>();
         for (String model : modelViews.keySet()) {
-            String xmlid = "base." + viewPrefix(model).replaceFirst("^view_", "action_");
+            String xmlid = "base." + actionPrefix(model);
             notNull(XmlIds.find(installed, xmlid), "missing base action xmlid: " + xmlid);
             WebApp.Response loaded = app.handle("GET", "/web/action/load", "xmlid=" + xmlid);
             eq(xmlid + " action load status", loaded.status(), 200);
@@ -278,7 +284,7 @@ public class SystemSettingsBddTest {
         isNull("base settings view withdrawn on uninstall",
                 XmlIds.find(after, "base.view_ir_ui_view_list"));
         isNull("base settings form withdrawn on uninstall",
-                XmlIds.find(after, "base.view_res_config_settings_form"));
+                XmlIds.find(after, "base.res_config_settings_view_form"));
         isNull("base settings action withdrawn on uninstall",
                 XmlIds.find(after, "base.action_ir_ui_view"));
         isNull("base settings menu withdrawn on uninstall",
@@ -377,12 +383,15 @@ public class SystemSettingsBddTest {
         isTrue(moduleListArch.contains("shortdesc") && moduleListArch.contains("auto_install"),
                 "base module list view exposes module catalog fields: " + moduleListArch);
         int settingsFormId = XmlIds.find(installed,
-                "base.view_res_config_settings_form").resId();
+                "base.res_config_settings_view_form").resId();
         String settingsFormArch = String.valueOf(ViewService.getView(installed,
                 "res.config.settings", "form", settingsFormId).get("arch"));
         for (String field : List.of("company_id", "currency_id", "lang", "tz"))
             isTrue(settingsFormArch.contains("name=\"" + field + "\""),
                     "settings form must expose field " + field);
+        for (String group : List.of("Company", "Localization"))
+            isTrue(settingsFormArch.contains("string=\"" + group + "\""),
+                    "settings form must expose " + group + " group");
 
         List<Map<String, Object>> params = searchRead(app, "ir.config_parameter",
                 "[[\"key\",\"=\",\"settings.test.key\"]]", "key,value");

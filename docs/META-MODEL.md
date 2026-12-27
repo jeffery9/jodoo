@@ -24,8 +24,9 @@ holding `ir.ui.view`, `ir.actions.act_window` and `ir.ui.menu` rows for the meta
 system settings. `data/base_views.xml` defines the `Meta Models` root menu (`base.menu_meta_model`)
 exposing `Models`, `Fields`, `Constraints` and `External Identifiers` in the navbar, while
 `data/settings_views.xml` adds the `Settings` top app (`base.menu_system_settings`, `lucide:settings`)
-with primary views, window actions and nested Applications/Technical menus for `res.config.settings`
-and the `ir.*` infrastructure models. Model declarations themselves stay in Java `baseDefs` so
+with the `res_config_settings_view_form` form (`Company` and `Localization` groups), primary views,
+window actions and nested Applications/Technical menus for `res.config.settings` and the `ir.*`
+infrastructure models. Model declarations themselves stay in Java `baseDefs` so
 `state=base`, `MetaModel.reload` and the opt-in dependency chain keep a single authority. Both
 `RpcServer.handleJsonRpc` and `WebClientProtocol.callKw` route `ir.model*` mutations through
 `MetaAdmin.handleRpc`, so editing meta-model records from the browser evolves the Registry.
