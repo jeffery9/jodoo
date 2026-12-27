@@ -1,5 +1,6 @@
 package jodoo.addons.document.models;
 
+import jodoo.addons.hr.models.HrDefs;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.Query;
 
@@ -9,31 +10,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Organization membership, document access scopes and explicit grants. */
+/** Document access scopes and explicit grants over hr organization units and assignments. */
 public final class DocumentAccessService {
     public static final List<String> SCOPES = List.of("public", "unit", "restricted", "private");
     public static final List<String> LEVELS = List.of("read", "execute");
-    public static final List<String> ROLES = List.of("member", "manager");
 
     private DocumentAccessService() {}
-
-    /** Adds a user membership to an organization unit; duplicate membership is idempotent. */
-    public static int addMember(Env env, int unitId, int userId, String role) throws Exception {
-        load(env, DocumentDefs.ORG_UNIT, unitId);
-        load(env, "res.users", userId);
-        String actualRole = role == null || role.isBlank() ? "member" : role;
-        if (!ROLES.contains(actualRole))
-            throw new IllegalArgumentException("unsupported organization role: " + actualRole);
-        List<Integer> existing = env.search(DocumentDefs.ORG_MEMBER, Query.of().domain(List.of(
-                List.of("unit_id", "=", unitId),
-                List.of("user_id", "=", userId))));
-        if (!existing.isEmpty()) return existing.get(0);
-        Map<String, Object> vals = new LinkedHashMap<>();
-        vals.put("unit_id", unitId);
-        vals.put("user_id", userId);
-        vals.put("role", actualRole);
-        return env.create(DocumentDefs.ORG_MEMBER, vals);
-    }
 
     /** Grants read or execute access to one unit or one user; only managers may grant. */
     public static int grantAccess(Env env, int documentId, int unitId, int userId, String level)
@@ -46,7 +28,7 @@ public final class DocumentAccessService {
         String actualLevel = level == null || level.isBlank() ? "read" : level;
         if (!LEVELS.contains(actualLevel))
             throw new IllegalArgumentException("unsupported access level: " + actualLevel);
-        if (unitId > 0) load(env, DocumentDefs.ORG_UNIT, unitId);
+        if (unitId > 0) load(env, HrDefs.ORG_UNIT, unitId);
         if (userId > 0) load(env, "res.users", userId);
         List<Object> conditions = new java.util.ArrayList<>();
         conditions.add(List.of("document_id", "=", documentId));
@@ -115,16 +97,29 @@ public final class DocumentAccessService {
         return canExecute(env, document, uid);
     }
 
-    /** True when the user is a member of the unit or one of its descendants. */
+    /** True when the user has an active hr employee assignment in the unit or a descendant. */
     public static boolean userInUnit(Env env, int unitId, int uid) throws Exception {
         if (unitId <= 0 || uid <= 0) return false;
         if (uid == Env.SUPERUSER_ID) return true;
-        if (env.reg.model(DocumentDefs.ORG_MEMBER) == null) return false;
-        List<Map<String, Object>> memberships = env.searchRead(DocumentDefs.ORG_MEMBER,
-                Query.of().domain(List.of(List.of("user_id", "=", uid))), List.of("unit_id"));
-        for (Map<String, Object> membership : memberships) {
-            int memberUnit = intOf(membership.get("unit_id"), 0);
-            if (memberUnit > 0 && isAncestorOrSelf(env, unitId, memberUnit)) return true;
+        if (env.reg.model(HrDefs.EMPLOYEE) == null || env.reg.model(HrDefs.ASSIGNMENT) == null)
+            return false;
+        List<Map<String, Object>> employees = env.searchRead(HrDefs.EMPLOYEE,
+                Query.of().activeTest(false).domain(List.of(
+                        List.of("user_id", "=", uid), List.of("active", "=", true))),
+                List.of("id"));
+        for (Map<String, Object> employee : employees) {
+            int employeeId = intOf(employee.get("id"), 0);
+            if (employeeId <= 0) continue;
+            List<Map<String, Object>> assignments = env.searchRead(HrDefs.ASSIGNMENT,
+                    Query.of().domain(List.of(
+                            List.of("employee_id", "=", employeeId),
+                            List.of("state", "=", "active"))),
+                    List.of("unit_id"));
+            for (Map<String, Object> assignment : assignments) {
+                int assignedUnit = intOf(assignment.get("unit_id"), 0);
+                if (assignedUnit > 0 && isAncestorOrSelf(env, unitId, assignedUnit))
+                    return true;
+            }
         }
         return false;
     }
@@ -213,8 +208,9 @@ public final class DocumentAccessService {
         Set<Integer> seen = new HashSet<>();
         for (int depth = 0; depth < 64 && current > 0 && seen.add(current); depth++) {
             if (current == ancestorId) return true;
-            List<Map<String, Object>> rows = env.searchRead(DocumentDefs.ORG_UNIT,
-                    Query.of().domain(List.of(List.of("id", "=", current))).limit(1),
+            List<Map<String, Object>> rows = env.searchRead(HrDefs.ORG_UNIT,
+                    Query.of().activeTest(false)
+                            .domain(List.of(List.of("id", "=", current))).limit(1),
                     List.of("parent_id"));
             if (rows.isEmpty()) return false;
             current = intOf(rows.get(0).get("parent_id"), 0);
@@ -225,7 +221,8 @@ public final class DocumentAccessService {
     static Map<String, Object> load(Env env, String model, int id) throws Exception {
         if (env == null) throw new IllegalArgumentException("env is required");
         List<Map<String, Object>> rows = env.searchRead(model,
-                Query.of().domain(List.of(List.of("id", "=", id))).limit(1), List.of());
+                Query.of().activeTest(false)
+                        .domain(List.of(List.of("id", "=", id))).limit(1), List.of());
         if (rows.isEmpty()) throw new IllegalArgumentException("unknown " + model + ": #" + id);
         Map<String, Object> row = new LinkedHashMap<>(rows.get(0));
         row.putIfAbsent("id", id);

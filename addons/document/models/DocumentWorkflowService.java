@@ -170,7 +170,10 @@ public final class DocumentWorkflowService {
             throw new IllegalArgumentException("too many distribution units");
         for (int unit : units) {
             if (unit <= 0) throw new IllegalArgumentException("invalid distribution unit id");
-            DocumentAccessService.load(env, DocumentDefs.ORG_UNIT, unit);
+            Map<String, Object> unitRow = DocumentAccessService.load(env,
+                    DocumentDefs.ORG_UNIT, unit);
+            if (!Values.bool(unitRow.get("active")))
+                throw new IllegalStateException("distribution unit is not active");
         }
         String today = LocalDate.now().toString();
         return env.inTransaction(() -> {

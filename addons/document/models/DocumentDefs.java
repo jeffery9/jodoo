@@ -1,5 +1,6 @@
 package jodoo.addons.document.models;
 
+import jodoo.addons.hr.models.HrDefs;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
 import jodoo.core.meta.ModelDef;
@@ -9,16 +10,16 @@ import java.util.List;
 
 /**
  * Odoo-style {@code document} addon backend: documents, immutable content
- * versions, share links, organization units, access scopes, official document
- * review/distribution workflow, audit trail and attachment links. All writes
- * go through the caller's {@link Env}.
+ * versions, share links, access scopes, official document review/distribution
+ * workflow, audit trail and attachment links. Organization units and employee
+ * memberships are owned by the {@code hr} addon. All writes go through the
+ * caller's {@link Env}.
  */
 public final class DocumentDefs {
     public static final String DOCUMENT = "document.document";
     public static final String VERSION = "document.version";
     public static final String SHARE = "document.share";
-    public static final String ORG_UNIT = "document.org.unit";
-    public static final String ORG_MEMBER = "document.org.member";
+    public static final String ORG_UNIT = HrDefs.ORG_UNIT;
     public static final String ACCESS = "document.access";
     public static final String REVIEW = "document.review";
     public static final String DISTRIBUTION = "document.distribution";
@@ -28,8 +29,8 @@ public final class DocumentDefs {
     private DocumentDefs() {}
 
     public static List<ModelDef> defs() {
-        return List.of(document(), version(), share(), orgUnit(), orgMember(),
-                access(), review(), distribution(), audit(), attachment());
+        return List.of(document(), version(), share(), access(), review(),
+                distribution(), audit(), attachment());
     }
 
     private static Object arg(Object[] args, int index) {
@@ -119,29 +120,6 @@ public final class DocumentDefs {
                 .field(FieldDef.of("revoked", FieldType.BOOLEAN).defaultValue(false).build())
                 .method("action_revoke", (c, a) -> DocumentService.revokeShare(
                         Env.of(c.env), c.ids))
-                .build();
-    }
-
-    private static ModelDef orgUnit() {
-        return ModelDef.define("document", ORG_UNIT)
-                .recName("name")
-                .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
-                .field(FieldDef.of("parent_id", FieldType.MANY2ONE)
-                        .comodel(ORG_UNIT).ondelete("set_null").build())
-                .field(FieldDef.of("active", FieldType.BOOLEAN).defaultValue(true).build())
-                .build();
-    }
-
-    private static ModelDef orgMember() {
-        return ModelDef.define("document", ORG_MEMBER)
-                .recName("role")
-                .field(FieldDef.of("unit_id", FieldType.MANY2ONE)
-                        .comodel(ORG_UNIT).required(true).ondelete("cascade").build())
-                .field(FieldDef.of("user_id", FieldType.MANY2ONE)
-                        .comodel("res.users").required(true).ondelete("cascade").build())
-                .field(FieldDef.of("role", FieldType.SELECTION)
-                        .selection("member", "manager")
-                        .required(true).defaultValue("member").build())
                 .build();
     }
 

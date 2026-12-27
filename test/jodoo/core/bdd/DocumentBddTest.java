@@ -2,6 +2,7 @@ package jodoo.core.bdd;
 
 import jodoo.addons.document.models.DocumentDefs;
 import jodoo.addons.document.models.DocumentService;
+import jodoo.addons.hr.models.HrDefs;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.ir.AttachmentService;
 import jodoo.core.meta.FieldDef;
@@ -41,6 +42,7 @@ public class DocumentBddTest {
     public void setup() throws Exception {
         List<ModelDef> defs = new ArrayList<>(Fixtures.resCompatibleModels());
         defs.addAll(DocumentDefs.defs());
+        defs.addAll(HrDefs.defs());
         mgr = RegistryPresets.withResModels(defs);
         store = new MemoryStore();
         new MetaAdmin(mgr, store, EnvRecordOps.factory(mgr, store));
@@ -58,11 +60,16 @@ public class DocumentBddTest {
                 List.of(List.of("document_id", "=", documentId))));
     }
 
-    @Test("Given the document addon package is registered; when ModuleManager installs it and then uninstalls it; then document, version, share and official workflow models and their methods are live while installed and the package declares ten access rows and owned rows are removed on uninstall")
+    @Test("Given the document addon package is registered; when ModuleManager installs it and then uninstalls it; then the package depends on hr and document, version, share and official workflow models and their methods are live while installed, document management uses hr.org.unit instead of defining its own organization units or members, and the package declares eight access rows and owned rows are removed on uninstall")
     public void addonInstallsAndWithdrawsModels() throws Exception {
         isTrue(AddonPackage.discover().contains("document"));
-        eq(AddonPackage.codeModels("document").size(), 10);
-        eq(AddonPackage.accessCsv("document").size(), 10);
+        eq(AddonPackage.codeModels("document").size(), 8);
+        eq(AddonPackage.accessCsv("document").size(), 8);
+        for (AddonPackage.AccessRow row : AddonPackage.accessCsv("document"))
+            isFalse(row.modelRef().contains("document_org"), "document must not own org unit ACL rows");
+        for (jodoo.core.module.AddonCode.ModelSpec spec : AddonPackage.codeModels("document"))
+            isFalse(spec.name().startsWith("document.org."),
+                    "document must not declare its own org unit models");
 
         RegistryManager manager = RegistryPresets.withResModels(List.of());
         Store memory = new MemoryStore();
@@ -75,6 +82,11 @@ public class DocumentBddTest {
         long before = manager.generation();
         modules.install("document");
         isTrue(manager.generation() > before, "install must publish a new generation");
+        notNull(manager.current().model(HrDefs.ORG_UNIT), "document dependency hr must be installed");
+        isTrue(manager.current().model("document.org.unit") == null,
+                "document must use hr.org.unit instead of its own unit model");
+        isTrue(manager.current().model("document.org.member") == null,
+                "document must use hr assignments instead of its own membership model");
         for (String model : List.of(DocumentDefs.DOCUMENT, DocumentDefs.VERSION, DocumentDefs.SHARE))
             notNull(manager.current().model(model));
         for (String method : List.of("add_version", "action_activate", "action_archive", "create_share"))
@@ -94,6 +106,7 @@ public class DocumentBddTest {
 
         modules.uninstall("document");
         isTrue(manager.current().model(DocumentDefs.DOCUMENT) == null);
+        notNull(manager.current().model(HrDefs.ORG_UNIT), "uninstalling document keeps its hr dependency");
         isTrue(memory.get(DocumentDefs.DOCUMENT, id) == null, "owned rows must be removed on uninstall");
     }
 

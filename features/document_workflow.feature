@@ -25,10 +25,10 @@ Feature: Official document workflow and access scope
     And the audit trail keeps both the rejection and the later approval
 
   Scenario: Publishing an approved document distributes it to the selected organization units
-    Given an approved official document and two organization units
+    Given an approved official document and two hr organization units
     When the owner publishes it to both units and then attempts invalid publications
     Then one pending distribution row per unit is created and the document becomes published with today's date
-    And republishing, publishing without units and publishing an unapproved document are rejected
+    And republishing, publishing without units, publishing to unknown or archived units and publishing an unapproved document are rejected
     And publication and each unit distribution are audited
 
   Scenario: Distribution executes through the target organization unit with audited transitions
@@ -38,11 +38,11 @@ Feature: Official document workflow and access scope
     And each transition is audited with the member actor
     And an outsider or an invalid transition is rejected without changing state
 
-  Scenario: Access scope controls document and share visibility across the organization tree
-    Given a document owned by a unit member with unit scope and descendant and sibling units
+  Scenario: Access scope controls document and share visibility across the hr organization tree
+    Given a document owned by an hr unit member with unit scope and descendant and sibling hr organization units
     When the owner changes scope, grants and revokes access and resolves a share token for several users
     Then unit scope reaches the author unit descendants but not sibling units
-    And explicit user or unit grants and restricted/private/public scopes determine read access
+    And explicit user or unit grants and restricted/private/public scopes determine read access over hr.org.unit
     And share token resolution obeys the same access checks
 
   Scenario: Basic attachment upload and share remain available and link to documents

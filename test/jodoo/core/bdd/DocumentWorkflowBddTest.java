@@ -5,6 +5,8 @@ import jodoo.addons.document.models.DocumentAuditService;
 import jodoo.addons.document.models.DocumentDefs;
 import jodoo.addons.document.models.DocumentService;
 import jodoo.addons.document.models.DocumentWorkflowService;
+import jodoo.addons.hr.models.HrDefs;
+import jodoo.addons.hr.models.HrOrgService;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.ir.AttachmentService;
 import jodoo.core.ir.AttachmentServing;
@@ -40,11 +42,14 @@ public class DocumentWorkflowBddTest {
     private Env env;
     private int companyId;
     private int groupId;
+    private int unitSeq;
+    private int employeeSeq;
 
     @Before
     public void setup() throws Exception {
         List<ModelDef> defs = new ArrayList<>(Fixtures.resCompatibleModels());
         defs.addAll(DocumentDefs.defs());
+        defs.addAll(HrDefs.defs());
         mgr = RegistryPresets.withResModels(defs);
         store = new MemoryStore();
         new MetaAdmin(mgr, store, EnvRecordOps.factory(mgr, store));
@@ -68,8 +73,15 @@ public class DocumentWorkflowBddTest {
     private int unit(String name, Integer parentId) throws Exception {
         Map<String, Object> vals = new LinkedHashMap<>();
         vals.put("name", name);
+        vals.put("code", "UNIT-" + (++unitSeq));
         if (parentId != null) vals.put("parent_id", parentId);
-        return env.create(DocumentDefs.ORG_UNIT, vals);
+        return HrOrgService.createUnit(env, vals);
+    }
+
+    private int member(int unitId, int uid, String role) throws Exception {
+        return HrOrgService.hire(env, Map.of("name", "Employee " + uid,
+                "employee_no", "EMP-" + (++employeeSeq), "user_id", uid),
+                unitId, role, "document membership");
     }
 
     private static String base64(String text) {
@@ -223,7 +235,7 @@ public class DocumentWorkflowBddTest {
         eq((int) actions.stream().filter("submitted"::equals).count(), 2);
     }
 
-    @Test("Given an approved official document and two organization units; when the owner publishes it to both units and then attempts invalid publications; then one pending distribution row per unit is created and the document becomes published with today's date, republishing, publishing without units and publishing an unapproved document are rejected, and publication and each unit distribution are audited")
+    @Test("Given an approved official document and two hr organization units; when the owner publishes it to both units and then attempts invalid publications; then one pending distribution row per unit is created and the document becomes published with today's date, republishing, publishing without units, publishing to unknown or archived units and publishing an unapproved document are rejected, and publication and each unit distribution are audited")
     public void publishDistributesToUnitsAndRejectsInvalidAttempts() throws Exception {
         int hq = unit("HQ", null);
         int deptA = unit("Dept A", hq);
@@ -247,6 +259,10 @@ public class DocumentWorkflowBddTest {
                 () -> DocumentWorkflowService.publish(as(alice), docId, List.of()));
         throwsOf(IllegalArgumentException.class,
                 () -> DocumentWorkflowService.publish(as(alice), docId, List.of(999999)));
+        int archivedUnit = unit("Archived Unit", hq);
+        HrOrgService.archiveUnit(env, archivedUnit);
+        throwsOf(IllegalStateException.class,
+                () -> DocumentWorkflowService.publish(as(alice), docId, List.of(archivedUnit)));
         eq(env.read(DocumentDefs.DOCUMENT, docId, "workflow_state"), "approved");
 
         List<Integer> distributions = DocumentWorkflowService.publish(as(alice), docId,
@@ -281,8 +297,8 @@ public class DocumentWorkflowBddTest {
         int bob = user("bob");
         int carol = user("carol");
         int dave = user("dave");
-        DocumentAccessService.addMember(env, deptA, alice, "manager");
-        DocumentAccessService.addMember(env, deptB, bob, "manager");
+        member(deptA, alice, "manager");
+        member(deptB, bob, "manager");
         int docId = draft(alice, deptA, "Executed");
         int review = DocumentWorkflowService.submitReview(as(alice), docId, List.of(carol)).get(0);
         DocumentWorkflowService.decideReview(as(carol), review, true, "ok");
@@ -326,7 +342,7 @@ public class DocumentWorkflowBddTest {
         }
     }
 
-    @Test("Given a document owned by a unit member with unit scope and descendant and sibling units; when the owner changes scope, grants and revokes access and resolves a share token for several users; then unit scope reaches the author unit descendants but not sibling units, explicit user or unit grants and restricted/private/public scopes determine read access, and share token resolution obeys the same access checks")
+    @Test("Given a document owned by an hr unit member with unit scope and descendant and sibling hr organization units; when the owner changes scope, grants and revokes access and resolves a share token for several users; then unit scope reaches the author unit descendants but not sibling units, explicit user or unit grants and restricted/private/public scopes determine read access over hr.org.unit, and share token resolution obeys the same access checks")
     public void accessScopeControlsDocumentAndShareVisibility() throws Exception {
         int hq = unit("HQ", null);
         int deptA = unit("Dept A", hq);
@@ -336,9 +352,14 @@ public class DocumentWorkflowBddTest {
         int bob = user("bob");
         int carol = user("carol");
         int dave = user("dave");
-        DocumentAccessService.addMember(env, deptA, alice, "manager");
-        DocumentAccessService.addMember(env, teamA1, bob, "member");
-        DocumentAccessService.addMember(env, deptB, carol, "member");
+        member(deptA, alice, "manager");
+        member(teamA1, bob, "member");
+        member(deptB, carol, "member");
+        isTrue(env.reg.model("document.org.unit") == null,
+                "document must not define its own org unit model");
+        isTrue(env.reg.model("document.org.member") == null,
+                "document must not define its own org membership model");
+        eq(HrOrgService.unitPath(env, teamA1), List.of("HQ", "Dept A", "Team A1"));
         int docId = draft(alice, deptA, "Scoped");
 
         isTrue(DocumentAccessService.canRead(env, docId, alice));

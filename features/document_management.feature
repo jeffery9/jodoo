@@ -7,8 +7,9 @@ Feature: Document management addon
   Scenario: Document addon installs its models, methods and access rows and withdraws them on uninstall
     Given the document addon package is registered
     When ModuleManager installs it and then uninstalls it
-    Then document, version, share and official workflow models and their methods are live while installed
-    And the package declares ten access rows and owned rows are removed on uninstall
+    Then the package depends on hr and document, version, share and official workflow models and their methods are live while installed
+    And document management uses hr.org.unit instead of defining its own organization units or members
+    And the package declares eight access rows and owned rows are removed on uninstall
 
   Scenario: Adding versions derives content metadata and preserves earlier versions
     Given a document record in a runtime with the document models
