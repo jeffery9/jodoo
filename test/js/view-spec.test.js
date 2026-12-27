@@ -12,7 +12,7 @@ function baseProps(overrides) {
   }, overrides || {});
 }
 
-test("OWCS WCR-VIEW-001 View validates the four prop requirements at setup", () => {
+test("OWS WCR-VIEW-001 View validates the four prop requirements at setup", () => {
   const h = createHarness({ deferApp: true });
   const { View } = h.sandbox.jodooRuntime;
   assert.equal(typeof View, "function");
@@ -30,7 +30,7 @@ test("OWCS WCR-VIEW-001 View validates the four prop requirements at setup", () 
   assert.equal(ok.props.resModel, "todo.task");
 });
 
-test("OWCS WCR-VIEW-002 WCR-VIEW-003 View loads in willStart and reloads only on arch, type or resModel changes", async () => {
+test("OWS WCR-VIEW-002 WCR-VIEW-003 View loads in willStart and reloads only on arch, type or resModel changes", async () => {
   const h = createHarness({ deferApp: true });
   const runtime = h.sandbox.jodooRuntime;
   const calls = [];
@@ -66,7 +66,7 @@ test("OWCS WCR-VIEW-002 WCR-VIEW-003 View loads in willStart and reloads only on
   }
 });
 
-test("OWCS WCR-VIEW-004 WCR-VIEW-005 WCR-VIEW-006 View resolves js_class descriptions, descr.props, descr.Controller and fixed WithSearch", async () => {
+test("OWS WCR-VIEW-004 WCR-VIEW-005 WCR-VIEW-006 View resolves js_class descriptions, descr.props, descr.Controller and fixed WithSearch", async () => {
   const h = createHarness({ deferApp: true });
   const sdk = h.sdk;
   const runtime = h.sandbox.jodooRuntime;
@@ -125,7 +125,7 @@ test("OWCS WCR-VIEW-004 WCR-VIEW-005 WCR-VIEW-006 View resolves js_class descrip
   unpatch();
 });
 
-test("OWCS WCR-VIEW-006 ViewBuilder mounts through the canonical View / WithSearch stack", async () => {
+test("OWS WCR-VIEW-006 ViewBuilder mounts through the canonical View / WithSearch stack", async () => {
   const h = createHarness({ handlers: require("./mocks").mockBackend() });
   await h.settle();
   h.openApp();
@@ -136,7 +136,7 @@ test("OWCS WCR-VIEW-006 ViewBuilder mounts through the canonical View / WithSear
   assert.equal(h.byId("content").querySelector(".o_with_search") !== null, true);
 });
 
-test("OWCS §13.1 view data contracts expose view_info, descriptor models, view_description and formatters", async () => {
+test("OWS §13.1 view data contracts expose view_info, descriptor models, view_description and formatters", async () => {
   const backend = require("./mocks").mockBackend();
   backend["/web/session"] = Object.assign({}, backend["/web/session"], {
     view_info: { form: {}, list: {}, search: {}, kanban: {} }

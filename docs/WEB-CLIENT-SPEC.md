@@ -1,6 +1,6 @@
 # Web Client Specification — Odoo 20.0 Compatibility Profile
 
-This document defines the normative contract of the jodoo browser web client as a 100% Odoo 20.0-compatible client. It adopts the Odoo Web Client Specification (OWCS) requirement set and normative data contracts as the conformance target, and restates the Odoo menu, view-arch, component, shell and client-layout semantics that OWCS carries in its grammar and data contracts. The current jodoo implementation does not yet meet this contract in full; every known deviation is recorded as a non-conformance in §8, never as an alternate permitted behaviour.
+This document defines the normative contract of the jodoo browser web client as a 100% Odoo 20.0-compatible client. It adopts the Odoo Web Client Specification (OWS) requirement set and normative data contracts as the conformance target, and restates the Odoo menu, view-arch, component, shell and client-layout semantics that OWS carries in its grammar and data contracts. The current jodoo implementation does not yet meet this contract in full; every known deviation is recorded as a non-conformance in §8, never as an alternate permitted behaviour.
 
 ## Preamble
 
@@ -8,10 +8,10 @@ This document defines the normative contract of the jodoo browser web client as 
 
 The target is full compatibility with the Odoo 20.0 web client for both the browser client and the backend payloads it consumes. Conformance means all of the following hold at once:
 
-1. Every OWCS requirement `WCR-MODULE-001…007`, `WCR-REGISTRY-001…008`, `WCR-PATCH-001…006`, `WCR-SERVICE-001…005`, `WCR-ENV-001`, `WCR-ACTION-001…006`, `WCR-VIEW-001…006`, `WCR-ORM-001…004`, and `WCR-EXT-001…002` is satisfied.
-2. Every Odoo 20.0 normative data contract in OWCS §13.1–§13.5 is honoured, and the declarative call-surface grammar in OWCS §12.2 is respected.
+1. Every OWS requirement `WCR-MODULE-001…007`, `WCR-REGISTRY-001…008`, `WCR-PATCH-001…006`, `WCR-SERVICE-001…005`, `WCR-ENV-001`, `WCR-ACTION-001…006`, `WCR-VIEW-001…006`, `WCR-ORM-001…004`, and `WCR-EXT-001…002` is satisfied.
+2. Every Odoo 20.0 normative data contract in OWS §13.1–§13.5 is honoured, and the declarative call-surface grammar in OWS §12.2 is respected.
 3. The `JWC-*` requirements in this document, which decompose the Odoo menu, view-arch, client-application and ancillary data contracts into testable clauses, are satisfied.
-4. The compatibility boundaries of OWCS §8.1–§8.3 hold: presentation may be replaced, the identity and extension surface may not.
+4. The compatibility boundaries of OWS §8.1–§8.3 hold: presentation may be replaced, the identity and extension surface may not.
 
 Delivery layers in the current jodoo tree (implementation mechanics, not additional contract):
 
@@ -24,19 +24,19 @@ Delivery layers in the current jodoo tree (implementation mechanics, not additio
 
 ### P2. Normative language
 
-`MUST`, `MUST NOT`, `SHOULD`, and `MAY` carry their RFC 2119/8174 meaning. `WCR-*` identifiers are OWCS requirements reproduced here as mandatory; `JWC-*` identifiers are this document's requirements derived from the Odoo 20.0 grammar and data contracts. Requirement identifiers are stable and are defined once in the sections below and indexed in §9.
+`MUST`, `MUST NOT`, `SHOULD`, and `MAY` carry their RFC 2119/8174 meaning. `WCR-*` identifiers are OWS requirements reproduced here as mandatory; `JWC-*` identifiers are this document's requirements derived from the Odoo 20.0 grammar and data contracts. Requirement identifiers are stable and are defined once in the sections below and indexed in §9.
 
 ### P3. Conformance and framework neutrality
 
-A conforming client MUST satisfy this document regardless of its internal framework. A non-OWL implementation MAY be used only when every addressing point, signature and identity relation of the OWCS runtime substrate (§2.1, §8.1) is preserved, because shipped Odoo modules address those points by identity (OWCS §8.1, §13.5 `runtime_substrate`). Visual appearance, CSS, shell chrome implementation and view rendering markup MAY differ; the surfaces listed in §8.1 MUST NOT be renamed, removed or re-identified.
+A conforming client MUST satisfy this document regardless of its internal framework. A non-OWL implementation MAY be used only when every addressing point, signature and identity relation of the OWS runtime substrate (§2.1, §8.1) is preserved, because shipped Odoo modules address those points by identity (OWS §8.1, §13.5 `runtime_substrate`). Visual appearance, CSS, shell chrome implementation and view rendering markup MAY differ; the surfaces listed in §8.1 MUST NOT be renamed, removed or re-identified.
 
 ### P4. Identity, presentation and extension mounts
 
-A conforming client MUST preserve both Odoo extension mounts (OWCS §8.2): append via `registry.add` in the canonical categories and modify via `patch` on stable, actually-rendered class identities. Removing or renaming a class that shipped modules patch breaks the modify mount and is a non-conformance. The replaceable surface is the shell: chrome, layout (including view presentation), dialog framing and theming (OWCS §13.5 `shell_surface`). The runtime substrate behind it is not replaceable: OWL component contract, registry categories, patch tool, services Resource, QWeb compiler directive whitelist, ORM plugin, and the view/field classes (OWCS §13.5 `runtime_substrate`).
+A conforming client MUST preserve both Odoo extension mounts (OWS §8.2): append via `registry.add` in the canonical categories and modify via `patch` on stable, actually-rendered class identities. Removing or renaming a class that shipped modules patch breaks the modify mount and is a non-conformance. The replaceable surface is the shell: chrome, layout (including view presentation), dialog framing and theming (OWS §13.5 `shell_surface`). The runtime substrate behind it is not replaceable: OWL component contract, registry categories, patch tool, services Resource, QWeb compiler directive whitelist, ORM plugin, and the view/field classes (OWS §13.5 `runtime_substrate`).
 
 ### P5. Data contracts are normative
 
-The payloads of OWCS §13.1–§13.4 are part of the contract, not descriptions: a client MUST read only those keys with those meanings, and a conforming backend MUST produce them. Unknown or renamed keys are non-conformances even when an implementation appears to work internally.
+The payloads of OWS §13.1–§13.4 are part of the contract, not descriptions: a client MUST read only those keys with those meanings, and a conforming backend MUST produce them. Unknown or renamed keys are non-conformances even when an implementation appears to work internally.
 
 ### P6. Specification version versus implementation status
 
@@ -65,7 +65,7 @@ The client MUST establish the Odoo module loader binding (`odoo.define` / `odoo.
 
 **WCR-MODULE-005 — cycle detection and reporting.** A module loader MUST detect dependency cycles among pending jobs and MUST report them rather than deadlocking.
 
-**WCR-MODULE-006 — `define` argument validation.** A module loader MUST reject a `define` call whose `name` is not a string, whose `deps` is not an array, or whose `factory` is not a function. The optional fourth `lazy` flag is accepted by the Odoo grammar (OWCS §12.2).
+**WCR-MODULE-006 — `define` argument validation.** A module loader MUST reject a `define` call whose `name` is not a string, whose `deps` is not an array, or whose `factory` is not a function. The optional fourth `lazy` flag is accepted by the Odoo grammar (OWS §12.2).
 
 **WCR-MODULE-007 — classified error reporting.** A module loader MUST classify load failures into the four categories `failed`, `missing`, `cycle`, and `unloaded` when reporting errors.
 
@@ -117,11 +117,11 @@ Canonical category names addressed by shipped module code (`views`, `fields`, `a
 
 **WCR-ENV-001 — `env.services` canonical entry point.** A client environment MUST expose started services through an `env.services` object, initialized to empty before service startup.
 
-**JWC-SERVICE-001 — plugin services Resource (OWCS §13.4 `plugin_service_resource`).** The client MUST implement the OWL 3 `Resource<Plugin>` named `services`: a service is a `Plugin` subclass with static `id`, static `sequence`, `setup()`, and optional `static scoped(plugin, scope)`; the `PluginManager` MUST expose `config`, `plugins`, `ready`, `getPluginById(id)`, `getPlugin(Ctor)`, `startPlugin(Ctor)`, and `startPlugins(list)`; plugins MUST start in ascending sequence order; components MUST obtain scoped instances through `usePlugin(PluginClass)`; `services.add(PluginClass)` MUST register a plugin, and `use(item)` MUST bind the added item to the caller scope's destruction; `providePlugins(list, config)` MUST create a fresh plugin scope for a subtree. A legacy service alias MUST be published in `registry.category('services')` when Odoo modules call `useService(name)`.
+**JWC-SERVICE-001 — plugin services Resource (OWS §13.4 `plugin_service_resource`).** The client MUST implement the OWL 3 `Resource<Plugin>` named `services`: a service is a `Plugin` subclass with static `id`, static `sequence`, `setup()`, and optional `static scoped(plugin, scope)`; the `PluginManager` MUST expose `config`, `plugins`, `ready`, `getPluginById(id)`, `getPlugin(Ctor)`, `startPlugin(Ctor)`, and `startPlugins(list)`; plugins MUST start in ascending sequence order; components MUST obtain scoped instances through `usePlugin(PluginClass)`; `services.add(PluginClass)` MUST register a plugin, and `use(item)` MUST bind the added item to the caller scope's destruction; `providePlugins(list, config)` MUST create a fresh plugin scope for a subtree. A legacy service alias MUST be published in `registry.category('services')` when Odoo modules call `useService(name)`.
 
-**JWC-SERVICE-002 — global event bus (OWCS §13.4 `event_bus_payload`).** The client MUST expose one stable global `EventBus` instance through `GlobalBusPlugin.bus`, with an optional configurable substitute via `useConfig('bus', instanceOf(EventBus).optional(...))`. `EnvBusBridgePlugin` MUST run at static sequence 1 and assign `env.bus = GlobalBusPlugin.bus`. `useBus(target, type, listener)` MUST subscribe on mount and unsubscribe on unmount. Event names are an open namespace; the bus contract fixes the channel and subscription lifetime, not per-event payload schema.
+**JWC-SERVICE-002 — global event bus (OWS §13.4 `event_bus_payload`).** The client MUST expose one stable global `EventBus` instance through `GlobalBusPlugin.bus`, with an optional configurable substitute via `useConfig('bus', instanceOf(EventBus).optional(...))`. `EnvBusBridgePlugin` MUST run at static sequence 1 and assign `env.bus = GlobalBusPlugin.bus`. `useBus(target, type, listener)` MUST subscribe on mount and unsubscribe on unmount. Event names are an open namespace; the bus contract fixes the channel and subscription lifetime, not per-event payload schema.
 
-**JWC-SERVICE-003 — notifications and dialogs (OWCS §13.4 `user_feedback_payload`).** The client MUST expose the `notification` and `dialog` service identities, by plugin or via the legacy `registry.category('services')` aliases that return the plugin instance. `notification.add(message, options)` MUST return a close function; options carry `type` (`warning|danger|success|info`), `title`, `sticky`, `buttons`, `autocloseDelay`, `onClose`; identical consecutive messages MUST be de-duplicated by closing the earlier notification. `dialog.add(dialogClass, props, options)` MUST return a remove function; options are `{onClose, rootRef, scope}`; dialogs MUST be held in a LIFO stack with activate/deactivate, rendered through the overlay plugin, with the modal-open body class applied. Notification and dialog semantics are not part of the replaceable shell.
+**JWC-SERVICE-003 — notifications and dialogs (OWS §13.4 `user_feedback_payload`).** The client MUST expose the `notification` and `dialog` service identities, by plugin or via the legacy `registry.category('services')` aliases that return the plugin instance. `notification.add(message, options)` MUST return a close function; options carry `type` (`warning|danger|success|info`), `title`, `sticky`, `buttons`, `autocloseDelay`, `onClose`; identical consecutive messages MUST be de-duplicated by closing the earlier notification. `dialog.add(dialogClass, props, options)` MUST return a remove function; options are `{onClose, rootRef, scope}`; dialogs MUST be held in a LIFO stack with activate/deactivate, rendered through the overlay plugin, with the modal-open body class applied. Notification and dialog semantics are not part of the replaceable shell.
 
 ---
 
@@ -129,17 +129,17 @@ Canonical category names addressed by shipped module code (`views`, `fields`, `a
 
 ### 2.1 OWL component contract and runtime substrate
 
-**JWC-COMP-001 — runtime substrate identity (OWCS §13.5 `runtime_substrate`).** A conforming client MUST preserve the OWL component-model addressing points because shipped modules import them and patch the corresponding classes: the exported `Component` symbol; component props/reactivity and lifecycle semantics (`onWillStart`, `onMounted`, `onWillUpdateProps`, `onWillUnmount`, `useState`, `useEffect`, `useRef`, `useSubEnv`); slots; QWeb template compilation semantics; and the identity of the Odoo view/field classes so that `patch(ImportedClass.prototype, ...)` modifies the class instance actually rendered. A non-OWL framework MAY realize these substrate components only if every contracted addressing point, signature and identity relation holds; the framework choice is otherwise an implementation detail.
+**JWC-COMP-001 — runtime substrate identity (OWS §13.5 `runtime_substrate`).** A conforming client MUST preserve the OWL component-model addressing points because shipped modules import them and patch the corresponding classes: the exported `Component` symbol; component props/reactivity and lifecycle semantics (`onWillStart`, `onMounted`, `onWillUpdateProps`, `onWillUnmount`, `useState`, `useEffect`, `useRef`, `useSubEnv`); slots; QWeb template compilation semantics; and the identity of the Odoo view/field classes so that `patch(ImportedClass.prototype, ...)` modifies the class instance actually rendered. A non-OWL framework MAY realize these substrate components only if every contracted addressing point, signature and identity relation holds; the framework choice is otherwise an implementation detail.
 
-**JWC-COMP-002 — QWeb compiler and directive whitelist (OWCS §13.1 `qweb_directive_set`, `compiled_template`, `arch_form_template`, `qweb_template_host`).** Templates and arch HTML MUST be compiled by a QWeb-to-component compiler whose directive whitelist is the active compiler's `OWL_DIRECTIVE_WHITELIST` (base whitelist extended by compiler subclasses; examples include `t-name`, `t-esc`, `t-out`, `t-set`, `t-value`, `t-if`, `t-else`, `t-elif`, `t-foreach`, `t-as`, `t-key`, `t-att.*`, `t-call`). A directive outside the whitelist MUST be reported (`Forbidden directive ... used in arch`) rather than silently accepted. Compiled templates MUST be cached by compiler name plus the template's outer HTML. A form view arch MUST be compiled as one template named `FormRenderer` (no `t-name` collection), with an optional `ButtonBox` sub-template; a QWeb-template-host view type is any registered description declaring a `Compiler` whose `ArchParser` collects `t-name` nodes into `templateDocs`; the `card` template in a card/kanban host is mandatory and its absence is an error, not a silent fallback.
+**JWC-COMP-002 — QWeb compiler and directive whitelist (OWS §13.1 `qweb_directive_set`, `compiled_template`, `arch_form_template`, `qweb_template_host`).** Templates and arch HTML MUST be compiled by a QWeb-to-component compiler whose directive whitelist is the active compiler's `OWL_DIRECTIVE_WHITELIST` (base whitelist extended by compiler subclasses; examples include `t-name`, `t-esc`, `t-out`, `t-set`, `t-value`, `t-if`, `t-else`, `t-elif`, `t-foreach`, `t-as`, `t-key`, `t-att.*`, `t-call`). A directive outside the whitelist MUST be reported (`Forbidden directive ... used in arch`) rather than silently accepted. Compiled templates MUST be cached by compiler name plus the template's outer HTML. A form view arch MUST be compiled as one template named `FormRenderer` (no `t-name` collection), with an optional `ButtonBox` sub-template; a QWeb-template-host view type is any registered description declaring a `Compiler` whose `ArchParser` collects `t-name` nodes into `templateDocs`; the `card` template in a card/kanban host is mandatory and its absence is an error, not a silent fallback.
 
 ### 2.2 Shell surface and replacement boundaries
 
-**JWC-SHELL-001 — shell surface definition (OWCS §13.5 `shell_surface`).** The replaceable shell comprises four parts: `chrome` (top bar, navigation menu, app switcher, systray, status and branding frame), `layout` (placement and visual arrangement of shell around view/action content, including view presentation markup), `dialog_framing` (visual frame of dialogs only), and `theming` (colors, typography, iconography). A host (including a desktop webview) MAY replace this surface. The replacement MUST NOT alter the runtime substrate, action dispatch, dialog/notification semantics, or the data contracts in §3–§7.
+**JWC-SHELL-001 — shell surface definition (OWS §13.5 `shell_surface`).** The replaceable shell comprises four parts: `chrome` (top bar, navigation menu, app switcher, systray, status and branding frame), `layout` (placement and visual arrangement of shell around view/action content, including view presentation markup), `dialog_framing` (visual frame of dialogs only), and `theming` (colors, typography, iconography). A host (including a desktop webview) MAY replace this surface. The replacement MUST NOT alter the runtime substrate, action dispatch, dialog/notification semantics, or the data contracts in §3–§7.
 
 **JWC-SHELL-002 — preserved identity surface.** A conforming client MUST preserve, without renaming: the `odoo.define`/loader binding; registry categories and keys (`views`, `fields`, `actions`, `actionHandlers`, `error_handlers`, `systray`, `services`, `view_widgets`, `formatters`, `error_dialogs`, `error_notifications`); class identities `View`, `WithSearch`, `Controller`, `Renderer`, `ArchParser` and the registered view/field classes; the `patch` mechanism; `env.services`; the `call_kw` URL contract; the OWL component contract; services Resource and plugins; the global bus; and the notification/dialog service identities.
 
-**JWC-SHELL-003 — extension mounts (OWCS §13.5 `extension_mount`).** A conforming client MUST support both extension modes on stable, rendered identities: append (for example `registry.category('views').add(...)`, `registry.category('fields').add(...)`, `registry.category('view_widgets').add(...)`, `registry.category('services').add(...)`) and modify (`patch(ImportedClass.prototype, ...)`). It MUST NOT hard-code an allowlist of extension keys that excludes keys defined by shipped modules.
+**JWC-SHELL-003 — extension mounts (OWS §13.5 `extension_mount`).** A conforming client MUST support both extension modes on stable, rendered identities: append (for example `registry.category('views').add(...)`, `registry.category('fields').add(...)`, `registry.category('view_widgets').add(...)`, `registry.category('services').add(...)`) and modify (`patch(ImportedClass.prototype, ...)`). It MUST NOT hard-code an allowlist of extension keys that excludes keys defined by shipped modules.
 
 ### 2.3 Layout and interaction composition
 
@@ -155,7 +155,7 @@ Canonical category names addressed by shipped module code (`views`, `fields`, `a
 
 ### 3.1 Backend menu model and payload
 
-**JWC-MENU-001 — `web_menus` payload (OWCS §13.3 `menu_payload`).** `load_menus(debug)` / the `web_menus` data contract MUST produce a `web_menus` map keyed by menu id plus the synthetic key `'root'`. Every `menu_record` MUST carry `id` (`int` or `'root'`), `name`, `children` (list of child menu ids; `root.children` is the application list), `appID` (int or false; false on root), `xmlid` (external id; empty string on root), `actionID` (int or false; an application inherits the first actionable descendant's action), `actionModel` (string or false), `actionPath` (string or false), `webIcon` (`'icon,color[,backgroundColor]'` or empty), `webIconData` (data URI/base64 or the default icon path), `webIconDataMimetype`, and `backgroundImage` (root-only). The backend endpoint is `/web/webclient/load_menus` (GET, fetch, `check_identity=False`), served from `ir.ui.menu.load_web_menus(debug)`.
+**JWC-MENU-001 — `web_menus` payload (OWS §13.3 `menu_payload`).** `load_menus(debug)` / the `web_menus` data contract MUST produce a `web_menus` map keyed by menu id plus the synthetic key `'root'`. Every `menu_record` MUST carry `id` (`int` or `'root'`), `name`, `children` (list of child menu ids; `root.children` is the application list), `appID` (int or false; false on root), `xmlid` (external id; empty string on root), `actionID` (int or false; an application inherits the first actionable descendant's action), `actionModel` (string or false), `actionPath` (string or false), `webIcon` (`'icon,color[,backgroundColor]'` or empty), `webIconData` (data URI/base64 or the default icon path), `webIconDataMimetype`, and `backgroundImage` (root-only). The backend endpoint is `/web/webclient/load_menus` (GET, fetch, `check_identity=False`), served from `ir.ui.menu.load_web_menus(debug)`.
 
 **JWC-MENU-002 — menu derivation.** `load_menus` MUST exclude blacklisted and invisible menus, apply group/access filtering for the current user (union of the user's groups and implied groups), ignore inactive menus, sort children by `(sequence, id)`, assign `app_id` recursively to every descendant of a root menu, exclude menus orphaned by an inactive ancestor, and lift the first actionable descendant action to the application node. The six built-in `ir.ui.menu` fields used by Odoo (`name`, `active`, `sequence`, `parent_id`, `child_id`, `complete_name`, `web_icon`, `web_icon_data`, `action`) MUST retain their Odoo semantics.
 
@@ -171,7 +171,7 @@ Canonical category names addressed by shipped module code (`views`, `fields`, `a
 
 ## 4. Action System
 
-### 4.1 Action dispatch requirements (OWCS §5)
+### 4.1 Action dispatch requirements (OWS §5)
 
 **WCR-ACTION-001 — last request wins.** A client action runtime MUST adopt only the result of the most recent `doAction` request when multiple requests are in flight, using last-request-wins semantics.
 
@@ -185,7 +185,7 @@ Canonical category names addressed by shipped module code (`views`, `fields`, `a
 
 **WCR-ACTION-006 — extension types via handler registry.** A client action runtime MUST route extension action types through `actionHandlersRegistry` without modifying the built-in dispatch switch.
 
-### 4.2 Odoo action data contracts (OWCS §13.2)
+### 4.2 Odoo action data contracts (OWS §13.2)
 
 **JWC-ACTION-001 — `action_act_window` shape.** An `ir.actions.act_window` descriptor MUST carry `type` (`'ir.actions.act_window'`), `res_model` (required string), `view_mode` (required string, default `'list,form'`, no duplicate modes and no spaces), `views` (computed ordered `[view_id, view_mode]` pairs), `target` (enum `current`, `new`, `fullscreen`, `main`; default `current`), `res_id`, `domain` (Python expression string), `context` (Python expression string, default `'{}'`), `search_view_id`, `limit` (default 80), `view_id`, `view_ids`, `mobile_view_mode` (default `'kanban'`), `group_ids`, `cache` (default true), `filter`, `usage`, and `embedded_action_ids`. `ir.actions.act_url` carries `url` and `target` (`new`, `self`, `download`); `ir.actions.client` carries `tag`, `target`, `res_model`, `context`, `params`; `ir.actions.server` carries server-action fields; `ir.actions.report` carries `report_name`, `report_type`, `print_report_name`, `attachment`, `attachment_use`, `multi` and binding fields.
 
@@ -211,7 +211,7 @@ Canonical category names addressed by shipped module code (`views`, `fields`, `a
 
 ## 5. View System
 
-### 5.1 View stack requirements (OWCS §6)
+### 5.1 View stack requirements (OWS §6)
 
 **WCR-VIEW-001 — four prop validations.** A client `View` MUST validate at setup that `resModel` and `type` props are present, that `arch` and `fields` are supplied together, and that `searchViewArch` and `searchViewFields` are supplied together, throwing on violation.
 
@@ -225,7 +225,7 @@ Canonical category names addressed by shipped module code (`views`, `fields`, `a
 
 **WCR-VIEW-006 — view-stack identity preserved.** A compatible client MUST preserve the view-stack identity surface — the `View` / descriptor chain, `js_class` registry keys, and the `descr.props()` chain — as modules address these by identity; it MAY replace view presentation (renderer appearance).
 
-### 5.2 View types, descriptions and data contracts (OWCS §13.1)
+### 5.2 View types, descriptions and data contracts (OWS §13.1)
 
 **JWC-VIEW-001 — `view_type_domain` open set.** View types are an open set: a `view_type` is valid iff its key appears in `session.view_info` and a views-registry description resolves for it (possibly after loading a lazy bundle once). `session.view_info` MUST be built from `ir.ui.view` type selection plus every installed module's `_get_view_info()` extension; `card` and `qweb` MUST be excluded from `session.view_info` (never client view types). The client MUST NOT carry a closed allowlist of view types or arch shapes. The authoritative backend rule is Odoo `ir_ui_view._get_view_info()`.
 
@@ -261,7 +261,7 @@ Canonical category names addressed by shipped module code (`views`, `fields`, `a
 
 **JWC-ARCH-004 — `arch_field_expression`.** Python expressions in views and domains (carried by `domain`, `context`, `filter_domain`, and modifier attributes such as `invisible`, `readonly`, `required`, `attrs`, `states`) MUST be evaluated by the client with the full evaluation semantics of Odoo's expression evaluator over all context values plus the record values available to the client. A client MUST NOT substitute a reduced non-Python expression language that rejects or mis-evaluates valid Odoo view expressions.
 
-### 6.2 Arch grammars (OWCS §13.1)
+### 6.2 Arch grammars (OWS §13.1)
 
 **JWC-ARCH-005 — `arch_form`.** A form arch MUST parse root attributes `js_class`, `disable_autofocus`, `create`, `edit`, `delete`, `duplicate`, `string`, and the nodes `field` (`name`, `widget`, `readonly`, `required`, `invisible`, `domain`, `context`, `options`, `groups`, `force_save`), `widget` (`<widget name=.../>` into `widgetNodes`), `button` (`name`, `type`, `string`, `icon`, `class`), `sheet`, `group`, and `notebook` pages, producing at least `activeActions`, `autofocusFieldIds`, `disableAutofocus`, `fieldNodes`, `widgetNodes`, and `xmlDoc`.
 
@@ -279,7 +279,7 @@ Canonical category names addressed by shipped module code (`views`, `fields`, `a
 
 ## 7. ORM, RPC, Session and Error Contracts
 
-### 7.1 ORM/RPC requirements (OWCS §7)
+### 7.1 ORM/RPC requirements (OWS §7)
 
 **WCR-ORM-001 — server error becomes `RPCError`.** A client RPC layer MUST construct an `RPCError` with `name` set to `RPC_ERROR` from a server response's `error` field, carrying `code`, `message`, `data`, `exceptionName`, and `subType`.
 
@@ -293,7 +293,7 @@ Canonical category names addressed by shipped module code (`views`, `fields`, `a
 
 **WCR-EXT-002 — `defaultHandler` as fallback.** A client error handling layer MUST keep `defaultHandler` as the last-resort handler by assigning it the highest sequence among built-in handlers.
 
-### 7.2 ORM and domain contracts (OWCS §13.4)
+### 7.2 ORM and domain contracts (OWS §13.4)
 
 **JWC-ORM-001 — `orm_crud_payload`.** Every CRUD call MUST be an `ORM.call(model, method, args, kwargs)` transported to `/web/dataset/call_kw/<model>/<method>`, with context merged from the user context and `kwargs.context`. The ORM methods MUST implement the Odoo contracts: `create(model, records)`, `read(model, ids, fields)` (empty ids short-circuit to `[]`), `write(model, ids, data)`, `unlink(model, ids)` (empty ids short-circuit to `true`), `webUnlink(model, ids)` (client-confirmed recovery for non-deletable records), `webSave(model, ids, data, spec)` (create on an empty recordset, else write; returns `websaved` dicts), `webSaveMulti(model, ids, data_list, spec)`, `webRead(model, ids, spec)` (nested relational fields via `spec.fields`), `webSearchRead(model, domain, kwargs)` → `{records, length}`, and `webReadGroup(model, domain, groupby, aggregates, kwargs)` → `{groups, length}`.
 
@@ -345,7 +345,7 @@ The current jodoo web client is **not yet 100% Odoo-compatible**. The sections a
 | Action data | `action_act_window`, `action_views_ordering`, `action_type_union` | Full act_window field set; open action type union via handlers; explicit `view_mode` constraints | `ActionService.descriptor` emits subset (`ActionService.java:66-100`); closed `ACTION_MODELS` allowlist (`IrDefs.java:42`) rejects extension models; `view_mode` duplicate/space validation not verified | Gap |
 | Action data | `action_load_result`, `action_run_result`, `action_breadcrumbs_result`, `action_context_keys`, `call_button_result` | Odoo `/web/action/load` cleaned descriptor or `False`; run result dict/False with client falsy→`act_window_close`; breadcrumbs rules; context key filter; `/web/dataset/call_button/<model>/<method>` | Load adds `executable: true` and `close: true` (not in Odoo shape) and omits full clean_action normalization (`WebClientProtocol.java:296-355`); run returns `{result, generation}` envelope (`:565-596`); breadcrumbs exists (`:367-492`, rule parity unverified); no `call_button` route; context filter implemented (`action.js:43-59`) | Gap |
 | View types | `view_type_domain`, JWC-VIEW-001/010 | `session.view_info` from `ir.ui.view` selection + `_get_view_info()`; views registry is canonical `views`; lazy bundle re-resolution | `view_info` built from static `IrDefs.VIEW_TYPES` (`WebClientProtocol.java:203-222`); runtime view descriptions use category `runtime.views`, not canonical `views` (`runtime/registry.js:45`); no lazy bundle load | Gap |
-| View data | `get_views_result`, `view_descriptor`, `get_views_options`, `view_description`, `custom_arch` | OWCS view/data shapes, option flags, `custom_view_id`, descriptor `ArchParser`/`Compiler`/`Model`/`Renderer` hook and open `archInfo` | `/web/dataset/load_views` returns custom envelope with `filters`/`groupby` defaults (`WebClientProtocol.java:807-848`); descriptors add `name/model/priority/mode/ir/xmlid/models` and vary `models` shape (`ViewService.java:109-151`); options flags not accepted; descriptions never invoke `descr.ArchParser`/`Compiler`; arch parsed by fixed `ArchCompiler` (`view.js:204-226`) | Gap |
+| View data | `get_views_result`, `view_descriptor`, `get_views_options`, `view_description`, `custom_arch` | OWS view/data shapes, option flags, `custom_view_id`, descriptor `ArchParser`/`Compiler`/`Model`/`Renderer` hook and open `archInfo` | `/web/dataset/load_views` returns custom envelope with `filters`/`groupby` defaults (`WebClientProtocol.java:807-848`); descriptors add `name/model/priority/mode/ir/xmlid/models` and vary `models` shape (`ViewService.java:109-151`); options flags not accepted; descriptions never invoke `descr.ArchParser`/`Compiler`; arch parsed by fixed `ArchCompiler` (`view.js:204-226`) | Gap |
 | Field metadata | `field_metadata`, JWC-VIEW-005 | Full Odoo attribute family (help, relation_field, model_field, trim, size, min_display_digits, domain, context, groups, definition_record*, aggregator, change_default, falsy_value_label, group_expand, …) | `ModelIntrospector.fieldsGet` emits a reduced/different set (`name,type,string,translate,required,readonly,compute,store,searchable,sortable,groupable,comodel,relation,depends,ondelete,proxy,related,default,digits,precision,currency_field,inverse,selection`) | Gap |
 | Embedded views | `embedded_view_spec`, `subview_flags` | Embedded x2many subview parsing and `useSubView` behavior | No embedded subview parser/model; relation widgets render HTML lists without subview views | Gap |
 | Search model | `search_view_result`, `search_item`, `ir_filter_record`, `search_query_state`, `search_panel_section`, `search_menu_types` | Odoo search model data contracts and `ir.filters` favorites, search panel sections | `SearchManager` uses custom state and localStorage favorites (`sdk/search.js:53-316`); no `ir.filters`, search panel, or query-state contract | Gap |
@@ -359,13 +359,13 @@ The current jodoo web client is **not yet 100% Odoo-compatible**. The sections a
 
 ### 8.3 Verification baseline
 
-Existing suites (`./run-tests.sh`, `./run-js-tests.sh`) pass for the current jodoo behaviour (1044 Java / 161 JavaScript at the last run). They do not demonstrate Odoo conformance for any gap row above. Conformance work must be driven by Odoo-contract tests (OWCS requirement IDs and the §13 data contracts) that fail until the gap is closed.
+Existing suites (`./run-tests.sh`, `./run-js-tests.sh`) pass for the current jodoo behaviour (1044 Java / 161 JavaScript at the last run). They do not demonstrate Odoo conformance for any gap row above. Conformance work must be driven by Odoo-contract tests (OWS requirement IDs and the §13 data contracts) that fail until the gap is closed.
 
 ---
 
 ## 9. Requirement Index
 
-### 9.1 OWCS requirements (45)
+### 9.1 OWS requirements (45)
 
 | Section | IDs | Status in current jodoo |
 | :--- | :--- | :--- |
@@ -379,7 +379,7 @@ Existing suites (`./run-tests.sh`, `./run-js-tests.sh`) pass for the current jod
 
 ### 9.2 JWC requirements and data contracts
 
-| Area | IDs / OWCS contract | Status in current jodoo |
+| Area | IDs / OWS contract | Status in current jodoo |
 | :--- | :--- | :--- |
 | Services, plugins, bus | `JWC-SERVICE-001…003` (`plugin_service_resource`, `event_bus_payload`, `user_feedback_payload`) | Gap |
 | Components and shell | `JWC-COMP-001…002`, `JWC-SHELL-001…003`, `JWC-LAYOUT-001…003` (`runtime_substrate`, `qweb_directive_set`, `shell_surface`, `extension_mount`) | Gap |

@@ -70,7 +70,7 @@ public final class ModelIntrospector {
         return out;
     }
 
-    /** OWCS §13.1 field_metadata projection: name/type plus Odoo capability flags. */
+    /** OWS §13.1 field_metadata projection: name/type plus Odoo capability flags. */
     private static void populate(Map<String, Object> meta, Model m, FieldDef f) {
         populate(meta, m, f, null);
     }

@@ -291,7 +291,7 @@ export const modules = Object.freeze([
   const runtime = window.jodooRuntime = window.jodooRuntime || {};
   const sdk = window.jodooSDK;
 
-  /** Compatibility adapter over the canonical OWCS Registry (single source of truth). */
+  /** Compatibility adapter over the canonical OWS Registry (single source of truth). */
   class RuntimeRegistry {
     constructor(label, category) {
       this.label = label || "registry";
@@ -899,7 +899,7 @@ export const modules = Object.freeze([
     read(el) { return el.value; }
   });
 
-  /* --- OWCS §13.1 field_format_registry: canonical formatter exports and 22 keys --- */
+  /* --- OWS §13.1 field_format_registry: canonical formatter exports and 22 keys --- */
   const formatters = Object.create(null);
 
   function isEmpty(value) { return value === null || value === undefined || value === ""; }
@@ -1178,7 +1178,7 @@ export const modules = Object.freeze([
   const sdk = window.jodooSDK;
   const escapeHtml = runtime.escapeHtml;
 
-  /** OWCS view Controller identity: stable patch target for all built-in and custom views. */
+  /** OWS view Controller identity: stable patch target for all built-in and custom views. */
   class Controller extends runtime.Component {
     constructor(props, env) {
       super(props, env);
@@ -1348,13 +1348,13 @@ export const modules = Object.freeze([
   }
 
   /* -------------------------------------------------------------------------
-   * OWCS §6 View System: identity-bearing View -> descriptor -> Controller ->
+   * OWS §6 View System: identity-bearing View -> descriptor -> Controller ->
    * fixed WithSearch stack. Presentation stays replaceable; addressing points
    * (classes, js_class keys, descr.props() chain) are preserved for addons.
    * ------------------------------------------------------------------------- */
   const viewsRegistry = sdk.registry.category("views");
 
-  /** Base arch parser for custom view descriptions (OWCS §11 ArchParser). */
+  /** Base arch parser for custom view descriptions (OWS §11 ArchParser). */
   class ArchParser {
     parse(arch, relatedModels, resModel) {
       return { arch: arch, relatedModels: relatedModels || {}, resModel: resModel };
@@ -1398,7 +1398,7 @@ export const modules = Object.freeze([
     };
   }
 
-  /** Registers a full OWCS view description under its js_class key and type alias. */
+  /** Registers a full OWS view description under its js_class key and type alias. */
   function registerViewDescription(key, description, options) {
     const descr = description || {};
     const opt = options || {};
@@ -1428,7 +1428,7 @@ export const modules = Object.freeze([
     return wrapped;
   }
 
-  /** OWCS §13.1 view_description projection of a get_views / load_views payload. */
+  /** OWS §13.1 view_description projection of a get_views / load_views payload. */
   function normalizeViewDescription(data) {
     const raw = data || {};
     const views = Object.create(null);
@@ -1453,7 +1453,7 @@ export const modules = Object.freeze([
     };
   }
 
-  /** OWCS View: setup validation, willStart loading, prop-change reload and descriptor chain. */
+  /** OWS View: setup validation, willStart loading, prop-change reload and descriptor chain. */
   class View {
     constructor(props, env) {
       this.loadCount = 0;
@@ -1524,7 +1524,7 @@ export const modules = Object.freeze([
     get current() { return this.controller; }
   }
 
-  /** Builds and mounts view components through the canonical OWCS view stack. */
+  /** Builds and mounts view components through the canonical OWS view stack. */
   class ViewBuilder {
     constructor(env, gate) {
       this.env = env;
@@ -1533,7 +1533,7 @@ export const modules = Object.freeze([
         serviceGate = env.get("gate");
       this.gate = gate || serviceGate || null;
       this.currentView = null;
-      this.currentOWCSView = null;
+      this.currentOWSView = null;
       this.token = 0;
     }
     register(type, ComponentClass, options) {
@@ -1606,14 +1606,14 @@ export const modules = Object.freeze([
       instance.renderToken = token;
       view.mount(container);
       this.currentView = instance;
-      this.currentOWCSView = view;
+      this.currentOWSView = view;
       return instance;
     }
     destroy() {
-      if (this.currentOWCSView) this.currentOWCSView.unmount();
+      if (this.currentOWSView) this.currentOWSView.unmount();
       else if (this.currentView) this.currentView.unmount();
       this.currentView = null;
-      this.currentOWCSView = null;
+      this.currentOWSView = null;
       this.nextToken();
     }
     current() { return this.currentView; }
@@ -1935,7 +1935,7 @@ export const modules = Object.freeze([
         ? now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
       const text = String(message);
       const kind = level || "info";
-      // OWCS NotificationPlugin de-duplicates identical consecutive messages.
+      // OWS NotificationPlugin de-duplicates identical consecutive messages.
       const last = this.items[this.items.length - 1];
       if (last && last.message === text && last.level === kind) {
         last.count = (last.count || 1) + 1;
@@ -3144,7 +3144,7 @@ export const modules = Object.freeze([
     }), { sequence: 10 });
 
   /**
-   * OWCS §8.1 NavBar identity: consumes registry.category("systray"),
+   * OWS §8.1 NavBar identity: consumes registry.category("systray"),
    * guards each entry by isDisplayed(env) and reverses sequence order.
    */
   class NavBar extends runtime.Component {
@@ -5672,7 +5672,7 @@ export const modules = Object.freeze([
     return new runtime.ViewBuilder(env, gate);
   };
 
-  // Materialize canonical OWCS view descriptions for all built-in view types.
+  // Materialize canonical OWS view descriptions for all built-in view types.
   if (typeof runtime.resolveViewDescription === "function")
     for (const type of ["search", "list", "form", "kanban", "graph", "pivot",
       "calendar", "dashboard", "map"])

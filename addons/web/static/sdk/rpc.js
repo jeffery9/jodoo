@@ -16,7 +16,7 @@
   class JodooValidationError extends JodooError {
     constructor(message, status, data) { super(message, status, data); this.name = "JodooValidationError"; }
   }
-  /** OWCS WCR-ORM-003: network failure becomes ConnectionLostError. */
+  /** OWS WCR-ORM-003: network failure becomes ConnectionLostError. */
   class ConnectionLostError extends Error {
     constructor(message, url) {
       super(String(message || "Connection lost. Check your network or server."));

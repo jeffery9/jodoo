@@ -329,7 +329,7 @@
     read(el) { return el.value; }
   });
 
-  /* --- OWCS §13.1 field_format_registry: canonical formatter exports and 22 keys --- */
+  /* --- OWS §13.1 field_format_registry: canonical formatter exports and 22 keys --- */
   const formatters = Object.create(null);
 
   function isEmpty(value) { return value === null || value === undefined || value === ""; }

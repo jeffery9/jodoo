@@ -201,7 +201,7 @@ public final class WebClientProtocol {
         return out;
     }
 
-    /** OWCS §13.1 view_type_domain: open set built from installed view types. */
+    /** OWS §13.1 view_type_domain: open set built from installed view types. */
     private Map<String, Object> viewInfo(Env root) {
         Map<String, Object> info = new LinkedHashMap<>();
         for (String type : IrDefs.VIEW_TYPES)
@@ -312,7 +312,7 @@ public final class WebClientProtocol {
         return json(200, out);
     }
 
-    /** OWCS §13.2 action_load_result: numeric id, dotted xmlid or action path. */
+    /** OWS §13.2 action_load_result: numeric id, dotted xmlid or action path. */
     private Map<String, Object> resolveActionRef(Env root, String ref, String preferredModel) {
         if (preferredModel != null && !preferredModel.isBlank()) {
             if (!IrDefs.ACTION_MODELS.contains(preferredModel))
@@ -363,7 +363,7 @@ public final class WebClientProtocol {
         }
     }
 
-    /** OWCS §13.2 action_breadcrumbs_result: one display_name or error entry per controller. */
+    /** OWS §13.2 action_breadcrumbs_result: one display_name or error entry per controller. */
     private WebApp.Response actionLoadBreadcrumbs(String body) throws Exception {
         Map<String, Object> req = Json.object(body);
         Object raw = req.get("actions");
@@ -879,7 +879,7 @@ public final class WebClientProtocol {
             acl.checkModel(env, model, "read");
     }
 
-    /** OWCS §13.1 view_descriptor.models: related models and their visible field names. */
+    /** OWS §13.1 view_descriptor.models: related models and their visible field names. */
     private void collectRelatedModels(Env env, String model, Set<String> visible,
                                       Map<String, Object> viewModels,
                                       Map<String, Object> models) {

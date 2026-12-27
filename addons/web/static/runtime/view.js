@@ -4,7 +4,7 @@
   const sdk = window.jodooSDK;
   const escapeHtml = runtime.escapeHtml;
 
-  /** OWCS view Controller identity: stable patch target for all built-in and custom views. */
+  /** OWS view Controller identity: stable patch target for all built-in and custom views. */
   class Controller extends runtime.Component {
     constructor(props, env) {
       super(props, env);
@@ -174,13 +174,13 @@
   }
 
   /* -------------------------------------------------------------------------
-   * OWCS §6 View System: identity-bearing View -> descriptor -> Controller ->
+   * OWS §6 View System: identity-bearing View -> descriptor -> Controller ->
    * fixed WithSearch stack. Presentation stays replaceable; addressing points
    * (classes, js_class keys, descr.props() chain) are preserved for addons.
    * ------------------------------------------------------------------------- */
   const viewsRegistry = sdk.registry.category("views");
 
-  /** Base arch parser for custom view descriptions (OWCS §11 ArchParser). */
+  /** Base arch parser for custom view descriptions (OWS §11 ArchParser). */
   class ArchParser {
     parse(arch, relatedModels, resModel) {
       return { arch: arch, relatedModels: relatedModels || {}, resModel: resModel };
@@ -224,7 +224,7 @@
     };
   }
 
-  /** Registers a full OWCS view description under its js_class key and type alias. */
+  /** Registers a full OWS view description under its js_class key and type alias. */
   function registerViewDescription(key, description, options) {
     const descr = description || {};
     const opt = options || {};
@@ -254,7 +254,7 @@
     return wrapped;
   }
 
-  /** OWCS §13.1 view_description projection of a get_views / load_views payload. */
+  /** OWS §13.1 view_description projection of a get_views / load_views payload. */
   function normalizeViewDescription(data) {
     const raw = data || {};
     const views = Object.create(null);
@@ -279,7 +279,7 @@
     };
   }
 
-  /** OWCS View: setup validation, willStart loading, prop-change reload and descriptor chain. */
+  /** OWS View: setup validation, willStart loading, prop-change reload and descriptor chain. */
   class View {
     constructor(props, env) {
       this.loadCount = 0;
@@ -350,7 +350,7 @@
     get current() { return this.controller; }
   }
 
-  /** Builds and mounts view components through the canonical OWCS view stack. */
+  /** Builds and mounts view components through the canonical OWS view stack. */
   class ViewBuilder {
     constructor(env, gate) {
       this.env = env;
@@ -359,7 +359,7 @@
         serviceGate = env.get("gate");
       this.gate = gate || serviceGate || null;
       this.currentView = null;
-      this.currentOWCSView = null;
+      this.currentOWSView = null;
       this.token = 0;
     }
     register(type, ComponentClass, options) {
@@ -432,14 +432,14 @@
       instance.renderToken = token;
       view.mount(container);
       this.currentView = instance;
-      this.currentOWCSView = view;
+      this.currentOWSView = view;
       return instance;
     }
     destroy() {
-      if (this.currentOWCSView) this.currentOWCSView.unmount();
+      if (this.currentOWSView) this.currentOWSView.unmount();
       else if (this.currentView) this.currentView.unmount();
       this.currentView = null;
-      this.currentOWCSView = null;
+      this.currentOWSView = null;
       this.nextToken();
     }
     current() { return this.currentView; }

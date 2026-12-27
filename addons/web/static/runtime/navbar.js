@@ -66,7 +66,7 @@
     }), { sequence: 10 });
 
   /**
-   * OWCS §8.1 NavBar identity: consumes registry.category("systray"),
+   * OWS §8.1 NavBar identity: consumes registry.category("systray"),
    * guards each entry by isDisplayed(env) and reverses sequence order.
    */
   class NavBar extends runtime.Component {

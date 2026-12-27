@@ -55,7 +55,7 @@ contracts. `runtime/index.js` injects `DOMParser` and `localStorage` into the SD
 | `registry.js` | `RuntimeRegistry`: compatibility adapters over canonical `sdk.registry` categories |
 | `store.js` | `Store`, `ComposedStore`, `ViewStore`, `AsyncGate`: composable state and one scoped async generation authority |
 | `widgets.js` | Field widgets: `html` / `read` / `format` / `register` / `get` |
-| `view.js` | `View` / `WithSearch` / `Controller` / `ViewBuilder`: OWCS view identity stack, IR fields, modifiers, object buttons |
+| `view.js` | `View` / `WithSearch` / `Controller` / `ViewBuilder`: OWS view identity stack, IR fields, modifiers, object buttons |
 | `shell.js` | `SHELL_SURFACES`, `CORE_SHELL_SURFACES`, `missingCoreShellSurfaces`, `ShellOutlet` / `installShellOutlets`, `resolveViewSurface` / `resolveClientActionSurface`, `buildFallbackUrl` / `handoffToFallback`, `NotificationCenter`, `extractSessionState`, `CommandPalette`, `Drawer`, `Theme`, `ShellUi`, `enrichSearchSpec` |
 | `menu.js` | `MenuTree`: flat Odoo menu map -> apps, subsections, actionable items, action-id lookup |
 | `chrome.js` | `AppsGrid`, `MenuNav`, `TabBar`, `ViewSwitcher`, `ShellChrome`: composable shell chrome child components |

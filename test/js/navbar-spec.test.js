@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createHarness } = require("./dom-harness");
 
-test("OWCS §8.1 NavBar, MenuDropdown and UserMenu class identities are exposed", () => {
+test("OWS §8.1 NavBar, MenuDropdown and UserMenu class identities are exposed", () => {
   const h = createHarness({ deferApp: true });
   const runtime = h.sandbox.jodooRuntime;
   const sdk = h.sandbox.jodooSDK;
@@ -21,7 +21,7 @@ test("OWCS §8.1 NavBar, MenuDropdown and UserMenu class identities are exposed"
   assert.equal(sdk.registry.category("systray").getEntries()[0][0], "web.user_menu");
 });
 
-test("OWCS §8.1 canonical Registry orders by sequence and emits UPDATE events", () => {
+test("OWS §8.1 canonical Registry orders by sequence and emits UPDATE events", () => {
   const h = createHarness({ deferApp: true });
   const reg = h.sandbox.jodooSDK.registry.category("systray");
   const events = [];
@@ -38,7 +38,7 @@ test("OWCS §8.1 canonical Registry orders by sequence and emits UPDATE events",
   assert.equal(events.length, 3);
 });
 
-test("OWCS NavBar consumes systray with isDisplayed guard and reversed sequence order", () => {
+test("OWS NavBar consumes systray with isDisplayed guard and reversed sequence order", () => {
   const h = createHarness({ deferApp: true });
   const runtime = h.sandbox.jodooRuntime;
   const sdk = h.sandbox.jodooSDK;
@@ -60,7 +60,7 @@ test("OWCS NavBar consumes systray with isDisplayed guard and reversed sequence 
   assert.equal(bar.systrayItems.length, 3);
 });
 
-test("OWCS UserMenu consumes user_menuitems factories filtered by show and sorted by sequence", () => {
+test("OWS UserMenu consumes user_menuitems factories filtered by show and sorted by sequence", () => {
   const h = createHarness({ deferApp: true });
   const runtime = h.sandbox.jodooRuntime;
   const sdk = h.sandbox.jodooSDK;
@@ -74,7 +74,7 @@ test("OWCS UserMenu consumes user_menuitems factories filtered by show and sorte
   assert.ok(menu.html().includes(">My Profile<"));
 });
 
-test("OWCS NavBar mounts systray extensions and refreshes on registry UPDATE", () => {
+test("OWS NavBar mounts systray extensions and refreshes on registry UPDATE", () => {
   const h = createHarness({ deferApp: true });
   const runtime = h.sandbox.jodooRuntime;
   const sdk = h.sandbox.jodooSDK;

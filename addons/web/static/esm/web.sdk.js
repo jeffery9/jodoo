@@ -1339,7 +1339,7 @@ export const modules = Object.freeze([
   class JodooValidationError extends JodooError {
     constructor(message, status, data) { super(message, status, data); this.name = "JodooValidationError"; }
   }
-  /** OWCS WCR-ORM-003: network failure becomes ConnectionLostError. */
+  /** OWS WCR-ORM-003: network failure becomes ConnectionLostError. */
   class ConnectionLostError extends Error {
     constructor(message, url) {
       super(String(message || "Connection lost. Check your network or server."));
@@ -2022,7 +2022,7 @@ export const modules = Object.freeze([
   "use strict";
   const sdk = window.jodooSDK = window.jodooSDK || {};
 
-  /** OWCS §5 / §11 / §13.2: exactly six built-in action types. */
+  /** OWS §5 / §11 / §13.2: exactly six built-in action types. */
   const BUILTIN_ACTION_TYPES = Object.freeze([
     "ir.actions.act_url",
     "ir.actions.act_window",
@@ -2059,7 +2059,7 @@ export const modules = Object.freeze([
     }
   }
 
-  /** OWCS §13.2 action_context_keys: forwarded action context filtering. */
+  /** OWS §13.2 action_context_keys: forwarded action context filtering. */
   function forwardActionContext(context, options) {
     const opt = options || {};
     const out = Object.create(null);
@@ -2082,7 +2082,7 @@ export const modules = Object.freeze([
   }
 
   /**
-   * OWCS Action System: last-request-wins dispatch, six built-in executors,
+   * OWS Action System: last-request-wins dispatch, six built-in executors,
    * uncommitted-changes guard, actions/actionHandlers registry identity.
    */
   class ActionManager {

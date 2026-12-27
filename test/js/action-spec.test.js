@@ -15,7 +15,7 @@ function makeManager(overrides) {
   return { sdk, manager, calls, client };
 }
 
-test("OWCS WCR-ACTION-001 last request wins across concurrent doAction calls", async () => {
+test("OWS WCR-ACTION-001 last request wins across concurrent doAction calls", async () => {
   const { manager, calls } = makeManager();
   let releaseSlow;
   let slowPending = false;
@@ -35,14 +35,14 @@ test("OWCS WCR-ACTION-001 last request wins across concurrent doAction calls", a
   assert.equal(calls[0].act.name, "Fast");
 });
 
-test("OWCS WCR-ACTION-002 unknown action type throws and is never silently ignored", async () => {
+test("OWS WCR-ACTION-002 unknown action type throws and is never silently ignored", async () => {
   const { manager, calls } = makeManager();
   await assert.rejects(() => manager.doAction({ type: "ir.actions.unknown" }), /unknown action type/);
   await assert.rejects(() => manager.doAction({}), /unknown action type/);
   assert.equal(calls.length, 0);
 });
 
-test("OWCS WCR-ACTION-003 all six built-in action types dispatch to their executors", async () => {
+test("OWS WCR-ACTION-003 all six built-in action types dispatch to their executors", async () => {
   const { sdk, manager, calls } = makeManager();
   assert.deepEqual(Array.from(sdk.BUILTIN_ACTION_TYPES), [
     "ir.actions.act_url", "ir.actions.act_window", "ir.actions.act_window_close",
@@ -70,7 +70,7 @@ test("OWCS WCR-ACTION-003 all six built-in action types dispatch to their execut
   assert.equal(manager.stack.length, 4, "act_window_close pops the action stack");
 });
 
-test("OWCS WCR-ACTION-003 ir.actions.report generates a document and invokes the host report handler", async () => {
+test("OWS WCR-ACTION-003 ir.actions.report generates a document and invokes the host report handler", async () => {
   const sdk = loadSdk();
   const requests = [];
   const client = {
@@ -112,7 +112,7 @@ test("OWCS WCR-ACTION-003 ir.actions.report generates a document and invokes the
   assert.deepEqual(bare.active_ids, [3]);
 });
 
-test("OWCS WCR-ACTION-004 uncommitted changes block act_window navigation unless forced or target=new", async () => {
+test("OWS WCR-ACTION-004 uncommitted changes block act_window navigation unless forced or target=new", async () => {
   const { manager, calls } = makeManager();
   let allow = false;
   manager.setUncommittedChangesCheck(() => allow);
@@ -130,7 +130,7 @@ test("OWCS WCR-ACTION-004 uncommitted changes block act_window navigation unless
   assert.equal(calls.length, 3);
 });
 
-test("OWCS WCR-ACTION-005 client actions resolve their tag through the actions registry", async () => {
+test("OWS WCR-ACTION-005 client actions resolve their tag through the actions registry", async () => {
   const { sdk, manager, calls } = makeManager();
   const component = { mount() {} };
   sdk.registry.category("actions").add("todo.board", component);
@@ -154,7 +154,7 @@ test("ir.actions.client normalizes context and params dicts through the actions 
   assert.equal(JSON.stringify(calls[0].act.params), '{"panel":"sales"}');
 });
 
-test("OWCS WCR-ACTION-006 extension action types route through actionHandlersRegistry", async () => {
+test("OWS WCR-ACTION-006 extension action types route through actionHandlersRegistry", async () => {
   const { sdk, manager } = makeManager();
   const seen = [];
   sdk.registry.category("actionHandlers").add("custom.wizard", (ctx) => {
@@ -166,7 +166,7 @@ test("OWCS WCR-ACTION-006 extension action types route through actionHandlersReg
   assert.deepEqual(seen, ["test-env"]);
 });
 
-test("OWCS §13.2 action_context_keys forward exclusions and embedded key stripping", () => {
+test("OWS §13.2 action_context_keys forward exclusions and embedded key stripping", () => {
   const { sdk } = makeManager();
   const context = {
     uid: 1, lang: "en_US", active_id: 7, active_ids: [7],
@@ -188,14 +188,14 @@ test("OWCS §13.2 action_context_keys forward exclusions and embedded key stripp
   assert.equal(embedded.default_name, undefined);
 });
 
-test("OWCS §13.2 action_run_result normalises falsy server results to act_window_close", async () => {
+test("OWS §13.2 action_run_result normalises falsy server results to act_window_close", async () => {
   const { manager, calls } = makeManager({ async runAction() { return false; } });
   await manager.doAction({ type: "ir.actions.server", id: 11 });
   assert.equal(calls.length, 0);
   assert.equal(manager.stack.length, 0);
 });
 
-test("OWCS §13.2 action_load_result short-circuits registry tags and forwards string contexts", async () => {
+test("OWS §13.2 action_load_result short-circuits registry tags and forwards string contexts", async () => {
   const { sdk, manager, calls, client } = makeManager();
   let rpcCalls = 0;
   client.action = async () => { rpcCalls++; return { type: "ir.actions.act_window", name: "RPC" }; };

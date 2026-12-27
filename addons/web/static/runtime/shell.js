@@ -277,7 +277,7 @@
         ? now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
       const text = String(message);
       const kind = level || "info";
-      // OWCS NotificationPlugin de-duplicates identical consecutive messages.
+      // OWS NotificationPlugin de-duplicates identical consecutive messages.
       const last = this.items[this.items.length - 1];
       if (last && last.message === text && last.level === kind) {
         last.count = (last.count || 1) + 1;

@@ -3,7 +3,7 @@
   const runtime = window.jodooRuntime = window.jodooRuntime || {};
   const sdk = window.jodooSDK;
 
-  /** Compatibility adapter over the canonical OWCS Registry (single source of truth). */
+  /** Compatibility adapter over the canonical OWS Registry (single source of truth). */
   class RuntimeRegistry {
     constructor(label, category) {
       this.label = label || "registry";

@@ -452,7 +452,7 @@ Feature: Web application module and complete webclient protocol
     And a deep link to that action honours its view_mode instead of a hardcoded view order
     And an explicit hash view or a requested record still wins over the view_mode order
 
-  Scenario: The webclient fully implements the OWCS view system and view data contracts
+  Scenario: The webclient fully implements the OWS view system and view data contracts
     Given a full res-enabled runtime with the installed web application
     When I request the session, view descriptors and view runtime modules
     Then the runtime preserves the View, descriptor, Controller and WithSearch identity stack
@@ -461,7 +461,7 @@ Feature: Web application module and complete webclient protocol
     And descriptor props hooks and Controller components drive the fixed WithSearch layer
     And view_info and load_views expose the normative view and field metadata contracts
 
-  Scenario: The webclient fully implements the OWCS action system and action data contracts
+  Scenario: The webclient fully implements the OWS action system and action data contracts
     Given a full res-enabled runtime with the installed web application
     When I request the action endpoints and action runtime modules
     Then the action runtime adopts only the last concurrent doAction request
@@ -470,7 +470,7 @@ Feature: Web application module and complete webclient protocol
     And client actions resolve by tag through the actions registry and extensions through actionHandlersRegistry
     And action load, run and breadcrumbs endpoints follow the normative action data contracts
 
-  Scenario: The webclient preserves the OWCS NavBar and systray identity surface
+  Scenario: The webclient preserves the OWS NavBar and systray identity surface
     Given a full res-enabled runtime with the installed web application
     When I request the navbar runtime module and shell registry categories
     Then the navbar renders the web.NavBar, web.MenuDropdown and web.UserMenu identities

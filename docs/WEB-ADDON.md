@@ -466,7 +466,7 @@ project does not have.
 with keyboard navigation and no dynamic evaluation), `Drawer`, `Theme` (light/dark
 persisted in local storage), and `ShellUi` (toolbar controls, keyboard shortcuts,
 notifications, hydration bindings and dialogs). `runtime/navbar.js` implements the
-OWCS `NavBar` / `MenuDropdown` / `UserMenu` identity surface consuming `systray` and
+OWS `NavBar` / `MenuDropdown` / `UserMenu` identity surface consuming `systray` and
 `user_menuitems`. Application menus live directly in the navbar (`#nav.o_menu_sections_list`)
 with horizontal items and dropdown subsections; the 9-dot app switcher opens
 **Home** (Odoo's Home Menu), whose cards are the visible top-level menus. Home has
@@ -606,7 +606,7 @@ from `setSilent`). `runtime/widgets.js` adds `write(el, value, meta)` alongside
 `read` (handling checkboxes, x2many JSON hidden inputs and scalar controls).
 `runtime/binding.js` `FieldBinder` binds a form root to its `RecordProxy` with declarative effects: `input`/`change` events write DOM values into the record (with array-equality guards), one reactive effect keeps all `[name]` controls in sync, and `data-bind-text`, `data-bind-visible`, `data-bind-hidden`, `data-bind-value` and `data-bind-attr` attributes bind Odoo expression ASTs against reactive record fields. `FormView` installs one `FieldBinder` per mounted record, rebinds after re-renders, drives `invisible`/`readonly`/`required` modifiers through a single reactive effect (`bindModifiers`) with no manual `refreshModifiers()` orchestration, and disposes everything on unmount. Because `FormView` opts out of whole-form auto render, fine-grained DOM updates preserve node identity and input focus.
 The three-layer boundary is strict: `sdk` never touches `document`, `DOMParser`,
-`localStorage` or `sessionStorage`; `runtime` owns every DOM component, the OWCS
+`localStorage` or `sessionStorage`; `runtime` owns every DOM component, the OWS
 `View` / `WithSearch` / `Controller` stack, `ActionContainer` / `ControlPanel` /
 `Cog`, `ShellUi`, and `RuntimeRegistry` adapters over the one canonical
 `sdk.registry`; `app.js` is limited to instantiation, service assembly, routing
@@ -646,7 +646,7 @@ Neutralized databases (R34) always use `jdk-minimal` and never spawn an external
 `params` and `res_model` and exposes `params` as a parsed dict in `/web/action/load`
 and `/web/action/bindings` descriptors (alongside Odoo's `target`, `context` string,
 `tag`, `res_model`, `help` and `path`). `ActionManager.executeClientAction` resolves
-the tag through `registry.category("actions")` (`contains`/`get`, OWCS WCR-ACTION-005),
+the tag through `registry.category("actions")` (`contains`/`get`, OWS WCR-ACTION-005),
 normalizes `context` and parses bounded `params` (dropping prototype keys), and passes
 the resolved component through the dispatcher context. `app.js` mounts registered
 components (`window.jodooComponents.register`) with the normalized dicts and honours

@@ -2,7 +2,7 @@
   "use strict";
   const sdk = window.jodooSDK = window.jodooSDK || {};
 
-  /** OWCS §5 / §11 / §13.2: exactly six built-in action types. */
+  /** OWS §5 / §11 / §13.2: exactly six built-in action types. */
   const BUILTIN_ACTION_TYPES = Object.freeze([
     "ir.actions.act_url",
     "ir.actions.act_window",
@@ -39,7 +39,7 @@
     }
   }
 
-  /** OWCS §13.2 action_context_keys: forwarded action context filtering. */
+  /** OWS §13.2 action_context_keys: forwarded action context filtering. */
   function forwardActionContext(context, options) {
     const opt = options || {};
     const out = Object.create(null);
@@ -62,7 +62,7 @@
   }
 
   /**
-   * OWCS Action System: last-request-wins dispatch, six built-in executors,
+   * OWS Action System: last-request-wins dispatch, six built-in executors,
    * uncommitted-changes guard, actions/actionHandlers registry identity.
    */
   class ActionManager {

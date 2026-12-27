@@ -298,7 +298,7 @@ test("NotificationCenter and session metadata extraction match apps web client s
   center.clearAll();
   assert.equal(center.length, 0);
   for (let i = 0; i < 16; i++) center.push("Connection lost. Check your network or server.", "error");
-  assert.equal(center.length, 1, "OWCS deduplicates identical consecutive notifications");
+  assert.equal(center.length, 1, "OWS deduplicates identical consecutive notifications");
   assert.equal(center.unreadCount, 1);
   assert.equal(center.entries()[0].count, 16);
 

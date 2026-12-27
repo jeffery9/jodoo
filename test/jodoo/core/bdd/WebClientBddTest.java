@@ -1242,7 +1242,7 @@ public class WebClientBddTest {
             isTrue(shellUi.contains(token), "missing runtime notification center action: " + token);
         String runtimeTests = Files.readString(Path.of("test/js/runtime.test.js"));
         isTrue(runtimeTests.contains("NotificationCenter and session metadata extraction")
-                && runtimeTests.contains("OWCS deduplicates identical consecutive notifications"),
+                && runtimeTests.contains("OWS deduplicates identical consecutive notifications"),
                 "runtime suite must exercise notifications and session metadata");
         isTrue(shell.contains("last.message === text") && shell.contains("last.count"),
                 "notification center must deduplicate identical consecutive messages");
@@ -1595,8 +1595,8 @@ public class WebClientBddTest {
                 "missing executable view-switching contract");
     }
 
-    @Test("Given a full res-enabled runtime; when I request session and view descriptors; then the OWCS view stack identity and view data contracts are implemented")
-    public void owcsViewSystemAndDataContracts() throws Exception {
+    @Test("Given a full res-enabled runtime; when I request session and view descriptors; then the OWS view stack identity and view data contracts are implemented")
+    public void owsViewSystemAndDataContracts() throws Exception {
         Map<String, Object> sess = json(get("/web/session", "uid=1"));
         @SuppressWarnings("unchecked")
         Map<String, Object> viewInfo = (Map<String, Object>) sess.get("view_info");
@@ -1650,11 +1650,11 @@ public class WebClientBddTest {
                 "class WithSearch", "class Controller", "class Renderer", "class ArchParser",
                 "registerViewDescription(", "normalizeViewDescription(", "descr.props(",
                 "descr.Controller"))
-            isTrue(viewJs.contains(token), "missing OWCS view identity: " + token);
+            isTrue(viewJs.contains(token), "missing OWS view identity: " + token);
         String spec = Files.readString(Path.of("test/js/view-spec.test.js"));
         for (String token : List.of("WCR-VIEW-001", "WCR-VIEW-002", "WCR-VIEW-003",
                 "WCR-VIEW-004", "WCR-VIEW-005", "WCR-VIEW-006", "§13.1"))
-            isTrue(spec.contains(token), "missing executable OWCS view contract: " + token);
+            isTrue(spec.contains(token), "missing executable OWS view contract: " + token);
     }
 
     @Test("Given the app switcher showing top-level menus; when Home opens; then the navbar and menus are hidden but the systray stays")
@@ -1678,8 +1678,8 @@ public class WebClientBddTest {
                 "the systray host must remain in the Home shell");
     }
 
-    @Test("Given a full res-enabled runtime; when I request the navbar runtime module; then the OWCS NavBar and systray identity surface is implemented")
-    public void owcsNavbarAndSystrayIdentitySurface() throws Exception {
+    @Test("Given a full res-enabled runtime; when I request the navbar runtime module; then the OWS NavBar and systray identity surface is implemented")
+    public void owsNavbarAndSystrayIdentitySurface() throws Exception {
         String shell = get("/web", null).body();
         isTrue(shell.contains("id=\"systray\"") && shell.contains("chrome.navbar"),
                 "shell must provide a navbar systray outlet");
@@ -1688,28 +1688,28 @@ public class WebClientBddTest {
                 "web.NavBar", "web.MenuDropdown", "web.UserMenu", "category(\"systray\")",
                 "category(\"user_menuitems\")", "web.user_menu", "isDisplayed", "getEntries()",
                 ".reverse()", "getElements()", "sequence: 0", "UPDATE"))
-            isTrue(navbar.contains(token), "missing OWCS navbar identity: " + token);
+            isTrue(navbar.contains(token), "missing OWS navbar identity: " + token);
         String registry = get("/web/sdk/registry.js", null).body();
         for (String token : List.of("getEntries()", "getAll()", "addEventListener(type",
                 "\"UPDATE\"", "sequence", "user_menuitems"))
-            isTrue(registry.contains(token), "missing OWCS registry identity: " + token);
+            isTrue(registry.contains(token), "missing OWS registry identity: " + token);
         String spec = Files.readString(Path.of("test/js/navbar-spec.test.js"));
         for (String token : List.of("§8.1", "isDisplayed", "UPDATE", "user_menuitems"))
             isTrue(spec.contains(token), "missing executable NavBar contract: " + token);
     }
 
-    @Test("Given a full res-enabled runtime; when I request action endpoints and action runtime modules; then the OWCS action system and action data contracts are implemented")
-    public void owcsActionSystemAndDataContracts() throws Exception {
+    @Test("Given a full res-enabled runtime; when I request action endpoints and action runtime modules; then the OWS action system and action data contracts are implemented")
+    public void owsActionSystemAndDataContracts() throws Exception {
         String actionJs = get("/web/sdk/action.js", null).body();
         for (String token : List.of("BUILTIN_ACTION_TYPES", "lastRequestId",
                 "unknown action type", "setUncommittedChangesCheck",
                 "category(\"actions\")", "category(\"actionHandlers\")",
                 "forwardActionContext", "ir.actions.act_window_close"))
-            isTrue(actionJs.contains(token), "missing OWCS action identity: " + token);
+            isTrue(actionJs.contains(token), "missing OWS action identity: " + token);
         String spec = Files.readString(Path.of("test/js/action-spec.test.js"));
         for (String token : List.of("WCR-ACTION-001", "WCR-ACTION-002", "WCR-ACTION-003",
                 "WCR-ACTION-004", "WCR-ACTION-005", "WCR-ACTION-006", "§13.2"))
-            isTrue(spec.contains(token), "missing executable OWCS action contract: " + token);
+            isTrue(spec.contains(token), "missing executable OWS action contract: " + token);
 
         partnerFixtures();
         XmlIds.register(root, "project.action_project_task", IrDefs.IR_ACTIONS_ACT_WINDOW, partnerAction, false);
