@@ -20,9 +20,12 @@ The meta-model family is **opt-in**: `RegistryPresets.withMetaModels(base)` inje
 **Authority rule**: `RegistryManager` remains the runtime authority (`AtomicReference<Registry>`). Meta-model rows are its serializable declaration projection and its `reload` source; Java method layers live only in `baseDefs` and are never serialized into meta-model rows (`src/jodoo/core/meta/MetaModel.java:19-27`).
 
 **UI layer**: `addons/base/` is a data-only Odoo-style addon (`auto_install = true`, `application = false`)
-holding `ir.ui.view`, `ir.actions.act_window` and `ir.ui.menu` rows for the meta-model family. Its
-`Meta Models` root menu (`base.menu_meta_model`) exposes `Models`, `Fields`, `Constraints` and
-`External Identifiers` in the navbar; model declarations themselves stay in Java `baseDefs` so
+holding `ir.ui.view`, `ir.actions.act_window` and `ir.ui.menu` rows for the meta-model family and
+system settings. `data/base_views.xml` defines the `Meta Models` root menu (`base.menu_meta_model`)
+exposing `Models`, `Fields`, `Constraints` and `External Identifiers` in the navbar, while
+`data/settings_views.xml` adds the `Settings` top app (`base.menu_system_settings`, `lucide:settings`)
+with primary views, window actions and nested Applications/Technical menus for `res.config.settings`
+and the `ir.*` infrastructure models. Model declarations themselves stay in Java `baseDefs` so
 `state=base`, `MetaModel.reload` and the opt-in dependency chain keep a single authority. Both
 `RpcServer.handleJsonRpc` and `WebClientProtocol.callKw` route `ir.model*` mutations through
 `MetaAdmin.handleRpc`, so editing meta-model records from the browser evolves the Registry.
