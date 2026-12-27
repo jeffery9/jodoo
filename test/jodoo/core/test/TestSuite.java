@@ -76,6 +76,7 @@ public final class TestSuite {
             jodoo.core.bdd.AgentObjectivesBddTest.class,
             jodoo.core.bdd.DocumentBddTest.class,
             jodoo.core.bdd.DocumentWorkflowBddTest.class,
+            jodoo.core.bdd.HrOrgUnitBddTest.class,
             jodoo.core.bdd.InboundMessagesBddTest.class,
             MetadataTest.class,
             ValuesJsonTest.class,

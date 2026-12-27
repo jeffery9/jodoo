@@ -1,0 +1,14 @@
+name = "hr"
+version = "1.0"
+summary = "Human resources and organization units"
+short_desc = "HR"
+description = "Organization unit hierarchy, employees, assignment history and organization business activities"
+author = "jodoo"
+license = "AGPL-3"
+category = "Human Resources"
+application = false
+installable = true
+sequence = 230
+auto_install = false
+depends = ["base"]
+code = ["jodoo.addons.hr.models.HrModels"]
