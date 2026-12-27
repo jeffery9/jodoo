@@ -155,12 +155,17 @@
     }
     updateProps(next) {
       const prev = this.props || {};
+      const merged = Object.assign({}, prev, next);
+      const anyChanged = Object.keys(merged).length !== Object.keys(prev).length
+        || Object.keys(merged).some((key) => !Object.is(prev[key], merged[key]));
+      if (anyChanged && typeof this.onWillUpdateProps === "function")
+        this.onWillUpdateProps(merged, prev);
       const changed = ["name", "readonly", "required", "placeholder", "label"].some(
         (key) => Boolean(next[key]) !== Boolean(prev[key]))
         || ((next.options && next.options.widget) || "")
           !== ((prev.options && prev.options.widget) || "")
         || ((next.meta && next.meta.widget) || "") !== ((prev.meta && prev.meta.widget) || "");
-      this.props = Object.assign({}, prev, next);
+      this.props = merged;
       if (changed && this.mounted && this.el && typeof this.renderNow === "function")
         this.renderNow();
       return this;

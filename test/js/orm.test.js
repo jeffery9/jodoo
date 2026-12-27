@@ -170,3 +170,112 @@ test("RecordProxy exposes field-level reactive keys and invalidates on discard",
   assert.deepEqual(seen, ["Old", "New", "Old"]);
   stop();
 });
+
+test("DisplayNames cache reacts to record changes and label invalidation", async () => {
+  const sdk = loadSdk();
+  const R = sdk.Reactive;
+  let version = 1;
+  let calls = 0;
+  const client = {
+    async callKw(model, method, ids) {
+      calls++;
+      return ids[0].map((id) => [id, "Name v" + version]);
+    }
+  };
+  const names = new sdk.DisplayNames(client);
+  await names.load("todo.task", [1]);
+  assert.equal(names.get("todo.task", 1), "Name v1");
+  const seen = [];
+  const stop = R.effect(() => {
+    const value = names.get("todo.task", 1);
+    seen.push(value);
+  });
+  assert.deepEqual(seen, ["Name v1"]);
+  const record = new sdk.RecordProxy("todo.task", { id: 1, name: "Old" });
+  version = 2;
+  record.set("name", "New");
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(names.get("todo.task", 1), null,
+    "a record change must invalidate the cached label instead of leaving it stale");
+  assert.deepEqual(seen, ["Name v1", null]);
+  await names.load("todo.task", [1]);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(names.get("todo.task", 1), "Name v2");
+  assert.deepEqual(seen, ["Name v1", null, "Name v2"]);
+  names.clear("todo.task");
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(seen[seen.length - 1], null);
+  assert.equal(calls, 2);
+  stop();
+});
+
+test("Reactive reports effect errors, cycle caps and unsettled flushes without blocking", async () => {
+  const sdk = loadSdk();
+  const R = sdk.Reactive;
+  const reports = [];
+  R.setErrorHandler((error, info) => reports.push({
+    message: error && error.message,
+    code: info.code,
+    label: info.label,
+    limit: info.limit,
+    pending: info.pending
+  }));
+  try {
+    const state = R.reactive({ a: 0, b: 0 });
+    const seen = [];
+    const stopSeen = R.effect(() => seen.push(state.b), "watch-b");
+    assert.deepEqual(seen, [0]);
+    const stopBoom = R.effect(() => {
+      if (state.a < 0) throw new Error("effect boom");
+    }, "boom-effect");
+    state.a = -1;
+    await Promise.resolve();
+    await Promise.resolve();
+    const failed = reports.find((r) => r.code === "effect-error");
+    assert.ok(failed, "an effect exception must be reported instead of aborting the flush");
+    assert.equal(failed.label, "boom-effect");
+    assert.match(failed.message, /effect boom/);
+    state.b = 5;
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.deepEqual(seen, [0, 5], "other effects keep running after one effect throws");
+    stopBoom();
+    stopSeen();
+
+    const cycle = R.reactive({ x: 1, y: 2 });
+    const stopWriter = R.effect(() => { cycle.y = cycle.x + 1; }, "writer");
+    const stopFeedback = R.effect(() => { cycle.x = cycle.y; }, "feedback");
+    await Promise.resolve();
+    await Promise.resolve();
+    const unsettled = reports.find((r) => r.code === "flush-unsettled");
+    assert.ok(unsettled, "a non-settling flush must report a diagnostic");
+    assert.ok(unsettled.pending >= 1);
+    stopWriter();
+    stopFeedback();
+
+    const capped = R.reactive({ v: 0 });
+    let runs = 0;
+    const stopCapped = R.effect(() => {
+      runs++;
+      void capped.v;
+    }, "capped");
+    assert.equal(runs, 1);
+    for (let i = 0; i < 100 && !reports.some((r) => r.code === "effect-cycle"); i++) {
+      capped.v = i + 1;
+      R.flush();
+    }
+    capped.v = 1000;
+    R.flush();
+    const cappedReport = reports.find((r) => r.code === "effect-cycle");
+    assert.ok(cappedReport, "an effect reaching MAX_RUNS must report a cycle diagnostic");
+    assert.equal(cappedReport.label, "capped");
+    assert.equal(cappedReport.limit, 100);
+    stopCapped();
+    assert.equal(R.setErrorHandler(), null, "setErrorHandler restores the default logger");
+  } finally {
+    R.setErrorHandler(null);
+  }
+});

@@ -10,10 +10,32 @@
   let active = null;
   let batchDepth = 0;
   let flushQueued = false;
+  let errorHandler = null;
   const queue = new Set();
   const RAW_TO_PROXY = new WeakMap();
   const PROXY_TO_RAW = new WeakMap();
   const MAX_RUNS = 100;
+  const MAX_FLUSH_ROUNDS = 16;
+
+  function reportError(error, info) {
+    const details = Object.assign({ code: "effect-error", label: "effect" }, info || {});
+    if (typeof errorHandler === "function") {
+      try {
+        errorHandler(error, details);
+        return;
+      } catch (handlerError) {
+        error = handlerError;
+        details.code = "error-handler-failed";
+      }
+    }
+    if (typeof console !== "undefined" && console && typeof console.error === "function")
+      console.error("[jodoo] reactive " + details.code + " (" + details.label + ")", error);
+  }
+
+  function setErrorHandler(fn) {
+    errorHandler = typeof fn === "function" ? fn : null;
+    return errorHandler;
+  }
 
   function key(prop) { return { prop: prop, effects: new Set() }; }
 
@@ -42,11 +64,22 @@
   function flush() {
     flushQueued = false;
     let rounds = 0;
-    while (queue.size > 0 && rounds < 16) {
+    while (queue.size > 0 && rounds < MAX_FLUSH_ROUNDS) {
       const entries = Array.from(queue);
       queue.clear();
       for (const entry of entries) run(entry);
       rounds++;
+    }
+    if (queue.size > 0) {
+      const pending = Array.from(queue);
+      queue.clear();
+      for (const entry of pending) entry.dirty = false;
+      reportError(new Error("reactive flush did not settle after " + MAX_FLUSH_ROUNDS + " rounds"), {
+        code: "flush-unsettled",
+        label: pending.map((entry) => entry.label).join(","),
+        pending: pending.length,
+        rounds: rounds
+      });
     }
   }
 
@@ -58,7 +91,17 @@
   function run(entry) {
     if (entry.disposed || !entry.dirty) return;
     entry.dirty = false;
-    if (entry.runs >= MAX_RUNS) return;
+    if (entry.runs >= MAX_RUNS) {
+      entry.disposed = true;
+      cleanup(entry);
+      reportError(new Error("reactive effect exceeded " + MAX_RUNS + " runs"), {
+        code: "effect-cycle",
+        label: entry.label,
+        runs: entry.runs,
+        limit: MAX_RUNS
+      });
+      return;
+    }
     entry.runs++;
     cleanup(entry);
     const prev = active;
@@ -66,21 +109,26 @@
     entry.running = true;
     try {
       entry.fn();
+    } catch (error) {
+      reportError(error, { code: "effect-error", label: entry.label, runs: entry.runs });
     } finally {
       entry.running = false;
       active = prev;
     }
   }
 
-  function effect(fn) {
+  function effect(fn, label) {
     if (typeof fn !== "function") throw new Error("effect requires a function");
     const entry = { fn: fn, deps: new Set(), disposed: false, dirty: false,
-      running: false, runs: 0 };
+      running: false, runs: 0,
+      label: typeof label === "string" && label ? label : "effect" };
     const prev = active;
     active = entry;
     entry.running = true;
     try {
       entry.fn();
+    } catch (error) {
+      reportError(error, { code: "effect-error", label: entry.label, runs: entry.runs });
     } finally {
       entry.running = false;
       active = prev;
@@ -166,6 +214,7 @@
     return proxy;
   }
 
-  const Reactive = { key, track, trigger, effect, computed, batch, untrack, toRaw, reactive, flush };
+  const Reactive = { key, track, trigger, effect, computed, batch, untrack, toRaw,
+    reactive, flush, setErrorHandler };
   sdk.Reactive = Reactive;
 })();

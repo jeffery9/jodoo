@@ -1371,7 +1371,8 @@ public class WebClientBddTest {
                 "data-action=\"cp-save\"", "data-action=\"cp-discard\"",
                 "get mode()", "o_control_panel_left", "o_control_panel_right"))
             isTrue(panel.contains(token), "missing Odoo control panel button: " + token);
-        String cog = get("/web/runtime/cog.js", null).body();
+        String cog = get("/web/runtime/cog.js", null).body()
+                + AddonPackage.text("web", "static/src/xml/web_views.xml");
         for (String token : List.of("Print PDF", "data-group=\"", "o_cog_group_label",
                 "archive", "unarchive", "unlink", "active_ids", "setModel(",
                 "o_cog_selection_count"))
@@ -1448,7 +1449,8 @@ public class WebClientBddTest {
 
     @Test("Given the webclient source tree; when I inspect the shell chrome and list layout; then they follow Odoo's control panel and full-width sheet UX")
     public void odooChromeAndListLayoutAlignment() throws Exception {
-        String chrome = get("/web/runtime/chrome.js", null).body();
+        String chrome = get("/web/runtime/chrome.js", null).body()
+                + AddonPackage.text("web", "static/src/xml/web_views.xml");
         for (String token : List.of("toggle-menu", "aria-expanded", "VIEW_ICONS",
                 "o_view_switcher_button", "o_view_switcher_label"))
             isTrue(chrome.contains(token), "missing Odoo chrome alignment: " + token);
@@ -2218,9 +2220,10 @@ public class WebClientBddTest {
         isTrue(shell.contains("o_app_switcher_dots") && shell.contains("id=\"nav\"")
                 && shell.contains("aria-controls=\"apps\""),
                 "navbar must keep the nine-dot switcher and menu sections");
-        String chrome = get("/web/runtime/chrome.js", null).body();
+        String chrome = get("/web/runtime/chrome.js", null).body()
+                + AddonPackage.text("web", "static/src/xml/web_views.xml");
         for (String token : List.of("o_app_drawer_search", "app-search", "filteredApps()",
-                "aria-current=\"page\"", "itemsHtml(", "closeDropdowns()",
+                "t-att-aria-current", "itemsHtml(", "closeDropdowns()",
                 "event.key === \"Escape\"", "activeMenuId", "openMenuId", "composedPath"))
             isTrue(chrome.contains(token), "missing Odoo shell navigation semantics: " + token);
         String app = WebBackend.js();
@@ -2270,7 +2273,7 @@ public class WebClientBddTest {
         for (String token : List.of("toggleApps()", "closeApps()", "o_alt_hotkeys",
                 "e.key === \"Escape\"", "key === \"h\""))
             isTrue(ui.contains(token), "missing Odoo CE Home Menu keyboard semantics: " + token);
-        for (String token : List.of("moreOpen", "o_app_card' + (current ? \" focus\"",
+        for (String token : List.of("moreOpen", "o_app_card' + (' focus' if current else '')",
                 "mouseover", "data-menu-xmlid", "data-section"))
             isTrue(chrome.contains(token), "missing Odoo CE Home/Menu metadata: " + token);
         isTrue(app.contains("crumb.hidden = !app"),

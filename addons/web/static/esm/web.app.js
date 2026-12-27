@@ -3,8 +3,8 @@
 import { createAmdBridge } from "/web/esm/bridge.js";
 
 const __jodooBundles = Object.freeze({
-  "web.sdk": "/web/esm/web.sdk/99861b24a6fcef65.js",
-  "web.runtime": "/web/esm/web.runtime/66714d87acaa0613.js",
+  "web.sdk": "/web/esm/web.sdk/0caffa3dea21872e.js",
+  "web.runtime": "/web/esm/web.runtime/7b3add1be72d7117.js",
   "web.app": "/web/esm/web.app/71344d45ee14b6a9.js",
 });
 

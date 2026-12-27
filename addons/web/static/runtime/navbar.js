@@ -3,7 +3,6 @@
   const runtime = window.jodooRuntime = window.jodooRuntime || {};
   const sdk = window.jodooSDK;
   if (!sdk || !sdk.registry) throw new Error("jodooSDK registry is required for NavBar");
-  const escapeHtml = runtime.escapeHtml;
   const findByAttr = runtime.findByAttr;
   const systrayRegistry = sdk.registry.category("systray");
   const userMenuRegistry = sdk.registry.category("user_menuitems");
@@ -32,17 +31,6 @@
         } catch (e) { /* a faulty user menu factory must never crash the navbar */ }
       }
       return elements.sort((a, b) => (a.sequence || 100) - (b.sequence || 100));
-    }
-
-    html() {
-      return '<div data-region="user-menu-items" class="o_user_menu_items">'
-        + this.getElements().map((item) => {
-          const content = item.contentComponent || item;
-          const label = item.label || content.label || "";
-          const action = item.action || content.action || "";
-          return '<button type="button" class="o_menu_item" data-action="' + escapeHtml(action)
-            + '" data-user-menu-item="' + escapeHtml(label) + '">' + escapeHtml(label) + "</button>";
-        }).join("") + "</div>";
     }
 
     onAction(action, event, target) {

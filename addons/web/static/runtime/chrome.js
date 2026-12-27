@@ -5,6 +5,7 @@
 
   /** Applications grid: Odoo-style app drawer with search filtering and selection. */
   class AppsGrid extends runtime.Component {
+    static get template() { return "web.AppsGrid"; }
     static get viewType() { return "chrome-apps"; }
 
     constructor(props, env) {
@@ -25,35 +26,31 @@
         .some((v) => String(v || "").toLowerCase().includes(q)));
     }
 
-    html() {
-      const store = this.props.store;
-      const menus = store.get("menus") || {};
-      const active = store.get("activeApp");
+    menuRoot(app) {
+      const menus = (this.props.store && this.props.store.get("menus")) || {};
+      return menus[String(app.menuId != null ? app.menuId : app.id)] || null;
+    }
+
+    isCurrentApp(app) {
+      const active = this.props.store && this.props.store.get("activeApp");
       const activeId = active && (active.menuId != null ? active.menuId : active.id);
-      return '<div data-region="apps-search" class="o_app_drawer_search_container">'
-        + '<input type="search" class="o_app_drawer_search" data-action="app-search"'
-        + ' placeholder="Search apps..." aria-label="Search applications" value="'
-        + escapeHtml(this.query) + '"></div>'
-        + '<div data-region="apps" class="o_app_drawer_list">'
-        + this.filteredApps().map(({ app, i }) => {
-          const root = menus[String(app.menuId != null ? app.menuId : app.id)];
-          const current = activeId != null
-            && String(app.menuId != null ? app.menuId : app.id) === String(activeId);
-          const xmlid = root && root.xmlid
-            ? ' data-menu-xmlid="' + escapeHtml(root.xmlid) + '"' : "";
-          const section = root ? ' data-section="' + escapeHtml(root.id) + '"' : "";
-          return '<div class="card o_app_card' + (current ? " focus" : "") + '"'
-            + ' data-action="select-app" data-app="' + i + '"'
-            + (current ? ' aria-current="page"' : "") + xmlid + section + ">"
-            + '<div class="o_app_icon" aria-hidden="true">'
-            + runtime.iconHtml(app.webIcon,
-              escapeHtml(String(app.shortDesc || app.name || "?").slice(0, 1).toUpperCase()))
-            + "</div>"
-            + '<div class="o_app_meta"><h3 class="o_app_name">'
-            + escapeHtml(app.shortDesc || app.name)
-            + '</h3><p class="o_app_summary">' + escapeHtml(app.summary || app.category || "")
-            + "</p></div></div>";
-        }).join("") + "</div>";
+      return activeId != null
+        && String(app.menuId != null ? app.menuId : app.id) === String(activeId);
+    }
+
+    appLabel(app) {
+      return String(app.shortDesc || app.name || "");
+    }
+
+    appSummary(app) {
+      return String(app.summary || app.category || "");
+    }
+
+    appIconMarkup(app) {
+      const fallback = runtime.escapeHtml(
+        String(app.shortDesc || app.name || "?").slice(0, 1).toUpperCase());
+      const markup = runtime.iconHtml(app.webIcon, fallback);
+      return runtime.markSafe ? runtime.markSafe(markup) : markup;
     }
 
     onAction(action, event, target) {
@@ -242,6 +239,7 @@
 
   /** Tab strip using declarative event delegation instead of per-render listeners. */
   class TabBar extends runtime.Component {
+    static get template() { return "web.TabBar"; }
     static get viewType() { return "chrome-tabs"; }
 
     constructor(props, env) {
@@ -254,15 +252,18 @@
       });
     }
 
-    html() {
+    tabs() {
       const store = this.props.store;
-      const tabs = store.get("tabs") || [];
-      const active = store.get("activeTab");
-      return '<div data-region="tabs">' + tabs.map((t, i) =>
-        '<button type="button" class="tab' + (active === i ? " active" : "")
-        + '" data-tab="' + i + '">' + runtime.iconHtml(t.icon, "")
-        + escapeHtml(t.title)
-        + '<span class="close" data-close="' + i + '">x</span></button>').join("") + "</div>";
+      const tabs = (store && store.get("tabs")) || [];
+      const active = store && store.get("activeTab");
+      return tabs.map((tab, index) => ({
+        index: index, title: tab.title, icon: tab.icon, active: active === index
+      }));
+    }
+
+    tabIconMarkup(icon) {
+      const markup = runtime.iconHtml(icon, "");
+      return runtime.markSafe ? runtime.markSafe(markup) : markup;
     }
   }
 
@@ -277,21 +278,27 @@
     dashboard: "fa fa-home"
   };
   class ViewSwitcher extends runtime.Component {
+    static get template() { return "web.ViewSwitcher"; }
     static get viewType() { return "chrome-view-switcher"; }
 
-    html() {
+    viewModes() {
       const store = this.props.store;
-      const modes = runtime.switchableViewModes(store.get("views"));
-      const active = store.get("viewType");
-      return '<div data-region="view-switcher" class="o_view_switcher_buttons">' + modes.map((m) =>
-        '<button type="button" data-action="switch-view" class="o_view_switcher_button'
-        + (active === m ? " active" : "") + '" data-view="' + escapeHtml(m)
-        + '" title="' + escapeHtml(m[0].toUpperCase() + m.slice(1)) + '" aria-label="'
-        + escapeHtml(m) + '" aria-pressed="' + (active === m ? "true" : "false") + '">'
-        + '<span aria-hidden="true">'
-        + runtime.iconHtml(VIEW_FA_ICONS[m], escapeHtml(VIEW_ICONS[m] || "\u25A1"))
-        + "</span>"
-        + '<span class="o_view_switcher_label">' + escapeHtml(m) + "</span></button>").join("") + "</div>";
+      return runtime.switchableViewModes(store && store.get("views"));
+    }
+
+    isActiveView(mode) {
+      return this.props.store && this.props.store.get("viewType") === mode;
+    }
+
+    viewTitle(mode) {
+      const text = String(mode);
+      return text[0].toUpperCase() + text.slice(1);
+    }
+
+    viewIconMarkup(mode) {
+      const fallback = runtime.escapeHtml(VIEW_ICONS[mode] || "\u25A1");
+      const markup = runtime.iconHtml(VIEW_FA_ICONS[mode], fallback);
+      return runtime.markSafe ? runtime.markSafe(markup) : markup;
     }
 
     onAction(action, event, target) {

@@ -117,6 +117,65 @@ test("ShellChrome child components render and drive core shell regions from the 
   assert.equal(h.app.viewBuilder.current(), null);
 });
 
+test("Chrome region components render from QWeb templates with escaped store data", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  for (const [name, template] of [
+    ["AppsGrid", "web.AppsGrid"], ["TabBar", "web.TabBar"], ["ViewSwitcher", "web.ViewSwitcher"]
+  ]) {
+    assert.ok(runtime.templates[template], template + " template must be registered");
+    assert.equal(Object.prototype.hasOwnProperty.call(runtime[name].prototype, "html"), false,
+      name + " must render through its template, not an html() override");
+  }
+  const store = new runtime.Store({
+    menus: {
+      root: { children: ["3"] },
+      "3": { id: "3", name: "Apps", xmlid: "todo.menu_root", children: ["5"] },
+      "5": { id: "5", name: "Tasks", children: ["6"] },
+      "6": { id: "6", name: "All Tasks",
+        action: { action_model: "ir.actions.act_window", action_id: 3 } }
+    },
+    activeApp: { id: "3", name: "Apps", menuId: "3" },
+    activeMenuId: "6",
+    apps: [
+      { id: "3", name: "<b>Todo</b>", shortDesc: "<b>T</b>", summary: "Work <items>",
+        webIcon: "fa-database" },
+      { id: "4", name: "Sales", summary: "Orders" }
+    ],
+    tabs: [{ title: "<b>Tasks</b>", icon: "" }, { title: "Second", icon: "fa fa-list" }],
+    activeTab: 1,
+    views: { list: {}, form: {} }, viewType: "list"
+  });
+  const apps = new runtime.AppsGrid({ store: store, onSelectApp: () => {} }, {});
+  const appsMarkup = apps.html();
+  assert.match(appsMarkup, /data-region="apps-search"/);
+  assert.match(appsMarkup, /data-region="apps"/);
+  assert.match(appsMarkup, /data-app="0"/);
+  assert.match(appsMarkup, /&lt;b&gt;T&lt;\/b&gt;/);
+  assert.match(appsMarkup, /Work &lt;items&gt;/);
+  assert.ok(!appsMarkup.includes("<b>T</b>"));
+  assert.match(appsMarkup, /<i class="fa fa-database" aria-hidden="true"><\/i>/);
+  assert.match(appsMarkup, /data-menu-xmlid="todo.menu_root"/);
+  assert.match(appsMarkup, /data-section="3"/);
+
+  const tabs = new runtime.TabBar({ store: store, onActivateTab: () => {} }, {});
+  const tabsMarkup = tabs.html();
+  assert.match(tabsMarkup, /data-region="tabs"/);
+  assert.match(tabsMarkup, /data-tab="0"/);
+  assert.match(tabsMarkup, /data-tab="1"/);
+  assert.match(tabsMarkup, /class="tab active" data-tab="1"/);
+  assert.match(tabsMarkup, /&lt;b&gt;Tasks&lt;\/b&gt;/);
+  assert.match(tabsMarkup, /data-close="1"/);
+  assert.match(tabsMarkup, /<i class="fa fa-list" aria-hidden="true"><\/i>/);
+
+  const switcher = new runtime.ViewSwitcher({ store: store, onSwitchView: () => {} }, {});
+  const switcherMarkup = switcher.html();
+  assert.match(switcherMarkup, /data-view="list"/);
+  assert.match(switcherMarkup, /data-view="form"/);
+  assert.match(switcherMarkup, /o_view_switcher_button active/);
+  assert.match(switcherMarkup, /aria-label="list"/);
+});
+
 test("MenuNav opens dropdowns on click and ViewSwitcher renders Odoo icon buttons", () => {
   const h = createHarness({ deferApp: true });
   const runtime = h.sandbox.jodooRuntime;
@@ -1135,4 +1194,308 @@ test("Cog archive semantics treat a missing active field as active", () => {
   assert.equal(markup.includes('data-item="archive"'), true,
     "records without an explicit active field default to active");
   assert.equal(markup.includes('data-item="unarchive"'), false);
+});
+
+test("web.Cog renders its dropdown from a QWeb template with escaped item data", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const env = { bus: { emit: () => {}, on: () => () => {} } };
+  assert.ok(runtime.templates["web.Cog"], "web.Cog template must be registered");
+  assert.equal(Object.prototype.hasOwnProperty.call(runtime.Cog.prototype, "html"), false,
+    "Cog must render through its template, not an html() override");
+  runtime.cogRegistry.add("custom:hostile", {
+    label: "<b>Run</b>", icon: "fa-cog", cls: 'x" y', sequence: 15,
+    run: () => undefined
+  });
+  const cog = new runtime.Cog({
+    model: "todo.task",
+    getSelectedIds: () => [1, 2],
+    dataset: { callKw: () => Promise.resolve(true) }
+  }, env);
+  const markup = cog.html();
+  assert.match(markup, /class="o_dropdown o_cog"/);
+  assert.match(markup, /data-group="print"/);
+  assert.match(markup, /data-group="actions"/);
+  assert.match(markup, /data-item="custom:hostile"/);
+  assert.match(markup, /o_cog_selection_count/);
+  assert.match(markup, /o_dropdown_divider/);
+  assert.match(markup, /&lt;b&gt;Run&lt;\/b&gt;/);
+  assert.ok(!markup.includes("<b>Run</b>"));
+  assert.match(markup, /class="o_menu_item x&quot; y"/);
+  assert.match(markup, /<i class="fa fa-cog" aria-hidden="true"><\/i>/);
+  cog.open = true;
+  assert.match(cog.html(), /<details class="o_dropdown o_cog" open/);
+  const empty = new runtime.Cog({
+    model: "todo.task",
+    getSelectedIds: () => [],
+    dataset: { callKw: () => Promise.resolve(true) }
+  }, env);
+  assert.match(empty.html(), /<div class="o_cog_empty">No actions<\/div>/);
+  runtime.cogRegistry.remove("custom:hostile");
+});
+
+test("Component.updateProps runs onWillUpdateProps before re-render and skips unchanged props", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const host = h.byId("content");
+  const order = [];
+  let renders = 0;
+  class Child extends runtime.Component {
+    static get viewType() { return "child"; }
+    constructor(props, env) {
+      super(props, env);
+      this.state.count = 7;
+    }
+    onWillUpdateProps(next, prev) {
+      order.push(["hook", next.label, prev.label, this.props.label]);
+    }
+    html() {
+      renders++;
+      order.push(["render", this.props.label, this.state.count]);
+      return '<span data-region="label">' + this.props.label + "</span>";
+    }
+  }
+  const initial = { label: "A" };
+  const child = new Child(initial, null);
+  child.mount(host);
+  assert.equal(renders, 1);
+  child.updateProps({ label: "B" });
+  assert.deepEqual(JSON.parse(JSON.stringify(order)), [
+    ["render", "A", 7],
+    ["hook", "B", "A", "A"],
+    ["render", "B", 7]
+  ]);
+  assert.equal(child.props.label, "B");
+  assert.equal(initial.label, "A", "previous props object must not be mutated");
+  assert.equal(host.querySelector('[data-region="label"]').textContent, "B");
+  assert.equal(child.state.count, 7, "props update must preserve local state");
+  child.updateProps({ label: "B" });
+  assert.equal(renders, 2, "identical props must not trigger a re-render");
+  assert.equal(order.length, 3);
+});
+
+test("Component error boundary renders escaped fallback and keeps sibling components interactive", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const host = h.byId("content");
+  const errors = [];
+  const originalConsole = h.sandbox.console;
+  h.sandbox.console = { error: (...args) => errors.push(args.map(String).join(" ")),
+    warn() {}, log() {} };
+  try {
+    let brokenRenders = 0;
+    class Broken extends runtime.Component {
+      static get viewType() { return "broken"; }
+      html() { brokenRenders++; throw new Error("bad <b>"); }
+    }
+    class Good extends runtime.Component {
+      static get viewType() { return "good"; }
+      constructor(props, env) { super(props, env); this.state.n = 0; }
+      html() {
+        return '<button type="button" data-action="inc">n:' + this.state.n + "</button>";
+      }
+      onAction(action) {
+        if (action === "inc") this.setState({ n: this.state.n + 1 });
+      }
+    }
+    class Parent extends runtime.Component {
+      static get viewType() { return "parent"; }
+      constructor(props, env) {
+        super(props, env);
+        this.add(new Broken({}, env), "broken");
+        this.add(new Good({}, env), "good");
+      }
+      html() {
+        return '<div data-slot="broken"></div><div data-slot="good"></div>';
+      }
+    }
+    const parent = new Parent({}, null);
+    parent.mount(host);
+    assert.equal(brokenRenders, 1);
+    const fallback = host.querySelector(".o_component_error");
+    assert.ok(fallback, "default error boundary must render a contained fallback");
+    assert.match(h.html("content"), /bad &lt;b>/,
+      "fallback error text must be escaped");
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /broken/);
+    assert.match(errors[0], /render/);
+    host.querySelector("[data-action=inc]").click();
+    assert.equal(host.querySelector("[data-action=inc]").textContent, "n:1",
+      "sibling components must remain interactive after a render failure");
+    assert.equal(brokenRenders, 1, "a failed component must not re-render endlessly");
+    parent.unmount();
+  } finally {
+    h.sandbox.console = originalConsole;
+  }
+});
+
+test("Component custom onError renders its fallback and recovers on a later props update", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const host = h.byId("content");
+  const errors = [];
+  const originalConsole = h.sandbox.console;
+  h.sandbox.console = { error: (...args) => errors.push(args.map(String).join(" ")),
+    warn() {}, log() {} };
+  try {
+    let infos = [];
+    class Faulty extends runtime.Component {
+      static get viewType() { return "faulty"; }
+      html() {
+        if (this.props.fail) throw new Error("boom");
+        return '<p data-region="ok">ok</p>';
+      }
+      onError(error, info) {
+        infos.push(info);
+        return '<p data-error="faulty">' + error.message + "</p>";
+      }
+    }
+    const faulty = new Faulty({ fail: true }, null);
+    faulty.mount(host);
+    assert.equal(host.querySelector('[data-error="faulty"]').textContent, "boom");
+    assert.equal(infos.length, 1);
+    assert.equal(infos[0].phase, "render");
+    assert.equal(infos[0].component, "faulty");
+    assert.equal(errors.length, 1);
+    assert.ok(faulty.lastError, "the contained error is retained for inspection");
+    faulty.updateProps({ fail: false });
+    assert.equal(host.querySelector('[data-region="ok"]').textContent, "ok");
+    assert.equal(faulty.lastError, null, "a successful render clears the retained error");
+    faulty.unmount();
+  } finally {
+    h.sandbox.console = originalConsole;
+  }
+});
+
+test("patchHtml reconciles data-slot hosts and regions across template changes", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const host = h.byId("content");
+  let childA;
+  let childB;
+  class Leaf extends runtime.Component {
+    static get viewType() { return "leaf"; }
+    html() { return '<span data-region="leaf">' + this.props.name + "</span>"; }
+  }
+  class Shell extends runtime.Component {
+    static get viewType() { return "shell"; }
+    constructor(props, env) {
+      super(props, env);
+      this.state = Object.assign({ mode: "a", status: "one", extra: false }, props);
+      childA = new Leaf({ name: "A" }, env);
+      childB = new Leaf({ name: "B" }, env);
+      this.add(childA, "slot-a");
+      this.add(childB, "slot-b");
+    }
+    html() {
+      let markup = '<div data-region="status">' + this.state.status + "</div>";
+      if (this.state.extra) markup += '<div data-region="extra">extra</div>';
+      if (this.state.mode === "a") markup += '<div data-slot="slot-a"></div>';
+      if (this.state.mode === "b") markup += '<div data-slot="slot-b"></div>';
+      return markup;
+    }
+  }
+  const shell = new Shell({}, null);
+  shell.mount(host);
+  assert.equal(childA.mounted, true);
+  assert.equal(childB.mounted, false);
+  const hostA = host.querySelector('[data-slot="slot-a"]');
+  hostA.setAttribute("data-kept", "1");
+  const leafNode = hostA.querySelector('[data-region="leaf"]');
+  shell.setState({ status: "two" });
+  assert.equal(host.querySelector('[data-region="status"]').textContent, "two");
+  assert.equal(host.querySelector('[data-region="extra"]'), null);
+  assert.equal(host.querySelector('[data-slot="slot-a"]').getAttribute("data-kept"), "1",
+    "unchanged slot hosts stay live across a region-only patch");
+  assert.equal(host.querySelector('[data-slot="slot-a"] [data-region="leaf"]'), leafNode);
+  shell.setState({ mode: "b", extra: true });
+  assert.equal(childA.mounted, false, "removing a slot host unmounts its child");
+  assert.equal(childB.mounted, true, "adding a slot host mounts its child");
+  assert.equal(host.querySelector('[data-slot="slot-a"]'), null);
+  assert.equal(host.querySelector('[data-region="extra"]').textContent, "extra",
+    "a template-added region appears on the next patch");
+  assert.equal(host.querySelector('[data-slot="slot-b"] [data-region="leaf"]').textContent, "B");
+  shell.setState({ mode: "none" });
+  assert.equal(childB.mounted, false, "the last removed slot unmounts its child");
+  assert.equal(host.querySelector('[data-slot="slot-b"]'), null);
+  shell.unmount();
+});
+
+test("Component routes effect and event failures to onError", async () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const host = h.byId("content");
+  const errors = [];
+  const originalConsole = h.sandbox.console;
+  h.sandbox.console = { error: (...args) => errors.push(args.map(String).join(" ")),
+    warn() {}, log() {} };
+  try {
+    const phases = [];
+    class EffectFragile extends runtime.Component {
+      static get viewType() { return "effect-fragile"; }
+      constructor(props, env) {
+        super(props, env);
+        this.flag = this.useState({ v: 0 });
+      }
+      html() { return '<p data-region="ok">ok</p>'; }
+      onMounted() {
+        this.effect(() => {
+          if (this.flag.v > 0) throw new Error("fx boom");
+        });
+      }
+      onError(error, info) {
+        phases.push([info.phase, error.message]);
+        return '<p data-error="effect">contained</p>';
+      }
+    }
+    const effectFragile = new EffectFragile({}, null);
+    effectFragile.mount(host);
+    await h.settle(2);
+    assert.deepEqual(JSON.parse(JSON.stringify(phases)), []);
+    effectFragile.flag.v = 1;
+    await h.settle(2);
+    assert.deepEqual(JSON.parse(JSON.stringify(phases)), [["effect", "fx boom"]]);
+    assert.equal(host.querySelector('[data-error="effect"]').textContent, "contained");
+
+    class ClickFragile extends runtime.Component {
+      static get viewType() { return "click-fragile"; }
+      html() { return '<button type="button" data-action="explode">boom</button>'; }
+      onAction(action) { if (action === "explode") throw new Error("click boom"); }
+      onError(error, info) {
+        phases.push([info.phase, error.message]);
+        return '<p data-error="click">contained</p>';
+      }
+    }
+    const clickFragile = new ClickFragile({}, null);
+    clickFragile.mount(host);
+    host.querySelector('[data-action="explode"]').click();
+    assert.deepEqual(JSON.parse(JSON.stringify(phases)), [
+      ["effect", "fx boom"], ["event", "click boom"]
+    ]);
+    assert.equal(host.querySelector('[data-error="click"]').textContent, "contained");
+    assert.equal(errors.length, 2);
+
+    class PropsFragile extends runtime.Component {
+      static get viewType() { return "props-fragile"; }
+      html() { return '<p data-region="label">' + this.props.label + "</p>"; }
+      onWillUpdateProps() { throw new Error("hook boom"); }
+      onError(error, info) {
+        phases.push([info.phase, error.message]);
+        return '<p data-error="props">contained</p>';
+      }
+    }
+    const propsFragile = new PropsFragile({ label: "A" }, null);
+    propsFragile.mount(host);
+    assert.doesNotThrow(() => propsFragile.updateProps({ label: "B" }));
+    assert.deepEqual(JSON.parse(JSON.stringify(phases)), [
+      ["effect", "fx boom"], ["event", "click boom"], ["props", "hook boom"]
+    ]);
+    assert.equal(host.querySelector('[data-region="label"]').textContent, "B");
+    assert.equal(errors.length, 3);
+    propsFragile.unmount();
+    clickFragile.unmount();
+    effectFragile.unmount();
+  } finally {
+    h.sandbox.console = originalConsole;
+  }
 });

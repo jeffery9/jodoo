@@ -28,6 +28,8 @@
       this.delegateUnbinds = [];
       this.events = ["click", "change", "input", "keydown"];
       this._listener = null;
+      this.lastError = null;
+      this._handlingError = false;
     }
 
     static get viewType() { return ""; }
@@ -71,11 +73,89 @@
       return this;
     }
 
+    /** Updates props from a parent: the hook runs before the next render; props stay read-only. */
+    updateProps(nextProps) {
+      const prev = this.props || {};
+      const next = Object.assign({}, prev, nextProps || {});
+      const changed = Object.keys(next).length !== Object.keys(prev).length
+        || Object.keys(next).some((key) => !Object.is(prev[key], next[key]));
+      if (!changed) return this;
+      if (typeof this.onWillUpdateProps === "function") {
+        try {
+          this.onWillUpdateProps(next, prev);
+        } catch (error) {
+          this.handleError(error, { phase: "props" });
+        }
+      }
+      this.props = next;
+      if (this.mounted) this.renderNow();
+      return this;
+    }
+
+    /** Lifecycle hook invoked with the next props before the component re-renders. */
+    onWillUpdateProps(nextProps, prevProps) {}
+
+    /** Error hook; the default renders an escaped contained fallback. */
+    onError(error, info) {
+      const component = (info && info.component) || "component";
+      const message = error && error.message ? error.message : String(error);
+      return '<div class="o_component_error" role="alert">'
+        + escapeHtml(component) + ": " + escapeHtml(message) + "</div>";
+    }
+
+    /** Reports a component failure and renders the onError fallback when available. */
+    handleError(error, info) {
+      const details = {
+        component: this.constructor.viewType || this.constructor.name || "component",
+        template: this.constructor.template || null,
+        phase: (info && info.phase) || "render",
+        error: error
+      };
+      this.lastError = details;
+      const identity = details.component + (details.template ? " <" + details.template + ">" : "");
+      const message = identity + " [" + details.phase + "]: "
+        + (error && error.message ? error.message : String(error));
+      if (typeof console !== "undefined" && console && typeof console.error === "function")
+        console.error("[jodoo] component failure: " + message, error);
+      if (this._handlingError) return details;
+      let markup = null;
+      try {
+        this._handlingError = true;
+        if (typeof this.onError === "function") markup = this.onError(error, details);
+      } catch (hookError) {
+        if (typeof console !== "undefined" && console && typeof console.error === "function")
+          console.error("[jodoo] component error hook failed", hookError);
+        markup = '<div class="o_component_error" role="alert">'
+          + escapeHtml(details.component) + ": "
+          + escapeHtml(error && error.message ? error.message : String(error)) + "</div>";
+      } finally {
+        this._handlingError = false;
+      }
+      if (!(info && info.fallback === false) && markup !== null && markup !== undefined
+          && markup !== "" && this.el) {
+        try {
+          this.patchHtml(String(markup));
+          this.syncChildren();
+        } catch (patchError) {
+          if (typeof console !== "undefined" && console && typeof console.error === "function")
+            console.error("[jodoo] component error fallback failed", patchError);
+        }
+      }
+      return details;
+    }
+
     /** Component-scoped reactive effect, disposed automatically on unmount. */
     effect(fn) {
       const reactive = window.jodooSDK && window.jodooSDK.Reactive;
       if (!reactive) throw new Error("reactive core is not loaded");
-      const stop = reactive.effect(fn);
+      if (typeof fn !== "function") throw new Error("effect requires a function");
+      const stop = reactive.effect(() => {
+        try {
+          fn();
+        } catch (error) {
+          this.handleError(error, { phase: "effect" });
+        }
+      }, this.constructor.viewType || this.constructor.name || "component");
       this._effects.push(stop);
       return stop;
     }
@@ -168,8 +248,20 @@
       template.innerHTML = html;
       const hasRegions = typeof this.el.querySelector === "function"
         && this.el.querySelector("[data-region]");
-      const nextRegions = template.querySelectorAll("[data-region]");
-      if (hasRegions && nextRegions.length) {
+      const nextRegions = Array.from(template.querySelectorAll("[data-region]") || []);
+      const liveSlotHosts = typeof this.el.querySelectorAll === "function"
+        ? Array.from(this.el.querySelectorAll("[data-slot]") || []) : [];
+      const nextSlotHosts = Array.from(template.querySelectorAll("[data-slot]") || []);
+      const liveRegionKeys = sortedAttrValues(this.el, "[data-region]", "data-region");
+      const nextRegionKeys = sortedAttrValues(template, "[data-region]", "data-region");
+      const liveSlotKeys = sortedAttrValues(this.el, "[data-slot]", "data-slot");
+      const nextSlotKeys = sortedAttrValues(template, "[data-slot]", "data-slot");
+      const regionsEquivalent = hasRegions && nextRegions.length
+        && liveRegionKeys.join("|") === nextRegionKeys.join("|");
+      const slotsEquivalent = liveSlotKeys.join("|") === nextSlotKeys.join("|");
+      const slotsInsideRegions = hasSlotWithinRegion(this.el)
+        || hasSlotWithinRegion(template);
+      if (regionsEquivalent && slotsEquivalent && !slotsInsideRegions) {
         for (const next of nextRegions) {
           const key = next.getAttribute("data-region");
           const current = findByAttr(this.el, "data-region", key);
@@ -181,12 +273,9 @@
         }
         return this;
       }
-      const nextSlots = Array.from(template.querySelectorAll("[data-slot]") || []);
-      const liveSlots = typeof this.el.querySelectorAll === "function"
-        ? Array.from(this.el.querySelectorAll("[data-slot]") || []) : [];
-      for (const nextSlot of nextSlots) {
+      for (const nextSlot of nextSlotHosts) {
         const name = nextSlot.getAttribute("data-slot");
-        const current = liveSlots.find((el) => el.getAttribute("data-slot") === name);
+        const current = liveSlotHosts.find((el) => el.getAttribute("data-slot") === name);
         if (!current) continue;
         for (const attr of Array.from(nextSlot.attributes))
           if (attr.name !== "data-slot" && current.getAttribute(attr.name) !== attr.value)
@@ -208,9 +297,14 @@
 
     renderNow() {
       if (!this.el) return this;
-      this.patchHtml(this.html());
-      this.mountPendingChildren();
-      this.afterRender();
+      try {
+        this.patchHtml(this.html());
+        this.syncChildren();
+        this.afterRender();
+        this.lastError = null;
+      } catch (error) {
+        this.handleError(error, { phase: "render" });
+      }
       return this;
     }
 
@@ -231,26 +325,47 @@
       this.mounted = true;
       this.bindEvents();
       this.bindDelegates();
-      this.onMounted();
+      try {
+        this.onMounted();
+      } catch (error) {
+        this.handleError(error, { phase: "mount" });
+      }
       if (this.constructor.autoRender === false) this.render();
       else this._renderDispose = this.effect(() => this.renderNow());
-      this.mountChildren();
+      try {
+        this.mountChildren();
+      } catch (error) {
+        this.handleError(error, { phase: "mount" });
+      }
       return this;
     }
 
     mountChildren() {
-      return this.mountPendingChildren();
+      return this.syncChildren();
+    }
+
+    /** Mounts or unmounts children so each matches its live [data-slot] host. */
+    syncChildren() {
+      if (!this.el) return this;
+      for (const entry of this.children) {
+        const host = entry.slot ? findByAttr(this.el, "data-slot", entry.slot) : this.el;
+        if (!host) {
+          if (entry.child.mounted) entry.child.unmount();
+          continue;
+        }
+        if (!entry.child.mounted) {
+          entry.child.mountInto(host);
+        } else if (entry.child.el !== host) {
+          entry.child.unmount();
+          entry.child.mountInto(host);
+        }
+      }
+      return this;
     }
 
     /** Mounts every child whose [data-slot] host is present and still unmounted. */
     mountPendingChildren() {
-      if (!this.el) return this;
-      for (const entry of this.children) {
-        if (entry.child.mounted) continue;
-        const host = entry.slot ? findByAttr(this.el, "data-slot", entry.slot) : this.el;
-        if (host) entry.child.mountInto(host);
-      }
-      return this;
+      return this.syncChildren();
     }
 
     unmountChildren() {
@@ -263,7 +378,11 @@
       if (runtime.templateWaiters) runtime.templateWaiters.delete(this);
       this._awaitingTemplate = null;
       this.unmountChildren();
-      this.onWillUnmount();
+      try {
+        this.onWillUnmount();
+      } catch (error) {
+        this.handleError(error, { phase: "unmount", fallback: false });
+      }
       if (this._renderDispose) this._renderDispose();
       this._renderDispose = null;
       for (const off of this._effects) off();
@@ -287,8 +406,12 @@
         const target = event.target && event.target.closest
           ? event.target.closest("[data-action]") : null;
         if (!target || !root.contains(target)) return;
-        if (typeof this.onAction === "function") this.onAction(target.dataset.action, event, target);
-        else if (typeof this[target.dataset.action] === "function") this[target.dataset.action](event, target);
+        try {
+          if (typeof this.onAction === "function") this.onAction(target.dataset.action, event, target);
+          else if (typeof this[target.dataset.action] === "function") this[target.dataset.action](event, target);
+        } catch (error) {
+          this.handleError(error, { phase: "event" });
+        }
       };
       for (const type of this.events) root.addEventListener(type, this._listener);
     }
@@ -301,7 +424,11 @@
           const target = event.target && event.target.closest
             ? event.target.closest(entry.selector) : null;
           if (!target || !root.contains(target)) return;
-          entry.handler(event, target);
+          try {
+            entry.handler(event, target);
+          } catch (error) {
+            this.handleError(error, { phase: "event" });
+          }
         };
         root.addEventListener(entry.type, listener);
         this.delegateUnbinds.push(() => root.removeEventListener(entry.type, listener));
@@ -329,6 +456,22 @@
     for (const el of root.querySelectorAll("[" + attr + "]"))
       if (el.getAttribute(attr) === String(value)) return el;
     return null;
+  }
+
+  function sortedAttrValues(root, selector, attr) {
+    if (!root || typeof root.querySelectorAll !== "function") return [];
+    return Array.from(root.querySelectorAll(selector) || [])
+      .map((el) => el.getAttribute(attr))
+      .filter((value) => value !== null)
+      .sort();
+  }
+
+  function hasSlotWithinRegion(root) {
+    if (!root || typeof root.querySelectorAll !== "function") return false;
+    for (const el of Array.from(root.querySelectorAll("[data-slot]") || [])) {
+      if (typeof el.closest === "function" && el.closest("[data-region]")) return true;
+    }
+    return false;
   }
 
   /** Safe DOM construction helpers: values become text or attributes, never markup. */

@@ -74,6 +74,27 @@ test("OWS UserMenu consumes user_menuitems factories filtered by show and sorted
   assert.ok(menu.html().includes(">My Profile<"));
 });
 
+test("web.UserMenu renders from its QWeb template with escaped item data", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const sdk = h.sandbox.jodooSDK;
+  assert.ok(runtime.templates["web.UserMenu"], "web.UserMenu template must be registered");
+  assert.equal(Object.prototype.hasOwnProperty.call(runtime.UserMenu.prototype, "html"), false,
+    "UserMenu must render through its template, not an html() override");
+  sdk.registry.category("user_menuitems").add("hostile", () => ({
+    type: "component", sequence: 99,
+    contentComponent: { action: 'x" onclick="evil', label: "<img src=x>" }
+  }), { sequence: 99 });
+  const markup = new runtime.UserMenu({}, { services: sdk.services }).html();
+  assert.ok(markup.includes('data-region="user-menu-items"'));
+  assert.ok(markup.includes('class="o_menu_item"'));
+  assert.ok(markup.includes('data-action="my-profile"'));
+  assert.ok(markup.includes(">My Profile<"));
+  assert.ok(markup.includes("&lt;img src=x&gt;"));
+  assert.ok(markup.includes("data-action=\"x&quot; onclick=&quot;evil\""));
+  assert.ok(!markup.includes("<img"));
+});
+
 test("OWS NavBar mounts systray extensions and refreshes on registry UPDATE", () => {
   const h = createHarness({ deferApp: true });
   const runtime = h.sandbox.jodooRuntime;

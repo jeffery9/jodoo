@@ -22,6 +22,7 @@
    * single/multi-record dispatch and context-bound actions from the backend.
    */
   class Cog extends runtime.Component {
+    static get template() { return "web.Cog"; }
     static get viewType() { return "cog"; }
 
     constructor(props, env) {
@@ -197,25 +198,9 @@
       }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
     }
 
-    html() {
-      const ctx = this.context();
-      const menu = this.groups(ctx).map((group) =>
-        '<div class="o_cog_group" data-group="' + escapeHtml(group.id) + '">'
-        + '<div class="o_cog_group_label">' + escapeHtml(group.label) + "</div>"
-        + (group.items.map((item) =>
-          '<button type="button" class="o_menu_item' + (item.cls ? " " + escapeHtml(item.cls) : "") + '"'
-          + ' data-action="cog-item" data-item="' + escapeHtml(item.id) + '"'
-          + ' data-group="' + escapeHtml(item.group) + '">'
-          + '<span class="o_menu_item_icon" aria-hidden="true">'
-          + runtime.iconHtml(item.icon, escapeHtml(item.icon)) + "</span>"
-          + '<span class="o_menu_item_label">' + escapeHtml(item.string) + "</span></button>").join("")
-          || '<div class="o_cog_empty">No actions</div>')
-        + "</div>").join('<div class="o_dropdown_divider"></div>');
-      return '<details class="o_dropdown o_cog"' + (this.open ? " open" : "") + '>'
-        + '<summary class="o_cog_button" title="Action menu" aria-label="Action menu">\u2699'
-        + (ctx.count > 1 ? '<span class="o_cog_selection_count">' + ctx.count + "</span>" : "")
-        + "</summary>"
-        + '<div class="o_dropdown_menu o_action_menu">' + menu + "</div></details>";
+    iconMarkup(spec) {
+      const markup = runtime.iconHtml(spec, escapeHtml(spec));
+      return runtime.markSafe ? runtime.markSafe(markup) : markup;
     }
 
     closeDropdown(target) {

@@ -1,4 +1,50 @@
 <templates>
+  <t t-name="web.AppsGrid">
+    <div data-region="apps-search" class="o_app_drawer_search_container"><input type="search" class="o_app_drawer_search" data-action="app-search" placeholder="Search apps..." aria-label="Search applications" t-att-value="query"/></div>
+    <div data-region="apps" class="o_app_drawer_list">
+      <t t-foreach="filteredApps()" t-as="entry">
+        <t t-set="app" t-value="entry.app"/>
+        <t t-set="root" t-value="menuRoot(app)"/>
+        <t t-set="current" t-value="isCurrentApp(app)"/>
+        <div t-att-class="'card o_app_card' + (' focus' if current else '')" data-action="select-app" t-att-data-app="entry.i" t-att-aria-current="'page' if current else None" t-att-data-menu-xmlid="root.xmlid if root and root.xmlid else None" t-att-data-section="root.id if root else None">
+          <div class="o_app_icon" aria-hidden="true"><t t-out="appIconMarkup(app)"></t></div>
+          <div class="o_app_meta"><h3 class="o_app_name" t-esc="appLabel(app)"></h3><p class="o_app_summary" t-esc="appSummary(app)"></p></div>
+        </div>
+      </t>
+    </div>
+  </t>
+  <t t-name="web.TabBar">
+    <div data-region="tabs">
+      <t t-foreach="tabs()" t-as="tab">
+        <button type="button" t-att-class="'tab' + (' active' if tab.active else '')" t-att-data-tab="tab.index"><t t-out="tabIconMarkup(tab.icon)"></t><t t-esc="tab.title"></t><span class="close" t-att-data-close="tab.index">x</span></button>
+      </t>
+    </div>
+  </t>
+  <t t-name="web.ViewSwitcher">
+    <div data-region="view-switcher" class="o_view_switcher_buttons">
+      <t t-foreach="viewModes()" t-as="mode">
+        <button type="button" data-action="switch-view" t-att-class="'o_view_switcher_button' + (' active' if isActiveView(mode) else '')" t-att-data-view="mode" t-att-title="viewTitle(mode)" t-att-aria-label="mode" t-att-aria-pressed="'true' if isActiveView(mode) else 'false'"><span aria-hidden="true"><t t-out="viewIconMarkup(mode)"></t></span><span class="o_view_switcher_label" t-esc="mode"></span></button>
+      </t>
+    </div>
+  </t>
+  <t t-name="web.UserMenu"><div data-region="user-menu-items" class="o_user_menu_items"><t t-foreach="getElements()" t-as="item"><t t-set="content" t-value="item.contentComponent or item"/><t t-set="label" t-value="item.label or content.label or ''"/><t t-set="action" t-value="item.action or content.action or ''"/><button type="button" class="o_menu_item" t-att-data-action="action" t-att-data-user-menu-item="label" t-esc="label"></button></t></div></t>
+  <t t-name="web.Cog">
+    <details class="o_dropdown o_cog" t-att-open="open">
+      <summary class="o_cog_button" title="Action menu" aria-label="Action menu">⚙<t t-if="context().count &gt; 1"><span class="o_cog_selection_count" t-esc="context().count"></span></t></summary>
+      <div class="o_dropdown_menu o_action_menu">
+        <t t-foreach="groups(context())" t-as="group">
+          <t t-if="not group_first"><div class="o_dropdown_divider"></div></t>
+          <div class="o_cog_group" t-att-data-group="group.id">
+            <div class="o_cog_group_label" t-esc="group.label"></div>
+            <t t-foreach="group.items" t-as="item">
+              <button type="button" t-att-class="'o_menu_item' + (' ' + item.cls if item.cls else '')" data-action="cog-item" t-att-data-item="item.id" t-att-data-group="item.group"><span class="o_menu_item_icon" aria-hidden="true"><t t-out="iconMarkup(item.icon)"></t></span><span class="o_menu_item_label" t-esc="item.string"></span></button>
+            </t>
+            <t t-if="not group.items.length"><div class="o_cog_empty">No actions</div></t>
+          </div>
+        </t>
+      </div>
+    </details>
+  </t>
   <t t-name="web.WithSearch"><div class="o_with_search" data-slot="controller"></div></t>
   <t t-name="web.FormView">
     <t t-if="not ready"><div class="panel"><div class="skeleton"><div class="skeleton-line"></div></div></div></t>

@@ -7,6 +7,59 @@
     return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
   }
 
+  const nameKeys = new Map();
+  const nameCaches = new Set();
+
+  function labelKey(model, id) {
+    if (!sdk.Reactive) return null;
+    const normalized = normalizeId(id);
+    if (normalized === null) return null;
+    const modelKey = String(model || "");
+    let bucket = nameKeys.get(modelKey);
+    if (!bucket) { bucket = new Map(); nameKeys.set(modelKey, bucket); }
+    let key = bucket.get(normalized);
+    if (!key) { key = sdk.Reactive.key("display_name"); bucket.set(normalized, key); }
+    return key;
+  }
+
+  function triggerLabel(model, id) {
+    const key = labelKey(model, id);
+    if (key && sdk.Reactive) sdk.Reactive.trigger(key);
+  }
+
+  function invalidateLabels(model, id) {
+    const modelKey = String(model || "");
+    const hasId = id !== undefined && id !== null;
+    const normalized = hasId ? normalizeId(id) : null;
+    for (const names of Array.from(nameCaches)) {
+      if (!names || !names.cache) continue;
+      if (hasId) {
+        const bucket = names.cache.get(modelKey);
+        if (bucket) {
+          if (normalized !== null) bucket.delete(normalized);
+          bucket.delete(id);
+        }
+      } else {
+        names.cache.delete(modelKey);
+      }
+    }
+    if (!sdk.Reactive) return;
+    if (hasId) {
+      triggerLabel(modelKey, normalized);
+      return;
+    }
+    const bucket = nameKeys.get(modelKey);
+    if (bucket) for (const key of bucket.values()) sdk.Reactive.trigger(key);
+  }
+
+  function invalidateAllLabels() {
+    for (const names of Array.from(nameCaches))
+      if (names && names.cache) names.cache.clear();
+    if (!sdk.Reactive) return;
+    for (const bucket of nameKeys.values())
+      for (const key of bucket.values()) sdk.Reactive.trigger(key);
+  }
+
   /** Active-record style proxy with dirty tracking and onchange hooks. */
   class RecordProxy {
     constructor(model, data, client, fields) {
@@ -52,6 +105,7 @@
       }
       this.notify(field);
       if (sdk.Reactive) sdk.Reactive.trigger(this._key(field));
+      invalidateLabels(this.model, this.id);
     }
 
     /** Applies a server-computed value without dispatching reactive onchange hooks. */
@@ -61,6 +115,7 @@
       else this._changes[field] = value;
       this.notify(field);
       if (sdk.Reactive) sdk.Reactive.trigger(this._key(field));
+      invalidateLabels(this.model, this.id);
     }
 
     _key(field) {
@@ -74,6 +129,7 @@
 
     _invalidate() {
       if (sdk.Reactive) for (const k of this._keys.values()) sdk.Reactive.trigger(k);
+      invalidateLabels(this.model, this.id);
     }
 
     /** View-level change subscription; fires for both user edits and server diffs. */
@@ -156,15 +212,32 @@
     constructor(client) {
       this.client = client || null;
       this.cache = new Map();
+      nameCaches.add(this);
     }
 
     clear(model) {
       if (model) this.cache.delete(model);
       else this.cache.clear();
+      if (model) invalidateLabels(model);
+      else invalidateAllLabels();
+      return this;
+    }
+
+    invalidate(model, id) {
+      if (id === undefined || id === null) return this.clear(model);
+      const bucket = this.cache.get(model);
+      if (bucket) {
+        bucket.delete(id);
+        const normalized = normalizeId(id);
+        if (normalized !== null) bucket.delete(normalized);
+      }
+      invalidateLabels(model, id);
       return this;
     }
 
     get(model, id) {
+      const key = labelKey(model, id);
+      if (key && sdk.Reactive) sdk.Reactive.track(key);
       const bucket = this.cache.get(model);
       return bucket && bucket.has(id) ? bucket.get(id) : null;
     }
@@ -187,6 +260,7 @@
         if (Number.isSafeInteger(id) && id > 0) bucket.set(id, String(name == null ? "#" + id : name));
       }
       for (const id of missing) if (!bucket.has(id)) bucket.set(id, "#" + id);
+      for (const id of missing) triggerLabel(model, id);
       return this;
     }
 
