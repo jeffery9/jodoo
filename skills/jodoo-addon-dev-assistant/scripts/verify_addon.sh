@@ -33,11 +33,17 @@ ok
 
 KV_FILE="$(mktemp)"
 trap 'rm -f "$KV_FILE"' EXIT
+SECTION=""
 while IFS= read -r line || [ -n "$line" ]; do
   line="${line%%#*}"
   [[ "$line" =~ ^[[:space:]]*$ ]] && continue
+  if [[ "$line" =~ ^\[([A-Za-z0-9_.-]+)\]$ ]]; then
+    SECTION="${BASH_REMATCH[1]}"
+    continue
+  fi
   if [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_.]*)[[:space:]]*=[[:space:]]*(.*)$ ]]; then
     key="${BASH_REMATCH[1]}"
+    if [ -n "$SECTION" ]; then key="$SECTION.$key"; fi
     if awk -F= -v k="$key" '$1 == k { found++ } END { exit !(found > 0) }' "$KV_FILE"; then
       bad "duplicate manifest key: $key"
     fi
@@ -81,6 +87,24 @@ parse_list() {
 
 for group in data demo assets.css assets.js; do
   for rel in $(parse_list "$(kv "$group")"); do
+    if [ -f "$DIR/$rel" ]; then ok; else bad "missing $group file: $rel"; fi
+  done
+done
+
+# Addon-owned test declarations: [tests] java / js / features.
+for spec in "tests.java:tests/java/:.java" "tests.js:tests/js/:.test.js" "tests.features:tests/features/:.feature"; do
+  group="${spec%%:*}"
+  rest="${spec#*:}"
+  prefix="${rest%%:*}"
+  suffix="${rest#*:}"
+  for rel in $(parse_list "$(kv "$group")"); do
+    case "$rel" in
+      "$prefix"*"$suffix") ;;
+      *) bad "invalid $group path: $rel"; continue ;;
+    esac
+    case "$rel" in
+      *..*|*//*|*\\*) bad "invalid $group path: $rel"; continue ;;
+    esac
     if [ -f "$DIR/$rel" ]; then ok; else bad "missing $group file: $rel"; fi
   done
 done

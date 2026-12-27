@@ -1,6 +1,6 @@
 ---
 name: jodoo-addon-dev-assistant
-description: This skill should be used when developing, extending, or reviewing Odoo-style addons for the pure-JDK jodoo runtime, including manifest.toml declarations, compiled Java AddonCode models/methods/controllers, _inherit-style incremental model extensions, declared MODEL/RECORD method kinds, module lifecycle and on-demand enablement, three-layer ACL, addon XML/CSV/static assets, webclient SDK and Odoo-style define/patch, and TDD verification. Use for requests such as "create a jodoo addon", "add a Java model method or controller route", "override CRUD in an addon", "extend a model owned by another addon", "declare a model-level or record-level method", "enable or uninstall an addon on demand", "implement an Odoo-style patch in the webclient", "撰写 jodoo addon", "在 addon 重载 crud", "在 addon 增量扩展模型", "声明 model 方法或 record 方法", or "实现 odoo define patch".
+description: This skill should be used when developing, extending, or reviewing Odoo-style addons for the pure-JDK jodoo runtime, including manifest.toml declarations, addon-owned BDD features and Java/JS tests declared under [tests], compiled Java AddonCode models/methods/controllers, _inherit-style incremental model extensions, declared MODEL/RECORD method kinds, module lifecycle and on-demand enablement, three-layer ACL, addon XML/CSV/static assets, webclient SDK and Odoo-style define/patch, and TDD verification. Use for requests such as "create a jodoo addon", "add a Java model method or controller route", "add addon BDD feature or tests", "declare [tests] in addon manifest", "override CRUD in an addon", "extend a model owned by another addon", "declare a model-level or record-level method", "enable or uninstall an addon on demand", "implement an Odoo-style patch in the webclient", "撰写 jodoo addon", "在 addon 重载 crud", "在 addon 增量扩展模型", "声明 model 方法或 record 方法", or "实现 odoo define patch".
 agent_created: true
 ---
 
@@ -13,6 +13,8 @@ Activate this skill for any work on `jodoo/addons/*` or the addon/webclient cont
 
 - Creating or restructuring an Odoo-style addon under `addons/<name>/` with `manifest.toml`.
 - Defining models, typed fields, CRUD overrides, view button actions, or business methods in compiled Java.
+- Adding, moving, or reviewing addon-owned BDD features, Java tests, JS tests, or `manifest.toml`
+  `[tests]` declarations.
 - Extending a model owned by the core or another addon (`_inherit`-style delta) or declaring a
   method's dispatch kind (`MODEL` / `RECORD`).
 - Declaring HTTP controller routes in Java and calling them from browser components.
@@ -22,6 +24,58 @@ Activate this skill for any work on `jodoo/addons/*` or the addon/webclient cont
 
 This skill is a **capability activator**, not a knowledge base. Load only the reference files
 needed for the current branch; treat the source tree and `AGENTS.md` as authoritative.
+
+## Addon Responsibilities and Owned Resources
+
+Every addon under `addons/<name>/` is a **self-contained package**: it owns its declarations,
+business logic, presentation/data assets, and the specifications and tests for its own behavior.
+
+| Path inside `addons/<name>/` | Responsibility |
+| :--- | :--- |
+| `manifest.toml` | Package contract: `name`, `version`, `depends`, `code`, `data`, `demo`, `[assets]`, and `[tests]` (`java`, `js`, `features`) |
+| `models/`, `controllers/`, `actions/` | Compiled Java `AddonCode` models, methods, hooks, controllers, and server actions |
+| `views/`, `data/`, `security/`, `i18n/` | Views/actions/menus, initialization and demo XML, ACL CSV, translation catalog |
+| `static/`, `icons/` | Browser assets and application icon; never test files |
+| `tests/features/*.feature` | Addon-owned pure Gherkin BDD specifications, declared in `[tests] features` |
+| `tests/java/**/*.java` | Addon-owned Java unit/BDD tests, declared in `[tests] java` |
+| `tests/js/*.test.js` | Addon-owned JavaScript tests, declared in `[tests] js` |
+| `README.rst`, `DESCRIPTION.rst` | Addon package documentation |
+
+Ownership rules:
+
+1. **Tests travel with the addon**: an addon-specific scenario belongs under
+   `addons/<name>/tests/features/*.feature`, and its corresponding test belongs under
+   `addons/<name>/tests/java/` (or `tests/js/`). Core-only platform behavior stays in root
+   `features/*.feature` and `test/jodoo/core/bdd/`. Never place addon-specific features or tests
+   in the core `features/` or `test/` trees, and never register addon test classes in
+   `TestSuite.CLASSES`.
+2. **Declare every addon test resource in `manifest.toml`**:
+   ```toml
+   [tests]
+   java = ["tests/java/jodoo/addons/<name>/FeatureBddTest.java"]
+   js = ["tests/js/<name>.test.js"]
+   features = ["tests/features/<name>.feature"]
+   ```
+   `AddonPackage.tests(addon)` is the single source of truth. Paths are addon-relative with
+   required prefixes/suffixes (`tests/java/` + `.java`, `tests/js/` + `.test.js`,
+   `tests/features/` + `.feature`). Absolute paths, `..`, backslashes, `//`, unknown keys or
+   extensions, and symlink escapes are rejected fail-closed without changing registry generation.
+3. **1:1 BDD mapping**: each `Scenario` (or `Examples` row) in an addon feature maps to exactly
+   one `@Test("Given ...; when ...; then ...")` method in the addon's Java test class. Addon Java
+   test classes live in the addon's Java package (for example `jodoo.addons.<name>`), and the
+   feature path lives in the addon's `tests/features/`. `BddSupport` is public and may be imported
+   from core for shared runtime builders and record helpers.
+4. **Automatic discovery**: `host/AddonTests.java` lists declared paths for `java`, `js`, and
+   `features`; `TestRunner.discover` compiles declared addon Java into `out-test` and loads it by
+   `Class.forName`; `run-js-tests.sh` appends declared JS test files to `node --test`;
+   `run-tests.sh` runs the combined suite. No hard-coded addon test list exists.
+5. **Tests are package data, not web assets**: keep all test files under `tests/`. `run-tests.sh`
+   never copies `*/tests` into `out/addons`, and `WebApp` serves only `static/` and `icons/icon.png`,
+   so tests are never exposed over `/web/addons/<name>/...`. Never place features/tests under
+   `static/`.
+6. **Extension deltas follow the owning addon**: when an addon extends a foreign model with
+   `extensions()`, that addon owns the feature and tests describing the delta. Do not add them to
+   the target model's addon or the core test tree.
 
 ## Non-Negotiable Gates
 
@@ -62,10 +116,12 @@ needed for the current branch; treat the source tree and `AGENTS.md` as authorit
    `WebApp` is the unified `/web/*` entry point and returns 404 when `web` is uninstalled.
    Browser extensions use `odoo.define` / `odoo.patch` with `this._super`; keep the strict CSP
    free of external URLs, `eval(`, and `new Function`.
-7. **Full TDD and honest evidence**: add one Gherkin scenario per behavior in `features/*.feature`
-   and a 1:1 `@Test` in `test/jodoo/core/bdd/*BddTest.java`; write production code only after the
-   scenario fails. Run `./run-tests.sh` and record actual results. Never claim an unrun test,
-   unperformed HTTP request, or unexecuted browser interaction as passed.
+7. **Full TDD and honest evidence**: add one Gherkin scenario per behavior in the owning addon's
+   `addons/<name>/tests/features/*.feature` and a 1:1 `@Test` in its
+   `addons/<name>/tests/java/**/*.java`, both declared in `[tests]`; core platform behavior uses
+   root `features/*.feature` and `test/jodoo/core/bdd/*BddTest.java`. Write production code only
+   after the scenario fails. Run `./run-tests.sh` and record actual results. Never claim an unrun
+   test, unperformed HTTP request, or unexecuted browser interaction as passed.
 8. **Engineering conventions**: English documentation, English Conventional Commits with a
    capitalized subject, no numeric numbering in docs, Gherkin as specification only, no 300-line
    class cap, and synchronized counts in `README.md` / `AGENTS.md` whenever tests or classes change.
@@ -75,6 +131,7 @@ needed for the current branch; treat the source tree and `AGENTS.md` as authorit
 | Trigger | Read |
 | :--- | :--- |
 | Starting any addon task | `references/addon-layout.md` |
+| Adding/moving addon BDD features, Java/JS tests, or `[tests]` declarations | `references/addon-layout.md` and `references/tdd-and-gates.md` |
 | Writing Java models, methods, CRUD overrides, hooks, controllers, ACL | `references/java-business-logic.md` |
 | Extending a foreign model with `extensions()`, or declaring `MODEL` / `RECORD` kinds | `docs/ADDON-EXTENSION.md` and `addons/extension_demo/` |
 | Working on `addons/web`, SDK modules, `define`/`patch`, or backend web routes | `references/webclient-and-sdk.md` |
@@ -85,7 +142,7 @@ Load one or two references at a time; return to the task after reading.
 ## Workflow
 
 ```text
-Classify placement → Write Gherkin + BDD (red) → Implement addon core (green)
+Classify placement → Write addon Gherkin + BDD (red) → Implement addon core (green)
 → Add assets/docs → Run full gate and static checks → Commit in logical units
 ```
 
@@ -93,14 +150,17 @@ Classify placement → Write Gherkin + BDD (red) → Implement addon core (green
    `addons/<name>/`, `addons/web/`, or `src/jodoo/core/`. Prefer the addon layer over core
    modification; avoid introducing a second declaration source for the same model. Decide
    ownership first: a model the addon owns is declared with `models()`, a model owned by the core
-   or another addon is extended in place with `extensions()`.
-2. **Write the failing scenario**: add a scenario to the matching `features/*.feature` and the
-   1:1 `@Test` to its `*BddTest.java`, asserting observable behavior (routes, registry models,
-   XML/JS content, lifecycle state) rather than implementation trivia. Run `./run-tests.sh` and
-   confirm that only the new scenario fails.
+   or another addon is extended in place with `extensions()`. Decide which addon owns the
+   behavior's feature and tests; they follow the owning addon.
+2. **Write the failing scenario**: add a scenario to the owning addon's
+   `addons/<name>/tests/features/<slug>.feature` and the 1:1 `@Test` to
+   `addons/<name>/tests/java/jodoo/addons/<name>/<Name>BddTest.java`, asserting observable behavior
+   (routes, registry models, XML/JS content, lifecycle state) rather than implementation trivia.
+   Declare both paths in `manifest.toml` `[tests]`. Run `./run-tests.sh` and confirm that only the
+   new scenario fails. Core platform scenarios still go in root `features/` + core `test/`.
 3. **Implement the addon**:
    - Create `manifest.toml` with `name`, `version`, `depends`, `data`, `code`, and `auto_install`
-     set intentionally (`false` for opt-in).
+     set intentionally (`false` for opt-in), plus `[tests]` entries for every addon test/feature.
    - Implement `AddonCode` under `models/`, `controllers/`, and `actions/`; declare `models()` for
      models the addon owns, `extensions()` for additive deltas on a foreign model, `methods()`
      with an explicit `MethodKind` whenever the dispatch contract matters, `controllers()`,
@@ -109,17 +169,20 @@ Classify placement → Write Gherkin + BDD (red) → Implement addon core (green
    - Add views/actions/menus in `views/*.xml`, initialization data in `data/*.xml`, demo data in
      `data/*_demo.xml`, ACL in `security/ir.model.access.csv` (no UTF-8 BOM), and browser assets
      under `static/`.
+   - Keep tests under `tests/java/`, `tests/js/`, and `tests/features/`; never under `static/`.
    - Copy new addon Java and resources into `out/` using the existing build scripts so classpath
      discovery and `Class.forName` work identically in tests and at runtime.
 4. **Extend the webclient** (when needed): register core modules with `sdk.define`, use
    `odoo.define` for addon modules and `odoo.patch` for field widgets or view renderers with
    `this._super(...args)`, and declare scripts in the `manifest.toml` `[assets]` table.
-5. **Verify**: run `./run-tests.sh` (full gate), `bash -n` on shell scripts, `node --check` on every
+5. **Verify**: confirm every `[tests]` declaration points to an existing file under `tests/`;
+   run `./run-tests.sh` (full gate), `bash -n` on shell scripts, `node --check` on every
    JS asset, XML well-formedness, and a host smoke test for route/enablement changes. Update
    `README.md`, `AGENTS.md`, and `docs/*` counts and behavior descriptions.
-6. **Commit in logical units**: group interdependent core/web classes, each addon package,
-   feature specs plus tests, and documentation into separate English Conventional Commits;
-   verify each commit's compile/gate boundary before moving on.
+6. **Commit in logical units**: group interdependent core/web classes, each addon package
+   (including its features, tests, and `[tests]` manifest declarations), and documentation into
+   separate English Conventional Commits; verify each commit's compile/gate boundary before
+   moving on.
 
 ## Scripts
 
@@ -134,13 +197,22 @@ target directory and refuses to overwrite an existing addon.
 
 ## Definition of Done
 
-- [ ] Addon follows the Odoo physical layout with `manifest.toml` and no `.py` files.
+- [ ] Addon follows the Odoo physical layout with `manifest.toml`, no `.py` files, and owns its
+      complete resource set: Java code, views/data/security/i18n/static assets, docs, and
+      `tests/features`, `tests/java`, `tests/js` as applicable.
+- [ ] Addon-specific Gherkin specifications live under `addons/<name>/tests/features/` and each
+      scenario has a 1:1 `@Test` in `addons/<name>/tests/java/`; nothing addon-specific is placed
+      in core `features/` or `test/` and addon classes are absent from `TestSuite.CLASSES`.
+- [ ] Every addon test and feature file is declared in `manifest.toml` `[tests]` (`java`, `js`,
+      `features`) and discovered by `./run-tests.sh` / `run-js-tests.sh`; test files stay under
+      `tests/`, never under `static/`, and are never served over HTTP.
 - [ ] Business logic lives in compiled Java `AddonCode`; no new declarative JSON business steps.
 - [ ] `manifest.toml` `code` names match public no-arg Java classes whose `addon()` equals the
       manifest name; `auto_install` is explicitly chosen and opt-in addons are inactive until enabled.
 - [ ] CRUD overrides delegate with `call.invokeSuper(args)`; controllers and hooks use `Env`.
 - [ ] Extension deltas are additive, target a model the addon does not own, and are withdrawn on
-      uninstall while the target model's records survive.
+      uninstall while the target model's records survive; their features/tests live in the
+      extending addon.
 - [ ] Declared `MODEL` / `RECORD` kinds match the dispatcher contract (empty versus non-empty
       recordset, no `self` field reads on `MODEL`) across every entry point the addon exposes.
 - [ ] ACL CSV, XML, and JS assets parse cleanly; browser assets stay CSP-safe and self-contained.

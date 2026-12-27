@@ -179,5 +179,7 @@ cat > "$TARGET/static/src/js/${NAME}.js" <<EOF
 EOF
 
 echo "Created $TARGET"
-echo "Next: add a 1:1 Gherkin scenario to features/addons.feature and @Test to AddonsBddTest.java,"
+echo "Next: add a 1:1 Gherkin scenario to addons/$NAME/tests/features/<slug>.feature and @Test to"
+echo "      addons/$NAME/tests/java/jodoo/addons/$NAME/<Name>BddTest.java, declare both in"
+echo "      manifest.toml [tests] (features = [...], java = [...]),"
 echo "      then run ./run-tests.sh and bash skills/jodoo-addon-dev-assistant/scripts/verify_addon.sh $TARGET"

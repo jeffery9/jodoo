@@ -2,22 +2,33 @@
 
 ## 1:1 Feature / BDD Mapping
 
-`features/*.feature` are pure specifications; no framework executes Gherkin directly. Each
-scenario has exactly one corresponding `@Test` method in `test/jodoo/core/bdd/*BddTest.java`
-with the same `@Test("Given ...; when ...; then ...")` description. Register new BDD test
-classes in `test/jodoo/core/test/TestSuite.java`. Mirror production subsystems under
-`test/jodoo/core/<subsystem>/` for unit tests.
+`features/*.feature` are core platform specifications and
+`addons/<name>/tests/features/*.feature` are addon-owned specifications. All are pure
+specifications; no framework executes Gherkin directly. Each scenario has exactly one corresponding
+`@Test` method: core scenarios in `test/jodoo/core/bdd/*BddTest.java` (registered in
+`TestSuite.CLASSES`), addon scenarios in the owning addon's `addons/<name>/tests/java/**/*.java`
+(declared in `manifest.toml` `[tests] java`). Each addon feature is declared in `[tests] features`
+and each addon JS test in `[tests] js`. Addon-specific features and tests never belong in the core
+`features/` or `test/` trees, and addon test classes are never registered in `TestSuite.CLASSES`.
+Mirror production subsystems under `test/jodoo/core/<subsystem>/` for core unit tests.
 
-Current baseline: 25 `.feature` files, 25 `*BddTest` classes, 286 BDD `@Test` cases,
-101 production classes, **598 PASS / 0 FAIL** Java cases and **51 PASS / 0 FAIL** JavaScript
-tests in `./run-tests.sh`. Recompute these counts with:
+Current baseline: 60 core + 5 addon-owned `.feature` files, 66 core `*BddTest` classes plus 7
+addon-owned Java test classes, 632 core BDD `@Test` cases, 198 production sources under `src/`
+plus 23 production sources under `addons/`, **1018 PASS / 0 FAIL** Java cases and **146 PASS / 0
+FAIL** JavaScript tests in `./run-tests.sh`. Recompute these counts with:
 
 ```bash
-echo "features=$(ls features/*.feature | wc -l)"
-echo "bdd=$(grep -rh '@Test(' test/jodoo/core/bdd/*BddTest.java | wc -l)"
-echo "prod=$(find src -name '*.java' | wc -l)"
-echo "js=$(grep -h '^test(' test/js/*.test.js | wc -l)"
+echo "core_features=$(ls features/*.feature | wc -l)"
+echo "addon_features=$(find addons -path '*/tests/features/*.feature' | wc -l)"
+echo "core_bdd=$(grep -rh '@Test' test/jodoo/core/bdd/*BddTest.java | wc -l)"
+echo "addon_test_classes=$(find addons -path '*/tests/java/*.java' | wc -l)"
+echo "prod_src=$(find src -name '*.java' | wc -l)"
+echo "prod_addons=$(find addons -path '*/tests' -prune -o -name '*.java' -print | wc -l)"
 ```
+
+For addon tests, verify every `[tests]` declaration in `addons/<name>/manifest.toml` points to an
+existing file under `addons/<name>/tests/{java,js,features}` using the required path prefix and
+extension.
 
 ## Verification Gates
 
@@ -65,9 +76,9 @@ Use English Conventional Commits with a capitalized short subject and no numeric
 Split changes into dependency-closed logical units so each commit compiles:
 
 1. Interdependent core / backend web / host / build changes.
-2. Each addon package (`addons/web`, `addons/todo`, ...).
-3. Feature specifications and BDD / unit tests.
-4. Documentation and counts.
+2. Each addon package (`addons/web`, `addons/todo`, ...), including its `tests/features`,
+   `tests/java`, `tests/js`, and `manifest.toml` `[tests]` declarations.
+3. Documentation and counts.
 
 Verify `./run-tests.sh` at the final commit and confirm `git status` reflects only intended
 changes. Leave commits to the user unless explicitly asked to commit.

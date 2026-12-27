@@ -18,10 +18,19 @@ addons/<name>/
 ├── security/ir.model.access.csv      # Access declarations (parsed/validated)
 ├── security/<name>_security.xml      # Record rule declarations (parsed/validated)
 ├── i18n/<name>.pot                   # Translation template (discovered)
+├── tests/
+│   ├── features/*.feature            # Addon-owned BDD specifications ([tests] features)
+│   ├── java/**/*.java                # Addon-owned Java/BDD tests ([tests] java)
+│   └── js/*.test.js                  # Addon-owned JavaScript tests ([tests] js)
 └── static/
     ├── description/index.html        # Customer-facing description page
     └── src/{css,js}/                 # Declared browser assets
 ```
+
+Every addon owns the specifications and tests for its own behavior: keep them in `tests/`, never
+under `static/`, and never add addon-specific scenarios to the core `features/` tree or addon test
+classes to `TestSuite.CLASSES`. The addon's `README.rst` and `DESCRIPTION.rst` also live in its
+package.
 
 Never add `.py` files. Declarative `models/*.json` and `controllers/*.json` are a frozen
 compatibility path; prefer Java under `models/` and `controllers/`.
@@ -46,11 +55,29 @@ equal the directory name.
 | `models`, `controllers` | `[]` | Legacy JSON declaration paths (compatibility only) |
 | `data`, `demo` | `[]` | XML initialization data and on-demand demo data |
 | `[assets]` | empty | Bundle name to ordered path list; extension selects css/scss/js/xml, inline tables carry directives |
+| `[tests]` (`tests.java`, `tests.js`, `tests.features`) | empty | Addon-owned test declarations: `tests/java/` + `.java`, `tests/js/` + `.test.js`, `tests/features/` + `.feature` |
 
 `data` XML uses `<record id="..." model="...">` with `<field name="...">` values; an unprefixed
 `id` is attributed to the current addon, and `ref="module.xmlid"` resolves through `XmlIds`.
 `security/ir.model.access.csv` is parsed with UTF-8 BOM stripped; `security/*.xml` and `i18n/`
 are discovered and validated but do not implicitly write ACL rows or record rules.
+
+An addon that ships tests or BDD specifications declares every file in `manifest.toml`:
+
+```toml
+[tests]
+java = ["tests/java/jodoo/addons/<name>/FeatureBddTest.java"]
+js = ["tests/js/<name>.test.js"]
+features = ["tests/features/<name>.feature"]
+```
+
+`AddonPackage.tests(addon)` validates these paths fail-closed (required prefix/suffix, no absolute
+paths, `..`, backslashes, `//`, unknown keys/extensions, or symlink escapes) and returns them in
+deterministic order. `host/AddonTests.java <java|js|features>` lists the declared paths;
+`TestRunner.discover` compiles and loads declared addon Java from `out-test`, `run-js-tests.sh`
+runs declared addon JS tests, and each addon feature maps 1:1 to `@Test` cases in its addon Java
+tests. Addon test classes are never listed in `TestSuite.CLASSES`, and `*/tests` is never copied
+to `out/addons` or served by `WebApp`.
 
 ## Discovery, Activation and Persistence
 
