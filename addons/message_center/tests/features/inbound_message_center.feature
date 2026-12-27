@@ -37,3 +37,11 @@ Feature: Inbound message management center
     Then the manage grantee can open, list and delegate access before revocation
     And the previous owner is denied until the new owner grants access
     And the revoked manage grantee and invalid owner assignments are rejected
+
+  Scenario: Message center views, actions, menus and dedicated UX assets serve the inbox
+    Given the message_center addon package is installed with its data files and web
+    When I load message center views, window and client actions, menus and declared addon assets
+    Then the inbound message kanban view selects the inbox board renderer and the list, form and search views plus window actions cover inbound messages and access grants
+    And the message center inbox client action and nested menus resolve
+    And declared CSS and JavaScript assets are served while tests and traversal paths return 404
+    And calling center_list and open_message model methods through the web client lists safe summaries and opens the message body

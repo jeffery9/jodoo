@@ -3,12 +3,16 @@ package jodoo.addons.document;
 import jodoo.addons.document.models.DocumentDefs;
 import jodoo.addons.document.models.DocumentService;
 import jodoo.addons.hr.models.HrDefs;
+import jodoo.core.bdd.BddSupport;
 import jodoo.core.http.RegistryPresets;
+import jodoo.core.ir.AclService;
 import jodoo.core.ir.AttachmentService;
+import jodoo.core.ir.MenuService;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.ModelDef;
+import jodoo.core.meta.MethodKind;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.module.AddonPackage;
 import jodoo.core.module.ModuleManager;
@@ -16,17 +20,21 @@ import jodoo.core.module.ModuleMetaAdmin;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.EnvRecordOps;
 import jodoo.core.orm.Query;
+import jodoo.core.orm.XmlIds;
+import jodoo.core.store.Json;
 import jodoo.core.store.MemoryStore;
 import jodoo.core.store.Store;
 import jodoo.core.test.Before;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
+import jodoo.core.web.WebApp;
 import jodoo.core.web.WebBackend;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -108,6 +116,153 @@ public class DocumentBddTest {
         isTrue(manager.current().model(DocumentDefs.DOCUMENT) == null);
         notNull(manager.current().model(HrDefs.ORG_UNIT), "uninstalling document keeps its hr dependency");
         isTrue(memory.get(DocumentDefs.DOCUMENT, id) == null, "owned rows must be removed on uninstall");
+    }
+
+    @Test("Given the document addon package is installed with its data files and web; when I load document views, window and client actions, menus and declared addon assets; then the document kanban view selects the workflow board renderer and the list, form and search views plus window actions cover every document model, the document workspace client action and nested menus resolve, declared CSS and JavaScript assets are served while tests and traversal paths return 404, and calling the document draft model method through the web client creates an official draft owned by the caller with an audit record")
+    public void viewsMenusAssetsAndDraftDispatch() throws Exception {
+        RegistryManager manager = RegistryPresets.withResModels(List.of());
+        Store memory = new MemoryStore();
+        new MetaAdmin(manager, memory, EnvRecordOps.factory(manager, memory));
+        ModuleManager modules = new ModuleManager(manager, memory);
+        new ModuleMetaAdmin(manager, memory, modules);
+        WebBackend.installAuto(modules);
+        AddonPackage.registerAll(modules);
+        modules.install("document");
+        Env installed = new Env(manager.current(), memory);
+        int currency = BddSupport.resCurrency(installed, "USD", "$");
+        int company = BddSupport.resCompany(installed, "Alpha", currency);
+        int group = BddSupport.resGroup(installed, "Internal User", null);
+        BddSupport.resUser(installed, "admin", "Admin", company, List.of(group));
+        WebApp app = new WebApp(manager, memory, modules, new AclService());
+
+        eq("draft method kind", installed.reg.model(DocumentDefs.DOCUMENT).methodKind("draft"),
+                MethodKind.MODEL);
+        for (String xmlid : List.of(
+                "document.view_document_document_list", "document.view_document_document_form",
+                "document.view_document_document_search", "document.view_document_document_kanban",
+                "document.view_document_version_list", "document.view_document_version_form",
+                "document.view_document_share_list", "document.view_document_share_form",
+                "document.view_document_access_list", "document.view_document_access_form",
+                "document.view_document_review_list", "document.view_document_review_form",
+                "document.view_document_review_search",
+                "document.view_document_distribution_list",
+                "document.view_document_distribution_form",
+                "document.view_document_distribution_search",
+                "document.view_document_audit_list", "document.view_document_audit_form",
+                "document.view_document_attachment_list",
+                "document.view_document_attachment_form"))
+            notNull(XmlIds.find(installed, xmlid), "missing document view xmlid: " + xmlid);
+
+        WebApp.Response views = app.handle("GET", "/web/dataset/load_views",
+                "model=document.document&views=list,kanban,form,search");
+        eq(views.status(), 200);
+        Map<?, ?> descriptors = (Map<?, ?>) Json.object(views.body()).get("views");
+        for (String type : List.of("list", "kanban", "form", "search")) {
+            Map<?, ?> descriptor = (Map<?, ?>) descriptors.get(type);
+            notNull(descriptor, "missing primary view " + type);
+            isFalse(String.valueOf(descriptor.get("arch")).isBlank(), "blank arch for " + type);
+        }
+        String kanban = String.valueOf(((Map<?, ?>) descriptors.get("kanban")).get("arch"));
+        isTrue(kanban.contains("js_class=\"document_workflow_board\"")
+                        && kanban.contains("default_group_by=\"workflow_state\""),
+                "document kanban must select the workflow board and group by workflow_state");
+        String form = String.valueOf(((Map<?, ?>) descriptors.get("form")).get("arch"));
+        for (String button : List.of("action_activate", "action_archive", "create_share"))
+            isTrue(form.contains("name=\"" + button + "\""),
+                    "document form must declare button " + button);
+
+        WebApp.Response workspace = app.handle("GET", "/web/action/load",
+                "xmlid=document.action_document_workspace");
+        eq(workspace.status(), 200);
+        Map<String, Object> client = Json.object(workspace.body());
+        eq(client.get("type"), "ir.actions.client");
+        eq(client.get("tag"), "document.workspace");
+        eq(client.get("res_model"), DocumentDefs.DOCUMENT);
+        eq(client.get("xmlid"), "document.action_document_workspace");
+        eq(client.get("executable"), true);
+        Map<String, String> windowActions = Map.of(
+                "action_document_document", DocumentDefs.DOCUMENT,
+                "action_document_review", DocumentDefs.REVIEW,
+                "action_document_distribution", DocumentDefs.DISTRIBUTION,
+                "action_document_version", DocumentDefs.VERSION,
+                "action_document_share", DocumentDefs.SHARE,
+                "action_document_access", DocumentDefs.ACCESS,
+                "action_document_attachment", DocumentDefs.ATTACHMENT,
+                "action_document_audit", DocumentDefs.AUDIT);
+        for (Map.Entry<String, String> action : windowActions.entrySet()) {
+            WebApp.Response loaded = app.handle("GET", "/web/action/load",
+                    "xmlid=document." + action.getKey());
+            eq(action.getKey(), loaded.status(), 200);
+            Map<String, Object> descriptor = Json.object(loaded.body());
+            eq(descriptor.get("type"), "ir.actions.act_window");
+            eq(descriptor.get("res_model"), action.getValue());
+            eq(descriptor.get("executable"), true);
+            isTrue(!String.valueOf(descriptor.get("view_mode")).isBlank(), action.getKey());
+        }
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> menus = (Map<String, Object>) MenuService.loadMenus(installed).get("menus");
+        Map<String, Map<?, ?>> byXmlid = new LinkedHashMap<>();
+        for (Object node : menus.values())
+            byXmlid.put(String.valueOf(((Map<?, ?>) node).get("xmlid")), (Map<?, ?>) node);
+        for (String xmlid : List.of(
+                "document.menu_document", "document.menu_document_workspace",
+                "document.menu_document_document", "document.menu_document_review",
+                "document.menu_document_distribution", "document.menu_document_version",
+                "document.menu_document_share", "document.menu_document_access",
+                "document.menu_document_attachment", "document.menu_document_audit"))
+            isTrue(byXmlid.containsKey(xmlid), "missing document menu xmlid: " + xmlid);
+        eq(byXmlid.get("document.menu_document_workspace").get("action_model"),
+                "ir.actions.client");
+        eq(byXmlid.get("document.menu_document_workspace").get("action_id"),
+                ((Number) client.get("id")).intValue());
+        eq(byXmlid.get("document.menu_document_document").get("action_model"),
+                "ir.actions.act_window");
+        eq(byXmlid.get("document.menu_document").get("web_icon"), "lucide:file");
+
+        WebApp.Response bootstrap = app.handle("GET", "/web/bootstrap", "uid=1");
+        eq(bootstrap.status(), 200);
+        List<?> assets = (List<?>) Json.object(bootstrap.body()).get("assets");
+        for (String path : List.of(
+                "/web/addons/document/static/src/css/document_workspace.css",
+                "/web/addons/document/static/src/js/document_workspace.js"))
+            isTrue(assets.stream().anyMatch(a -> path.equals(((Map<?, ?>) a).get("path"))),
+                    "bootstrap must advertise " + path);
+        WebApp.Response js = app.handle("GET",
+                "/web/addons/document/static/src/js/document_workspace.js", null);
+        eq(js.status(), 200);
+        isTrue(js.contentType().startsWith("application/javascript"));
+        eq(js.body(), AddonPackage.text("document", "static/src/js/document_workspace.js"));
+        isTrue(js.body().contains("document_workflow_board")
+                && js.body().contains("document.workspace"));
+        WebApp.Response css = app.handle("GET",
+                "/web/addons/document/static/src/css/document_workspace.css", null);
+        eq(css.status(), 200);
+        isTrue(css.contentType().startsWith("text/css"));
+        isTrue(css.body().contains(".o_document_workspace"));
+        eq(app.handle("POST", "/web/addons/document/static/src/js/document_workspace.js", null)
+                .status(), 405);
+        eq(app.handle("GET", "/web/addons/document/tests/js/document_workspace.test.js", null)
+                .status(), 404);
+        eq(app.handle("GET", "/web/addons/document/static/../manifest.toml", null).status(), 404);
+
+        String draftBody = "{\"model\":\"document.document\",\"method\":\"draft\","
+                + "\"args\":[{\"name\":\"Official Plan\",\"doc_number\":\"DOC-1\","
+                + "\"description\":\"Plan\"},null,null],\"kwargs\":{},\"uid\":1}";
+        WebApp.Response drafted = app.handle("POST", "/web/dataset/call_kw", null, draftBody);
+        eq("draft call_kw status", drafted.status(), 200);
+        eq("draft call_kw error", drafted.body().contains("\"result\""), true);
+        int docId = ((Number) Json.object(drafted.body()).get("result")).intValue();
+        eq(installed.read(DocumentDefs.DOCUMENT, docId, "doc_type"), "official");
+        eq(installed.read(DocumentDefs.DOCUMENT, docId, "workflow_state"), "draft");
+        eq(installed.read(DocumentDefs.DOCUMENT, docId, "owner_id"), 1);
+        List<Map<String, Object>> audits = installed.searchRead(DocumentDefs.AUDIT,
+                Query.of().domain(List.of(List.of("document_id", "=", docId))),
+                List.of("action", "actor_uid", "to_state"));
+        eq(audits.size(), 1);
+        eq(audits.get(0).get("action"), "drafted");
+        eq(audits.get(0).get("actor_uid"), 1);
+        eq(audits.get(0).get("to_state"), "draft");
     }
 
     @Test("Given a document record in a runtime with the document models; when I add a text version and then an HTML version; then the document advances its version number and current checksum, size and mimetype, each version row stores canonical content and derived metadata, and the earlier version row keeps its original content and metadata")

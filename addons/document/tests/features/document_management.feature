@@ -34,3 +34,11 @@ Feature: Document management addon
     When I activate and archive it, then attempt activation, versioning and sharing again
     Then draft becomes active and active becomes archived
     And reactivation, new versions and new shares on the archived document are rejected with unchanged data
+
+  Scenario: Document views, actions, menus and dedicated UX assets serve the document workspace
+    Given the document addon package is installed with its data files and web
+    When I load document views, window and client actions, menus and declared addon assets
+    Then the document kanban view selects the workflow board renderer and the list, form and search views plus window actions cover every document model
+    And the document workspace client action and nested menus resolve
+    And declared CSS and JavaScript assets are served while tests and traversal paths return 404
+    And calling the document draft model method through the web client creates an official draft owned by the caller with an audit record

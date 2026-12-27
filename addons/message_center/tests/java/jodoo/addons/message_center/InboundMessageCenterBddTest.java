@@ -9,6 +9,8 @@ import jodoo.addons.message_center.models.MessageCenterDefs;
 import jodoo.addons.message_center.models.MessageCenterService;
 import jodoo.core.bdd.BddSupport;
 import jodoo.core.http.RegistryPresets;
+import jodoo.core.ir.AclService;
+import jodoo.core.ir.MenuService;
 import jodoo.core.integration.Neutralization;
 import jodoo.core.message.HttpGatewayChannel;
 import jodoo.core.message.MessageEnvelope;
@@ -16,6 +18,7 @@ import jodoo.core.message.MessageService;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
 import jodoo.core.meta.MetaAdmin;
+import jodoo.core.meta.MethodKind;
 import jodoo.core.meta.Model;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.Registry;
@@ -28,6 +31,7 @@ import jodoo.core.orm.AccessError;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.EnvRecordOps;
 import jodoo.core.orm.Query;
+import jodoo.core.orm.XmlIds;
 import jodoo.core.res.ResDefs;
 import jodoo.core.store.Json;
 import jodoo.core.store.MemoryStore;
@@ -36,6 +40,7 @@ import jodoo.core.test.After;
 import jodoo.core.test.Before;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
+import jodoo.core.web.WebApp;
 import jodoo.core.web.WebBackend;
 
 import java.util.ArrayList;
@@ -235,6 +240,165 @@ public class InboundMessageCenterBddTest {
         isTrue(memory.get(MailDefs.INBOUND, row) != null, "inbound rows must survive uninstall");
         isTrue(memory.get(MessageCenterDefs.ACCESS, grant) == null,
                 "owned grant rows must be removed on uninstall");
+    }
+
+    @Test("Given the message_center addon package is installed with its data files and web; when I load message center views, window and client actions, menus and declared addon assets; then the inbound message kanban view selects the inbox board renderer and the list, form and search views plus window actions cover inbound messages and access grants, the message center inbox client action and nested menus resolve, declared CSS and JavaScript assets are served while tests and traversal paths return 404, and calling center_list and open_message model methods through the web client lists safe summaries and opens the message body")
+    public void viewsMenusAssetsAndInboxDispatch() throws Exception {
+        RegistryManager manager = RegistryPresets.withResModels(List.of());
+        Store memory = new MemoryStore();
+        new MetaAdmin(manager, memory, EnvRecordOps.factory(manager, memory));
+        ModuleManager modules = new ModuleManager(manager, memory);
+        new ModuleMetaAdmin(manager, memory, modules);
+        WebBackend.installAuto(modules);
+        AddonPackage.registerAll(modules);
+        modules.install("message_center");
+        Env installed = new Env(manager.current(), memory);
+        int currency = BddSupport.resCurrency(installed, "USD", "$");
+        int company = BddSupport.resCompany(installed, "Alpha", currency);
+        int group = BddSupport.resGroup(installed, "Internal User", null);
+        BddSupport.resUser(installed, "admin", "Admin", company, List.of(group));
+        WebApp app = new WebApp(manager, memory, modules, new AclService());
+
+        eq("center_list method kind", installed.reg.model(MailDefs.INBOUND).methodKind("center_list"),
+                MethodKind.MODEL);
+        for (String xmlid : List.of(
+                "message_center.view_inbound_message_list",
+                "message_center.view_inbound_message_form",
+                "message_center.view_inbound_message_search",
+                "message_center.view_inbound_message_kanban",
+                "message_center.view_inbound_message_access_list",
+                "message_center.view_inbound_message_access_form",
+                "message_center.view_inbound_message_access_search"))
+            notNull(XmlIds.find(installed, xmlid), "missing message center view xmlid: " + xmlid);
+
+        WebApp.Response views = app.handle("GET", "/web/dataset/load_views",
+                "model=mail.inbound.message&views=list,kanban,form,search");
+        eq("load_views status", views.status(), 200);
+        eq("load_views error", views.body().contains("\"views\""), true);
+        Map<?, ?> descriptors = (Map<?, ?>) Json.object(views.body()).get("views");
+        for (String type : List.of("list", "kanban", "form", "search")) {
+            Map<?, ?> descriptor = (Map<?, ?>) descriptors.get(type);
+            notNull(descriptor, "missing primary view " + type);
+            isFalse(String.valueOf(descriptor.get("arch")).isBlank(), "blank arch for " + type);
+        }
+        String kanban = String.valueOf(((Map<?, ?>) descriptors.get("kanban")).get("arch"));
+        isTrue(kanban.contains("js_class=\"message_inbox_board\"")
+                        && kanban.contains("default_group_by=\"state\""),
+                "message kanban must select the inbox board and group by state");
+        String form = String.valueOf(((Map<?, ?>) descriptors.get("form")).get("arch"));
+        for (String field : List.of("body", "access_scope", "owner_id", "assigned_unit_id"))
+            isTrue(form.contains("name=\"" + field + "\""),
+                    "message form must expose field " + field);
+
+        WebApp.Response inbox = app.handle("GET", "/web/action/load",
+                "xmlid=message_center.action_message_center_inbox");
+        eq(inbox.status(), 200);
+        Map<String, Object> client = Json.object(inbox.body());
+        eq(client.get("type"), "ir.actions.client");
+        eq(client.get("tag"), "message_center.inbox");
+        eq(client.get("res_model"), MailDefs.INBOUND);
+        eq(client.get("xmlid"), "message_center.action_message_center_inbox");
+        eq(client.get("executable"), true);
+        Map<String, String> windowActions = Map.of(
+                "action_inbound_message", MailDefs.INBOUND,
+                "action_inbound_message_access", MessageCenterDefs.ACCESS);
+        for (Map.Entry<String, String> action : windowActions.entrySet()) {
+            WebApp.Response loaded = app.handle("GET", "/web/action/load",
+                    "xmlid=message_center." + action.getKey());
+            eq(action.getKey(), loaded.status(), 200);
+            Map<String, Object> descriptor = Json.object(loaded.body());
+            eq(descriptor.get("type"), "ir.actions.act_window");
+            eq(descriptor.get("res_model"), action.getValue());
+            eq(descriptor.get("executable"), true);
+            isTrue(!String.valueOf(descriptor.get("view_mode")).isBlank(), action.getKey());
+        }
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> menus = (Map<String, Object>) MenuService.loadMenus(installed).get("menus");
+        Map<String, Map<?, ?>> byXmlid = new LinkedHashMap<>();
+        for (Object node : menus.values())
+            byXmlid.put(String.valueOf(((Map<?, ?>) node).get("xmlid")), (Map<?, ?>) node);
+        for (String xmlid : List.of("message_center.menu_message_center",
+                "message_center.menu_message_center_inbox",
+                "message_center.menu_message_center_all",
+                "message_center.menu_message_center_access"))
+            isTrue(byXmlid.containsKey(xmlid), "missing message center menu xmlid: " + xmlid);
+        eq(byXmlid.get("message_center.menu_message_center").get("web_icon"), "lucide:envelope");
+        eq(byXmlid.get("message_center.menu_message_center_inbox").get("action_model"),
+                "ir.actions.client");
+        eq(byXmlid.get("message_center.menu_message_center_inbox").get("action_id"),
+                ((Number) client.get("id")).intValue());
+        eq(byXmlid.get("message_center.menu_message_center_all").get("action_model"),
+                "ir.actions.act_window");
+
+        WebApp.Response bootstrap = app.handle("GET", "/web/bootstrap", "uid=1");
+        eq(bootstrap.status(), 200);
+        List<?> assets = (List<?>) Json.object(bootstrap.body()).get("assets");
+        for (String path : List.of(
+                "/web/addons/message_center/static/src/css/message_center.css",
+                "/web/addons/message_center/static/src/js/message_center.js"))
+            isTrue(assets.stream().anyMatch(a -> path.equals(((Map<?, ?>) a).get("path"))),
+                    "bootstrap must advertise " + path);
+        WebApp.Response js = app.handle("GET",
+                "/web/addons/message_center/static/src/js/message_center.js", null);
+        eq(js.status(), 200);
+        isTrue(js.contentType().startsWith("application/javascript"));
+        eq(js.body(), AddonPackage.text("message_center", "static/src/js/message_center.js"));
+        isTrue(js.body().contains("message_inbox_board")
+                && js.body().contains("message_center.inbox"));
+        WebApp.Response css = app.handle("GET",
+                "/web/addons/message_center/static/src/css/message_center.css", null);
+        eq(css.status(), 200);
+        isTrue(css.contentType().startsWith("text/css"));
+        isTrue(css.body().contains(".o_message_center"));
+        eq(app.handle("POST", "/web/addons/message_center/static/src/js/message_center.js", null)
+                .status(), 405);
+        eq(app.handle("GET", "/web/addons/message_center/tests/js/message_center.test.js", null)
+                .status(), 404);
+        eq(app.handle("GET", "/web/addons/message_center/static/../manifest.toml", null).status(),
+                404);
+
+        Map<String, Object> rowVals = new LinkedHashMap<>();
+        rowVals.put("envelope_id", "env-ui-1");
+        rowVals.put("idempotency_key", "key-ui-1");
+        rowVals.put("channel", "email");
+        rowVals.put("sender", "sender@example.com");
+        rowVals.put("recipients", "owner@example.com");
+        rowVals.put("subject", "UI inbox subject");
+        rowVals.put("body", "UI inbox body");
+        rowVals.put("metadata", "{\"secret\":true}");
+        rowVals.put("access_scope", "public");
+        rowVals.put("owner_id", 1);
+        int row = installed.create(MailDefs.INBOUND, rowVals);
+
+        WebApp.Response listed = app.handle("POST", "/web/dataset/call_kw", null,
+                Json.stringify(Map.of("model", MailDefs.INBOUND, "method", "center_list",
+                        "args", List.of("email", "received", 100), "kwargs", Map.of(), "uid", 1)));
+        eq("center_list status", listed.status(), 200);
+        eq("center_list error", listed.body().contains("\"result\""), true);
+        List<?> summaries = (List<?>) Json.object(listed.body()).get("result");
+        eq(summaries.size(), 1);
+        Map<?, ?> summary = (Map<?, ?>) summaries.get(0);
+        eq(summary.get("id"), row);
+        eq(summary.get("subject"), "UI inbox subject");
+        isFalse(summary.containsKey("body"), "center_list must omit body");
+        isFalse(summary.containsKey("metadata"), "center_list must omit metadata");
+        isFalse(summary.containsKey("recipients"), "center_list must omit recipients");
+        WebApp.Response filtered = app.handle("POST", "/web/dataset/call_kw", null,
+                Json.stringify(Map.of("model", MailDefs.INBOUND, "method", "center_list",
+                        "args", List.of("sms", "", 100), "kwargs", Map.of(), "uid", 1)));
+        eq(filtered.status(), 200);
+        eq(((List<?>) Json.object(filtered.body()).get("result")).size(), 0);
+
+        WebApp.Response opened = app.handle("POST", "/web/dataset/call_kw", null,
+                Json.stringify(Map.of("model", MailDefs.INBOUND, "method", "open_message",
+                        "args", List.of(List.of(row)), "kwargs", Map.of(), "uid", 1)));
+        eq("open_message status", opened.status(), 200);
+        eq("open_message error", opened.body().contains("\"result\""), true);
+        Map<?, ?> detail = (Map<?, ?>) Json.object(opened.body()).get("result");
+        eq(detail.get("subject"), "UI inbox subject");
+        eq(detail.get("body"), "UI inbox body");
+        notNull(detail.get("linked_records"));
     }
 
     @Test("Given inbound email, SMS and HTTP messages in the runtime; when the message center lists all messages and filters by channel, state and limit; then all three messages appear once with their channel, sender, subject and state, and summaries omit body, metadata and recipients while opening returns the message body")
