@@ -1,45 +1,54 @@
-# External Addons and the Todo Module
+# External Addons and the Project Module
 
 `addons/` at the repository root holds Odoo-style business addons that follow the
 Odoo addon physical layout with compiled Java in place of Python modules. They
 are discovered from the classpath, installed through `ModuleManager`, and
 contribute Java-defined models, fields, method layers and HTTP controller routes,
 XML initialization data, browser assets, and JavaScript client components.
-`addons/todo` is the reference implementation: a personal task board with
-projects, task states, priorities, a `js_class` kanban renderer over the standard
-webclient view stack, controller
-endpoints, and model methods authored entirely in Java inside the addon package.
+`addons/project` is the reference implementation: a project management addon with
+service resource management covering projects, tasks, a service catalog, service
+resources and resource allocations, a `js_class` kanban renderer over the standard
+webclient view stack, controller endpoints, and model methods authored entirely in
+Java inside the addon package.
 
 ## 1. Odoo Physical Layout
 
 ```
 addons/
-└── todo/
+└── project/
     ├── manifest.toml                     # Odoo-style __manifest__.py equivalent
     ├── README.rst                        # Package layout and installation notes
     ├── DESCRIPTION.rst                   # Application description
     ├── icons/icon.png                    # Application icon
     ├── models/
-    │   └── TodoModels.java               # Models, fields and method layers
+    │   └── ProjectModels.java               # Models, fields and method layers
     ├── controllers/
-    │   └── TodoControllers.java          # HTTP controller routes
+    │   └── ProjectControllers.java          # HTTP controller routes
     ├── actions/
-    │   └── TodoServerActions.java        # Compiled ir.actions.server handlers
+    │   └── ProjectServerActions.java        # Compiled ir.actions.server handlers
     ├── views/
-    │   └── todo_views.xml                # Views, actions and menus
+    │   └── project_views.xml                # Views, actions and menus for the five models
     ├── data/
-    │   ├── todo_server_actions.xml       # ir.actions.server records
-    │   └── todo_demo.xml                 # Demo records (not auto-loaded)
+    │   ├── project_server_actions.xml       # ir.actions.server records
+    │   ├── project_reports.xml              # QWeb report template and report actions
+    │   └── project_demo.xml                 # Demo records (not auto-loaded)
     ├── security/
-    │   ├── ir.model.access.csv           # Model access declarations
-    │   └── todo_security.xml             # Record rule declarations
+    │   ├── ir.model.access.csv           # Model access declarations (five rows)
+    │   └── project_security.xml             # Record rule declarations (three rules)
     ├── i18n/
-    │   └── todo.pot                      # Translation template
+    │   └── project.pot                      # Translation template
+    ├── tests/
+    │   ├── features/project_management.feature
+    │   ├── java/jodoo/addons/project/ProjectAddonTest.java
+    │   ├── java/jodoo/addons/project/ProjectManagementBddTest.java
+    │   └── js/project.test.js
     └── static/
         ├── description/index.html        # Customer-facing description page
         └── src/
-            ├── css/todo_board.css        # Kanban card badge stylesheet
-            └── js/todo_board.js          # todo_board js_class kanban renderer
+            ├── css/project_board.css        # Kanban card badge stylesheet
+            ├── scss/project_board.scss      # Board styles compiled into the CSS bundle
+            ├── xml/project_board.xml        # QWeb template project.Board
+            └── js/project_board.js          # project_board js_class kanban renderer
 ```
 
 Every standard Odoo addon directory has a concrete counterpart: `models/` and
@@ -69,10 +78,10 @@ values): `name`, `version`, `summary`, `short_desc`, `description`, `author`,
 `license`, `category`, `application`, `installable`, `sequence`, `auto_install`,
 `depends`, `excludes`, `models`, `data`, `demo`, `controllers`, `code`,
 `[assets]`, and `icon`. The `[assets]` table maps a bundle name to an ordered
-path list; `todo` declares `installable`,
+path list; `project` declares `installable`,
 `sequence`, `data`, `demo`, `code`, `"web.assets_backend"`, and `icon`;
 `models` and `controllers` are optional compatibility keys for addons
-that choose declarative JSON contributions. `todo` sets `auto_install = true`
+that choose declarative JSON contributions. `project` sets `auto_install = true`
 so a fresh server starts with the board available; remove the flag for on-demand
 installation from the Applications launcher.
 
@@ -90,41 +99,67 @@ Python execution. `ir.module.module` projects `sequence` and `icon`, while
 
 ## 2. Java-Defined Models and Typed XML Data
 
-`TodoModels.models()` returns `AddonCode.ModelSpec` entries that declare
-`todo.project` and `todo.task` with typed `FieldDef` instances and `rec_name`.
+`ProjectModels.models()` returns five `AddonCode.ModelSpec` entries with typed
+`FieldDef` instances and `rec_name`:
+
+- `project.project` (`rec_name` `name`) - `name`, `code`, `description`, `state`
+  (`draft,in_progress,done,cancelled`), `priority` (`low,normal,high`),
+  `date_start`, `date_end`, `budget`, `manager_id` (`project.resource`),
+  `color`, `active`.
+- `project.task` (`rec_name` `name`) - `name`, `description`, `state`
+  (`todo,in_progress,done,cancelled`), `priority` (`low,normal,high`),
+  `due_date`, `is_starred`, `sequence`, `project_id` (`project.project`),
+  `service_id` (`project.service`), `planned_hours`, `effective_hours`, `active`.
+- `project.service` (`rec_name` `name`) - `name`, `code`, `category`
+  (`consulting,implementation,support,maintenance,training`), `unit`
+  (`hour,day,fixed`), `rate`, `billable`, `description`, `active`.
+- `project.resource` (`rec_name` `name`) - `name`, `code`, `resource_type`
+  (`human,equipment,facility`), `capacity`, `cost_rate`, `service_ids`
+  (`project.service`), `description`, `active`.
+- `project.assignment` (`rec_name` `name`) - `name`, `task_id` (`project.task`),
+  `project_id` (`project.project`), `resource_id` (`project.resource`), `service_id`
+  (`project.service`), `hours`, `date_start`, `date_end`, `state`
+  (`planned,confirmed,done,cancelled`), `description`.
+
 `ModuleManager.defsFor` publishes them as `ModelDef` contributions attributed to
-the `todo` module in the same generation as the addon's method layers, with no
+the `project` module in the same generation as the addon's method layers, with no
 JSON model file, Python interpreter, or generated Java model class involved.
 
-`views/todo_views.xml` uses Odoo `<record id="..." model="..."><field ...>`
+`views/project_views.xml` uses Odoo `<record id="..." model="..."><field ...>`
 syntax. Two additions make Odoo-style data files work with jodoo's typed fields:
 
-- `<field name="..." ref="todo.action_todo_board"/>` or `ref=".menu_todo"`
+- `<field name="..." ref="project.action_project_board"/>` or `ref=".menu_project"`
   produces a `ModuleManifest.XmlRef`; `ModuleManager.resolveValues` resolves it
   to `model,id` for `REFERENCE` fields or to an integer id for relational
   fields (`MANY2ONE`/`ONE2MANY`/`MANY2MANY`), throwing on unresolved xmlids.
 - XML text values are coerced to the target `FieldDef`'s `INTEGER`, `FLOAT`,
   `BOOLEAN`, or `MANY2ONE` type before `Env.create`/`Env.write` validation.
 
-The views file registers six primary views, three `ir.actions.act_window` actions
-(including `todo.action_todo_board` with `view_mode="kanban,list,form"`), and four
-menus chained by `parent_id` and `action` references. Each row receives a
-`todo.<xmlid>` external identifier. `data/todo_demo.xml` holds three sample
-records with xmlid references; it is declared under `demo` rather than `data`,
-so a standard installation does not load demo records, while
+The views file registers sixteen primary views (`list`, `form` and `search` for
+project, task, service, resource and assignment, plus the `kanban` view for
+tasks), six `ir.actions.act_window` actions (`project.action_project_board` with
+`view_mode="kanban,list,form"`, `project.action_project_task`,
+`project.action_project_project`, `project.action_project_service`,
+`project.action_project_resource` and `project.action_project_assignment`), and seven menus
+chained by `parent_id` and `action` references under the `Project Management` root
+application menu (`web_icon` `lucide:briefcase`). Each row receives a
+`project.<xmlid>` external identifier. `data/project_demo.xml` holds nine sample
+records (two services, two resources, one project, two tasks and two assignments)
+with xmlid references; it is declared under `demo` rather than `data`, so a
+standard installation does not load demo records, while
 `AddonPackage.parseXmlData` can parse and validate it directly.
 
 ## 3. Model Method Layers
 
-`TodoModels.methods()` returns `AddonCode.MethodSpec` entries; each binds a Java
+`ProjectModels.methods()` returns `AddonCode.MethodSpec` entries; each binds a Java
 `jodoo.core.meta.Method` body to a model and is appended as an outermost
-`ModelDef.extendFor` layer attributed to `todo`, so it is callable through
+`ModelDef.extendFor` layer attributed to `project`, so it is callable through
 `Env.invoke`, JSON-RPC `call_kw`, `/web/dataset/call_kw`, controller routes, and
 `Call.invokeSuper`. The framework still supports declarative `AddonMethod`
-layers in `models/*.json` for backward compatibility, but `todo` uses Java for
+layers in `models/*.json` for backward compatibility, but `project` uses Java for
 every method.
 
-`todo.task` implements:
+`project.task` implements seventeen method layers:
 
 - CRUD overrides `create`, `write`, `unlink` and `search_read` (§7).
 - State transitions `action_start`, `action_done`, `action_cancel`,
@@ -135,9 +170,38 @@ every method.
 - `action_set_priority(priority)`, which validates the argument and writes it.
 - `board_summary`, which groups active tasks by `state` through `read_group`.
 - `action_postpone(days)` and `action_escalate_overdue()` (§4).
+- `action_assign_resource(resource_id, hours=8)` - validates the resource
+  (exists and active), rejects cancelled/inactive tasks, creates a
+  `project.assignment` inheriting the task's project and service, and returns the
+  created assignment ids.
+- `action_log_time(hours)` - validates positive hours, rejects cancelled tasks
+  and accumulates `hours` into `effective_hours` rounded to two decimals.
 
-`todo.project` implements `action_archive_tasks`, which searches `todo.task`
-with `[["project_id", "in", ids]]` and writes `active=false` to the matches.
+`project.project` implements six layers: `action_archive_tasks`, which searches
+`project.task` with `[["project_id", "in", ids]]` and writes `active=false` to the
+matches; lifecycle transitions `action_start`, `action_complete` (rejects
+projects with active open tasks) and `action_cancel`, plus `action_reset`; and
+`project_summary`, which aggregates `tasks_by_state` and `assignments_by_state`
+through `read_group` together with `planned_hours`, `effective_hours` and
+`allocated_hours`.
+
+`project.service` implements five layers: `create`, `write` (trim and require
+`name`, trim `code`), `calculate_cost(hours)` (validates positive hours and
+returns `rate * hours` rounded to two decimals), `action_archive` and
+`action_restore`.
+
+`project.resource` implements five layers: `create`, `write` (require `name`,
+validate positive `capacity` and non-negative `cost_rate`), `action_archive`,
+`action_restore` and `workload_summary` (sums hours of `planned` and `confirmed`
+assignments per resource and returns total hours and assignment counts).
+
+`project.assignment` implements seven layers: `create`, `write` (validate hours,
+name and date ranges, inherit project and service from the task, reject
+cancelled/inactive tasks and archived resources, reject mismatched services);
+`action_confirm`, `action_done` (requires `confirmed` and accumulates `hours`
+into the task's `effective_hours`), `action_cancel`, `action_reset` (lifecycle
+guards on done/cancelled states) and `action_reassign(resource_id)` (only open
+assignments can change resource).
 
 ## 4. Java Business Logic
 
@@ -145,9 +209,9 @@ An addon ships real Java code under `models/`, `controllers/` and `actions/`
 and declares its entry classes in `manifest.toml`:
 
 ```toml
-code = ["jodoo.addons.todo.models.TodoModels",
-        "jodoo.addons.todo.controllers.TodoControllers",
-        "jodoo.addons.todo.actions.TodoServerActions"]
+code = ["jodoo.addons.project.models.ProjectModels",
+        "jodoo.addons.project.controllers.ProjectControllers",
+        "jodoo.addons.project.actions.ProjectServerActions"]
 ```
 
 Each class implements `jodoo.core.module.AddonCode` and exposes a public
@@ -176,19 +240,25 @@ superuser `Env`, and `auth='user'` an `Env` pinned to the caller's uid. All
 ORM operations inside methods and handlers go through `Env`, preserving
 generation pinning and three-layer access control; `AccessError` maps to `403`.
 
-`TodoModels.java` demonstrates:
+`ProjectModels.java` demonstrates:
 
-- Overriding `todo.task.create`, `write`, `unlink` and `search_read` in Java to
+- Overriding `project.task.create`, `write`, `unlink` and `search_read` in Java to
   trim task names, protect starred tasks from deletion and apply a default
   `sequence, id` ordering, delegating to the base ORM layer via
   `Call.vals()` / `Call.superWith(vals)` / `Call.invokeSuper` and using the
   Odoo-style `self` facade (`Call.write`, `Call.read`, `Call.create`,
   `Call.unlink`) for recordset actions (§7).
-- `todo.task.action_postpone(days)` — validates a 1..365 day count, computes a
+- `project.task.action_postpone(days)` — validates a 1..365 day count, computes a
   new `due_date` with `java.time.LocalDate` from the current date or today, and
   writes through `Env`.
-- `todo.task.action_escalate_overdue()` — builds a prefix domain for active
+- `project.task.action_escalate_overdue()` — builds a prefix domain for active
   overdue non-high tasks with `searchRead` and raises their priority to `high`.
+- `project.task.action_assign_resource`, `action_log_time`, `project.service.calculate_cost`,
+  `project.resource.workload_summary`, `project.project.project_summary` and the
+  `project.assignment` lifecycle — validate capacities, rates, hours, services and
+  date ranges, aggregate workloads and roll up allocated/effective hours through
+  `CallContext`/`Env` reads, writes and `readGroup`, keeping every write on the
+  addon's ACL-enforced `Env`.
 
 No source compilation, class generation, Python interpreter, or third-party
 scripting engine happens at runtime: addon Java sources are compiled by the
@@ -197,11 +267,11 @@ classes into the Registry and router. Uninstalling the addon removes its model
 definitions, method layers, server action handlers and routes on the next
 Registry generation.
 
-`TodoServerActions.serverActions()` exports `todo.archive_done`, a
-`ServerActionHandler` that archives active `todo.task` records already in the
-`done` state and returns the archived count. `data/todo_server_actions.xml`
-declares four bound `ir.actions.server` records on `todo.model_todo_task`:
-`server_action_archive_done` (`state=code`, `code=todo.archive_done`),
+`ProjectServerActions.serverActions()` exports `project.archive_done`, a
+`ServerActionHandler` that archives active `project.task` records already in the
+`done` state and returns the archived count. `data/project_server_actions.xml`
+declares four bound `ir.actions.server` records on `project.model_project_task`:
+`server_action_archive_done` (`state=code`, `code=project.archive_done`),
 `server_action_archive_done_code` (`state=code`, inline `for`/`if` code block that
 archives done tasks and returns the active count),
 `server_action_mark_high` (`state=object`, `method=action_mark_high`), and
@@ -212,13 +282,13 @@ uses the caller's `Env`, so ACLs and record rules apply to the business code.
 
 ## 5. Controller Endpoints
 
-All `todo` HTTP endpoints are implemented in `TodoControllers.controllers()`
+All `project` HTTP endpoints are implemented in `ProjectControllers.controllers()`
 using `AddonController.code`, equivalent to `@http.route` on an Odoo
 `http.Controller`. `AddonPackage.controllers` returns them in declaration
 order, and `AddonRouter` matches them against installed addons in module install
 order. Uninstalling an addon immediately withdraws its routes. The framework
 retains `AddonController.fromMap` and `controllers/*.json` parsing for
-declarative addons, though the `todo` addon does not use them.
+declarative addons, though the `project` addon does not use them.
 
 - Route templates support Odoo `<int:name>` / `<name>` and `{name}` segments;
   integer segments are parsed into `Integer` path parameters exposed through
@@ -229,21 +299,32 @@ declarative addons, though the `todo` addon does not use them.
   `http` returns a string result directly with `content_type` (default
   `text/html; charset=utf-8`).
 
-`todo` exposes eleven Java handlers:
+`project` exposes twenty-two Java handlers:
 
 | Route | Auth | Type | Behavior |
 | :--- | :--- | :--- | :--- |
-| `/todo/ping` | `none` | `json` | Returns `{"status":"ok","addon":"todo"}` |
-| `/todo/board/banner` | `none` | `http` | Returns `todo board ready` as `text/plain` |
-| `/todo/board/summary` | `public` | `json` | Invokes `board_summary` |
-| `/todo/task/<int:id>/start` | `user` | `json` | Invokes `action_start` |
-| `/todo/task/<int:id>/reset` | `user` | `json` | Invokes `action_reset` |
-| `/todo/task/<int:id>/done` | `user` | `json` | Invokes `action_done` |
-| `/todo/task/<int:id>/star` | `user` | `json` | Invokes `action_toggle_star` |
-| `/todo/task/<int:id>/priority` | `user` | `json` | Invokes `action_set_priority` with `body.priority` |
-| `/todo/code/info` | `none` | `json` | Returns `{"addon":"todo","engine":"java"}` |
-| `/todo/task/<int:id>/postpone` | `user` | `json` | Invokes `action_postpone` with `days` from body or query |
-| `/todo/task/escalate_overdue` | `user` | `json` | Invokes `action_escalate_overdue` |
+| `/project/ping` | `none` | `json` | Returns `{"status":"ok","addon":"project"}` |
+| `/project/board/banner` | `none` | `http` | Returns `project board ready` as `text/plain` |
+| `/project/board/summary` | `public` | `json` | Invokes `board_summary` |
+| `/project/task/<int:id>/start` | `user` | `json` | Invokes `action_start` |
+| `/project/task/<int:id>/reset` | `user` | `json` | Invokes `action_reset` |
+| `/project/task/<int:id>/done` | `user` | `json` | Invokes `action_done` |
+| `/project/task/<int:id>/star` | `user` | `json` | Invokes `action_toggle_star` |
+| `/project/task/<int:id>/priority` | `user` | `json` | Invokes `action_set_priority` with `body.priority` |
+| `/project/task/<int:id>/postpone` | `user` | `json` | Invokes `action_postpone` with `days` from body or query |
+| `/project/task/escalate_overdue` | `user` | `json` | Invokes `action_escalate_overdue` |
+| `/project/task/<int:id>/assign` | `user` | `json` | Invokes `action_assign_resource` with `resource_id` and `hours` |
+| `/project/task/<int:id>/log_time` | `user` | `json` | Invokes `action_log_time` with `hours` |
+| `/project/project/<int:id>/start` | `user` | `json` | Invokes `action_start` on a project |
+| `/project/project/<int:id>/complete` | `user` | `json` | Invokes `action_complete` on a project |
+| `/project/project/<int:id>/summary` | `public` | `json` | Invokes `project_summary` |
+| `/project/resource/<int:id>/workload` | `public` | `json` | Invokes `workload_summary` |
+| `/project/service/<int:id>/quote` | `public` | `json` | Invokes `calculate_cost` with `hours` from body or query |
+| `/project/assignment/<int:id>/confirm` | `user` | `json` | Invokes `action_confirm` |
+| `/project/assignment/<int:id>/done` | `user` | `json` | Invokes `action_done` |
+| `/project/assignment/<int:id>/cancel` | `user` | `json` | Invokes `action_cancel` |
+| `/project/assignment/<int:id>/reassign` | `user` | `json` | Invokes `action_reassign` with `resource_id` |
+| `/project/code/info` | `none` | `json` | Returns `{"addon":"project","engine":"java"}` |
 
 `RpcServer.start` and `JodooServer` register a root context so these endpoints
 are served on the same port as `/web`, `/jsonrpc`, and `/admin`.
@@ -281,16 +362,16 @@ registered component's `mount(container, action, jodoo)` inside a tab, and tab
 switching re-invokes the active tab's renderer. Selecting an application card
 whose root menu has no action opens its first actionable child menu.
 
-`addons/todo/static/src/js/todo_board.js` does not define a page. It registers an
-Odoo-style `js_class` view description (`todo_board`) whose Controller extends the
+`addons/project/static/src/js/project_board.js` does not define a page. It registers an
+Odoo-style `js_class` view description (`project_board`) whose Controller extends the
 generic `runtime.KanbanView`, and overrides only `cardDecoration` to add priority,
 due-date and project badges. The webclient view stack owns the page:
 
-- `todo.action_todo_board` is an `ir.actions.act_window` with
+- `project.action_project_board` is an `ir.actions.act_window` with
   `view_mode="kanban,list,form"`, so the board opens the `ir.ui.view` kanban arch
   through `ViewBuilder` / `View` / `WithSearch`, with the standard control panel,
   search view, pager and view switcher.
-- `view_task_kanban` declares `js_class="todo_board"` and `default_group_by="state"`.
+- `view_task_kanban` declares `js_class="project_board"` and `default_group_by="state"`.
   Columns, their order and their labels come from the server's `fields_get`
   selection metadata, so every declared state renders even when empty; no column,
   priority or state list is hardcoded in JavaScript.
@@ -303,9 +384,11 @@ due-date and project badges. The webclient view stack owns the page:
   model, field and record access control applies identically to every other view.
   All dynamic strings pass through `escapeHtml`.
 
-`static/src/css/todo_board.css` only styles the card badges (`.o_todo_badges`,
-`.o_todo_badge`) using local CSS custom properties with fallbacks and system fonts;
-no external URL or third-party library appears in any addon asset.
+`static/src/css/project_board.css` only styles the card badges (`.o_project_badges`,
+`.o_project_badge`, including `.o_project_service_id`) using local CSS custom properties
+with fallbacks and system fonts; `static/src/scss/project_board.scss` styles the
+board container and compiles into the CSS bundle. No external URL or third-party
+library appears in any addon asset.
 
 ## 7. CRUD Overrides and View Object Buttons
 
@@ -327,25 +410,35 @@ layer, so overrides inherit model, field and record access rules without an
 extra read check. An override can preprocess arguments and delegate through
 `Call.invokeSuper(args)`, or replace the operation entirely.
 
-`TodoModels.java` declares four such layers on `todo.task`:
+`ProjectModels.java` declares CRUD override layers on four models:
 
-- `create(vals)` trims `name` and rejects blank names before delegating.
-- `write(ids, vals)` trims `name` when present and rejects blank updates.
-- `unlink(ids)` refuses to delete starred tasks (`is_starred=true`) before
-  delegating to the cascade-aware `Env.unlink`.
-- `search_read(domain, fields, kw)` adds `order="sequence, id"` only when the
-  caller did not supply an explicit order, then delegates.
+- `project.task`: `create(vals)` trims `name` and rejects blank names before
+  delegating; `write(ids, vals)` trims `name` when present and rejects blank
+  updates; `unlink(ids)` refuses to delete starred tasks (`is_starred=true`)
+  before delegating to the cascade-aware `Env.unlink`; `search_read(domain,
+  fields, kw)` adds `order="sequence, id"` only when the caller did not supply
+  an explicit order, then delegates.
+- `project.service`: `create` and `write` trim `name`/`code` and require a
+  non-blank service name.
+- `project.resource`: `create` and `write` trim `name`/`code`, require a non-blank
+  resource name, validate positive `capacity` and non-negative `cost_rate`.
+- `project.assignment`: `create` and `write` validate positive `hours` and optional
+  `date_start`/`date_end` ordering, require a non-blank name, inherit project
+  and service from the task, and reject cancelled/inactive tasks, archived
+  resources and mismatched services.
 
-`views/todo_views.xml` binds Java model methods with Odoo-style
+`views/project_views.xml` binds Java model methods with Odoo-style
 `<button type="object" name="..." string="..." class="..."/>` inside form, list
 and kanban archs. `static/app.js` parses the arch returned by
 `/web/dataset/load_views`, extracts `<button type="object">` nodes with a
 `/^[a-z][a-z0-9_]*$/` method name, renders them in the form modal actions or
 on list rows and kanban cards, and calls `/web/dataset/call_kw` with the
 selected record ids on click. `action_mark_high` and `action_archive` are
-implemented in `TodoModels.java` for form/list buttons; kanban buttons call
-`action_toggle_star` and `action_done`, and the project form calls
-`action_archive_tasks`.
+implemented in `ProjectModels.java` for form/list buttons; kanban buttons call
+`action_toggle_star` and `action_done`, the project form calls `action_start`,
+`action_complete`, `action_cancel`, `action_reset` and `action_archive_tasks`,
+and the service/resource/assignment forms bind `action_archive`/`action_restore`
+and `action_confirm`/`action_done`/`action_cancel`/`action_reset`.
 
 Object buttons are the only arch elements interpreted by the browser shell:
 there is no `type="action"` / `type="url"` button handling, modifier
@@ -358,8 +451,12 @@ layers, view data and buttons in one atomic `Registry` generation.
 `security/ir.model.access.csv` (stripping a UTF-8 BOM when present) into
 `AccessRow` records with `id`, `name`, `modelRef`, `groupRef`, and four boolean
 permission flags. `AddonPackage.translations(addon)` discovers catalog files
-under `i18n/` in deterministic order. `security/todo_security.xml` follows the
-Odoo `<record model="ir.rule">` format with `<field name="domain_force">`.
+under `i18n/` in deterministic order. `security/project_security.xml` follows the
+Odoo `<record model="ir.rule">` format with `<field name="domain_force">` and
+declares three rules (`rule_project_task_starred`, `rule_project_resource_active` and
+`rule_project_assignment_active`); `security/ir.model.access.csv` holds five access
+rows covering `project.task`, `project.project`, `project.service`, `project.resource` and
+`project.assignment`.
 
 These files are parsed and validated from their standard locations, but are not
 implicitly inserted into the runtime `ir.model.access` / `ir.rule` tables during
@@ -375,6 +472,12 @@ directory (`out/addons/`), preserving the package layout. The two shell entry
 scripts clear stale `out/addons` resources before copying so removed package
 files never linger on the classpath. The host launcher calls
 `AddonPackage.registerAll` followed by `ModuleManager.restore(store)`.
+
+`manifest.toml` declares addon-owned tests through `[tests] java`, `js` and
+`features` (`ProjectAddonTest.java`, `ProjectManagementBddTest.java`, `project.test.js` and
+`project_management.feature`); `host/AddonTests` emits those paths and the test
+runner compiles and executes them against the installed addon while keeping
+`*/tests` out of served assets and production outputs.
 
 The JavaScript component runner is a lightweight tag registry rather than
 Odoo's QWeb/OWL asset pipeline: components are plain browser scripts that mount

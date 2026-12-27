@@ -9,7 +9,7 @@ The web layer is split into two physically separate parts:
 
 No HTML, CSS, JavaScript or XML is embedded in Java source literals, and the
 core HTTP layer does not hardcode a browser entry point. Both parts share the
-same classpath `AddonPackage` convention as external addons such as `todo`; the
+same classpath `AddonPackage` convention as external addons such as `project`; the
 backend web layer reads the web addon's assets through `AddonPackage` rather
 than owning its own resource directory.
 
@@ -265,7 +265,7 @@ components, progressive shell surfaces, views and registry adapters on top of
 the canonical `sdk.registry`; `app.js` is only the composition root, while
 exposing `window.jodoo` and `window.jodooComponents` unchanged for addon client
 actions, while addon views extend the stack through `js_class` descriptions such
-as `todo_board`.
+as `project_board`.
 
 `ViewIrCompiler` compiles each combined view `<arch>` into a semantic JSON IR on
 the server once per distinct arch string (bounded cache) and `ViewService.getView`
@@ -363,7 +363,7 @@ Field widgets and view renderers are plain objects with methods (`html`,
 registry entry:
 
 ```js
-odoo.define("todo.field_patch", ["web.fields"], function (fields) {
+odoo.define("project.field_patch", ["web.fields"], function (fields) {
   const char = fields.get("char");
   odoo.patch(char, {
     html(name, meta, value, ro) {
@@ -622,8 +622,8 @@ over real records from `ir.actions.report` actions (or a template name/xmlid), s
 to the source record. The `/web/action/report` JSON route returns `{ url, filename,
 mimetype, size }` for the SDK `ActionManager` and cog Print group, and raw documents are
 served from `/report/{pdf,html,text}/{report_name}?ids=...` with `Content-Disposition`
-headers. `addons/todo/data/todo_reports.xml` binds QWeb PDF and HTML report actions to
-`todo.task` through `binding_type=report`.
+headers. `addons/project/data/project_reports.xml` binds QWeb PDF and HTML report actions to
+`project.task` through `binding_type=report`.
 
 **PDF rendering (`PdfRenderer`)**: matching Odoo's split between QWeb report generation
 and PDF conversion, `ReportService` resolves a `PdfRenderer` SPI instead of writing PDF

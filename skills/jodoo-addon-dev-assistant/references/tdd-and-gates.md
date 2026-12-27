@@ -12,9 +12,9 @@ and each addon JS test in `[tests] js`. Addon-specific features and tests never 
 `features/` or `test/` trees, and addon test classes are never registered in `TestSuite.CLASSES`.
 Mirror production subsystems under `test/jodoo/core/<subsystem>/` for core unit tests.
 
-Current baseline: 61 core + 11 addon-owned `.feature` files, 67 core `*BddTest` classes plus 13
+Current baseline: 61 core + 12 addon-owned `.feature` files, 67 core `*BddTest` classes plus 14
 addon-owned Java test classes, 637 core BDD `@Test` cases, 202 production sources under `src/`
-plus 24 production sources under `addons/`, **1041 PASS / 0 FAIL** Java cases and **161 PASS / 0
+plus 24 production sources under `addons/`, **1044 PASS / 0 FAIL** Java cases and **161 PASS / 0
 FAIL** JavaScript tests in `./run-tests.sh`. Recompute these counts with:
 
 ```bash
@@ -70,7 +70,7 @@ Update these files whenever behavior or counts change:
 - `AGENTS.md` — core invariants, subsystem table, dependency direction, test plan counts.
 - `README.md` — baseline line, directory table, implemented capabilities.
 - `docs/README.md` — document index and reading paths.
-- `docs/TODO-ADDON.md`, `docs/MODULE-LIFECYCLE.md`, `docs/WEB-ADDON.md` — addon, lifecycle,
+- `docs/PROJECT-ADDON.md`, `docs/MODULE-LIFECYCLE.md`, `docs/WEB-ADDON.md` — addon, lifecycle,
   and webclient semantics.
 
 All documentation is in English, with no numeric numbering in headings or lists. Validate
@@ -83,7 +83,7 @@ Use English Conventional Commits with a capitalized short subject and no numeric
 Split changes into dependency-closed logical units so each commit compiles:
 
 1. Interdependent core / backend web / host / build changes.
-2. Each addon package (`addons/web`, `addons/todo`, ...), including its `tests/features`,
+2. Each addon package (`addons/web`, `addons/project`, ...), including its `tests/features`,
    `tests/java`, `tests/js`, and `manifest.toml` `[tests]` declarations.
 3. Documentation and counts.
 

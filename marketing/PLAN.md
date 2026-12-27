@@ -67,7 +67,7 @@ Every published number or capability claim resolves to a row here. If the row is
 | Claim | Source | Status |
 | :--- | :--- | :--- |
 | Pure JDK 17, `java.*` + `com.sun.net.httpserver` only; no generated model classes, no per-model DDL | `README.md` §1, `AGENTS.md` §1, §3 invariant 1/5 | Verified |
-| Current baseline: 1041 Java PASS / 161 JS PASS / 0 FAIL; 202 production sources under `src/` + 24 under `addons/`; 61 core + 11 addon-owned `.feature`; 117 core test Java sources + 13 addon-owned Java tests; 18 mechanism documents | `docs/ROADMAP.md` §0 line 11; corroborated by 61 files in `features/` and the `agent/`, `bus/`, `geo/`, `iiot/`, `message/` packages | Verified by document and file count; re-run `./run-tests.sh` at publication |
+| Current baseline: 1044 Java PASS / 161 JS PASS / 0 FAIL; 202 production sources under `src/` + 24 under `addons/`; 61 core + 12 addon-owned `.feature`; 117 core test Java sources + 14 addon-owned Java tests; 18 mechanism documents | `docs/ROADMAP.md` §0 line 11; corroborated by 61 files in `features/` and the `agent/`, `bus/`, `geo/`, `iiot/`, `message/` packages | Verified by document and file count; re-run `./run-tests.sh` at publication |
 | Conflicting baseline: 598 Java / 51 JS / 101 classes / 25 `.feature` | `README.md:35`, `AGENTS.md:9`, `AGENTS.md:95`, `skills/jodoo-addon-dev-assistant/references/tdd-and-gates.md:12` | **Conflict — stale.** Prioritize current source state and `docs/ROADMAP.md` §0; reconcile all four locations before any publication |
 | Older baseline: 462 PASS | `docs/SERVER-AND-WORKER.md:116`, `docs/CONFIGURATION.md:149`, `docs/REGISTRY-SYNC.md:140`, `docs/CONCURRENCY-AND-SCALING.md:106`, `docs/ACCESS-CONTROL.md:82` | **Conflict — stale.** Fix or footnote in the evaluation pack |
 | Fair-DB benchmark: 8 of 8 operations at >=10x (11.90x–32.79x, geometric mean 15.70x), jodoo `synchronous_commit=off` vs Odoo 19 default `on`; equal durable commit caps single-row insert/delete at 2.28–3.67x while reads and batch writes reach 9–30x | `docs/ROADMAP.md` §0 line 13, `docs/BENCHMARK.md`, `scripts/bench_vs_odoo.py` | Verified **with conditions**; never quote a multiple without the durability setting and environment |
@@ -127,7 +127,7 @@ Group C — **"Can my team adopt it?"** (adoption, technical, depends on Group B
 | :--- | :--- | :--- | :--- |
 | Quickstart | Commands and first `ModelDef`/`Env` example | `README.md` §2, `run-server.sh`, `run-tests.sh` | Commands verified against current scripts |
 | Deployment topology guide | ASCII node diagram: shared `Store`, `pg_notify`, multi-DB, roles, TLS | `docs/REGISTRY-SYNC.md`, `docs/CONCURRENCY-AND-SCALING.md`, `AGENTS.md` §5 line 180 | Opt-in defaults explicit |
-| Addon and RPC surface reference | Route/protocol list with enabling flags | `docs/TODO-ADDON.md`, `docs/WEB-ADDON.md`, `src/jodoo/core/http/RpcServer.java` | onchange conflict resolved |
+| Addon and RPC surface reference | Route/protocol list with enabling flags | `docs/PROJECT-ADDON.md`, `docs/WEB-ADDON.md`, `src/jodoo/core/http/RpcServer.java` | onchange conflict resolved |
 | Addon AI extension contract | Reference for the implemented SPI: `AddonCode.aiTools()` / `aiProviders()` / `aiRoles()` / `aiSkills()`, generation-scoped `AiContributions` published with `Registry`, built-in/addon tool name-collision rejection, validated addon-owned `ai.agent` / `ai.agent.skill` management models with ACLs, `AgentSkillService` / `AgentRoleService` runtime resolution with allowlist restriction and audited `skill` / `system_prompt`, and the `ai` addon's views, chatbox (`ai.chatbox`) and management console (`ai.console`) client components | `src/jodoo/core/meta/AiContributions.java`, `AiToolSpec.java`, `AiProviderSpec.java`, `AiSkillSpec.java`, `src/jodoo/core/agent/ToolRegistry.java`, `AgentService.java`, `AgentSkillService.java`, `src/jodoo/core/module/AddonCode.java`, `addons/ai/` (`views/ai_views.xml`, `static/src/js/ai_console.js`), `features/agent_runtime.feature`, `features/agent_skills.feature`, `addons/ai/tests/features/ai_console.feature`, `docs/AGENT-SKILLS.md` | Implemented (current implementation); caller `Env`/ACL, `ai.enabled` fail-fast and neutralisation disclosed; agent run lifecycle hooks remain a gap |
 
 Group D — **"Where do I encounter it?"** (distribution, last, reuses B and C)
@@ -174,7 +174,7 @@ The FDE uses this plan as the single source of truth. No customer-facing claim i
 | Green gate before any demo | Full test entry point (`--filter`, `--list`, `--stack`, `--quiet --json`) plus JS tests | `run-tests.sh`, `run-js-tests.sh`, `README.md` §2 | Open the engagement with a reproducible PASS |
 | Runnable evaluation instance | Host launcher with `--check`, `--config`, `--set`, `--store-dir`, `--jdbc-url`, `--no-compile` | `run-server.sh`, `host/JodooServerMain.java`, `jodoo.properties.example` | Print effective config, then stand up a single node or a shared-store node |
 | Live probe surface | `/health`, `/health/live`, `/health/ready`, `/jsonrpc`, `/admin`, `/web`, `/web/dataset/*` | `README.md` §2, `src/jodoo/core/http/RpcServer.java`, `src/jodoo/core/web/WebApp.java` | Smoke-check the instance in front of the customer |
-| Worked addon example | Odoo-layout `todo` addon: manifest, models, controllers, views, security, i18n, board component | `addons/todo/`, `docs/TODO-ADDON.md` | Show a real model, method layer, controller and view without building one from zero |
+| Worked addon example | Odoo-layout `project` project management and service resource addon: manifest, models, controllers, views, security, i18n, board component | `addons/project/`, `docs/PROJECT-ADDON.md` | Show a real model, method layer, controller and view without building one from zero |
 | Customer-specific extension | Addon scaffold and static verifier | `skills/jodoo-addon-dev-assistant/scripts/scaffold_addon.sh`, `verify_addon.sh`, `SKILL.md` §Scripts | Build the evaluation model in the same layout; `verify_addon.sh` is static checking, not a substitute for `./run-tests.sh` |
 | Fair comparison | Repeatable Odoo 19 benchmark with disclosed conditions | `scripts/bench_vs_odoo.py`, `docs/BENCHMARK.md`, `docs/ROADMAP.md` §0 line 13 | Run only with `synchronous_commit` and environment stated; destroy temporary containers, networks and volumes after the trial |
 | Honest limits | Boundaries and risk FAQ, licence note | `AGENTS.md` §5, `LICENSE`, `CLA.md`, Group B of §5 | Answer "where does it stop" and "what does adoption cost" |
@@ -186,7 +186,7 @@ The FDE uses this plan as the single source of truth. No customer-facing claim i
    |
 1  STAND UP       run-server.sh --check -> --config/--set -> /health probes
    |
-2  PROVE          /jsonrpc + /web/dataset/* + addons/todo demo
+2  PROVE          /jsonrpc + /web/dataset/* + addons/project demo
    |              cross-check against features/*.feature
    v
 3  EXTEND         scaffold_addon.sh -> ModelDef / Method layers
@@ -207,7 +207,7 @@ Step 2 is where the customer is won: name the outcome first, then show observabl
 | onchange conflict (`AGENTS.md` §5 line 183 vs `docs/ROADMAP.md` line 97) | Ambiguity while demonstrating the RPC surface | Group C addon/RPC surface reference |
 | No single PoC runbook encoding §7.2 | Each FDE improvises the sequence and skips disclosure | New Group C asset: PoC runbook (planning only) |
 | No disclosure-ready limits/licence one-pager | Trust risk when opt-in defaults surface mid-demo | Group B boundaries and risk FAQ |
-| Evaluation instance starts from an empty store | Time lost before the first meaningful `Env` transaction | Group C quickstart extension with example data from `addons/todo/data/` |
+| Evaluation instance starts from an empty store | Time lost before the first meaningful `Env` transaction | Group C quickstart extension with example data from `addons/project/data/` |
 | Opt-in defaults not obvious (`server.authMode=none`, `ai.enabled=false`, `bus.enabled=false`, `RegistryPresets`) | A demo can silently overstate the shipped surface | Group B architecture brief + PoC runbook |
 
 ### 7.4 FDE guardrails
@@ -254,6 +254,6 @@ An asset ships only if all checks pass:
 
 ## 10. Sources
 
-Direct evidence (code, specifications, scripts): `src/jodoo/core/` (notably `meta/Registry.java`, `meta/RegistryManager.java`, `orm/Env.java`, `orm/ParallelMethods.java`, `http/RpcServer.java`, `web/OnchangeService.java`, `web/WebApp.java`, `agent/`, `bus/`), `features/*.feature`, `test/jodoo/core/`, `scripts/bench_vs_odoo.py`, `run-tests.sh`, `run-js-tests.sh`, `run-server.sh`, `host/JodooServerMain.java`, `jodoo.properties.example`, `addons/todo/`, `skills/jodoo-addon-dev-assistant/scripts/`, `LICENSE`, `CLA.md`.
+Direct evidence (code, specifications, scripts): `src/jodoo/core/` (notably `meta/Registry.java`, `meta/RegistryManager.java`, `orm/Env.java`, `orm/ParallelMethods.java`, `http/RpcServer.java`, `web/OnchangeService.java`, `web/WebApp.java`, `agent/`, `bus/`), `features/*.feature`, `test/jodoo/core/`, `scripts/bench_vs_odoo.py`, `run-tests.sh`, `run-js-tests.sh`, `run-server.sh`, `host/JodooServerMain.java`, `jodoo.properties.example`, `addons/project/`, `skills/jodoo-addon-dev-assistant/scripts/`, `LICENSE`, `CLA.md`.
 
-Supportive evidence (documents): `README.md`, `AGENTS.md` §1/§3/§5, `docs/README.md` §2/§5, `docs/ARCHITECTURE.md`, `docs/ORM-SEMANTICS.md`, `docs/META-MODEL.md`, `docs/ACCESS-CONTROL.md`, `docs/SERVER-AND-WORKER.md`, `docs/CONCURRENCY-AND-SCALING.md`, `docs/REGISTRY-SYNC.md`, `docs/WEB-ADDON.md`, `docs/TODO-ADDON.md`, `docs/BENCHMARK.md`, `docs/ROADMAP.md` §0, `docs/LAYER-MODEL-MEMO.md`, `skills/jodoo-addon-dev-assistant/SKILL.md` §Scripts, `CONTRIBUTING.md`.
+Supportive evidence (documents): `README.md`, `AGENTS.md` §1/§3/§5, `docs/README.md` §2/§5, `docs/ARCHITECTURE.md`, `docs/ORM-SEMANTICS.md`, `docs/META-MODEL.md`, `docs/ACCESS-CONTROL.md`, `docs/SERVER-AND-WORKER.md`, `docs/CONCURRENCY-AND-SCALING.md`, `docs/REGISTRY-SYNC.md`, `docs/WEB-ADDON.md`, `docs/PROJECT-ADDON.md`, `docs/BENCHMARK.md`, `docs/ROADMAP.md` §0, `docs/LAYER-MODEL-MEMO.md`, `skills/jodoo-addon-dev-assistant/SKILL.md` §Scripts, `CONTRIBUTING.md`.

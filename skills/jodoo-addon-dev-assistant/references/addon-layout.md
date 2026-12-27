@@ -2,7 +2,7 @@
 
 ## Standard Directory Structure
 
-`addons/todo` is the reference implementation. An addon mirrors the Odoo layout with compiled
+`addons/project` is the reference implementation. An addon mirrors the Odoo layout with compiled
 Java in place of Python:
 
 ```text

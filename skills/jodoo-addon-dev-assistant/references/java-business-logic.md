@@ -40,9 +40,9 @@ Layers are appended as the outermost layers of the target model's ordered method
 install order, so they can override declarative methods or base CRUD and delegate downward:
 
 ```java
-new MethodSpec("todo.task", "unlink", (call, args) -> {
+new MethodSpec("project.task", "unlink", (call, args) -> {
     for (int id : Values.idsOf(args.length > 0 ? args[0] : null))
-        if (Boolean.TRUE.equals(call.env.read("todo.task", id, "is_starred")))
+        if (Boolean.TRUE.equals(call.env.read("project.task", id, "is_starred")))
             throw new IllegalArgumentException("starred task cannot be deleted");
     return call.invokeSuper(args);
 });
@@ -56,7 +56,7 @@ return), `call.vals()` returns a mutable copy of the incoming `create`/`write` v
 and `call.superWith(vals)` delegates to the previous layer with modified `vals`:
 
 ```java
-new MethodSpec("todo.task", "write", (call, args) -> {
+new MethodSpec("project.task", "write", (call, args) -> {
     Map<String, Object> vals = call.vals();
     if (vals.containsKey("name"))
         vals.put("name", String.valueOf(vals.get("name")).trim());
@@ -99,7 +99,7 @@ for task in records:
 return len(records)
 ```
 
-When `code` is a dotted handler name (such as `todo.archive_done`) matching a
+When `code` is a dotted handler name (such as `project.archive_done`) matching a
 `ServerActionSpec(name, handler)` exported by `AddonCode.serverActions()`, execution dispatches
 to that compiled `ServerActionHandler.execute(ServerActionContext)` instead. `state=object` calls
 a named model method (`method=...`), `state=formula` evaluates a safe `Expr` (`value=...`), and
