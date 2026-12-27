@@ -530,7 +530,8 @@
 
   function renderFallback(surface, reason) {
     const url = runtime.buildFallbackUrl({ surface, reason });
-    $("content").innerHTML = runtime.fallbackNoticeHtml(surface, reason, url);
+    runtime.dom.replace($("content"),
+      runtime.fallbackNoticeElement(surface, reason, url));
     $("content").dataset.shellActive = "fallback";
     return runtime.handoffToFallback({ surface, reason });
   }
@@ -548,13 +549,16 @@
     if (target === "new") {
       const modal = $("modal");
       if (!modal) return openTab(title, () => component.mount($("content"), payload, window.jodoo));
-      modal.innerHTML = '<div class="panel"><div class="o_dialog_header"><h3></h3>'
-        + '<button type="button" class="o_dialog_close" aria-label="Close">×</button></div>'
-        + '<div class="o_dialog_body"></div></div>';
-      modal.querySelector("h3").textContent = title;
+      const header = runtime.dom.create("div", { class: "o_dialog_header" }, [
+        runtime.dom.create("h3", { text: title }),
+        runtime.dom.create("button", { type: "button", class: "o_dialog_close",
+          "aria-label": "Close", text: "\u00D7" })
+      ]);
+      const body = runtime.dom.create("div", { class: "o_dialog_body" });
+      runtime.dom.replace(modal, [runtime.dom.create("div", { class: "panel" }, [header, body])]);
       const close = () => {
         modal.hidden = true;
-        modal.innerHTML = "";
+        runtime.dom.clear(modal);
         if (state.activeTab != null) state.tabs[state.activeTab].render();
       };
       modal.querySelector(".o_dialog_close").addEventListener("click", close);

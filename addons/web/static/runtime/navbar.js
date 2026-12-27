@@ -128,9 +128,9 @@
           delete this.items[key];
         }
         if (this.el)
-          this.el.innerHTML = slots.map((item) =>
-            '<div class="o_systray_item" data-systray-key="' + escapeHtml(item.key) + '"></div>'
-          ).join("");
+          runtime.dom.replace(this.el, slots.map((item) =>
+            runtime.dom.create("div", { class: "o_systray_item", "data-systray-key": item.key })
+          ));
         this._slotSignature = signature;
       }
       for (const item of slots) {

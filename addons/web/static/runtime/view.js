@@ -2,7 +2,6 @@
   "use strict";
   const runtime = window.jodooRuntime = window.jodooRuntime || {};
   const sdk = window.jodooSDK;
-  const escapeHtml = runtime.escapeHtml;
 
   /** OWS view Controller identity: stable patch target for all built-in and custom views. */
   class Controller extends runtime.Component {
@@ -63,22 +62,29 @@
       return buttons.filter((b) => !b.modifiers
         || !sdk.Modifier.evaluate(b.modifiers, record || {}, this.modifierEnv(record || null)).invisible);
     }
-    buttonHtml(btn, id) {
+    buttonElement(btn, id) {
+      if (!btn || typeof btn !== "object") return null;
       const ids = id === undefined ? null : (id == null ? "[]" : "[" + Number(id) + "]");
-      const idAttr = ids === null ? "" : ' data-ids="' + escapeHtml(ids) + '"';
+      const button = runtime.dom.create("button", { type: "button",
+        class: "object-button " + (btn.cls || "") });
       if (btn.type === "url") {
         const url = safeButtonUrl(btn.url);
-        if (!url) return "";
-        return '<button type="button" class="object-button ' + escapeHtml(btn.cls || "") + '"'
-          + ' data-action="url-button" data-url="' + escapeHtml(url) + '"'
-          + ' data-target="' + escapeHtml(btn.target || "_blank") + '"'
-          + idAttr + ">" + runtime.iconHtml(btn.icon, "") + escapeHtml(btn.string) + "</button>";
+        if (!url) return null;
+        button.setAttribute("data-action", "url-button");
+        button.setAttribute("data-url", url);
+        button.setAttribute("data-target", String(btn.target || "_blank"));
+      } else {
+        button.setAttribute("data-action", "object-button");
+        button.setAttribute("data-object-button", btn.name == null ? "" : String(btn.name));
+        if (btn.type) button.setAttribute("data-button-type", String(btn.type));
+        if (btn.action) button.setAttribute("data-button-action", String(btn.action));
       }
-      return '<button type="button" class="object-button ' + escapeHtml(btn.cls || "") + '"'
-        + ' data-action="object-button" data-object-button="' + escapeHtml(btn.name) + '"'
-        + (btn.type ? ' data-button-type="' + escapeHtml(btn.type) + '"' : "")
-        + (btn.action ? ' data-button-action="' + escapeHtml(btn.action) + '"' : "")
-        + idAttr + ">" + runtime.iconHtml(btn.icon, "") + escapeHtml(btn.string) + "</button>";
+      if (ids !== null) button.setAttribute("data-ids", ids);
+      const icon = runtime.iconElement ? runtime.iconElement(btn.icon) : null;
+      if (icon) button.appendChild(icon);
+      if (btn.string !== undefined && btn.string !== null && btn.string !== "")
+        button.appendChild(runtime.dom.text(btn.string));
+      return button;
     }
     selectedIds(container) {
       return Array.from(container.querySelectorAll("input[data-id]"))

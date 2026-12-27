@@ -37,7 +37,18 @@
     return '<i class="fa fa-' + name + '" aria-hidden="true"></i>';
   }
 
+  /** DOM icon builder for safe node composition; null when the spec is not allowlisted. */
+  function iconElement(spec) {
+    const name = parseFaIcon(spec);
+    if (!name) return null;
+    const icon = document.createElement("i");
+    icon.className = "fa fa-" + name;
+    icon.setAttribute("aria-hidden", "true");
+    return icon;
+  }
+
   runtime.FA_ICON_NAMES = FA_ICON_NAMES;
   runtime.parseFaIcon = parseFaIcon;
   runtime.iconHtml = iconHtml;
+  runtime.iconElement = iconElement;
 })();

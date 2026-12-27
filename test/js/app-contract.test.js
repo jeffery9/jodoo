@@ -56,7 +56,7 @@ test("Shell keeps addon contracts while runtime owns components and view constru
   for (const token of ["class ShellUi", "hashchange", "location", "searchTimer",
     "setTimeout", "showNotifications", "registerShellCommands", "bindHydratedDom",
     "dataset.ssr", "/web/profile", "theme.toggle", "palette.toggle", "drawer.open",
-    "EmptyState.html"])
+    "empty-state"])
     assert.ok(runtimeShell.includes(token), "missing runtime shell UI: " + token);
   const store = readAsset("addons/web/static/runtime/store.js");
   const chrome = readAsset("addons/web/static/runtime/chrome.js");

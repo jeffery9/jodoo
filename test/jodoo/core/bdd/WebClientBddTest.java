@@ -1007,7 +1007,7 @@ public class WebClientBddTest {
             isTrue(css.contains(token), "missing modern design capability: " + token);
         String shellUi = get("/web/runtime/shell.js", null).body();
         for (String token : List.of("theme.toggle", "palette.toggle", "drawer.open",
-                "EmptyState.html"))
+                "empty-state"))
             isTrue(shellUi.contains(token), "missing modern shell UI capability: " + token);
         isTrue(get("/web/runtime/action-container.js", null).body().contains("Skeleton.html"),
                 "action container must render the loading skeleton");
@@ -1237,8 +1237,8 @@ public class WebClientBddTest {
                 "new runtime.ShellUi("))
             isTrue(app.contains(token), "missing app notification center integration: " + token);
         String shellUi = get("/web/runtime/shell.js", null).body();
-        for (String token : List.of("data-action=\"mark-read\"",
-                "data-action=\"clear-notifications\""))
+        for (String token : List.of("\"data-action\": \"mark-read\"",
+                "\"data-action\": \"clear-notifications\""))
             isTrue(shellUi.contains(token), "missing runtime notification center action: " + token);
         String runtimeTests = Files.readString(Path.of("test/js/runtime.test.js"));
         isTrue(runtimeTests.contains("NotificationCenter and session metadata extraction")

@@ -185,6 +185,25 @@
         + '">Open in the core shell</a>' : "") + "</div>";
   }
 
+  /** DOM built fallback notice; text and attributes are never parsed as markup. */
+  function fallbackNoticeElement(surface, reason, url) {
+    const href = safeHref(url);
+    const notice = runtime.dom.create("div", {
+      class: "o_shell_fallback",
+      "data-surface-fallback": surface,
+      "data-fallback-reason": reason || "unimplemented-shell-surface",
+      role: "status"
+    }, [
+      runtime.dom.create("strong", { text: "Handing over to the jodoo core Web Client" }),
+      runtime.dom.create("p",
+        { text: 'The shell does not implement "' + String(surface == null ? "" : surface) + '" yet.' })
+    ]);
+    if (href) notice.appendChild(runtime.dom.create("a", {
+      class: "o_shell_fallback_link", href: href, text: "Open in the core shell"
+    }));
+    return notice;
+  }
+
   /**
    * Progressive shell outlet bound to a real DOM region. Native core surfaces
    * leave the existing DOM untouched; addon surfaces take over the region;
@@ -220,9 +239,9 @@
       if (!this.el) return this;
       const surface = this.props.surface;
       if (!resolveSurface(surface)) {
-        this.el.innerHTML = fallbackNoticeHtml(surface,
+        runtime.dom.replace(this.el, fallbackNoticeElement(surface,
           this.props.reason || "unimplemented-shell-surface",
-          buildFallbackUrl({ surface: surface, reason: this.props.reason || "unimplemented-shell-surface" }));
+          buildFallbackUrl({ surface: surface, reason: this.props.reason || "unimplemented-shell-surface" })));
         this.el.dataset.shellActive = "fallback";
         return this;
       }
@@ -413,22 +432,28 @@
       if (!root || !this.opened) return;
       this.root = root;
       const matches = this.query(this.queryText);
-      const options = matches.map((cmd, i) =>
-        '<button type="button" role="option" aria-selected="' + (i === this.activeIndex) + '"'
-        + ' class="palette-item' + (i === this.activeIndex ? " active" : "") + '"'
-        + ' data-command="' + escapeHtml(cmd.id) + '">'
-        + '<span>' + escapeHtml(cmd.title) + "</span>"
-        + '<small>' + escapeHtml(cmd.category || "") + "</small></button>").join("");
-      root.innerHTML = '<div class="palette-dialog">'
-        + '<input class="palette-input" type="search" role="combobox"'
-        + ' aria-expanded="true" aria-controls="command-palette-list"'
-        + ' placeholder="Search commands..." value="' + escapeHtml(this.queryText) + '">'
-        + '<div id="command-palette-list" class="palette-list" role="listbox">'
-        + (options || '<div class="empty-state">No matching commands</div>')
-        + "</div></div>";
+      const options = matches.map((cmd, i) => runtime.dom.create("button", {
+        type: "button", role: "option", "aria-selected": String(i === this.activeIndex),
+        class: "palette-item" + (i === this.activeIndex ? " active" : ""),
+        "data-command": cmd.id
+      }, [
+        runtime.dom.create("span", { text: cmd.title }),
+        runtime.dom.create("small", { text: cmd.category || "" })
+      ]));
+      const list = runtime.dom.create("div",
+        { id: "command-palette-list", class: "palette-list", role: "listbox" },
+        options.length ? options : [runtime.dom.create("div",
+          { class: "empty-state", text: "No matching commands" })]);
+      const input = runtime.dom.create("input", {
+        class: "palette-input", type: "search", role: "combobox",
+        "aria-expanded": "true", "aria-controls": "command-palette-list",
+        placeholder: "Search commands...", value: this.queryText
+      });
+      runtime.dom.replace(root, [runtime.dom.create("div",
+        { class: "palette-dialog" }, [input, list])]);
       root.hidden = false;
-      const input = root.querySelector(".palette-input");
-      if (input && typeof input.focus === "function") input.focus();
+      const focusInput = root.querySelector(".palette-input");
+      if (focusInput && typeof focusInput.focus === "function") focusInput.focus();
     }
   }
 
@@ -447,10 +472,14 @@
       if (!root) return this;
       this.root = root;
       this.restoreFocus = typeof document !== "undefined" ? document.activeElement : null;
-      root.innerHTML = '<div class="drawer-panel" role="document">'
-        + '<div class="drawer-header"><h3>' + escapeHtml(title) + "</h3>"
-        + '<button type="button" class="drawer-close" aria-label="Close drawer">&times;</button></div>'
-        + '<div class="drawer-body">' + (content || "") + "</div></div>";
+      const header = runtime.dom.create("div", { class: "drawer-header" }, [
+        runtime.dom.create("h3", { text: title }),
+        runtime.dom.create("button", { type: "button", class: "drawer-close",
+          "aria-label": "Close drawer", text: "\u00D7" })
+      ]);
+      runtime.dom.replace(root, [runtime.dom.create("div",
+        { class: "drawer-panel", role: "document" },
+        [header, runtime.dom.create("div", { class: "drawer-body" }, content)])]);
       root.hidden = false;
       this.opened = true;
       return this;
@@ -663,19 +692,32 @@
 
     showNotifications() {
       const entries = this.notifications.entries();
-      const body = '<div class="o_notification_actions">'
-        + '<button type="button" data-action="mark-read">Mark all as read</button>'
-        + '<button type="button" data-action="clear-notifications">Clear all</button>'
-        + "</div>"
-        + (entries.length
-          ? entries.slice().reverse().map((n) =>
-            '<div class="toast ' + escapeHtml(n.level) + '" data-notification-id="' + n.id + '">'
-            + (n.read ? "" : '<span class="unread-dot" aria-label="unread"></span>')
-            + escapeHtml(n.message) + (n.count > 1 ? " \u00D7" + n.count : "")
-            + (n.time ? '<time>' + escapeHtml(n.time) + "</time>" : "")
-            + "</div>").join("")
-          : sdk.Shell.EmptyState.html("No notifications", "Recent messages appear here."));
-      this.cfg.drawer.open("Notification center (" + this.notifications.unreadCount + " unread)", body);
+      const body = [runtime.dom.create("div", { class: "o_notification_actions" }, [
+        runtime.dom.create("button",
+          { type: "button", "data-action": "mark-read", text: "Mark all as read" }),
+        runtime.dom.create("button",
+          { type: "button", "data-action": "clear-notifications", text: "Clear all" })
+      ])];
+      if (entries.length) {
+        for (const n of entries.slice().reverse()) {
+          const toast = runtime.dom.create("div",
+            { class: "toast " + String(n.level == null ? "" : n.level),
+              "data-notification-id": String(n.id) });
+          if (!n.read) toast.appendChild(runtime.dom.create("span",
+            { class: "unread-dot", "aria-label": "unread" }));
+          toast.appendChild(runtime.dom.text(n.message));
+          if (n.count > 1) toast.appendChild(runtime.dom.text(" \u00D7" + n.count));
+          if (n.time) toast.appendChild(runtime.dom.create("time", { text: n.time }));
+          body.push(toast);
+        }
+      } else {
+        body.push(runtime.dom.create("div", { class: "empty-state", role: "status" }, [
+          runtime.dom.create("strong", { text: "No notifications" }),
+          runtime.dom.create("p", { text: "Recent messages appear here." })
+        ]));
+      }
+      this.cfg.drawer.open("Notification center (" + this.notifications.unreadCount + " unread)",
+        body);
     }
 
     registerShellCommands() {
@@ -711,8 +753,10 @@
           if (!rec) return;
           const cols = Object.keys(cfg.state.fields).filter((k) => k !== "id"
             && records.some((r) => r[k] !== undefined));
-          const rows = cols.map((k) => "<p><strong>" + escapeHtml(cfg.state.fields[k].string || k)
-            + ":</strong> " + escapeHtml(rec[k] == null ? "" : String(rec[k])) + "</p>").join("");
+          const rows = cols.map((k) => runtime.dom.create("p", {}, [
+            runtime.dom.create("strong", { text: (cfg.state.fields[k].string || k) + ":" }),
+            runtime.dom.text(" " + (rec[k] == null ? "" : String(rec[k])))
+          ]));
           cfg.drawer.open(rec.name || "#" + rec.id, rows);
         });
       });
@@ -923,6 +967,7 @@
   runtime.buildFallbackUrl = buildFallbackUrl;
   runtime.handoffToFallback = handoffToFallback;
   runtime.fallbackNoticeHtml = fallbackNoticeHtml;
+  runtime.fallbackNoticeElement = fallbackNoticeElement;
   runtime.ShellOutlet = ShellOutlet;
   runtime.installShellOutlets = installShellOutlets;
   runtime.NotificationCenter = NotificationCenter;

@@ -89,7 +89,10 @@
           + escapeHtml(this.formatValue(f, r[f])) + "</div>").join("")
         + this.cardDecoration(r, rec)
         + '<div class="card-actions">' + this.visibleButtons("kanban", rec)
-          .map((b) => this.buttonHtml(b, r.id)).join("") + "</div></div>";
+          .map((b) => {
+            const button = this.buttonElement(b, r.id);
+            return button ? button.outerHTML : "";
+          }).join("") + "</div></div>";
     }
 
     html() {

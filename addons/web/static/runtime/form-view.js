@@ -95,9 +95,9 @@
       return { spec: chosen, meta: this.fields[chosen.name] || {} };
     }
 
-    statusbarPillsHtml() {
+    statusbarPills() {
       const found = this.statusbarField();
-      if (!found) return "";
+      if (!found) return [];
       const value = this.record.get(found.spec.name);
       const current = value == null ? "" : String(value);
       return found.meta.selection.map((option) => {
@@ -105,11 +105,25 @@
           ? [option[0], option[1] || option[0]] : [option, option];
         const stateClass = code === "done" ? " o_state_done"
           : (code === "cancel" || code === "cancelled" ? " o_state_cancelled" : "");
-        const active = String(code) === current ? " active" : "";
-        return '<button type="button" class="o_statusbar_pill' + active + stateClass
-          + '" data-action="statusbar" data-field="' + escapeHtml(found.spec.name)
-          + '" data-value="' + escapeHtml(code) + '">' + escapeHtml(label) + "</button>";
-      }).join("");
+        return { field: found.spec.name, code: code, label: label,
+          stateClass: stateClass, active: String(code) === current };
+      });
+    }
+
+    statusbarPillsHtml() {
+      return this.statusbarPills().map((pill) =>
+        '<button type="button" class="o_statusbar_pill' + (pill.active ? " active" : "")
+        + pill.stateClass + '" data-action="statusbar" data-field="'
+        + escapeHtml(pill.field) + '" data-value="' + escapeHtml(pill.code) + '">'
+        + escapeHtml(pill.label) + "</button>").join("");
+    }
+
+    statusbarPillElements() {
+      return this.statusbarPills().map((pill) => runtime.dom.create("button",
+        { type: "button",
+          class: "o_statusbar_pill" + (pill.active ? " active" : "") + pill.stateClass,
+          "data-action": "statusbar", "data-field": pill.field,
+          "data-value": pill.code }, String(pill.label)));
     }
 
     statusbarHtml(buttons) {
@@ -245,9 +259,8 @@
           .forEach((b) => b.remove());
         const anchor = bar.firstChild;
         for (const b of this.visibleButtons("form", this.record)) {
-          const holder = document.createElement("div");
-          holder.innerHTML = this.buttonHtml(b, this.record.id);
-          bar.insertBefore(holder.firstChild, anchor);
+          const button = this.buttonElement(b, this.record.id);
+          if (button) bar.insertBefore(button, anchor);
         }
       });
     }
@@ -264,12 +277,14 @@
         return this.dataset.searchRead(comodel, [], [], "", 100, 0).then((d) => {
           const rows = d.records || [];
           const current = this.record.get(el.name);
-          const option = (v, label) => '<option value="' + escapeHtml(v) + '"'
-            + (String(current) === String(v) ? " selected" : "") + ">" + escapeHtml(label) + "</option>";
-          el.innerHTML = '<option value="">None</option>' + rows.map((r) =>
-            option(r.id, r.display_name || r.name || "#" + r.id)).join("")
-            + (current && !rows.some((r) => String(r.id) === String(current))
-              ? option(current, "#" + current) : "");
+          const option = (v, label, selected) => runtime.dom.create("option",
+            { value: v == null ? "" : String(v), selected: !!selected },
+            String(label == null ? "" : label));
+          const extra = current && !rows.some((r) => String(r.id) === String(current))
+            ? [option(current, "#" + current, true)] : [];
+          runtime.dom.replace(el, [option("", "None")].concat(rows.map((r) =>
+            option(r.id, r.display_name || r.name || "#" + r.id,
+              String(current) === String(r.id))), extra));
         }).catch(() => null);
       });
       for (const box of this.el.querySelectorAll(".o_x2many")) {
@@ -285,11 +300,11 @@
         if (!add || !comodel) continue;
         jobs.push(this.dataset.searchRead(comodel, [], [], "", 100, 0).then((d) => {
           const selected = new Set(ids.map(Number));
-          const option = (v, label) => '<option value="' + escapeHtml(v) + '">'
-            + escapeHtml(label) + "</option>";
-          add.innerHTML = '<option value="">Add line...</option>' + (d.records || [])
+          const option = (v, label) => runtime.dom.create("option",
+            { value: v == null ? "" : String(v) }, String(label == null ? "" : label));
+          runtime.dom.replace(add, [option("", "Add line...")].concat((d.records || [])
             .filter((r) => !selected.has(Number(r.id)))
-            .map((r) => option(r.id, r.display_name || r.name || "#" + r.id)).join("");
+            .map((r) => option(r.id, r.display_name || r.name || "#" + r.id))));
         }).catch(() => null));
       }
       return Promise.all(jobs);
@@ -355,20 +370,24 @@
       return Boolean(this.id && this.chatterEnabled && this.client);
     }
 
-    chatterMessagesHtml() {
+    chatterMessageElements() {
       return (this.chatter || []).map((m) => {
         const kind = m.message_type === "notification" ? "notification" : "comment";
-        const tracked = m.tracked_field
-          ? '<span class="o_chatter_tracked">' + escapeHtml(m.tracked_field) + ": "
-            + escapeHtml(String(m.old_value == null ? "" : m.old_value))
-            + " → " + escapeHtml(String(m.new_value == null ? "" : m.new_value))
-            + "</span>"
-          : "";
-        return '<li class="o_chatter_message o_chatter_' + kind + '">'
-          + (m.subject ? '<strong>' + escapeHtml(m.subject) + "</strong>" : "")
-          + (m.body ? '<div class="o_chatter_body">' + escapeHtml(m.body) + "</div>" : "")
-          + tracked + "</li>";
-      }).join("");
+        const item = runtime.dom.create("li",
+          { class: "o_chatter_message o_chatter_" + kind });
+        if (m.subject) item.appendChild(runtime.dom.create("strong", { text: m.subject }));
+        if (m.body) item.appendChild(runtime.dom.create("div",
+          { class: "o_chatter_body", text: m.body }));
+        if (m.tracked_field) item.appendChild(runtime.dom.create("span",
+          { class: "o_chatter_tracked", text: String(m.tracked_field) + ": "
+            + String(m.old_value == null ? "" : m.old_value) + " → "
+            + String(m.new_value == null ? "" : m.new_value) }));
+        return item;
+      });
+    }
+
+    chatterMessagesHtml() {
+      return this.chatterMessageElements().map((el) => el.outerHTML).join("");
     }
 
     chatterHtml() {
@@ -396,7 +415,7 @@
 
     refreshChatterPanel(panel) {
       const list = panel.querySelector(".o_chatter_messages");
-      if (list) list.innerHTML = this.chatterMessagesHtml();
+      if (list) runtime.dom.replace(list, this.chatterMessageElements());
     }
 
     onChatterPost(event, target) {
@@ -426,8 +445,11 @@
           control || { name: field, value: value });
         const bar = this.el.querySelector(".o_form_statusbar");
         if (bar) {
-          bar.innerHTML = '<div class="o_statusbar_status">' + this.statusbarPillsHtml()
-            + '</div><div class="o_statusbar_buttons"></div>';
+          runtime.dom.replace(bar, [
+            runtime.dom.create("div", { class: "o_statusbar_status" },
+              this.statusbarPillElements()),
+            runtime.dom.create("div", { class: "o_statusbar_buttons" })
+          ]);
           this.refreshModifiers();
         }
         return;

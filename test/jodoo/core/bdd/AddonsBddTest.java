@@ -574,7 +574,7 @@ public class AddonsBddTest {
         isTrue(AddonPackage.text("web", "static/sdk/rpc.js").contains("encodeURIComponent(this.uid)"));
         String kanban = AddonPackage.text("web", "static/runtime/kanban-view.js");
         isTrue(kanban.contains("this.visibleButtons(\"kanban\", rec)")
-                && kanban.contains("this.buttonHtml(b, r.id)"));
+                && kanban.contains("this.buttonElement(b, r.id)"));
         isTrue(kanban.contains("invokeObjectButton(target, [])"));
         String view = AddonPackage.text("web", "static/runtime/view.js");
         isTrue(view.contains("this.dataset.callKw(this.model, name, [ids]"));

@@ -249,7 +249,58 @@
     return null;
   }
 
+  /** Safe DOM construction helpers: values become text or attributes, never markup. */
+  function domText(value) {
+    const text = String(value == null ? "" : value);
+    if (typeof document.createTextNode === "function") return document.createTextNode(text);
+    const node = document.createElement("#text");
+    node.textContent = text;
+    return node;
+  }
+  function domSetAttr(node, name, value) {
+    if (value === undefined || value === null || value === false) return;
+    if (name === "class") { node.className = String(value); return; }
+    if (name === "text") { node.textContent = String(value); return; }
+    if (value === true) {
+      node.setAttribute(name, "");
+      if (name === "hidden") node.hidden = true;
+      return;
+    }
+    node.setAttribute(name, String(value));
+    if (name === "value" && "value" in node) node.value = String(value);
+  }
+  function domAppend(parent, children) {
+    if (children === undefined || children === null || children === false) return parent;
+    if (Array.isArray(children)) {
+      for (const child of children) domAppend(parent, child);
+      return parent;
+    }
+    if (typeof children === "string" || typeof children === "number")
+      parent.appendChild(domText(children));
+    else parent.appendChild(children);
+    return parent;
+  }
+  function domCreate(tag, attrs, children) {
+    const node = document.createElement(tag);
+    const props = attrs || {};
+    for (const name of Object.keys(props)) domSetAttr(node, name, props[name]);
+    if (children !== undefined) domAppend(node, children);
+    return node;
+  }
+  function domClear(node) {
+    if (!node) return node;
+    while (node.firstChild) node.removeChild(node.firstChild);
+    return node;
+  }
+  function domReplace(node, children) {
+    domClear(node);
+    domAppend(node, children);
+    return node;
+  }
+
   runtime.Component = Component;
   runtime.escapeHtml = escapeHtml;
   runtime.findByAttr = findByAttr;
+  runtime.dom = { text: domText, create: domCreate, append: domAppend,
+    clear: domClear, replace: domReplace };
 })();

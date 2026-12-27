@@ -181,15 +181,24 @@ test("View buttons dispatch type=action through openAction and type=url through 
   const { Controller } = h.sandbox.jodooRuntime;
   const opened = [];
   const c = new Controller({ openAction: (act, ids) => opened.push([act, ids]) }, {});
-  const urlHtml = c.buttonHtml({ type: "url", name: "docs", url: "https://example.com/docs",
+  const urlButton = c.buttonElement({ type: "url", name: "docs", url: "https://example.com/docs",
     string: "Docs", target: "_blank" }, 7);
-  assert.match(urlHtml, /data-action="url-button"/);
-  assert.match(urlHtml, /data-url="https:\/\/example.com\/docs"/);
-  assert.equal(c.buttonHtml({ type: "url", name: "bad", url: "javascript:alert(1)",
-    string: "Bad" }, 7), "");
-  const actionHtml = c.buttonHtml({ type: "action", name: "base.act", action: "base.act",
+  assert.equal(urlButton.getAttribute("data-action"), "url-button");
+  assert.equal(urlButton.getAttribute("data-url"), "https://example.com/docs");
+  assert.equal(urlButton.getAttribute("data-ids"), "[7]");
+  assert.equal(urlButton.textContent, "Docs");
+  assert.equal(c.buttonElement({ type: "url", name: "bad", url: "javascript:alert(1)",
+    string: "Bad" }, 7), null);
+  const actionButton = c.buttonElement({ type: "action", name: "base.act", action: "base.act",
     string: "Go" }, 7);
-  assert.match(actionHtml, /data-button-type="action"/);
+  assert.equal(actionButton.getAttribute("data-button-type"), "action");
+  assert.equal(actionButton.getAttribute("data-button-action"), "base.act");
+  const hostile = c.buttonElement({ type: "object", name: '"><img src=x>',
+    string: "<script>x</script>", cls: 'x" onclick="alert(1)' }, 1);
+  assert.equal(hostile.querySelector("img"), null);
+  assert.equal(hostile.querySelector("script"), null);
+  assert.equal(hostile.textContent, "<script>x</script>");
+  assert.equal(hostile.getAttribute("data-object-button"), '"><img src=x>');
   c.invokeObjectButton({ hasAttribute: () => true, dataset: { objectButton: "base.act",
     buttonType: "action", buttonAction: "base.act", ids: "[7]" } }, []);
   assert.equal(opened.length, 1);

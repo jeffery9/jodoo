@@ -565,9 +565,14 @@ test("Font Awesome specs resolve to allowlisted offline markup with safe fallbac
     views: { list: {} }, viewType: "list" }) }, {});
   assert.ok(sw.html().includes("<i class=\"fa fa-list\" aria-hidden=\"true\"></i>"));
 
-  const ctrl = { fields: {}, buttonHtml: runtime.Controller.prototype.buttonHtml };
-  assert.ok(ctrl.buttonHtml({ type: "object", name: "act", string: "Go",
-    icon: "fa fa-star" }, 1).includes("<i class=\"fa fa-star\" aria-hidden=\"true\"></i>"));
+  const ctrl = { fields: {}, buttonElement: runtime.Controller.prototype.buttonElement };
+  const button = ctrl.buttonElement({ type: "object", name: "act", string: "Go",
+    icon: "fa fa-star" }, 1);
+  const star = button.querySelector("i");
+  assert.ok(star);
+  assert.equal(star.className, "fa fa-star");
+  assert.equal(star.getAttribute("aria-hidden"), "true");
+  assert.equal(button.textContent, "Go");
 
   runtime.cogRegistry.add("fa.test", { label: "Star", icon: "fa fa-star" }, { force: true });
   const cog = new runtime.Cog({ store: new runtime.Store({ model: "x" }),

@@ -110,7 +110,10 @@
         + escapeHtml(r.id) + '" aria-label="Select record ' + escapeHtml(r.id) + '"></td>' +
         cols.map((c) => "<td>" + escapeHtml(this.formatValue(c, r[c])) + "</td>").join("") +
         '<td class="o_list_record_actions">'
-        + this.visibleButtons("list", r).map((b) => this.buttonHtml(b, r.id)).join("") + "</td></tr>").join("")
+        + this.visibleButtons("list", r).map((b) => {
+          const button = this.buttonElement(b, r.id);
+          return button ? button.outerHTML : "";
+        }).join("") + "</td></tr>").join("")
         : '<tr><td colspan="' + (cols.length + 2) + '">'
           + window.jodooSDK.Shell.EmptyState.html("No records",
             "Adjust search filters or create a new record.") + "</td></tr>";
@@ -152,8 +155,10 @@
           const rec = state.records.find((r) => String(r.id) === target.dataset.id);
           if (!rec) break;
           const cols = this.irFieldNames("list") || this.visibleFieldNames().slice(0, 8);
-          const rows = cols.map((c) => "<p><strong>" + escapeHtml(this.fieldLabel(c)) + ":</strong> "
-            + escapeHtml(this.formatValue(c, rec[c])) + "</p>").join("");
+          const rows = cols.map((c) => runtime.dom.create("p", {}, [
+            runtime.dom.create("strong", { text: this.fieldLabel(c) + ":" }),
+            runtime.dom.text(" " + this.formatValue(c, rec[c]))
+          ]));
           this.service("drawer").open(rec.name || "#" + rec.id, rows);
           break;
         }
@@ -206,15 +211,22 @@
         this.dataset.searchRead(this.model, domain,
           this.irFieldNames("list") || this.visibleFieldNames().slice(0, 8), "", 50, 0).then((data) => {
           if (token !== this.renderToken) return;
-          const cols = (this.irFieldNames("list") || this.visibleFieldNames().slice(0, 8)).slice();
+          const cols = this.irFieldNames("list") || this.visibleFieldNames().slice(0, 8);
           if (this.fields.active && cols.indexOf("active") < 0) cols.push("active");
-          el.innerHTML = '<td colspan="' + (groups.length + 2)
-            + '"><table class="o_list_table inner-table"><tbody>'
-            + (data.records || []).map((rec) => '<tr class="o_data_row" data-action="edit" data-id="'
-              + escapeHtml(rec.id) + '">' + cols.map((c) =>
-              "<td>" + escapeHtml(this.formatValue(c, rec[c])) + "</td>").join("")
-              + '<td class="o_list_record_actions"></td></tr>').join("")
-            + "</tbody></table></td>";
+          const table = runtime.dom.create("table", { class: "o_list_table inner-table" });
+          const tbody = runtime.dom.create("tbody");
+          for (const rec of data.records || []) {
+            const row = runtime.dom.create("tr", { class: "o_data_row",
+              "data-action": "edit", "data-id": String(rec.id) });
+            for (const c of cols)
+              row.appendChild(runtime.dom.create("td",
+                { text: this.formatValue(c, rec[c]) }));
+            row.appendChild(runtime.dom.create("td", { class: "o_list_record_actions" }));
+            tbody.appendChild(row);
+          }
+          table.appendChild(tbody);
+          runtime.dom.replace(el, [runtime.dom.create("td",
+            { colspan: String(groups.length + 2) }, [table])]);
         }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
       });
     }
