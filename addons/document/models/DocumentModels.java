@@ -1,6 +1,7 @@
 package jodoo.addons.document.models;
 
 import jodoo.core.meta.Method;
+import jodoo.core.meta.MethodKind;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.module.AddonCode;
 
@@ -26,7 +27,8 @@ public final class DocumentModels implements AddonCode {
         List<MethodSpec> out = new ArrayList<>();
         for (ModelDef d : DocumentDefs.defs())
             for (Map.Entry<String, Method> e : d.methods.entrySet())
-                out.add(new MethodSpec(d.name, e.getKey(), e.getValue()));
+                out.add(new MethodSpec(d.name, e.getKey(), e.getValue(),
+                        d.methodKinds.getOrDefault(e.getKey(), MethodKind.UNDECLARED)));
         return out;
     }
 }

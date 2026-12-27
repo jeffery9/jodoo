@@ -1,0 +1,36 @@
+.o_document_badges{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 0}
+.o_document_badge{font-size:10px;line-height:1.4;padding:2px 7px;border-radius:999px;background:var(--surface-alt);border:1px solid var(--border);color:var(--muted);white-space:nowrap}
+.o_document_badge.o_document_workflow_state{background:var(--odoo-purple-soft);border-color:var(--border);color:var(--odoo-purple)}
+.o_document_badge.o_document_security_level{color:var(--ink)}
+.o_document_badge.o_document_urgency{background:var(--warn-bg);border-color:var(--border);color:var(--warn)}
+.o_document_badge.o_document_doc_type{background:var(--ok-bg);border-color:var(--border);color:var(--ok)}
+.o_document_workspace{max-width:1180px;margin:0 auto;padding:18px;display:flex;flex-direction:column;gap:16px;color:var(--ink)}
+.o_document_ws_header{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 18px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow)}
+.o_document_ws_header h2{margin:0 0 4px;font-size:19px;color:var(--ink)}
+.o_document_ws_header p{margin:0;color:var(--muted);font-size:12px}
+.o_document_ws_actions{display:flex;flex-wrap:wrap;gap:8px}
+.o_document_ws_actions button,.o_document_composer_actions button{padding:6px 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--ink);font-size:12px}
+.o_document_ws_actions button.btn-primary,.o_document_composer_actions button.btn-primary{border-color:var(--odoo-purple);background:var(--odoo-purple);color:#FFFFFF;font-weight:700}
+.o_document_ws_actions button:hover,.o_document_composer_actions button:hover{border-color:var(--odoo-purple)}
+.o_document_tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.o_document_tile{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:12px 14px;border:1px solid var(--border);border-left:3px solid var(--odoo-purple);border-radius:var(--radius);background:var(--surface);text-align:left;cursor:pointer}
+.o_document_tile:hover{background:var(--surface-alt);box-shadow:var(--shadow)}
+.o_document_tile_count{font-size:20px;font-weight:700;line-height:1.1;color:var(--odoo-purple)}
+.o_document_tile_label{font-size:12px;color:var(--muted)}
+.o_document_error{padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--error-bg);color:var(--error);font-size:12px}
+.o_document_loading,.o_document_empty{padding:18px;border:1px dashed var(--border);border-radius:var(--radius);background:var(--surface);color:var(--muted);font-size:12px;text-align:center}
+.o_document_composer{padding:16px 18px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow)}
+.o_document_composer_header h3{margin:0 0 4px;font-size:15px;color:var(--ink)}
+.o_document_composer_header p{margin:0 0 12px;font-size:12px;color:var(--muted)}
+.o_document_form_grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 14px}
+.o_document_form_grid .field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+.o_document_form_grid input,.o_document_form_grid select,.o_document_form_grid textarea{padding:6px 9px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--ink);font-size:13px}
+.o_document_form_grid input:focus,.o_document_form_grid select:focus,.o_document_form_grid textarea:focus{border-color:var(--odoo-purple);outline:none}
+.o_document_composer_actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.o_document_recent h3{margin:0 0 10px;font-size:14px;color:var(--ink)}
+.o_document_grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.o_document_card{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);text-align:left;cursor:pointer;box-shadow:var(--shadow)}
+.o_document_card:hover{border-color:var(--odoo-purple)}
+.o_document_card_title{font-size:13px;font-weight:700;color:var(--ink)}
+.o_document_card_meta{font-size:11px;color:var(--muted)}
+.o_document_workspace .o_document_badges{margin-top:2px}

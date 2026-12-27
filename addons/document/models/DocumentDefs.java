@@ -3,10 +3,12 @@ package jodoo.addons.document.models;
 import jodoo.addons.hr.models.HrDefs;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
+import jodoo.core.meta.MethodKind;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.orm.Env;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Odoo-style {@code document} addon backend: documents, immutable content
@@ -39,6 +41,12 @@ public final class DocumentDefs {
 
     private static int firstId(List<Integer> ids) {
         return ids == null || ids.isEmpty() ? 0 : ids.get(0);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> mapArg(Object[] args, int index) {
+        Object value = arg(args, index);
+        return value instanceof Map<?, ?> map ? (Map<String, Object>) map : null;
     }
 
     private static ModelDef document() {
@@ -92,6 +100,8 @@ public final class DocumentDefs {
                 .method("set_access_scope", (c, a) -> DocumentAccessService.setScope(
                         Env.of(c.env), firstId(c.ids),
                         arg(a, 0) == null ? null : String.valueOf(arg(a, 0))))
+                .method("draft", (c, a) -> DocumentWorkflowService.draft(
+                        Env.of(c.env), mapArg(a, 0), arg(a, 1), arg(a, 2)), MethodKind.MODEL)
                 .build();
     }
 

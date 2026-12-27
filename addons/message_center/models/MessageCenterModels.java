@@ -1,6 +1,7 @@
 package jodoo.addons.message_center.models;
 
 import jodoo.core.meta.Method;
+import jodoo.core.meta.MethodKind;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.module.AddonCode;
 import jodoo.core.orm.Env;
@@ -44,6 +45,9 @@ public final class MessageCenterModels implements AddonCode {
                         intArg(a, 0), intArg(a, 1), strArg(a, 2))));
         out.add(new MethodSpec(MessageCenterDefs.ACCESS, "action_revoke", (c, a) ->
                 MessageCenterService.revokeAccess(Env.of(c.env), firstId(c.ids))));
+        out.add(new MethodSpec(MessageCenterDefs.MESSAGE, "center_list", (c, a) ->
+                MessageCenterService.list(Env.of(c.env), strArg(a, 0), strArg(a, 1),
+                        intArg(a, 2)), MethodKind.MODEL));
         return out;
     }
 

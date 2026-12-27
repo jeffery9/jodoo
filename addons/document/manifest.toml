@@ -10,8 +10,15 @@ application = false
 installable = true
 sequence = 220
 auto_install = false
-depends = ["base", "hr"]
+depends = ["base", "hr", "web"]
+data = ["views/document_views.xml"]
 code = ["jodoo.addons.document.models.DocumentModels"]
+[assets]
+"web.assets_backend" = [
+    "static/src/css/document_workspace.css",
+    "static/src/js/document_workspace.js",
+]
 [tests]
 java = ["tests/java/jodoo/addons/document/DocumentBddTest.java", "tests/java/jodoo/addons/document/DocumentWorkflowBddTest.java"]
+js = ["tests/js/document_workspace.test.js"]
 features = ["tests/features/document_management.feature", "tests/features/document_workflow.feature"]

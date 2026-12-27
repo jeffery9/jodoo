@@ -1,0 +1,257 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+  <record id="view_document_document_list" model="ir.ui.view">
+    <field name="name">Documents List</field>
+    <field name="model">document.document</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="doc_number"/><field name="doc_type"/><field name="state"/><field name="workflow_state"/><field name="security_level"/><field name="urgency"/><field name="owner_id"/><field name="author_unit_id"/><field name="version_no"/><button type="object" name="action_activate" string="Activate"/><button type="object" name="action_archive" string="Archive"/></list></field>
+  </record>
+  <record id="view_document_document_form" model="ir.ui.view">
+    <field name="name">Documents Form</field>
+    <field name="model">document.document</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><field name="workflow_state" widget="statusbar"/><group><field name="name"/><field name="doc_number"/><field name="description"/><field name="doc_type"/><field name="state"/><field name="security_level"/><field name="urgency"/><field name="access_scope"/><field name="owner_id"/><field name="author_unit_id"/></group><group><field name="version_no"/><field name="checksum"/><field name="file_size"/><field name="mimetype"/><field name="review_round"/><field name="published_on"/><field name="res_model"/><field name="res_id"/></group><button type="object" name="action_activate" string="Activate" class="btn-primary"/><button type="object" name="action_archive" string="Archive"/><button type="object" name="create_share" string="Create Share"/></form></field>
+  </record>
+  <record id="view_document_document_search" model="ir.ui.view">
+    <field name="name">Documents Search</field>
+    <field name="model">document.document</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="doc_number"/><field name="doc_type"/><field name="workflow_state"/><field name="security_level"/><field name="urgency"/><field name="owner_id"/><field name="author_unit_id"/><filter name="official" string="Official" domain="[('doc_type','=','official')]"/><filter name="published" string="Published" domain="[('workflow_state','=','published')]"/></search></field>
+  </record>
+  <record id="view_document_document_kanban" model="ir.ui.view">
+    <field name="name">Documents Kanban</field>
+    <field name="model">document.document</field>
+    <field name="type">kanban</field>
+    <field name="mode">primary</field>
+    <field name="arch"><kanban js_class="document_workflow_board" default_group_by="workflow_state"><field name="name"/><field name="doc_number"/><field name="workflow_state"/><field name="doc_type"/><field name="security_level"/><field name="urgency"/><field name="version_no"/><field name="published_on"/></kanban></field>
+  </record>
+
+  <record id="view_document_version_list" model="ir.ui.view">
+    <field name="name">Document Versions List</field>
+    <field name="model">document.version</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="document_id"/><field name="version_no"/><field name="name"/><field name="note"/><field name="checksum"/><field name="file_size"/><field name="mimetype"/></list></field>
+  </record>
+  <record id="view_document_version_form" model="ir.ui.view">
+    <field name="name">Document Versions Form</field>
+    <field name="model">document.version</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="document_id"/><field name="version_no"/><field name="name"/><field name="note"/></group><group><field name="checksum"/><field name="file_size"/><field name="mimetype"/></group></form></field>
+  </record>
+
+  <record id="view_document_share_list" model="ir.ui.view">
+    <field name="name">Document Shares List</field>
+    <field name="model">document.share</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="document_id"/><field name="token"/><field name="expires_on"/><field name="revoked"/><button type="object" name="action_revoke" string="Revoke"/></list></field>
+  </record>
+  <record id="view_document_share_form" model="ir.ui.view">
+    <field name="name">Document Shares Form</field>
+    <field name="model">document.share</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="document_id"/><field name="token"/><field name="expires_on"/><field name="revoked"/></group><button type="object" name="action_revoke" string="Revoke"/></form></field>
+  </record>
+
+  <record id="view_document_access_list" model="ir.ui.view">
+    <field name="name">Document Access List</field>
+    <field name="model">document.access</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="document_id"/><field name="unit_id"/><field name="user_id"/><field name="level"/></list></field>
+  </record>
+  <record id="view_document_access_form" model="ir.ui.view">
+    <field name="name">Document Access Form</field>
+    <field name="model">document.access</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="document_id"/><field name="unit_id"/><field name="user_id"/><field name="level"/></group></form></field>
+  </record>
+
+  <record id="view_document_review_list" model="ir.ui.view">
+    <field name="name">Document Reviews List</field>
+    <field name="model">document.review</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="document_id"/><field name="reviewer_id"/><field name="version_id"/><field name="round"/><field name="state"/><field name="opinion"/><field name="decided_on"/><button type="object" name="approve" string="Approve"/><button type="object" name="reject" string="Reject"/></list></field>
+  </record>
+  <record id="view_document_review_form" model="ir.ui.view">
+    <field name="name">Document Reviews Form</field>
+    <field name="model">document.review</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="document_id"/><field name="reviewer_id"/><field name="version_id"/><field name="round"/><field name="state"/><field name="opinion"/><field name="decided_on"/></group><button type="object" name="approve" string="Approve" class="btn-primary"/><button type="object" name="reject" string="Reject"/></form></field>
+  </record>
+  <record id="view_document_review_search" model="ir.ui.view">
+    <field name="name">Document Reviews Search</field>
+    <field name="model">document.review</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="document_id"/><field name="reviewer_id"/><field name="state"/><field name="round"/></search></field>
+  </record>
+
+  <record id="view_document_distribution_list" model="ir.ui.view">
+    <field name="name">Document Distributions List</field>
+    <field name="model">document.distribution</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="document_id"/><field name="unit_id"/><field name="state"/><field name="note"/><field name="updated_at"/><button type="object" name="action_receive" string="Receive"/><button type="object" name="action_execute" string="Execute"/><button type="object" name="action_complete" string="Complete"/></list></field>
+  </record>
+  <record id="view_document_distribution_form" model="ir.ui.view">
+    <field name="name">Document Distributions Form</field>
+    <field name="model">document.distribution</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="document_id"/><field name="unit_id"/><field name="state"/><field name="note"/><field name="updated_at"/></group><button type="object" name="action_receive" string="Receive"/><button type="object" name="action_execute" string="Execute"/><button type="object" name="action_complete" string="Complete"/></form></field>
+  </record>
+  <record id="view_document_distribution_search" model="ir.ui.view">
+    <field name="name">Document Distributions Search</field>
+    <field name="model">document.distribution</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="document_id"/><field name="unit_id"/><field name="state"/></search></field>
+  </record>
+
+  <record id="view_document_audit_list" model="ir.ui.view">
+    <field name="name">Document Audit List</field>
+    <field name="model">document.audit</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="document_id"/><field name="action"/><field name="from_state"/><field name="to_state"/><field name="actor_uid"/><field name="detail"/><field name="ref_model"/><field name="ref_id"/><field name="recorded_at"/></list></field>
+  </record>
+  <record id="view_document_audit_form" model="ir.ui.view">
+    <field name="name">Document Audit Form</field>
+    <field name="model">document.audit</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="document_id" readonly="1"/><field name="action" readonly="1"/><field name="from_state" readonly="1"/><field name="to_state" readonly="1"/><field name="actor_uid" readonly="1"/><field name="detail" readonly="1"/><field name="ref_model" readonly="1"/><field name="ref_id" readonly="1"/><field name="recorded_at" readonly="1"/></group></form></field>
+  </record>
+
+  <record id="view_document_attachment_list" model="ir.ui.view">
+    <field name="name">Document Attachments List</field>
+    <field name="model">document.attachment</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="document_id"/><field name="attachment_id"/><field name="name"/><field name="sequence"/></list></field>
+  </record>
+  <record id="view_document_attachment_form" model="ir.ui.view">
+    <field name="name">Document Attachments Form</field>
+    <field name="model">document.attachment</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="document_id"/><field name="attachment_id"/><field name="name"/><field name="sequence"/></group></form></field>
+  </record>
+
+  <record id="action_document_workspace" model="ir.actions.client">
+    <field name="name">Document Workspace</field>
+    <field name="tag">document.workspace</field>
+    <field name="res_model">document.document</field>
+    <field name="context">{}</field>
+  </record>
+  <record id="action_document_document" model="ir.actions.act_window">
+    <field name="name">Documents</field>
+    <field name="res_model">document.document</field>
+    <field name="view_mode">list,kanban,form,search</field>
+  </record>
+  <record id="action_document_review" model="ir.actions.act_window">
+    <field name="name">Document Reviews</field>
+    <field name="res_model">document.review</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+  <record id="action_document_distribution" model="ir.actions.act_window">
+    <field name="name">Document Distributions</field>
+    <field name="res_model">document.distribution</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+  <record id="action_document_version" model="ir.actions.act_window">
+    <field name="name">Document Versions</field>
+    <field name="res_model">document.version</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <record id="action_document_share" model="ir.actions.act_window">
+    <field name="name">Document Shares</field>
+    <field name="res_model">document.share</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <record id="action_document_access" model="ir.actions.act_window">
+    <field name="name">Document Access</field>
+    <field name="res_model">document.access</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <record id="action_document_attachment" model="ir.actions.act_window">
+    <field name="name">Document Attachments</field>
+    <field name="res_model">document.attachment</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <record id="action_document_audit" model="ir.actions.act_window">
+    <field name="name">Document Audit Trail</field>
+    <field name="res_model">document.audit</field>
+    <field name="view_mode">list,form</field>
+  </record>
+
+  <record id="menu_document" model="ir.ui.menu">
+    <field name="name">Documents</field>
+    <field name="web_icon">lucide:file</field>
+    <field name="sequence">40</field>
+  </record>
+  <record id="menu_document_workspace" model="ir.ui.menu">
+    <field name="name">Workspace</field>
+    <field name="parent_id" ref=".menu_document"/>
+    <field name="sequence">5</field>
+    <field name="action" ref=".action_document_workspace"/>
+  </record>
+  <record id="menu_document_document" model="ir.ui.menu">
+    <field name="name">All Documents</field>
+    <field name="parent_id" ref=".menu_document"/>
+    <field name="sequence">10</field>
+    <field name="action" ref=".action_document_document"/>
+  </record>
+  <record id="menu_document_review" model="ir.ui.menu">
+    <field name="name">Reviews</field>
+    <field name="parent_id" ref=".menu_document"/>
+    <field name="sequence">20</field>
+    <field name="action" ref=".action_document_review"/>
+  </record>
+  <record id="menu_document_distribution" model="ir.ui.menu">
+    <field name="name">Distributions</field>
+    <field name="parent_id" ref=".menu_document"/>
+    <field name="sequence">30</field>
+    <field name="action" ref=".action_document_distribution"/>
+  </record>
+  <record id="menu_document_version" model="ir.ui.menu">
+    <field name="name">Versions</field>
+    <field name="parent_id" ref=".menu_document"/>
+    <field name="sequence">40</field>
+    <field name="action" ref=".action_document_version"/>
+  </record>
+  <record id="menu_document_share" model="ir.ui.menu">
+    <field name="name">Shares</field>
+    <field name="parent_id" ref=".menu_document"/>
+    <field name="sequence">50</field>
+    <field name="action" ref=".action_document_share"/>
+  </record>
+  <record id="menu_document_access" model="ir.ui.menu">
+    <field name="name">Access Grants</field>
+    <field name="parent_id" ref=".menu_document"/>
+    <field name="sequence">60</field>
+    <field name="action" ref=".action_document_access"/>
+  </record>
+  <record id="menu_document_attachment" model="ir.ui.menu">
+    <field name="name">Attachments</field>
+    <field name="parent_id" ref=".menu_document"/>
+    <field name="sequence">70</field>
+    <field name="action" ref=".action_document_attachment"/>
+  </record>
+  <record id="menu_document_audit" model="ir.ui.menu">
+    <field name="name">Audit Trail</field>
+    <field name="parent_id" ref=".menu_document"/>
+    <field name="sequence">80</field>
+    <field name="action" ref=".action_document_audit"/>
+  </record>
+</odoo>

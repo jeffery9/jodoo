@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+  <record id="view_inbound_message_list" model="ir.ui.view">
+    <field name="name">Inbound Messages List</field>
+    <field name="model">mail.inbound.message</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="envelope_id"/><field name="channel"/><field name="sender"/><field name="subject"/><field name="state"/><field name="access_scope"/><field name="owner_id"/><field name="assigned_unit_id"/><field name="route_model"/><field name="route_res_id"/></list></field>
+  </record>
+  <record id="view_inbound_message_form" model="ir.ui.view">
+    <field name="name">Inbound Messages Form</field>
+    <field name="model">mail.inbound.message</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><field name="state" widget="statusbar"/><group><field name="envelope_id"/><field name="channel"/><field name="sender"/><field name="recipients"/><field name="subject"/><field name="body"/></group><group><field name="correlation_id"/><field name="reason"/><field name="retry_count"/><field name="route_model"/><field name="route_res_id"/><field name="access_scope"/><field name="owner_id"/><field name="assigned_unit_id"/></group></form></field>
+  </record>
+  <record id="view_inbound_message_search" model="ir.ui.view">
+    <field name="name">Inbound Messages Search</field>
+    <field name="model">mail.inbound.message</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="envelope_id"/><field name="channel"/><field name="sender"/><field name="subject"/><field name="state"/><field name="access_scope"/><field name="owner_id"/><field name="assigned_unit_id"/><filter name="routed" string="Routed" domain="[('state','=','routed')]"/><filter name="dead_letter" string="Dead Letter" domain="[('state','=','dead_letter')]"/></search></field>
+  </record>
+  <record id="view_inbound_message_kanban" model="ir.ui.view">
+    <field name="name">Inbound Messages Kanban</field>
+    <field name="model">mail.inbound.message</field>
+    <field name="type">kanban</field>
+    <field name="mode">primary</field>
+    <field name="arch"><kanban js_class="message_inbox_board" default_group_by="state"><field name="envelope_id"/><field name="channel"/><field name="sender"/><field name="subject"/><field name="state"/><field name="access_scope"/><field name="owner_id"/><field name="assigned_unit_id"/></kanban></field>
+  </record>
+
+  <record id="view_inbound_message_access_list" model="ir.ui.view">
+    <field name="name">Inbound Message Access List</field>
+    <field name="model">mail.inbound.message.access</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="message_id"/><field name="unit_id"/><field name="user_id"/><field name="level"/><button type="object" name="action_revoke" string="Revoke"/></list></field>
+  </record>
+  <record id="view_inbound_message_access_form" model="ir.ui.view">
+    <field name="name">Inbound Message Access Form</field>
+    <field name="model">mail.inbound.message.access</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="message_id"/><field name="unit_id"/><field name="user_id"/><field name="level"/></group><button type="object" name="action_revoke" string="Revoke"/></form></field>
+  </record>
+  <record id="view_inbound_message_access_search" model="ir.ui.view">
+    <field name="name">Inbound Message Access Search</field>
+    <field name="model">mail.inbound.message.access</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="message_id"/><field name="unit_id"/><field name="user_id"/><field name="level"/></search></field>
+  </record>
+
+  <record id="action_message_center_inbox" model="ir.actions.client">
+    <field name="name">Message Center Inbox</field>
+    <field name="tag">message_center.inbox</field>
+    <field name="res_model">mail.inbound.message</field>
+    <field name="context">{}</field>
+  </record>
+  <record id="action_inbound_message" model="ir.actions.act_window">
+    <field name="name">Inbound Messages</field>
+    <field name="res_model">mail.inbound.message</field>
+    <field name="view_mode">list,kanban,form,search</field>
+  </record>
+  <record id="action_inbound_message_access" model="ir.actions.act_window">
+    <field name="name">Inbound Message Access</field>
+    <field name="res_model">mail.inbound.message.access</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <record id="menu_message_center" model="ir.ui.menu">
+    <field name="name">Message Center</field>
+    <field name="web_icon">lucide:envelope</field>
+    <field name="sequence">50</field>
+  </record>
+  <record id="menu_message_center_inbox" model="ir.ui.menu">
+    <field name="name">Inbox</field>
+    <field name="parent_id" ref=".menu_message_center"/>
+    <field name="sequence">5</field>
+    <field name="action" ref=".action_message_center_inbox"/>
+  </record>
+  <record id="menu_message_center_all" model="ir.ui.menu">
+    <field name="name">All Messages</field>
+    <field name="parent_id" ref=".menu_message_center"/>
+    <field name="sequence">10</field>
+    <field name="action" ref=".action_inbound_message"/>
+  </record>
+  <record id="menu_message_center_access" model="ir.ui.menu">
+    <field name="name">Access Grants</field>
+    <field name="parent_id" ref=".menu_message_center"/>
+    <field name="sequence">20</field>
+    <field name="action" ref=".action_inbound_message_access"/>
+  </record>
+</odoo>

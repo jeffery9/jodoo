@@ -10,8 +10,15 @@ application = false
 installable = true
 sequence = 240
 auto_install = false
-depends = ["base", "mail", "hr"]
+depends = ["base", "mail", "hr", "web"]
+data = ["views/message_center_views.xml"]
 code = ["jodoo.addons.message_center.models.MessageCenterModels"]
+[assets]
+"web.assets_backend" = [
+    "static/src/css/message_center.css",
+    "static/src/js/message_center.js",
+]
 [tests]
 java = ["tests/java/jodoo/addons/message_center/InboundMessageCenterBddTest.java"]
+js = ["tests/js/message_center.test.js"]
 features = ["tests/features/inbound_message_center.feature"]
