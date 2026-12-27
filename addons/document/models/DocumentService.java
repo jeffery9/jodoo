@@ -58,6 +58,7 @@ public final class DocumentService {
         vals.put("checksum", checksum);
         vals.put("file_size", bytes.length);
         vals.put("mimetype", mimetype);
+        final String auditVersionName = versionName;
         return env.inTransaction(() -> {
             int versionId = env.create(DocumentDefs.VERSION, vals);
             Map<String, Object> patch = new LinkedHashMap<>();
@@ -66,6 +67,9 @@ public final class DocumentService {
             patch.put("file_size", bytes.length);
             patch.put("mimetype", mimetype);
             env.write(DocumentDefs.DOCUMENT, List.of(documentId), patch);
+            DocumentAuditService.record(env, documentId, "version_added",
+                    str(document.get("workflow_state")), str(document.get("workflow_state")),
+                    DocumentDefs.VERSION, versionId, auditVersionName);
             return versionId;
         });
     }
@@ -132,8 +136,41 @@ public final class DocumentService {
         });
     }
 
-    /** Resolves a live share token to its document id, or 0 when refused. */
-    public static int resolveShare(Env env, String token) throws Exception {
+    /** Links an uploaded {@code ir.attachment} to a document and audits the link. */
+    public static int linkAttachment(Env env, int documentId, int attachmentId)
+            throws Exception {
+        if (env == null) throw new IllegalArgumentException("env is required");
+        Map<String, Object> document = row(env, DocumentDefs.DOCUMENT, documentId);
+        if ("archived".equals(str(document.get("state"))))
+            throw new IllegalStateException("archived document cannot link attachments");
+        if (!DocumentAccessService.canManage(env, document, env.uid))
+            throw new IllegalStateException("not allowed to link attachments to document");
+        Map<String, Object> attachment = row(env, "ir.attachment", attachmentId);
+        String name = str(attachment.get("name"));
+        if (name == null || name.isBlank()) name = "attachment";
+        if (name.length() > MAX_NAME_LENGTH)
+            throw new IllegalArgumentException("attachment name is too long");
+        List<Integer> existing = env.search(DocumentDefs.ATTACHMENT, Query.of().domain(
+                List.of(List.of("document_id", "=", documentId),
+                        List.of("attachment_id", "=", attachmentId))));
+        if (!existing.isEmpty()) return existing.get(0);
+        final String linkName = name;
+        return env.inTransaction(() -> {
+            Map<String, Object> vals = new LinkedHashMap<>();
+            vals.put("document_id", documentId);
+            vals.put("attachment_id", attachmentId);
+            vals.put("name", linkName);
+            vals.put("sequence", 10);
+            int linkId = env.create(DocumentDefs.ATTACHMENT, vals);
+            DocumentAuditService.record(env, documentId, "attachment_linked",
+                    str(document.get("workflow_state")), str(document.get("workflow_state")),
+                    DocumentDefs.ATTACHMENT, linkId,
+                    "attachment=" + attachmentId + " name=" + linkName);
+            return linkId;
+        });
+    }
+
+    /** Resolves a live share token to its document id, or 0 when refused. */    public static int resolveShare(Env env, String token) throws Exception {
         if (token == null || token.isBlank() || token.length() > MAX_TOKEN_LENGTH) return 0;
         List<Map<String, Object>> shares = env.searchRead(DocumentDefs.SHARE,
                 Query.of().domain(List.of(List.of("token", "=", token))).limit(1), List.of());
@@ -155,6 +192,7 @@ public final class DocumentService {
                 Query.of().domain(List.of(List.of("id", "=", documentId))).limit(1), List.of());
         if (documents.isEmpty()) return 0;
         if ("archived".equals(str(documents.get(0).get("state")))) return 0;
+        if (!DocumentAccessService.canRead(env, documentId, env.uid)) return 0;
         return documentId;
     }
 

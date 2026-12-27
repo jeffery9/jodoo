@@ -58,11 +58,11 @@ public class DocumentBddTest {
                 List.of(List.of("document_id", "=", documentId))));
     }
 
-    @Test("Given the document addon package is registered; when ModuleManager installs it and then uninstalls it; then document, version and share models and their methods are live while installed and the package declares three access rows and owned rows are removed on uninstall")
+    @Test("Given the document addon package is registered; when ModuleManager installs it and then uninstalls it; then document, version, share and official workflow models and their methods are live while installed and the package declares ten access rows and owned rows are removed on uninstall")
     public void addonInstallsAndWithdrawsModels() throws Exception {
         isTrue(AddonPackage.discover().contains("document"));
-        eq(AddonPackage.codeModels("document").size(), 3);
-        eq(AddonPackage.accessCsv("document").size(), 3);
+        eq(AddonPackage.codeModels("document").size(), 10);
+        eq(AddonPackage.accessCsv("document").size(), 10);
 
         RegistryManager manager = RegistryPresets.withResModels(List.of());
         Store memory = new MemoryStore();

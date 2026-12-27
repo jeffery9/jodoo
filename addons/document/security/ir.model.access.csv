@@ -2,3 +2,10 @@
 access_document_document,document.document.access,document.model_document_document,,1,1,1,1
 access_document_version,document.version.access,document.model_document_version,,1,1,1,0
 access_document_share,document.share.access,document.model_document_share,,1,1,1,1
+access_document_org_unit,document.org.unit.access,document.model_document_org_unit,,1,1,1,1
+access_document_org_member,document.org.member.access,document.model_document_org_member,,1,1,1,1
+access_document_access,document.access.access,document.model_document_access,,1,1,1,1
+access_document_review,document.review.access,document.model_document_review,,1,1,1,1
+access_document_distribution,document.distribution.access,document.model_document_distribution,,1,1,1,1
+access_document_audit,document.audit.access,document.model_document_audit,,1,0,1,0
+access_document_attachment,document.attachment.access,document.model_document_attachment,,1,1,1,1
