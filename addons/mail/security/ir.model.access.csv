@@ -4,3 +4,5 @@ access_mail_followers,mail.followers.access,mail.model_mail_followers,,1,1,1,1
 access_mail_alias,mail.alias.access,mail.model_mail_alias,,1,1,1,1
 access_mail_activity_type,mail.activity.type.access,mail.model_mail_activity_type,,1,0,0,0
 access_mail_activity,mail.activity.access,mail.model_mail_activity,,1,1,1,1
+
+access_mail_inbound_message,mail.inbound.message.access,mail.model_mail_inbound_message,,1,1,1,0

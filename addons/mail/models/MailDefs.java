@@ -21,11 +21,12 @@ public final class MailDefs {
     public static final String ACTIVITY_TYPE = "mail.activity.type";
     public static final String THREAD = "mail.thread";
     public static final String ALIAS = "mail.alias";
+    public static final String INBOUND = "mail.inbound.message";
 
     private MailDefs() {}
 
     public static List<ModelDef> defs() {
-        return List.of(thread(), message(), followers(), alias(), activityType(), activity());
+        return List.of(thread(), message(), followers(), alias(), activityType(), activity(), inbound());
     }
 
     private static ModelDef thread() {
@@ -98,6 +99,29 @@ public final class MailDefs {
                         .defaultValue("everyone").build())
                 .field(FieldDef.of("alias_incoming_local", FieldType.BOOLEAN).defaultValue(false).build())
                 .field(FieldDef.of("active", FieldType.BOOLEAN).defaultValue(true).build())
+                .build();
+    }
+
+    /** Persistent inbound message state machine row for the mail addon. */
+    private static ModelDef inbound() {
+        return ModelDef.define("mail", INBOUND)
+                .recName("envelope_id")
+                .field(FieldDef.of("envelope_id", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("idempotency_key", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("channel", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("sender", FieldType.CHAR).build())
+                .field(FieldDef.of("recipients", FieldType.TEXT).build())
+                .field(FieldDef.of("subject", FieldType.CHAR).build())
+                .field(FieldDef.of("body", FieldType.TEXT).build())
+                .field(FieldDef.of("metadata", FieldType.TEXT).build())
+                .field(FieldDef.of("correlation_id", FieldType.CHAR).build())
+                .field(FieldDef.of("state", FieldType.SELECTION)
+                        .selection("received", "verified", "routed", "dead_letter")
+                        .required(true).defaultValue("received").build())
+                .field(FieldDef.of("reason", FieldType.CHAR).build())
+                .field(FieldDef.of("route_model", FieldType.CHAR).build())
+                .field(FieldDef.of("route_res_id", FieldType.INTEGER).build())
+                .field(FieldDef.of("retry_count", FieldType.INTEGER).defaultValue(0).build())
                 .build();
     }
 

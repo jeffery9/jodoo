@@ -1,0 +1,14 @@
+name = "document"
+version = "1.0"
+summary = "Document management with immutable versions, lifecycle and share links"
+short_desc = "Documents"
+description = "Document records, version history with derived content metadata, activation/archival lifecycle and expiring share tokens"
+author = "jodoo"
+license = "AGPL-3"
+category = "Productivity"
+application = false
+installable = true
+sequence = 220
+auto_install = false
+depends = ["base"]
+code = ["jodoo.addons.document.models.DocumentModels"]

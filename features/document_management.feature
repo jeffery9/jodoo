@@ -1,0 +1,35 @@
+# Document management addon: document records, immutable versions, lifecycle
+# guards and share links. Content metadata reuses the attachment SHA-1,
+# size and MIME derivation rules; all writes go through the caller's Env.
+
+Feature: Document management addon
+
+  Scenario: Document addon installs its models, methods and access rows and withdraws them on uninstall
+    Given the document addon package is registered
+    When ModuleManager installs it and then uninstalls it
+    Then document, version and share models and their methods are live while installed
+    And the package declares three access rows and owned rows are removed on uninstall
+
+  Scenario: Adding versions derives content metadata and preserves earlier versions
+    Given a document record in a runtime with the document models
+    When I add a text version and then an HTML version
+    Then the document advances its version number and current checksum, size and mimetype
+    And each version row stores its canonical content and derived metadata
+    And the earlier version row keeps its original content and metadata
+
+  Scenario: Rejected version writes leave documents and versions unchanged
+    Given a document with one version
+    When I add a version with invalid base64 or add a version to an archived document
+    Then both writes are rejected and the stored version count and document metadata stay unchanged
+
+  Scenario: Share links resolve active documents and reject revoked or expired tokens
+    Given an active document with a share link
+    When I resolve the token, revoke it and then create and expire another link
+    Then only the live link resolves to the document
+    And unknown tokens, revoked links, expired links and past expiry declarations are rejected
+
+  Scenario: Document lifecycle guards activation and archival of versions
+    Given a draft document
+    When I activate and archive it, then attempt activation, versioning and sharing again
+    Then draft becomes active and active becomes archived
+    And reactivation, new versions and new shares on the archived document are rejected with unchanged data
