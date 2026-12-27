@@ -1,0 +1,851 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+  <!-- System Settings top app: primary views, window actions and nested menus
+       for res.config.settings and the ir.* infrastructure models. -->
+
+  <!-- res.config.settings: general settings form. -->
+  <record id="view_res_config_settings_form" model="ir.ui.view">
+    <field name="name">Settings Form</field>
+    <field name="model">res.config.settings</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="company_id"/><field name="currency_id"/><field name="lang"/><field name="tz"/></group></form></field>
+  </record>
+  <record id="action_res_config_settings" model="ir.actions.act_window">
+    <field name="name">General Settings</field>
+    <field name="res_model">res.config.settings</field>
+    <field name="view_mode">form</field>
+  </record>
+
+  <!-- ir.config_parameter: system parameters. -->
+  <record id="view_ir_config_parameter_list" model="ir.ui.view">
+    <field name="name">System Parameters List</field>
+    <field name="model">ir.config_parameter</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="key"/><field name="value"/><field name="write_uid"/><field name="write_date"/></list></field>
+  </record>
+  <record id="view_ir_config_parameter_form" model="ir.ui.view">
+    <field name="name">System Parameters Form</field>
+    <field name="model">ir.config_parameter</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="key"/><field name="value"/></group></form></field>
+  </record>
+  <record id="view_ir_config_parameter_search" model="ir.ui.view">
+    <field name="name">System Parameters Search</field>
+    <field name="model">ir.config_parameter</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="key"/><field name="value"/></search></field>
+  </record>
+  <record id="action_ir_config_parameter" model="ir.actions.act_window">
+    <field name="name">System Parameters</field>
+    <field name="res_model">ir.config_parameter</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- ir.sequence: sequences. -->
+  <record id="view_ir_sequence_list" model="ir.ui.view">
+    <field name="name">Sequences List</field>
+    <field name="model">ir.sequence</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="code"/><field name="prefix"/><field name="suffix"/><field name="padding"/><field name="number_next_actual"/><field name="use_date_range"/><field name="implementation"/><field name="active"/></list></field>
+  </record>
+  <record id="view_ir_sequence_form" model="ir.ui.view">
+    <field name="name">Sequences Form</field>
+    <field name="model">ir.sequence</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="code"/><field name="active"/><field name="prefix"/><field name="suffix"/><field name="padding"/><field name="number_increment"/><field name="number_next"/><field name="number_next_actual"/><field name="use_date_range"/><field name="implementation"/></group></form></field>
+  </record>
+  <record id="view_ir_sequence_search" model="ir.ui.view">
+    <field name="name">Sequences Search</field>
+    <field name="model">ir.sequence</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="code"/><field name="active"/></search></field>
+  </record>
+  <record id="action_ir_sequence" model="ir.actions.act_window">
+    <field name="name">Sequences</field>
+    <field name="res_model">ir.sequence</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- ir.sequence.date_range: sequences date ranges. -->
+  <record id="view_ir_sequence_date_range_list" model="ir.ui.view">
+    <field name="name">Sequence Date Ranges List</field>
+    <field name="model">ir.sequence.date_range</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="sequence_id"/><field name="date_from"/><field name="date_to"/><field name="number_next_actual"/><field name="active"/></list></field>
+  </record>
+  <record id="view_ir_sequence_date_range_form" model="ir.ui.view">
+    <field name="name">Sequence Date Ranges Form</field>
+    <field name="model">ir.sequence.date_range</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="sequence_id"/><field name="date_from"/><field name="date_to"/><field name="number_next_actual"/><field name="active"/></group></form></field>
+  </record>
+  <record id="action_ir_sequence_date_range" model="ir.actions.act_window">
+    <field name="name">Sequence Date Ranges</field>
+    <field name="res_model">ir.sequence.date_range</field>
+    <field name="view_mode">list,form</field>
+  </record>
+
+  <!-- ir.cron: scheduled actions. -->
+  <record id="view_ir_cron_list" model="ir.ui.view">
+    <field name="name">Scheduled Actions List</field>
+    <field name="model">ir.cron</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="model"/><field name="method"/><field name="interval_type"/><field name="interval_number"/><field name="numbercall"/><field name="nextcall"/><field name="active"/><field name="failed"/></list></field>
+  </record>
+  <record id="view_ir_cron_form" model="ir.ui.view">
+    <field name="name">Scheduled Actions Form</field>
+    <field name="model">ir.cron</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="model"/><field name="method"/><field name="args"/><field name="interval_type"/><field name="interval_number"/><field name="numbercall"/><field name="doall"/><field name="nextcall"/><field name="lastcall"/><field name="active"/><field name="state"/><field name="uid"/><field name="failed"/></group></form></field>
+  </record>
+  <record id="view_ir_cron_search" model="ir.ui.view">
+    <field name="name">Scheduled Actions Search</field>
+    <field name="model">ir.cron</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="model"/><field name="method"/><field name="interval_type"/><field name="active"/></search></field>
+  </record>
+  <record id="action_ir_cron" model="ir.actions.act_window">
+    <field name="name">Scheduled Actions</field>
+    <field name="res_model">ir.cron</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- ir.attachment: attachments. -->
+  <record id="view_ir_attachment_list" model="ir.ui.view">
+    <field name="name">Attachments List</field>
+    <field name="model">ir.attachment</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="res_model"/><field name="res_id"/><field name="type"/><field name="mimetype"/><field name="file_size"/><field name="public"/></list></field>
+  </record>
+  <record id="view_ir_attachment_form" model="ir.ui.view">
+    <field name="name">Attachments Form</field>
+    <field name="model">ir.attachment</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="description"/><field name="res_model"/><field name="res_field"/><field name="res_id"/><field name="type"/><field name="url"/><field name="public"/><field name="access_token"/><field name="mimetype"/><field name="file_size"/><field name="checksum"/><field name="store_fname"/></group></form></field>
+  </record>
+  <record id="view_ir_attachment_search" model="ir.ui.view">
+    <field name="name">Attachments Search</field>
+    <field name="model">ir.attachment</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="res_model"/><field name="res_id"/><field name="type"/></search></field>
+  </record>
+  <record id="action_ir_attachment" model="ir.actions.act_window">
+    <field name="name">Attachments</field>
+    <field name="res_model">ir.attachment</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- ir.asset: asset directives. -->
+  <record id="view_ir_asset_list" model="ir.ui.view">
+    <field name="name">Assets List</field>
+    <field name="model">ir.asset</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="bundle"/><field name="directive"/><field name="path"/><field name="target"/><field name="sequence"/><field name="active"/></list></field>
+  </record>
+  <record id="view_ir_asset_form" model="ir.ui.view">
+    <field name="name">Assets Form</field>
+    <field name="model">ir.asset</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="bundle"/><field name="directive"/><field name="path"/><field name="target"/><field name="sequence"/><field name="active"/></group></form></field>
+  </record>
+  <record id="view_ir_asset_search" model="ir.ui.view">
+    <field name="name">Assets Search</field>
+    <field name="model">ir.asset</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="bundle"/><field name="directive"/><field name="path"/><field name="active"/></search></field>
+  </record>
+  <record id="action_ir_asset" model="ir.actions.act_window">
+    <field name="name">Assets</field>
+    <field name="res_model">ir.asset</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- report.paperformat: paper formats. -->
+  <record id="view_report_paperformat_list" model="ir.ui.view">
+    <field name="name">Paper Formats List</field>
+    <field name="model">report.paperformat</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="format"/><field name="orientation"/><field name="display_header"/><field name="display_footer"/><field name="margin_top"/><field name="margin_bottom"/></list></field>
+  </record>
+  <record id="view_report_paperformat_form" model="ir.ui.view">
+    <field name="name">Paper Formats Form</field>
+    <field name="model">report.paperformat</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="format"/><field name="orientation"/><field name="margin_top"/><field name="margin_bottom"/><field name="margin_left"/><field name="margin_right"/><field name="header_spacing"/><field name="display_header"/><field name="display_footer"/><field name="header"/><field name="footer"/><field name="print_background"/></group></form></field>
+  </record>
+  <record id="view_report_paperformat_search" model="ir.ui.view">
+    <field name="name">Paper Formats Search</field>
+    <field name="model">report.paperformat</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="format"/><field name="orientation"/></search></field>
+  </record>
+  <record id="action_report_paperformat" model="ir.actions.act_window">
+    <field name="name">Paper Formats</field>
+    <field name="res_model">report.paperformat</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- ir.mail_server: outgoing mail servers. -->
+  <record id="view_ir_mail_server_list" model="ir.ui.view">
+    <field name="name">Mail Servers List</field>
+    <field name="model">ir.mail_server</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="smtp_host"/><field name="smtp_port"/><field name="smtp_encryption"/><field name="email_from"/><field name="sequence"/><field name="active"/></list></field>
+  </record>
+  <record id="view_ir_mail_server_form" model="ir.ui.view">
+    <field name="name">Mail Servers Form</field>
+    <field name="model">ir.mail_server</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="smtp_host"/><field name="smtp_port"/><field name="smtp_encryption"/><field name="email_from"/><field name="smtp_user"/><field name="smtp_pass"/><field name="sequence"/><field name="active"/></group></form></field>
+  </record>
+  <record id="view_ir_mail_server_search" model="ir.ui.view">
+    <field name="name">Mail Servers Search</field>
+    <field name="model">ir.mail_server</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="smtp_host"/><field name="email_from"/><field name="active"/></search></field>
+  </record>
+  <record id="action_ir_mail_server" model="ir.actions.act_window">
+    <field name="name">Mail Servers</field>
+    <field name="res_model">ir.mail_server</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- fetchmail.server: incoming mail servers. -->
+  <record id="view_fetchmail_server_list" model="ir.ui.view">
+    <field name="name">Incoming Mail Servers List</field>
+    <field name="model">fetchmail.server</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="type"/><field name="server"/><field name="port"/><field name="is_ssl"/><field name="user"/><field name="mailbox"/><field name="keep"/><field name="active"/></list></field>
+  </record>
+  <record id="view_fetchmail_server_form" model="ir.ui.view">
+    <field name="name">Incoming Mail Servers Form</field>
+    <field name="model">fetchmail.server</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="type"/><field name="server"/><field name="port"/><field name="is_ssl"/><field name="user"/><field name="password"/><field name="mailbox"/><field name="keep"/><field name="active"/></group></form></field>
+  </record>
+  <record id="view_fetchmail_server_search" model="ir.ui.view">
+    <field name="name">Incoming Mail Servers Search</field>
+    <field name="model">fetchmail.server</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="type"/><field name="server"/><field name="user"/><field name="active"/></search></field>
+  </record>
+  <record id="action_fetchmail_server" model="ir.actions.act_window">
+    <field name="name">Incoming Mail Servers</field>
+    <field name="res_model">fetchmail.server</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- ir.neutralization.log: neutralization audit log. -->
+  <record id="view_ir_neutralization_log_list" model="ir.ui.view">
+    <field name="name">Neutralization Logs List</field>
+    <field name="model">ir.neutralization.log</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="actor"/><field name="previous_state"/><field name="new_state"/><field name="timestamp"/><field name="boundary"/></list></field>
+  </record>
+  <record id="view_ir_neutralization_log_form" model="ir.ui.view">
+    <field name="name">Neutralization Logs Form</field>
+    <field name="model">ir.neutralization.log</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="actor"/><field name="previous_state"/><field name="new_state"/><field name="timestamp"/><field name="boundary"/></group></form></field>
+  </record>
+  <record id="action_ir_neutralization_log" model="ir.actions.act_window">
+    <field name="name">Neutralization Logs</field>
+    <field name="res_model">ir.neutralization.log</field>
+    <field name="view_mode">list,form</field>
+  </record>
+
+  <!-- ir.module.module: modules. -->
+  <record id="view_ir_module_module_list" model="ir.ui.view">
+    <field name="name">Modules List</field>
+    <field name="model">ir.module.module</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="priority">20</field>
+    <field name="arch"><list><field name="name"/><field name="shortdesc"/><field name="summary"/><field name="application"/><field name="installed_version"/><field name="state"/><field name="sequence"/><field name="auto_install"/></list></field>
+  </record>
+  <record id="view_ir_module_module_form" model="ir.ui.view">
+    <field name="name">Modules Form</field>
+    <field name="model">ir.module.module</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="category_id"/><field name="shortdesc"/><field name="summary"/><field name="description"/><field name="author"/><field name="maintainer"/><field name="website"/><field name="installed_version"/><field name="latest_version"/><field name="published_version"/><field name="url"/><field name="sequence"/><field name="state"/><field name="application"/><field name="auto_install"/><field name="demo"/><field name="license"/><field name="icon"/><field name="dependencies_id"/><field name="exclusion_ids"/><field name="to_buy"/></group></form></field>
+  </record>
+  <record id="view_ir_module_module_search" model="ir.ui.view">
+    <field name="name">Modules Search</field>
+    <field name="model">ir.module.module</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="shortdesc"/><field name="summary"/><field name="state"/><field name="application"/></search></field>
+  </record>
+  <record id="action_ir_module_module" model="ir.actions.act_window">
+    <field name="name">Modules</field>
+    <field name="res_model">ir.module.module</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- ir.module.category: module categories. -->
+  <record id="view_ir_module_category_list" model="ir.ui.view">
+    <field name="name">Module Categories List</field>
+    <field name="model">ir.module.category</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="parent_id"/><field name="sequence"/><field name="visible"/><field name="exclusive"/></list></field>
+  </record>
+  <record id="view_ir_module_category_form" model="ir.ui.view">
+    <field name="name">Module Categories Form</field>
+    <field name="model">ir.module.category</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="parent_id"/><field name="sequence"/><field name="visible"/><field name="exclusive"/><field name="description"/><field name="xml_id"/></group></form></field>
+  </record>
+  <record id="view_ir_module_category_search" model="ir.ui.view">
+    <field name="name">Module Categories Search</field>
+    <field name="model">ir.module.category</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="parent_id"/><field name="visible"/></search></field>
+  </record>
+  <record id="action_ir_module_category" model="ir.actions.act_window">
+    <field name="name">Module Categories</field>
+    <field name="res_model">ir.module.category</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- ir.module.module.dependency: module dependencies. -->
+  <record id="view_ir_module_dependency_list" model="ir.ui.view">
+    <field name="name">Module Dependencies List</field>
+    <field name="model">ir.module.module.dependency</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="module_id"/><field name="depend_id"/><field name="state"/><field name="auto_install_required"/></list></field>
+  </record>
+  <record id="view_ir_module_dependency_form" model="ir.ui.view">
+    <field name="name">Module Dependencies Form</field>
+    <field name="model">ir.module.module.dependency</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="module_id"/><field name="depend_id"/><field name="state"/><field name="auto_install_required"/></group></form></field>
+  </record>
+  <record id="action_ir_module_dependency" model="ir.actions.act_window">
+    <field name="name">Module Dependencies</field>
+    <field name="res_model">ir.module.module.dependency</field>
+    <field name="view_mode">list,form</field>
+  </record>
+
+  <!-- ir.module.module.exclusion: module exclusions. -->
+  <record id="view_ir_module_exclusion_list" model="ir.ui.view">
+    <field name="name">Module Exclusions List</field>
+    <field name="model">ir.module.module.exclusion</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="module_id"/><field name="exclusion_id"/><field name="state"/><field name="auto_install_required"/></list></field>
+  </record>
+  <record id="view_ir_module_exclusion_form" model="ir.ui.view">
+    <field name="name">Module Exclusions Form</field>
+    <field name="model">ir.module.module.exclusion</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="module_id"/><field name="exclusion_id"/><field name="state"/><field name="auto_install_required"/></group></form></field>
+  </record>
+  <record id="action_ir_module_exclusion" model="ir.actions.act_window">
+    <field name="name">Module Exclusions</field>
+    <field name="res_model">ir.module.module.exclusion</field>
+    <field name="view_mode">list,form</field>
+  </record>
+
+  <!-- ir.ui.view: views. -->
+  <record id="view_ir_ui_view_list" model="ir.ui.view">
+    <field name="name">Views List</field>
+    <field name="model">ir.ui.view</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="model"/><field name="type"/><field name="mode"/><field name="key"/><field name="priority"/><field name="active"/><field name="inherit_id"/></list></field>
+  </record>
+  <record id="view_ir_ui_view_form" model="ir.ui.view">
+    <field name="name">Views Form</field>
+    <field name="model">ir.ui.view</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="model"/><field name="type"/><field name="mode"/><field name="key"/><field name="priority"/><field name="active"/><field name="postprocess"/><field name="inherit_id"/><field name="arch_fs"/><field name="arch_db"/></group></form></field>
+  </record>
+  <record id="view_ir_ui_view_search" model="ir.ui.view">
+    <field name="name">Views Search</field>
+    <field name="model">ir.ui.view</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="model"/><field name="type"/><field name="mode"/><field name="key"/></search></field>
+  </record>
+  <record id="action_ir_ui_view" model="ir.actions.act_window">
+    <field name="name">Views</field>
+    <field name="res_model">ir.ui.view</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- ir.ui.menu: menus. -->
+  <record id="view_ir_ui_menu_list" model="ir.ui.view">
+    <field name="name">Menus List</field>
+    <field name="model">ir.ui.menu</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="parent_id"/><field name="sequence"/><field name="action"/><field name="active"/><field name="web_icon"/></list></field>
+  </record>
+  <record id="view_ir_ui_menu_form" model="ir.ui.view">
+    <field name="name">Menus Form</field>
+    <field name="model">ir.ui.menu</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="parent_id"/><field name="sequence"/><field name="action"/><field name="active"/><field name="web_icon"/></group></form></field>
+  </record>
+  <record id="view_ir_ui_menu_search" model="ir.ui.view">
+    <field name="name">Menus Search</field>
+    <field name="model">ir.ui.menu</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="parent_id"/><field name="sequence"/></search></field>
+  </record>
+  <record id="action_ir_ui_menu" model="ir.actions.act_window">
+    <field name="name">Menus</field>
+    <field name="res_model">ir.ui.menu</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- ir.actions.actions: base actions. -->
+  <record id="view_ir_actions_actions_list" model="ir.ui.view">
+    <field name="name">Actions List</field>
+    <field name="model">ir.actions.actions</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="type"/><field name="path"/><field name="icon"/><field name="binding_type"/></list></field>
+  </record>
+  <record id="view_ir_actions_actions_form" model="ir.ui.view">
+    <field name="name">Actions Form</field>
+    <field name="model">ir.actions.actions</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="type"/><field name="path"/><field name="icon"/><field name="help"/><field name="binding_model_id"/><field name="binding_type"/><field name="binding_view_types"/></group></form></field>
+  </record>
+  <record id="view_ir_actions_actions_search" model="ir.ui.view">
+    <field name="name">Actions Search</field>
+    <field name="model">ir.actions.actions</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="type"/></search></field>
+  </record>
+  <record id="action_ir_actions_actions" model="ir.actions.act_window">
+    <field name="name">Actions</field>
+    <field name="res_model">ir.actions.actions</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- ir.actions.act_window: window actions. -->
+  <record id="view_ir_actions_act_window_list" model="ir.ui.view">
+    <field name="name">Window Actions List</field>
+    <field name="model">ir.actions.act_window</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="res_model"/><field name="view_mode"/><field name="target"/><field name="usage"/><field name="context"/></list></field>
+  </record>
+  <record id="view_ir_actions_act_window_form" model="ir.ui.view">
+    <field name="name">Window Actions Form</field>
+    <field name="model">ir.actions.act_window</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="res_model"/><field name="view_mode"/><field name="mobile_view_mode"/><field name="view_id"/><field name="search_view_id"/><field name="domain"/><field name="context"/><field name="target"/><field name="res_id"/><field name="limit"/><field name="usage"/><field name="filter"/><field name="cache"/><field name="binding_model_id"/><field name="binding_type"/></group></form></field>
+  </record>
+  <record id="view_ir_actions_act_window_search" model="ir.ui.view">
+    <field name="name">Window Actions Search</field>
+    <field name="model">ir.actions.act_window</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="res_model"/><field name="view_mode"/><field name="target"/><field name="usage"/></search></field>
+  </record>
+  <record id="action_ir_actions_act_window" model="ir.actions.act_window">
+    <field name="name">Window Actions</field>
+    <field name="res_model">ir.actions.act_window</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- ir.actions.act_window.view: window action views. -->
+  <record id="view_ir_actions_act_window_view_list" model="ir.ui.view">
+    <field name="name">Window Action Views List</field>
+    <field name="model">ir.actions.act_window.view</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="act_window_id"/><field name="view_mode"/><field name="view_id"/><field name="sequence"/><field name="multi"/></list></field>
+  </record>
+  <record id="view_ir_actions_act_window_view_form" model="ir.ui.view">
+    <field name="name">Window Action Views Form</field>
+    <field name="model">ir.actions.act_window.view</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="act_window_id"/><field name="view_mode"/><field name="view_id"/><field name="sequence"/><field name="multi"/></group></form></field>
+  </record>
+  <record id="action_ir_actions_act_window_view" model="ir.actions.act_window">
+    <field name="name">Window Action Views</field>
+    <field name="res_model">ir.actions.act_window.view</field>
+    <field name="view_mode">list,form</field>
+  </record>
+
+  <!-- ir.actions.act_window_close: window close actions. -->
+  <record id="view_ir_actions_act_window_close_list" model="ir.ui.view">
+    <field name="name">Window Close Actions List</field>
+    <field name="model">ir.actions.act_window_close</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="type"/><field name="path"/><field name="binding_type"/></list></field>
+  </record>
+  <record id="view_ir_actions_act_window_close_form" model="ir.ui.view">
+    <field name="name">Window Close Actions Form</field>
+    <field name="model">ir.actions.act_window_close</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="type"/><field name="icon"/><field name="help"/><field name="binding_model_id"/><field name="binding_type"/><field name="binding_view_types"/></group></form></field>
+  </record>
+  <record id="view_ir_actions_act_window_close_search" model="ir.ui.view">
+    <field name="name">Window Close Actions Search</field>
+    <field name="model">ir.actions.act_window_close</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="type"/></search></field>
+  </record>
+  <record id="action_ir_actions_act_window_close" model="ir.actions.act_window">
+    <field name="name">Window Close Actions</field>
+    <field name="res_model">ir.actions.act_window_close</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- ir.actions.act_url: URL actions. -->
+  <record id="view_ir_actions_act_url_list" model="ir.ui.view">
+    <field name="name">URL Actions List</field>
+    <field name="model">ir.actions.act_url</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="url"/><field name="target"/><field name="type"/></list></field>
+  </record>
+  <record id="view_ir_actions_act_url_form" model="ir.ui.view">
+    <field name="name">URL Actions Form</field>
+    <field name="model">ir.actions.act_url</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="url"/><field name="target"/><field name="icon"/><field name="binding_model_id"/><field name="binding_type"/><field name="binding_view_types"/></group></form></field>
+  </record>
+  <record id="view_ir_actions_act_url_search" model="ir.ui.view">
+    <field name="name">URL Actions Search</field>
+    <field name="model">ir.actions.act_url</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="url"/><field name="target"/></search></field>
+  </record>
+  <record id="action_ir_actions_act_url" model="ir.actions.act_window">
+    <field name="name">URL Actions</field>
+    <field name="res_model">ir.actions.act_url</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- ir.actions.client: client actions. -->
+  <record id="view_ir_actions_client_list" model="ir.ui.view">
+    <field name="name">Client Actions List</field>
+    <field name="model">ir.actions.client</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="tag"/><field name="target"/><field name="res_model"/><field name="type"/></list></field>
+  </record>
+  <record id="view_ir_actions_client_form" model="ir.ui.view">
+    <field name="name">Client Actions Form</field>
+    <field name="model">ir.actions.client</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="tag"/><field name="target"/><field name="res_model"/><field name="context"/><field name="params"/><field name="icon"/><field name="binding_model_id"/><field name="binding_type"/><field name="binding_view_types"/></group></form></field>
+  </record>
+  <record id="view_ir_actions_client_search" model="ir.ui.view">
+    <field name="name">Client Actions Search</field>
+    <field name="model">ir.actions.client</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="tag"/><field name="target"/><field name="res_model"/></search></field>
+  </record>
+  <record id="action_ir_actions_client" model="ir.actions.act_window">
+    <field name="name">Client Actions</field>
+    <field name="res_model">ir.actions.client</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- ir.actions.server: server actions. -->
+  <record id="view_ir_actions_server_list" model="ir.ui.view">
+    <field name="name">Server Actions List</field>
+    <field name="model">ir.actions.server</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="model_id"/><field name="state"/><field name="sequence"/><field name="usage"/><field name="binding_model_id"/></list></field>
+  </record>
+  <record id="view_ir_actions_server_form" model="ir.ui.view">
+    <field name="name">Server Actions Form</field>
+    <field name="model">ir.actions.server</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="model_id"/><field name="model_name"/><field name="state"/><field name="sequence"/><field name="usage"/><field name="parent_id"/><field name="child_ids"/><field name="code"/><field name="code_lang"/><field name="method"/><field name="value"/><field name="icon"/><field name="help"/><field name="binding_model_id"/><field name="binding_type"/><field name="binding_view_types"/></group></form></field>
+  </record>
+  <record id="view_ir_actions_server_search" model="ir.ui.view">
+    <field name="name">Server Actions Search</field>
+    <field name="model">ir.actions.server</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="model_id"/><field name="state"/><field name="usage"/></search></field>
+  </record>
+  <record id="action_ir_actions_server" model="ir.actions.act_window">
+    <field name="name">Server Actions</field>
+    <field name="res_model">ir.actions.server</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- ir.actions.report: report actions. -->
+  <record id="view_ir_actions_report_list" model="ir.ui.view">
+    <field name="name">Report Actions List</field>
+    <field name="model">ir.actions.report</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="model"/><field name="report_name"/><field name="report_type"/><field name="paperformat_id"/><field name="attachment_use"/></list></field>
+  </record>
+  <record id="view_ir_actions_report_form" model="ir.ui.view">
+    <field name="name">Report Actions Form</field>
+    <field name="model">ir.actions.report</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="model"/><field name="report_name"/><field name="report_type"/><field name="print_report_name"/><field name="attachment"/><field name="attachment_use"/><field name="multi"/><field name="domain"/><field name="paperformat_id"/><field name="binding_type"/></group></form></field>
+  </record>
+  <record id="view_ir_actions_report_search" model="ir.ui.view">
+    <field name="name">Report Actions Search</field>
+    <field name="model">ir.actions.report</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="model"/><field name="report_type"/></search></field>
+  </record>
+  <record id="action_ir_actions_report" model="ir.actions.act_window">
+    <field name="name">Report Actions</field>
+    <field name="res_model">ir.actions.report</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- ir.actions.todo: action todo items. -->
+  <record id="view_ir_actions_todo_list" model="ir.ui.view">
+    <field name="name">To-Do Actions List</field>
+    <field name="model">ir.actions.todo</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="action"/><field name="sequence"/><field name="state"/></list></field>
+  </record>
+  <record id="view_ir_actions_todo_form" model="ir.ui.view">
+    <field name="name">To-Do Actions Form</field>
+    <field name="model">ir.actions.todo</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="action"/><field name="sequence"/><field name="state"/></group></form></field>
+  </record>
+  <record id="action_ir_actions_todo" model="ir.actions.act_window">
+    <field name="name">To-Do Actions</field>
+    <field name="res_model">ir.actions.todo</field>
+    <field name="view_mode">list,form</field>
+  </record>
+
+  <!-- System Settings root menu: top-level application in the launcher. -->
+  <record id="menu_system_settings" model="ir.ui.menu">
+    <field name="name">Settings</field>
+    <field name="web_icon">lucide:settings</field>
+    <field name="sequence">60</field>
+  </record>
+  <record id="menu_res_config_settings" model="ir.ui.menu">
+    <field name="name">General Settings</field>
+    <field name="parent_id" ref=".menu_system_settings"/>
+    <field name="action" ref=".action_res_config_settings"/>
+    <field name="sequence">10</field>
+  </record>
+  <record id="menu_ir_config_parameter" model="ir.ui.menu">
+    <field name="name">System Parameters</field>
+    <field name="parent_id" ref=".menu_system_settings"/>
+    <field name="action" ref=".action_ir_config_parameter"/>
+    <field name="sequence">20</field>
+  </record>
+  <record id="menu_ir_sequence" model="ir.ui.menu">
+    <field name="name">Sequences</field>
+    <field name="parent_id" ref=".menu_system_settings"/>
+    <field name="action" ref=".action_ir_sequence"/>
+    <field name="sequence">30</field>
+  </record>
+  <record id="menu_ir_sequence_date_range" model="ir.ui.menu">
+    <field name="name">Sequence Date Ranges</field>
+    <field name="parent_id" ref=".menu_system_settings"/>
+    <field name="action" ref=".action_ir_sequence_date_range"/>
+    <field name="sequence">40</field>
+  </record>
+  <record id="menu_ir_cron" model="ir.ui.menu">
+    <field name="name">Scheduled Actions</field>
+    <field name="parent_id" ref=".menu_system_settings"/>
+    <field name="action" ref=".action_ir_cron"/>
+    <field name="sequence">50</field>
+  </record>
+  <record id="menu_ir_attachment" model="ir.ui.menu">
+    <field name="name">Attachments</field>
+    <field name="parent_id" ref=".menu_system_settings"/>
+    <field name="action" ref=".action_ir_attachment"/>
+    <field name="sequence">60</field>
+  </record>
+  <record id="menu_ir_asset" model="ir.ui.menu">
+    <field name="name">Assets</field>
+    <field name="parent_id" ref=".menu_system_settings"/>
+    <field name="action" ref=".action_ir_asset"/>
+    <field name="sequence">70</field>
+  </record>
+  <record id="menu_report_paperformat" model="ir.ui.menu">
+    <field name="name">Paper Formats</field>
+    <field name="parent_id" ref=".menu_system_settings"/>
+    <field name="action" ref=".action_report_paperformat"/>
+    <field name="sequence">80</field>
+  </record>
+  <record id="menu_ir_mail_server" model="ir.ui.menu">
+    <field name="name">Mail Servers</field>
+    <field name="parent_id" ref=".menu_system_settings"/>
+    <field name="action" ref=".action_ir_mail_server"/>
+    <field name="sequence">90</field>
+  </record>
+  <record id="menu_fetchmail_server" model="ir.ui.menu">
+    <field name="name">Incoming Mail Servers</field>
+    <field name="parent_id" ref=".menu_system_settings"/>
+    <field name="action" ref=".action_fetchmail_server"/>
+    <field name="sequence">100</field>
+  </record>
+  <record id="menu_ir_neutralization_log" model="ir.ui.menu">
+    <field name="name">Neutralization Logs</field>
+    <field name="parent_id" ref=".menu_system_settings"/>
+    <field name="action" ref=".action_ir_neutralization_log"/>
+    <field name="sequence">110</field>
+  </record>
+  <record id="menu_settings_applications" model="ir.ui.menu">
+    <field name="name">Applications</field>
+    <field name="parent_id" ref=".menu_system_settings"/>
+    <field name="sequence">120</field>
+  </record>
+  <record id="menu_ir_module_module" model="ir.ui.menu">
+    <field name="name">Modules</field>
+    <field name="parent_id" ref=".menu_settings_applications"/>
+    <field name="action" ref=".action_ir_module_module"/>
+    <field name="sequence">10</field>
+  </record>
+  <record id="menu_ir_module_category" model="ir.ui.menu">
+    <field name="name">Module Categories</field>
+    <field name="parent_id" ref=".menu_settings_applications"/>
+    <field name="action" ref=".action_ir_module_category"/>
+    <field name="sequence">20</field>
+  </record>
+  <record id="menu_ir_module_dependency" model="ir.ui.menu">
+    <field name="name">Module Dependencies</field>
+    <field name="parent_id" ref=".menu_settings_applications"/>
+    <field name="action" ref=".action_ir_module_dependency"/>
+    <field name="sequence">30</field>
+  </record>
+  <record id="menu_ir_module_exclusion" model="ir.ui.menu">
+    <field name="name">Module Exclusions</field>
+    <field name="parent_id" ref=".menu_settings_applications"/>
+    <field name="action" ref=".action_ir_module_exclusion"/>
+    <field name="sequence">40</field>
+  </record>
+  <record id="menu_settings_technical" model="ir.ui.menu">
+    <field name="name">Technical</field>
+    <field name="parent_id" ref=".menu_system_settings"/>
+    <field name="sequence">130</field>
+  </record>
+  <record id="menu_ir_ui_view" model="ir.ui.menu">
+    <field name="name">Views</field>
+    <field name="parent_id" ref=".menu_settings_technical"/>
+    <field name="action" ref=".action_ir_ui_view"/>
+    <field name="sequence">10</field>
+  </record>
+  <record id="menu_ir_ui_menu" model="ir.ui.menu">
+    <field name="name">Menus</field>
+    <field name="parent_id" ref=".menu_settings_technical"/>
+    <field name="action" ref=".action_ir_ui_menu"/>
+    <field name="sequence">20</field>
+  </record>
+  <record id="menu_ir_actions_act_window" model="ir.ui.menu">
+    <field name="name">Window Actions</field>
+    <field name="parent_id" ref=".menu_settings_technical"/>
+    <field name="action" ref=".action_ir_actions_act_window"/>
+    <field name="sequence">30</field>
+  </record>
+  <record id="menu_ir_actions_act_window_view" model="ir.ui.menu">
+    <field name="name">Window Action Views</field>
+    <field name="parent_id" ref=".menu_settings_technical"/>
+    <field name="action" ref=".action_ir_actions_act_window_view"/>
+    <field name="sequence">40</field>
+  </record>
+  <record id="menu_ir_actions_act_window_close" model="ir.ui.menu">
+    <field name="name">Window Close Actions</field>
+    <field name="parent_id" ref=".menu_settings_technical"/>
+    <field name="action" ref=".action_ir_actions_act_window_close"/>
+    <field name="sequence">50</field>
+  </record>
+  <record id="menu_ir_actions_act_url" model="ir.ui.menu">
+    <field name="name">URL Actions</field>
+    <field name="parent_id" ref=".menu_settings_technical"/>
+    <field name="action" ref=".action_ir_actions_act_url"/>
+    <field name="sequence">60</field>
+  </record>
+  <record id="menu_ir_actions_client" model="ir.ui.menu">
+    <field name="name">Client Actions</field>
+    <field name="parent_id" ref=".menu_settings_technical"/>
+    <field name="action" ref=".action_ir_actions_client"/>
+    <field name="sequence">70</field>
+  </record>
+  <record id="menu_ir_actions_server" model="ir.ui.menu">
+    <field name="name">Server Actions</field>
+    <field name="parent_id" ref=".menu_settings_technical"/>
+    <field name="action" ref=".action_ir_actions_server"/>
+    <field name="sequence">80</field>
+  </record>
+  <record id="menu_ir_actions_report" model="ir.ui.menu">
+    <field name="name">Report Actions</field>
+    <field name="parent_id" ref=".menu_settings_technical"/>
+    <field name="action" ref=".action_ir_actions_report"/>
+    <field name="sequence">90</field>
+  </record>
+  <record id="menu_ir_actions_actions" model="ir.ui.menu">
+    <field name="name">Actions</field>
+    <field name="parent_id" ref=".menu_settings_technical"/>
+    <field name="action" ref=".action_ir_actions_actions"/>
+    <field name="sequence">100</field>
+  </record>
+  <record id="menu_ir_actions_todo" model="ir.ui.menu">
+    <field name="name">To-Do Actions</field>
+    <field name="parent_id" ref=".menu_settings_technical"/>
+    <field name="action" ref=".action_ir_actions_todo"/>
+    <field name="sequence">110</field>
+  </record>
+</odoo>
