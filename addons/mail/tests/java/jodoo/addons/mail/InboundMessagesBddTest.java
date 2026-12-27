@@ -1,4 +1,4 @@
-package jodoo.core.bdd;
+package jodoo.addons.mail;
 
 import jodoo.addons.mail.models.InboundMessageService;
 import jodoo.addons.mail.models.MailDefs;
@@ -35,7 +35,7 @@ import java.util.Set;
 
 import static jodoo.core.test.Assert.*;
 
-/** Gherkin BDD scenarios from features/inbound_messages.feature. */
+/** Gherkin BDD scenarios from addons/mail/tests/features/inbound_messages.feature. */
 public class InboundMessagesBddTest {
     private static final String TICKET = "doc.ticket";
     private RegistryManager mgr;

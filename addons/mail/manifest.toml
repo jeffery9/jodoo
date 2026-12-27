@@ -13,3 +13,6 @@ auto_install = false
 depends = ["base"]
 data = ["data/mail_models.xml"]
 code = ["jodoo.addons.mail.models.MailModels"]
+[tests]
+java = ["tests/java/jodoo/addons/mail/InboundMessagesBddTest.java", "tests/java/jodoo/addons/mail/MailThreadBddTest.java"]
+features = ["tests/features/inbound_messages.feature"]

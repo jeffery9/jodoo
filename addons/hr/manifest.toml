@@ -12,3 +12,6 @@ sequence = 230
 auto_install = false
 depends = ["base"]
 code = ["jodoo.addons.hr.models.HrModels"]
+[tests]
+java = ["tests/java/jodoo/addons/hr/HrOrgUnitBddTest.java"]
+features = ["tests/features/hr_org_units.feature"]

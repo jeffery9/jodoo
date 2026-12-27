@@ -1,9 +1,10 @@
-package jodoo.core.bdd;
+package jodoo.addons.mail;
 
 import jodoo.addons.mail.models.MailDefs;
 import jodoo.addons.mail.models.MailInboundRouter;
 import jodoo.addons.mail.models.MailService;
 import jodoo.addons.mail.models.MailTrackHook;
+import jodoo.core.bdd.BddSupport;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.ir.IrDefs;
 import jodoo.core.message.DeliveryReceipt;

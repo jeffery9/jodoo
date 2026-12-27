@@ -1,7 +1,8 @@
-package jodoo.core.bdd;
+package jodoo.addons.hr;
 
 import jodoo.addons.hr.models.HrDefs;
 import jodoo.addons.hr.models.HrOrgService;
+import jodoo.core.bdd.BddSupport;
 import jodoo.core.expr.Values;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.meta.MetaAdmin;
@@ -31,7 +32,7 @@ import java.util.LinkedHashSet;
 
 import static jodoo.core.test.Assert.*;
 
-/** Gherkin BDD scenarios from features/hr_org_units.feature. */
+/** Gherkin BDD scenarios from addons/hr/tests/features/hr_org_units.feature. */
 public class HrOrgUnitBddTest {
     private RegistryManager mgr;
     private Store store;

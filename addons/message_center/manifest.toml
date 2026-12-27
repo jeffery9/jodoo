@@ -12,3 +12,6 @@ sequence = 240
 auto_install = false
 depends = ["base", "mail", "hr"]
 code = ["jodoo.addons.message_center.models.MessageCenterModels"]
+[tests]
+java = ["tests/java/jodoo/addons/message_center/InboundMessageCenterBddTest.java"]
+features = ["tests/features/inbound_message_center.feature"]

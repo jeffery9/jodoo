@@ -1,4 +1,4 @@
-package jodoo.core.bdd;
+package jodoo.addons.document;
 
 import jodoo.addons.document.models.DocumentAccessService;
 import jodoo.addons.document.models.DocumentAuditService;
@@ -7,6 +7,7 @@ import jodoo.addons.document.models.DocumentService;
 import jodoo.addons.document.models.DocumentWorkflowService;
 import jodoo.addons.hr.models.HrDefs;
 import jodoo.addons.hr.models.HrOrgService;
+import jodoo.core.bdd.BddSupport;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.ir.AttachmentService;
 import jodoo.core.ir.AttachmentServing;
@@ -35,7 +36,7 @@ import java.util.Set;
 
 import static jodoo.core.test.Assert.*;
 
-/** Gherkin BDD scenarios from features/document_workflow.feature. */
+/** Gherkin BDD scenarios from addons/document/tests/features/document_workflow.feature. */
 public class DocumentWorkflowBddTest {
     private RegistryManager mgr;
     private Store store;

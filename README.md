@@ -9,7 +9,7 @@ Fundamental difference from Odoo: Odoo synthesizes a Python `class` via `MetaMod
 - **No model class generation**: no ClassLoader, no bytecode generation, no per-model DDL; a model change only composes and atomically publishes a new `Registry` generation.
 - **Generation isolation**: an `Env` is pinned to a single `Registry` generation; `RegistryManager` publishes new generations through an `AtomicReference<Registry>`, and in-flight `Env` instances continue to execute against the old view.
 - **Zero third-party dependencies**: only `java.*` and `com.sun.net.httpserver`; the test framework is also implemented with native JDK facilities.
-- **Separation of specification and verification**: `features/*.feature` are pure Gherkin behavioral specifications (neither parsed nor executed); verification is performed exclusively by `TestRunner` executing Java test cases.
+- **Separation of specification and verification**: `features/*.feature` and addon-owned `addons/<name>/tests/features/*.feature` are pure Gherkin behavioral specifications (neither parsed nor executed); verification is performed exclusively by `TestRunner` executing Java test cases.
 
 ## 2. Quick Start
 
@@ -32,7 +32,7 @@ java -cp out:out-test jodoo.core.test.TestRunner
 ./run-js-tests.sh                                                # Executable browser SDK tests (node:test)
 ```
 
-Current baseline: **1017 PASS / 0 FAIL** Java cases plus **146 PASS / 0 FAIL** JavaScript tests (198 production source files under `src/`, 65 `.feature` specifications, 110 registered test classes). No `main` demonstration or self-check entry points are placed under `src/`; build-time WebAssembly generation lives in `host/WasmBuild.java`, and verification is unified through `./run-tests.sh` (`TestRunner` followed by `run-js-tests.sh`).
+Current baseline: **1018 PASS / 0 FAIL** Java cases plus **146 PASS / 0 FAIL** JavaScript tests (198 production source files under `src/`, 60 core + 5 addon-owned `.feature` specifications, 104 core registered test classes plus 7 addon-owned Java test classes). No `main` demonstration or self-check entry points are placed under `src/`; build-time WebAssembly generation lives in `host/WasmBuild.java`, and verification is unified through `./run-tests.sh` (`TestRunner` followed by `run-js-tests.sh`).
 
 ### Startup Entry Point
 
@@ -92,7 +92,8 @@ Startup settings can be loaded from a UTF-8 `.properties` file via `JodooConfig.
 | [docs/WEB-ADDON.md](./docs/WEB-ADDON.md) | Odoo-style `web` addon package (`addons/web`), backend web layer (`src/jodoo/core/web`), layered semantic SDK and component runtime, `apps/web-client` bridge and progressive shell surfaces, Odoo-style `define`/`patch` loader, classpath resources, webclient protocol, tabbed shell, and ACL integration |
 | [docs/TODO-ADDON.md](./docs/TODO-ADDON.md) | External `addons/` packages, Java-defined models, methods and HTTP controller routes, addon CRUD overrides, view object buttons, typed XML data with `ref`, browser asset serving, and the `todo.board` JavaScript component |
 | [AGENTS.md](./AGENTS.md) | Agent operating contract: class map, 36 core invariants, test plan, BDD/TDD loop, modularization boundaries |
-| `features/` | 65 Gherkin behavioral specifications (pure specifications) |
+| `features/` | 60 core Gherkin behavioral specifications (pure specifications); addon-owned specifications live under `addons/<name>/tests/features/` |
+| `addons/*/tests/` | Addon-owned Java/JS tests and feature specifications declared by `[tests]` in each addon `manifest.toml` (`java`, `js`, `features`) |
 | `addons/todo/` | External Odoo-style `todo` addon following the Odoo physical layout: `manifest.toml`, `README.rst`, `DESCRIPTION.rst`, `icons/icon.png`, `models/TodoModels.java`, `controllers/TodoControllers.java`, `actions/TodoServerActions.java`, `views/todo_views.xml` with object buttons, `data/todo_server_actions.xml`, `data/todo_demo.xml`, `security/`, `i18n/`, `static/description/index.html`, and `static/src/` JavaScript board component |
 | `addons/document/` | Odoo-style `document` addon depending on `hr`: documents, immutable versions, shares, access grants over hr organization units, review rounds, unit distributions, append-only audit and attachment links through `DocumentDefs`, `DocumentService`, `DocumentWorkflowService`, `DocumentAccessService`, `DocumentAuditService`, `DocumentModels` and `security/ir.model.access.csv` |
 | `addons/hr/` | Odoo-style `hr` addon: organization unit hierarchy, employees with the sole `res.users` bridge, assignment history and org business activities through `HrDefs`, `HrOrgService`, `HrModels` and `security/ir.model.access.csv` |

@@ -50,13 +50,14 @@ public class AddonTestsBddTest {
         AddonPackage.TestPaths paths = AddonPackage.tests("todo");
         eq(paths.java(), List.of("tests/java/jodoo/addons/todo/TodoAddonTest.java"));
         eq(paths.js(), List.of("tests/js/todo.test.js"));
+        eq(paths.features(), List.of());
         isTrue(AddonPackage.testAddons().contains("todo"), "todo must contribute tests");
         isTrue(AddonPackage.testAddons().equals(
                 AddonPackage.testAddons().stream().sorted().toList()),
                 "discovery order must be deterministic");
     }
 
-    @Test("Given a manifest declaring path traversal, absolute paths, symlink escapes or unknown extensions; when the test declarations are validated; then an IllegalArgumentException is raised and the registry generation is unchanged")
+    @Test("Given a manifest declaring path traversal, absolute paths, symlink escapes or unknown extensions for Java, JavaScript and feature test declarations; when the test declarations are validated; then an IllegalArgumentException is raised and the registry generation is unchanged")
     public void hostileTestDeclarationsFailClosed() throws Exception {
         long before = mgr.generation();
         List<Map.Entry<String, String>> hostile = List.of(
@@ -66,7 +67,11 @@ public class AddonTestsBddTest {
                 Map.entry("js", "tests/js/todo.test.png"),
                 Map.entry("java", "static/src/js/todo_board.js"),
                 Map.entry("java", "tests/java\\TodoAddonTest.java"),
-                Map.entry("js", "tests/js/../../etc/passwd"));
+                Map.entry("js", "tests/js/../../etc/passwd"),
+                Map.entry("features", "tests/features/../evil.feature"),
+                Map.entry("features", "tests/features/evil.txt"),
+                Map.entry("features", "static/evil.feature"),
+                Map.entry("features", "tests/features\\evil.feature"));
         for (Map.Entry<String, String> entry : hostile) {
             String manifest = "[tests]\n" + entry.getKey() + " = [\"" + entry.getValue() + "\"]\n";
             try {
@@ -91,6 +96,38 @@ public class AddonTestsBddTest {
             isTrue(!Files.exists(Path.of("out/addons/todo/" + path)),
                     "test source must not be copied into out/addons: " + path);
         }
+    }
+
+    @Test("Given addon packages declaring Java tests and BDD feature specifications; when test declarations are read through AddonPackage; then each declared Java test and feature file exists inside its addon package and the addon packages own their BDD features and tests outside the core test tree")
+    public void addonPackagesOwnDeclaredFeaturesAndTests() {
+        Map<String, List<String>> expectedFeatures = new LinkedHashMap<>();
+        expectedFeatures.put("document", List.of(
+                "tests/features/document_management.feature",
+                "tests/features/document_workflow.feature"));
+        expectedFeatures.put("hr", List.of("tests/features/hr_org_units.feature"));
+        expectedFeatures.put("mail", List.of("tests/features/inbound_messages.feature"));
+        expectedFeatures.put("message_center", List.of("tests/features/inbound_message_center.feature"));
+        for (Map.Entry<String, List<String>> entry : expectedFeatures.entrySet()) {
+            String addon = entry.getKey();
+            AddonPackage.TestPaths paths = AddonPackage.tests(addon);
+            eq(addon + " features", paths.features(), entry.getValue());
+            isFalse(paths.java().isEmpty(), addon + " must declare its Java tests");
+            for (String path : paths.features())
+                isTrue(Files.isRegularFile(Path.of("addons", addon, path)),
+                        "declared feature file must exist inside " + addon + ": " + path);
+            for (String path : paths.java())
+                isTrue(Files.isRegularFile(Path.of("addons", addon, path)),
+                        "declared Java test must exist inside " + addon + ": " + path);
+        }
+        for (String old : List.of("features/document_management.feature",
+                "features/document_workflow.feature", "features/hr_org_units.feature",
+                "features/inbound_messages.feature", "features/inbound_message_center.feature"))
+            isFalse(Files.exists(Path.of(old)), "addon feature must not remain in the core tree: " + old);
+        for (String moved : List.of("DocumentBddTest.java", "DocumentWorkflowBddTest.java",
+                "HrOrgUnitBddTest.java", "InboundMessagesBddTest.java", "MailThreadBddTest.java",
+                "InboundMessageCenterBddTest.java"))
+            isFalse(Files.exists(Path.of("test/jodoo/core/bdd", moved)),
+                    "addon test must not remain in the core tree: " + moved);
     }
 
     @Test("Given discovered addons with one installable=false manifest and one depending on a missing addon; when test addon names are resolved; then only installable addons with resolvable dependencies contribute tests")

@@ -8,9 +8,9 @@
 | :--- | :--- | :--- |
 | `AGENTS.md` | Operating contract | Project positioning, production class map, 36 core invariants, test plan, BDD/TDD loop, modularization boundaries |
 | `docs/` | Technical documentation set | In-depth explanations of implemented mechanisms, semantic comparison with Odoo, performance magnitudes, and optimization routes |
-| `features/*.feature` | Pure behavioral specifications | Observable behavior in Gherkin; neither parsed nor executed |
+| `features/*.feature`, `addons/*/tests/features/*.feature` | Pure behavioral specifications | Observable behavior in Gherkin; neither parsed nor executed; addon-owned features are declared in `[tests] features` |
 | `src/jodoo/core/` | Implementation | Pure JDK 17, zero-dependency runtime |
-| `test/jodoo/core/` | Verification | Zero-dependency JUnit-style framework plus 1:1 feature-split BDD cases and mirrored subsystem unit tests |
+| `test/jodoo/core/`, `addons/*/tests/java/` | Verification | Zero-dependency JUnit-style framework, 1:1 core feature-split BDD cases, mirrored subsystem unit tests, and addon-owned Java tests discovered through `[tests] java` |
 
 Relationship between the documentation set, code, and specifications: **documents explain "why it is designed this way and how it actually runs"; they neither replace the invariants in `AGENTS.md` nor substitute for `.feature` and Java test cases as acceptance evidence.**
 
@@ -45,7 +45,7 @@ None. All mechanism documents originally planned here are now written and regist
 1. **First contact**: `AGENTS.md` §1–§3 (verification entry point, class map, invariants) → §2 of this file (documentation index) → `docs/ARCHITECTURE.md`.
 2. **Runtime and method inheritance**: `docs/ARCHITECTURE.md` §1–§2, alongside `test/jodoo/core/test/InheritanceTest.java`, `MixinTest.java`, and `EvolutionTest.java`.
 3. **Performance and bottlenecks**: `docs/ARCHITECTURE.md` §3, alongside `MemoryStore.java`, `Env.java`, and `Query.java`.
-4. **Preparing a code change**: `AGENTS.md` §4.1 (BDD/TDD loop and commit gate) → `features/*.feature` → the corresponding `*BddTest`.
+4. **Preparing a code change**: `AGENTS.md` §4.1 (BDD/TDD loop and commit gate) → core `features/*.feature` or addon `addons/<name>/tests/features/*.feature` → the corresponding `*BddTest` (declared in the addon `manifest.toml` when addon-owned).
 5. **Evolution recommendations**: `docs/ROADMAP.md` §1 overview → §2–§7 categorized recommendations → §9 staged gates (all items are recommendations, not implemented capabilities).
 6. **Mechanism deep dive**: `docs/ORM-SEMANTICS.md` (runtime execution) → `docs/META-MODEL.md` (declarative evolution) → `docs/MODULE-LIFECYCLE.md` (module catalog) and `docs/IR-AND-RES.md` (IR and base `res.*`).
 7. **Server and background work**: `docs/SERVER-AND-WORKER.md` §2 (HTTP admission and drain) → §3 (durable job state machine and cron) → `features/server_worker.feature` and `ServerWorkerBddTest.java`.
@@ -66,7 +66,7 @@ None. All mechanism documents originally planned here are now written and regist
 3. **Terminology consistency**: use the glossary in `AGENTS.md` and `ARCHITECTURE.md` §0 (`ModelDef`, `Model`, `Registry`, `Env`, `Layer`, `Method`, `Call`, `Store`); explicitly distinguish "Odoo Python" from "jodoo" when comparing with Odoo.
 4. **Invariants first**: documents must not conflict with the 36 core invariants in `AGENTS.md` §3; known boundaries in §5 must be reported faithfully, and unimplemented capabilities must never be written as verified.
 5. **Position identification**: describe source state only as "consistent with the current implementation" plus file paths/line numbers; do not record HEAD commit hashes; historical traces are not rewritten in bulk when documents are updated.
-6. **Verification gate**: after any production code change, run `./run-tests.sh` and require all tests to pass; new behavior must first be written as scenarios in `features/*.feature`, then implemented as Java test cases through the TDD loop and registered in `TestSuite.CLASSES`.
+6. **Verification gate**: after any production code change, run `./run-tests.sh` and require all tests to pass; new behavior must first be written as scenarios in `features/*.feature` (or addon `addons/<name>/tests/features/*.feature`), then implemented as Java test cases through the TDD loop and registered in `TestSuite.CLASSES` or declared in the addon `manifest.toml` `[tests]`.
 
 ## 6. Verification Entry Point
 

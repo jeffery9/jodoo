@@ -1,4 +1,4 @@
-package jodoo.core.bdd;
+package jodoo.addons.document;
 
 import jodoo.addons.document.models.DocumentDefs;
 import jodoo.addons.document.models.DocumentService;
@@ -32,7 +32,7 @@ import java.util.Map;
 
 import static jodoo.core.test.Assert.*;
 
-/** Gherkin BDD scenarios from features/document_management.feature. */
+/** Gherkin BDD scenarios from addons/document/tests/features/document_management.feature. */
 public class DocumentBddTest {
     private RegistryManager mgr;
     private Store store;

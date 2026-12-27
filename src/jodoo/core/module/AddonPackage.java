@@ -332,12 +332,12 @@ public final class AddonPackage {
                 ? s.substring(1, s.length() - 1) : s;
     }
 
-    /** Ordered test source paths declared by one addon manifest, relative to the addon root. */
-    public record TestPaths(List<String> java, List<String> js) {}
+    /** Ordered test source and feature paths declared by one addon manifest, relative to the addon root. */
+    public record TestPaths(List<String> java, List<String> js, List<String> features) {}
 
-    /** Returns the declared Java and JavaScript test paths of one addon. */
+    /** Returns the declared Java, JavaScript and feature test paths of one addon. */
     public static TestPaths tests(String addon) {
-        if (!exists(addon)) return new TestPaths(List.of(), List.of());
+        if (!exists(addon)) return new TestPaths(List.of(), List.of(), List.of());
         return parseTestDeclarations(addon, text(addon, "manifest.toml"));
     }
 
@@ -348,25 +348,46 @@ public final class AddonPackage {
         Map<String, String> kv = parseToml(manifestText);
         List<String> java = new ArrayList<>();
         List<String> js = new ArrayList<>();
+        List<String> features = new ArrayList<>();
         for (Map.Entry<String, String> e : kv.entrySet()) {
             if (!e.getKey().startsWith("tests.")) continue;
             String kind = e.getKey().substring("tests.".length());
-            if (!kind.equals("java") && !kind.equals("js"))
+            if (!kind.equals("java") && !kind.equals("js") && !kind.equals("features"))
                 throw new IllegalArgumentException("unknown test declaration: " + kind);
             for (String raw : splitArray(e.getValue())) {
                 String path = unquote(raw);
                 if (path.isEmpty()) continue;
                 validateTestPath(addon, path, kind);
-                (kind.equals("java") ? java : js).add(path);
+                if (kind.equals("java")) java.add(path);
+                else if (kind.equals("js")) js.add(path);
+                else features.add(path);
             }
         }
-        return new TestPaths(List.copyOf(java), List.copyOf(js));
+        return new TestPaths(List.copyOf(java), List.copyOf(js), List.copyOf(features));
     }
 
     private static void validateTestPath(String addon, String path, String kind) {
-        String prefix = "java".equals(kind) ? "tests/java/" : "tests/js/";
-        String suffix = "java".equals(kind) ? ".java" : ".test.js";
-        String bodyRegex = "java".equals(kind) ? "[A-Za-z0-9_/]+" : "[A-Za-z0-9_./-]+";
+        String prefix;
+        String suffix;
+        String bodyRegex;
+        switch (kind) {
+            case "java" -> {
+                prefix = "tests/java/";
+                suffix = ".java";
+                bodyRegex = "[A-Za-z0-9_/]+";
+            }
+            case "js" -> {
+                prefix = "tests/js/";
+                suffix = ".test.js";
+                bodyRegex = "[A-Za-z0-9_./-]+";
+            }
+            case "features" -> {
+                prefix = "tests/features/";
+                suffix = ".feature";
+                bodyRegex = "[A-Za-z0-9_./-]+";
+            }
+            default -> throw new IllegalArgumentException("unknown test declaration: " + kind);
+        }
         if (path.startsWith("/") || path.contains("\\") || path.contains("..")
                 || path.contains("//") || path.length() > 200
                 || !path.startsWith(prefix) || !path.endsWith(suffix))

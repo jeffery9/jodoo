@@ -12,3 +12,6 @@ sequence = 220
 auto_install = false
 depends = ["base", "hr"]
 code = ["jodoo.addons.document.models.DocumentModels"]
+[tests]
+java = ["tests/java/jodoo/addons/document/DocumentBddTest.java", "tests/java/jodoo/addons/document/DocumentWorkflowBddTest.java"]
+features = ["tests/features/document_management.feature", "tests/features/document_workflow.feature"]

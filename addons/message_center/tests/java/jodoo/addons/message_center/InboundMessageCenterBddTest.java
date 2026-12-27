@@ -1,4 +1,4 @@
-package jodoo.core.bdd;
+package jodoo.addons.message_center;
 
 import jodoo.addons.hr.models.HrDefs;
 import jodoo.addons.hr.models.HrOrgService;
@@ -7,6 +7,7 @@ import jodoo.addons.mail.models.MailDefs;
 import jodoo.addons.mail.models.MailInboundRouter;
 import jodoo.addons.message_center.models.MessageCenterDefs;
 import jodoo.addons.message_center.models.MessageCenterService;
+import jodoo.core.bdd.BddSupport;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.integration.Neutralization;
 import jodoo.core.message.HttpGatewayChannel;
@@ -47,7 +48,7 @@ import java.util.Set;
 
 import static jodoo.core.test.Assert.*;
 
-/** Gherkin BDD scenarios from features/inbound_message_center.feature. */
+/** Gherkin BDD scenarios from addons/message_center/tests/features/inbound_message_center.feature. */
 public class InboundMessageCenterBddTest {
     private static final String TICKET = "doc.ticket";
 

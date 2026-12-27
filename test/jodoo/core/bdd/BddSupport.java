@@ -22,7 +22,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Shared runtime builders and record helpers for Gherkin BDD scenario tests. */
-final class BddSupport {
+public final class BddSupport {
     private BddSupport() {}
 
     static Fixtures.Runtime base() throws Exception { return Fixtures.base(); }
@@ -110,22 +110,22 @@ final class BddSupport {
         return ResAdmin.validateAndCreate(e, model, vals);
     }
 
-    static int resCurrency(Env e, String code, String symbol) throws Exception {
+    public static int resCurrency(Env e, String code, String symbol) throws Exception {
         return resCreate(e, ResDefs.RES_CURRENCY, Map.of("name", code, "symbol", symbol));
     }
 
-    static int resCompany(Env e, String name, int currency) throws Exception {
+    public static int resCompany(Env e, String name, int currency) throws Exception {
         return resCreate(e, ResDefs.RES_COMPANY, Map.of("name", name, "currency_id", currency));
     }
 
-    static int resGroup(Env e, String name, List<Integer> implied) throws Exception {
+    public static int resGroup(Env e, String name, List<Integer> implied) throws Exception {
         Map<String, Object> vals = new LinkedHashMap<>();
         vals.put("name", name);
         if (implied != null) vals.put("implied_ids", implied);
         return resCreate(e, ResDefs.RES_GROUPS, vals);
     }
 
-    static int resUser(Env e, String login, String name, int company, List<Integer> groups)
+    public static int resUser(Env e, String login, String name, int company, List<Integer> groups)
             throws Exception {
         Map<String, Object> vals = new LinkedHashMap<>();
         vals.put("login", login);
