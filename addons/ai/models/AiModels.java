@@ -1,5 +1,6 @@
 package jodoo.addons.ai.models;
 
+import jodoo.addons.ai.models.AiDefs;
 import jodoo.core.agent.AiProvider;
 import jodoo.core.agent.AiTool;
 import jodoo.core.agent.ModelProvider;

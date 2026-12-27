@@ -1,5 +1,6 @@
 package jodoo.addons.ai.models;
 
+import jodoo.addons.ai.models.AiDefs;
 import jodoo.core.meta.AiAgentSpec;
 import jodoo.core.meta.AiProviderConfig;
 import jodoo.core.meta.AiSkillSpec;
