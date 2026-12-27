@@ -13,7 +13,9 @@
   const REASONING = "ai.agent.reasoning";
   const AGENT = "ai.agent";
   const SKILL = "ai.agent.skill";
-  const AI_MODELS = [SESSION, RUN, MESSAGE, OBJECTIVE, DEAD_LETTER, REASONING, AGENT, SKILL];
+  const PROVIDER = "ai.provider";
+  const AI_MODELS = [SESSION, RUN, MESSAGE, OBJECTIVE, DEAD_LETTER, REASONING, AGENT, SKILL,
+    PROVIDER];
   const RECENT_SESSION_FIELDS = ["prompt", "state", "skill", "provider_name", "uid",
     "iteration_count", "tool_calls_used", "run_id", "started_at"];
   const RECENT_RUN_FIELDS = ["prompt", "state", "skill", "provider", "uid", "iterations",
@@ -26,6 +28,8 @@
   const RECENT_AGENT_FIELDS = ["name", "description", "message_kind", "domain", "model",
     "xmlid", "allowed_tools", "provider_name", "handoff_policy", "active"];
   const RECENT_SKILL_FIELDS = ["name", "description", "allowed_tools", "provider_name", "active"];
+  const RECENT_PROVIDER_FIELDS = ["name", "description", "url", "model", "timeout_millis",
+    "active"];
   const SESSION_BADGE_FIELDS = ["state", "skill", "provider_name"];
   const RUN_BADGE_FIELDS = ["state", "skill"];
   const TILES = [
@@ -36,7 +40,8 @@
     { model: DEAD_LETTER, label: "Dead Letters", mode: "list,form,search" },
     { model: REASONING, label: "Reasoning", mode: "list,form,search" },
     { model: AGENT, label: "Agents", mode: "list,form,search" },
-    { model: SKILL, label: "Skills", mode: "list,form,search" }
+    { model: SKILL, label: "Skills", mode: "list,form,search" },
+    { model: PROVIDER, label: "Providers", mode: "list,form,search" }
   ];
 
   function errorText(error) {
@@ -571,6 +576,7 @@
         deadLetters: [],
         agents: [],
         managedSkills: [],
+        providers: [],
         skills: [],
         skillsError: ""
       };
@@ -676,6 +682,9 @@
       const managedSkillsPromise = Promise.resolve()
         .then(() => dataset.searchRead(SKILL, [], RECENT_SKILL_FIELDS, "id desc", 8, 0))
         .then((result) => listOf(result)).catch(() => []);
+      const providersPromise = Promise.resolve()
+        .then(() => dataset.searchRead(PROVIDER, [], RECENT_PROVIDER_FIELDS, "id desc", 8, 0))
+        .then((result) => listOf(result)).catch(() => []);
       const sessionGroupsPromise = Promise.resolve()
         .then(() => typeof dataset.readGroup === "function"
           ? dataset.readGroup(SESSION, ["state"], [], ["__count"]) : { groups: [] })
@@ -695,7 +704,7 @@
         : Promise.resolve([null, null]);
       return Promise.all([
         countsPromise, sessionsPromise, runsPromise, objectivesPromise,
-        deadLettersPromise, agentsPromise, managedSkillsPromise,
+        deadLettersPromise, agentsPromise, managedSkillsPromise, providersPromise,
         sessionGroupsPromise, runGroupsPromise, skillsPromise, viewsPromise
       ])
         .then((results) => {
@@ -703,16 +712,16 @@
           const countValues = results[0] || [];
           const counts = {};
           models.forEach((model, index) => { counts[model] = countValues[index] || 0; });
-          const skillsResult = results[9];
+          const skillsResult = results[10];
           const skillsError = skillsResult && !Array.isArray(skillsResult)
             && skillsResult.__error ? String(skillsResult.__error) : "";
           const skills = Array.isArray(skillsResult) ? skillsResult : [];
-          const views = results[10] || [null, null];
+          const views = results[11] || [null, null];
           const sessionMeta = views[0] && views[0].fields ? views[0].fields : {};
           const runMeta = views[1] && views[1].fields ? views[1].fields : {};
           const nextFields = { session: sessionMeta, run: runMeta };
-          const sessionStates = this.stateCounts(SESSION, results[7], nextFields);
-          const runStates = this.stateCounts(RUN, results[8], nextFields);
+          const sessionStates = this.stateCounts(SESSION, results[8], nextFields);
+          const runStates = this.stateCounts(RUN, results[9], nextFields);
           this.setState({
             loading: false,
             error: "",
@@ -723,6 +732,7 @@
             deadLetters: results[4] || [],
             agents: results[5] || [],
             managedSkills: results[6] || [],
+            providers: results[7] || [],
             sessionStates: sessionStates,
             runStates: runStates,
             skills: skills,
@@ -848,6 +858,8 @@
         + '">Manage agents</button>'
         + '<button type="button" data-action="open-model" data-model="' + SKILL
         + '">Manage skills</button>'
+        + '<button type="button" data-action="open-model" data-model="' + PROVIDER
+        + '">Manage providers</button>'
         + '<button type="button" data-action="refresh">Refresh</button></div></header>'
         + error + loading
         + this.tilesHtml()
@@ -861,6 +873,8 @@
           ["description", "provider_name", "allowed_tools"])
         + this.sectionHtml("managedSkills", "Managed Skills", this.state.managedSkills, SKILL,
           "name", ["active"], ["description", "provider_name", "allowed_tools"])
+        + this.sectionHtml("providers", "Model Providers", this.state.providers, PROVIDER,
+          "name", ["active"], ["description", "url", "model", "timeout_millis"])
         + this.sectionHtml("sessions", "Recent Sessions", this.state.sessions, SESSION,
           "prompt", ["state", "skill"], ["provider_name", "iteration_count", "run_id"])
         + this.sectionHtml("runs", "Recent Runs", this.state.runs, RUN,

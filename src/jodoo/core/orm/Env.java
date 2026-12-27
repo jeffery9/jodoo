@@ -634,6 +634,7 @@ public final class Env implements Reader, CallContext {
                     if (f.equals("id")) continue;
                     FieldDef fd = m.fields.get(f);
                     if (fd == null || m.proxyOf(f) != null || fd.compute != null
+                            || fd.protectMode != null
                             || (fd.inverse != null && fd.comodel != null
                                 && (fd.type == FieldType.ONE2MANY || fd.type == FieldType.MANY2MANY))) {
                         plain = false;
@@ -1353,6 +1354,7 @@ public final class Env implements Reader, CallContext {
                 String f = allowedCols.get(c);
                 FieldDef fd = m.fields.get(f);
                 plain[c] = fd != null && m.proxyOf(f) == null && fd.compute == null
+                        && fd.protectMode == null
                         && !(fd.inverse != null && fd.comodel != null
                             && (fd.type == FieldType.ONE2MANY || fd.type == FieldType.MANY2MANY));
             }

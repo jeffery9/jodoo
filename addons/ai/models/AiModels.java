@@ -21,9 +21,9 @@ import java.util.Set;
  *
  * <p>Tools execute on the caller's Env and the provider factory only returns a
  * ModelProvider, so neither bypasses ACLs, transactions or the bounded agent
- * loop. Agent definitions and skills are stored as validated addon-owned
- * records, while the shipped partner skills remain generation-scoped
- * contributions.</p>
+ * loop. Agent definitions, skills and model provider settings are stored as
+ * validated addon-owned records, while the shipped partner skills and
+ * provider factory remain generation-scoped contributions.</p>
  */
 public final class AiModels implements AddonCode {
     @Override
@@ -47,7 +47,11 @@ public final class AiModels implements AddonCode {
                 new MethodSpec(AiDefs.AGENT_SKILL, "create",
                         AiConfigService::createSkill),
                 new MethodSpec(AiDefs.AGENT_SKILL, "write",
-                        AiConfigService::writeSkill));
+                        AiConfigService::writeSkill),
+                new MethodSpec(AiDefs.PROVIDER, "create",
+                        AiConfigService::createProvider),
+                new MethodSpec(AiDefs.PROVIDER, "write",
+                        AiConfigService::writeProvider));
     }
 
     @Override

@@ -35,6 +35,9 @@ public final class AgentSessionService {
     @FunctionalInterface
     public interface ProviderResolver {
         ModelProvider resolve(Env env, Session session);
+
+        /** Optional stable provider name to persist on the session; null keeps default resolution. */
+        default String providerName(Env env, Session session) { return null; }
     }
 
     public record Session(int id, Map<String, Object> row) {
@@ -168,9 +171,11 @@ public final class AgentSessionService {
         Session provisional = get(sys, sessionId);
         try {
             ModelProvider resolved = resolver.resolve(env, provisional);
-            if (resolved != null)
+            String providerName = resolved == null ? null
+                    : resolver.providerName(env, provisional);
+            if (providerName != null && !providerName.isBlank())
                 sys.write(AgentDefs.SESSION, List.of(sessionId),
-                        Map.of("provider_name", resolved.getClass().getSimpleName()));
+                        Map.of("provider_name", providerName));
         } catch (RuntimeException ignored) {
             // Resolver may be unavailable at creation; step resolves it when needed.
         }

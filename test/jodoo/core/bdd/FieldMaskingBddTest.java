@@ -154,8 +154,14 @@ public class FieldMaskingBddTest {
         isTrue(String.valueOf(stored.get("lookup")).startsWith("t1:vault-key:"));
 
         eq(root.read(VAULT, id, "token"), "4111-1111-1111-4242");
+        eq(root.read(VAULT, List.of(id), List.of("token")).get(0).get("token"),
+                "4111-1111-1111-4242");
+        eq(root.searchRead(VAULT, List.of(List.of("id", "=", id)),
+                List.of("token", "lookup")).get(0).get("token"), "4111-1111-1111-4242");
         Env restricted = new Env(mgr.current(), store, plainUid, new jodoo.core.ir.AclService());
         eq(restricted.read(VAULT, id, "token"), "41***42");
+        eq(restricted.searchRead(VAULT, List.of(List.of("id", "=", id)),
+                List.of("token")).get(0).get("token"), "41***42");
         eq(root.read(VAULT, id, "lookup"), String.valueOf(stored.get("lookup")));
         String token = String.valueOf(stored.get("lookup"));
         eq(MaskingService.tokenize("vault-key", "customer-42"), token);

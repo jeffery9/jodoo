@@ -165,6 +165,11 @@ public final class JodooServerMain {
             printCheck(config, manager);
             return;
         }
+        try {
+            AiProviderComposition.registerKey(null);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("cannot register AI provider masking key", e);
+        }
 
         String effectiveJdbcUrl = firstNonBlank(jdbcUrl, System.getenv("JODOO_JDBC_URL"));
         String effectiveJdbcUser = firstNonBlank(jdbcUser, System.getenv("JODOO_JDBC_USER"));

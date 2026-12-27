@@ -1,6 +1,7 @@
 package jodoo.addons.ai.models;
 
 import jodoo.core.meta.AiAgentSpec;
+import jodoo.core.meta.AiProviderConfig;
 import jodoo.core.meta.AiSkillSpec;
 import jodoo.core.meta.Call;
 import jodoo.core.orm.Env;
@@ -12,10 +13,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Validation and CRUD-layer hooks for {@code ai.agent} and
- * {@code ai.agent.skill}. Records are validated against the same
- * {@link AiSkillSpec} / {@link AiAgentSpec} contracts used by the generation
- * AI SPI, then delegated to the base ORM layer through {@link Call#superWith}.
+ * Validation and CRUD-layer hooks for {@code ai.agent}, {@code ai.agent.skill}
+ * and {@code ai.provider}. Records are validated against the same
+ * {@link AiSkillSpec} / {@link AiAgentSpec} / {@link AiProviderConfig}
+ * contracts used by the generation AI SPI, then delegated to the base ORM
+ * layer through {@link Call#superWith}.
  */
 public final class AiConfigService {
     private static final List<String> SKILL_FIELDS = List.of("name", "description",
@@ -23,6 +25,8 @@ public final class AiConfigService {
     private static final List<String> AGENT_FIELDS = List.of("name", "description",
             "message_kind", "domain", "model", "xmlid", "allowed_tools", "provider_name",
             "handoff_policy");
+    private static final List<String> PROVIDER_FIELDS = List.of("name", "description", "url",
+            "model", "timeout_millis");
 
     private AiConfigService() {}
 
@@ -61,6 +65,50 @@ public final class AiConfigService {
         return call.superWith(vals);
     }
 
+    public static Object createProvider(Call call, Object... args) throws Exception {
+        Env env = Env.of(call.env);
+        Map<String, Object> vals = normalizeProvider(call.vals());
+        validateProvider(env, vals, 0);
+        return call.superWith(vals);
+    }
+
+    public static Object writeProvider(Call call, Object... args) throws Exception {
+        Env env = Env.of(call.env);
+        Map<String, Object> vals = normalizeProvider(call.vals());
+        if (vals.isEmpty()) return call.invokeSuper(args);
+        for (int id : call.ids) {
+            Map<String, Object> row = merged(env, AiDefs.PROVIDER, id, vals, PROVIDER_FIELDS);
+            if (!vals.containsKey("access_token"))
+                row.put("access_token",
+                        env.sudo().read(AiDefs.PROVIDER, id, "access_token"));
+            validateProvider(env, row, id);
+        }
+        return call.superWith(vals);
+    }
+
+    /** Trims or defaults validated provider text fields before validation and persistence. */
+    private static Map<String, Object> normalizeProvider(Map<String, Object> vals) {
+        Map<String, Object> out = new LinkedHashMap<>(vals);
+        if (out.containsKey("description")) {
+            String description = str(out.get("description"));
+            if (description != null && description.isBlank()) out.put("description", null);
+        }
+        if (out.containsKey("url") && out.get("url") instanceof String url)
+            out.put("url", url.trim());
+        if (out.containsKey("model")) {
+            String model = out.get("model") == null ? null : String.valueOf(out.get("model")).trim();
+            out.put("model", model == null || model.isEmpty() ? "default" : model);
+        }
+        if (out.containsKey("access_token")) {
+            String token = out.get("access_token") == null ? null
+                    : String.valueOf(out.get("access_token")).trim();
+            out.put("access_token", token == null || token.isEmpty() ? null : token);
+        }
+        if (out.get("timeout_millis") != null)
+            out.put("timeout_millis", timeoutMillis(out.get("timeout_millis")));
+        return out;
+    }
+
     private static Map<String, Object> merged(Env env, String model, int id,
                                                Map<String, Object> vals, List<String> fields) {
         Map<String, Object> row = new LinkedHashMap<>();
@@ -90,6 +138,26 @@ public final class AiConfigService {
         if (env.reg.ai.role(spec.name()) != null)
             throw new IllegalArgumentException("AI agent already declared by an addon: " + spec.name());
         ensureUniqueName(env, AiDefs.AGENT, spec.name(), excludeId, "AI agent");
+    }
+
+    private static void validateProvider(Env env, Map<String, Object> row, int excludeId) {
+        AiProviderConfig config = new AiProviderConfig(str(row.get("name")),
+                str(row.get("description")), str(row.get("url")), str(row.get("model")),
+                str(row.get("access_token")), timeoutMillis(row.get("timeout_millis")));
+        if (env.reg.ai.provider(config.name()) != null)
+            throw new IllegalArgumentException(
+                    "AI provider already declared by an addon: " + config.name());
+        ensureUniqueName(env, AiDefs.PROVIDER, config.name(), excludeId, "AI provider");
+    }
+
+    private static int timeoutMillis(Object raw) {
+        if (raw == null) return AiProviderConfig.DEFAULT_TIMEOUT_MILLIS;
+        if (raw instanceof Number number) return number.intValue();
+        try {
+            return Integer.parseInt(String.valueOf(raw).trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("invalid AI provider timeoutMillis");
+        }
     }
 
     private static void ensureUniqueName(Env env, String model, String name, int excludeId,

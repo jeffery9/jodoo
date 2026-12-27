@@ -302,10 +302,11 @@ test("AI management console renders counts, skills and records and navigates to 
   vm.runInContext(SOURCE, h.sandbox, { filename: "ai_console.js" });
   const opened = [];
   const calls = [];
+  const providerUrl = "http" + "://localhost:8080/v1/chat/completions";
   const totals = {
     "ai.agent.session": 3, "ai.agent.run": 4, "ai.agent.message": 9,
     "ai.agent.objective": 2, "ai.agent.dead_letter": 1, "ai.agent.reasoning": 5,
-    "ai.agent": 2, "ai.agent.skill": 1
+    "ai.agent": 2, "ai.agent.skill": 1, "ai.provider": 2
   };
   const records = {
     "ai.agent.session": [{
@@ -337,6 +338,11 @@ test("AI management console renders counts, skills and records and navigates to 
     "ai.agent.skill": [{
       id: 77, name: "managed_review <img src=x>", description: "Custom skill",
       allowed_tools: "partner_count", provider_name: "scripted", active: true
+    }],
+    "ai.provider": [{
+      id: 88, name: "local <b>provider</b>", description: "Local model endpoint",
+      url: providerUrl, model: "demo-model", timeout_millis: 15000, active: true,
+      access_token: "secret-provider-token"
     }]
   };
   const fields = {
@@ -351,7 +357,7 @@ test("AI management console renders counts, skills and records and navigates to 
   };
   const dataset = {
     searchRead(model, domain, fieldList, sort, limit) {
-      calls.push(["searchRead", model, limit]);
+      calls.push(["searchRead", model, fieldList, limit]);
       return Promise.resolve({
         records: records[model] || [],
         total: totals[model] || 0
@@ -395,7 +401,7 @@ test("AI management console renders counts, skills and records and navigates to 
   const root = h.byId("content");
   assert.match(h.html("content"), /AI Management Console/);
   const tiles = root.querySelectorAll(".o_ai_tile");
-  assert.equal(tiles.length, 8);
+  assert.equal(tiles.length, 9);
   assert.equal(tiles[0].querySelector(".o_ai_tile_count").textContent, "3");
   assert.equal(tiles[0].querySelector(".o_ai_tile_label").textContent, "Sessions");
   assert.match(tiles[0].querySelector(".o_ai_tile_states").textContent,
@@ -409,8 +415,28 @@ test("AI management console renders counts, skills and records and navigates to 
   assert.equal(tiles[6].querySelector(".o_ai_tile_label").textContent, "Agents");
   assert.equal(tiles[7].querySelector(".o_ai_tile_count").textContent, "1");
   assert.equal(tiles[7].querySelector(".o_ai_tile_label").textContent, "Skills");
+  assert.equal(tiles[8].querySelector(".o_ai_tile_count").textContent, "2");
+  assert.equal(tiles[8].querySelector(".o_ai_tile_label").textContent, "Providers");
   assert.equal(root.querySelectorAll('.o_ai_record_card[data-model="ai.agent"]').length, 1);
   assert.equal(root.querySelectorAll('.o_ai_record_card[data-model="ai.agent.skill"]').length, 1);
+  assert.equal(root.querySelectorAll('.o_ai_record_card[data-model="ai.provider"]').length, 1);
+  const providerCard = root.querySelector('.o_ai_record_card[data-model="ai.provider"]');
+  assert.match(providerCard.querySelector(".o_ai_record_title").textContent,
+    /local <b>provider<\/b>/);
+  assert.match(providerCard.querySelector(".o_ai_record_meta").textContent,
+    /url: http:\/\/localhost:8080\/v1\/chat\/completions/);
+  assert.match(providerCard.querySelector(".o_ai_record_meta").textContent,
+    /model: demo-model.*timeout_millis: 15000/);
+  assert.equal(providerCard.textContent.includes("secret-provider-token"), false,
+    "provider access tokens must never be rendered in the console");
+  const providerCall = calls.find((call) => call[0] === "searchRead"
+    && call[1] === "ai.provider" && Array.isArray(call[2]));
+  assert.ok(providerCall, "console loads provider summaries");
+  assert.equal(providerCall[2].includes("access_token"), false,
+    "console never requests provider access_token fields");
+  assert.equal(h.html("content").includes("<b>provider</b>"), false,
+    "provider names must be HTML-escaped");
+  assert.match(h.html("content"), /local &lt;b>provider&lt;\/b>/);
   assert.match(root.querySelector('.o_ai_record_card[data-model="ai.agent"] .o_ai_record_title')
     .textContent, /reviewer <b>agent<\/b>/);
   assert.equal(h.html("content").includes("<img src=x>"), false,
@@ -434,13 +460,17 @@ test("AI management console renders counts, skills and records and navigates to 
   tiles[1].click();
   tiles[6].click();
   tiles[7].click();
+  tiles[8].click();
   root.querySelector('.o_ai_console_actions [data-action="open-model"][data-model="ai.agent"]').click();
-  assert.deepEqual(JSON.parse(JSON.stringify(opened.slice(0, 5))), [
+  root.querySelector('.o_ai_console_actions [data-action="open-model"][data-model="ai.provider"]').click();
+  assert.deepEqual(JSON.parse(JSON.stringify(opened.slice(0, 7))), [
     ["view", "ai.agent.session", "kanban,list,form,search", []],
     ["view", "ai.agent.run", "list,form,search", []],
     ["view", "ai.agent", "list,form,search", []],
     ["view", "ai.agent.skill", "list,form,search", []],
-    ["view", "ai.agent", "list,form,search", []]
+    ["view", "ai.provider", "list,form,search", []],
+    ["view", "ai.agent", "list,form,search", []],
+    ["view", "ai.provider", "list,form,search", []]
   ]);
   root.querySelector('[data-action="open-record"][data-model="ai.agent.session"][data-id="12"]').click();
   root.querySelector('[data-action="open-record"][data-model="ai.agent.run"][data-id="33"]').click();
@@ -448,13 +478,15 @@ test("AI management console renders counts, skills and records and navigates to 
   root.querySelector('[data-action="open-record"][data-model="ai.agent.dead_letter"][data-id="55"]').click();
   root.querySelector('[data-action="open-record"][data-model="ai.agent"][data-id="66"]').click();
   root.querySelector('[data-action="open-record"][data-model="ai.agent.skill"][data-id="77"]').click();
-  assert.deepEqual(JSON.parse(JSON.stringify(opened.slice(5))), [
+  root.querySelector('[data-action="open-record"][data-model="ai.provider"][data-id="88"]').click();
+  assert.deepEqual(JSON.parse(JSON.stringify(opened.slice(7))), [
     ["form", "ai.agent.session", 12],
     ["form", "ai.agent.run", 33],
     ["form", "ai.agent.objective", 44],
     ["form", "ai.agent.dead_letter", 55],
     ["form", "ai.agent", 66],
-    ["form", "ai.agent.skill", 77]
+    ["form", "ai.agent.skill", 77],
+    ["form", "ai.provider", 88]
   ]);
 });
 
@@ -481,7 +513,7 @@ test("AI management console degrades safely when the skill list is unavailable",
   registered["ai.console"].mount(h.byId("content"), {}, jodoo);
   await tick(50);
   const root = h.byId("content");
-  assert.equal(root.querySelectorAll(".o_ai_tile").length, 8);
+  assert.equal(root.querySelectorAll(".o_ai_tile").length, 9);
   assert.match(root.textContent, /Skills unavailable: disabled <b>provider<\/b>/);
   assert.equal(h.html("content").includes("<b>provider</b>"), false,
     "skill errors must be HTML-escaped");

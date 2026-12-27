@@ -4,11 +4,13 @@ import jodoo.core.config.ServerConfig;
 import jodoo.core.integration.Neutralization;
 import jodoo.core.meta.AiAgentSpec;
 import jodoo.core.meta.AiContributions;
+import jodoo.core.meta.AiProviderConfig;
 import jodoo.core.meta.AiProviderSpec;
 import jodoo.core.meta.Registry;
 import jodoo.core.orm.Env;
 
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -23,11 +25,9 @@ public final class AgentService {
                 config.aiApiKey(), config.aiTimeoutMillis());
     }
 
-    /** Resolves the provider published by the caller's pinned registry generation. */
+    /** Resolves the provider published by the caller's pinned generation or the first active stored provider. */
     public static ModelProvider provider(Env env, ServerConfig config) {
-        if (env == null) throw new IllegalArgumentException("env is required");
-        Neutralization.assertEgressAllowed(env, "ai.provider");
-        return provider(env.reg, config);
+        return provider(env, config, null);
     }
 
     /** Resolves the first addon provider of the generation, or falls back to the built-in one. */
@@ -35,11 +35,29 @@ public final class AgentService {
         return provider(reg, config, null);
     }
 
-    /** Resolves a named addon provider through the caller's Env egress gate. */
+    /**
+     * Resolves a named provider through the caller's Env egress gate: declared
+     * generation providers first, then active stored {@code ai.provider} records,
+     * and the built-in provider only when no provider name was requested.
+     */
     public static ModelProvider provider(Env env, ServerConfig config, String name) {
         if (env == null) throw new IllegalArgumentException("env is required");
         Neutralization.assertEgressAllowed(env, "ai.provider");
-        return provider(env.reg, config, name);
+        requireEnabled(config);
+        AiContributions ai = env.reg == null ? AiContributions.EMPTY : env.reg.ai;
+        if (name != null) {
+            if (ai.provider(name) != null) return provider(env.reg, config, name);
+            return storedProvider(AgentProviderService.require(env, name));
+        }
+        if (!ai.providers().isEmpty()) return provider(env.reg, config);
+        List<AiProviderConfig> stored = AgentProviderService.stored(env);
+        if (!stored.isEmpty()) return storedProvider(stored.get(0));
+        return provider(config);
+    }
+
+    private static ModelProvider storedProvider(AiProviderConfig config) {
+        return new OpenAiModelProvider(config.url(), config.model(), config.accessToken(),
+                config.timeoutMillis());
     }
 
     /**
@@ -106,8 +124,26 @@ public final class AgentService {
 
     /** R46: durable session service resolving the provider pinned on each session. */
     public static AgentSessionService sessionService(ServerConfig config) {
-        return new AgentSessionService((env, session) ->
-                provider(env.reg, config, session.providerName()));
+        return new AgentSessionService(new AgentSessionService.ProviderResolver() {
+            @Override
+            public ModelProvider resolve(Env env, AgentSessionService.Session session) {
+                return provider(env, config, session.providerName());
+            }
+
+            @Override
+            public String providerName(Env env, AgentSessionService.Session session) {
+                return selectedProviderName(env, session == null ? null : session.providerName());
+            }
+        });
+    }
+
+    /** Name persisted on a session for the provider selected by {@link #provider(Env, ServerConfig, String)}. */
+    private static String selectedProviderName(Env env, String requested) {
+        if (requested != null) return requested;
+        AiContributions ai = env.reg == null ? AiContributions.EMPTY : env.reg.ai;
+        if (!ai.providers().isEmpty()) return ai.providers().get(0).name();
+        List<AiProviderConfig> stored = AgentProviderService.stored(env);
+        return stored.isEmpty() ? null : stored.get(0).name();
     }
 
     /**

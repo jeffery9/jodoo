@@ -1,8 +1,8 @@
 name = "ai"
 version = "1.0"
-summary = "Agent runtime extensions: AI tools, model providers, agent and skill management, chatbox and console"
+summary = "Agent runtime extensions: AI tools, model providers, agent/skill/provider management, chatbox and console"
 short_desc = "AI"
-description = "Read-only partner count AI tool, deterministic scripted model provider, validated ai.agent and ai.agent.skill management records, addon-contributed agent skills, and the AI views, chatbox and management console for agents, skills, sessions, runs, messages, objectives, dead letters and reasoning records"
+description = "Read-only partner count AI tool, deterministic scripted model provider, validated ai.agent, ai.agent.skill and ai.provider management records (encrypted, masked access tokens), addon-contributed agent skills, and the AI views, chatbox and management console for agents, skills, providers, sessions, runs, messages, objectives, dead letters and reasoning records"
 author = "jodoo"
 license = "AGPL-3"
 category = "AI"
@@ -19,6 +19,6 @@ code = ["jodoo.addons.ai.models.AiModels"]
     "static/src/js/ai_console.js",
 ]
 [tests]
-java = ["tests/java/jodoo/addons/ai/AgentSkillBddTest.java", "tests/java/jodoo/addons/ai/AiConsoleBddTest.java", "tests/java/jodoo/addons/ai/AiAgentManagementBddTest.java"]
+java = ["tests/java/jodoo/addons/ai/AgentSkillBddTest.java", "tests/java/jodoo/addons/ai/AiConsoleBddTest.java", "tests/java/jodoo/addons/ai/AiAgentManagementBddTest.java", "tests/java/jodoo/addons/ai/AiProviderManagementBddTest.java"]
 js = ["tests/js/ai_console.test.js"]
-features = ["tests/features/agent_skills.feature", "tests/features/ai_console.feature", "tests/features/ai_agent_management.feature"]
+features = ["tests/features/agent_skills.feature", "tests/features/ai_console.feature", "tests/features/ai_agent_management.feature", "tests/features/ai_provider_management.feature"]

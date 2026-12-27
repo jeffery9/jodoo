@@ -7,18 +7,20 @@ import jodoo.core.meta.ModelDef;
 import java.util.List;
 
 /**
- * Odoo-style {@code ai} addon models for managing internal agent definitions
- * and reusable agent skills. Records are declarative configuration consumed by
- * the core agent runtime; all reads and writes go through the caller's Env.
+ * Odoo-style {@code ai} addon models for managing internal agents, reusable
+ * agent skills and model providers. Records are declarative configuration
+ * consumed by the core agent runtime; all reads and writes go through the
+ * caller's Env.
  */
 public final class AiDefs {
     public static final String AGENT = "ai.agent";
     public static final String AGENT_SKILL = "ai.agent.skill";
+    public static final String PROVIDER = "ai.provider";
 
     private AiDefs() {}
 
     public static List<ModelDef> defs() {
-        return List.of(agent(), agentSkill());
+        return List.of(agent(), agentSkill(), provider());
     }
 
     private static ModelDef agent() {
@@ -48,6 +50,21 @@ public final class AiDefs {
                 .field(FieldDef.of("instructions", FieldType.TEXT).required(true).build())
                 .field(FieldDef.of("allowed_tools", FieldType.TEXT).required(true).build())
                 .field(FieldDef.of("provider_name", FieldType.CHAR).build())
+                .field(FieldDef.of("active", FieldType.BOOLEAN).defaultValue(true).build())
+                .build();
+    }
+
+    private static ModelDef provider() {
+        return ModelDef.define("ai", PROVIDER)
+                .recName("name")
+                .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("description", FieldType.CHAR).build())
+                .field(FieldDef.of("url", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("model", FieldType.CHAR).defaultValue("default").build())
+                .field(FieldDef.of("access_token", FieldType.CHAR).mask("full")
+                        .protect("encrypt", "ai.provider.secret").build())
+                .field(FieldDef.of("timeout_millis", FieldType.INTEGER)
+                        .defaultValue(30_000).build())
                 .field(FieldDef.of("active", FieldType.BOOLEAN).defaultValue(true).build())
                 .build();
     }
