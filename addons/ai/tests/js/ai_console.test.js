@@ -30,6 +30,14 @@ test("ai addon declares views, client actions, assets and its own JavaScript tes
   assert.match(XML, /<field name="tag">ai\.chatbox<\/field>/);
   assert.match(XML, /<field name="web_icon">lucide:sparkles<\/field>/);
   assert.match(XML, /<record id="menu_ai" model="ir\.ui\.menu">/);
+  assert.match(XML, /<record id="view_ai_agent_list" model="ir\.ui\.view">/);
+  assert.match(XML, /<field name="model">ai\.agent<\/field>/);
+  assert.match(XML, /<record id="action_ai_agent" model="ir\.actions\.act_window">/);
+  assert.match(XML, /<field name="res_model">ai\.agent<\/field>/);
+  assert.match(XML, /<record id="menu_ai_agents" model="ir\.ui\.menu">/);
+  assert.match(XML, /<record id="view_ai_agent_skill_list" model="ir\.ui\.view">/);
+  assert.match(XML, /<field name="res_model">ai\.agent\.skill<\/field>/);
+  assert.match(XML, /<record id="menu_ai_skills" model="ir\.ui\.menu">/);
   assert.match(SOURCE, /sdk\.registry\.category\("views"\)\.add\("ai_session_board"/);
   assert.match(SOURCE, /jodooComponents\.register\("ai\.console"/);
   assert.match(SOURCE, /jodooComponents\.register\("ai\.chatbox"/);
@@ -296,7 +304,8 @@ test("AI management console renders counts, skills and records and navigates to 
   const calls = [];
   const totals = {
     "ai.agent.session": 3, "ai.agent.run": 4, "ai.agent.message": 9,
-    "ai.agent.objective": 2, "ai.agent.dead_letter": 1, "ai.agent.reasoning": 5
+    "ai.agent.objective": 2, "ai.agent.dead_letter": 1, "ai.agent.reasoning": 5,
+    "ai.agent": 2, "ai.agent.skill": 1
   };
   const records = {
     "ai.agent.session": [{
@@ -318,7 +327,17 @@ test("AI management console renders counts, skills and records and navigates to 
       sender: "alice@example.com", reason: "timeout", generation: 3
     }],
     "ai.agent.message": [],
-    "ai.agent.reasoning": []
+    "ai.agent.reasoning": [],
+    "ai.agent": [{
+      id: 66, name: "reviewer <b>agent</b>", description: "Reviews partners",
+      message_kind: "task", domain: "sales", model: "res.partner", xmlid: "",
+      allowed_tools: "partner_count, search_read", provider_name: "scripted",
+      handoff_policy: "human", active: true
+    }],
+    "ai.agent.skill": [{
+      id: 77, name: "managed_review <img src=x>", description: "Custom skill",
+      allowed_tools: "partner_count", provider_name: "scripted", active: true
+    }]
   };
   const fields = {
     "ai.agent.session": {
@@ -376,7 +395,7 @@ test("AI management console renders counts, skills and records and navigates to 
   const root = h.byId("content");
   assert.match(h.html("content"), /AI Management Console/);
   const tiles = root.querySelectorAll(".o_ai_tile");
-  assert.equal(tiles.length, 6);
+  assert.equal(tiles.length, 8);
   assert.equal(tiles[0].querySelector(".o_ai_tile_count").textContent, "3");
   assert.equal(tiles[0].querySelector(".o_ai_tile_label").textContent, "Sessions");
   assert.match(tiles[0].querySelector(".o_ai_tile_states").textContent,
@@ -386,6 +405,17 @@ test("AI management console renders counts, skills and records and navigates to 
   assert.equal(tiles[3].querySelector(".o_ai_tile_count").textContent, "2");
   assert.equal(tiles[4].querySelector(".o_ai_tile_count").textContent, "1");
   assert.equal(tiles[5].querySelector(".o_ai_tile_count").textContent, "5");
+  assert.equal(tiles[6].querySelector(".o_ai_tile_count").textContent, "2");
+  assert.equal(tiles[6].querySelector(".o_ai_tile_label").textContent, "Agents");
+  assert.equal(tiles[7].querySelector(".o_ai_tile_count").textContent, "1");
+  assert.equal(tiles[7].querySelector(".o_ai_tile_label").textContent, "Skills");
+  assert.equal(root.querySelectorAll('.o_ai_record_card[data-model="ai.agent"]').length, 1);
+  assert.equal(root.querySelectorAll('.o_ai_record_card[data-model="ai.agent.skill"]').length, 1);
+  assert.match(root.querySelector('.o_ai_record_card[data-model="ai.agent"] .o_ai_record_title')
+    .textContent, /reviewer <b>agent<\/b>/);
+  assert.equal(h.html("content").includes("<img src=x>"), false,
+    "managed skill names must be HTML-escaped");
+  assert.match(h.html("content"), /managed_review &lt;img src=x>/);
   const skillCards = root.querySelectorAll(".o_ai_skill_card");
   assert.equal(skillCards.length, 2);
   assert.equal(skillCards[0].querySelector("h4").textContent, "partner_review");
@@ -402,19 +432,29 @@ test("AI management console renders counts, skills and records and navigates to 
 
   tiles[0].click();
   tiles[1].click();
-  assert.deepEqual(JSON.parse(JSON.stringify(opened.slice(0, 2))), [
+  tiles[6].click();
+  tiles[7].click();
+  root.querySelector('.o_ai_console_actions [data-action="open-model"][data-model="ai.agent"]').click();
+  assert.deepEqual(JSON.parse(JSON.stringify(opened.slice(0, 5))), [
     ["view", "ai.agent.session", "kanban,list,form,search", []],
-    ["view", "ai.agent.run", "list,form,search", []]
+    ["view", "ai.agent.run", "list,form,search", []],
+    ["view", "ai.agent", "list,form,search", []],
+    ["view", "ai.agent.skill", "list,form,search", []],
+    ["view", "ai.agent", "list,form,search", []]
   ]);
   root.querySelector('[data-action="open-record"][data-model="ai.agent.session"][data-id="12"]').click();
   root.querySelector('[data-action="open-record"][data-model="ai.agent.run"][data-id="33"]').click();
   root.querySelector('[data-action="open-record"][data-model="ai.agent.objective"][data-id="44"]').click();
   root.querySelector('[data-action="open-record"][data-model="ai.agent.dead_letter"][data-id="55"]').click();
-  assert.deepEqual(JSON.parse(JSON.stringify(opened.slice(2))), [
+  root.querySelector('[data-action="open-record"][data-model="ai.agent"][data-id="66"]').click();
+  root.querySelector('[data-action="open-record"][data-model="ai.agent.skill"][data-id="77"]').click();
+  assert.deepEqual(JSON.parse(JSON.stringify(opened.slice(5))), [
     ["form", "ai.agent.session", 12],
     ["form", "ai.agent.run", 33],
     ["form", "ai.agent.objective", 44],
-    ["form", "ai.agent.dead_letter", 55]
+    ["form", "ai.agent.dead_letter", 55],
+    ["form", "ai.agent", 66],
+    ["form", "ai.agent.skill", 77]
   ]);
 });
 
@@ -441,7 +481,7 @@ test("AI management console degrades safely when the skill list is unavailable",
   registered["ai.console"].mount(h.byId("content"), {}, jodoo);
   await tick(50);
   const root = h.byId("content");
-  assert.equal(root.querySelectorAll(".o_ai_tile").length, 6);
+  assert.equal(root.querySelectorAll(".o_ai_tile").length, 8);
   assert.match(root.textContent, /Skills unavailable: disabled <b>provider<\/b>/);
   assert.equal(h.html("content").includes("<b>provider</b>"), false,
     "skill errors must be HTML-escaped");

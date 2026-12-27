@@ -9,6 +9,7 @@ import jodoo.core.meta.AiToolSpec;
 import jodoo.core.module.AddonCode;
 import jodoo.core.orm.Query;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -18,14 +19,36 @@ import java.util.Set;
  * generation-scoped AI SPI. Declared under {@code code} in manifest.toml and
  * published by the ordinary ModuleManager lifecycle.
  *
- * <p>No model declarations are needed: tools execute on the caller's Env and the
- * provider factory only returns a ModelProvider, so neither bypasses ACLs,
- * transactions or the bounded agent loop. Agent skills bundle bounded
- * instructions with an explicit tool allowlist and optional named provider.</p>
+ * <p>Tools execute on the caller's Env and the provider factory only returns a
+ * ModelProvider, so neither bypasses ACLs, transactions or the bounded agent
+ * loop. Agent definitions and skills are stored as validated addon-owned
+ * records, while the shipped partner skills remain generation-scoped
+ * contributions.</p>
  */
 public final class AiModels implements AddonCode {
     @Override
     public String addon() { return "ai"; }
+
+    @Override
+    public List<ModelSpec> models() {
+        List<ModelSpec> out = new ArrayList<>();
+        for (jodoo.core.meta.ModelDef d : AiDefs.defs())
+            out.add(new ModelSpec(d.name, d.recName, List.copyOf(d.fields), d.abstractModel));
+        return out;
+    }
+
+    @Override
+    public List<MethodSpec> methods() {
+        return List.of(
+                new MethodSpec(AiDefs.AGENT, "create",
+                        AiConfigService::createAgent),
+                new MethodSpec(AiDefs.AGENT, "write",
+                        AiConfigService::writeAgent),
+                new MethodSpec(AiDefs.AGENT_SKILL, "create",
+                        AiConfigService::createSkill),
+                new MethodSpec(AiDefs.AGENT_SKILL, "write",
+                        AiConfigService::writeSkill));
+    }
 
     @Override
     public List<AiToolSpec> aiTools() {

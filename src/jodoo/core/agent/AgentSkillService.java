@@ -5,6 +5,7 @@ import jodoo.core.meta.AiSkillSpec;
 import jodoo.core.orm.Env;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,19 +14,33 @@ import java.util.Set;
 /**
  * Generation-scoped agent skill facade. A skill is an addon-contributed bundle of
  * bounded instructions, a non-empty tool allowlist and an optional named model
- * provider. Skills are pinned to the caller's immutable {@code Registry}, every
- * referenced tool is validated against the generation's {@link ToolRegistry}
- * before a run, and business tools still execute on the caller's {@code Env}
- * with the caller's ACL and transaction (no {@code sudo()}).
+ * provider, optionally backed by an active {@code ai.agent.skill} management
+ * record published by an installed addon. Skills are pinned to the caller's
+ * immutable {@code Registry} plus the installed addon models, every referenced
+ * tool is validated against the generation's {@link ToolRegistry} before a run,
+ * and business tools still execute on the caller's {@code Env} with the caller's
+ * ACL and transaction (no {@code sudo()}).
  */
 public final class AgentSkillService {
+    private static final String SKILL_MODEL = "ai.agent.skill";
+    private static final List<String> STORED_SKILL_FIELDS = List.of("name", "description",
+            "instructions", "allowed_tools", "provider_name");
+
     private AgentSkillService() {}
 
-    /** Safe deterministic skill descriptors for the caller's generation. */
+    /** Safe deterministic skill descriptors for the caller's generation and active stored skills. */
     public static List<Map<String, Object>> list(Env env) {
         requireEnv(env);
         List<Map<String, Object>> out = new ArrayList<>();
-        for (AiSkillSpec spec : env.reg.ai.skills()) out.add(descriptor(spec, false));
+        java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+        for (AiSkillSpec spec : env.reg.ai.skills()) {
+            if (!seen.add(spec.name())) continue;
+            out.add(descriptor(spec, false));
+        }
+        for (AiSkillSpec spec : storedSkills(env)) {
+            if (!seen.add(spec.name())) continue;
+            out.add(descriptor(spec, false));
+        }
         return List.copyOf(out);
     }
 
@@ -34,14 +49,16 @@ public final class AgentSkillService {
         return descriptor(require(env, name), true);
     }
 
-    /** Resolves a declared skill by exact name in the caller's pinned generation. */
+    /** Resolves a declared skill by exact name in the caller's pinned generation or active stored skills. */
     public static AiSkillSpec require(Env env, String name) {
         requireEnv(env);
         if (name == null || name.isBlank())
             throw new IllegalArgumentException("AI skill name is required");
         AiSkillSpec spec = env.reg.ai.skill(name);
-        if (spec == null) throw new IllegalArgumentException("unknown AI skill: " + name);
-        return spec;
+        if (spec != null) return spec;
+        for (AiSkillSpec stored : storedSkills(env))
+            if (stored.name().equals(name)) return stored;
+        throw new IllegalArgumentException("unknown AI skill: " + name);
     }
 
     /** Validates that every tool declared by a skill exists in the generation's tool registry. */
@@ -101,6 +118,48 @@ public final class AgentSkillService {
         if (spec.providerName() != null) out.put("provider", spec.providerName());
         if (includeInstructions) out.put("instructions", spec.instructions());
         return out;
+    }
+
+    private static List<AiSkillSpec> storedSkills(Env env) {
+        if (env == null || env.reg == null || env.reg.model(SKILL_MODEL) == null)
+            return List.of();
+        Env sys = env.sudo();
+        List<Integer> ids = new ArrayList<>
+                (sys.search(SKILL_MODEL, List.of(List.of("active", "=", true))));
+        ids.sort(Integer::compareTo);
+        List<AiSkillSpec> out = new ArrayList<>();
+        for (int id : ids) {
+            List<Map<String, Object>> rows = sys.read(SKILL_MODEL, List.of(id), STORED_SKILL_FIELDS);
+            if (rows.isEmpty()) continue;
+            try {
+                Map<String, Object> row = rows.get(0);
+                out.add(new AiSkillSpec(str(row.get("name")), str(row.get("description")),
+                        str(row.get("instructions")), parseTools(row.get("allowed_tools")),
+                        str(row.get("provider_name"))));
+            } catch (RuntimeException ignored) {
+                // Malformed stored skills fail closed: omitted from listing and lookup.
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    private static List<String> parseTools(Object raw) {
+        List<String> out = new ArrayList<>();
+        if (raw instanceof Collection<?> values) {
+            for (Object value : values)
+                if (value != null) out.add(String.valueOf(value).trim());
+            return out;
+        }
+        if (raw == null) return out;
+        for (String part : String.valueOf(raw).split("[,\\r\\n]+")) {
+            String tool = part.trim();
+            if (!tool.isEmpty()) out.add(tool);
+        }
+        return out;
+    }
+
+    private static String str(Object raw) {
+        return raw == null ? null : String.valueOf(raw);
     }
 
     private static void requireEnv(Env env) {

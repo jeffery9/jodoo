@@ -66,7 +66,7 @@ public final class AgentMessageRouter implements MessageService.InboundRouter {
         if (alreadyRouted(env, envelopeId)) return;
         Map<String, String> criteria = criteria(envelope);
         List<AiAgentSpec> matches = new ArrayList<>();
-        for (AiAgentSpec spec : env.reg.ai.roles()) {
+        for (AiAgentSpec spec : AgentRoleService.roles(env)) {
             if (spec.matches(criteria.get("message_kind"), criteria.get("domain"),
                     criteria.get("model"), criteria.get("xmlid"))) matches.add(spec);
         }

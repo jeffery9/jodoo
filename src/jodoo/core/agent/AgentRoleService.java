@@ -7,8 +7,10 @@ import jodoo.core.orm.AccessControl;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.Query;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -21,8 +23,75 @@ import java.util.Set;
  */
 public final class AgentRoleService {
     private static final String LOGIN_PREFIX = "agent.";
+    private static final String AGENT_MODEL = "ai.agent";
+    private static final List<String> AGENT_FIELDS = List.of("name", "description",
+            "message_kind", "domain", "model", "xmlid", "allowed_tools", "provider_name",
+            "handoff_policy");
 
     private AgentRoleService() {}
+
+    /** Registry roles plus active stored addon agent definitions in deterministic order. */
+    public static List<AiAgentSpec> roles(Env env) {
+        if (env == null || env.reg == null) return List.of();
+        List<AiAgentSpec> out = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (AiAgentSpec spec : env.reg.ai.roles())
+            if (seen.add(spec.name())) out.add(spec);
+        if (env.reg.model(AGENT_MODEL) == null) return List.copyOf(out);
+        Env sys = env.sudo();
+        List<Integer> ids = new ArrayList<>
+                (sys.search(AGENT_MODEL, List.of(List.of("active", "=", true))));
+        ids.sort(Integer::compareTo);
+        for (int id : ids) {
+            List<Map<String, Object>> rows = sys.read(AGENT_MODEL, List.of(id), AGENT_FIELDS);
+            if (rows.isEmpty()) continue;
+            try {
+                AiAgentSpec spec = roleFromRow(rows.get(0));
+                if (seen.add(spec.name())) out.add(spec);
+            } catch (RuntimeException ignored) {
+                // Malformed stored definitions fail closed and are not routable.
+            }
+        }
+        return List.copyOf(out);
+    }
+
+    /** Resolves one role name from the registry generation or active stored definitions. */
+    public static AiAgentSpec role(Env env, String name) {
+        if (env == null || env.reg == null || name == null || name.isBlank()) return null;
+        AiAgentSpec spec = env.reg.ai.role(name);
+        if (spec != null) return spec;
+        for (AiAgentSpec candidate : roles(env))
+            if (candidate.name().equals(name)) return candidate;
+        return null;
+    }
+
+    private static AiAgentSpec roleFromRow(Map<String, Object> row) {
+        String handoff = str(row.get("handoff_policy"));
+        if (handoff == null || handoff.isBlank()) handoff = "human";
+        return new AiAgentSpec(str(row.get("name")), str(row.get("description")),
+                str(row.get("message_kind")), str(row.get("domain")), str(row.get("model")),
+                str(row.get("xmlid")), parseTools(row.get("allowed_tools")),
+                str(row.get("provider_name")), handoff);
+    }
+
+    private static List<String> parseTools(Object raw) {
+        List<String> out = new ArrayList<>();
+        if (raw instanceof Collection<?> values) {
+            for (Object value : values)
+                if (value != null) out.add(String.valueOf(value).trim());
+            return out;
+        }
+        if (raw == null) return out;
+        for (String part : String.valueOf(raw).split("[,\\r\\n]+")) {
+            String tool = part.trim();
+            if (!tool.isEmpty()) out.add(tool);
+        }
+        return out;
+    }
+
+    private static String str(Object raw) {
+        return raw == null ? null : String.valueOf(raw);
+    }
 
     /** Provisions or resolves the dedicated res.users principal for one role. */
     public static int provision(Env env, AiAgentSpec spec) throws Exception {
@@ -57,7 +126,7 @@ public final class AgentRoleService {
     /** Withdraws a role's agent user when its role declaration is absent from this generation. */
     public static void withdraw(Env env, String roleName) {
         if (env == null || roleName == null) return;
-        if (env.reg.ai.role(roleName) != null) return;
+        if (role(env, roleName) != null) return;
         Env sys = new Env(env.reg, env.store);
         if (sys.reg.model(ResDefs.RES_USERS) == null) return;
         List<Integer> ids = sys.search(ResDefs.RES_USERS,
@@ -68,6 +137,8 @@ public final class AgentRoleService {
     /** Withdraws agent principals whose roles were removed in the caller's generation. */
     public static void withdrawUninstalled(Env env) {
         if (env == null || env.reg.model(ResDefs.RES_USERS) == null) return;
+        Set<String> names = new LinkedHashSet<>();
+        for (AiAgentSpec spec : roles(env)) names.add(spec.name());
         Env sys = new Env(env.reg, env.store);
         List<Integer> ids = sys.search(ResDefs.RES_USERS,
                 Query.of().domain(List.of(List.of("login", "like", LOGIN_PREFIX + "%"))));
@@ -75,7 +146,7 @@ public final class AgentRoleService {
             String login = String.valueOf(row.get("login"));
             if (!login.startsWith(LOGIN_PREFIX)) continue;
             String name = login.substring(LOGIN_PREFIX.length());
-            if (env.reg.ai.role(name) == null) sys.unlink(ResDefs.RES_USERS,
+            if (!names.contains(name)) sys.unlink(ResDefs.RES_USERS,
                     List.of(((Number) row.get("id")).intValue()));
         }
     }

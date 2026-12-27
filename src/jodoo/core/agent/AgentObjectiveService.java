@@ -128,7 +128,7 @@ public final class AgentObjectiveService {
             return outcome("dead", 0, false, Map.of("reason", "objective unavailable"));
         }
         String agent = str(objective.get("agent"));
-        AiAgentSpec spec = env.reg.ai.role(agent);
+        AiAgentSpec spec = AgentRoleService.role(env, agent);
         if (spec == null) {
             queue.fail(sys, job.id(), job.leaseEpoch(), job.leaseOwner(),
                     "agent role unavailable: " + agent, now);

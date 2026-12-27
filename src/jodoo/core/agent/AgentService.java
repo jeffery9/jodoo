@@ -119,7 +119,7 @@ public final class AgentService {
         AgentSessionService base = sessionService(config);
         Object rawRole = objective == null ? null : objective.get("agent");
         String role = rawRole == null ? null : String.valueOf(rawRole);
-        AiAgentSpec spec = role == null ? null : env.reg.ai.role(role);
+        AiAgentSpec spec = role == null ? null : AgentRoleService.role(env, role);
         if (spec != null) base = base.withAllowedTools(Set.copyOf(spec.allowedTools()));
         return base.withAutoApproveTools(autoApproveTools(
                 objective == null ? null : objective.get("auto_approve_tools")));

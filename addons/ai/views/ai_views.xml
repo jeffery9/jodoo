@@ -139,6 +139,50 @@
     <field name="arch"><search><field name="tool"/><field name="conclusion"/><field name="session_id"/><field name="run_id"/></search></field>
   </record>
 
+  <record id="view_ai_agent_list" model="ir.ui.view">
+    <field name="name">Agents List</field>
+    <field name="model">ai.agent</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="description"/><field name="message_kind"/><field name="domain"/><field name="model"/><field name="xmlid"/><field name="allowed_tools"/><field name="provider_name"/><field name="handoff_policy"/><field name="active"/></list></field>
+  </record>
+  <record id="view_ai_agent_form" model="ir.ui.view">
+    <field name="name">Agents Form</field>
+    <field name="model">ai.agent</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="description"/><field name="active"/><field name="handoff_policy"/></group><group><field name="message_kind"/><field name="domain"/><field name="model"/><field name="xmlid"/><field name="provider_name"/></group><group><field name="allowed_tools"/></group></form></field>
+  </record>
+  <record id="view_ai_agent_search" model="ir.ui.view">
+    <field name="name">Agents Search</field>
+    <field name="model">ai.agent</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="description"/><field name="message_kind"/><field name="domain"/><field name="model"/><field name="provider_name"/><filter name="active" string="Active" domain="[('active','=',true)]"/><filter name="inactive" string="Inactive" domain="[('active','=',false)]"/></search></field>
+  </record>
+
+  <record id="view_ai_agent_skill_list" model="ir.ui.view">
+    <field name="name">Agent Skills List</field>
+    <field name="model">ai.agent.skill</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="description"/><field name="allowed_tools"/><field name="provider_name"/><field name="active"/></list></field>
+  </record>
+  <record id="view_ai_agent_skill_form" model="ir.ui.view">
+    <field name="name">Agent Skills Form</field>
+    <field name="model">ai.agent.skill</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="description"/><field name="provider_name"/><field name="active"/></group><group><field name="instructions"/><field name="allowed_tools"/></group></form></field>
+  </record>
+  <record id="view_ai_agent_skill_search" model="ir.ui.view">
+    <field name="name">Agent Skills Search</field>
+    <field name="model">ai.agent.skill</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="description"/><field name="provider_name"/><filter name="active" string="Active" domain="[('active','=',true)]"/><filter name="inactive" string="Inactive" domain="[('active','=',false)]"/></search></field>
+  </record>
+
   <record id="action_ai_console" model="ir.actions.client">
     <field name="name">AI Management Console</field>
     <field name="tag">ai.console</field>
@@ -150,6 +194,16 @@
     <field name="tag">ai.chatbox</field>
     <field name="res_model">ai.agent.session</field>
     <field name="context">{}</field>
+  </record>
+  <record id="action_ai_agent" model="ir.actions.act_window">
+    <field name="name">Agents</field>
+    <field name="res_model">ai.agent</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+  <record id="action_ai_agent_skill" model="ir.actions.act_window">
+    <field name="name">Agent Skills</field>
+    <field name="res_model">ai.agent.skill</field>
+    <field name="view_mode">list,form,search</field>
   </record>
   <record id="action_ai_session" model="ir.actions.act_window">
     <field name="name">Agent Sessions</field>
@@ -198,6 +252,18 @@
     <field name="parent_id" ref=".menu_ai"/>
     <field name="sequence">10</field>
     <field name="action" ref=".action_ai_chatbox"/>
+  </record>
+  <record id="menu_ai_agents" model="ir.ui.menu">
+    <field name="name">Agents</field>
+    <field name="parent_id" ref=".menu_ai"/>
+    <field name="sequence">15</field>
+    <field name="action" ref=".action_ai_agent"/>
+  </record>
+  <record id="menu_ai_skills" model="ir.ui.menu">
+    <field name="name">Skills</field>
+    <field name="parent_id" ref=".menu_ai"/>
+    <field name="sequence">18</field>
+    <field name="action" ref=".action_ai_agent_skill"/>
   </record>
   <record id="menu_ai_sessions" model="ir.ui.menu">
     <field name="name">Sessions</field>

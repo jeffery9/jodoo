@@ -11,7 +11,9 @@
   const OBJECTIVE = "ai.agent.objective";
   const DEAD_LETTER = "ai.agent.dead_letter";
   const REASONING = "ai.agent.reasoning";
-  const AI_MODELS = [SESSION, RUN, MESSAGE, OBJECTIVE, DEAD_LETTER, REASONING];
+  const AGENT = "ai.agent";
+  const SKILL = "ai.agent.skill";
+  const AI_MODELS = [SESSION, RUN, MESSAGE, OBJECTIVE, DEAD_LETTER, REASONING, AGENT, SKILL];
   const RECENT_SESSION_FIELDS = ["prompt", "state", "skill", "provider_name", "uid",
     "iteration_count", "tool_calls_used", "run_id", "started_at"];
   const RECENT_RUN_FIELDS = ["prompt", "state", "skill", "provider", "uid", "iterations",
@@ -21,6 +23,9 @@
   const RECENT_OBJECTIVE_FIELDS = ["name", "agent", "active", "handoff_policy",
     "trigger_event", "trigger_model", "max_iterations", "on_behalf_of_uid"];
   const RECENT_DEAD_FIELDS = ["envelope_id", "channel", "sender", "reason", "generation"];
+  const RECENT_AGENT_FIELDS = ["name", "description", "message_kind", "domain", "model",
+    "xmlid", "allowed_tools", "provider_name", "handoff_policy", "active"];
+  const RECENT_SKILL_FIELDS = ["name", "description", "allowed_tools", "provider_name", "active"];
   const SESSION_BADGE_FIELDS = ["state", "skill", "provider_name"];
   const RUN_BADGE_FIELDS = ["state", "skill"];
   const TILES = [
@@ -29,7 +34,9 @@
     { model: MESSAGE, label: "Messages", mode: "list,form,search" },
     { model: OBJECTIVE, label: "Objectives", mode: "list,form,search" },
     { model: DEAD_LETTER, label: "Dead Letters", mode: "list,form,search" },
-    { model: REASONING, label: "Reasoning", mode: "list,form,search" }
+    { model: REASONING, label: "Reasoning", mode: "list,form,search" },
+    { model: AGENT, label: "Agents", mode: "list,form,search" },
+    { model: SKILL, label: "Skills", mode: "list,form,search" }
   ];
 
   function errorText(error) {
@@ -562,6 +569,8 @@
         runs: [],
         objectives: [],
         deadLetters: [],
+        agents: [],
+        managedSkills: [],
         skills: [],
         skillsError: ""
       };
@@ -647,61 +656,73 @@
         return Promise.resolve();
       }
       this.setState({ loading: true, error: "" });
-      const models = [SESSION, RUN, MESSAGE, OBJECTIVE, DEAD_LETTER, REASONING];
-      const jobs = models.map((model) => this.countOf(model));
-      jobs.push(Promise.resolve()
+      const models = AI_MODELS;
+      const countsPromise = Promise.all(models.map((model) => this.countOf(model)));
+      const sessionsPromise = Promise.resolve()
         .then(() => dataset.searchRead(SESSION, [], RECENT_SESSION_FIELDS, "id desc", 8, 0))
-        .then((result) => listOf(result)).catch(() => []));
-      jobs.push(Promise.resolve()
+        .then((result) => listOf(result)).catch(() => []);
+      const runsPromise = Promise.resolve()
         .then(() => dataset.searchRead(RUN, [], RECENT_RUN_FIELDS, "id desc", 8, 0))
-        .then((result) => listOf(result)).catch(() => []));
-      jobs.push(Promise.resolve()
+        .then((result) => listOf(result)).catch(() => []);
+      const objectivesPromise = Promise.resolve()
         .then(() => dataset.searchRead(OBJECTIVE, [], RECENT_OBJECTIVE_FIELDS, "id desc", 6, 0))
-        .then((result) => listOf(result)).catch(() => []));
-      jobs.push(Promise.resolve()
+        .then((result) => listOf(result)).catch(() => []);
+      const deadLettersPromise = Promise.resolve()
         .then(() => dataset.searchRead(DEAD_LETTER, [], RECENT_DEAD_FIELDS, "id desc", 6, 0))
-        .then((result) => listOf(result)).catch(() => []));
-      jobs.push(Promise.resolve()
+        .then((result) => listOf(result)).catch(() => []);
+      const agentsPromise = Promise.resolve()
+        .then(() => dataset.searchRead(AGENT, [], RECENT_AGENT_FIELDS, "id desc", 8, 0))
+        .then((result) => listOf(result)).catch(() => []);
+      const managedSkillsPromise = Promise.resolve()
+        .then(() => dataset.searchRead(SKILL, [], RECENT_SKILL_FIELDS, "id desc", 8, 0))
+        .then((result) => listOf(result)).catch(() => []);
+      const sessionGroupsPromise = Promise.resolve()
         .then(() => typeof dataset.readGroup === "function"
           ? dataset.readGroup(SESSION, ["state"], [], ["__count"]) : { groups: [] })
-        .catch(() => ({ groups: [] })));
-      jobs.push(Promise.resolve()
+        .catch(() => ({ groups: [] }));
+      const runGroupsPromise = Promise.resolve()
         .then(() => typeof dataset.readGroup === "function"
           ? dataset.readGroup(RUN, ["state"], [], ["__count"]) : { groups: [] })
-        .catch(() => ({ groups: [] })));
-      jobs.push(this.callRpc("ai.agent", "ai_agent_skill_list", [], {})
+        .catch(() => ({ groups: [] }));
+      const skillsPromise = this.callRpc("ai.agent", "ai_agent_skill_list", [], {})
         .then((result) => Array.isArray(result) ? result : [])
-        .catch((error) => ({ __error: errorText(error) })));
-      const viewsJob = typeof dataset.loadViews === "function"
+        .catch((error) => ({ __error: errorText(error) }));
+      const viewsPromise = typeof dataset.loadViews === "function"
         ? Promise.all([
           Promise.resolve().then(() => dataset.loadViews(SESSION, ["list"])).catch(() => null),
           Promise.resolve().then(() => dataset.loadViews(RUN, ["list"])).catch(() => null)
         ])
         : Promise.resolve([null, null]);
-      jobs.push(viewsJob);
-      return Promise.all(jobs)
+      return Promise.all([
+        countsPromise, sessionsPromise, runsPromise, objectivesPromise,
+        deadLettersPromise, agentsPromise, managedSkillsPromise,
+        sessionGroupsPromise, runGroupsPromise, skillsPromise, viewsPromise
+      ])
         .then((results) => {
           if (seq !== this._loadSeq) return null;
+          const countValues = results[0] || [];
           const counts = {};
-          models.forEach((model, index) => { counts[model] = results[index] || 0; });
-          const skillsResult = results[12];
+          models.forEach((model, index) => { counts[model] = countValues[index] || 0; });
+          const skillsResult = results[9];
           const skillsError = skillsResult && !Array.isArray(skillsResult)
             && skillsResult.__error ? String(skillsResult.__error) : "";
           const skills = Array.isArray(skillsResult) ? skillsResult : [];
-          const views = results[13] || [null, null];
+          const views = results[10] || [null, null];
           const sessionMeta = views[0] && views[0].fields ? views[0].fields : {};
           const runMeta = views[1] && views[1].fields ? views[1].fields : {};
           const nextFields = { session: sessionMeta, run: runMeta };
-          const sessionStates = this.stateCounts(SESSION, results[10], nextFields);
-          const runStates = this.stateCounts(RUN, results[11], nextFields);
+          const sessionStates = this.stateCounts(SESSION, results[7], nextFields);
+          const runStates = this.stateCounts(RUN, results[8], nextFields);
           this.setState({
             loading: false,
             error: "",
             counts: counts,
-            sessions: results[6] || [],
-            runs: results[7] || [],
-            objectives: results[8] || [],
-            deadLetters: results[9] || [],
+            sessions: results[1] || [],
+            runs: results[2] || [],
+            objectives: results[3] || [],
+            deadLetters: results[4] || [],
+            agents: results[5] || [],
+            managedSkills: results[6] || [],
             sessionStates: sessionStates,
             runStates: runStates,
             skills: skills,
@@ -820,17 +841,26 @@
         ? '<div class="o_ai_loading">Loading AI overview...</div>' : "";
       return '<div class="o_ai_console">'
         + '<header class="o_ai_console_header"><div><h2>AI Management Console</h2>'
-        + "<p>Agent sessions, runs, transcript messages, objectives, dead letters,"
-        + " reasoning records and declared skills.</p></div>"
+        + "<p>Agent definitions, skills, sessions, runs, transcript messages,"
+        + " objectives, dead letters and reasoning records.</p></div>"
         + '<div class="o_ai_console_actions">'
+        + '<button type="button" data-action="open-model" data-model="' + AGENT
+        + '">Manage agents</button>'
+        + '<button type="button" data-action="open-model" data-model="' + SKILL
+        + '">Manage skills</button>'
         + '<button type="button" data-action="refresh">Refresh</button></div></header>'
         + error + loading
         + this.tilesHtml()
-        + '<section class="o_ai_section" aria-label="Declared skills">'
-        + '<div class="o_ai_section_head"><h3>Declared agent skills</h3>'
+        + '<section class="o_ai_section" aria-label="Available skills">'
+        + '<div class="o_ai_section_head"><h3>Available agent skills</h3>'
         + '<span class="o_ai_count">' + escapeHtml(String((this.state.skills || []).length))
         + " available</span></div>" + this.skillsHtml() + "</section>"
         + '<div class="o_ai_grid">'
+        + this.sectionHtml("agents", "Agent Definitions", this.state.agents, AGENT,
+          "name", ["active", "handoff_policy"],
+          ["description", "provider_name", "allowed_tools"])
+        + this.sectionHtml("managedSkills", "Managed Skills", this.state.managedSkills, SKILL,
+          "name", ["active"], ["description", "provider_name", "allowed_tools"])
         + this.sectionHtml("sessions", "Recent Sessions", this.state.sessions, SESSION,
           "prompt", ["state", "skill"], ["provider_name", "iteration_count", "run_id"])
         + this.sectionHtml("runs", "Recent Runs", this.state.runs, RUN,
