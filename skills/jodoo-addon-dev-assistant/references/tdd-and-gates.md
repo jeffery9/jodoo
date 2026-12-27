@@ -12,9 +12,9 @@ and each addon JS test in `[tests] js`. Addon-specific features and tests never 
 `features/` or `test/` trees, and addon test classes are never registered in `TestSuite.CLASSES`.
 Mirror production subsystems under `test/jodoo/core/<subsystem>/` for core unit tests.
 
-Current baseline: 61 core + 7 addon-owned `.feature` files, 67 core `*BddTest` classes plus 9
+Current baseline: 61 core + 8 addon-owned `.feature` files, 67 core `*BddTest` classes plus 10
 addon-owned Java test classes, 637 core BDD `@Test` cases, 200 production sources under `src/`
-plus 22 production sources under `addons/`, **1030 PASS / 0 FAIL** Java cases and **157 PASS / 0
+plus 24 production sources under `addons/`, **1033 PASS / 0 FAIL** Java cases and **157 PASS / 0
 FAIL** JavaScript tests in `./run-tests.sh`. Recompute these counts with:
 
 ```bash
