@@ -11,6 +11,7 @@ import jodoo.core.module.ModuleMetaAdmin;
 import jodoo.core.test.Fixtures;
 import jodoo.core.test.Test;
 import jodoo.core.http.RegistryPresets;
+import jodoo.core.res.ResDefs;
 
 import java.util.List;
 import java.util.Map;
@@ -84,5 +85,30 @@ public class WebClientProtocolTest {
                 "{\"uid\":2,\"values\":{\"name\":\"Other\"}}").status(), 400);
         eq(a.handle("POST", "/web/profile", "uid=bad",
                 "{\"uid\":1,\"values\":{\"name\":\"Self\"}}").status(), 400);
+    }
+
+    @Test("Dataset call_kw uses the shared method dispatcher for metadata, defaults and name search")
+    public void callKwSharedDispatch() throws Exception {
+        WebApp a = app();
+        Map<String, Object> fieldsGet = Map.of("model", ResDefs.RES_PARTNER, "method", "fields_get",
+                "args", List.of(), "kwargs", Map.of(), "uid", 1);
+        WebApp.Response fg = a.handle("POST", "/web/dataset/call_kw", null, Json.stringify(fieldsGet));
+        eq(fg.status(), 200);
+        Object fgResult = Json.object(fg.body()).get("result");
+        isTrue(fgResult instanceof Map<?, ?>);
+        isTrue(((Map<?, ?>) fgResult).get("name") instanceof Map<?, ?>,
+                "fields_get returns field metadata keyed by field name");
+
+        Map<String, Object> defaults = Map.of("model", ResDefs.RES_PARTNER, "method", "default_get",
+                "args", List.of(List.of("name")), "kwargs", Map.of(), "uid", 1);
+        WebApp.Response dg = a.handle("POST", "/web/dataset/call_kw", null, Json.stringify(defaults));
+        eq(dg.status(), 200);
+        isTrue(Json.object(dg.body()).get("result") instanceof Map<?, ?>);
+
+        Map<String, Object> nameSearch = Map.of("model", ResDefs.RES_PARTNER, "method", "name_search",
+                "args", List.of(""), "kwargs", Map.of("operator", "ilike"), "uid", 1);
+        WebApp.Response ns = a.handle("POST", "/web/dataset/call_kw", null, Json.stringify(nameSearch));
+        eq(ns.status(), 200);
+        isTrue(Json.object(ns.body()).get("result") instanceof List<?>);
     }
 }

@@ -33,6 +33,7 @@ src/jodoo/core/web/
 ├── WebBackend.java        # Backend bridge: addon identifiers and asset access
 ├── WebApp.java            # Browser routes, shell and launcher endpoints
 ├── WebClientProtocol.java # Session, action and dataset endpoints
+├── MethodDispatcher.java # Shared model method dispatch for /jsonrpc and /web/dataset/call_kw
 ├── SsrRenderer.java       # ACL-filtered first-screen HTML + JSON initial state and islands
 └── wasm/
     ├── WasmAssembler.java         # Pure JDK WebAssembly MVP binary assembler

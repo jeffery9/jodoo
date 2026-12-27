@@ -7,7 +7,6 @@ import jodoo.core.store.Store;
 import jodoo.core.expr.Values;
 import jodoo.core.ir.ActionService;
 import jodoo.core.ir.IrDefs;
-import jodoo.core.ir.MenuService;
 import jodoo.core.ir.ReportService;
 import jodoo.core.ir.ServerActionService;
 import jodoo.core.ir.ViewService;
@@ -49,6 +48,7 @@ public final class WebClientProtocol {
     private final AccessControl acl;
     private final OnchangeService onchange;
     private final MetaAdmin metaAdmin;
+    private final MethodDispatcher dispatcher;
 
     public WebClientProtocol(RegistryManager manager, Store store, ModuleManager modules,
                              AccessControl acl) {
@@ -59,6 +59,7 @@ public final class WebClientProtocol {
         this.modules = modules;
         this.acl = acl;
         this.onchange = new OnchangeService(manager, store, acl);
+        this.dispatcher = new MethodDispatcher(acl, this.onchange);
         this.metaAdmin = manager.current().model(MetaModelDefs.IR_MODEL) == null
                 ? null : new MetaAdmin(manager, store,
                         jodoo.core.orm.EnvRecordOps.factory(manager, store));
@@ -670,7 +671,7 @@ public final class WebClientProtocol {
                     return json(200, out);
                 }
             }
-            Object result = dispatch(env, model, method, args, kwargs);
+            Object result = dispatcher.dispatch(env, model, method, args, kwargs);
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("result", result);
             out.put("generation", manager.generation());
@@ -705,103 +706,6 @@ public final class WebClientProtocol {
         } catch (Exception e) {
             return json(400, Map.of("error", e.getClass().getSimpleName() + ": " + e.getMessage()));
         }
-    }
-
-    private Object dispatch(Env env, String model, String method, List<?> args,
-                            Map<String, Object> kw) throws Exception {
-        return switch (method) {
-            case "create" -> {
-                Object over = CrudMethods.invoke(env, model, method, List.of(), map(args, 0));
-                yield over == CrudMethods.PASSTHROUGH ? env.create(model, map(args, 0)) : over;
-            }
-            case "write" -> {
-                List<Integer> ids = ints(args, 0);
-                Object over = CrudMethods.invoke(env, model, method, ids, ids, map(args, 1));
-                if (over == CrudMethods.PASSTHROUGH) env.write(model, ids, map(args, 1));
-                yield true;
-            }
-            case "unlink" -> {
-                List<Integer> ids = ints(args, 0);
-                Object over = CrudMethods.invoke(env, model, method, ids, ids);
-                if (over == CrudMethods.PASSTHROUGH) env.unlink(model, ids);
-                yield true;
-            }
-            case "read" -> {
-                List<Integer> ids = ints(args, 0);
-                List<String> fields = strings(args.size() > 1 ? args.get(1) : kw.get("fields"));
-                Object over = CrudMethods.invoke(env, model, method, ids, ids, fields);
-                if (over != CrudMethods.PASSTHROUGH) yield over;
-                List<Map<String, Object>> rows = new ArrayList<>();
-                for (int id : ids) {
-                    Map<String, Object> row = new LinkedHashMap<>();
-                    row.put("id", id);
-                    for (String f : fields)
-                        if (!f.equals("id")) row.put(f, env.read(model, id, f));
-                    rows.add(row);
-                }
-                yield rows;
-            }
-            case "search" -> {
-                Query q = queryOf(kw, args);
-                Object over = CrudMethods.invoke(env, model, method, List.of(), q.domain, kw);
-                yield over == CrudMethods.PASSTHROUGH ? env.search(model, q) : over;
-            }
-            case "search_count" -> {
-                Query q = queryOf(kw, args);
-                Object over = CrudMethods.invoke(env, model, method, List.of(), q.domain, kw);
-                yield over == CrudMethods.PASSTHROUGH ? env.searchCount(model, q) : over;
-            }
-            case "search_read" -> {
-                Query q = queryOf(kw, args);
-                List<String> fields = kw.containsKey("fields") ? strings(kw.get("fields"))
-                        : (args.size() > 1 ? strings(args.get(1)) : List.of());
-                Object over = CrudMethods.invoke(env, model, method, List.of(), q.domain, fields, kw);
-                yield over == CrudMethods.PASSTHROUGH ? env.searchRead(model, q, fields) : over;
-            }
-            case "read_group" -> {
-                Query q = queryOf(kw, args);
-                List<String> groupBy = kw.containsKey("groupby") ? strings(kw.get("groupby"))
-                        : (args.size() > 1 ? strings(args.get(1)) : List.of());
-                List<String> aggregates = kw.containsKey("aggregates") ? strings(kw.get("aggregates"))
-                        : (args.size() > 2 ? strings(args.get(2)) : List.of());
-                Object over = CrudMethods.invoke(env, model, method, List.of(),
-                        groupBy, aggregates, q.domain, kw);
-                yield over == CrudMethods.PASSTHROUGH
-                        ? env.readGroup(model, q, groupBy, aggregates) : over;
-            }
-            case "name_get" -> {
-                List<Integer> ids = ints(args, 0);
-                Object over = CrudMethods.invoke(env, model, method, ids, ids);
-                yield over == CrudMethods.PASSTHROUGH ? env.nameGet(model, ids) : over;
-            }
-            case "onchange" -> {
-                Map<String, Object> vals = !args.isEmpty() && args.get(0) instanceof Map<?, ?> m
-                        ? Json.object(Json.stringify(m)) : Map.of();
-                String field = args.size() > 1 ? String.valueOf(args.get(1)) : "";
-                Map<String, Object> spec = args.size() > 2 && args.get(2) instanceof Map<?, ?> m
-                        ? Json.object(Json.stringify(m)) : Map.of();
-                yield onchange.evaluate(env, model, vals, field, spec);
-            }
-            case "fields_get" -> visibleFields(env, model);
-            case "load_menus" -> MenuService.loadMenus(env);
-            case "get_action" -> args.size() >= 2 && args.get(0) instanceof String s
-                    && args.get(1) instanceof Number n
-                    ? ActionService.descriptor(env, s, n.intValue())
-                    : ActionService.resolve(env, String.valueOf(args.isEmpty() ? "" : args.get(0)));
-            case "get_view" -> ViewService.getView(env, model,
-                    args.size() > 1 ? String.valueOf(args.get(1)) : "form",
-                    args.size() > 2 && args.get(2) instanceof Number n ? n.intValue() : null);
-            case "get_views" -> ActionService.views(env, ints(args, 0).get(0));
-            default -> {
-                jodoo.core.meta.Model target = env.reg.model(model);
-                jodoo.core.meta.MethodKind kind = target == null
-                        ? jodoo.core.meta.MethodKind.UNDECLARED : target.methodKind(method);
-                if (kind == jodoo.core.meta.MethodKind.MODEL)
-                    yield env.invoke(model, List.of(), method, args.toArray());
-                yield env.invoke(model, ints(args, 0), method,
-                        args.size() > 1 ? args.subList(1, args.size()).toArray() : new Object[0]);
-            }
-        };
     }
 
     private WebApp.Response loadViews(String query) throws Exception {
@@ -928,38 +832,6 @@ public final class WebClientProtocol {
         return out;
     }
 
-    private static Map<String, Object> map(List<?> args, int index) {
-        if (args.size() <= index || !(args.get(index) instanceof Map<?, ?> m))
-            throw new IllegalArgumentException("argument " + index + " must be an object");
-        @SuppressWarnings("unchecked")
-        Map<String, Object> out = (Map<String, Object>) m;
-        return out;
-    }
-
-    @SuppressWarnings("unchecked")
-    private static List<Integer> ints(List<?> args, int index) {
-        if (args.size() <= index || !(args.get(index) instanceof List<?> l))
-            throw new IllegalArgumentException("argument " + index + " must be a list");
-        List<Integer> out = new ArrayList<>();
-        for (Object o : l) if (o instanceof Number n) out.add(n.intValue());
-        return out;
-    }
-
-    @SuppressWarnings("unchecked")
-    private static List<Object> list(Object o) {
-        if (o instanceof List<?> l) return (List<Object>) l;
-        Object parsed = Json.parse(Json.stringify(o));
-        if (parsed instanceof List<?> l) return (List<Object>) l;
-        throw new IllegalArgumentException("domain must be a list");
-    }
-
-    private static List<String> strings(Object o) {
-        if (!(o instanceof List<?> l)) return List.of();
-        List<String> out = new ArrayList<>();
-        for (Object x : l) out.add(String.valueOf(x));
-        return out;
-    }
-
     private static Map<String, Object> queryKw(Query q) {
         Map<String, Object> out = new LinkedHashMap<>();
         if (q.order != null) out.put("order", q.order);
@@ -967,16 +839,6 @@ public final class WebClientProtocol {
         if (q.limit != null) out.put("limit", q.limit);
         if (q.activeTest != null) out.put("active_test", q.activeTest);
         return out;
-    }
-
-    private static Query queryOf(Map<String, Object> kw, List<?> args) {
-        Query q = Query.of();
-        if (kw.containsKey("domain")) q = q.domain(list(kw.get("domain")));
-        else if (!args.isEmpty() && args.get(0) instanceof List<?>) q = q.domain(list(args.get(0)));
-        if (kw.containsKey("order")) q = q.order(String.valueOf(kw.get("order")));
-        if (kw.containsKey("limit") && kw.get("limit") instanceof Number n) q = q.limit(n.intValue());
-        if (kw.containsKey("offset") && kw.get("offset") instanceof Number n) q = q.offset(n.intValue());
-        return q;
     }
 
     private static List<Object> defaultFilters(Map<String, Object> fields) {

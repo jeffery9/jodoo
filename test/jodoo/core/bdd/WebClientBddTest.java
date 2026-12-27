@@ -175,8 +175,9 @@ public class WebClientBddTest {
                     .map(p -> p.getFileName().toString()).sorted().toList();
             eq(files, List.of("AssetAttachmentService.java", "AssetBundleCompiler.java",
                     "AssetPipeline.java", "EsModuleAttachmentService.java",
-                    "EsModuleBundler.java", "FaIcon.java", "OnchangeService.java",
-                    "SsrRenderer.java", "WebApp.java", "WebBackend.java", "WebClientProtocol.java"));
+                    "EsModuleBundler.java", "FaIcon.java", "MethodDispatcher.java",
+                    "OnchangeService.java", "SsrRenderer.java", "WebApp.java",
+                    "WebBackend.java", "WebClientProtocol.java"));
         }
     }
 

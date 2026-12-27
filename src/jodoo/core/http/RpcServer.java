@@ -4,9 +4,6 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import jodoo.core.bus.BusDefs;
 import jodoo.core.bus.BusService;
-import jodoo.core.agent.AgentLoop;
-import jodoo.core.agent.AgentService;
-import jodoo.core.agent.AgentSkillService;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.config.ServerConfig;
 import jodoo.core.meta.Model;
@@ -27,21 +24,14 @@ import jodoo.core.module.ModuleMetaAdmin;
 import jodoo.core.expr.Values;
 import jodoo.core.orm.AccessControl;
 import jodoo.core.orm.Env;
-import jodoo.core.orm.CsvService;
-import jodoo.core.orm.I18nService;
-import jodoo.core.orm.PrecisionService;
-import jodoo.core.orm.Query;
-import jodoo.core.orm.XmlIds;
-import jodoo.core.orm.XlsxService;
-import jodoo.core.res.CurrencyService;
 import jodoo.core.res.ResAdmin;
 import jodoo.core.meta.BootstrapLedger;
-import jodoo.core.orm.CrudMethods;
 import jodoo.core.store.Json;
 import jodoo.core.store.JdbcStore;
 import jodoo.core.store.MemoryStore;
 import jodoo.core.runtime.RegistrySync;
 import jodoo.core.store.Store;
+import jodoo.core.web.MethodDispatcher;
 import jodoo.core.web.OnchangeService;
 import jodoo.core.web.WebApp;
 
@@ -93,7 +83,7 @@ public final class RpcServer {
     private final WebApp webApp;
     private final AddonRouter addonRouter;
     private final OnchangeService onchange;
-    private ServerConfig aiConfig = ServerConfig.defaults();
+    private final MethodDispatcher dispatcher;
     private BusService bus;
     private int busPort;
     private long busLongPollTimeoutMillis = 30_000L;
@@ -169,6 +159,7 @@ public final class RpcServer {
                     ? new AclService() : null);
         this.addonRouter = new AddonRouter(manager, store, modules, this.acl);
         this.onchange = new OnchangeService(manager, store, this.acl);
+        this.dispatcher = new MethodDispatcher(this.acl, this.onchange);
         this.apiTokens = resModels && manager.current().model(ApiTokenService.MODEL) != null;
     }
 
@@ -184,7 +175,7 @@ public final class RpcServer {
     }
 
     public RpcServer withAi(ServerConfig config) {
-        if (config != null) aiConfig = config;
+        if (config != null) dispatcher.setAiConfig(config);
         return this;
     }
 
@@ -214,6 +205,7 @@ public final class RpcServer {
             for (ModelDef def : BusDefs.defs())
                 if (manager.current().model(def.name) == null) manager.addModel(def);
             bus = new BusService(manager.current(), store);
+            dispatcher.setBus(bus);
             manager.busHook(bus);
             if (store instanceof JdbcStore jdbc) bus.withSignal(jdbc.busSignal());
         }
@@ -546,7 +538,7 @@ public final class RpcServer {
                     return new Reply(200, Json.stringify(out));
                 }
             }
-            Object result = dispatch(env, model, method, args, kw);
+            Object result = dispatcher.dispatch(env, model, method, args, kw);
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("jsonrpc", "2.0");
             out.put("result", result);
@@ -565,202 +557,6 @@ public final class RpcServer {
         if (ctx instanceof Map<?, ?> m && m.get("uid") instanceof Number n) return n.intValue();
         if (params.get("uid") instanceof Number n) return n.intValue();
         return Env.SUPERUSER_ID;
-    }
-
-    private Object dispatch(Env env, String model, String method, List<?> args,
-                            Map<String, Object> kw) throws Exception {
-        return switch (method) {
-            case "search_read" -> {
-                Query q = queryOf(kw, args);
-                List<String> fields = kw.containsKey("fields") ? strings(kw.get("fields"))
-                        : (args.size() > 1 ? strings(args.get(1)) : List.of());
-                Object over = CrudMethods.invoke(env, model, method, List.of(), q.domain, fields, kw);
-                yield over == CrudMethods.PASSTHROUGH ? env.searchRead(model, q, fields) : over;
-            }
-            case "search" -> {
-                Query q = queryOf(kw, args);
-                Object over = CrudMethods.invoke(env, model, method, List.of(), q.domain, kw);
-                yield over == CrudMethods.PASSTHROUGH ? env.search(model, q) : over;
-            }
-            case "search_count" -> {
-                Query q = queryOf(kw, args);
-                Object over = CrudMethods.invoke(env, model, method, List.of(), q.domain, kw);
-                yield over == CrudMethods.PASSTHROUGH ? env.searchCount(model, q) : over;
-            }
-            case "read_group" -> {
-                Query q = queryOf(kw, args);
-                List<String> groupBy = kw.containsKey("groupby") ? strings(kw.get("groupby"))
-                        : (args.size() > 1 ? strings(args.get(1)) : List.of());
-                List<String> aggregates = kw.containsKey("aggregates") ? strings(kw.get("aggregates"))
-                        : (args.size() > 2 ? strings(args.get(2)) : List.of());
-                Object over = CrudMethods.invoke(env, model, method, List.of(),
-                        groupBy, aggregates, q.domain, kw);
-                yield over == CrudMethods.PASSTHROUGH
-                        ? env.readGroup(model, q, groupBy, aggregates) : over;
-            }
-            case "name_get" -> {
-                List<Integer> ids = ints(args.get(0));
-                Object over = CrudMethods.invoke(env, model, method, ids, ids);
-                yield over == CrudMethods.PASSTHROUGH ? env.nameGet(model, ids) : over;
-            }
-            case "name_search" -> {
-                String operator = args.size() > 3 && args.get(3) != null
-                        ? str(args.get(3)) : str(kw.get("operator"));
-                Object over = CrudMethods.invoke(env, model, method, List.of(),
-                        str(args.get(0)), asList(args, 1),
-                        args.size() > 2 ? ((Number) args.get(2)).intValue() : 0, operator);
-                yield over == CrudMethods.PASSTHROUGH
-                        ? env.nameSearch(model, str(args.get(0)), asList(args, 1),
-                                args.size() > 2 ? ((Number) args.get(2)).intValue() : 0, operator) : over;
-            }
-            case "default_get" -> env.defaultGet(model, args.isEmpty() ? List.of() : strings(args.get(0)));
-            case "name_create" -> env.nameCreate(model, str(args.get(0)));
-            case "next_by_code" -> jodoo.core.ir.SequenceService.nextByCode(env,
-                    args.isEmpty() ? str(kw.get("code")) : str(args.get(0)));
-            case "next_by_id" -> jodoo.core.ir.SequenceService.nextById(env,
-                    ((Number) (args.isEmpty() ? kw.get("id") : args.get(0))).intValue());
-            case "precision_get", "get_precision" -> {
-                Object name = kw.get("name");
-                if (name == null && args.size() >= 2 && args.get(0) instanceof List<?> l && l.isEmpty())
-                    name = args.get(1);
-                else if (name == null && !args.isEmpty() && !(args.get(0) instanceof List<?>))
-                    name = args.get(0);
-                yield PrecisionService.getPrecision(env, name == null ? null : str(name));
-            }
-            case "onchange" -> onchange.evaluate(env, model,
-                    args.isEmpty() ? Map.of() : asMap(args.get(0)),
-                    args.size() > 1 ? str(args.get(1)) : null,
-                    args.size() > 2 ? asMap(args.get(2)) : Map.of());
-            case "send_notification" -> {
-                if (bus == null || !BusDefs.BUS.equals(model))
-                    throw new IllegalArgumentException("unknown method " + model + "." + method);
-                List<Integer> targets = args.isEmpty() ? List.of() : ints(args.get(0));
-                String notification = args.size() > 1 ? str(args.get(1)) : str(kw.get("notification"));
-                yield bus.sendNotification(env, targets, notification).stream()
-                        .map(BusService.BusMessage::toMap).toList();
-            }
-            case "browse" -> ints(args.get(0));
-            case "read" -> {
-                List<Integer> ids = ints(args.get(0));
-                List<String> fields = args.size() > 1 ? strings(args.get(1))
-                        : env.reg.model(model).fieldOrder();
-                Object over = CrudMethods.invoke(env, model, method, ids, ids, fields);
-                if (over != CrudMethods.PASSTHROUGH) yield over;
-                yield env.read(model, ids, fields);
-            }
-            case "ref" -> XmlIds.ref(env, str(args.get(0))).toMap();
-            case "xmlid_to_res_id" -> XmlIds.refId(env, str(args.get(0)));
-            case "xmlid_to_res_model_res_id", "get_object_reference" ->
-                    args.size() > 1
-                            ? XmlIds.objectReference(env, str(args.get(0)) + "." + str(args.get(1)))
-                            : XmlIds.objectReference(env, str(args.get(0)));
-            case "get_xml_id" -> XmlIds.externalId(env, str(args.get(0)),
-                    args.size() > 1 ? ((Number) args.get(1)).intValue() : 0);
-            case "register_xmlid" -> XmlIds.register(env, str(args.get(0)), str(args.get(1)),
-                    ((Number) args.get(2)).intValue(), args.size() > 3 && Values.bool(args.get(3))).toMap();
-            case "unlink_xmlid" -> XmlIds.unlink(env, str(args.get(0)));
-            case "create" -> {
-                if (XmlIds.MODEL.equals(model)) yield createXmlId(env, asMap(args.get(0)));
-                Object over = CrudMethods.invoke(env, model, method, List.of(), asMap(args.get(0)));
-                yield over == CrudMethods.PASSTHROUGH ? env.create(model, asMap(args.get(0))) : over;
-            }
-            case "write" -> {
-                if (XmlIds.MODEL.equals(model))
-                    XmlIds.validateWrite(env, ints(args.get(0)), asMap(args.get(1)));
-                List<Integer> ids = ints(args.get(0));
-                Object over = XmlIds.MODEL.equals(model) ? CrudMethods.PASSTHROUGH
-                        : CrudMethods.invoke(env, model, method, ids, ids, asMap(args.get(1)));
-                if (over == CrudMethods.PASSTHROUGH)
-                    env.write(model, ids, asMap(args.get(1)));
-                yield true;
-            }
-            case "unlink" -> {
-                List<Integer> ids = ints(args.get(0));
-                Object over = CrudMethods.invoke(env, model, method, ids, ids);
-                if (over == CrudMethods.PASSTHROUGH) env.unlink(model, ids);
-                yield true;
-            }
-            case "fields_get" -> {
-                Map<String, Object> all = ModelIntrospector.fieldsGet(env.reg, model, (scope, src) -> {
-                    if (scope.startsWith("label:")) return I18nService.gettext(env, src);
-                    String ref = scope.substring(scope.indexOf(':') + 1);
-                    int dot = ref.lastIndexOf('.');
-                    return dot > 0 ? I18nService.selectionLabel(env, ref.substring(0, dot),
-                            ref.substring(dot + 1), src) : src;
-                });
-                if (acl == null || env.uid == Env.SUPERUSER_ID) yield all;
-                Set<String> visible = acl.visibleFields(env, model);
-                Map<String, Object> out = new LinkedHashMap<>();
-                for (Map.Entry<String, Object> e : all.entrySet())
-                    if (visible.contains(e.getKey())) out.put(e.getKey(), e.getValue());
-                yield out;
-            }
-            case "ai_agent_run" -> AgentService.start(env,
-                    args.size() > 0 ? str(args.get(0)) : str(kw.get("prompt")), aiConfig).toMap();
-            case "ai_agent_inspect" -> AgentLoop.inspect(env,
-                    args.size() > 0 ? ((Number) args.get(0)).intValue() : 0);
-            case "ai_agent_session_start" -> AgentService.startSession(env,
-                    args.size() > 0 ? str(args.get(0)) : str(kw.get("prompt")), aiConfig,
-                    str(kw.get("owner")), System.currentTimeMillis()).toMap();
-            case "ai_agent_session_advance" -> AgentService.advance(env,
-                    args.size() > 0 ? ((Number) args.get(0)).intValue() : 0, aiConfig,
-                    str(kw.get("owner")), System.currentTimeMillis()).toMap();
-            case "ai_agent_session_handoff" -> AgentService.handoff(env,
-                    args.size() > 0 ? ((Number) args.get(0)).intValue() : 0, aiConfig,
-                    args.size() > 1 ? str(args.get(1)) : str(kw.get("decision")),
-                    args.size() > 2 ? str(args.get(2)) : str(kw.get("content")));
-            case "ai_agent_session_inspect" -> AgentService.inspectSession(env,
-                    args.size() > 0 ? ((Number) args.get(0)).intValue() : 0);
-            case "ai_agent_skill_list" -> AgentSkillService.list(env);
-            case "ai_agent_skill_describe" -> AgentSkillService.describe(env,
-                    args.size() > 0 ? str(args.get(0)) : str(kw.get("name")));
-            case "ai_agent_skill_run" -> AgentService.startSkill(env,
-                    args.size() > 0 ? str(args.get(0)) : str(kw.get("skill")),
-                    args.size() > 1 ? str(args.get(1)) : str(kw.get("prompt")),
-                    aiConfig).toMap();
-            case "csv_import" -> CsvService.importCsv(env, model,
-                    args.size() > 0 ? str(args.get(0)) : str(kw.get("content")),
-                    args.size() > 1 && args.get(1) != null && !str(args.get(1)).isEmpty()
-                            ? str(args.get(1)).charAt(0) : ',',
-                    args.size() > 2 && Values.bool(args.get(2))).toMap();
-            case "csv_export" -> CsvService.exportCsv(env, model,
-                    args.size() > 0 ? ints(args.get(0)) : List.of(),
-                    args.size() > 1 && args.get(1) instanceof List<?> l ? strings(l) : List.of(),
-                    args.size() > 2 && args.get(2) != null && !str(args.get(2)).isEmpty()
-                            ? str(args.get(2)).charAt(0) : ',');
-            case "xlsx_import" -> XlsxService.importXlsx(env, model,
-                    args.size() > 0 ? str(args.get(0)) : str(kw.get("content")),
-                    args.size() > 1 && args.get(1) != null
-                            ? Values.bool(args.get(1)) : Values.bool(kw.get("dryRun"))).toMap();
-            case "xlsx_export" -> XlsxService.exportXlsx(env, model,
-                    args.size() > 0 ? ints(args.get(0)) : List.of(),
-                    args.size() > 1 && args.get(1) instanceof List<?> l ? strings(l) : List.of());
-            case "load_lang" -> I18nService.loadLang(env,
-                    args.size() > 0 ? str(args.get(0)) : null,
-                    args.size() > 1 ? str(args.get(1)) : null);
-            case "export_terms" -> I18nService.exportTerms(env,
-                    args.size() > 0 ? str(args.get(0)) : null);
-            case "translate" -> I18nService.gettext(env,
-                    args.size() > 0 ? str(args.get(0)) : "");
-            case "currency_convert" -> CurrencyService.convert(env,
-                    intArg(args, kw, 0, "from_currency", "from"),
-                    intArg(args, kw, 1, "to_currency", "to"),
-                    doubleArg(args, kw, 2, "amount"),
-                    str(args.size() > 3 ? args.get(3) : kw.get("date")),
-                    kw.containsKey("company_id") || args.size() > 4
-                            ? intOrNull(args.size() > 4 ? args.get(4) : kw.get("company_id")) : null,
-                    !Boolean.FALSE.equals(args.size() > 5 ? args.get(5) : kw.get("round")));
-            default -> {
-                jodoo.core.meta.Model target = env.reg.model(model);
-                jodoo.core.meta.MethodKind kind = target == null
-                        ? jodoo.core.meta.MethodKind.UNDECLARED : target.methodKind(method);
-                // A declared model-level method consumes no id list: all args are method args.
-                if (kind == jodoo.core.meta.MethodKind.MODEL)
-                    yield env.invoke(model, List.of(), method, args.toArray());
-                yield env.invoke(model, ints(args.get(0)), method,
-                        args.size() > 1 ? args.subList(1, args.size()).toArray() : new Object[0]);
-            }
-        };
     }
 
     public Reply handleAdmin(String body) { return handleAdmin(body, null, null); }
@@ -852,34 +648,6 @@ public final class RpcServer {
         }
     }
 
-    private static int createXmlId(Env env, Map<String, Object> vals) throws Exception {
-        String module = vals.get("module") == null ? XmlIds.MAIN_MODULE : str(vals.get("module"));
-        String name = str(vals.get("name"));
-        String model = str(vals.get("model"));
-        int resId = ((Number) vals.get("res_id")).intValue();
-        if (XmlIds.find(env, module + "." + name) != null)
-            throw new IllegalArgumentException("duplicate external ID: " + module + "." + name);
-        XmlIds.Ref ref = XmlIds.register(env, module, name, model, resId, Values.bool(vals.get("noupdate")));
-        if (vals.containsKey("date_init") || vals.containsKey("date_update")) {
-            Map<String, Object> dates = new LinkedHashMap<>();
-            if (vals.containsKey("date_init")) dates.put("date_init", vals.get("date_init"));
-            if (vals.containsKey("date_update")) dates.put("date_update", vals.get("date_update"));
-            env.write(XmlIds.MODEL, List.of(ref.rowId()), dates);
-        }
-        return ref.rowId();
-    }
-
-    private static Query queryOf(Map<String, Object> kw, List<?> args) {
-        Query q = Query.of();
-        if (!args.isEmpty()) q = q.domain(asList(args, 0));
-        if (kw.containsKey("domain")) q = q.domain(asList(kw, "domain"));
-        if (kw.containsKey("order")) q = q.order(str(kw.get("order")));
-        if (kw.get("offset") instanceof Number n) q = q.offset(n.intValue());
-        if (kw.get("limit") instanceof Number n) q = q.limit(n.intValue());
-        if (kw.containsKey("active_test")) q = q.activeTest(Boolean.TRUE.equals(kw.get("active_test")));
-        return q;
-    }
-
     private List<FieldDef> fieldSpecs(Map<String, Object> req) {
         List<FieldDef> out = new ArrayList<>();
         for (Object o : asList(req, "fields")) out.add(fieldFromMap(asMap(o)));
@@ -938,28 +706,5 @@ public final class RpcServer {
         List<Integer> out = new ArrayList<>();
         for (Object x : l) out.add(((Number) x).intValue());
         return out;
-    }
-    private static int intArg(List<?> args, Map<String, Object> kw, int index,
-                              String... keys) {
-        Object raw = args.size() > index ? args.get(index) : kw.get(keys[0]);
-        if (raw == null) raw = kw.get(keys[keys.length - 1]);
-        if (!(raw instanceof Number n))
-            throw new IllegalArgumentException("missing or invalid integer argument: " + keys[0]);
-        return n.intValue();
-    }
-    private static double doubleArg(List<?> args, Map<String, Object> kw, int index,
-                                    String key) {
-        Object raw = args.size() > index ? args.get(index) : kw.get(key);
-        if (!(raw instanceof Number n))
-            throw new IllegalArgumentException("missing or invalid numeric argument: " + key);
-        return n.doubleValue();
-    }
-    private static Integer intOrNull(Object o) {
-        if (o == null) return null;
-        return o instanceof Number n ? n.intValue() : Integer.parseInt(String.valueOf(o));
-    }
-    @SuppressWarnings("unchecked")
-    private static List<Object> asList(List<?> args, int i) {
-        return args.size() > i && args.get(i) instanceof List<?> l ? (List<Object>) l : List.of();
     }
 }
