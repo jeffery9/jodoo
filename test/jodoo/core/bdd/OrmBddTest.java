@@ -11,6 +11,44 @@ import static jodoo.core.test.Assert.*;
 
 /** Gherkin BDD scenarios from features/orm.feature. */
 public class OrmBddTest {
+    @Test("Given a counting store and a RecordSet of several sale orders; when I read several fields, map a relational field and check record existence; then results match per-record reads and each batch uses one getAll without per-cell reads")
+    public void ormRecordSetBatchReads() throws Exception {
+        CountingStore store = new CountingStore();
+        jodoo.core.orm.Env env = store.env();
+        int p1 = Fixtures.partner(env, "P1");
+        int p2 = Fixtures.partner(env, "P2");
+        int o1 = Fixtures.order(env, "SO1", p1);
+        int o2 = Fixtures.order(env, "SO2", p2);
+        jodoo.core.orm.RecordSet set = jodoo.core.orm.RecordSet.browse(env, "sale.order", List.of(o1, o2));
+
+        store.resetReads();
+        List<Map<String, Object>> rows = set.read("name", "partner_id");
+        eq(rows.size(), 2);
+        eq(rows.get(0).get("id"), o1);
+        eq(rows.get(0).get("name"), "SO1");
+        eq(rows.get(0).get("partner_id"), p1);
+        eq(rows.get(1).get("id"), o2);
+        eq(rows.get(1).get("name"), "SO2");
+        eq(rows.get(1).get("partner_id"), p2);
+        eq("recordset read uses one getAll", store.getAllCalls, 1);
+        eq("recordset read avoids per-cell getField", store.getFieldCalls, 0);
+        eq("recordset read avoids per-record get", store.getCalls, 0);
+
+        store.resetReads();
+        eq(set.mapped("partner_id"), List.of(p1, p2));
+        eq("mapped reads the relation in one getAll", store.getAllCalls, 1);
+        eq("mapped avoids per-cell getField", store.getFieldCalls, 0);
+        eq("mapped avoids per-record get", store.getCalls, 0);
+
+        store.resetReads();
+        jodoo.core.orm.RecordSet withMissing =
+                jodoo.core.orm.RecordSet.browse(env, "sale.order", List.of(o2, 999999, o1));
+        eq(withMissing.exists().ids(), List.of(o2, o1));
+        eq("exists uses one batched getAll", store.getAllCalls, 1);
+        eq("exists avoids per-record get", store.getCalls, 0);
+        eq("exists avoids per-cell getField", store.getFieldCalls, 0);
+    }
+
     @Test("Given a sale order line with qty 2 and price 10; then line subtotal and order total are 20.0")
     public void ormComputedSubtotalAndOrderTotal() throws Exception {
         Fixtures.Runtime r = base();
@@ -399,13 +437,22 @@ public class OrmBddTest {
         int closes;
         boolean failCommit;
         boolean failClose;
+        int getCalls;
+        int getAllCalls;
+        int getFieldCalls;
 
-        @Override public Map<String, Object> get(String model, int id) { return rows.get(model, id); }
+        void resetReads() { getCalls = 0; getAllCalls = 0; getFieldCalls = 0; }
+
+        @Override public Map<String, Object> get(String model, int id) {
+            getCalls++;
+            return rows.get(model, id);
+        }
         @Override public void put(String model, int id, Map<String, Object> data) { rows.put(model, id, data); }
         @Override public int nextId(String model) { return rows.nextId(model); }
         @Override public List<Integer> ids(String model) { return rows.ids(model); }
         @Override public void delete(String model, int id) { rows.delete(model, id); }
         @Override public Map<Integer, Map<String, Object>> getAll(String model, List<Integer> ids) {
+            getAllCalls++;
             return rows.getAll(model, ids);
         }
         @Override public Map<Integer, Map<String, Object>> getAllOfModel(String model) {
@@ -413,6 +460,7 @@ public class OrmBddTest {
         }
         @Override public boolean immutableRows() { return rows.immutableRows(); }
         @Override public Object getField(String model, int id, String field) {
+            getFieldCalls++;
             return rows.getField(model, id, field);
         }
         @Override public void indexField(String model, String field) { rows.indexField(model, field); }

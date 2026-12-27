@@ -291,3 +291,8 @@ Feature: ORM queries, computed fields and constraints
     Given a counting Store.Tx backend with 24 partners
     When 24 rows are rewritten in one explicit transaction that rolls back
     Then ids and values are restored in the original order with one handle closed
+
+  Scenario: RecordSet batch reads reuse one prefetched store lookup
+    Given a counting store and a RecordSet of several sale orders
+    When I read several fields, map a relational field and check record existence
+    Then results match per-record reads and each batch uses one getAll without per-cell reads

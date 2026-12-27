@@ -50,22 +50,18 @@ public final class RecordSet {
     }
 
     public RecordSet exists() {
+        if (ids.isEmpty()) return new RecordSet(env, model, List.of());
+        Map<Integer, Map<String, Object>> rows = env.store.getAll(model, ids);
         List<Integer> out = new ArrayList<>();
-        for (int id : ids) if (env.store.get(model, id) != null) out.add(id);
+        for (int id : ids) if (rows.get(id) != null) out.add(id);
         return new RecordSet(env, model, out);
     }
 
     public List<Map<String, Object>> read(String... fields) {
         List<String> cols = fields == null || fields.length == 0
                 ? env.reg.model(model).fieldOrder() : List.of(fields);
-        List<Map<String, Object>> out = new ArrayList<>();
-        for (int id : ids) {
-            Map<String, Object> row = new java.util.LinkedHashMap<>();
-            row.put("id", id);
-            for (String f : cols) if (!f.equals("id")) row.put(f, env.read(model, id, f));
-            out.add(row);
-        }
-        return out;
+        if (ids.isEmpty()) return List.of();
+        return env.read(model, ids, cols);
     }
 
     public int create(Map<String, Object> vals) throws Exception {
@@ -103,9 +99,10 @@ public final class RecordSet {
     /** Reads one field per record; relational fields flatten to related ids. */
     public List<Object> mapped(String field) {
         FieldDef f = env.reg.model(model).fields.get(field);
+        if (ids.isEmpty()) return List.of();
         List<Object> out = new ArrayList<>();
-        for (int id : ids) {
-            Object v = env.read(model, id, field);
+        for (Map<String, Object> row : env.read(model, ids, List.of(field))) {
+            Object v = row.get(field);
             if (f != null && f.type.isRelational()) out.addAll(Values.idsOf(v));
             else out.add(v);
         }

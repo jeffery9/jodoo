@@ -91,6 +91,15 @@ public class PerformanceRegressionTest {
         eq(boot.read("t.item", ids, List.of("name", "qty")).size(), 120);
         eq("batch read uses one getAll", store.getAllCalls, 1);
 
+        store.getAllCalls = 0;
+        store.getFieldCalls = 0;
+        List<Map<String, Object>> recordRows = jodoo.core.orm.RecordSet
+                .browse(boot, "t.item", ids).read("name", "qty");
+        eq(recordRows.size(), 120);
+        eq(recordRows.get(119).get("qty"), 119 % 7);
+        eq("recordset read uses one getAll", store.getAllCalls, 1);
+        eq("recordset read avoids per-cell getField", store.getFieldCalls, 0);
+
         store.idsCalls = 0;
         eq(boot.search("t.item", List.of(List.of("qty", "=", 3))).size(), 17);
         eq("indexed equality avoids full id scan", store.idsCalls, 0);
