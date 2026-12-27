@@ -1,0 +1,39 @@
+.o_contacts_badges{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 0}
+.o_contacts_badge{font-size:10px;line-height:1.4;padding:2px 7px;border-radius:999px;background:var(--surface-alt);border:1px solid var(--border);color:var(--muted);white-space:nowrap;overflow-wrap:anywhere}
+.o_contacts_badge.o_contacts_company_type,.o_contacts_badge.o_contacts_type{background:var(--odoo-purple-soft);border-color:var(--border);color:var(--odoo-purple)}
+.o_contacts_badge.o_contacts_category_id{background:var(--ok-bg);border-color:var(--border);color:var(--ok)}
+.o_contacts_badge.o_contacts_industry_id{color:var(--ink)}
+.o_contacts_badge.o_contacts_country_id,.o_contacts_badge.o_contacts_city{color:var(--muted)}
+.o_contacts_directory{max-width:1280px;margin:0 auto;padding:18px;display:flex;flex-direction:column;gap:14px;color:var(--ink)}
+.o_contacts_header{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 18px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow)}
+.o_contacts_header h2{margin:0 0 4px;font-size:19px;color:var(--ink)}
+.o_contacts_header p{margin:0;color:var(--muted);font-size:12px}
+.o_contacts_header_actions{display:flex;flex-wrap:wrap;gap:8px}
+.o_contacts_header_actions button,.o_contacts_error button,.o_contacts_tile,.o_contacts_partner_card,.o_contacts_tag,.o_contacts_industry{padding:6px 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--ink);font-size:12px;cursor:pointer}
+.o_contacts_header_actions button:hover,.o_contacts_error button:hover,.o_contacts_partner_card:hover,.o_contacts_tag:hover,.o_contacts_industry:hover{border-color:var(--odoo-purple)}
+.o_contacts_error{padding:10px 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--error-bg);color:var(--error);font-size:12px;overflow-wrap:anywhere}
+.o_contacts_loading,.o_contacts_empty{padding:18px;border:1px dashed var(--border);border-radius:var(--radius);background:var(--surface);color:var(--muted);font-size:12px;text-align:center}
+.o_contacts_tile_grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.o_contacts_tile{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:12px 14px;border-left:3px solid var(--odoo-purple);text-align:left}
+.o_contacts_tile:hover{background:var(--surface-alt);box-shadow:var(--shadow)}
+.o_contacts_tile_count{font-size:22px;font-weight:700;line-height:1.1;color:var(--odoo-purple)}
+.o_contacts_tile_label{font-size:12px;color:var(--ink)}
+.o_contacts_grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(220px,1fr);gap:14px;align-items:start}
+.o_contacts_section{padding:14px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow);min-width:0}
+.o_contacts_section:last-child{grid-column:1 / -1}
+.o_contacts_section_head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.o_contacts_section_head h3{margin:0;font-size:15px;color:var(--ink)}
+.o_contacts_count{font-size:11px;color:var(--muted)}
+.o_contacts_partner_list{display:flex;flex-direction:column;gap:8px}
+.o_contacts_partner_card{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;padding:10px 12px;text-align:left;min-width:0}
+.o_contacts_partner_card:hover{background:var(--surface-alt)}
+.o_contacts_partner_name{font-size:13px;font-weight:700;color:var(--ink);overflow-wrap:anywhere}
+.o_contacts_partner_badges{display:flex;flex-wrap:wrap;gap:5px}
+.o_contacts_partner_meta{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.o_contacts_tags{display:flex;flex-wrap:wrap;gap:6px}
+.o_contacts_tag{padding:4px 10px;border-radius:999px;background:var(--odoo-purple-soft);border-color:var(--border);color:var(--odoo-purple);font-size:11px;font-weight:700}
+.o_contacts_tag:hover{background:var(--surface-alt);color:var(--ink)}
+.o_contacts_industry_list{display:flex;flex-wrap:wrap;gap:6px}
+.o_contacts_industry{padding:4px 10px;font-size:11px;color:var(--muted)}
+.o_contacts_industry:hover{color:var(--ink);background:var(--surface-alt)}
+@media (max-width: 760px){.o_contacts_grid{grid-template-columns:1fr}.o_contacts_section:last-child{grid-column:auto}}

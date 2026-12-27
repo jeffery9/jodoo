@@ -3,6 +3,7 @@
     "src",
     "test",
     "addons/ai/tests/java",
+    "addons/contacts/tests/java",
     "addons/document/tests/java",
     "addons/hr/tests/java",
     "addons/mail/tests/java",

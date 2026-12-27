@@ -1,0 +1,23 @@
+name = "contacts"
+version = "1.0"
+summary = "Partner directory with tags, industries, banks, countries, companies and users"
+short_desc = "Contacts"
+description = "Directory UI over res.partner and its related res.partner.category, res.partner.industry, res.partner.bank, res.bank, res.country, res.country.state, res.country.group, res.company and res.users models with views, actions, menus and dedicated directory and partner board components"
+author = "jodoo"
+license = "AGPL-3"
+category = "Productivity"
+application = false
+installable = true
+sequence = 45
+auto_install = false
+depends = ["base", "web"]
+data = ["views/contacts_views.xml"]
+[assets]
+"web.assets_backend" = [
+    "static/src/css/contacts.css",
+    "static/src/js/contacts.js",
+]
+[tests]
+java = ["tests/java/jodoo/addons/contacts/ContactsBddTest.java"]
+js = ["tests/js/contacts.test.js"]
+features = ["tests/features/contacts_directory.feature"]

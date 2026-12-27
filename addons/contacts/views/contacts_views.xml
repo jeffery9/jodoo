@@ -1,0 +1,370 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+  <!-- res.partner: directory list, form, search and js_class kanban. -->
+  <record id="view_contacts_partner_list" model="ir.ui.view">
+    <field name="name">Partners List</field>
+    <field name="model">res.partner</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="company_type"/><field name="type"/><field name="is_company"/><field name="company_id"/><field name="function"/><field name="email"/><field name="phone"/><field name="mobile"/><field name="city"/><field name="country_id"/><field name="category_id"/><field name="industry_id"/><field name="active"/></list></field>
+  </record>
+  <record id="view_contacts_partner_form" model="ir.ui.view">
+    <field name="name">Partners Form</field>
+    <field name="model">res.partner</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="complete_name" readonly="1"/><field name="parent_id"/><field name="parent_name" readonly="1"/><field name="type"/><field name="company_type"/><field name="is_company"/><field name="active"/><field name="employee"/><field name="ref"/><field name="company_id"/><field name="commercial_partner_id"/><field name="function"/><field name="lang"/><field name="tz"/></group><group><field name="email"/><field name="email_formatted" readonly="1"/><field name="phone"/><field name="mobile"/><field name="website"/><field name="street"/><field name="street2"/><field name="zip"/><field name="city"/><field name="state_id"/><field name="country_id"/><field name="country_code" readonly="1"/><field name="vat"/><field name="vat_label" readonly="1"/><field name="company_registry"/><field name="barcode"/><field name="category_id"/><field name="industry_id"/><field name="bank_ids"/><field name="user_ids"/><field name="color"/><field name="partner_latitude"/><field name="partner_longitude"/></group><group><field name="comment"/></group></form></field>
+  </record>
+  <record id="view_contacts_partner_search" model="ir.ui.view">
+    <field name="name">Partners Search</field>
+    <field name="model">res.partner</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="email"/><field name="phone"/><field name="mobile"/><field name="ref"/><field name="vat"/><field name="city"/><field name="country_id"/><field name="category_id"/><field name="company_id"/><field name="industry_id"/><filter name="companies" string="Companies" domain="[('company_type','=','company')]"/><filter name="persons" string="People" domain="[('company_type','=','person')]"/><filter name="contacts" string="Contacts" domain="[('type','=','contact')]"/><filter name="invoices" string="Invoices" domain="[('type','=','invoice')]"/><filter name="deliveries" string="Deliveries" domain="[('type','=','delivery')]"/></search></field>
+  </record>
+  <record id="view_contacts_partner_kanban" model="ir.ui.view">
+    <field name="name">Partners Kanban</field>
+    <field name="model">res.partner</field>
+    <field name="type">kanban</field>
+    <field name="mode">primary</field>
+    <field name="arch"><kanban js_class="contacts_partner_board" default_group_by="company_type"><field name="name"/><field name="company_type"/><field name="type"/><field name="is_company"/><field name="email"/><field name="phone"/><field name="function"/><field name="company_id"/><field name="category_id"/><field name="industry_id"/><field name="city"/><field name="country_id"/></kanban></field>
+  </record>
+
+  <!-- res.partner.category: partner tags. -->
+  <record id="view_contacts_partner_category_list" model="ir.ui.view">
+    <field name="name">Partner Tags List</field>
+    <field name="model">res.partner.category</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="color"/><field name="active"/><field name="parent_id"/><field name="parent_path"/></list></field>
+  </record>
+  <record id="view_contacts_partner_category_form" model="ir.ui.view">
+    <field name="name">Partner Tags Form</field>
+    <field name="model">res.partner.category</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="color"/><field name="active"/><field name="parent_id"/><field name="parent_path" readonly="1"/><field name="child_ids"/><field name="partner_ids"/></group></form></field>
+  </record>
+  <record id="view_contacts_partner_category_search" model="ir.ui.view">
+    <field name="name">Partner Tags Search</field>
+    <field name="model">res.partner.category</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="parent_id"/><field name="active"/></search></field>
+  </record>
+
+  <!-- res.partner.industry: partner industries. -->
+  <record id="view_contacts_partner_industry_list" model="ir.ui.view">
+    <field name="name">Partner Industries List</field>
+    <field name="model">res.partner.industry</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="full_name"/><field name="active"/></list></field>
+  </record>
+  <record id="view_contacts_partner_industry_form" model="ir.ui.view">
+    <field name="name">Partner Industries Form</field>
+    <field name="model">res.partner.industry</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="full_name"/><field name="active"/></group></form></field>
+  </record>
+  <record id="view_contacts_partner_industry_search" model="ir.ui.view">
+    <field name="name">Partner Industries Search</field>
+    <field name="model">res.partner.industry</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="full_name"/><field name="active"/></search></field>
+  </record>
+
+  <!-- res.partner.bank: partner bank accounts. -->
+  <record id="view_contacts_partner_bank_list" model="ir.ui.view">
+    <field name="name">Partner Bank Accounts List</field>
+    <field name="model">res.partner.bank</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="acc_number"/><field name="acc_holder_name"/><field name="partner_id"/><field name="bank_id"/><field name="bank_name"/><field name="bank_bic"/><field name="country_code"/><field name="currency_id"/><field name="company_id"/><field name="allow_out_payment"/><field name="active"/></list></field>
+  </record>
+  <record id="view_contacts_partner_bank_form" model="ir.ui.view">
+    <field name="name">Partner Bank Accounts Form</field>
+    <field name="model">res.partner.bank</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="acc_number"/><field name="sanitized_acc_number" readonly="1"/><field name="acc_holder_name"/><field name="clearing_number"/><field name="partner_id"/><field name="bank_id"/><field name="bank_name" readonly="1"/><field name="bank_bic" readonly="1"/><field name="country_code" readonly="1"/><field name="currency_id"/><field name="company_id"/><field name="sequence"/><field name="allow_out_payment"/><field name="active"/></group><group><field name="note"/></group></form></field>
+  </record>
+  <record id="view_contacts_partner_bank_search" model="ir.ui.view">
+    <field name="name">Partner Bank Accounts Search</field>
+    <field name="model">res.partner.bank</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="acc_number"/><field name="acc_holder_name"/><field name="partner_id"/><field name="bank_id"/><field name="company_id"/><field name="active"/></search></field>
+  </record>
+
+  <!-- res.bank: bank reference records. -->
+  <record id="view_contacts_bank_list" model="ir.ui.view">
+    <field name="name">Banks List</field>
+    <field name="model">res.bank</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="bic"/><field name="country"/><field name="country_code"/><field name="state"/><field name="city"/><field name="street"/><field name="zip"/><field name="email"/><field name="phone"/><field name="active"/></list></field>
+  </record>
+  <record id="view_contacts_bank_form" model="ir.ui.view">
+    <field name="name">Banks Form</field>
+    <field name="model">res.bank</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="bic"/><field name="country"/><field name="country_code" readonly="1"/><field name="state"/><field name="street"/><field name="street2"/><field name="zip"/><field name="city"/><field name="email"/><field name="phone"/><field name="active"/></group></form></field>
+  </record>
+  <record id="view_contacts_bank_search" model="ir.ui.view">
+    <field name="name">Banks Search</field>
+    <field name="model">res.bank</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="bic"/><field name="country"/><field name="state"/><field name="city"/></search></field>
+  </record>
+
+  <!-- res.country: country reference records. -->
+  <record id="view_contacts_country_list" model="ir.ui.view">
+    <field name="name">Countries List</field>
+    <field name="model">res.country</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="code"/><field name="phone_code"/><field name="currency_id"/><field name="name_position"/><field name="vat_label"/><field name="state_required"/><field name="zip_required"/></list></field>
+  </record>
+  <record id="view_contacts_country_form" model="ir.ui.view">
+    <field name="name">Countries Form</field>
+    <field name="model">res.country</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="code"/><field name="phone_code"/><field name="currency_id"/><field name="image_url"/><field name="name_position"/><field name="vat_label"/><field name="state_required"/><field name="zip_required"/><field name="country_group_ids"/><field name="state_ids"/><field name="address_view_id"/></group><group><field name="address_format"/></group></form></field>
+  </record>
+  <record id="view_contacts_country_search" model="ir.ui.view">
+    <field name="name">Countries Search</field>
+    <field name="model">res.country</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="code"/><field name="country_group_ids"/><field name="currency_id"/></search></field>
+  </record>
+
+  <!-- res.country.state: country states. -->
+  <record id="view_contacts_country_state_list" model="ir.ui.view">
+    <field name="name">Country States List</field>
+    <field name="model">res.country.state</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="code"/><field name="country_id"/></list></field>
+  </record>
+  <record id="view_contacts_country_state_form" model="ir.ui.view">
+    <field name="name">Country States Form</field>
+    <field name="model">res.country.state</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="code"/><field name="country_id"/></group></form></field>
+  </record>
+  <record id="view_contacts_country_state_search" model="ir.ui.view">
+    <field name="name">Country States Search</field>
+    <field name="model">res.country.state</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="code"/><field name="country_id"/></search></field>
+  </record>
+
+  <!-- res.country.group: country groups. -->
+  <record id="view_contacts_country_group_list" model="ir.ui.view">
+    <field name="name">Country Groups List</field>
+    <field name="model">res.country.group</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="code"/><field name="country_ids"/></list></field>
+  </record>
+  <record id="view_contacts_country_group_form" model="ir.ui.view">
+    <field name="name">Country Groups Form</field>
+    <field name="model">res.country.group</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="code"/><field name="country_ids"/></group></form></field>
+  </record>
+  <record id="view_contacts_country_group_search" model="ir.ui.view">
+    <field name="name">Country Groups Search</field>
+    <field name="model">res.country.group</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="code"/></search></field>
+  </record>
+
+  <!-- res.company: companies. -->
+  <record id="view_contacts_company_list" model="ir.ui.view">
+    <field name="name">Companies List</field>
+    <field name="model">res.company</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="partner_id"/><field name="parent_id"/><field name="currency_id"/><field name="country_id"/><field name="vat"/><field name="phone"/><field name="email"/><field name="website"/><field name="sequence"/><field name="active"/></list></field>
+  </record>
+  <record id="view_contacts_company_form" model="ir.ui.view">
+    <field name="name">Companies Form</field>
+    <field name="model">res.company</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="partner_id"/><field name="parent_id"/><field name="parent_path" readonly="1"/><field name="root_id"/><field name="currency_id"/><field name="sequence"/><field name="active"/><field name="user_ids"/><field name="bank_ids"/></group><group><field name="street"/><field name="street2"/><field name="zip"/><field name="city"/><field name="state_id"/><field name="country_id"/><field name="country_code" readonly="1"/><field name="email"/><field name="phone"/><field name="website"/><field name="vat"/><field name="company_registry"/></group><group><field name="report_header"/><field name="report_footer"/><field name="company_details"/><field name="logo"/><field name="font"/><field name="primary_color"/><field name="secondary_color"/><field name="color"/><field name="layout_background"/><field name="layout_background_image"/><field name="external_report_layout_id"/></group></form></field>
+  </record>
+  <record id="view_contacts_company_search" model="ir.ui.view">
+    <field name="name">Companies Search</field>
+    <field name="model">res.company</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="parent_id"/><field name="currency_id"/><field name="country_id"/><field name="partner_id"/><field name="active"/></search></field>
+  </record>
+
+  <!-- res.users: company users. -->
+  <record id="view_contacts_user_list" model="ir.ui.view">
+    <field name="name">Users List</field>
+    <field name="model">res.users</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="login"/><field name="email"/><field name="phone"/><field name="company_id"/><field name="role"/><field name="share"/><field name="lang"/><field name="tz"/><field name="function"/><field name="active"/></list></field>
+  </record>
+  <record id="view_contacts_user_form" model="ir.ui.view">
+    <field name="name">Users Form</field>
+    <field name="model">res.users</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><group><field name="name"/><field name="login"/><field name="email"/><field name="phone"/><field name="partner_id"/><field name="active"/><field name="active_partner" readonly="1"/><field name="share"/><field name="role"/><field name="action_id"/><field name="company_id"/><field name="company_ids"/><field name="group_ids"/><field name="all_group_ids"/><field name="lang"/><field name="tz"/><field name="function"/></group><group><field name="signature"/><field name="log_ids"/><field name="device_ids"/><field name="api_key_ids"/></group></form></field>
+  </record>
+  <record id="view_contacts_user_search" model="ir.ui.view">
+    <field name="name">Users Search</field>
+    <field name="model">res.users</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="login"/><field name="email"/><field name="company_id"/><field name="group_ids"/><field name="active"/></search></field>
+  </record>
+
+  <!-- Window actions over the partner models. -->
+  <record id="action_contacts_directory" model="ir.actions.client">
+    <field name="name">Contacts Directory</field>
+    <field name="tag">contacts.directory</field>
+    <field name="res_model">res.partner</field>
+    <field name="context">{}</field>
+  </record>
+  <record id="action_contacts_partner" model="ir.actions.act_window">
+    <field name="name">Partners</field>
+    <field name="res_model">res.partner</field>
+    <field name="view_mode">list,kanban,form,search</field>
+  </record>
+  <record id="action_contacts_partner_category" model="ir.actions.act_window">
+    <field name="name">Partner Tags</field>
+    <field name="res_model">res.partner.category</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+  <record id="action_contacts_partner_industry" model="ir.actions.act_window">
+    <field name="name">Partner Industries</field>
+    <field name="res_model">res.partner.industry</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+  <record id="action_contacts_partner_bank" model="ir.actions.act_window">
+    <field name="name">Partner Bank Accounts</field>
+    <field name="res_model">res.partner.bank</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+  <record id="action_contacts_bank" model="ir.actions.act_window">
+    <field name="name">Banks</field>
+    <field name="res_model">res.bank</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+  <record id="action_contacts_country" model="ir.actions.act_window">
+    <field name="name">Countries</field>
+    <field name="res_model">res.country</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+  <record id="action_contacts_country_state" model="ir.actions.act_window">
+    <field name="name">Country States</field>
+    <field name="res_model">res.country.state</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+  <record id="action_contacts_country_group" model="ir.actions.act_window">
+    <field name="name">Country Groups</field>
+    <field name="res_model">res.country.group</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+  <record id="action_contacts_company" model="ir.actions.act_window">
+    <field name="name">Companies</field>
+    <field name="res_model">res.company</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+  <record id="action_contacts_user" model="ir.actions.act_window">
+    <field name="name">Users</field>
+    <field name="res_model">res.users</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+
+  <!-- Contacts root menu and nested entries. -->
+  <record id="menu_contacts" model="ir.ui.menu">
+    <field name="name">Contacts</field>
+    <field name="web_icon">lucide:users</field>
+    <field name="sequence">45</field>
+  </record>
+  <record id="menu_contacts_directory" model="ir.ui.menu">
+    <field name="name">Directory</field>
+    <field name="parent_id" ref=".menu_contacts"/>
+    <field name="sequence">5</field>
+    <field name="action" ref=".action_contacts_directory"/>
+  </record>
+  <record id="menu_contacts_partners" model="ir.ui.menu">
+    <field name="name">Partners</field>
+    <field name="parent_id" ref=".menu_contacts"/>
+    <field name="sequence">10</field>
+    <field name="action" ref=".action_contacts_partner"/>
+  </record>
+  <record id="menu_contacts_categories" model="ir.ui.menu">
+    <field name="name">Partner Tags</field>
+    <field name="parent_id" ref=".menu_contacts"/>
+    <field name="sequence">20</field>
+    <field name="action" ref=".action_contacts_partner_category"/>
+  </record>
+  <record id="menu_contacts_industries" model="ir.ui.menu">
+    <field name="name">Industries</field>
+    <field name="parent_id" ref=".menu_contacts"/>
+    <field name="sequence">30</field>
+    <field name="action" ref=".action_contacts_partner_industry"/>
+  </record>
+  <record id="menu_contacts_partner_banks" model="ir.ui.menu">
+    <field name="name">Bank Accounts</field>
+    <field name="parent_id" ref=".menu_contacts"/>
+    <field name="sequence">40</field>
+    <field name="action" ref=".action_contacts_partner_bank"/>
+  </record>
+  <record id="menu_contacts_banks" model="ir.ui.menu">
+    <field name="name">Banks</field>
+    <field name="parent_id" ref=".menu_contacts"/>
+    <field name="sequence">50</field>
+    <field name="action" ref=".action_contacts_bank"/>
+  </record>
+  <record id="menu_contacts_countries" model="ir.ui.menu">
+    <field name="name">Countries</field>
+    <field name="parent_id" ref=".menu_contacts"/>
+    <field name="sequence">60</field>
+    <field name="action" ref=".action_contacts_country"/>
+  </record>
+  <record id="menu_contacts_country_states" model="ir.ui.menu">
+    <field name="name">Country States</field>
+    <field name="parent_id" ref=".menu_contacts"/>
+    <field name="sequence">70</field>
+    <field name="action" ref=".action_contacts_country_state"/>
+  </record>
+  <record id="menu_contacts_country_groups" model="ir.ui.menu">
+    <field name="name">Country Groups</field>
+    <field name="parent_id" ref=".menu_contacts"/>
+    <field name="sequence">80</field>
+    <field name="action" ref=".action_contacts_country_group"/>
+  </record>
+  <record id="menu_contacts_companies" model="ir.ui.menu">
+    <field name="name">Companies</field>
+    <field name="parent_id" ref=".menu_contacts"/>
+    <field name="sequence">90</field>
+    <field name="action" ref=".action_contacts_company"/>
+  </record>
+  <record id="menu_contacts_users" model="ir.ui.menu">
+    <field name="name">Users</field>
+    <field name="parent_id" ref=".menu_contacts"/>
+    <field name="sequence">100</field>
+    <field name="action" ref=".action_contacts_user"/>
+  </record>
+</odoo>
