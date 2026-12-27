@@ -1,0 +1,17 @@
+name = "ai"
+version = "1.0"
+summary = "Agent runtime extensions: AI tools, model providers and agent skills"
+short_desc = "AI"
+description = "Read-only partner count AI tool, deterministic scripted model provider and addon-contributed agent skills for the built-in agent runtime"
+author = "jodoo"
+license = "AGPL-3"
+category = "AI"
+application = false
+installable = true
+sequence = 250
+auto_install = false
+depends = []
+code = ["jodoo.addons.ai.models.AiModels"]
+[tests]
+java = ["tests/java/jodoo/addons/ai/AgentSkillBddTest.java"]
+features = ["tests/features/agent_skills.feature"]

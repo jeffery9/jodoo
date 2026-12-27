@@ -1,9 +1,10 @@
-package jodoo.addons.ai_demo.models;
+package jodoo.addons.ai.models;
 
 import jodoo.core.agent.AiProvider;
 import jodoo.core.agent.AiTool;
 import jodoo.core.agent.ModelProvider;
 import jodoo.core.meta.AiProviderSpec;
+import jodoo.core.meta.AiSkillSpec;
 import jodoo.core.meta.AiToolSpec;
 import jodoo.core.module.AddonCode;
 import jodoo.core.orm.Query;
@@ -13,17 +14,18 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Example of an addon extending the built-in agent runtime through the
+ * Production AI addon extending the built-in agent runtime through the
  * generation-scoped AI SPI. Declared under {@code code} in manifest.toml and
  * published by the ordinary ModuleManager lifecycle.
  *
  * <p>No model declarations are needed: tools execute on the caller's Env and the
  * provider factory only returns a ModelProvider, so neither bypasses ACLs,
- * transactions or the bounded agent loop.</p>
+ * transactions or the bounded agent loop. Agent skills bundle bounded
+ * instructions with an explicit tool allowlist and optional named provider.</p>
  */
-public final class AiDemoModels implements AddonCode {
+public final class AiModels implements AddonCode {
     @Override
-    public String addon() { return "ai_demo"; }
+    public String addon() { return "ai"; }
 
     @Override
     public List<AiToolSpec> aiTools() {
@@ -35,6 +37,19 @@ public final class AiDemoModels implements AddonCode {
     @Override
     public List<AiProviderSpec> aiProviders() {
         return List.of(new AiProviderSpec("scripted", (AiProvider) config -> scriptedProvider()));
+    }
+
+    @Override
+    public List<AiSkillSpec> aiSkills() {
+        return List.of(
+                new AiSkillSpec("partner_review",
+                        "Review accessible partners with a read-only count and summary",
+                        "Use partner_count to count accessible partner records. Do not modify data. Return a concise review summary.",
+                        List.of("partner_count", "search_read"), "scripted"),
+                new AiSkillSpec("partner_summary",
+                        "Summarize accessible partners using the configured agent provider",
+                        "Use partner_count to summarize the number of accessible partners and return a short answer.",
+                        List.of("partner_count")));
     }
 
     private static ModelProvider scriptedProvider() {

@@ -40,7 +40,7 @@ Feature: Built-in LLM-agnostic agent runtime
     Then only the matching row is returned and no invalid domain term is reported
 
   Scenario: Addon AI contributions are published per generation and withdrawn on uninstall
-    Given an addon contributing one AI tool and one AI provider
+    Given an addon contributing one AI tool, one AI provider and agent skills
     When the addon is installed and then uninstalled
     Then the registry generation carries the contributions only while installed
 

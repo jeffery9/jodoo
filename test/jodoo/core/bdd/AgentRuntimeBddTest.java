@@ -261,31 +261,35 @@ public class AgentRuntimeBddTest {
         isFalse(toolResult.contains("Other"), toolResult);
     }
 
-    @Test("Given an addon contributing one AI tool and one AI provider; when the addon is installed and then uninstalled; then the registry generation carries the contributions only while installed")
+    @Test("Given an addon contributing one AI tool, one AI provider and agent skills; when the addon is installed and then uninstalled; then the registry generation carries the contributions only while installed")
     public void addonAiContributionsFollowGeneration() throws Exception {
         Runtime r = new Runtime();
         ModuleManager modules = new ModuleManager(r.mgr, r.store);
-        modules.register(AddonPackage.manifest("ai_demo"));
+        modules.register(AddonPackage.manifest("ai"));
         isTrue(r.mgr.current().ai.tools().isEmpty(), "no contributions before install");
-        modules.install("ai_demo");
+        modules.install("ai");
         Registry installed = r.mgr.current();
         eq(installed.ai.tools().size(), 1);
         eq(installed.ai.tools().get(0).name(), "partner_count");
         eq(installed.ai.providers().size(), 1);
         eq(installed.ai.providers().get(0).name(), "scripted");
-        modules.uninstall("ai_demo");
+        eq(installed.ai.skills().size(), 2);
+        eq(installed.ai.skills().get(0).name(), "partner_review");
+        modules.uninstall("ai");
         isTrue(r.mgr.current().ai.tools().isEmpty(), "tool withdrawn on uninstall");
         isTrue(r.mgr.current().ai.providers().isEmpty(), "provider withdrawn on uninstall");
+        isTrue(r.mgr.current().ai.skills().isEmpty(), "skills withdrawn on uninstall");
         eq(installed.ai.tools().size(), 1);
         eq(installed.ai.providers().size(), 1);
+        eq(installed.ai.skills().size(), 2);
     }
 
     @Test("Given an installed addon contributing a scripted provider and a read-only AI tool; when the agent runtime starts a run that calls the contributed tool; then the contributed provider is used, the tool executes on the caller Env and the transcript is persisted")
     public void addonProviderAndToolDriveAgentRun() throws Exception {
         Runtime r = new Runtime();
         ModuleManager modules = new ModuleManager(r.mgr, r.store);
-        modules.register(AddonPackage.manifest("ai_demo"));
-        modules.install("ai_demo");
+        modules.register(AddonPackage.manifest("ai"));
+        modules.install("ai");
         Env env = new Env(r.mgr.current(), r.store);
         env.create("res.partner", Map.of("name", "Acme"));
         ServerConfig cfg = ServerConfig.builder().aiEnabled(true)
@@ -419,8 +423,8 @@ public class AgentRuntimeBddTest {
     public void agentEgressGateHoldsForRestrictedCallerAndNamedProvider() throws Exception {
         Runtime r = new Runtime();
         ModuleManager modules = new ModuleManager(r.mgr, r.store);
-        modules.register(AddonPackage.manifest("ai_demo"));
-        modules.install("ai_demo");
+        modules.register(AddonPackage.manifest("ai"));
+        modules.install("ai");
         jodoo.core.res.GroupService.sync(r.root);
         int group = BddSupport.resGroup(r.root, "User", null);
         int company = BddSupport.resCompany(r.root, "Alpha",
