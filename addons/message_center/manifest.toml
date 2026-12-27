@@ -1,0 +1,14 @@
+name = "message_center"
+version = "1.0"
+summary = "Inbound message management center across channels with linked records and access scopes"
+short_desc = "Inbound Messages"
+description = "Channel-agnostic inbound message center over mail.inbound.message with owner, unit and access scope fields, linked business record display and access grants over hr organization units and users"
+author = "jodoo"
+license = "AGPL-3"
+category = "Productivity"
+application = false
+installable = true
+sequence = 240
+auto_install = false
+depends = ["base", "mail", "hr"]
+code = ["jodoo.addons.message_center.models.MessageCenterModels"]

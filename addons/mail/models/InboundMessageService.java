@@ -62,6 +62,8 @@ public final class InboundMessageService {
         vals.put("body", envelope.body());
         vals.put("metadata", metadata);
         if (envelope.correlationId() != null) vals.put("correlation_id", envelope.correlationId());
+        if (env.reg.model(MailDefs.INBOUND).fields.containsKey("owner_id"))
+            vals.put("owner_id", env.uid);
         vals.put("state", "received");
         vals.put("retry_count", 0);
         int rowId = env.create(MailDefs.INBOUND, vals);
