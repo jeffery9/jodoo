@@ -11,7 +11,7 @@ addons/<name>/
 ├── README.rst                        # Package layout and installation notes
 ├── DESCRIPTION.rst                   # Application description
 ├── icons/icon.png                    # Application icon (binary, served verbatim)
-├── models/<Name>Models.java          # AddonCode: models(), methods(), hooks
+├── models/<Name>Models.java          # AddonCode: modelClasses(), hooks; JDM Record<T> classes
 ├── controllers/<Name>Controllers.java # AddonCode: controllers()
 ├── views/<name>_views.xml            # Views, actions, menus
 ├── data/<name>_demo.xml              # Demo records (loaded only on installDemo)

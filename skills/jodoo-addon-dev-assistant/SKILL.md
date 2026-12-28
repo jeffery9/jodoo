@@ -36,7 +36,7 @@ business logic, presentation/data assets, and the specifications and tests for i
 | Path inside `addons/<name>/` | Responsibility |
 | :--- | :--- |
 | `manifest.toml` | Package contract: `name`, `version`, `depends`, `code`, `data`, `demo`, `[assets]`, and `[tests]` (`java`, `js`, `features`) |
-| `models/`, `controllers/`, `actions/` | Compiled Java `AddonCode` models, methods, hooks, controllers, server actions and generation-scoped AI contributions (`aiTools()`, `aiProviders()`, `aiRoles()`, `aiSkills()`) |
+| `models/`, `controllers/`, `actions/` | Compiled Java JDM model classes (`Record<T>`), `AddonCode` entry classes returning `modelClasses()`, hooks, controllers, server actions and generation-scoped AI contributions (`aiTools()`, `aiProviders()`, `aiRoles()`, `aiSkills()`) |
 | `views/`, `data/`, `security/`, `i18n/` | Views/actions/menus, initialization and demo XML, ACL CSV, translation catalog |
 | `static/`, `icons/` | Browser assets and application icon; never test files |
 | `tests/features/*.feature` | Addon-owned pure Gherkin BDD specifications, declared in `[tests] features` |
@@ -76,9 +76,9 @@ Ownership rules:
    never copies `*/tests` into `out/addons`, and `WebApp` serves only `static/` and `icons/icon.png`,
    so tests are never exposed over `/web/addons/<name>/...`. Never place features/tests under
    `static/`.
-6. **Extension deltas follow the owning addon**: when an addon extends a foreign model with
-   `extensions()`, that addon owns the feature and tests describing the delta. Do not add them to
-   the target model's addon or the core test tree.
+6. **Extension deltas follow the owning addon**: when an addon extends a foreign model with a
+   model class declaring static `_inherit`, that addon owns the feature and tests describing the
+   delta. Do not add them to the target model's addon or the core test tree.
 
 ## Formal Proof Practice (Encouraged)
 
@@ -114,38 +114,43 @@ complements Gherkin and Java tests; it never replaces them.
    libraries; no runtime source compilation, bytecode generation, or dynamic class loading beyond
    `Class.forName` on classes already compiled into the classpath by `run-tests.sh`, `run-server.sh`,
    or `docker/Dockerfile`. Keep `manifest.toml` as the manifest format; never introduce `.py`.
-2. **Compiled Java is the business-logic path**: put models, fields, method layers, controller
-   routes, and lifecycle hooks in `AddonCode` classes listed in `manifest.toml`'s `code` key.
-   Declare a whole new model with `models()`; extend a model owned by the core or another addon
-   with `extensions()` returning `ExtensionSpec(inherit, recName, fields, constraints)` — additive
-   fields, `rec_name` and constraints only, never a redeclaration of the target. An extension
-   target is not an owned model, so uninstall withdraws the delta while the foreign model's
-   records survive. Declarative `models/*.json` (`ModuleSpec` / `AddonMethod`) and
-   `controllers/*.json` are a frozen compatibility path and must not be extended. XML/CSV files
-   carry metadata and initialization data only; `security/` and `i18n/` are parsed and validated,
-   never implicitly written into ACL or rules. Addon AI contributions belong in `AddonCode`
-   (`aiTools()`, `aiProviders()`, `aiRoles()`, `aiSkills()`) and are published and withdrawn with
-   the `Registry` generation; an agent skill carries bounded static instructions, a non-empty
-   tool allowlist and an optional named provider and must declare every tool it needs in that
-   allowlist without bypassing `ToolRegistry`, ACL or neutralization.
+2. **Compiled Java is the business-logic path**: declare models, fields and business methods as
+   JDM model classes extending `jodoo.core.orm.Record<T>` (static `_name` / `_inherit`,
+   `jodoo.core.model.fields` descriptors, public instance `RECORD` methods, public static `Env`
+   `MODEL` methods, `@Constraint`, compute methods) and list them explicitly from
+   `AddonCode.modelClasses()` or `manifest.toml` `model_classes`. Declare a whole new model with a
+   class declaring static `_name`; extend a model owned by the core or another addon with a class
+   declaring static `_inherit` — additive fields, `_inherits` and constraints only, never a
+   redeclaration of the target. An extension target is not an owned model, so uninstall withdraws
+   the delta while the foreign model's records survive. Addon controller routes, server actions,
+   lifecycle hooks and AI contributions stay on the `AddonCode` entry class listed in `code`.
+   Legacy `models()` / `extensions()` / `methods()` records remain supported for existing addons
+   but new code uses model classes. Declarative `models/*.json` (`ModuleSpec` / `AddonMethod`)
+   and `controllers/*.json` are a frozen compatibility path and must not be extended. XML/CSV
+   files carry metadata and initialization data only; `security/` and `i18n/` are parsed and
+   validated, never implicitly written into ACL or rules. Addon AI contributions belong in
+   `AddonCode` (`aiTools()`, `aiProviders()`, `aiRoles()`, `aiSkills()`) and are published and
+   withdrawn with the `Registry` generation; an agent skill carries bounded static instructions,
+   a non-empty tool allowlist and an optional named provider and must declare every tool it
+   needs in that allowlist without bypassing `ToolRegistry`, ACL or neutralization.
 3. **On-demand activation**: every addon is compiled into the classpath but loaded only when
    enabled. Use `auto_install = false` for opt-in addons; `ModuleManifest.codeClasses` keeps class
    names inert until `ModuleManager` resolves them on install/upgrade/uninstall. Persisted
    `ir.module.module` state survives restart; an explicitly uninstalled `auto_install` addon is
    not silently re-enabled.
-4. **Ordered layers and generation pinning**: business methods receive `Call` and delegate to the
-   previous layer via `call.invokeSuper(args)`; the base ORM layer is `CrudMethods.invokeBase`.
-   Controllers and hooks receive `Env` pinned to one immutable `Registry` generation, with
-   three-layer ACL (model, field, record) enforced. Never bypass `Env` for addon logic.
-5. **Declared method kinds**: `MethodSpec(model, name, body, MethodKind)` states how a layer is
-   dispatched. `MODEL` runs once with an empty recordset and must not read `self` fields
-   (`call.get` / `call.read` throw); `RECORD` requires a non-empty recordset; `UNDECLARED` (the
-   three-argument constructor) keeps the permissive legacy dispatch of existing addons and CRUD
-   overrides. A declared kind on a base CRUD name is rejected because `CrudMethods` owns that
-   dispatch. `call.kind()` and `call.invokeSuper(args)` preserve the kind down the chain, and
-   `RpcServer`, `WebClientProtocol` and `AddonRouter` all honor it: a `MODEL` method consumes no id
-   list (`args: []` is valid), a `RECORD` method keeps `args[0] = ids` / the route's `"ids"`. Only
-   the outermost layer's kind governs dispatch; ACL, field groups and record rules are unchanged.
+4. **Ordered layers and generation pinning**: business methods on JDM model classes delegate to
+   the previous layer via `invokeSuper(...)` (or `invokeSuper(ids, vals)` for CRUD overrides);
+   the base ORM layer is `CrudMethods.invokeBase` and records read/write through `Env`. Controllers
+   and hooks receive `Env` pinned to one immutable `Registry` generation, with three-layer ACL
+   (model, field, record) enforced. Never bypass `Env` for addon logic.
+5. **Declared method kinds**: public instance methods on `Record<T>` model classes are `RECORD`
+   layers (non-empty recordset); public static methods whose first parameter is `Env` are `MODEL`
+   layers (empty recordset, `Env` injected, no `self` field reads); canonical CRUD names compile
+   as CRUD override layers. Legacy `AddonCode.MethodSpec(model, name, body, MethodKind)` keeps the
+   same dispatch semantics for existing addons. `RpcServer`, `WebClientProtocol` and `AddonRouter`
+   honor the kind: a `MODEL` method consumes no id list (`args: []` is valid), a `RECORD` method
+   keeps `args[0] = ids` / the route's `"ids"`. Only the outermost layer's kind governs dispatch;
+   ACL, field groups and record rules are unchanged.
 6. **Web split**: `addons/web/` is the Odoo-style addon (manifest, launcher XML, shell and SDK);
    `src/jodoo/core/web/` is the backend web layer (`WebBackend`, `WebApp`, `WebClientProtocol`).
    `WebApp` is the unified `/web/*` entry point and returns 404 when `web` is uninstalled.
@@ -168,8 +173,8 @@ complements Gherkin and Java tests; it never replaces them.
 | Starting any addon task | `references/addon-layout.md` |
 | Adding/moving addon BDD features, Java/JS tests, or `[tests]` declarations | `references/addon-layout.md` and `references/tdd-and-gates.md` |
 | Hardening safety-critical addon invariants with formal reasoning/proof | "Formal Proof Practice (Encouraged)" above and `artifacts/invariants.yaml`, `artifacts/lean-*.md` |
-| Writing Java models, methods, CRUD overrides, hooks, controllers, ACL | `references/java-business-logic.md` |
-| Extending a foreign model with `extensions()`, or declaring `MODEL` / `RECORD` kinds | `docs/ADDON-EXTENSION.md` and `test/fixtures/addons/extension_demo/` |
+| Writing JDM model classes, fields, methods, CRUD overrides, hooks, controllers, ACL | `references/java-business-logic.md` and `docs/DEVELOPER-MODEL-API.md` |
+| Extending a foreign model with `_inherit`, or declaring `MODEL` / `RECORD` methods | `docs/DEVELOPER-MODEL-API.md`, `docs/ADDON-EXTENSION.md` and `test/fixtures/addons/model_api_*` |
 | Working on `addons/web`, SDK modules, `define`/`patch`, or backend web routes | `references/webclient-and-sdk.md` |
 | Writing scenarios, running gates, updating docs, committing | `references/tdd-and-gates.md` |
 
@@ -185,10 +190,12 @@ Classify placement → Write addon Gherkin + BDD (red) → Implement addon core 
 1. **Classify placement**: decide whether the change belongs to a new/existing addon in
    `addons/<name>/`, `addons/web/`, or `src/jodoo/core/`. Prefer the addon layer over core
    modification; avoid introducing a second declaration source for the same model. Decide
-   ownership first: a model the addon owns is declared with `models()`, a model owned by the core
-   or another addon is extended in place with `extensions()`. Decide which addon owns the
-   behavior's feature and tests; they follow the owning addon. Identify any safety-critical
-   invariant and, when useful, sketch or check a small formal proof alongside the scenario.
+   ownership first: a model the addon owns is declared by a JDM model class with static `_name`,
+   a model owned by the core or another addon is extended in place by a model class with static
+   `_inherit`; both are listed from `AddonCode.modelClasses()` or `manifest.toml`
+   `model_classes`. Decide which addon owns the behavior's feature and tests; they follow the
+   owning addon. Identify any safety-critical invariant and, when useful, sketch or check a small
+   formal proof alongside the scenario.
 2. **Write the failing scenario**: add a scenario to the owning addon's
    `addons/<name>/tests/features/<slug>.feature` and the 1:1 `@Test` to
    `addons/<name>/tests/java/jodoo/addons/<name>/<Name>BddTest.java`, asserting observable behavior
@@ -198,11 +205,11 @@ Classify placement → Write addon Gherkin + BDD (red) → Implement addon core 
 3. **Implement the addon**:
    - Create `manifest.toml` with `name`, `version`, `depends`, `data`, `code`, and `auto_install`
      set intentionally (`false` for opt-in), plus `[tests]` entries for every addon test/feature.
-   - Implement `AddonCode` under `models/`, `controllers/`, and `actions/`; declare `models()` for
-     models the addon owns, `extensions()` for additive deltas on a foreign model, `methods()`
-     with an explicit `MethodKind` whenever the dispatch contract matters, `controllers()`,
-     `serverActions()`, and optional `ModuleHook` callbacks; delegate overrides with
-     `call.invokeSuper(args)` and forward controller actions through `env.invoke(...)`.
+   - Implement JDM model classes (`Record<T>`, static `_name`/`_inherit`, `fields.*`) and the
+     `AddonCode` entry class under `models/`, `controllers/`, and `actions/`; return model classes
+     from `modelClasses()`, declare `controllers()`, `serverActions()`, AI contributions and
+     optional `ModuleHook` callbacks; delegate overrides with `invokeSuper(...)` and forward
+     controller actions through `env.invoke(...)`.
    - Add views/actions/menus in `views/*.xml`, initialization data in `data/*.xml`, demo data in
      `data/*_demo.xml`, ACL in `security/ir.model.access.csv` (no UTF-8 BOM), and browser assets
      under `static/`. Declare XML in `data` and CSS/JS bundles in `[assets]`; for high-UX flows,
@@ -246,15 +253,17 @@ target directory and refuses to overwrite an existing addon.
 - [ ] Every addon test and feature file is declared in `manifest.toml` `[tests]` (`java`, `js`,
       `features`) and discovered by `./run-tests.sh` / `run-js-tests.sh`; test files stay under
       `tests/`, never under `static/`, and are never served over HTTP.
-- [ ] Business logic lives in compiled Java `AddonCode`; no new declarative JSON business steps.
+- [ ] Business logic lives in compiled Java JDM model classes and `AddonCode`; no new declarative JSON business steps.
 - [ ] `manifest.toml` `code` names match public no-arg Java classes whose `addon()` equals the
       manifest name; `auto_install` is explicitly chosen and opt-in addons are inactive until enabled.
-- [ ] CRUD overrides delegate with `call.invokeSuper(args)`; controllers and hooks use `Env`.
-- [ ] Extension deltas are additive, target a model the addon does not own, and are withdrawn on
-      uninstall while the target model's records survive; their features/tests live in the
-      extending addon.
-- [ ] Declared `MODEL` / `RECORD` kinds match the dispatcher contract (empty versus non-empty
-      recordset, no `self` field reads on `MODEL`) across every entry point the addon exposes.
+- [ ] Model classes are returned from `modelClasses()` or listed in `manifest.toml` `model_classes`;
+      CRUD overrides delegate with `invokeSuper(...)`; controllers and hooks use `Env`.
+- [ ] Extension classes declare static `_inherit`, are additive, target a model the addon does not
+      own, and are withdrawn on uninstall while the target model's records survive; their
+      features/tests live in the extending addon.
+- [ ] Declared `MODEL` / `RECORD` calls match the dispatcher contract (public static `Env` method
+      with no `self` field reads versus public instance method on a non-empty recordset) across
+      every entry point the addon exposes.
 - [ ] ACL CSV, XML, and JS assets parse cleanly; browser assets stay CSP-safe and self-contained.
 - [ ] 1:1 Gherkin scenario and BDD `@Test` added; `./run-tests.sh` passes with zero failures.
 - [ ] Safety-critical invariants (if applicable) have a precise statement, documented

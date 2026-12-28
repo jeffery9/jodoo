@@ -52,22 +52,29 @@ For multi-VM deployment, share one `Store` across processes with `--store-dir <d
 ### Minimal Usage Example (illustrative, exception handling omitted)
 
 ```java
-RegistryManager mgr = new RegistryManager(List.of(
-    ModelDef.define("demo", "demo.order")
-        .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
-        .field(FieldDef.of("qty", FieldType.INTEGER).defaultValue(1).build())
-        .method("double_qty", (c, a) -> {
-            int id = c.ids.get(0);
-            int qty = ((Number) c.env.read(c.model.name, id, "qty")).intValue();
-            c.env.write(c.model.name, c.ids, Map.of("qty", qty * 2));
-            return true;
-        })
-        .build()));
+public class DemoOrder extends Record<DemoOrder> {
+    public static final String _name = "demo.order";
 
+    public static final Field<String> name = fields.Char().required();
+    public static final Field<Integer> qty = fields.Integer().defaultValue(1);
+
+    public boolean action_double_qty() throws Exception {
+        Integer current = get(qty);
+        set(qty, current == null ? 0 : current * 2);
+        return true;
+    }
+}
+
+RegistryManager mgr = new RegistryManager(
+        ModelClassCompiler.compile("demo", List.of(DemoOrder.class)));
 Env env = new Env(mgr.current(), new MemoryStore());
-int id = env.create("demo.order", Map.of("name", "SO-1"));
-env.invoke("demo.order", List.of(id), "double_qty");   // qty = 2
+
+DemoOrder order = env.of(DemoOrder.class).create(Map.of("name", "SO-1"));
+order.call("action_double_qty");    // qty = 2
+order.get(DemoOrder.qty);           // 2
 ```
+
+Addons declare their model classes through `AddonCode.modelClasses()` (or `manifest.toml` `model_classes`); the runtime compiles each class into the same `ModelDef` / `FieldDef` / method-layer IR. See [docs/DEVELOPER-MODEL-API.md](./docs/DEVELOPER-MODEL-API.md).
 
 `RpcServer(manager, store[, modules][, metaModels, irModels, resModels])` provides pure JDK HTTP endpoints `/jsonrpc`, `/admin`, and `/health`; the host calls `start(port)` and the server ships no `main`. Meta-model, IR, Odoo base `res.*`, and worker models are all opt-in (`RegistryPresets.withMetaModels` / `withIrModels` / `withResModels` / `withWorkerModels`), with the enablement dependency `metaModels → irModels → resModels`.
 

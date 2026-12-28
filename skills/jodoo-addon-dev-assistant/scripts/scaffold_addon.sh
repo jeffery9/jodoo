@@ -75,41 +75,39 @@ EOF
 cat > "$TARGET/models/${PASCAL}Models.java" <<EOF
 package jodoo.addons.$NAME.models;
 
-import jodoo.core.Call;
-import jodoo.core.FieldDef;
-import jodoo.core.FieldType;
+import jodoo.core.model.Field;
+import jodoo.core.model.fields;
 import jodoo.core.module.AddonCode;
-import jodoo.core.orm.Env;
+import jodoo.core.orm.Record;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Compiled Java models and method layers for the $NAME addon. */
+/** Compiled JDM model classes and AddonCode entry point for the $NAME addon. */
 public final class ${PASCAL}Models implements AddonCode {
     @Override
     public String addon() { return "$NAME"; }
 
     @Override
-    public List<ModelSpec> models() {
-        return List.of(new ModelSpec("$NAME.record", "name", List.of(
-                FieldDef.of("name", FieldType.CHAR).label("Name").required(true).build(),
-                FieldDef.of("active", FieldType.BOOLEAN).label("Active").defaultValue(true).build())));
+    public List<Class<? extends Record<?>>> modelClasses() {
+        return List.of(${PASCAL}Record.class);
     }
 
-    @Override
-    public List<MethodSpec> methods() {
-        return List.of(new MethodSpec("$NAME.record", "create", this::createRecord));
-    }
+    public static class ${PASCAL}Record extends Record<${PASCAL}Record> {
+        public static final String _name = "$NAME.record";
 
-    @SuppressWarnings("unchecked")
-    private Object createRecord(Call call, Object... args) throws Exception {
-        Map<String, Object> vals = args.length > 0 && args[0] instanceof Map<?, ?> m
-                ? new java.util.LinkedHashMap<>((Map<String, Object>) m)
-                : new java.util.LinkedHashMap<>();
-        vals.put("name", String.valueOf(vals.getOrDefault("name", "")).trim());
-        Object[] next = args.clone();
-        next[0] = vals;
-        return call.invokeSuper(next);
+        public static final Field<String> name = fields.Char().label("Name").required();
+        public static final Field<Boolean> active = fields.Boolean().label("Active").defaultValue(true);
+
+        public int create(Map<String, Object> vals) throws Exception {
+            Map<String, Object> next = new LinkedHashMap<>(vals);
+            next.put("name", String.valueOf(next.getOrDefault("name", "")).trim());
+            Object id = invokeSuper(next);
+            if (!(id instanceof Number n))
+                throw new IllegalStateException("base create did not return an id");
+            return n.intValue();
+        }
     }
 }
 EOF

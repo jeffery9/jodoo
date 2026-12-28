@@ -136,20 +136,31 @@ return layers.get(depth).fn.invoke(new Call(env, this, ids, method, depth), args
 
 ### 2.5 Code Examples
 
-Base extension (`test/jodoo/core/test/Fixtures.java:60-63,82-84`):
+Base model and in-place extension declared as JDM model classes (`docs/DEVELOPER-MODEL-API.md`):
 
 ```java
-ModelDef.define("sale", "sale.order")
-    .method("action_confirm", (c, a) -> {
-        c.env.write(c.model.name, c.ids, Map.of("state", "confirmed"));
+public class SaleOrder extends Record<SaleOrder> {
+    public static final String _name = "sale.order";
+    public static final Field<String> state = fields.Char();
+
+    public String action_confirm() throws Exception {
+        set(state, "confirmed");
         return "confirmed";
-    })
-// A subsequent extension appends one layer
-ModelDef.extend("sale.order")
-    .method("action_confirm", (c, a) -> c.invokeSuper(a) + "+")
+    }
+}
+
+// A subsequent extension class appends one layer to the method chain
+public class SaleOrderExt extends Record<SaleOrderExt> {
+    public static final String _inherit = "sale.order";
+
+    public String action_confirm() throws Exception {
+        return invokeSuper() + "+";
+    }
+}
 ```
 
-Invoking `env.invoke("sale.order", List.of(id), "action_confirm")` returns `"confirmed+"`.
+Invoking `env.invoke("sale.order", List.of(id), "action_confirm")` returns `"confirmed+"`
+(`test/fixtures/addons/model_api_demo` and `model_api_ext` exercise the same layer composition).
 
 Multiple-mixin order (`MixinTest.java:150-168`): `t.m1.act → "m1"`, `t.m2.act → invokeSuper + "m2"`, `t.doc.act → invokeSuper + "doc"`; result `"m1m2doc"`, `methodChain("act") == ["a","a","b"]`.
 

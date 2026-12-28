@@ -1,18 +1,21 @@
 # Compiled Java Business Logic
 
-## `AddonCode` Contract
+## JDM Model Classes and `AddonCode` Contract
 
-`src/jodoo/core/module/AddonCode.java` extends `ModuleHook` and is the single business-logic
+`src/jodoo/core/module/AddonCode.java` extends `ModuleHook` and remains the single business-logic
 entry point for an addon. Each class named in `manifest.toml` `code` must be public, have a
 public no-argument constructor, implement `addon()` returning the exact manifest name, and be
-stateless (cache singletons are shared; all request context flows through `Call.env` / `Env`).
+stateless (all request state flows through `Env` and bound recordsets). Models, fields and
+business methods are declared as JDM model classes extending `jodoo.core.orm.Record<T>` and
+returned explicitly from `modelClasses()` (or listed under `manifest.toml` `model_classes`):
 
 ```java
 public final class MyModels implements AddonCode {
     @Override public String addon() { return "my_addon"; }
 
-    @Override public List<ModelSpec> models() { ... }
-    @Override public List<MethodSpec> methods() { ... }
+    @Override public List<Class<? extends Record<?>>> modelClasses() {
+        return List.of(SaleOrder.class, SaleOrderExt.class);
+    }
     @Override public List<AddonController> controllers() { ... }
     @Override public List<ServerActionSpec> serverActions() { ... }
     @Override public void postInit(Env env) { ... }   // ModuleHook
@@ -21,55 +24,113 @@ public final class MyModels implements AddonCode {
 
 `ModuleHook` provides `preInit(Env)`, `postInit(Env)`, and `uninstall(Env)` for data migration,
 initialization, and cleanup; every hook receives a bootstrap `Env` pinned to the generation
-published at that point.
+published at that point. Controllers, server actions, hooks and AI contributions stay on
+`AddonCode`. The legacy `models()` / `extensions()` / `methods()` records remain supported for
+existing addons, but new code declares model classes; see `docs/DEVELOPER-MODEL-API.md`.
 
 ## Models and Fields
 
-`AddonCode.ModelSpec(name, recName, fields)` declares a whole model using the builder
-`FieldDef.of(name, FieldType.CHAR).label("...").required(true).defaultValue(...).build()`.
-Common field types include `CHAR`, `TEXT`, `INTEGER`, `FLOAT`, `BOOLEAN`, `DATE`,
-`DATETIME`, `SELECTION`, `MANY2ONE`, `ONE2MANY`, `MANY2MANY`, and `BINARY`. Selection fields use
-`.selection("todo", "in_progress", "done")`; relation fields use `.comodel(...)` and
-`.ondelete("set_null")`. Model names match `[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*` and field
-names match `[a-z_][a-z0-9_]*`.
+A model class extends `Record<T>`, declares static `_name` / `_inherit` / `_inherits` and flags
+(`_rec_name`, `_abstract`, `_transient`, `_immutable`, `_order`, `_description`, `_sql_constraints`,
+...), and declares immutable `Field<T>` descriptors through `jodoo.core.model.fields`:
+
+```java
+public class SaleOrder extends Record<SaleOrder> {
+    public static final String _name = "sale.order";
+    public static final String _rec_name = "name";
+
+    public static final Field<String> name = fields.Char().required().label("Order Name");
+    public static final Field<String> state =
+            fields.Selection("draft", "confirmed").defaultValue("draft")
+                    .selectionLabel("draft", "Draft");
+    public static final Field<Double> amount = fields.Float().digits(2);
+    public static final Field<Integer> partner_id = fields.Many2one(ResPartner.class);
+    public static final Field<List<Integer>> line_ids =
+            fields.One2many(SaleOrderLine.class, "order_id");
+}
+```
+
+Field factories map to existing ORM types: `Char`, `Text`, `Html`, `Integer`, `Float`,
+`Monetary`, `Boolean`, `Date`, `DateTime`, `Selection`, `Many2one`, `One2many`, `Many2many`,
+`Binary`, `Image`, `Json`, `Geometry`, `Reference`, `Priority`, and `Properties`. Descriptor
+modifiers are chainable and return a new immutable `Field<T>` with no `.build()` step:
+`required()`, `readonly()`, `label(...)`, `defaultValue(...)`, `selectionLabel(...)`,
+`computeMethod(method, dependsOn...)`, `related(path)`, `ondelete(OnDelete.CASCADE)`,
+`groups(...)`, `help(...)`, `index()`, `domain(...)`, `context(...)`, etc. The Java static field
+identifier is the ORM field name; model names match `[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*` and
+field names match `[a-z_][a-z0-9_]*`. Relation descriptors carry their comodel class and support
+typed `getMany2one(field)` / `related(field)` / `setMany2one` / `setRelated` accessors.
+
+A foreign model is extended in place by a class declaring static `_inherit` without its own
+`_name`; fields, `_inherits` and constraints declared there are additive, and the extension
+class is returned from `modelClasses()` alongside the base model:
+
+```java
+public class SaleOrderExt extends Record<SaleOrderExt> {
+    public static final String _inherit = "sale.order";
+    public static final Field<String> note = fields.Char();
+
+    public String action_confirm() throws Exception {
+        Object result = invokeSuper();
+        set(note, "confirmed");
+        return String.valueOf(result);
+    }
+}
+```
 
 ## Method Layers and CRUD Overrides
 
-`AddonCode.MethodSpec(model, name, Method)` binds a `(Call, Object...) -> Object` body to a model.
+Public instance methods declared on a model class become `RECORD` layers; public static methods
+whose first parameter is `Env` become `MODEL` layers (the `Env` is injected, not an RPC
+argument); private/protected/package helpers are never layers. Business state is read and written
+through `get(Field)` / `set(Field, value)`, `write(...)`, `read(...)`, `unlink()` and typed
+`env.of(Model.class)` `ModelSet` helpers, so ACL, field groups, record rules and generation
+pinning always apply:
+
+```java
+public boolean action_confirm() throws Exception {
+    set(state, "confirmed");
+    return true;
+}
+
+public static int count_orders(Env env) {
+    return env.of(SaleOrder.class).searchCount(List.of());
+}
+```
+
 Layers are appended as the outermost layers of the target model's ordered method chain in
-install order, so they can override declarative methods or base CRUD and delegate downward:
+install order; an extension class overrides a method by declaring it and delegating downward
+with `invokeSuper(...)` (or `invokeSuper(ids, vals)` for CRUD overrides). `@Constraint({...})` on
+a public instance method registers an `Env.flush` constraint, `fields.*.computeMethod(...)`
+(plus optional `@depends`) binds compute methods, and `@Onchange({"field"})` binds typed
+onchange methods.
+
+Canonical CRUD overrides (`create`, `write`, `unlink`, `read`, `search`, `search_count`,
+`search_read`, `read_group`, `name_get`, `name_search`, plus parity helpers) keep the canonical
+positional arguments and delegate to the base ORM layer through `invokeSuper(...)`:
 
 ```java
-new MethodSpec("project.task", "unlink", (call, args) -> {
-    for (int id : Values.idsOf(args.length > 0 ? args[0] : null))
-        if (Boolean.TRUE.equals(call.env.read("project.task", id, "is_starred")))
-            throw new IllegalArgumentException("starred task cannot be deleted");
-    return call.invokeSuper(args);
-});
+public int create(Map<String, Object> vals) throws Exception {
+    Map<String, Object> next = new LinkedHashMap<>(vals);
+    if (next.containsKey("name"))
+        next.put("name", String.valueOf(next.get("name")).trim());
+    Object id = invokeSuper(next);
+    if (!(id instanceof Number n))
+        throw new IllegalStateException("base create did not return an id");
+    return n.intValue();
+}
+
+public boolean unlink(List<Integer> ids) throws Exception {
+    for (SaleOrder order : env().of(SaleOrder.class).browse(ids))
+        if ("confirmed".equals(order.get(state)))
+            throw new IllegalArgumentException("confirmed order cannot be deleted");
+    return Boolean.TRUE.equals(invokeSuper(ids));
+}
 ```
 
-`Call` also exposes an Odoo-style `self` facade for the common recordset patterns:
-`call.get(field)` reads one field from the first record, `call.read(fields...)` returns
-`id` + requested fields for the whole recordset, `call.write(vals)`, `call.create(vals)`
-and `call.unlink()` delegate to `Env` (matching Odoo's `self.write({...})` / `True`
-return), `call.vals()` returns a mutable copy of the incoming `create`/`write` values,
-and `call.superWith(vals)` delegates to the previous layer with modified `vals`:
-
-```java
-new MethodSpec("project.task", "write", (call, args) -> {
-    Map<String, Object> vals = call.vals();
-    if (vals.containsKey("name"))
-        vals.put("name", String.valueOf(vals.get("name")).trim());
-    return call.superWith(vals);
-});
-```
-
-`Call.invokeSuper(Object... args)` walks to the previous layer; at the bottom,
-`CrudMethods.invokeBase` executes `create`, `write`, `unlink`, `read`, `search`,
-`search_count`, `search_read`, `read_group`, `name_get`, `name_search`.
-`WebClientProtocol` and `RpcServer` dispatch CRUD through the same chain whenever the model
-declares the corresponding layer, so an addon override is visible to both JSON-RPC and the
-browser webclient. View object buttons (`<button type="object" name="action_done">`) call
+`Record.call(method, args...)` and `env.invoke(model, ids, method, args)` dispatch through the
+full layer chain, so addon overrides, JSON-RPC and the browser webclient see the same chain.
+View object buttons (`<button type="object" name="action_done">`) call
 `env.invoke(model, ids, method, args)` through `/web/dataset/call_kw`.
 
 ## Controllers
@@ -150,8 +211,9 @@ addon's own `tests/features/` and `tests/java/` (see `addons/ai/`).
 - `Env` pins one immutable `Registry` generation and a caller `uid`; `env.sudo()` bypasses
   checks while sharing transaction state.
 - Three-layer ACL (`AclService`): global/group rights from `ir.model.access`, field-level
-  `FieldDef.groups` / `ir.model.fields.groups`, record-level `ir.rule` `domain_force`. Addon
-  methods and controllers must operate through `Env` and never bypass it with raw store access.
+  `groups(...)` (`Field<T>.groups(...)` / `ir.model.fields.groups`), record-level `ir.rule`
+  `domain_force`. Addon methods and controllers must operate through `Env` and never bypass it
+  with raw store access.
 - `security/ir.model.access.csv` uses the Odoo 17/18/19 four-column `perm_*` contract
   (`group_id/id` may be empty for a global rule). CSV is read with UTF-8 BOM stripped.
 - `security/*.xml` record rules and `i18n/*.pot` catalogs are parsed/discovered for structural
