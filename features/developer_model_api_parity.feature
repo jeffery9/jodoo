@@ -1,5 +1,5 @@
 # JDM Odoo ORM parity specification (Phase 1, Phase 2 and implemented Phase 4 scenarios).
-# Requirement ids JDM-PARITY-* map 1:1 to docs/DEVELOPER-MODEL-API.md §9.5
+# Requirement ids JDM-PARITY-* map 1:1 to docs/DEVELOPER-MODEL-API.md §9.4
 # and to scenarios below. Later phases add their scenarios in this file when implemented.
 
 Feature: Typed Java developer model API Odoo ORM parity
