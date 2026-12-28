@@ -72,13 +72,13 @@ Feature: server actions executing business code
     Given a server action "Archive" with state "code" and code "test.archive_partner"
     And a partner "Frank"
     When I POST /web/action/run for "Archive" on "Frank"
-    Then the response contains result 1
+    Then the response is false because the handler result is not an action descriptor
     And "Frank" is archived
 
-  Scenario: The webclient marks server actions executable and dispatches their results
+  Scenario: The action endpoint returns the server action descriptor and the webclient dispatches its result
     Given a server action "Archive" with state "code" and code "test.archive_partner"
     When I request GET /web/action/load for "Archive"
-    Then the response marks the action as executable
+    Then the response carries the server action descriptor
     And the web SDK action manager runs server actions through /web/action/run
 
   Scenario: A code block executes conditional statements and record writes
@@ -123,5 +123,10 @@ Feature: server actions executing business code
     Given a server action "Archive Code" with a code block returning the active count
     And a partner "Liam"
     When I POST /web/action/run for "Archive Code" on "Liam"
-    Then the response contains result 1
+    Then the response is false because the handler result is not an action descriptor
     And "Liam" is archived
+
+  Scenario: HTTP action run returns a cleaned act_window descriptor
+    Given a server action "Open Partners" with state "code" and code "test.open_partners"
+    When I POST /web/action/run for "Open Partners" with uid 1
+    Then the response is a cleaned act_window descriptor with defaults and no envelope

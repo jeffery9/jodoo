@@ -1,7 +1,6 @@
 (function () {
   "use strict";
   const runtime = window.jodooRuntime = window.jodooRuntime || {};
-  const escapeHtml = runtime.escapeHtml;
 
   /**
    * Odoo control panel: breadcrumb and create/edit/save/discard buttons on the
@@ -27,15 +26,15 @@
     get mode() { return this.props.mode === "edit" ? "edit" : "read"; }
 
     update(patch) {
-      Object.assign(this.props, patch || {});
-      this.cog.props = this.props;
+      const next = Object.assign({}, this.props, patch || {});
       if (patch && patch.model !== undefined) {
         if (this.props.search && typeof this.props.search.setModel === "function")
           this.props.search.setModel(patch.model);
         this.cog.setModel(patch.model);
       }
-      this.cog.render();
-      return this.render();
+      this.updateProps(next);
+      this.cog.updateProps(next);
+      return this;
     }
 
     selectedIds() {
@@ -43,54 +42,48 @@
         ? (this.props.getSelectedIds() || []).map(Number) : [];
     }
 
-    pagerHtml() {
+    pagerState() {
       const store = this.props.store;
       const search = this.props.search;
-      if (!search || !store || this.props.form) return "";
+      if (!search || !store || this.props.form) return null;
       const total = Number(store.get ? store.get("total") : 0) || 0;
       const limit = Number(search.limit) || 20;
       const offset = Number(search.offset) || 0;
       const from = total ? offset + 1 : 0;
       const to = offset + Math.min(limit, Math.max(0, total - offset));
       const lastOffset = Math.max(0, Math.floor((total - 1) / limit) * limit);
-      return runtime.markSafe(
-        '<button type="button" class="o_pager_button o_pager_first" data-action="cp-page-first"'
-        + (offset <= 0 ? " disabled" : "") + ' aria-label="First page">\u00ab</button>'
-        + '<button type="button" class="o_pager_button" data-action="cp-page-prev"'
-        + (offset <= 0 ? " disabled" : "") + ' aria-label="Previous page">\u2039</button>'
-        + '<span class="o_pager_value">' + from + "-" + to + " / " + total + "</span>"
-        + '<button type="button" class="o_pager_button" data-action="cp-page-next"'
-        + (offset + limit >= total ? " disabled" : "") + ' aria-label="Next page">\u203a</button>'
-        + '<button type="button" class="o_pager_button o_pager_last" data-action="cp-page-last"'
-        + (offset >= lastOffset ? " disabled" : "") + ' aria-label="Last page">\u00bb</button>');
+      return {
+        from: from, to: to, total: total,
+        firstDisabled: offset <= 0,
+        nextDisabled: offset + limit >= total,
+        lastDisabled: offset >= lastOffset
+      };
     }
 
-    /** Odoo read mode shows Create/Edit; edit mode shows Save/Discard. */
-    buttonsHtml() {
-      if (!this.props.model) return "";
-      const cls = ' class="o_control_panel_button"';
+    /** Button descriptors consumed by the web.ControlPanel template. */
+    panelButtons() {
+      if (!this.props.model) return [];
       if (this.mode === "edit") {
-        return runtime.markSafe('<button type="button"' + cls
-          + ' data-action="cp-save">Save</button>'
-          + '<button type="button"' + cls + ' data-action="cp-discard">Discard</button>');
+        return [
+          { action: "cp-save", label: "Save" },
+          { action: "cp-discard", label: "Discard" }
+        ];
       }
-      const selected = this.selectedIds();
-      return runtime.markSafe('<button type="button"' + cls
-        + ' data-action="cp-create">Create</button>'
-        + '<button type="button"' + cls + ' data-action="cp-edit"'
-        + (selected.length !== 1 ? " disabled" : "") + ">Edit</button>");
+      return [
+        { action: "cp-create", label: "Create" },
+        { action: "cp-edit", label: "Edit", disabled: this.selectedIds().length !== 1 }
+      ];
     }
 
-    breadcrumbHtml(title) {
-      const parts = String(title || "").split(" / ").filter(Boolean);
+    /** Breadcrumb links and current segment consumed by the web.ControlPanel template. */
+    breadcrumbLinks() {
+      const parts = String(this.panelTitle() || "").split(" / ").filter(Boolean);
       if (parts.length < 2)
-        return runtime.markSafe('<span class="o_breadcrumb_current">' + escapeHtml(title) + "</span>");
-      return runtime.markSafe(parts.slice(0, -1).map((part, i) =>
-        '<button type="button" class="o_breadcrumb_link" data-action="cp-breadcrumb"'
-        + ' data-index="' + i + '">' + escapeHtml(part) + "</button>"
-        + '<span class="o_breadcrumb_separator" aria-hidden="true">/</span>').join("")
-        + '<span class="o_breadcrumb_current">' + escapeHtml(parts[parts.length - 1])
-        + "</span>");
+        return { links: [], current: parts[0] || "" };
+      return {
+        links: parts.slice(0, -1).map((label, index) => ({ label: label, index: index })),
+        current: parts[parts.length - 1]
+      };
     }
 
     panelTitle() {

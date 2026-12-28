@@ -7,11 +7,13 @@ import jodoo.core.store.Store;
 import jodoo.core.expr.Values;
 import jodoo.core.ir.ActionService;
 import jodoo.core.ir.IrDefs;
+import jodoo.core.ir.MenuService;
 import jodoo.core.ir.ReportService;
 import jodoo.core.ir.ServerActionService;
 import jodoo.core.ir.ViewService;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.MetaModelDefs;
+import jodoo.core.meta.Model;
 import jodoo.core.meta.ModelIntrospector;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.orm.AccessControl;
@@ -19,6 +21,7 @@ import jodoo.core.orm.AccessError;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.Query;
 import jodoo.core.orm.XmlIds;
+import jodoo.core.res.GroupService;
 import jodoo.core.res.ResDefs;
 
 import java.io.UnsupportedEncodingException;
@@ -66,9 +69,20 @@ public final class WebClientProtocol {
     }
 
     public WebApp.Response handle(String method, String path, String query, String body) {
+        if (path != null && path.startsWith("/web/dataset/call_kw/")) {
+            return "POST".equalsIgnoreCase(method)
+                    ? safe(() -> callKwPath(path, body)) : methodNotAllowed();
+        }
+        if (path != null && path.startsWith("/web/dataset/call_button/")) {
+            return "POST".equalsIgnoreCase(method)
+                    ? safe(() -> callButtonPath(path, body)) : methodNotAllowed();
+        }
         return switch (path == null ? "" : path) {
             case "/web/session" -> "POST".equalsIgnoreCase(method)
                     ? safe(() -> sessionPost(body)) : safe(() -> sessionGet(query));
+            case "/web/session/get_session_info" -> readOnly(method, () -> sessionGet(query));
+            case "/web/webclient/version_info" -> readOnly(method, () -> json(200, versionInfoPayload()));
+            case "/web/webclient/load_menus" -> readOnly(method, () -> loadMenus(query));
             case "/web/profile" -> "POST".equalsIgnoreCase(method)
                     ? safe(() -> profilePost(query, body)) : readOnly(method, () -> profileGet(query));
             case "/web/action/load" -> readOnly(method, () -> actionLoad(query));
@@ -106,12 +120,28 @@ public final class WebClientProtocol {
         try {
             return action.get();
         } catch (AccessError e) {
-            return json(403, Map.of("error", e.getMessage()));
+            return error(403, e.getMessage(), "odoo.exceptions.AccessError");
         } catch (IllegalArgumentException e) {
-            return json(400, Map.of("error", e.getMessage()));
+            return error(400, e.getMessage(), "odoo.exceptions.ValidationError");
         } catch (Exception e) {
-            return json(400, Map.of("error", e.getClass().getSimpleName() + ": " + e.getMessage()));
+            return error(400, e.getClass().getSimpleName() + ": " + e.getMessage(),
+                    "odoo.exceptions.UserError");
         }
+    }
+
+    /** Odoo JSON error envelope: {error: {code, message, data: {name, message, arguments, debug}}}. */
+    private static WebApp.Response error(int status, String message, String exceptionName) {
+        String text = message == null ? "Unknown error" : message;
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("name", exceptionName == null ? "odoo.exceptions.UserError" : exceptionName);
+        data.put("message", text);
+        data.put("arguments", List.of());
+        data.put("debug", "");
+        Map<String, Object> err = new LinkedHashMap<>();
+        err.put("code", status);
+        err.put("message", text);
+        err.put("data", data);
+        return json(status, Map.of("error", err));
     }
 
     private Env env(int uid) throws Exception {
@@ -160,6 +190,18 @@ public final class WebClientProtocol {
         return json(200, session(uid));
     }
 
+    private static final List<Object> SERVER_VERSION_INFO = List.of(1, 0, 0, "final", 0);
+    private static final int DEFAULT_ACTIVE_IDS_LIMIT = 20000;
+    private static final int DEFAULT_MAX_FILE_UPLOAD_SIZE = 128 * 1024 * 1024;
+
+    private Map<String, Object> versionInfoPayload() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("server_version", VERSION);
+        out.put("server_version_info", SERVER_VERSION_INFO);
+        out.put("server_serie", VERSION);
+        return out;
+    }
+
     private Map<String, Object> session(int uid) throws Exception {
         Env root = root(manager, store);
         Map<String, Object> out = new LinkedHashMap<>();
@@ -172,43 +214,171 @@ public final class WebClientProtocol {
         Map<String, Object> user = new LinkedHashMap<>();
         user.put("id", uid);
         Map<String, Object> company = new LinkedHashMap<>();
-        if (root.reg.model(ResDefs.RES_USERS) != null) {
+        boolean hasUser = false;
+        String name = null, login = null, lang = null, tz = null;
+        Integer companyId = null, partnerId = null;
+        boolean share = true;
+        Model userModel = root.reg.model(ResDefs.RES_USERS);
+        if (userModel != null) {
+            List<String> wanted = existingFields(root, ResDefs.RES_USERS,
+                    "name", "login", "company_id", "partner_id", "share", "lang", "tz");
             for (Map<String, Object> row : root.searchRead(ResDefs.RES_USERS,
-                    List.of(List.of("id", "=", uid)), List.of("name", "login", "company_id"))) {
-                user.put("name", row.get("name"));
-                user.put("login", row.get("login"));
-                if (row.get("company_id") != null) {
-                    int cid = (int) Values.num(row.get("company_id"));
-                    user.put("company_id", cid);
-                    if (root.reg.model(ResDefs.RES_COMPANY) != null) {
-                        Map<String, Object> c = new LinkedHashMap<>();
-                        c.put("name", root.read(ResDefs.RES_COMPANY, cid, "name"));
-                        c.put("currency_id", root.read(ResDefs.RES_COMPANY, cid, "currency_id"));
-                        company.put("id", cid);
-                        company.put("name", c.get("name"));
-                        company.put("currency_id", c.get("currency_id"));
-                    }
-                }
+                    List.of(List.of("id", "=", uid)), wanted)) {
+                hasUser = true;
+                if (row.get("name") != null) name = String.valueOf(row.get("name"));
+                if (row.get("login") != null) login = String.valueOf(row.get("login"));
+                if (row.get("lang") != null) lang = String.valueOf(row.get("lang"));
+                if (row.get("tz") != null) tz = String.valueOf(row.get("tz"));
+                if (row.get("share") != null) share = Values.bool(row.get("share"));
+                if (row.get("partner_id") instanceof Number n) partnerId = n.intValue();
+                if (row.get("company_id") instanceof Number n) companyId = n.intValue();
+                if (name != null) user.put("name", name);
+                if (login != null) user.put("login", login);
+                if (companyId != null) user.put("company_id", companyId);
+                if (partnerId != null) user.put("partner_id", partnerId);
                 break;
             }
         }
+        boolean superuser = uid == Env.SUPERUSER_ID;
+        boolean internal = superuser;
+        boolean system = superuser;
+        boolean admin = superuser;
+        boolean isPublic = false;
+        Map<String, Object> groups = new LinkedHashMap<>();
+        if (hasUser && !superuser) {
+            boolean hasGroupXmlids = hasXmlid(root, "base.group_user");
+            internal = hasGroupXmlids ? GroupService.hasGroup(root, uid, "base.group_user") : !share;
+            system = hasXmlid(root, "base.group_system")
+                    && GroupService.hasGroup(root, uid, "base.group_system");
+            admin = hasXmlid(root, "base.group_erp_manager")
+                    && GroupService.hasGroup(root, uid, "base.group_erp_manager");
+            isPublic = hasXmlid(root, "base.group_public")
+                    ? GroupService.hasGroup(root, uid, "base.group_public") : false;
+            if (root.reg.model(ResDefs.RES_GROUPS) != null
+                    && userModel != null && userModel.fields.containsKey("all_group_ids")) {
+                Object rawGroups = root.read(ResDefs.RES_USERS, uid, "all_group_ids");
+                for (int gid : Values.idsOf(rawGroups)) {
+                    String xmlid = null;
+                    try { xmlid = XmlIds.externalId(root, ResDefs.RES_GROUPS, gid); }
+                    catch (Exception ignored) { /* groups without an external id are skipped */ }
+                    if (xmlid != null && !xmlid.isBlank()) groups.put(xmlid, true);
+                }
+            }
+        }
+        groups.putIfAbsent("base.group_user", internal);
+        groups.putIfAbsent("base.group_system", system);
+        groups.putIfAbsent("base.group_erp_manager", admin);
+        groups.putIfAbsent("base.group_public", isPublic);
+        if (companyId != null && root.reg.model(ResDefs.RES_COMPANY) != null) {
+            List<String> companyFields = existingFields(root, ResDefs.RES_COMPANY,
+                    "name", "currency_id");
+            Map<String, Object> c = new LinkedHashMap<>();
+            for (Map<String, Object> row : root.searchRead(ResDefs.RES_COMPANY,
+                    List.of(List.of("id", "=", companyId)), companyFields)) {
+                c.put("name", row.get("name"));
+                c.put("currency_id", row.get("currency_id"));
+                break;
+            }
+            company.put("id", companyId);
+            company.put("name", c.get("name"));
+            company.put("currency_id", c.get("currency_id"));
+        }
         out.put("user", user);
         out.put("company", company);
-        if (user.get("name") != null) out.put("name", user.get("name"));
-        if (user.get("login") != null) out.put("login", user.get("login"));
-        if (user.get("company_id") != null) out.put("company_id", user.get("company_id"));
-        out.put("user_context", Map.of("lang", "en_US", "uid", uid));
+        out.put("name", name);
+        out.put("login", login);
+        out.put("username", login);
+        out.put("partner_id", partnerId);
+        if (companyId != null) out.put("company_id", companyId);
+        String language = lang != null && !lang.isBlank() ? lang : "en_US";
+        Map<String, Object> userContext = new LinkedHashMap<>();
+        userContext.put("lang", language);
+        userContext.put("uid", uid);
+        if (tz != null && !tz.isBlank()) userContext.put("tz", tz);
+        out.put("user_context", userContext);
+        out.put("is_system", system);
+        out.put("is_admin", admin);
+        out.put("is_public", isPublic);
+        out.put("is_internal_user", internal);
+        out.put("active_ids_limit", DEFAULT_ACTIVE_IDS_LIMIT);
+        out.put("max_file_upload_size", DEFAULT_MAX_FILE_UPLOAD_SIZE);
+        out.put("home_action_id", null);
         out.put("view_info", viewInfo(root));
+        out.put("groups", groups);
+        out.put("currencies", currencies(root));
+        out.put("user_settings", Map.of());
+        Map<String, Object> bundle = new LinkedHashMap<>();
+        bundle.put("lang", language);
+        bundle.put("debug", "");
+        out.put("bundle_params", bundle);
+        if (internal) out.put("user_companies", userCompanies(root, companyId));
+        out.put("server_version", VERSION);
+        out.put("server_version_info", SERVER_VERSION_INFO);
+        out.put("server_serie", VERSION);
         return out;
     }
 
-    /** OWS §13.1 view_type_domain: open set built from installed view types. */
+    private static boolean hasXmlid(Env env, String xmlid) {
+        try { return env.ref(xmlid) != null; }
+        catch (Exception missing) { return false; }
+    }
+
+    private static List<String> existingFields(Env env, String model, String... names) {
+        Model m = env.reg.model(model);
+        List<String> out = new ArrayList<>();
+        if (m == null) return out;
+        for (String name : names) if (m.fields.containsKey(name)) out.add(name);
+        return out;
+    }
+
+    private static Map<String, Object> currencies(Env root) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (root.reg.model(ResDefs.RES_CURRENCY) == null) return out;
+        List<String> fields = existingFields(root, ResDefs.RES_CURRENCY,
+                "name", "symbol", "position", "decimal_places", "rounding");
+        for (Map<String, Object> row : root.searchRead(ResDefs.RES_CURRENCY, List.of(), fields)) {
+            Object id = row.get("id");
+            if (id == null) continue;
+            Map<String, Object> entry = new LinkedHashMap<>();
+            for (String f : fields) entry.put(f, row.get(f));
+            out.put(String.valueOf(id), entry);
+        }
+        return out;
+    }
+
+    private static Map<String, Object> userCompanies(Env root, Integer currentCompanyId) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        Map<String, Object> allowed = new LinkedHashMap<>();
+        if (root.reg.model(ResDefs.RES_COMPANY) != null) {
+            List<String> fields = existingFields(root, ResDefs.RES_COMPANY,
+                    "name", "currency_id");
+            for (Map<String, Object> row : root.searchRead(ResDefs.RES_COMPANY, List.of(), fields)) {
+                Object id = row.get("id");
+                if (id == null) continue;
+                Map<String, Object> company = new LinkedHashMap<>();
+                company.put("id", id);
+                company.put("name", row.get("name"));
+                if (row.containsKey("currency_id")) company.put("currency_id", row.get("currency_id"));
+                allowed.put(String.valueOf(id), company);
+            }
+        }
+        out.put("current_company", currentCompanyId);
+        out.put("allowed_company_ids", currentCompanyId == null ? List.of() : List.of(currentCompanyId));
+        out.put("allowed_companies", allowed);
+        out.put("companies", allowed);
+        return out;
+    }
+
+    /** JWC-VIEW-001: open set built from the ir.ui.view type selection and installed views. */
     private Map<String, Object> viewInfo(Env root) {
         Map<String, Object> info = new LinkedHashMap<>();
-        for (String type : IrDefs.VIEW_TYPES)
+        Model viewModel = root.reg.model(IrDefs.IR_UI_VIEW);
+        List<String> declared = viewModel != null && viewModel.fields.get("type") != null
+                ? viewModel.fields.get("type").selection : IrDefs.VIEW_TYPES;
+        for (String type : declared)
             if (!"qweb".equals(type) && !"card".equals(type))
                 info.put(type, Map.of("multi_record", !"form".equals(type)));
-        if (root.reg.model(IrDefs.IR_UI_VIEW) != null)
+        if (viewModel != null)
             for (Map<String, Object> row : root.searchRead(IrDefs.IR_UI_VIEW,
                     List.of(), List.of("type"))) {
                 String type = String.valueOf(row.get("type"));
@@ -281,6 +451,17 @@ public final class WebClientProtocol {
         return out;
     }
 
+    /** JWC-MENU-001: Odoo /web/webclient/load_menus endpoint returning the web_menus map. */
+    private WebApp.Response loadMenus(String query) throws Exception {
+        Map<String, String> q = parseQuery(query);
+        Env env = env(uid(q));
+        if (env.reg.model(IrDefs.IR_UI_MENU) == null) return json(200, Map.of());
+        String debug = q.get("debug");
+        boolean debugMode = debug != null && !debug.isBlank()
+                && !"0".equals(debug) && !"false".equalsIgnoreCase(debug);
+        return json(200, MenuService.loadWebMenus(env, debugMode));
+    }
+
     // ---------- action ----------
 
     /** Actions bound to a model via binding_model_id / binding_type (Odoo cog context actions). */
@@ -306,17 +487,14 @@ public final class WebClientProtocol {
         } else {
             throw new IllegalArgumentException("action_id is required");
         }
-        Map<String, Object> out = new LinkedHashMap<>(descriptor);
-        out.put("executable", true);
-        if (IrDefs.IR_ACTIONS_ACT_WINDOW_CLOSE.equals(descriptor.get("type")))
-            out.put("close", true);
-        return json(200, out);
+        return json(200, descriptor);
     }
 
     /** OWS §13.2 action_load_result: numeric id, dotted xmlid or action path. */
     private Map<String, Object> resolveActionRef(Env root, String ref, String preferredModel) {
+        List<String> actionModels = ActionService.actionModels(root);
         if (preferredModel != null && !preferredModel.isBlank()) {
-            if (!IrDefs.ACTION_MODELS.contains(preferredModel))
+            if (!ActionService.isActionModel(root, preferredModel))
                 throw new IllegalArgumentException("unknown action model: " + preferredModel);
             return ActionService.descriptor(root, preferredModel, parseIntId(ref, preferredModel));
         }
@@ -326,23 +504,23 @@ public final class WebClientProtocol {
                 Map<String, Object> base = root.store.get(IrDefs.IR_ACTIONS_ACTIONS, id);
                 if (base != null) {
                     String type = String.valueOf(base.get("type"));
-                    if (IrDefs.ACTION_MODELS.contains(type))
+                    if (ActionService.isActionModel(root, type))
                         return ActionService.descriptor(root, type, id);
                 }
             }
-            for (String model : IrDefs.ACTION_MODELS)
+            for (String model : actionModels)
                 if (root.store.get(model, id) != null)
                     return ActionService.descriptor(root, model, id);
             throw new IllegalArgumentException("missing action: " + ref);
         }
         if (ref.contains(",")) {
             String[] parsed = Values.parseReference(ref);
-            if (!IrDefs.ACTION_MODELS.contains(parsed[0]))
+            if (!ActionService.isActionModel(root, parsed[0]))
                 throw new IllegalArgumentException("unknown action model: " + parsed[0]);
             return ActionService.descriptor(root, parsed[0], Integer.parseInt(parsed[1]));
         }
         if (ref.contains(".")) return ActionService.resolve(root, ref);
-        for (String model : IrDefs.ACTION_MODELS) {
+        for (String model : actionModels) {
             if (root.reg.model(model) == null || !root.reg.model(model).fields.containsKey("path")) continue;
             for (Map<String, Object> row : root.searchRead(model,
                     List.of(List.of("path", "=", ref)), List.of("id", "type")))
@@ -587,10 +765,8 @@ public final class WebClientProtocol {
         if (req.get("active_ids") != null) ctx.put("active_ids", req.get("active_ids"));
         if (req.get("active_id") != null) ctx.put("active_id", req.get("active_id"));
         Object result = ServerActionService.execute(caller, actionId, ctx);
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("result", result);
-        out.put("generation", caller.reg.generation);
-        return json(200, out);
+        Map<String, Object> cleaned = ActionService.cleanDescriptor(caller, result);
+        return cleaned == null ? json(200, false) : json(200, cleaned);
     }
 
     // ---------- dataset ----------
@@ -640,25 +816,76 @@ public final class WebClientProtocol {
         return json(200, out);
     }
 
+    private WebApp.Response callKwPath(String path, String body) throws Exception {
+        String rest = path.substring("/web/dataset/call_kw/".length());
+        int slash = rest.indexOf('/');
+        if (slash <= 0 || slash == rest.length() - 1)
+            return error(400, "model and method are required", "odoo.exceptions.ValidationError");
+        String model = URLDecoder.decode(rest.substring(0, slash), StandardCharsets.UTF_8.name());
+        String method = URLDecoder.decode(rest.substring(slash + 1), StandardCharsets.UTF_8.name());
+        Map<String, Object> req = Json.object(body == null || body.isBlank() ? "{}" : body);
+        return callKw(model, method, req);
+    }
+
+    /** JWC-ACTION-008: POST /web/dataset/call_button/<model>/<method> invokes a button method. */
+    private WebApp.Response callButtonPath(String path, String body) throws Exception {
+        String rest = path.substring("/web/dataset/call_button/".length());
+        int slash = rest.indexOf('/');
+        if (slash <= 0 || slash == rest.length() - 1)
+            return error(400, "model and method are required", "odoo.exceptions.ValidationError");
+        String model = URLDecoder.decode(rest.substring(0, slash), StandardCharsets.UTF_8.name());
+        String method = URLDecoder.decode(rest.substring(slash + 1), StandardCharsets.UTF_8.name());
+        Map<String, Object> req = Json.object(body == null || body.isBlank() ? "{}" : body);
+        try {
+            if (manager.current().model(model) == null)
+                throw new IllegalArgumentException("unknown model: " + model);
+            List<?> args = req.get("args") instanceof List<?> l ? l : List.of();
+            Map<String, Object> kwargs = req.get("kwargs") instanceof Map<?, ?> m
+                    ? Json.object(Json.stringify(m)) : Map.of();
+            int uid = uidOf(req.get("uid"));
+            Object rawContext = kwargs.containsKey("context")
+                    ? kwargs.get("context") : req.get("context");
+            Env env = env(uid, rawContext);
+            Object result = dispatcher.dispatch(env, model, method, args, kwargs);
+            Map<String, Object> cleaned = ActionService.cleanDescriptor(env, result);
+            return cleaned == null ? json(200, false) : json(200, cleaned);
+        } catch (AccessError e) {
+            return error(403, e.getMessage(), "odoo.exceptions.AccessError");
+        } catch (IllegalArgumentException e) {
+            return error(400, e.getMessage(), "odoo.exceptions.ValidationError");
+        } catch (Exception e) {
+            return error(400, e.getClass().getSimpleName() + ": " + e.getMessage(),
+                    "odoo.exceptions.UserError");
+        }
+    }
+
     private WebApp.Response callKw(String body) {
         Map<String, Object> req = Json.object(body);
-        String model = String.valueOf(req.get("model") == null ? "" : req.get("model"));
-        String method = String.valueOf(req.get("method") == null ? "" : req.get("method"));
-        if (model.isBlank() || method.isBlank())
-            throw new IllegalArgumentException("model and method are required");
-        if (manager.current().model(model) == null)
-            throw new IllegalArgumentException("unknown model: " + model);
-        List<?> args = req.get("args") instanceof List<?> l ? l : List.of();
-        Map<String, Object> kwargs = req.get("kwargs") instanceof Map<?, ?> m
-                ? Json.object(Json.stringify(m)) : Map.of();
-        int uid = uidOf(req.get("uid"));
+        return callKw(null, null, req);
+    }
+
+    private WebApp.Response callKw(String pathModel, String pathMethod, Map<String, Object> req) {
+        String model = pathModel != null && !pathModel.isBlank() ? pathModel
+                : String.valueOf(req.get("model") == null ? "" : req.get("model"));
+        String method = pathMethod != null && !pathMethod.isBlank() ? pathMethod
+                : String.valueOf(req.get("method") == null ? "" : req.get("method"));
         try {
-            Env env = env(uid, req.get("context"));
+            if (model.isBlank() || method.isBlank())
+                throw new IllegalArgumentException("model and method are required");
+            if (manager.current().model(model) == null)
+                throw new IllegalArgumentException("unknown model: " + model);
+            List<?> args = req.get("args") instanceof List<?> l ? l : List.of();
+            Map<String, Object> kwargs = req.get("kwargs") instanceof Map<?, ?> m
+                    ? Json.object(Json.stringify(m)) : Map.of();
+            int uid = uidOf(req.get("uid"));
+            Object rawContext = kwargs.containsKey("context")
+                    ? kwargs.get("context") : req.get("context");
+            Env env = env(uid, rawContext);
             if (metaAdmin != null && MetaModelDefs.isDeclarationModel(model)) {
                 String mode = switch (method) {
                     case "create" -> "create";
                     case "write" -> "write";
-                    case "unlink" -> "unlink";
+                    case "unlink", "web_unlink" -> "unlink";
                     default -> "read";
                 };
                 if (acl != null && env.uid != Env.SUPERUSER_ID)
@@ -677,9 +904,12 @@ public final class WebClientProtocol {
             out.put("generation", manager.generation());
             return json(200, out);
         } catch (AccessError e) {
-            return json(403, Map.of("error", e.getMessage()));
+            return error(403, e.getMessage(), "odoo.exceptions.AccessError");
+        } catch (IllegalArgumentException e) {
+            return error(400, e.getMessage(), "odoo.exceptions.ValidationError");
         } catch (Exception e) {
-            return json(400, Map.of("error", e.getClass().getSimpleName() + ": " + e.getMessage()));
+            return error(400, e.getClass().getSimpleName() + ": " + e.getMessage(),
+                    "odoo.exceptions.UserError");
         }
     }
 
@@ -687,7 +917,7 @@ public final class WebClientProtocol {
         Map<String, Object> req = Json.object(body == null || body.isBlank() ? "{}" : body);
         String model = req.get("model") == null ? "" : String.valueOf(req.get("model"));
         if (model.isBlank() || manager.current().model(model) == null)
-            return json(400, Map.of("error", "unknown model: " + model));
+            return error(400, "unknown model: " + model, "odoo.exceptions.ValidationError");
         Map<String, Object> values = req.get("values") instanceof Map<?, ?> m
                 ? Json.object(Json.stringify(m)) : Map.of();
         Map<String, Object> spec = req.get("field_onchange") instanceof Map<?, ?> m
@@ -702,20 +932,23 @@ public final class WebClientProtocol {
             out.put("generation", manager.generation());
             return json(200, out);
         } catch (AccessError e) {
-            return json(403, Map.of("error", e.getMessage()));
+            return error(403, e.getMessage(), "odoo.exceptions.AccessError");
         } catch (Exception e) {
-            return json(400, Map.of("error", e.getClass().getSimpleName() + ": " + e.getMessage()));
+            return error(400, e.getClass().getSimpleName() + ": " + e.getMessage(),
+                    "odoo.exceptions.UserError");
         }
     }
 
     private WebApp.Response loadViews(String query) throws Exception {
         Map<String, String> q = parseQuery(query);
         String model = requireModel(q.get("model"));
-        Env env = env(uid(q), q.get("context"));
+        Env env = env(uid(q), forwardViewContext(q.get("context")));
         checkModelRead(env, model);
         Env root = root(manager, store);
         Map<String, Object> info = viewInfo(root);
         Set<String> visible = visibleFields(env, model);
+        boolean toolbar = flag(q, "toolbar");
+        boolean loadFilters = flag(q, "load_filters");
         Map<String, Object> views = new LinkedHashMap<>();
         Map<String, Object> models = new LinkedHashMap<>();
         models.put(model, Map.of("fields",
@@ -736,12 +969,15 @@ public final class WebClientProtocol {
             viewModels.put(model, new ArrayList<>(visible));
             collectRelatedModels(env, model, visible, viewModels, models);
             desc.put("models", viewModels);
+            if ("search".equals(type) && loadFilters)
+                desc.put("filters", irFilters(env, model));
             views.put(type, desc);
         }
         Map<String, Object> fields = filterFields(ModelIntrospector.fieldsGet(env.reg, model), visible);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("views", views);
         out.put("models", models);
+        if (toolbar) out.put("toolbar", toolbar(env, model, views.keySet()));
         out.put("fields", fields);
         out.put("generation", env.reg.generation);
         out.put("filters", defaultFilters(fields));
@@ -749,6 +985,60 @@ public final class WebClientProtocol {
         out.put("chatter", env.reg.model(model) != null
                 && env.reg.model(model).mixins().contains("mail.thread"));
         return json(200, out);
+    }
+
+    /** JWC-VIEW-004: only context.lang and *_view_ref keys reach the backend view loader. */
+    private static Object forwardViewContext(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            Object parsed = Json.parse(raw);
+            if (!(parsed instanceof Map<?, ?> m)) return null;
+            Map<String, Object> kept = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> e : m.entrySet()) {
+                String key = String.valueOf(e.getKey());
+                if ("lang".equals(key) || key.endsWith("_view_ref"))
+                    kept.put(key, e.getValue());
+            }
+            return kept.isEmpty() ? null : kept;
+        } catch (RuntimeException bad) {
+            return null;
+        }
+    }
+
+    private static boolean flag(Map<String, String> q, String key) {
+        String raw = q.get(key);
+        if (raw == null) return false;
+        String v = raw.trim().toLowerCase(java.util.Locale.ROOT);
+        return "1".equals(v) || "true".equals(v) || "yes".equals(v) || "on".equals(v);
+    }
+
+    /** JWC-VIEW-003: per-view toolbar map (context actions and print bindings). */
+    private Map<String, Object> toolbar(Env env, String model, Set<String> viewTypes) {
+        List<Map<String, Object>> actions = ActionService.bindings(env, model, "action");
+        List<Map<String, Object>> reports = ActionService.bindings(env, model, "report");
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (String type : viewTypes) {
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("action", actions);
+            entry.put("report", reports);
+            out.put(type, entry);
+        }
+        return out;
+    }
+
+    /** JWC-VIEW-008: scoped ir.filters records for the search view when load_filters is set. */
+    private List<Map<String, Object>> irFilters(Env env, String model) {
+        if (env.reg.model("ir.filters") == null) return List.of();
+        List<String> wanted = existingFields(env, "ir.filters", "name", "is_default", "domain",
+                "context", "sort", "user_ids", "action_id", "embedded_action_id",
+                "embedded_parent_res_id", "model_id", "user_id");
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> row : env.searchRead("ir.filters", List.of(), wanted)) {
+            if (row.get("model_id") != null && !model.equals(String.valueOf(row.get("model_id"))))
+                continue;
+            out.add(row);
+        }
+        return out;
     }
 
     private WebApp.Response readGroup(String query) throws Exception {

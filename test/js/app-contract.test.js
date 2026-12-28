@@ -42,7 +42,7 @@ test("Shell keeps addon contracts while runtime owns components and view constru
   for (const token of ["SearchManager", "DisplayNames", "search.setSearchIR",
     "history.replaceState", "AsyncGate", "ViewStore",
     "ShellChrome", "generation", "new runtime.ShellUi(",
-    "/web/session", "/web/dataset/call_kw", "escapeHtml",
+    "session.load", "client.callKw", "new sdk.ORMManager(", "escapeHtml",
     "jodoo-hydration", "hydrate(", "bindHydratedDom",
     "wasmDomain.load", "sdk.define(\"web.wasm\"", "viewBuilder", "formBuilder",
     "window.jodooSDK", "window.jodoo =", "window.jodooComponents",

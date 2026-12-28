@@ -40,6 +40,91 @@
       ? url : null;
   };
 
+  /** JWC-LAYOUT-004 viewport breakpoints: compact < 600, medium 600-1023, wide >= 1024. */
+  runtime.VIEWPORT_BREAKPOINTS = Object.freeze({ compact: 600, medium: 1024 });
+  runtime.viewportMode = function viewportMode(width) {
+    const value = Number(width);
+    if (!Number.isFinite(value) || value <= 0) return "wide";
+    if (value < runtime.VIEWPORT_BREAKPOINTS.compact) return "compact";
+    if (value < runtime.VIEWPORT_BREAKPOINTS.medium) return "medium";
+    return "wide";
+  };
+
+  /** Detects coarse/touch pointers through injected or global matchMedia. */
+  runtime.isCoarsePointer = function isCoarsePointer(win) {
+    const host = win || (typeof window !== "undefined" ? window : null);
+    const matchMedia = host && typeof host.matchMedia === "function"
+      ? host.matchMedia.bind(host) : null;
+    if (!matchMedia) return false;
+    try {
+      if (matchMedia("(pointer: coarse)").matches) return true;
+      if (matchMedia("(hover: none)").matches) return true;
+    } catch (error) { return false; }
+    return false;
+  };
+
+  /**
+   * Observes viewport width and pointer modality, publishes data-viewport and
+   * data-pointer on the document element and reports {width, height, mode,
+   * coarse} immediately and whenever resize, matchMedia or ResizeObserver fire.
+   */
+  runtime.observeViewport = function observeViewport(target, onChange, win) {
+    const doc = target && target.documentElement ? target
+      : ((target && target.ownerDocument) || (typeof document !== "undefined" ? document : null));
+    const host = win || (typeof window !== "undefined" ? window : null);
+    const listeners = [];
+    const compute = () => {
+      const explicitWidth = host && typeof host.innerWidth === "number" ? host.innerWidth : 0;
+      const rootWidth = doc && doc.documentElement && doc.documentElement.clientWidth
+        ? doc.documentElement.clientWidth : 0;
+      const width = explicitWidth || rootWidth || 1280;
+      const height = (host && typeof host.innerHeight === "number" ? host.innerHeight : 800);
+      return { width: width, height: height, mode: runtime.viewportMode(width),
+        coarse: runtime.isCoarsePointer(host) };
+    };
+    const emit = () => {
+      const state = compute();
+      const root = doc && doc.documentElement;
+      if (root && typeof root.setAttribute === "function") {
+        root.setAttribute("data-viewport", state.mode);
+        if (state.coarse) root.setAttribute("data-pointer", "coarse");
+        else if (typeof root.removeAttribute === "function") root.removeAttribute("data-pointer");
+      }
+      if (typeof onChange === "function") onChange(state);
+      return state;
+    };
+    if (host && typeof host.addEventListener === "function") {
+      host.addEventListener("resize", emit);
+      if (typeof host.removeEventListener === "function")
+        listeners.push(() => host.removeEventListener("resize", emit));
+    }
+    if (host && typeof host.matchMedia === "function") {
+      let query = null;
+      try { query = host.matchMedia("(pointer: coarse)"); } catch (error) { query = null; }
+      if (query) {
+        if (typeof query.addEventListener === "function") {
+          query.addEventListener("change", emit);
+          listeners.push(() => query.removeEventListener("change", emit));
+        } else if (typeof query.addListener === "function") {
+          query.addListener(emit);
+          listeners.push(() => query.removeListener(emit));
+        }
+      }
+    }
+    let observer = null;
+    if (typeof ResizeObserver === "function" && doc && doc.documentElement) {
+      try {
+        observer = new ResizeObserver(emit);
+        observer.observe(doc.documentElement);
+      } catch (error) { observer = null; }
+    }
+    emit();
+    return function dispose() {
+      for (const off of listeners) off();
+      if (observer && typeof observer.disconnect === "function") observer.disconnect();
+    };
+  };
+
   /** QWeb templates declared by installed addons, keyed by their t-name. */
   runtime.templates = Object.create(null);
   runtime.registerTemplates = function registerTemplates(xml) {
@@ -53,13 +138,23 @@
       || doc.getElementsByTagName("parsererror").length > 0;
     if (broken) doc = parser.parseFromString(source, "text/html");
     if (!doc || !doc.documentElement || typeof doc.getElementsByTagName !== "function") return runtime.templates;
+    const registered = [];
     for (const node of doc.getElementsByTagName("t")) {
       let name = null;
       if (typeof node.getAttribute === "function") name = node.getAttribute("t-name");
       else if (Array.isArray(node.attributes))
         name = (node.attributes.find((a) => a.name === "t-name") || {}).value;
-      if (name) runtime.templates[name] = node;
+      if (name) {
+        runtime.templates[name] = node;
+        registered.push(name);
+      }
     }
+    if (runtime.compiledTemplates && registered.length) {
+      for (const [key, entry] of Array.from(runtime.compiledTemplates.entries())) {
+        if (entry && registered.includes(entry.name)) runtime.compiledTemplates.delete(key);
+      }
+    }
+    if (typeof runtime.invalidateTemplateCaches === "function") runtime.invalidateTemplateCaches();
     if (typeof runtime.flushTemplateWaiters === "function") runtime.flushTemplateWaiters();
     return runtime.templates;
   };
@@ -75,23 +170,41 @@
     return "<" + tag + attrs + ">" + inner + "</" + tag + ">";
   }
 
+  /** Full outer HTML of a template node, used as the compile cache key. */
+  function templateOuterHtml(node) {
+    if (!node) return "";
+    if (typeof node.outerHTML === "string") return node.outerHTML;
+    if (templateIsText(node)) return templateText(node);
+    const attrs = Array.from(node.attributes || []).map(
+      (a) => " " + a.name + '="' + String(a.value == null ? "" : a.value) + '"').join("");
+    const tag = String(node.tagName || "t").toLowerCase();
+    const inner = Array.from(node.childNodes || []).map(templateOuterHtml).join("");
+    return "<" + tag + attrs + ">" + inner + "</" + tag + ">";
+  }
+
+  function findTemplateTag(root, wanted) {
+    if (!root || typeof root !== "object") return null;
+    if (!templateIsText(root) && templateTag(root) === wanted) return root;
+    for (const child of templateChildNodes(root)) {
+      const found = findTemplateTag(child, wanted);
+      if (found) return found;
+    }
+    return null;
+  }
+
   /**
    * Islands handoff: OWL-style mounting never reuses server-rendered nodes. The
    * placeholder is cleared and re-rendered from the registered template, then a
-   * reactive effect keeps the island in sync with its local state. Static SSR
-   * regions outside islands are enhanced by plain DOM bindings instead.
+   * reactive effect keeps the island in sync with its local state through the
+   * QWeb compiler and minimal DOM reconciliation.
    */
   runtime.mountIsland = function mountIsland(host, templateName, state) {
-    const template = runtime.templates[templateName];
-    if (!host || !template) return null;
-    const markup = typeof template.innerHTML === "string" ? template.innerHTML
-      : Array.from(template.childNodes || []).map(templateMarkup).join("");
+    if (!host || !runtime.templates[templateName]) return null;
     const render = () => {
       const data = typeof state === "function" ? state() : (state || {});
-      host.innerHTML = markup.replace(/<t\s+t-esc="([A-Za-z0-9_.]+)"\s*\/?>(?:<\/t>)?/g, (_all, key) =>
-        String(data[key] == null ? "" : data[key])
-          .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-          .replace(/"/g, "&quot;").replace(/'/g, "&#39;"));
+      const markup = runtime.renderTemplate(templateName, data);
+      if (markup === null) return;
+      runtime.patchElement(host, markup);
       host.setAttribute("data-island-mounted", "1");
     };
     const reactive = window.jodooSDK && window.jodooSDK.Reactive;
@@ -108,14 +221,163 @@
   };
 
   /* -------------------------------------------------------------------------
-   * QWeb-style component templates: static get template() names a registered
-   * <t t-name="..."> node, rendered with the safe expression evaluator. t-esc
-   * escapes values, t-out escapes unless the value was wrapped in markSafe(),
-   * and t-if/t-elif/t-else, t-foreach/t-as, t-set/t-value and t-att-* are
-   * supported. Unknown t-* directives are ignored instead of crashing render.
+   * QWeb-to-component compiler: a directive whitelist per compiler, compiled
+   * templates cached by compiler name plus outer HTML, forbidden directives
+   * reported instead of silently accepted. t-esc escapes values, t-out escapes
+   * unless wrapped in markSafe(), t-if/t-elif/t-else, t-foreach/t-as/t-key,
+   * t-set/t-value, t-att-* and t-call are supported.
    * ------------------------------------------------------------------------- */
   runtime.OWL_DIRECTIVE_WHITELIST = new Set(["t-name", "t-esc", "t-out", "t-if",
     "t-elif", "t-else", "t-foreach", "t-as", "t-key", "t-set", "t-value", "t-call", "t-slot"]);
+  runtime.compiledTemplates = new Map();
+
+  function compilerNameOf(compiler) {
+    if (!compiler) return "default";
+    if (typeof compiler.compilerName === "string" && compiler.compilerName) return compiler.compilerName;
+    if (typeof compiler.name === "string" && compiler.name) return compiler.name;
+    if (compiler.constructor && compiler.constructor.name) return compiler.constructor.name;
+    return "default";
+  }
+
+  function compilerWhitelistOf(compiler) {
+    if (!compiler) return runtime.OWL_DIRECTIVE_WHITELIST;
+    if (compiler.directives instanceof Set) return compiler.directives;
+    const own = compiler.OWL_DIRECTIVE_WHITELIST
+      || (compiler.constructor && compiler.constructor.OWL_DIRECTIVE_WHITELIST);
+    return own instanceof Set ? own : runtime.OWL_DIRECTIVE_WHITELIST;
+  }
+
+  function compilerFor(compiler) {
+    if (!compiler) return runtime.templateCompiler;
+    if (compiler instanceof runtime.QWebCompiler) return compiler;
+    if (typeof compiler === "function") return new compiler();
+    if (typeof compiler === "object" && typeof compiler.compile === "function") return compiler;
+    return runtime.templateCompiler;
+  }
+
+  /** OWL-style compiler: whitelist validation and name + outer HTML caching. */
+  runtime.QWebCompiler = class QWebCompiler {
+    constructor(name, whitelist) {
+      this.name = typeof name === "string" && name ? name : "QWebCompiler";
+      this.directives = new Set(whitelist || runtime.OWL_DIRECTIVE_WHITELIST);
+    }
+
+    collectDirectives(node, found) {
+      if (!node || typeof node !== "object") return found;
+      if (templateIsText(node) || node.nodeType === 8) return found;
+      const attrs = templateAttrMap(node);
+      for (const key of Object.keys(attrs)) {
+        if (!key.startsWith("t-")) continue;
+        if (key.startsWith("t-att-")) continue;
+        if (!found.includes(key)) found.push(key);
+      }
+      for (const child of templateChildNodes(node))
+        this.collectDirectives(child, found);
+      return found;
+    }
+
+    validate(node, templateName, compilerName) {
+      const errors = [];
+      const directives = this.collectDirectives(node, []).sort();
+      for (const directive of directives) {
+        if (directive === "t-att-" || directive.startsWith("t-att-")) continue;
+        if (this.directives.has(directive)) continue;
+        const error = {
+          directive: directive,
+          template: templateName || null,
+          compiler: compilerName || this.name,
+          message: "Forbidden directive " + directive + " used in arch"
+            + (templateName ? " (" + templateName + ")" : "")
+        };
+        errors.push(error);
+        if (typeof console !== "undefined" && console && typeof console.error === "function")
+          console.error("[jodoo] " + error.message);
+      }
+      return { directives: directives, errors: errors };
+    }
+
+    compile(templateName) {
+      const node = runtime.templates[templateName];
+      if (!node) return null;
+      const compilerName = compilerNameOf(this);
+      const key = compilerName + "|" + templateOuterHtml(node);
+      const cached = runtime.compiledTemplates.get(key);
+      if (cached) return cached;
+      const checked = this.validate(node, templateName, compilerName);
+      const compiled = {
+        name: templateName,
+        compiler: compilerName,
+        cacheKey: key,
+        template: node,
+        directives: checked.directives,
+        errors: checked.errors
+      };
+      runtime.compiledTemplates.set(key, compiled);
+      return compiled;
+    }
+  };
+
+  /** Compiles a registered template name; cached by compiler name + outer HTML. */
+  runtime.compileTemplate = function compileTemplate(templateName, compiler) {
+    const instance = compilerFor(compiler);
+    return instance.compile(templateName);
+  };
+
+  /**
+   * Compiles a form arch into one FormRenderer template (no t-name collection)
+   * plus an optional ButtonBox sub-template when the arch has a header.
+   */
+  runtime.compileFormArch = function compileFormArch(arch, compiler) {
+    const instance = compilerFor(compiler);
+    const compilerName = compilerNameOf(instance);
+    const source = typeof arch === "string" ? arch : templateOuterHtml(arch);
+    const key = compilerName + "|FormRenderer|" + source;
+    const cached = runtime.compiledTemplates.get(key);
+    if (cached) return cached;
+    let root = arch && typeof arch === "object" ? arch : null;
+    if (!root) {
+      try {
+        const doc = new DOMParser().parseFromString(String(source || ""), "application/xml");
+        const broken = !doc || !doc.documentElement
+          || (typeof doc.getElementsByTagName === "function"
+            && doc.getElementsByTagName("parsererror").length > 0);
+        if (!broken) root = doc.documentElement;
+      } catch (e) { root = null; }
+    }
+    if (!root) return null;
+    const checked = instance.validate(root, "FormRenderer", compilerName);
+    const templateNode = { nodeType: 1, tagName: "t",
+      attributes: [{ name: "t-name", value: "FormRenderer" }], childNodes: [root] };
+    const subTemplates = [];
+    let buttonBox = null;
+    const header = findTemplateTag(root, "header");
+    if (header) {
+      subTemplates.push("ButtonBox");
+      buttonBox = { nodeType: 1, tagName: "t",
+        attributes: [{ name: "t-name", value: "ButtonBox" }],
+        childNodes: templateChildNodes(header) };
+    }
+    const compiled = {
+      name: "FormRenderer",
+      templateName: "FormRenderer",
+      compiler: compilerName,
+      cacheKey: key,
+      template: templateNode,
+      buttonBox: buttonBox,
+      subTemplates: subTemplates,
+      directives: checked.directives,
+      errors: checked.errors,
+      source: source
+    };
+    runtime.compiledTemplates.set(key, compiled);
+    return compiled;
+  };
+
+  runtime.invalidateTemplateCaches = function invalidateTemplateCaches() {
+    const sdk = window.jodooSDK;
+    if (sdk && typeof sdk.invalidateDerivedCaches === "function") sdk.invalidateDerivedCaches();
+  };
+  runtime.templateCompiler = new runtime.QWebCompiler("default", runtime.OWL_DIRECTIVE_WHITELIST);
 
   /** Wraps trusted markup so t-out emits it verbatim instead of escaping it. */
   runtime.markSafe = function markSafe(markup) {
@@ -280,13 +542,14 @@
     const tag = templateTag(node);
     if (attrs["t-call"] !== undefined) {
       const calledName = String(attrs["t-call"] || "").trim();
-      const called = runtime.templates[calledName];
-      if (!called || TEMPLATE_NESTING > 64) return "";
+      const compiled = runtime.compileTemplate(calledName);
+      if (!compiled || TEMPLATE_NESTING > 64) return "";
       const callScope = Object.create(scope);
       renderTemplateChildren(templateChildNodes(node), callScope, templateName);
       TEMPLATE_NESTING++;
       try {
-        return renderTemplateElement(called, callScope, calledName, templateAttrMap(called));
+        return renderTemplateElement(compiled.template, callScope, calledName,
+          templateAttrMap(compiled.template));
       } finally {
         TEMPLATE_NESTING--;
       }
@@ -329,28 +592,39 @@
       const inner = templateEscape(
         templateString(templateEvaluate(attrs["t-esc"], scope, templateName)));
       if (tag === "t" || tag === "") return inner;
-      return "<" + tag + templateAttributes(attrs, scope, templateName) + ">"
+      return "<" + tag + templateAttributes(attrs, scope, templateName)
+        + templateKeyAttr(attrs, scope, templateName, tag) + ">"
         + inner + "</" + tag + ">";
     }
     if (attrs["t-out"] !== undefined) {
       const inner = templateOutput(templateEvaluate(attrs["t-out"], scope, templateName));
       if (tag === "t" || tag === "") return inner;
-      return "<" + tag + templateAttributes(attrs, scope, templateName) + ">"
+      return "<" + tag + templateAttributes(attrs, scope, templateName)
+        + templateKeyAttr(attrs, scope, templateName, tag) + ">"
         + inner + "</" + tag + ">";
     }
     if (tag === "t") return renderTemplateChildren(templateChildNodes(node), scope, templateName);
     if (!tag) return "";
     const inner = renderTemplateChildren(templateChildNodes(node), scope, templateName);
-    return "<" + tag + templateAttributes(attrs, scope, templateName) + ">" + inner
+    return "<" + tag + templateAttributes(attrs, scope, templateName)
+      + templateKeyAttr(attrs, scope, templateName, tag) + ">" + inner
       + (TEMPLATE_VOID_TAGS.has(tag) ? "" : "</" + tag + ">");
   }
 
+  /** Emits the keyed-iteration marker consumed by minimal DOM reconciliation. */
+  function templateKeyAttr(attrs, scope, templateName, tag) {
+    if (attrs["t-key"] === undefined || tag === "t" || !tag) return "";
+    const value = templateString(templateEvaluate(attrs["t-key"], scope, templateName));
+    return ' data-t-key="' + templateEscape(value) + '"';
+  }
+
   /** Renders a registered template name with the given expression scope; null when unknown. */
-  runtime.renderTemplate = function renderTemplate(name, scope) {
-    const template = runtime.templates[name];
-    if (!template) return null;
+  runtime.renderTemplate = function renderTemplate(name, scope, compiler) {
+    const compiled = runtime.compileTemplate(name, compiler);
+    if (!compiled) return null;
     const base = scope && typeof scope === "object" ? scope : Object.create(null);
-    return renderTemplateElement(template, base, name, templateAttrMap(template));
+    return renderTemplateElement(compiled.template, base, name,
+      templateAttrMap(compiled.template));
   };
 
   /** Convenience factory creating a ViewBuilder bound to the shell service container. */
@@ -363,6 +637,20 @@
     for (const type of ["search", "list", "form", "kanban", "graph", "pivot",
       "calendar", "dashboard", "map"])
       runtime.resolveViewDescription(type);
+
+  // Registry changes invalidate derived caches (labels, compiled templates).
+  if (sdk.registry && typeof sdk.registry.category === "function") {
+    for (const categoryName of ["fields", "field_components", "view_widgets", "views",
+      "formatters", "actions", "actionHandlers"]) {
+      try {
+        const category = sdk.registry.category(categoryName);
+        if (category && typeof category.addEventListener === "function")
+          category.addEventListener("UPDATE", () => {
+            runtime.invalidateTemplateCaches();
+          });
+      } catch (e) { /* registry category unavailable */ }
+    }
+  }
 
   if (typeof sdk.define === "function")
     sdk.define("web.runtime", [], () => runtime);

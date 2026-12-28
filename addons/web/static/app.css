@@ -428,14 +428,91 @@ th[data-sort]:hover{color:var(--accent-ink)}
 .o_chatter_composer button{padding:5px 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--primary);color:#fff;font-size:12px;font-weight:600;cursor:pointer}
 body.o_client_fullscreen .topbar,body.o_client_fullscreen .tabs,body.o_client_fullscreen .search-bar,body.o_client_fullscreen .view-switcher{display:none}
 .hidden-sm{display:inline}
-@media (max-width:900px){
+/* JWC-LAYOUT-004 responsive layout: compact < 600px, medium 600-1023px, wide >= 1024px.
+   Viewport queries plus container queries reflow surfaces without document overflow. */
+.workspace,.o_action_container{container-type:inline-size}
+html,body{max-width:100%;overflow-x:clip}
+.o_control_panel_main{min-width:0}
+.tabs{max-width:100%}
+.content{max-width:100%;overflow-x:auto}
+.o_list_view{max-width:100%}
+.kanban,.o_kanban_view{max-width:100%;overflow-x:auto}
+.o_dropdown_menu,.o_menu_section_dropdown{max-width:calc(100vw - 16px)}
+.o_form_view{container-type:inline-size}
+@container (max-width:599px){
+  .o_form_view .field{grid-template-columns:minmax(0,1fr);gap:3px}
+  .o_form_view .field label{text-align:left}
+  .o_control_panel_main{flex-wrap:wrap}
+}
+@container (min-width:600px) and (max-width:1023px){
+  .o_form_view .field{grid-template-columns:minmax(100px,140px) minmax(0,1fr)}
+}
+@container (min-width:1024px){
+  .o_form_view .field{grid-template-columns:minmax(120px,180px) minmax(0,1fr)}
+}
+@media (max-width:599px){
+  .topbar.o_main_navbar{flex-wrap:wrap;height:auto;min-height:var(--topbar-h);padding:0 4px;gap:2px}
+  .brand,.command-trigger,.theme-toggle{min-width:44px;min-height:44px}
+  #nav.o_menu_sections_list{order:10;flex:1 0 100%;height:auto;max-width:100%;overflow-x:auto;overflow-y:visible;white-space:nowrap;padding-bottom:2px}
+  .o_menu_section_link{height:40px;min-height:40px;padding:0 10px}
+  .o_menu_section_dropdown{position:absolute;left:0;max-width:calc(100vw - 16px)}
+  .o_menu_sections_more>.o_menu_section_dropdown{left:auto;right:0}
+  .o_menu_systray{margin-left:auto}
+  .o_dropdown_menu{max-width:calc(100vw - 16px)}
+  .o_cog .o_dropdown_menu,.o_user_menu .o_dropdown_menu{right:0;left:auto}
   .workspace{padding:0}
-  .content{margin:10px}
-  .apps{padding:16px}
+  .content{margin:0;padding:0 8px 12px;min-width:0}
+  .apps{padding:14px}
+  .apps [data-region="apps"]{grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
   .command-trigger{display:none}
-  .topbar{gap:8px;padding:0 8px}
   .status{display:none}
-  .o_menu_section_link{padding:0 8px;font-size:12px}
+  .search-bar{grid-template-columns:minmax(0,1fr);gap:8px;padding:8px}
+  .o_control_panel_main{gap:6px;min-width:0}
+  .o_control_panel_left,.o_control_panel_right{flex-wrap:wrap;min-width:0}
+  .o_control_panel_right{margin-left:0}
+  .o_control_panel_breadcrumb{flex-wrap:wrap;font-size:14px}
+  .o_searchview{width:100%;flex-wrap:wrap}
+  #search-input{min-width:0;flex:1 1 100%;width:100%}
+  .o_search_options{flex-wrap:wrap;margin-left:0}
+  .view-switcher{grid-column:1/-1;padding:0;flex-wrap:wrap}
+  .tabs{overflow-x:auto;padding:0 4px}
+  .tab{padding:5px 10px}
+  .o_form_view{max-width:100%;width:100%}
+  .o_form_view .field{grid-template-columns:minmax(0,1fr);gap:3px}
+  .o_form_view .field label{text-align:left}
+  .o_form_sheet_container .o_form_sheet,.o_form_sheet_bg .o_form_sheet{padding:12px 12px 18px}
+  .o_form_sheet_container .o_form_sheet,.o_form_sheet_container .o_form_view,
+  .o_form_sheet_container .o_form_statusbar,.o_form_sheet_container .jodoo-view-form{max-width:100%}
+  .o_list_view{overflow-x:auto}
+  .o_list_table{min-width:480px}
+  .kanban-col,.o_kanban_group{flex:0 0 min(250px,80vw)}
+  .o_control_panel_button,.o_pager_button,.o_x2many_move,.o_x2many_remove{min-width:44px;min-height:44px}
+  .o_dropdown summary,.o_cog_button{min-height:44px}
+  .modal{padding:8px}
+  .modal .panel{width:calc(100vw - 16px);max-width:620px}
+  .drawer-panel{width:min(420px,100vw)}
+  .o_x2many_row{max-width:100%}
+}
+@media (min-width:600px) and (max-width:1023px){
+  .topbar.o_main_navbar{gap:4px}
+  #nav.o_menu_sections_list{max-width:100%;overflow-x:auto;white-space:nowrap}
+  .search-bar{padding:10px 12px 8px}
+  .content{padding:0 12px 14px}
+  .o_form_view .field{grid-template-columns:minmax(100px,140px) minmax(0,1fr)}
+}
+@media (min-width:1024px){
+  .o_form_view{max-width:960px}
+  .apps [data-region="apps"]{grid-template-columns:repeat(auto-fit,minmax(160px,190px))}
+}
+@media (hover:none),(pointer:coarse){
+  .o_list_record_actions{opacity:1}
+  .o_data_row .o_list_record_actions,.o_data_row:hover .o_list_record_actions,
+  .o_data_row:focus-within .o_list_record_actions{opacity:1}
+  .o_list_record_actions button{min-width:44px;min-height:44px}
+  .o_control_panel_button,.o_pager_button,.tab,.command-trigger,.theme-toggle,
+  .brand,.o_user_avatar,.o_menu_section_link,.o_dropdown summary,.o_cog_button,
+  .kanban-card,.o_kanban_card,.o_priority_star,.o_color_dot{min-width:44px;min-height:44px}
+  .o_list_table th,.o_list_table td{padding:10px}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none !important;transition:none !important}}
 

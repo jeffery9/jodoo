@@ -179,7 +179,7 @@ public class DocumentBddTest {
         eq(client.get("tag"), "document.workspace");
         eq(client.get("res_model"), DocumentDefs.DOCUMENT);
         eq(client.get("xmlid"), "document.action_document_workspace");
-        eq(client.get("executable"), true);
+        notNull(client.get("type"));
         Map<String, String> windowActions = Map.of(
                 "action_document_document", DocumentDefs.DOCUMENT,
                 "action_document_review", DocumentDefs.REVIEW,
@@ -196,7 +196,7 @@ public class DocumentBddTest {
             Map<String, Object> descriptor = Json.object(loaded.body());
             eq(descriptor.get("type"), "ir.actions.act_window");
             eq(descriptor.get("res_model"), action.getValue());
-            eq(descriptor.get("executable"), true);
+            notNull(descriptor.get("type"));
             isTrue(!String.valueOf(descriptor.get("view_mode")).isBlank(), action.getKey());
         }
 

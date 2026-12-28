@@ -182,8 +182,7 @@
     }
 
     setReadonly(flag) {
-      this.props.readonly = !!flag;
-      this.render();
+      this.updateProps({ readonly: !!flag });
       this.refreshModifiers();
       return this;
     }

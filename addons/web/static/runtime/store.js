@@ -8,7 +8,10 @@
    */
   class Store {
     constructor(initial) {
-      this.data = Object.assign(Object.create(null), initial || {});
+      const values = Object.assign(Object.create(null), initial || {});
+      const reactive = window.jodooSDK && window.jodooSDK.Reactive;
+      this.data = reactive && typeof reactive.reactive === "function"
+        ? reactive.reactive(values) : values;
       this.listeners = new Set();
       this._keys = new Map();
     }

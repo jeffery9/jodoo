@@ -95,11 +95,11 @@ test("ShellChrome child components render and drive core shell regions from the 
 
   const selectApp = chrome.props.onSelectApp;
   let selected = null;
-  chrome.props.onSelectApp = (app) => { selected = app; };
+  chrome.updateProps({ onSelectApp: (app) => { selected = app; } });
   h.byId("apps").querySelector('[data-action="select-app"]').click();
   assert.equal(selected && selected.name, "Todo");
 
-  chrome.props.onSelectApp = selectApp;
+  chrome.updateProps({ onSelectApp: selectApp });
   h.openApp();
   await h.settle();
   assert.match(h.html("nav"), /data-menu="1"/);

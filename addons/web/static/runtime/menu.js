@@ -9,7 +9,7 @@
       this.apps = this.parse();
     }
 
-    /** Normalizes Odoo's load_menus envelope { root: "root", menus: {...} } into a flat map. */
+    /** Normalizes legacy { root: "root", menus } envelopes and Odoo web_menus maps. */
     static normalize(menus) {
       const raw = menus || {};
       return raw.menus && typeof raw.menus === "object" && typeof raw.root === "string"
@@ -25,11 +25,40 @@
       return null;
     }
 
+    /** Accepts Odoo web_menus actionID/actionModel and legacy action_id/action_model. */
     static actionOf(node) {
       if (!node) return null;
+      const modernId = node.actionID !== undefined && node.actionID !== false
+        && node.actionID !== null ? MenuTree.actionIdOf(node.actionID) : null;
+      if (modernId !== null && node.actionModel) {
+        const action = { action_model: node.actionModel, action_id: modernId };
+        if (typeof node.actionPath === "string" && node.actionPath)
+          action.action_path = node.actionPath;
+        return action;
+      }
       const id = MenuTree.actionIdOf(node.action_id);
       if (id === null || !node.action_model) return null;
       return { action_model: node.action_model, action_id: id };
+    }
+
+    /** JWC-MENU-003: menu selection uses actionID, never the raw action payload. */
+    selectMenu(node) {
+      if (!node) return null;
+      const action = MenuTree.actionOf(node);
+      if (action) return action;
+      const target = typeof node === "object" ? node.id : node;
+      const current = this.raw[String(target)];
+      return MenuTree.actionOf(current);
+    }
+
+    /** JWC-MENU-003: switching the active application uses appID. */
+    setCurrentMenu(node) {
+      const target = node && typeof node === "object" ? node : this.raw[String(node)];
+      if (!target) return null;
+      const appId = target.appID !== undefined && target.appID !== false && target.appID !== null
+        ? target.appID : (target.app_id !== undefined && target.app_id !== null ? target.app_id : target.id);
+      const app = this.raw[String(appId)];
+      return app || null;
     }
 
     parse() {
@@ -114,5 +143,80 @@
     }
   }
 
+  /** JWC-MENU-003: per user/session menu cache keyed by { debug }. */
+  class MenuService {
+    constructor(options) {
+      const opt = options || {};
+      this.client = opt.client || null;
+      this.storage = opt.storage || null;
+      this.uid = opt.uid != null ? opt.uid : (this.client && this.client.uid) || 1;
+      this.debug = opt.debug || "";
+      this._memory = new Map();
+      this.loaded = false;
+      this.menus = {};
+      this.tree = new MenuTree({});
+    }
+
+    cacheKey(uid, debug) {
+      const user = uid != null ? uid : this.uid;
+      return "jodoo.menus." + String(user) + "." + JSON.stringify({ debug: debug || "" });
+    }
+
+    _read(key) {
+      try {
+        if (this.storage && typeof this.storage.getItem === "function") {
+          const raw = this.storage.getItem(key);
+          return raw ? JSON.parse(raw) : null;
+        }
+      } catch (e) { /* unavailable storage falls back to memory */ }
+      return this._memory.has(key) ? this._memory.get(key) : null;
+    }
+
+    _write(key, value) {
+      try {
+        if (this.storage && typeof this.storage.setItem === "function")
+          this.storage.setItem(key, JSON.stringify(value));
+        else this._memory.set(key, value);
+      } catch (e) { this._memory.set(key, value); }
+    }
+
+    static parse(menus) {
+      const flat = MenuTree.normalize(menus);
+      return new MenuTree(menus && typeof menus === "object" ? menus : flat);
+    }
+
+    /** Returns cached menus for the current debug mode or fetches /web/webclient/load_menus. */
+    load(options) {
+      const opt = options || {};
+      const debug = opt.debug !== undefined ? opt.debug : this.debug;
+      const key = this.cacheKey(opt.uid, debug);
+      const cached = this._read(key);
+      if (cached && cached.debug === (debug || "") && cached.menus) {
+        this.menus = cached.menus;
+        this.tree = new MenuTree(cached.menus);
+        this.loaded = true;
+        this.debug = debug || "";
+        return Promise.resolve(this.tree);
+      }
+      if (!this.client || typeof this.client.request !== "function")
+        return Promise.reject(new Error("MenuService requires an RPC client"));
+      const params = { uid: opt.uid != null ? opt.uid : this.uid };
+      if (debug) params.debug = debug;
+      return this.client.request("/web/webclient/load_menus", params).then((payload) => {
+        const flat = MenuTree.normalize(payload);
+        this.menus = flat;
+        this.tree = new MenuTree(payload);
+        this.loaded = true;
+        this.debug = debug || "";
+        this._write(key, { debug: debug || "", menus: payload });
+        return this.tree;
+      });
+    }
+
+    selectMenu(menu) { return this.tree.selectMenu(menu); }
+    setCurrentMenu(menu) { return this.tree.setCurrentMenu(menu); }
+  }
+
   runtime.MenuTree = MenuTree;
+  runtime.MenuService = MenuService;
 })();

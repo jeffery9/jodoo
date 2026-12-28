@@ -94,6 +94,10 @@ public class WebClientBddTest {
                     result.put("value", value);
                     return result;
                 })
+                .method("open_doc", (c, a) -> Map.of("type", IrDefs.IR_ACTIONS_ACT_WINDOW,
+                        "name", "Doc Action", "res_model", DOC, "target", "new",
+                        "view_mode", "form"))
+                .method("no_action", (c, a) -> 42)
                 .build());
         mgr = RegistryPresets.withResModels(defs);
         store = new MemoryStore();
@@ -466,7 +470,7 @@ public class WebClientBddTest {
         WebApp.Response r = get("/web/action/load",
                 "action_model=" + IrDefs.IR_ACTIONS_SERVER + "&action_id=" + id);
         eq(r.status(), 200);
-        eq(json(r).get("executable"), true);
+        notNull(json(r).get("type"));
         eq(json(r).get("code"), "project.archive_done");
     }
 
@@ -586,7 +590,7 @@ public class WebClientBddTest {
     public void clientScriptCompleteness() {
         String js = get("/web/app.js", null).body();
         for (String token : List.of("list", "form", "search", "kanban", "graph", "pivot", "calendar",
-                "/web/session", "/web/dataset/call_kw", "escapeHtml"))
+                "session.load", "client.callKw", "new sdk.ORMManager(", "escapeHtml"))
             isTrue(js.contains(token), "missing client capability: " + token);
         isTrue(get("/web/runtime/shell.js", null).body().contains("/web/action/load"),
                 "runtime shell must load menu actions");
@@ -717,14 +721,15 @@ public class WebClientBddTest {
         String arch = get("/web/sdk/arch.js", null).body();
         String orm = get("/web/sdk/orm.js", null).body();
         String app = get("/web/app.js", null).body();
-        String searchView = get("/web/runtime/search-view.js", null).body();
+        String searchView = get("/web/runtime/search-view.js", null).body()
+                + AddonPackage.text("web", "static/src/xml/web_views.xml");
         String formView = get("/web/runtime/form-view.js", null).body();
         for (String token : List.of("activeFilterSpecs", "separator", "defaultFilter",
                 "parseDomain", "textDomain", "get context"))
             isTrue(search.contains(token), "missing search semantics: " + token);
         for (String token : List.of("searchSpec", "layout", "filterDomain", "modifiers"))
             isTrue(arch.contains(token), "missing arch semantics: " + token);
-        for (String token : List.of("DisplayNames", "name_get", "format", "clear"))
+        for (String token : List.of("DisplayNames", "web_read", "format", "clear"))
             isTrue(orm.contains(token), "missing display-name semantics: " + token);
         for (String token : List.of("renderActiveView", "new runtime.SearchView(", "viewBuilder", "formBuilder"))
             isTrue(app.contains(token), "missing shell capability: " + token);
@@ -773,7 +778,7 @@ public class WebClientBddTest {
         Map<String, List<String>> expected = Map.of(
                 "search.test.js", List.of("SearchManager", "filter_domain", "separator", "restore"),
                 "arch.test.js", List.of("ArchCompiler.layout", "modifiers"),
-                "orm.test.js", List.of("DisplayNames", "name_get"),
+                "orm.test.js", List.of("DisplayNames", "web_read"),
                 "client.test.js", List.of("ActionManager", "ModuleLoader", "Modifier", "Domain"),
                 "app-contract.test.js", List.of("window.jodoo", "SearchManager"));
         for (Map.Entry<String, List<String>> e : expected.entrySet()) {
@@ -814,7 +819,7 @@ public class WebClientBddTest {
         String sdk = Files.readString(Path.of("addons/web/static/sdk/onchange.js"));
         String runtime = Files.readString(Path.of("test/js/app-runtime.test.js"));
         String suite = Files.readString(Path.of("test/js/onchange.test.js"));
-        for (String token : List.of("/web/dataset/onchange", "setSilent", "warning", "stale"))
+        for (String token : List.of("callKw(", "onchange_batch", "setSilent", "warning", "stale"))
             isTrue(sdk.contains(token), "missing onchange SDK capability: " + token);
         String app = WebBackend.js();
         String form = Files.readString(Path.of("addons/web/static/runtime/form-view.js"));
@@ -1367,8 +1372,8 @@ public class WebClientBddTest {
     public void odooControlPanelCogGroupsAndSearchFavorites() throws Exception {
         String panel = get("/web/runtime/control-panel.js", null).body()
                 + AddonPackage.text("web", "static/src/xml/web_views.xml");
-        for (String token : List.of("data-action=\"cp-create\"", "data-action=\"cp-edit\"",
-                "data-action=\"cp-save\"", "data-action=\"cp-discard\"",
+        for (String token : List.of("\"cp-create\"", "\"cp-edit\"",
+                "\"cp-save\"", "\"cp-discard\"",
                 "get mode()", "o_control_panel_left", "o_control_panel_right"))
             isTrue(panel.contains(token), "missing Odoo control panel button: " + token);
         String cog = get("/web/runtime/cog.js", null).body()
@@ -1433,9 +1438,10 @@ public class WebClientBddTest {
         for (String token : List.of("syncToolbar()", "selection-change",
                 "exportCsv(this.selectedIds(this.el))"))
             isTrue(list.contains(token), "missing select-then-act list guard: " + token);
-        String panel = get("/web/runtime/control-panel.js", null).body();
-        for (String token : List.of("selection-change", "data-action=\"cp-create\"",
-                "selected.length !== 1"))
+        String panel = get("/web/runtime/control-panel.js", null).body()
+                + AddonPackage.text("web", "static/src/xml/web_views.xml");
+        for (String token : List.of("selection-change", "panelButtons()",
+                "this.selectedIds().length !== 1", "\"cp-create\""))
             isTrue(panel.contains(token), "missing select-then-act control panel guard: " + token);
         isTrue(WebBackend.js().contains("current.exportCsv(ctx && ctx.ids)"),
                 "control panel export must pass the selected ids");
@@ -2121,7 +2127,8 @@ public class WebClientBddTest {
         String cogRuntime = get("/web/runtime/cog.js", null).body();
         isTrue(cogRuntime.contains("active === undefined || active === null"),
                 "cog must default a missing active field to active");
-        String controlPanel = get("/web/runtime/control-panel.js", null).body();
+        String controlPanel = get("/web/runtime/control-panel.js", null).body()
+                + AddonPackage.text("web", "static/src/xml/web_views.xml");
         isTrue(controlPanel.contains("data-action=\"cp-breadcrumb\"")
                 && controlPanel.contains("props.onBreadcrumb"),
                 "breadcrumb parents must be navigable");
@@ -2223,7 +2230,7 @@ public class WebClientBddTest {
         String chrome = get("/web/runtime/chrome.js", null).body()
                 + AddonPackage.text("web", "static/src/xml/web_views.xml");
         for (String token : List.of("o_app_drawer_search", "app-search", "filteredApps()",
-                "t-att-aria-current", "itemsHtml(", "closeDropdowns()",
+                "t-att-aria-current", "topEntries()", "closeDropdowns()",
                 "event.key === \"Escape\"", "activeMenuId", "openMenuId", "composedPath"))
             isTrue(chrome.contains(token), "missing Odoo shell navigation semantics: " + token);
         String app = WebBackend.js();
@@ -2300,11 +2307,11 @@ public class WebClientBddTest {
                 ".o_switch::after{", ".o_priority_star.active", ".o_color_dot.active",
                 ".o_graph_bar:hover{"))
             isTrue(css.contains(token), "missing Odoo widget style: " + token);
-        String chart = get("/web/runtime/chart-view.js", null).body();
+        String chart = get("/web/runtime/chart-view.js", null).body() + templates;
         isTrue(chart.contains("o_graph_bar") && chart.contains("fill=\"var(--odoo-purple)\"")
                 && !chart.contains("#2563EB"),
                 "graph view must use Odoo theme variables instead of hardcoded blue");
-        String map = get("/web/runtime/map-view.js", null).body();
+        String map = get("/web/runtime/map-view.js", null).body() + templates;
         isTrue(map.contains("var(--odoo-purple-soft)") && map.contains("var(--surface-alt)")
                 && map.contains("stroke=\"var(--odoo-purple)\"") && !map.contains("#2563EB"),
                 "map view must use Odoo theme variables instead of hardcoded blue");
@@ -2322,10 +2329,10 @@ public class WebClientBddTest {
                     asset + " must not emit inline style attributes under style-src 'self'");
         }
         String chrome = get("/web/runtime/chrome.js", null).body();
-        isTrue(chrome.contains("MAX_MENU_INDENT") && chrome.contains("data-depth=\""),
+        String templates = AddonPackage.text("web", "static/src/xml/web_views.xml");
+        isTrue(chrome.contains("MAX_MENU_INDENT") && templates.contains("t-att-data-depth=\"entry.depthAttr\""),
                 "menu indentation must use stylesheet data-depth attributes");
         String widgets = get("/web/runtime/widgets.js", null).body();
-        String templates = AddonPackage.text("web", "static/src/xml/web_views.xml");
         isTrue(!templates.contains(" style=\""),
                 "field component templates must not emit inline style attributes under style-src 'self'");
         isTrue(templates.contains("t-att-data-value") && widgets.contains("COLOR_PALETTE")
@@ -2874,6 +2881,470 @@ public class WebClientBddTest {
                 "static SSR regions must be enhanced with plain DOM bindings");
         Map<String, Object> boot = Json.object(get("/web/bootstrap", "uid=1").body());
         isTrue(boot.get("qweb").equals(qweb), "bootstrap must advertise the same qweb route");
+    }
+
+    @Test("Given a full res-enabled runtime with the installed web application; when I request GET /web/session/get_session_info and GET /web/webclient/version_info; then the session payload carries capability flags, groups, view_info, companies, currencies and version fields and the version payload carries server_version, server_version_info and server_serie")
+    @SuppressWarnings("unchecked")
+    public void sessionInfoDataContract() throws Exception {
+        WebApp.Response info = get("/web/session/get_session_info", "uid=1");
+        eq(info.status(), 200);
+        Map<String, Object> out = json(info);
+        for (String key : List.of("uid", "is_system", "is_admin", "is_public", "is_internal_user",
+                "user_context", "db", "server_version", "server_version_info", "server_serie",
+                "name", "username", "partner_id", "active_ids_limit", "max_file_upload_size",
+                "home_action_id", "view_info", "groups", "currencies", "user_settings",
+                "bundle_params", "user_companies"))
+            isTrue(out.containsKey(key), "missing session_info key: " + key);
+        eq(out.get("is_system"), true);
+        eq(out.get("is_admin"), true);
+        eq(out.get("is_internal_user"), true);
+        eq(out.get("is_public"), false);
+        eq(((Number) out.get("active_ids_limit")).intValue(), 20000);
+        Map<String, Object> groups = (Map<String, Object>) out.get("groups");
+        eq(groups.get("base.group_user"), true);
+        eq(groups.get("base.group_system"), true);
+        Map<String, Object> ctx = (Map<String, Object>) out.get("user_context");
+        isTrue(ctx.get("lang") != null && ctx.get("uid") != null,
+                "user_context must carry lang and uid");
+        Map<String, Object> viewInfo = (Map<String, Object>) out.get("view_info");
+        isTrue(viewInfo.get("list") != null && viewInfo.get("form") != null,
+                "view_info must advertise installed view types");
+        Map<String, Object> companies = (Map<String, Object>) out.get("user_companies");
+        isTrue(companies != null && companies.containsKey("current_company"),
+                "internal users must receive user_companies");
+        Map<String, Object> version = json(get("/web/webclient/version_info", null));
+        eq(version.get("server_version"), out.get("server_version"));
+        eq(version.get("server_serie"), out.get("server_version"));
+        List<Object> tuple = (List<Object>) version.get("server_version_info");
+        isTrue(tuple != null && tuple.size() >= 3, "server_version_info must be a version tuple");
+        Map<String, Object> legacy = json(get("/web/session", "uid=1"));
+        eq(legacy.get("uid"), 1);
+        notNull(legacy.get("user"));
+        notNull(legacy.get("company"));
+    }
+
+    @Test("Given a full res-enabled runtime with the installed web application; when I post call_kw requests to /web/dataset/call_kw/<model>/<method>; then web_save, web_read, web_search_read and web_read_group return the Odoo ORM data contracts and has_group, has_access and onchange use the model method signature")
+    @SuppressWarnings("unchecked")
+    public void callKwPathOrmContracts() throws Exception {
+        Map<String, Object> spec = Map.of("fields", Map.of("name", Map.of()));
+        WebApp.Response created = post("/web/dataset/call_kw/res.partner/web_save",
+                Json.stringify(Map.of(
+                        "args", List.of(List.of(Map.of("name", "Path Partner")), spec),
+                        "kwargs", Map.of("specification", spec), "uid", 1)));
+        eq("status " + created.body(), created.status(), 200);
+        List<Map<String, Object>> saved = (List<Map<String, Object>>) json(created).get("result");
+        eq(saved.size(), 1);
+        isTrue(saved.get(0).get("id") instanceof Number, "web_save must return the new id");
+        eq(saved.get(0).get("name"), "Path Partner");
+        eq(saved.get(0).get("display_name"), "Path Partner");
+        int pid = ((Number) saved.get(0).get("id")).intValue();
+
+        WebApp.Response read = post("/web/dataset/call_kw/res.partner/web_read",
+                Json.stringify(Map.of("args", List.of(List.of(pid),
+                        Map.of("fields", Map.of("name", Map.of(), "display_name", Map.of()))), "uid", 1)));
+        eq(read.status(), 200);
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) json(read).get("result");
+        eq(rows.size(), 1);
+        eq(rows.get(0).get("name"), "Path Partner");
+        eq(rows.get(0).get("display_name"), "Path Partner");
+
+        WebApp.Response search = post("/web/dataset/call_kw/res.partner/web_search_read",
+                Json.stringify(Map.of("args", List.of(List.of(List.of("name", "=", "Path Partner"))),
+                        "kwargs", Map.of("specification", spec, "limit", 10), "uid", 1)));
+        eq(search.status(), 200);
+        Map<String, Object> searchOut = (Map<String, Object>) json(search).get("result");
+        List<?> records = (List<?>) searchOut.get("records");
+        eq(records.size(), 1);
+        isTrue(((Number) searchOut.get("length")).intValue() >= 1,
+                "web_search_read must report the total length");
+
+        WebApp.Response grouped = post("/web/dataset/call_kw/res.partner/web_read_group",
+                Json.stringify(Map.of("args", List.of(List.of(), List.of("name"), List.of("__count")),
+                        "uid", 1)));
+        eq("status " + grouped.body(), grouped.status(), 200);
+        Map<String, Object> groupOut = (Map<String, Object>) json(grouped).get("result");
+        isTrue(groupOut.get("groups") instanceof List<?>, "web_read_group must return groups");
+        isTrue(groupOut.get("length") instanceof Number, "web_read_group must return length");
+
+        WebApp.Response hg = post("/web/dataset/call_kw/res.users/has_group",
+                Json.stringify(Map.of("args", List.of(1, "base.group_system"), "uid", 1)));
+        eq(hg.status(), 200);
+        eq(json(hg).get("result"), true);
+        WebApp.Response ha = post("/web/dataset/call_kw/res.partner/has_access",
+                Json.stringify(Map.of("args", List.of(List.of(pid), "write"), "uid", 1)));
+        eq(ha.status(), 200);
+        eq(json(ha).get("result"), true);
+
+        WebApp.Response changed = post("/web/dataset/call_kw/wc.doc/onchange",
+                Json.stringify(Map.of("args", List.of(Map.of("amount", 150),
+                        List.of("amount"), Map.of("amount", "amount")), "uid", 1)));
+        eq("status " + changed.body(), changed.status(), 200);
+        Map<String, Object> result = (Map<String, Object>) json(changed).get("result");
+        Map<String, Object> value = (Map<String, Object>) result.get("value");
+        eq(value.get("name"), "Large");
+        notNull(result.get("warning"));
+    }
+
+    @Test("Given the webclient source tree and the unified verification script; when I inspect the service container, plugin manager, global event bus and notification/dialog plugins; then dependency-ordered startup, env.services, scoped plugins, useBus lifecycle and overlay dialogs are implemented")
+    public void clientServicePluginSource() throws Exception {
+        String shell = Files.readString(Path.of("addons/web/static/sdk/shell.js"));
+        for (String token : List.of("ServiceContainer", "cannot start services", "ServicesResource",
+                "PluginManager", "GlobalBusPlugin", "EnvBusBridgePlugin", "NotificationPlugin",
+                "DialogPlugin", "OverlayPlugin", "autocloseDelay", "scoped"))
+            isTrue(shell.contains(token), "missing service/plugin SDK capability: " + token);
+        String component = Files.readString(Path.of("addons/web/static/runtime/component.js"));
+        for (String token : List.of("usePlugin", "useService", "useBus", "useConfig",
+                "providePlugins", "resolveEnvService"))
+            isTrue(component.contains(token), "missing component hook: " + token);
+        String runtimeShell = Files.readString(Path.of("addons/web/static/runtime/shell.js"));
+        for (String token : List.of("class OverlayPlugin", "modal-open", "cfg.notification"))
+            isTrue(runtimeShell.contains(token), "missing runtime overlay/notification wiring: " + token);
+        String app = Files.readString(Path.of("addons/web/static/app.js"));
+        for (String token : List.of("PluginManager", "EnvBusBridgePlugin", "GlobalBusPlugin",
+                "runtime.OverlayPlugin", "services.start(env)", "category(\"services\")",
+                "env.plugins"))
+            isTrue(app.contains(token), "missing app service composition: " + token);
+        String suite = Files.readString(Path.of("test/js/services.test.js"));
+        for (String token : List.of("WCR-SERVICE-001", "PluginManager", "useBus",
+                "NotificationPlugin", "DialogPlugin", "EnvBusBridgePlugin"))
+            isTrue(suite.contains(token), "missing executable service/plugin test: " + token);
+    }
+
+    @Test("Given the webclient source tree and the unified verification script; when I inspect the semantic SDK modules and the executable data contract suite; then RPCError, rpcBus broadcasts, call_kw paths, ORM web_* methods, session capability caching and sequenced error handlers are implemented")
+    public void clientDataContractSource() throws Exception {
+        String rpc = Files.readString(Path.of("addons/web/static/sdk/rpc.js"));
+        for (String token : List.of("RPCError", "RPC:RESPONSE", "/web/dataset/call_kw/",
+                "getSessionInfo", "versionInfo", "rpcBus"))
+            isTrue(rpc.contains(token), "missing RPC contract capability: " + token);
+        String orm = Files.readString(Path.of("addons/web/static/sdk/orm.js"));
+        for (String token : List.of("ORMManager", "web_save", "web_read", "web_search_read",
+                "web_read_group", "display_name", "name_create", "name_search"))
+            isTrue(orm.contains(token), "missing ORM contract capability: " + token);
+        isTrue(!orm.contains("\"name_get\""), "the client must not depend on name_get");
+        String session = Files.readString(Path.of("addons/web/static/sdk/session.js"));
+        for (String token : List.of("getSessionInfo", "is_internal_user", "odooInfo",
+                "hasGroup", "hasAccess", "jodoo_has_group", "jodoo_has_access", "pollVersion"))
+            isTrue(session.contains(token), "missing session contract capability: " + token);
+        String onchange = Files.readString(Path.of("addons/web/static/sdk/onchange.js"));
+        for (String token : List.of("onchange_batch", "mergeWarnings", "callKw("))
+            isTrue(onchange.contains(token), "missing onchange contract capability: " + token);
+        String shell = Files.readString(Path.of("addons/web/static/sdk/shell.js"));
+        for (String token : List.of("ErrorDispatcher", "error_notifications", "error_dialogs",
+                "defaultHandler", "rpcErrorHandler", "requestEntityTooLarge", "swallowAllVisitor"))
+            isTrue(shell.contains(token), "missing error dispatch capability: " + token);
+        String suite = Files.readString(Path.of("test/js/data-contracts.test.js"));
+        for (String token : List.of("RPCError", "web_save", "session_info",
+                "ErrorDispatcher", "SessionExpiredException"))
+            isTrue(suite.contains(token), "missing executable data contract test: " + token);
+    }
+
+
+    @Test("Given an installed web application and menus with a multi-level app; when I request GET /web/webclient/load_menus and call the ir.ui.menu load_web_menus method; then the web_menus payload carries root and menu fields, lifted app actions, actionPath, icon data URIs and default icon paths")
+    @SuppressWarnings("unchecked")
+    public void webMenusEndpointAndMethod() throws Exception {
+        installWeb();
+        partnerFixtures();
+        root.write(IrDefs.IR_ACTIONS_ACT_WINDOW, List.of(partnerAction),
+                Map.of("path", "partners_app"));
+        int appMenu = BddSupport.irMenu(root, "Partners App", null, null);
+        XmlIds.register(root, "web.menu_partners_app", IrDefs.IR_UI_MENU, appMenu, false);
+        root.write(IrDefs.IR_UI_MENU, List.of(appMenu),
+                Map.of("web_icon", "fa fa-users",
+                        "web_icon_data", java.util.Base64.getEncoder().encodeToString("icon".getBytes())));
+        int child = BddSupport.irMenu(root, "All Partners", appMenu,
+                IrDefs.IR_ACTIONS_ACT_WINDOW + "," + partnerAction);
+
+        WebApp.Response r = get("/web/webclient/load_menus", "uid=1");
+        eq("status " + r.body(), r.status(), 200);
+        Map<String, Object> menus = json(r);
+        Map<String, Object> rootNode = (Map<String, Object>) menus.get("root");
+        eq(rootNode.get("id"), "root");
+        eq(rootNode.get("appID"), false);
+        eq(rootNode.get("xmlid"), "");
+        eq(rootNode.get("actionID"), false);
+        eq(rootNode.get("actionModel"), false);
+        eq(rootNode.get("actionPath"), false);
+        eq(rootNode.get("backgroundImage"), "");
+        isTrue(rootNode.get("children") instanceof List<?> kids && kids.contains(appMenu),
+                "root children must list application ids: " + rootNode);
+
+        Map<String, Object> appNode = (Map<String, Object>) menus.get(String.valueOf(appMenu));
+        eq(appNode.get("id"), appMenu);
+        eq(appNode.get("appID"), appMenu);
+        eq(appNode.get("xmlid"), "web.menu_partners_app");
+        eq(appNode.get("actionID"), partnerAction);
+        eq(appNode.get("actionModel"), IrDefs.IR_ACTIONS_ACT_WINDOW);
+        eq(appNode.get("actionPath"), "partners_app");
+        eq(appNode.get("webIcon"), "fa fa-users");
+        eq(appNode.get("webIconData"),
+                "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString("icon".getBytes()));
+        eq(appNode.get("webIconDataMimetype"), "image/png");
+        isTrue(((List<?>) appNode.get("children")).contains(child),
+                "app node children must be integer menu ids");
+
+        Map<String, Object> childNode = (Map<String, Object>) menus.get(String.valueOf(child));
+        eq(childNode.get("appID"), appMenu);
+        eq(childNode.get("actionID"), partnerAction);
+        eq(childNode.get("webIconData"), MenuService.DEFAULT_ICON_PATH);
+        eq(childNode.get("webIconDataMimetype"), "image/png");
+
+        eq(get("/web/webclient/load_menus", "uid=1&debug=1").status(), 200);
+        eq(get("/web/webclient/load_menus", "uid=1&debug=0").status(), 200);
+        eq(post("/web/webclient/load_menus", "{}").status(), 405);
+
+        WebApp.Response method = post("/web/dataset/call_kw/ir.ui.menu/load_web_menus",
+                Json.stringify(Map.of("args", List.of(true), "uid", 1)));
+        eq("status " + method.body(), method.status(), 200);
+        Map<String, Object> result = (Map<String, Object>) json(method).get("result");
+        isTrue(result.get("root") instanceof Map<?, ?>, "ir.ui.menu.load_web_menus must return the web_menus map");
+    }
+
+    @Test("Given act_window actions with view bindings and view_id, a form view and a model button; when I load actions and call button methods; then descriptors carry full act_window fields and ordered views without executable flags, server action runs return cleaned descriptors or false, and call_button returns cleaned action descriptors or false")
+    @SuppressWarnings("unchecked")
+    public void actionDescriptorsAndCallButton() throws Exception {
+        installWeb();
+        partnerFixtures();
+        root.write(IrDefs.IR_ACTIONS_ACT_WINDOW, List.of(partnerAction), Map.of("path", "partners"));
+        int formView = BddSupport.irView(root, "Partner Form", ResDefs.RES_PARTNER,
+                "form", "<form><field name=\"name\"/></form>");
+        int kanbanView = BddSupport.irView(root, "Partner Kanban", ResDefs.RES_PARTNER,
+                "kanban", "<kanban><field name=\"name\"/></kanban>");
+        Map<String, Object> vals = new LinkedHashMap<>();
+        vals.put("name", "Ordered Partners");
+        vals.put("res_model", ResDefs.RES_PARTNER);
+        vals.put("view_mode", "list,form,kanban");
+        vals.put("view_id", formView);
+        vals.put("target", "current");
+        int ordered = IrAdmin.validateAndCreate(root, IrDefs.IR_ACTIONS_ACT_WINDOW, vals);
+        IrAdmin.validateAndCreate(root, IrDefs.IR_ACTIONS_ACT_WINDOW_VIEW, Map.of(
+                "act_window_id", ordered, "view_mode", "kanban", "view_id", kanbanView, "sequence", 5));
+
+        WebApp.Response loaded = get("/web/action/load", "action_id=" + ordered + "&uid=1");
+        eq("status " + loaded.body(), loaded.status(), 200);
+        Map<String, Object> desc = json(loaded);
+        eq(desc.get("type"), IrDefs.IR_ACTIONS_ACT_WINDOW);
+        eq(desc.get("res_model"), ResDefs.RES_PARTNER);
+        eq(desc.get("view_mode"), "list,form,kanban");
+        eq(desc.get("target"), "current");
+        eq(desc.get("context"), "{}");
+        eq(desc.get("limit"), 80);
+        eq(desc.get("mobile_view_mode"), "kanban");
+        eq(desc.get("cache"), true);
+        eq(desc.get("filter"), false);
+        isTrue(desc.get("group_ids") instanceof List<?>, "act_window descriptor must carry group_ids");
+        isTrue(desc.get("embedded_action_ids") instanceof List<?>,
+                "act_window descriptor must carry embedded_action_ids");
+        isTrue(desc.get("views") instanceof List<?>, "act_window descriptor must carry views");
+        List<?> viewList = (List<?>) desc.get("views");
+        eq(viewList.size(), 3);
+        eq(((List<?>) viewList.get(0)).get(0), formView);
+        eq(((List<?>) viewList.get(0)).get(1), "form");
+        eq(((List<?>) viewList.get(1)).get(0), kanbanView);
+        eq(((List<?>) viewList.get(1)).get(1), "kanban");
+        isNull(((List<?>) viewList.get(2)).get(0));
+        eq(((List<?>) viewList.get(2)).get(1), "list");
+        isTrue(!desc.containsKey("executable") && !desc.containsKey("close"),
+                "cleaned action descriptors must not carry executable or close flags");
+
+        WebApp.Response opened = post("/web/dataset/call_button/wc.doc/open_doc",
+                Json.stringify(Map.of("args", List.of(List.of(1)), "kwargs", Map.of(), "uid", 1)));
+        eq("status " + opened.body(), opened.status(), 200);
+        Map<String, Object> action = json(opened);
+        eq(action.get("type"), IrDefs.IR_ACTIONS_ACT_WINDOW);
+        eq(action.get("name"), "Doc Action");
+        eq(action.get("res_model"), DOC);
+        eq(action.get("target"), "new");
+        eq(action.get("view_mode"), "form");
+        eq(action.get("context"), "{}");
+        eq(action.get("limit"), 80);
+        eq(action.get("mobile_view_mode"), "kanban");
+        eq(action.get("cache"), true);
+        eq(action.get("filter"), false);
+        isTrue(action.get("group_ids") instanceof List<?> && action.get("embedded_action_ids") instanceof List<?>,
+                "cleaned call_button descriptors must carry defaults");
+        isTrue(action.get("views") instanceof List<?> && ((List<?>) action.get("views")).isEmpty(),
+                "cleaned call_button descriptors without a row must default views to an empty list");
+        eq(post("/web/dataset/call_button/wc.doc/no_action",
+                Json.stringify(Map.of("args", List.of(List.of(1)), "uid", 1))).body(), "false");
+        eq(post("/web/dataset/call_button/no.such.model/open_doc",
+                Json.stringify(Map.of("args", List.of(List.of(1)), "uid", 1))).status(), 400);
+    }
+
+    @Test("Given partner views and field metadata; when I request load_views with toolbar and load_filters options and a filtered context; then descriptors expose models, toolbar and irFilters, field metadata carries the full attribute family, and view_info excludes card and qweb")
+    @SuppressWarnings("unchecked")
+    public void viewDescriptorsToolbarFieldMetadataAndContext() throws Exception {
+        installWeb();
+        int formView = BddSupport.irView(root, "Partner Form", ResDefs.RES_PARTNER,
+                "form", "<form><field name=\"name\"/><field name=\"company_id\"/></form>");
+        partnerFixtures();
+        String context = url("{\"lang\":\"fr_FR\",\"partner_form_view_ref\":\"" + formView
+                + "\",\"active_test\":false,\"evil\":\"ignored\"}");
+        WebApp.Response r = get("/web/dataset/load_views",
+                "model=" + ResDefs.RES_PARTNER + "&views=list,form,search&uid=1&toolbar=1"
+                        + "&load_filters=1&context=" + context);
+        eq("status " + r.body(), r.status(), 200);
+        Map<String, Object> out = json(r);
+        Map<String, Object> views = (Map<String, Object>) out.get("views");
+        for (String type : List.of("list", "form", "search")) {
+            Map<String, Object> desc = (Map<String, Object>) views.get(type);
+            notNull(desc);
+            isTrue(desc.get("arch") instanceof String, type + " descriptor must carry arch");
+            isTrue(desc.get("id") instanceof Number, type + " descriptor must carry id");
+            eq(desc.get("model"), ResDefs.RES_PARTNER);
+            Map<String, Object> models = (Map<String, Object>) desc.get("models");
+            notNull(models);
+            isTrue(models.get(ResDefs.RES_PARTNER) instanceof List<?>,
+                    type + " descriptor models must map the model to field names");
+        }
+        Map<String, Object> search = (Map<String, Object>) views.get("search");
+        isTrue(search.get("filters") instanceof List<?>,
+                "search descriptor must carry ir.filters records when load_filters is set");
+        Map<String, Object> aggregated = (Map<String, Object>) out.get("models");
+        Map<String, Object> partnerModels = (Map<String, Object>) aggregated.get(ResDefs.RES_PARTNER);
+        isTrue(partnerModels != null && partnerModels.get("fields") instanceof Map<?, ?>,
+                "response models must aggregate field metadata per model");
+        Map<String, Object> toolbar = (Map<String, Object>) out.get("toolbar");
+        notNull(toolbar);
+        for (String type : List.of("list", "form", "search")) {
+            Map<String, Object> entry = (Map<String, Object>) toolbar.get(type);
+            isTrue(entry != null && entry.get("action") instanceof List<?>
+                    && entry.get("report") instanceof List<?>,
+                    "toolbar must expose action and report bindings for " + type);
+        }
+
+        WebApp.Response docViews = get("/web/dataset/load_views", "model=" + DOC + "&views=form&uid=1");
+        eq("status " + docViews.body(), docViews.status(), 200);
+        Map<String, Object> docFields = (Map<String, Object>) json(docViews).get("fields");
+        Map<String, Object> nameMeta = (Map<String, Object>) docFields.get("name");
+        for (String key : List.of("name", "string", "help", "type", "relation", "relation_field",
+                "model_field", "related", "required", "readonly", "searchable", "sortable",
+                "groupable", "store", "translate", "trim", "size", "digits", "min_display_digits",
+                "domain", "context", "groups", "currency_field", "definition_record",
+                "definition_record_field", "aggregator", "change_default", "falsy_value_label",
+                "group_expand"))
+            isTrue(nameMeta.containsKey(key), "field_metadata missing key: " + key);
+        eq(nameMeta.get("type"), "char");
+        eq(nameMeta.get("trim"), true);
+        eq(nameMeta.get("required"), true);
+        Map<String, Object> companyMeta = (Map<String, Object>) docFields.get("company_id");
+        eq(companyMeta.get("type"), "many2one");
+        eq(companyMeta.get("relation"), "res.company");
+        Map<String, Object> secretMeta = (Map<String, Object>) docFields.get("secret");
+        eq(secretMeta.get("groups"), List.of("base.group_system"));
+        Map<String, Object> amountMeta = (Map<String, Object>) docFields.get("amount");
+        eq(amountMeta.get("trim"), false);
+
+        Map<String, Object> session = json(get("/web/session/get_session_info", "uid=1"));
+        Map<String, Object> viewInfo = (Map<String, Object>) session.get("view_info");
+        isTrue(!viewInfo.containsKey("card") && !viewInfo.containsKey("qweb"),
+                "view_info must exclude card and qweb");
+        eq(((Map<String, Object>) viewInfo.get("form")).get("multi_record"), false);
+        eq(((Map<String, Object>) viewInfo.get("list")).get("multi_record"), true);
+    }
+
+
+    @Test("Given the webclient source tree and the unified verification script; when I inspect the menu service, view description normalization and call_button SDK; then web_menus caching, selectMenu/setCurrentMenu, ArchParser descriptors, descriptor models popping and call_button contracts are implemented")
+    public void clientMenuAndViewSource() throws Exception {
+        String menu = Files.readString(Path.of("addons/web/static/runtime/menu.js"));
+        for (String token : List.of("class MenuService", "actionID", "actionModel",
+                "actionPath", "selectMenu", "setCurrentMenu", "load_menus", "cacheKey",
+                "{ debug:", "JSON.stringify({ debug"))
+            isTrue(menu.contains(token), "missing menu contract capability: " + token);
+        String view = Files.readString(Path.of("addons/web/static/runtime/view.js"));
+        for (String token : List.of("archInfoFromParser", "ArchParser", "normalizeViewDescription",
+                "irFilters", "actionMenus", "delete view.models", "callButton", "openAction",
+                "viewTypeFamily", "VIEW_TYPE_FAMILIES"))
+            isTrue(view.contains(token), "missing view descriptor contract capability: " + token);
+        String rpc = Files.readString(Path.of("addons/web/static/sdk/rpc.js"));
+        for (String token : List.of("loadMenus", "/web/webclient/load_menus", "callButton",
+                "/web/dataset/call_button/", "load_filters", "embedded_action_id"))
+            isTrue(rpc.contains(token), "missing RPC contract capability: " + token);
+        String suite = Files.readString(Path.of("test/js/runtime.test.js"))
+                + Files.readString(Path.of("test/js/view-spec.test.js"))
+                + Files.readString(Path.of("test/js/data-contracts.test.js"));
+        for (String token : List.of("MenuService", "web_menus", "normalizeViewDescription",
+                "callButton", "/web/dataset/call_button/"))
+            isTrue(suite.contains(token), "missing executable menu/view contract test: " + token);
+    }
+
+    @Test("Given the webclient source tree and the unified verification script; when I inspect the component runtime, QWeb compiler, control panel template and responsive stylesheet; then OWL hooks, whitelist-checked cached templates, FormRenderer compilation, keyed t-key reuse, effect-driven state and compact/medium/wide responsive rules are implemented")
+    public void clientComponentQwebReactivityAndLayoutSource() throws Exception {
+        String component = Files.readString(Path.of("addons/web/static/runtime/component.js"));
+        for (String token : List.of("readonlyProps", "Object.freeze", "onWillStart", "useEffect",
+                "useRef", "useSubEnv", "useState", "useComputed", "reactiveState", "reconcileChildren",
+                "reconcileElement", "nodeKey", "data-t-key", "data-slot", "patchElement",
+                "get state()", "onWillUpdateProps"))
+            isTrue(component.contains(token), "missing component substrate capability: " + token);
+        String index = Files.readString(Path.of("addons/web/static/runtime/index.js"));
+        for (String token : List.of("class QWebCompiler", "OWL_DIRECTIVE_WHITELIST", "compileTemplate",
+                "compiledTemplates", "cacheKey", "Forbidden directive", "compileFormArch",
+                "FormRenderer", "ButtonBox", "patchElement", "VIEWPORT_BREAKPOINTS", "viewportMode",
+                "isCoarsePointer", "observeViewport", "invalidateTemplateCaches"))
+            isTrue(index.contains(token), "missing QWeb compiler or layout substrate: " + token);
+        String store = Files.readString(Path.of("addons/web/static/runtime/store.js"));
+        isTrue(store.contains("reactive.reactive(values)"), "store must track nested reactive keys");
+        String orm = Files.readString(Path.of("addons/web/static/sdk/orm.js"));
+        isTrue(orm.contains("invalidateDerivedCaches"), "derived label caches must be invalidatable");
+        String panel = Files.readString(Path.of("addons/web/static/runtime/control-panel.js"));
+        isTrue(!panel.contains("pagerHtml") && !panel.contains("buttonsHtml")
+                && !panel.contains("breadcrumbHtml"),
+                "control panel must render its buttons, pager and breadcrumbs from the template");
+        String templates = AddonPackage.text("web", "static/src/xml/web_views.xml");
+        for (String token : List.of("t-foreach=\"panelButtons()\"", "t-foreach=\"crumbs.links\"",
+                "pagerState()", "breadcrumbLinks()"))
+            isTrue(templates.contains(token), "missing control panel template binding: " + token);
+        String css = get("/web/app.css", null).body();
+        for (String token : List.of("@media (max-width:599px)",
+                "@media (min-width:600px) and (max-width:1023px)", "@media (min-width:1024px)",
+                "@container (max-width:599px)", "@media (hover:none),(pointer:coarse)",
+                "grid-template-columns:minmax(0,1fr)", "min-width:44px", "min-height:44px",
+                ".o_list_record_actions{opacity:1}"))
+            isTrue(css.contains(token), "missing responsive layout rule: " + token);
+        String app = WebBackend.js();
+        isTrue(app.contains("observeViewport"), "app boot must publish viewport mode");
+        String suite = Files.readString(Path.of("test/js/runtime.test.js"))
+                + Files.readString(Path.of("test/js/app-runtime.test.js"));
+        for (String token : List.of("JWC-COMP-002", "JWC-COMP-001", "JWC-COMP-005",
+                "JWC-REACT-003", "JWC-REACT-001", "JWC-REACT-004", "JWC-LAYOUT-004"))
+            isTrue(suite.contains(token), "missing executable component/reactivity test: " + token);
+    }
+
+    @Test("Given the webclient source tree and the unified verification script; when I inspect the search, list, kanban, graph, map and menu view templates and runtime; then facets, list rows, kanban cards, graph bars, map shapes and recursive menu entries render from QWeb templates with descriptor buttons and DOM patching")
+    public void clientViewStackTemplates() throws Exception {
+        String templates = AddonPackage.text("web", "static/src/xml/web_views.xml");
+        for (String token : List.of("t-foreach=\"facets()\"", "t-foreach=\"filterItems()\"",
+                "t-foreach=\"recordRows()\"", "t-foreach=\"recordButtons(r)\"",
+                "t-foreach=\"state.groups\"", "t-foreach=\"cardButtons(row)\"",
+                "cardDecorationMarkup(row)", "t-foreach=\"bars()\"",
+                "t-foreach=\"mapGridLines()\"", "t-foreach=\"mapShapes()\"",
+                "t-att-data-tile-source", "t-call=\"web.MenuEntry\"",
+                "t-foreach=\"childNodes(entry)\"", "t-att-data-depth=\"entry.depthAttr\""))
+            isTrue(templates.contains(token),
+                    "missing template-driven view structure: " + token);
+        for (Map.Entry<String, List<String>> entry : Map.of(
+                "search-view.js", List.of("o_searchview_facet", "facetsHtml", "filterItemsHtml"),
+                "list-view.js", List.of("recordRowsHtml", "groupRowsHtml", "recordHeadsHtml"),
+                "kanban-view.js", List.of("cardHtml", "o_kanban_priority"),
+                "chart-view.js", List.of("barsHtml", "o_graph_bar"),
+                "map-view.js", List.of("svgBodyHtml", "tileNoteHtml"),
+                "chrome.js", List.of("entryHtml", "itemsHtml")).entrySet()) {
+            String js = Files.readString(Path.of("addons/web/static/runtime", entry.getKey()));
+            for (String banned : entry.getValue())
+                isTrue(!js.contains(banned),
+                        entry.getKey() + " must not build structural markup in JS: " + banned);
+        }
+        String view = Files.readString(Path.of("addons/web/static/runtime/view.js"));
+        isTrue(view.contains("buttonDescriptor(btn, id)")
+                        && view.contains("buttonDescriptors(viewType, record)"),
+                "view buttons must render from declarative descriptors");
+        for (String file : List.of("action-container.js", "shell.js")) {
+            String js = Files.readString(Path.of("addons/web/static/runtime", file));
+            isTrue(!js.contains("innerHTML"),
+                    file + " must patch DOM through the reconciler instead of innerHTML");
+        }
+        String suite = Files.readString(Path.of("test/js/runtime.test.js"));
+        isTrue(suite.contains("JWC-COMP-004 view templates own search, list, kanban, graph, map and menu structure"),
+                "executable suite must lock template-driven view rendering");
     }
 
     private static String url(String raw) {

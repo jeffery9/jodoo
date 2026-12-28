@@ -134,6 +134,21 @@ public final class ModelIntrospector {
             meta.put("comodel", f.comodel);
             if (f.type.isRelational()) meta.put("relation", f.comodel);
         }
+        meta.put("relation", f.type.isRelational() ? f.comodel : null);
+        if (f.type.isRelational() && f.inverse != null) meta.put("relation_field", f.inverse);
+        else meta.put("relation_field", null);
+        meta.put("model_field", null);
+        boolean textual = f.type == FieldType.CHAR || f.type == FieldType.TEXT || f.type == FieldType.HTML;
+        meta.put("trim", textual);
+        meta.put("size", null);
+        meta.put("min_display_digits", null);
+        meta.put("groups", f.groups);
+        meta.put("definition_record", null);
+        meta.put("definition_record_field", null);
+        meta.put("aggregator", null);
+        meta.put("change_default", false);
+        meta.put("falsy_value_label", null);
+        meta.put("group_expand", null);
         if (!f.depends.isEmpty()) meta.put("depends", f.depends);
         meta.put("ondelete", f.ondelete == null ? null : f.ondelete.name());
         meta.put("proxy", m.isProxyField(f.name));
@@ -146,12 +161,14 @@ public final class ModelIntrospector {
             meta.put("related", m.proxyOf(f.name)[1] + "." + m.proxyOf(f.name)[2]);
         else if (f.related != null)
             meta.put("related", f.related);
+        else
+            meta.put("related", null);
         if (f.defaultMethod != null) meta.put("default_method", f.defaultMethod);
         if (f.inverseMethod != null) meta.put("inverse_method", f.inverseMethod);
         if (f.defaultValue != null) meta.put("default", f.defaultValue);
-        if (f.digits >= 0) meta.put("digits", f.digits);
+        meta.put("digits", f.digits >= 0 ? f.digits : null);
         if (f.precision != null) meta.put("precision", f.precision);
-        if (f.currencyField != null) meta.put("currency_field", f.currencyField);
+        meta.put("currency_field", f.currencyField);
         if (f.inverse != null) meta.put("inverse", f.inverse);
         if (translate == null) {
             if (!f.selection.isEmpty()) {

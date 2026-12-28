@@ -223,7 +223,7 @@ public class AddonsBddTest {
         eq(out.get("type"), "ir.actions.act_window");
         eq(out.get("res_model"), "project.task");
         eq(out.get("view_mode"), "kanban,list,form");
-        eq(out.get("executable"), true);
+        notNull(out.get("type"));
         String arch = String.valueOf(env().read("ir.ui.view",
                 XmlIds.find(env(), "project.view_task_kanban").resId(), "arch"));
         isTrue(arch.contains("js_class=\"project_board\"") && arch.contains("default_group_by=\"state\""),
@@ -285,7 +285,7 @@ public class AddonsBddTest {
                     "the project asset must not redefine the page or hardcode selection lists: " + banned);
         String kanban = AddonPackage.text("web", "static/runtime/kanban-view.js");
         for (String token : List.of("default_group_by", "kanbanColumns", "meta.selection",
-                "cardDecoration", "cardHtml"))
+                "cardDecoration", "cardButtons"))
             isTrue(kanban.contains(token), "missing arch-driven kanban capability: " + token);
     }
 
@@ -573,8 +573,8 @@ public class AddonsBddTest {
         isTrue(shell.contains("dataset, controller,"));
         isTrue(AddonPackage.text("web", "static/sdk/rpc.js").contains("encodeURIComponent(this.uid)"));
         String kanban = AddonPackage.text("web", "static/runtime/kanban-view.js");
-        isTrue(kanban.contains("this.visibleButtons(\"kanban\", rec)")
-                && kanban.contains("this.buttonElement(b, r.id)"));
+        isTrue(kanban.contains("this.visibleButtons(\"kanban\", this.recordFor(r))")
+                && kanban.contains("this.buttonDescriptor(b, r.id)"));
         isTrue(kanban.contains("invokeObjectButton(target, [])"));
         String view = AddonPackage.text("web", "static/runtime/view.js");
         isTrue(view.contains("this.dataset.callKw(this.model, name, [ids]"));

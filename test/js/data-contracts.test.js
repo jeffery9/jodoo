@@ -1,0 +1,349 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { loadSdk } = require("./helpers");
+
+function reply(payload, status) {
+  return { ok: (status || 200) < 400, status: status || 200, json: async () => payload };
+}
+
+test("WCR-ORM-001/002/004 RPCClient posts call_kw to the model/method path and broadcasts outcomes", async () => {
+  const sdk = loadSdk();
+  const calls = [];
+  const events = [];
+  sdk.rpcBus.on("RPC:RESPONSE", (payload) => events.push(payload));
+  global.fetch = async (url, options) => {
+    calls.push({ url, options });
+    if (url.includes("fail.model")) {
+      return reply({ error: { code: 200, message: "Validation failed", data: {
+        name: "odoo.exceptions.ValidationError", arguments: ["bad value"], debug: "trace"
+      } } }, 200);
+    }
+    return reply({ result: { id: 9 } });
+  };
+  const client = new sdk.RPCClient({ uid: 4 });
+  const result = await client.callKw("res.partner", "write", [[1], { name: "A" }], { context: { lang: "fr_FR" } });
+  assert.deepEqual(result, { id: 9 });
+  assert.ok(calls[0].url.endsWith("/web/dataset/call_kw/res.partner/write"), calls[0].url);
+  assert.equal(calls[0].options.method, "POST");
+  assert.deepEqual(events[0], { result: { id: 9 } });
+
+  await assert.rejects(() => client.callKw("fail.model", "write", [[1], {}], {}), (error) => {
+    assert.ok(error instanceof sdk.RPCError);
+    assert.equal(error.name, "RPC_ERROR");
+    assert.equal(error.code, 200);
+    assert.equal(error.message, "Validation failed");
+    assert.equal(error.exceptionName, "odoo.exceptions.ValidationError");
+    assert.equal(error.subType, "bad value");
+    assert.deepEqual(error.data.arguments, ["bad value"]);
+    return true;
+  });
+  assert.equal(events[1].error.name, "RPC_ERROR");
+  assert.equal(events[1].error.exceptionName, "odoo.exceptions.ValidationError");
+});
+
+test("WCR-ORM-003 network failure still rejects with ConnectionLostError", async () => {
+  const sdk = loadSdk();
+  global.fetch = async () => { throw new TypeError("network down"); };
+  const client = new sdk.RPCClient({ uid: 1 });
+  await assert.rejects(() => client.callKw("res.partner", "search_read", [[]], {}), (error) =>
+    error instanceof sdk.ConnectionLostError && error.name === "ConnectionLostError");
+});
+
+test("JWC-ORM-001 ORM service merges context and implements Odoo CRUD and web_* methods", async () => {
+  const sdk = loadSdk();
+  const calls = [];
+  const client = {
+    uid: 2,
+    async callKw(model, method, args, kwargs) {
+      calls.push({ model, method, args, kwargs });
+      if (method === "web_save") return [{ id: 5, display_name: "Saved" }];
+      if (method === "web_read") return [{ id: 1, display_name: "Partner A" }];
+      if (method === "web_search_read") return { records: [{ id: 1 }], length: 10 };
+      if (method === "web_read_group") return { groups: [{ state: "done" }], length: 1 };
+      return true;
+    }
+  };
+  const orm = new sdk.ORMManager(client, { context: () => ({ lang: "en_US", uid: 2 }) });
+  await orm.call("res.partner", "write", [[1], { name: "A" }], { context: { lang: "fr_FR" } });
+  assert.equal(calls[0].model, "res.partner");
+  assert.equal(calls[0].method, "write");
+  assert.deepEqual(calls[0].kwargs.context, { lang: "fr_FR", uid: 2 });
+
+  assert.deepEqual(await orm.read("res.partner", [], ["name"]), []);
+  assert.equal(await orm.unlink("res.partner", []), true);
+  assert.equal(calls.length, 1, "empty id lists must short-circuit");
+
+  await orm.create("res.partner", { name: "A" });
+  assert.equal(calls[1].method, "create");
+  await orm.write("res.partner", [1], { name: "B" });
+  assert.equal(calls[2].method, "write");
+  await orm.unlink("res.partner", [1]);
+  assert.equal(calls[3].method, "unlink");
+  await orm.webUnlink("res.partner", [1]);
+  assert.equal(calls[4].method, "web_unlink");
+
+  const spec = { fields: { name: {} } };
+  assert.deepEqual(await orm.webSave("res.partner", [], { name: "New" }, spec),
+    [{ id: 5, display_name: "Saved" }]);
+  assert.equal(calls[5].method, "web_save");
+  assert.deepEqual(calls[5].args[0], [{ name: "New" }]);
+  assert.deepEqual(calls[5].args[1], spec);
+  await orm.webSave("res.partner", [5], { name: "Edit" }, spec);
+  assert.deepEqual(calls[6].args[0], [{ id: 5, name: "Edit" }]);
+  await orm.webSaveMulti("res.partner", [5, 6], [{ name: "A" }, { name: "B" }], spec);
+  assert.deepEqual(calls[7].args[0], [{ id: 5, name: "A" }, { id: 6, name: "B" }]);
+
+  assert.deepEqual(await orm.webRead("res.partner", [1], { fields: { display_name: {} } }),
+    [{ id: 1, display_name: "Partner A" }]);
+  assert.equal(calls[8].method, "web_read");
+  assert.deepEqual(calls[8].args, [[1], { fields: { display_name: {} } }]);
+  assert.deepEqual(await orm.webRead("res.partner", [], spec), []);
+
+  const searched = await orm.webSearchRead("res.partner", [["name", "ilike", "a"]], {
+    specification: spec, limit: 5, order: "name"
+  });
+  assert.deepEqual(searched, { records: [{ id: 1 }], length: 10 });
+  assert.equal(calls[9].method, "web_search_read");
+  assert.deepEqual(calls[9].args[0], [["name", "ilike", "a"]]);
+  assert.equal(calls[9].kwargs.limit, 5);
+
+  const grouped = await orm.webReadGroup("res.partner", [], ["state"], ["__count"]);
+  assert.deepEqual(grouped, { groups: [{ state: "done" }], length: 1 });
+  assert.equal(calls[10].method, "web_read_group");
+  assert.deepEqual(calls[10].args, [[], ["state"], ["__count"]]);
+});
+
+test("JWC-ORM-002 relation helpers use display_name, name_create, name_search and web_read", async () => {
+  const sdk = loadSdk();
+  const calls = [];
+  const client = {
+    uid: 1,
+    async callKw(model, method, args) {
+      calls.push({ model, method, args });
+      if (method === "name_create") return [8, "Beta"];
+      if (method === "name_search") return [{ id: 3, name: "Alpha" }, [4, "Gamma"]];
+      if (method === "web_read") return [{ id: 1, display_name: "Partner A" }];
+      return true;
+    }
+  };
+  const orm = new sdk.ORMManager(client, { context: () => ({ uid: 1 }) });
+  assert.deepEqual(await orm.nameCreate("res.partner", "Beta"), [8, "Beta"]);
+  assert.equal(calls[0].method, "name_create");
+  assert.deepEqual(await orm.nameSearch("res.partner", "a", [], "ilike"), [[3, "Alpha"], [4, "Gamma"]]);
+  assert.equal(calls[1].method, "name_search");
+  assert.equal(calls[1].args[2], 100, "name_search defaults to limit 100");
+
+  const names = new sdk.DisplayNames(client);
+  await names.load("res.partner", [1]);
+  assert.equal(calls[2].method, "web_read");
+  assert.equal(calls[2].args[0][0], 1);
+  assert.equal(names.get("res.partner", 1), "Partner A");
+  assert.equal(calls.some((c) => c.method === "name_get"), false,
+    "display labels must not depend on name_get");
+});
+
+test("JWC-ORM-003 onchange uses the model onchange call surface and merges warnings", async () => {
+  const sdk = loadSdk();
+  const calls = [];
+  const client = {
+    uid: 1,
+    async callKw(model, method, args, kwargs) {
+      calls.push({ model, method, args, kwargs });
+      return { value: { subtotal: 6 }, warning: { title: "Note", message: "Updated" } };
+    }
+  };
+  const bus = new sdk.EventBus();
+  const warnings = [];
+  bus.on("onchange:warning", (w) => warnings.push(w));
+  const manager = new sdk.OnchangeManager(client, { bus, context: () => ({ uid: 1, lang: "en_US" }) });
+  const record = new sdk.RecordProxy("sale.order.line", { qty: 2, price: 3 }, client);
+  const result = await manager.run(record, "qty", { qty: "qty,price" });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].model, "sale.order.line");
+  assert.equal(calls[0].method, "onchange");
+  assert.deepEqual(calls[0].args[0], { qty: 2, price: 3 });
+  assert.deepEqual(calls[0].args[1], ["qty"]);
+  assert.equal(calls[0].args[2].qty, "qty,price");
+  assert.equal(calls[0].kwargs.context.lang, "en_US");
+  assert.equal(record.get("subtotal"), 6);
+  assert.equal(warnings.length, 1);
+  assert.equal(result.warning.title, "Note");
+
+  const batch = await manager.triggerBatch("sale.order.line", [{ qty: 1 }, { qty: 2 }], { qty: "qty" });
+  assert.equal(calls[1].method, "onchange_batch");
+  assert.equal(Array.isArray(batch), true);
+
+  const merged = sdk.OnchangeManager.mergeWarnings([
+    { title: "One", message: "first" }, { title: "Two", message: "second" }
+  ]);
+  assert.equal(merged.title, "One / Two");
+  assert.ok(merged.message.includes("first") && merged.message.includes("second"));
+});
+
+test("JWC-DATA-001/002/004 SessionManager loads full session_info, derives odoo.info and caches capability queries", async () => {
+  const sdk = loadSdk();
+  const calls = [];
+  const client = {
+    uid: 2,
+    async getSessionInfo() {
+      return {
+        uid: 2, is_system: false, is_admin: true, is_public: false, is_internal_user: true,
+        user_context: { lang: "en_US", tz: "UTC" }, db: "jodoo",
+        server_version: "19.0", server_version_info: [19, 0, 0, "final", 0, "e"],
+        server_serie: "19.0", name: "Ada", username: "ada", partner_id: 5,
+        active_ids_limit: 20000, max_file_upload_size: 134217728, home_action_id: 9,
+        view_info: { list: { multi_record: true } },
+        groups: { "base.group_user": true },
+        currencies: { 1: { symbol: "$" } }, user_settings: {},
+        bundle_params: { lang: "en_US", debug: "" },
+        user_companies: { current_company: 1, allowed_companies: { 1: { name: "Acme" } } }
+      };
+    },
+    async callKw(model, method, args, kwargs) {
+      calls.push({ model, method, args, kwargs });
+      if (model === "res.users" && method === "has_group") return true;
+      if (method === "has_access") return false;
+      return true;
+    },
+    async versionInfo() { return { server_version: "19.0", server_version_info: [19, 0, 0, "final", 0, "e"], server_serie: "19.0" }; }
+  };
+  const bus = new sdk.EventBus();
+  const session = new sdk.SessionManager(client, bus, { storage: global.localStorage });
+  await session.load();
+  assert.equal(session.uid, 2);
+  assert.equal(session.isAdmin, true);
+  assert.equal(session.isSystem, false);
+  assert.equal(session.isPublic, false);
+  assert.equal(session.isInternalUser, true);
+  assert.equal(session.username, "ada");
+  assert.equal(session.partnerId, 5);
+  assert.equal(session.activeIdsLimit, 20000);
+  assert.equal(session.maxFileUploadSize, 134217728);
+  assert.equal(session.homeActionId, 9);
+  assert.deepEqual(session.bundleParams, { lang: "en_US", debug: "" });
+  assert.deepEqual(session.userCompanies, { current_company: 1, allowed_companies: { 1: { name: "Acme" } } });
+  assert.equal(session.odooInfo.db, "jodoo");
+  assert.equal(session.odooInfo.server_version, "19.0");
+  assert.equal(session.odooInfo.isEnterprise, true);
+  assert.deepEqual(session.odooInfo.server_version_info, [19, 0, 0, "final", 0, "e"]);
+  assert.equal(sdk.versionInfo.isEnterprise([19, 0, 0, "final", 0]), false);
+
+  assert.equal(session.hasGroup("base.group_erp_manager"), true,
+    "admin flag must pre-seed base.group_erp_manager");
+  assert.equal(session.hasGroup("base.group_user"), true,
+    "internal flag and session_info.groups must pre-seed base.group_user");
+  assert.equal(calls.length, 0);
+  assert.equal(await session.hasGroup("sale.group_sale_manager"), true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].model, "res.users");
+  assert.equal(calls[0].method, "has_group");
+  assert.deepEqual(calls[0].args, [2, "sale.group_sale_manager"]);
+  assert.equal(calls[0].kwargs.context.uid, 2);
+  await session.hasGroup("sale.group_sale_manager");
+  assert.equal(calls.length, 1, "group capability results must be cached");
+
+  assert.equal(await session.hasAccess("res.partner", [1, 2], "write"), false);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].model, "res.partner");
+  assert.equal(calls[1].method, "has_access");
+  assert.deepEqual(calls[1].args, [[1, 2], "write"]);
+  await session.hasAccess("res.partner", [1, 2], "write");
+  assert.equal(calls.length, 2, "access capability results must be cached");
+
+  let restarted = 0;
+  bus.on("session:server-restarted", () => restarted++);
+  assert.equal(await session.pollVersion(), false);
+  client.versionInfo = async () => ({ server_version: "19.0", server_version_info: [19, 0, 0, "final", 0, "e", 1], server_serie: "19.0" });
+  assert.equal(await session.pollVersion(), true);
+  assert.equal(restarted, 1);
+});
+
+test("JWC-DATA-003 ErrorDispatcher evaluates sequenced handlers and maps Odoo exceptions", () => {
+  const sdk = loadSdk();
+  const handlers = sdk.registry.category("error_handlers");
+  const notifications = sdk.registry.category("error_notifications");
+  const dialogs = sdk.registry.category("error_dialogs");
+  assert.ok(notifications && dialogs, "error_notifications and error_dialogs categories must exist");
+  const notified = [];
+  const opened = [];
+  const dispatcher = new sdk.ErrorDispatcher({
+    notify: (descriptor) => notified.push(descriptor),
+    openDialog: (entry) => opened.push(entry)
+  });
+  const entries = handlers.getEntries();
+  for (const key of ["swallowAllVisitor", "rpcErrorHandler", "requestEntityTooLarge", "defaultHandler"])
+    assert.ok(entries.some(([name]) => name === key), "missing built-in handler: " + key);
+  assert.equal(handlers.meta.get("swallowAllVisitor").sequence, 0);
+  assert.equal(handlers.meta.get("rpcErrorHandler").sequence, 97);
+  assert.equal(handlers.meta.get("requestEntityTooLarge").sequence, 99);
+  assert.equal(handlers.meta.get("defaultHandler").sequence, 100);
+
+  const order = [];
+  handlers.add("test.first", () => { order.push("first"); return false; }, { sequence: 10 });
+  handlers.add("test.stop", () => { order.push("stop"); return true; }, { sequence: 20 });
+  assert.equal(dispatcher.handle(new sdk.RPCError({ message: "x", data: { name: "odoo.exceptions.ValidationError" } })), true);
+  assert.deepEqual(order, ["first", "stop"]);
+  assert.equal(notified.length, 0, "a handling plugin that returns true stops the chain");
+
+  handlers.remove("test.stop");
+  handlers.remove("test.first");
+  const userError = new sdk.RPCError({ message: "Invalid value", data: { name: "odoo.exceptions.UserError" } });
+  assert.equal(dispatcher.handle(userError), true);
+  assert.equal(opened.length, 1, "UserError must open a dialog");
+  assert.equal(opened[0].name, "UserError");
+
+  const expired = new sdk.RPCError({ message: "expired", data: { name: "odoo.http.session.SessionExpiredException" } });
+  dispatcher.handle(expired);
+  const expiredNote = notified.find((n) => /session expired/i.test(n.title));
+  assert.ok(expiredNote, "session expiry must map to a notification");
+  assert.equal(expiredNote.sticky, true);
+  assert.ok(Array.isArray(expiredNote.buttons) && expiredNote.buttons.some((b) => b.action === "reload"));
+
+  const timeout = new sdk.RPCError({ code: 504, message: "gateway timeout", data: {} });
+  dispatcher.handle(timeout);
+  assert.ok(notified.some((n) => /timeout/i.test(n.title)), "504 must map to a timeout notification");
+
+  for (const name of ["AccessDenied", "AccessError", "MissingError", "UserError", "ValidationError",
+    "MissingActionError", "ServerActionWithWarningsError", "RedirectWarning", "UnlinkBlockedError"])
+    assert.ok(dialogs.get(name), "missing error dialog descriptor: " + name);
+  for (const name of ["WarningDialog", "RedirectWarningDialog", "UnlinkBlockedErrorDialog"])
+    assert.equal(typeof sdk.ErrorDialogs[name], "function", "missing dialog class: " + name);
+});
+
+test("JWC-MENU-003 JWC-VIEW-004 JWC-ACTION-008 RPCClient calls load_menus, load_views options and call_button paths", async () => {
+  const sdk = loadSdk();
+  const calls = [];
+  global.fetch = async (url, options) => {
+    calls.push({ url: String(url), options: options || {} });
+    if (String(url).includes("load_menus")) return reply({ root: { id: "root", children: [] } });
+    if (String(url).includes("load_views")) return reply({ views: {}, models: {} });
+    if (String(url).includes("call_button")) return reply({ type: "ir.actions.act_window", name: "Done" });
+    return reply({ result: true });
+  };
+  const client = new sdk.RPCClient({ uid: 3 });
+  const menus = await client.loadMenus("assets");
+  assert.equal(menus.root.id, "root");
+  assert.ok(calls[0].url.includes("/web/webclient/load_menus"));
+  assert.ok(calls[0].url.includes("debug=assets"));
+  assert.ok(calls[0].url.includes("uid=3"));
+  await client.loadMenus();
+  assert.equal(calls[1].url.includes("debug="), false);
+  await client.loadViews("todo.task", ["list", "form", "search"], {
+    toolbar: true, load_filters: true, action_id: 9, embedded_action_id: 2,
+    embedded_parent_res_id: 4, mobile: true, debug: "1", ignored: "x"
+  });
+  assert.ok(calls[2].url.includes("/web/dataset/load_views"));
+  for (const part of ["toolbar=true", "load_filters=true", "action_id=9",
+    "embedded_action_id=2", "embedded_parent_res_id=4", "mobile=true", "debug=1", "views=list%2Cform%2Csearch"])
+    assert.ok(calls[2].url.includes(part), "missing load_views option: " + part + " in " + calls[2].url);
+  assert.equal(calls[2].url.includes("ignored="), false);
+  const action = await client.callButton("todo.task", "open_doc", [[7]], { context: { lang: "fr_FR" } });
+  assert.equal(action.type, "ir.actions.act_window");
+  assert.ok(calls[3].url.includes("/web/dataset/call_button/todo.task/open_doc"));
+  assert.equal(calls[3].options.method, "POST");
+  const body = JSON.parse(calls[3].options.body);
+  assert.deepEqual(body.args, [[7]]);
+  assert.deepEqual(body.kwargs, { context: { lang: "fr_FR" } });
+  assert.equal(body.uid, 3);
+});

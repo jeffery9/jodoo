@@ -2,6 +2,7 @@ package jodoo.core.ir;
 
 import jodoo.core.expr.Values;
 import jodoo.core.meta.MetaModelDefs;
+import jodoo.core.meta.Model;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.XmlIds;
 import jodoo.core.store.Json;
@@ -28,6 +29,28 @@ public final class ActionService {
 
     private ActionService() {}
 
+    /** JWC-ACTION-003: built-in action models plus registered ir.actions.* extensions. */
+    public static List<String> actionModels(Env env) {
+        Set<String> out = new LinkedHashSet<>(IrDefs.ACTION_MODELS);
+        List<String> extra = new ArrayList<>();
+        for (Model m : env.reg.models.values()) {
+            if (isActionModel(env, m.name) && !out.contains(m.name)) extra.add(m.name);
+        }
+        extra.sort(String::compareTo);
+        out.addAll(extra);
+        return new ArrayList<>(out);
+    }
+
+    /** True when the model is a built-in or extension action model. */
+    public static boolean isActionModel(Env env, String actionModel) {
+        if (actionModel == null || actionModel.isBlank()) return false;
+        if (IrDefs.ACTION_MODELS.contains(actionModel)) return true;
+        Model model = env.reg.model(actionModel);
+        return model != null && actionModel.startsWith("ir.actions.")
+                && (model.inheritChain().contains(IrDefs.IR_ACTIONS_ACTIONS)
+                || IrDefs.IR_ACTIONS_ACTIONS.equals(actionModel));
+    }
+
     /** Odoo act_window._compute_views: view_ids, then view_id mode, then remaining view_mode. */
     public static List<List<Object>> views(Env env, int actWindowId) {
         Map<String, Object> row = requireRow(env, IrDefs.IR_ACTIONS_ACT_WINDOW, actWindowId);
@@ -51,12 +74,12 @@ public final class ActionService {
         Object preferred = row.get("view_id");
         if (preferred != null) {
             String type = str(env.read(IrDefs.IR_UI_VIEW, num(preferred), "type"));
-            if (type != null && missing.remove(type)) {
-                List<List<Object>> reordered = new ArrayList<>();
-                reordered.add(List.of(num(preferred), type));
-                reordered.addAll(out);
-                out = reordered;
-            }
+            if (type != null) missing.remove(type);
+            List<List<Object>> reordered = new ArrayList<>();
+            reordered.add(List.of(num(preferred), type));
+            for (List<Object> pair : out)
+                if (type == null || !type.equals(pair.get(1))) reordered.add(pair);
+            out = reordered;
         }
         for (String mode : missing) out.add(Arrays.asList(null, mode));
         return out;
@@ -64,7 +87,7 @@ public final class ActionService {
 
     /** Odoo action descriptor ({@code type, views, ...}) used by load_action / get_action. */
     public static Map<String, Object> descriptor(Env env, String actionModel, int actionId) {
-        if (!IrDefs.ACTION_MODELS.contains(actionModel))
+        if (!isActionModel(env, actionModel))
             throw new IllegalArgumentException("unknown action model: " + actionModel);
         Map<String, Object> row = requireRow(env, actionModel, actionId);
         Map<String, Object> out = new LinkedHashMap<>();
@@ -75,25 +98,111 @@ public final class ActionService {
         out.put("binding_type", row.get("binding_type"));
         if (env.reg.model(XmlIds.MODEL) != null)
             out.put("xmlid", XmlIds.externalId(env, actionModel, actionId));
-        copyIfPresent(out, row, "target", "context", "domain", "help", "path", "usage", "icon");
+        copyIfPresent(out, row, "target", "context", "domain", "help", "path", "usage", "icon",
+                "sequence", "binding_view_types");
         switch (actionModel) {
             case IrDefs.IR_ACTIONS_ACT_WINDOW -> {
                 copyIfPresent(out, row, "res_model", "view_mode", "view_id", "search_view_id",
-                        "res_id", "limit");
+                        "res_id", "limit", "mobile_view_mode", "group_ids", "filter", "cache",
+                        "usage", "embedded_action_ids", "view_ids");
+                out.putIfAbsent("res_model", null);
+                out.putIfAbsent("view_mode", "list,form");
+                out.putIfAbsent("target", "current");
+                out.putIfAbsent("domain", null);
+                out.putIfAbsent("context", "{}");
+                out.putIfAbsent("res_id", null);
+                out.putIfAbsent("search_view_id", null);
+                out.putIfAbsent("limit", 80);
+                out.putIfAbsent("view_id", null);
+                out.putIfAbsent("mobile_view_mode", "kanban");
+                out.putIfAbsent("group_ids", List.of());
+                out.putIfAbsent("cache", true);
+                out.putIfAbsent("filter", false);
+                out.putIfAbsent("embedded_action_ids", List.of());
+                out.putIfAbsent("view_ids", List.of());
                 out.put("views", views(env, actionId));
             }
-            case IrDefs.IR_ACTIONS_ACT_URL -> copyIfPresent(out, row, "url", "target");
+            case IrDefs.IR_ACTIONS_ACT_URL -> {
+                out.putIfAbsent("target", "new");
+                copyIfPresent(out, row, "url");
+            }
             case IrDefs.IR_ACTIONS_CLIENT -> {
-                copyIfPresent(out, row, "tag", "res_model");
+                copyIfPresent(out, row, "tag", "res_model", "context", "target");
+                out.putIfAbsent("target", "current");
+                out.putIfAbsent("context", "{}");
+                out.putIfAbsent("res_model", row.get("res_model"));
                 out.put("params", clientObject(row.get("params"), MAX_PARAMS_LENGTH, "params"));
             }
             case IrDefs.IR_ACTIONS_SERVER -> {
-                copyIfPresent(out, row, "state", "code", "method", "value");
+                copyIfPresent(out, row, "state", "code", "method", "value", "usage",
+                        "model_id", "code_lang", "parent_id");
                 out.put("model_name", env.read(IrDefs.IR_ACTIONS_SERVER, actionId, "model_name"));
             }
-            case IrDefs.IR_ACTIONS_REPORT -> copyIfPresent(out, row, "model", "report_name",
-                    "report_type", "print_report_name", "attachment", "multi");
-            default -> { /* ir.actions.act_window_close has no payload */ }
+            case IrDefs.IR_ACTIONS_REPORT -> {
+                copyIfPresent(out, row, "model", "report_name", "report_type",
+                        "print_report_name", "attachment", "attachment_use", "multi",
+                        "domain", "paperformat_id");
+                out.putIfAbsent("attachment_use", false);
+                out.putIfAbsent("multi", false);
+            }
+            default -> {
+                // Extension action types: plain row projection.
+                for (Map.Entry<String, Object> e : row.entrySet())
+                    out.putIfAbsent(e.getKey(), e.getValue());
+            }
+        }
+        return out;
+    }
+
+    /**
+     * JWC-ACTION-004/005/008: cleaned action descriptor from a dynamic result
+     * (server action or call_button). Returns null when the value is not an
+     * action descriptor (non-map, missing/empty type).
+     */
+    public static Map<String, Object> cleanDescriptor(Env env, Object raw) {
+        if (!(raw instanceof Map<?, ?>)) return null;
+        Map<String, Object> map = Json.object(Json.stringify(raw));
+        Object typeRaw = map.get("type");
+        if (!(typeRaw instanceof String type) || type.isBlank()) return null;
+        Map<String, Object> out = new LinkedHashMap<>(map);
+        if (env.reg.model(XmlIds.MODEL) != null && out.get("id") instanceof Number n
+                && out.get("xmlid") == null) {
+            for (String model : actionModels(env)) {
+                if (env.store.get(model, n.intValue()) != null) {
+                    out.put("xmlid", XmlIds.externalId(env, model, n.intValue()));
+                    break;
+                }
+            }
+        }
+        switch (type) {
+            case IrDefs.IR_ACTIONS_ACT_WINDOW -> {
+                out.putIfAbsent("view_mode", "list,form");
+                out.putIfAbsent("target", "current");
+                out.putIfAbsent("context", "{}");
+                out.putIfAbsent("limit", 80);
+                out.putIfAbsent("mobile_view_mode", "kanban");
+                out.putIfAbsent("cache", true);
+                out.putIfAbsent("filter", false);
+                out.putIfAbsent("group_ids", List.of());
+                out.putIfAbsent("embedded_action_ids", List.of());
+                if (!out.containsKey("views") && out.get("id") instanceof Number n
+                        && env.store.get(IrDefs.IR_ACTIONS_ACT_WINDOW, n.intValue()) != null)
+                    out.put("views", views(env, n.intValue()));
+                else out.putIfAbsent("views", List.of());
+            }
+            case IrDefs.IR_ACTIONS_CLIENT -> {
+                out.putIfAbsent("target", "current");
+                out.putIfAbsent("context", "{}");
+                if (out.containsKey("params"))
+                    out.put("params", clientObject(out.get("params"), MAX_PARAMS_LENGTH, "params"));
+                else out.put("params", Map.of());
+            }
+            case IrDefs.IR_ACTIONS_ACT_URL -> out.putIfAbsent("target", "new");
+            case IrDefs.IR_ACTIONS_REPORT -> {
+                out.putIfAbsent("attachment_use", false);
+                out.putIfAbsent("multi", false);
+            }
+            default -> { /* built-in close and extension types keep their payload */ }
         }
         return out;
     }
@@ -111,7 +220,7 @@ public final class ActionService {
             if (resModel != null && resModel.equals(row.get("model"))) metaId = num(row.get("id"));
         if (metaId == null) return List.of();
         List<Map<String, Object>> out = new ArrayList<>();
-        for (String model : IrDefs.ACTION_MODELS) {
+        for (String model : actionModels(env)) {
             if (IrDefs.IR_ACTIONS_ACT_WINDOW_CLOSE.equals(model)) continue;
             for (Map<String, Object> row : env.searchRead(model, List.of(), List.of())) {
                 if (row.get("binding_model_id") == null || metaId != num(row.get("binding_model_id"))) continue;

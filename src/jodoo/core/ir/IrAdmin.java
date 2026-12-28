@@ -121,6 +121,8 @@ public final class IrAdmin {
             }
             case "combined_arch" -> ViewService.combinedArch(env, ints(args.get(0)).get(0));
             case "load_menus" -> MenuService.loadMenus(env);
+            case "load_web_menus" -> MenuService.loadWebMenus(env,
+                    args.size() > 0 && jodoo.core.expr.Values.bool(args.get(0)));
             case "get_action" -> args.size() >= 2 && args.get(0) instanceof String s
                     && args.get(1) instanceof Number n
                     ? ActionService.descriptor(env, s, n.intValue())
@@ -156,6 +158,8 @@ public final class IrAdmin {
             case "get_view" -> ViewService.getView(env, str(req.get("model")),
                     str(req.getOrDefault("view_type", "form")), intOrNull(req.get("view_id")));
             case "load_menus" -> MenuService.loadMenus(env);
+            case "load_web_menus" -> MenuService.loadWebMenus(env,
+                    jodoo.core.expr.Values.bool(req.get("debug")));
             case "get_action" -> ActionService.resolve(env, str(req.get("xmlid")));
             case "get_bindings" -> Map.of("actions", ActionService.bindings(env,
                     str(req.get("res_model")), str(req.getOrDefault("binding_type", "action"))));

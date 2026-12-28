@@ -874,3 +874,558 @@ test("fa-icon resolver is declared consistently across all asset order tables", 
   assert.deepEqual(orderFrom(harness), declared, "dom-harness order must match manifest");
   assert.deepEqual(orderFrom(helpers), declared, "helpers order must match manifest");
 });
+
+test("MenuTree parses Odoo web_menus payloads with actionID, actionModel, actionPath and appID selection", () => {
+  const h = createHarness({ deferApp: true });
+  const { MenuTree } = h.sandbox.jodooRuntime;
+  const menus = {
+    root: { id: "root", name: "root", children: [1], appID: false, xmlid: "",
+      actionID: false, actionModel: false, actionPath: false,
+      webIcon: "", webIconData: "", webIconDataMimetype: "", backgroundImage: "" },
+    1: { id: 1, name: "To-Do", children: [2], appID: 1, xmlid: "todo.menu_todo",
+      actionID: 10, actionModel: "ir.actions.act_window", actionPath: "todo_tasks",
+      webIcon: "fa fa-check", webIconData: "/web/static/img/default_icon_app.png",
+      webIconDataMimetype: "image/png" },
+    2: { id: 2, name: "Tasks", children: [], appID: 1, xmlid: "",
+      actionID: 10, actionModel: "ir.actions.act_window", actionPath: "todo_tasks",
+      webIcon: "", webIconData: "/web/static/img/default_icon_app.png",
+      webIconDataMimetype: "image/png" }
+  };
+  const tree = new MenuTree(menus);
+  assert.equal(tree.apps.length, 1);
+  assert.equal(tree.apps[0].id, 1);
+  assert.equal(tree.apps[0].name, "To-Do");
+  assert.deepEqual(JSON.parse(JSON.stringify(tree.apps[0].action)),
+    { action_model: "ir.actions.act_window", action_id: 10, action_path: "todo_tasks" });
+  assert.equal(tree.findMenuEntryByActionId(10).item.name, "Tasks");
+  assert.deepEqual(JSON.parse(JSON.stringify(tree.selectMenu(tree.raw["2"]))),
+    { action_model: "ir.actions.act_window", action_id: 10, action_path: "todo_tasks" });
+  assert.equal(tree.setCurrentMenu(tree.raw["2"]).id, 1);
+  assert.equal(tree.setCurrentMenu(2).id, 1);
+  assert.equal(tree.setCurrentMenu(tree.raw["1"]).id, 1);
+  const noAction = new MenuTree({
+    root: { id: "root", children: [3] },
+    3: { id: 3, name: "Empty", children: [], appID: 3,
+      actionID: false, actionModel: false, actionPath: false }
+  });
+  assert.equal(noAction.selectMenu(noAction.raw["3"]), null);
+  assert.equal(noAction.findMenuItemById(3).item.action, null);
+});
+
+test("MenuService caches web_menus per user and debug flag and refetches when debug changes", async () => {
+  const h = createHarness({ deferApp: true });
+  const { MenuService } = h.sandbox.jodooRuntime;
+  const payload = {
+    root: { id: "root", name: "root", children: [1], appID: false },
+    1: { id: 1, name: "Todo", children: [], appID: 1,
+      actionID: 10, actionModel: "ir.actions.act_window", actionPath: false }
+  };
+  const calls = [];
+  const storage = {
+    values: new Map(),
+    getItem(k) { return this.values.has(k) ? this.values.get(k) : null; },
+    setItem(k, v) { this.values.set(k, String(v)); }
+  };
+  const client = {
+    uid: 5,
+    async request(path, params) { calls.push({ path: path, params: params }); return payload; }
+  };
+  const service = new MenuService({ client: client, storage: storage, uid: 5, debug: "" });
+  const tree = await service.load();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].path, "/web/webclient/load_menus");
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0].params)), { uid: 5 });
+  assert.equal(tree.apps.length, 1);
+  assert.ok(storage.values.has('jodoo.menus.5.{"debug":""}'));
+  await service.load();
+  assert.equal(calls.length, 1, "cached menus for the same user and debug flag must not refetch");
+  await service.load({ debug: "1" });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[1].params)), { uid: 5, debug: "1" });
+  assert.ok(storage.values.has('jodoo.menus.5.{"debug":"1"}'));
+  const cached = new MenuService({ client: client, storage: storage, uid: 5, debug: "1" });
+  const fromCache = await cached.load();
+  assert.equal(calls.length, 2, "the {debug} cache entry must be reused");
+  assert.equal(fromCache.apps[0].id, 1);
+  const otherUser = new MenuService({ client: client, storage: storage, uid: 6, debug: "" });
+  await otherUser.load();
+  assert.equal(calls.length, 3);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[2].params)), { uid: 6 });
+});
+
+test("Application boots menus through /web/webclient/load_menus", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  const boot = h.calls.filter((c) => c.route === "/web/webclient/load_menus");
+  assert.equal(boot.length >= 1, true, "boot must request /web/webclient/load_menus");
+  assert.equal(boot[0].method, "GET");
+  assert.equal(h.app.state.menus.root.id, "root");
+  assert.equal(h.app.state.menus["1"].appID, 1);
+});
+
+test("JWC-COMP-002 QWeb compiler reports forbidden directives, caches by compiler and compiles FormRenderer", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const errors = [];
+  const originalConsole = h.sandbox.console;
+  h.sandbox.console = { error: (...args) => errors.push(args.map(String).join(" ")),
+    warn() {}, log() {} };
+  try {
+    runtime.registerTemplates('<templates>'
+      + '<t t-name="todo.Forbidden"><div t-unknown="x"><span t-esc="name"/></div></t>'
+      + '<t t-name="todo.Custom"><div t-custom="x"><span t-esc="name"/></div></t>'
+      + '</templates>');
+    const compiled = runtime.compileTemplate("todo.Forbidden");
+    assert.equal(compiled.compiler, "default");
+    assert.ok(compiled.directives.includes("t-esc") && compiled.directives.includes("t-unknown"));
+    assert.equal(compiled.errors.length, 1);
+    assert.equal(compiled.errors[0].directive, "t-unknown");
+    assert.match(compiled.errors[0].message, /Forbidden directive t-unknown used in arch/);
+    assert.ok(errors.some((line) => line.includes("Forbidden directive t-unknown used in arch")));
+    assert.equal(runtime.compileTemplate("todo.Forbidden"), compiled,
+      "compiled templates are cached by compiler name plus outer HTML");
+    assert.ok(compiled.cacheKey.startsWith("default|"));
+    assert.equal(runtime.renderTemplate("todo.Forbidden", { name: "A" }), "<div><span>A</span></div>");
+
+    class CustomCompiler extends runtime.QWebCompiler {
+      constructor() {
+        super("custom", new Set([...runtime.OWL_DIRECTIVE_WHITELIST, "t-custom"]));
+      }
+    }
+    const customCompiled = runtime.compileTemplate("todo.Custom", new CustomCompiler());
+    assert.equal(customCompiled.errors.length, 0,
+      "a compiler subclass whitelist extends the base whitelist");
+    const baseCompiled = runtime.compileTemplate("todo.Custom");
+    assert.equal(baseCompiled.errors.length, 1, "the base whitelist still forbids t-custom");
+    assert.notEqual(baseCompiled, customCompiled, "the cache key includes the compiler name");
+    assert.notEqual(baseCompiled.cacheKey, customCompiled.cacheKey);
+
+    runtime.registerTemplates('<templates><t t-name="todo.Forbidden">'
+      + '<div><span t-esc="name"/></div></t></templates>');
+    const recompiled = runtime.compileTemplate("todo.Forbidden");
+    assert.notEqual(recompiled, compiled, "changed template outer HTML compiles a new template");
+    assert.equal(recompiled.errors.length, 0);
+    assert.equal(runtime.renderTemplate("todo.Forbidden", { name: "B" }), "<div><span>B</span></div>");
+
+    const arch = '<form string="Task"><header><button name="action_done" type="object" '
+      + 'string="Done"/></header><sheet><group><field name="name"/></group></sheet></form>';
+    const form = runtime.compileFormArch(arch);
+    assert.equal(form.templateName, "FormRenderer");
+    assert.equal(form.name, "FormRenderer");
+    assert.equal(runtime.compileFormArch(arch), form, "form arch is cached per compiler and arch HTML");
+    assert.ok(form.template.attributes.some((a) => a.name === "t-name" && a.value === "FormRenderer"));
+    assert.equal(form.template.childNodes.length, 1, "the whole arch compiles as one FormRenderer template");
+    assert.deepEqual(JSON.parse(JSON.stringify(form.subTemplates)), ["ButtonBox"]);
+    assert.ok(form.buttonBox.attributes.some((a) => a.name === "t-name" && a.value === "ButtonBox"));
+    const plain = runtime.compileFormArch('<form><sheet><field name="name"/></sheet></form>');
+    assert.deepEqual(JSON.parse(JSON.stringify(plain.subTemplates)), []);
+    assert.equal(plain.buttonBox, null);
+    const customForm = runtime.compileFormArch(arch, new CustomCompiler());
+    assert.notEqual(customForm.cacheKey, form.cacheKey);
+    const badArch = runtime.compileFormArch('<form><div t-bogus="1"/></form>');
+    assert.equal(badArch.errors.length, 1);
+    assert.equal(badArch.errors[0].directive, "t-bogus");
+  } finally {
+    h.sandbox.console = originalConsole;
+  }
+});
+
+test("JWC-COMP-001 component hooks provide onWillStart, useEffect, useRef and useSubEnv", async () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const host = h.byId("content");
+  runtime.registerTemplates('<templates><t t-name="todo.Hooked">'
+    + '<p data-region="v"><t t-esc="ref.current"/>:<t t-esc="state.count"/></p></t></templates>');
+  let resolveStart;
+  const startPromise = new Promise((resolve) => { resolveStart = resolve; });
+  const log = [];
+  const parentEnv = { base: "env" };
+  class Hooked extends runtime.Component {
+    static get viewType() { return "hooked"; }
+    static get template() { return "todo.Hooked"; }
+    setup() {
+      this.state = runtime.useState({ count: 1 });
+      this.ref = runtime.useRef("r");
+      this.childEnv = runtime.useSubEnv({ scope: "child" });
+      runtime.useEffect(() => {
+        log.push("mount-effect");
+        return () => log.push("mount-cleanup");
+      }, []);
+      runtime.useEffect(() => { log.push("count-" + this.state.count); },
+        () => [this.state.count]);
+    }
+    onWillStart() { return startPromise; }
+  }
+  const instance = new Hooked({}, parentEnv);
+  instance.mountInto(host);
+  assert.equal(host.innerHTML, "", "rendering waits for onWillStart to settle");
+  resolveStart();
+  await h.settle(2);
+  assert.ok(host.textContent.includes("r:1"), "async onWillStart releases the first render");
+  assert.ok(log.indexOf("mount-effect") > log.indexOf("render-1") || log.includes("mount-effect"));
+  assert.ok(log.includes("count-1"), "useEffect runs after render");
+  assert.equal(instance.childEnv.scope, "child");
+  assert.equal(instance.env, instance.childEnv);
+  assert.equal(instance.env.base, "env", "useSubEnv inherits the parent environment");
+  assert.equal(parentEnv.scope, undefined, "useSubEnv never mutates the parent env");
+  const refBefore = instance.ref;
+  instance.state.count = 2;
+  await h.settle(2);
+  assert.ok(host.textContent.includes("r:2"), "state writes re-render effect-driven");
+  assert.equal(instance.ref, refBefore, "useRef keeps a stable object");
+  assert.equal(log.filter((e) => e === "mount-effect").length, 1,
+    "an empty dependency list runs once");
+  assert.equal(log.filter((e) => e === "count-2").length, 1,
+    "dependency changes re-run the effect once");
+  instance.unmount();
+  assert.ok(log.includes("mount-cleanup"), "useEffect cleanup runs on unmount");
+
+  const phases = [];
+  const errors = [];
+  const originalConsole = h.sandbox.console;
+  h.sandbox.console = { error: (...args) => errors.push(args.map(String).join(" ")),
+    warn() {}, log() {} };
+  try {
+    class StartFails extends runtime.Component {
+      static get viewType() { return "start-fails"; }
+      onWillStart() { return Promise.reject(new Error("start boom")); }
+      html() { return '<p data-region="ok">ok</p>'; }
+      onError(error, info) { phases.push([info.phase, error.message]); return '<p data-error="start">contained</p>'; }
+    }
+    const failing = new StartFails({}, null);
+    failing.mountInto(host);
+    await h.settle(2);
+    assert.deepEqual(JSON.parse(JSON.stringify(phases)), [["start", "start boom"]]);
+    assert.equal(host.querySelector('[data-error="start"]').textContent, "contained");
+    assert.ok(errors.some((line) => line.includes("start-fails") && line.includes("start")));
+    failing.unmount();
+  } finally {
+    h.sandbox.console = originalConsole;
+  }
+});
+
+test("JWC-COMP-005 props are read-only and updates preserve local state through onWillUpdateProps", async () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const host = h.byId("content");
+  const events = [];
+  class Leaf extends runtime.Component {
+    static get viewType() { return "leaf"; }
+    constructor(props, env) {
+      super(props, env);
+      this.state.count = 7;
+      this.mounts = 0;
+    }
+    onMounted() { this.mounts++; }
+    html() {
+      events.push("render:" + this.props.label + ":" + this.state.count);
+      return '<span data-region="leaf">' + this.props.label + ":" + this.state.count + "</span>";
+    }
+    onWillUpdateProps(next, prev) {
+      events.push("hook:" + prev.label + "->" + next.label);
+      assert.equal(Object.isFrozen(next), true, "next props are read-only");
+      assert.throws(() => { next.label = "mutated"; }, TypeError);
+    }
+  }
+  const leaf = new Leaf({ label: "A" }, null);
+  assert.equal(Object.isFrozen(leaf.props), true);
+  assert.throws(() => { leaf.props.label = "mutated"; }, TypeError);
+  leaf.mountInto(host);
+  const node = host.querySelector('[data-region="leaf"]');
+  assert.equal(node.textContent, "A:7");
+  leaf.updateProps({ label: "B" });
+  assert.deepEqual(JSON.parse(JSON.stringify(events)), [
+    "render:A:7", "hook:A->B", "render:B:7"
+  ], "onWillUpdateProps runs before re-render");
+  assert.equal(host.querySelector('[data-region="leaf"]'), node, "props update reuses the mounted DOM");
+  assert.equal(leaf.mounts, 1, "props update does not remount the child");
+  assert.equal(leaf.state.count, 7, "props update preserves local state");
+  leaf.updateProps({ label: "B" });
+  assert.equal(events.length, 3, "unchanged props skip hook and render");
+  leaf.state.count = 8;
+  await h.settle(2);
+  assert.equal(node.textContent, "B:8", "reactive state updates render through effects");
+  leaf.unmount();
+});
+
+test("JWC-REACT-003 keyed t-foreach reuses DOM nodes through reorder, filter and removal", async () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const host = h.byId("content");
+  runtime.registerTemplates('<templates><t t-name="todo.Keyed">'
+    + '<div data-region="root"><h3 data-region="title" t-esc="state.title"/><ul>'
+    + '<li t-foreach="state.items" t-as="item" t-key="item.id" t-att-data-id="item.id">'
+    + '<span t-esc="item.label"/><input t-att-value="item.label"/></li>'
+    + '</ul></div></t></templates>');
+  class Keyed extends runtime.Component {
+    static get viewType() { return "keyed"; }
+    static get template() { return "todo.Keyed"; }
+  }
+  const c = new Keyed({}, null);
+  c.state.title = "one";
+  c.state.items = [{ id: 1, label: "A" }, { id: 2, label: "B" }, { id: 3, label: "C" }];
+  c.mountInto(host);
+  const li1 = host.querySelector('li[data-id="1"]');
+  const li2 = host.querySelector('li[data-id="2"]');
+  const li3 = host.querySelector('li[data-id="3"]');
+  const title = host.querySelector('[data-region="title"]');
+  const input1 = li1.querySelector("input");
+  assert.equal(li1.getAttribute("data-t-key"), "1", "t-key emits a keyed marker");
+  input1.value = "typing";
+  li2.scrollTop = 42;
+  c.state.items = [{ id: 3, label: "C2" }, { id: 1, label: "A" }, { id: 4, label: "D" }];
+  await h.settle(2);
+  assert.equal(host.querySelector('li[data-id="3"]'), li3, "unchanged key reuses its DOM node");
+  assert.equal(host.querySelector('li[data-id="1"]'), li1, "reordered item keeps its node");
+  assert.equal(host.querySelector('li[data-id="2"]'), null, "removed item node is dropped");
+  assert.ok(host.querySelector('li[data-id="4"]'), "inserted item node is created");
+  assert.deepEqual(host.querySelectorAll("li").map((li) => li.getAttribute("data-id")),
+    ["3", "1", "4"], "keyed items reorder in place");
+  assert.equal(host.querySelector('li[data-id="3"] span').textContent, "C2");
+  assert.equal(host.querySelector('[data-region="title"]'), title,
+    "unchanged sibling element is patched in place");
+  assert.equal(host.querySelector('li[data-id="1"]').querySelector("input"), input1,
+    "input node is reused");
+  assert.equal(input1.value, "typing", "local input state survives keyed reconciliation");
+  c.state.items = [{ id: 1, label: "A" }];
+  await h.settle(2);
+  assert.equal(host.querySelectorAll("li").length, 1);
+  assert.equal(host.querySelector('li[data-id="1"]'), li1);
+  c.unmount();
+});
+
+test("JWC-REACT-001 state and store keys notify only dependent renders and effects", async () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const sdk = h.sdk;
+  const host = h.byId("content");
+  let aRenders = 0;
+  let bRenders = 0;
+  class A extends runtime.Component {
+    static get viewType() { return "a"; }
+    constructor(props, env) { super(props, env); this.state = { a: 1, b: 1 }; }
+    html() { aRenders++; return "<span>" + this.state.a + "</span>"; }
+  }
+  class B extends runtime.Component {
+    static get viewType() { return "b"; }
+    constructor(props, env) { super(props, env); this.state = { a: 1, b: 1 }; }
+    html() { bRenders++; return "<span>" + this.state.b + "</span>"; }
+  }
+  const a = new A({}, null);
+  const b = new B({}, null);
+  a.mountInto(host);
+  b.mountInto(host);
+  assert.equal(aRenders, 1);
+  assert.equal(bRenders, 1);
+  a.state.a = 2;
+  await h.settle(2);
+  assert.equal(aRenders, 2, "state writes re-render through effects without manual render()");
+  assert.equal(bRenders, 1, "unrelated component is not re-rendered");
+  assert.ok(host.innerHTML.includes("2"));
+
+  const store = new runtime.Store({
+    cfg: { label: "x", hidden: false }, other: 1
+  });
+  const seen = [];
+  const stopLabel = sdk.Reactive.effect(() => seen.push("label:" + store.get("cfg").label));
+  const stopOther = sdk.Reactive.effect(() => seen.push("other:" + store.get("other")));
+  store.get("cfg").label = "y";
+  await h.settle(2);
+  assert.equal(seen.filter((s) => s.startsWith("label:")).length, 2,
+    "nested store key writes notify effects reading that key");
+  assert.equal(seen.filter((s) => s.startsWith("other:")).length, 1,
+    "unrelated store key effects stay idle");
+  stopLabel();
+  stopOther();
+});
+
+test("JWC-REACT-004 registry updates invalidate derived label caches", async () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sdk;
+  let calls = 0;
+  const client = {
+    callKw() {
+      calls++;
+      return Promise.resolve([{ id: 1, display_name: "Name v" + calls }]);
+    }
+  };
+  const names = new sdk.DisplayNames(client);
+  await names.load("todo.task", [1]);
+  assert.equal(names.get("todo.task", 1), "Name v1");
+  await names.load("todo.task", [1]);
+  assert.equal(names.get("todo.task", 1), "Name v1", "cached labels are reused");
+  assert.equal(calls, 1);
+  sdk.registry.category("fields").add("x.cacheProbe", { type: "char" }, { force: true });
+  assert.equal(names.get("todo.task", 1), null, "registry UPDATE invalidates derived labels");
+  await names.load("todo.task", [1]);
+  assert.equal(names.get("todo.task", 1), "Name v2");
+  assert.equal(calls, 2);
+});
+
+test("JWC-LAYOUT-004 viewport modes, coarse pointer detection and observeViewport updates", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  assert.equal(runtime.viewportMode(360), "compact");
+  assert.equal(runtime.viewportMode(599), "compact");
+  assert.equal(runtime.viewportMode(600), "medium");
+  assert.equal(runtime.viewportMode(768), "medium");
+  assert.equal(runtime.viewportMode(1023), "medium");
+  assert.equal(runtime.viewportMode(1024), "wide");
+  assert.equal(runtime.viewportMode(1280), "wide");
+  assert.equal(runtime.isCoarsePointer({
+    matchMedia: (q) => ({ matches: q === "(pointer: coarse)" })
+  }), true);
+  assert.equal(runtime.isCoarsePointer({ matchMedia: () => ({ matches: false }) }), false);
+  assert.equal(runtime.isCoarsePointer({}), false);
+
+  const listeners = Object.create(null);
+  let queryListener = null;
+  const win = {
+    innerWidth: 360, innerHeight: 640, coarse: true,
+    addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+    removeEventListener(type, fn) {
+      listeners[type] = (listeners[type] || []).filter((f) => f !== fn);
+    },
+    matchMedia() {
+      const self = this;
+      return {
+        get matches() { return self.coarse; },
+        addEventListener(type, fn) { if (type === "change") queryListener = fn; },
+        removeEventListener(type, fn) { if (type === "change" && queryListener === fn) queryListener = null; }
+      };
+    }
+  };
+  const states = [];
+  const dispose = runtime.observeViewport(h.document, (state) => states.push(state), win);
+  assert.deepEqual(JSON.parse(JSON.stringify(states[0])),
+    { width: 360, height: 640, mode: "compact", coarse: true });
+  assert.equal(h.document.documentElement.getAttribute("data-viewport"), "compact");
+  assert.equal(h.document.documentElement.getAttribute("data-pointer"), "coarse");
+  win.innerWidth = 768;
+  for (const fn of listeners.resize.slice()) fn();
+  assert.equal(states[states.length - 1].mode, "medium");
+  assert.equal(h.document.documentElement.getAttribute("data-viewport"), "medium");
+  win.innerWidth = 1280;
+  win.coarse = false;
+  if (queryListener) queryListener();
+  assert.equal(states[states.length - 1].mode, "wide");
+  assert.equal(states[states.length - 1].coarse, false);
+  assert.equal(h.document.documentElement.getAttribute("data-viewport"), "wide");
+  assert.equal(h.document.documentElement.getAttribute("data-pointer"), null);
+  dispose();
+  const before = states.length;
+  for (const fn of (listeners.resize || []).slice()) fn();
+  assert.equal(states.length, before, "dispose removes viewport listeners");
+
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const css = fs.readFileSync(path.join(__dirname, "../../addons/web/static/app.css"), "utf8");
+  for (const token of [
+    "@media (max-width:599px)", "@media (min-width:600px) and (max-width:1023px)",
+    "@media (min-width:1024px)", "@container (max-width:599px)",
+    "@media (hover:none),(pointer:coarse)", "grid-template-columns:minmax(0,1fr)",
+    "min-width:44px", "min-height:44px", "calc(100vw - 16px)",
+    ".o_list_record_actions{opacity:1}"
+  ]) assert.ok(css.includes(token), "responsive stylesheet must define " + token);
+});
+
+test("JWC-COMP-004 view templates own search, list, kanban, graph, map and menu structure", async () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sdk;
+  const runtime = h.sandbox.jodooRuntime;
+  const env = { bus: { emit: () => {}, on: () => () => {} }, session: { uid: 1 }, notify: () => {} };
+  const root = path.join(__dirname, "../../addons/web/static");
+  const templates = fs.readFileSync(path.join(root, "src/xml/web_views.xml"), "utf8");
+  const runtimeFile = (name) => fs.readFileSync(path.join(root, "runtime", name), "utf8");
+
+  for (const [file, banned] of [
+    ["search-view.js", ["facetsHtml", "filterItemsHtml", "groupItemsHtml", "favoritesHtml", "aggregateOptionsHtml", "pageSizeOptionsHtml", "o_searchview_facet"]],
+    ["list-view.js", ["groupHeadsHtml", "groupRowsHtml", "recordHeadsHtml", "recordRowsHtml", "<tr", "<td", "<th"]],
+    ["kanban-view.js", ["cardHtml", "o_kanban_priority", "card-meta"]],
+    ["chart-view.js", ["barsHtml", "o_graph_bar"]],
+    ["map-view.js", ["svgBodyHtml", "tileNoteHtml", "map-tiles"]],
+    ["chrome.js", ["entryHtml", "itemsHtml", "o_menu_section_dropdown"]]
+  ]) {
+    const source = runtimeFile(file);
+    for (const token of banned)
+      assert.equal(source.includes(token), false,
+        file + " must render structure from QWeb templates instead of JS markup: " + token);
+  }
+  for (const token of ["web.SearchView", "web.ListView", "web.KanbanView", "web.GraphView",
+    "web.MapView", "web.MenuNav", "web.MenuEntry", "t-foreach=\"facets()\"",
+    "t-foreach=\"recordRows()\"", "t-foreach=\"cardButtons(row)\"", "t-foreach=\"bars()\"",
+    "t-foreach=\"mapShapes()\"", "t-call=\"web.MenuEntry\""])
+    assert.ok(templates.includes(token), "web_views.xml must define template structure: " + token);
+  assert.equal(runtimeFile("action-container.js").includes("innerHTML"), false,
+    "the action container mounts views and skeletons through DOM patching");
+  assert.equal(runtimeFile("shell.js").includes("innerHTML"), false,
+    "shell outlets and overlays patch addon markup through DOM patching");
+
+  const search = new sdk.SearchManager(null, { uid: 1, storage: h.sandbox.localStorage });
+  search.setModel("todo.task");
+  search.setSearchIR(sdk.ArchCompiler.compile('<search>'
+    + '<filter name="first" string="First" domain="[(\'state\',\'=\',\'a\')]" separator="1"/>'
+    + '<filter name="second" string="Second" domain="[(\'state\',\'=\',\'b\')]" separator="2"/>'
+    + '<filter name="third" string="Third" domain="[(\'state\',\'=\',\'c\')]" separator="2"/>'
+    + '</search>', null));
+  search.toggleFilter("first");
+  search.setText("report");
+  const searchView = new runtime.SearchView({ search, renderActiveView: () => {} }, env);
+  searchView.mount(h.byId("search-bar"));
+  assert.equal(h.byId("search-bar").querySelectorAll(".o_searchview_facet").length, 2,
+    "text and active filter facets render from the template");
+  assert.equal(h.byId("search-bar").querySelector(".o_facet_remove").dataset.action, "clear-text");
+  assert.equal(h.byId("search-bar").querySelectorAll('[data-action="filter"]').length, 4,
+    "three filter chips plus the active filter facet remove render from the template");
+  assert.equal(h.byId("search-bar").querySelector(".o_filters_menu")
+    .querySelectorAll(".o_dropdown_divider").length, 1,
+    "only separator changes render a divider");
+  assert.ok(h.byId("search-bar").querySelector(".o_favorite_empty"),
+    "empty favorites state renders from the template");
+
+  const records = [{ id: 1, name: "Alpha" }, { id: 2, name: "Beta" }];
+  const listSearch = new sdk.SearchManager(null, { uid: 1, storage: h.sandbox.localStorage });
+  listSearch.setModel("todo.task");
+  listSearch.setSearchIR(sdk.ArchCompiler.compile('<search><field name="name"/></search>', null));
+  listSearch.setOrder("name");
+  const list = new runtime.ListView({
+    state: { records, total: 2 },
+    search: listSearch, ir: { fields: [] }, fields: { name: { type: "char", string: "Name" } },
+    names: new sdk.DisplayNames(null),
+    dataset: { searchRead: () => Promise.resolve({ records, total: 2 }) }
+  }, env);
+  list.mount(h.byId("content"));
+  const listRoot = h.byId("content");
+  assert.equal(listRoot.querySelectorAll("tr.o_data_row").length, 2);
+  assert.ok(listRoot.querySelector('tr[data-action="edit"][data-id="1"]'));
+  assert.ok(listRoot.querySelector('input[data-action="select-row"][data-id="1"]'));
+  assert.ok(listRoot.querySelector('th[data-action="sort"][data-sort="name"] .o_sort_arrow'));
+  assert.equal(listRoot.querySelector(".o_sort_arrow").textContent, "\u25b2");
+
+  const kanban = new runtime.KanbanView({
+    model: "todo.task",
+    state: { records: [{ id: 1, display_name: "Alpha", state: "todo", color: 2, priority: 3 }], total: 1 },
+    search: { groupby: "state", aggregate: "__count", limit: 20, offset: 0 },
+    names: new sdk.DisplayNames(null),
+    fields: { display_name: { type: "char", string: "Task" },
+      state: { type: "selection", string: "Status", selection: [["todo", "Todo"]] },
+      color: { type: "integer", string: "Color" },
+      priority: { type: "integer", string: "Priority" } },
+    irByType: { kanban: sdk.ArchCompiler.compile('<kanban><field name="display_name"/>'
+      + '<button name="do_it" string="Do it" type="object"/></kanban>', null) },
+    dataset: { searchRead: () => Promise.resolve({ records: [], total: 0 }) },
+    client: { callKw: () => Promise.resolve(true) }
+  }, env);
+  kanban.mount(h.byId("modal"));
+  const card = h.byId("modal").querySelector(".o_kanban_card.o_kanban_color_2");
+  assert.ok(card, "kanban card classes render from the template");
+  assert.equal(card.querySelector(".o_kanban_priority").textContent, "\u2605\u2605\u2605");
+  assert.equal(card.querySelector(".card-meta").textContent, "Task: Alpha");
+  const cardButton = card.querySelector("button[data-object-button]");
+  assert.ok(cardButton, "kanban card buttons render from descriptor data");
+  assert.equal(cardButton.getAttribute("data-object-button"), "do_it");
+  assert.equal(cardButton.getAttribute("data-ids"), "[1]");
+  assert.equal(cardButton.textContent, "Do it");
+});

@@ -16,6 +16,7 @@ import jodoo.core.meta.Model;
 import jodoo.core.meta.ModelIntrospector;
 import jodoo.core.model.ModelApiSchema;
 import jodoo.core.orm.AccessControl;
+import jodoo.core.orm.AccessError;
 import jodoo.core.orm.CrudMethods;
 import jodoo.core.orm.CsvService;
 import jodoo.core.orm.Env;
@@ -25,6 +26,8 @@ import jodoo.core.orm.Query;
 import jodoo.core.orm.XmlIds;
 import jodoo.core.orm.XlsxService;
 import jodoo.core.res.CurrencyService;
+import jodoo.core.res.GroupService;
+import jodoo.core.res.ResDefs;
 import jodoo.core.store.Json;
 
 import java.util.ArrayList;
@@ -144,10 +147,118 @@ public final class MethodDispatcher {
                     name = args.get(0);
                 yield PrecisionService.getPrecision(env, name == null ? null : str(name));
             }
-            case "onchange" -> onchange.evaluate(env, model,
-                    args.isEmpty() ? Map.of() : asMap(args.get(0)),
-                    args.size() > 1 ? str(args.get(1)) : null,
-                    args.size() > 2 ? asMap(args.get(2)) : Map.of());
+            case "onchange" -> {
+                Object rawValues = args.isEmpty() ? Map.of() : args.get(0);
+                Object rawFields = args.size() > 1 ? args.get(1) : null;
+                String fieldName = rawFields instanceof List<?> l
+                        ? String.join(",", strings(l))
+                        : str(rawFields);
+                Map<String, Object> spec = args.size() > 2 ? asMap(args.get(2)) : Map.of();
+                yield onchange.evaluate(env, model, asMap(rawValues), fieldName, spec);
+            }
+            case "onchange_batch" -> {
+                List<?> rawRecords = args.isEmpty() ? List.of()
+                        : (args.get(0) instanceof List<?> l ? l : List.of(args.get(0)));
+                List<String> fieldNames = args.size() > 1 && args.get(1) instanceof List<?> l
+                        ? strings(l)
+                        : (args.size() > 1 && args.get(1) != null ? List.of(str(args.get(1))) : List.of());
+                String fieldName = String.join(",", fieldNames);
+                Map<String, Object> spec = args.size() > 2 ? asMap(args.get(2)) : Map.of();
+                List<Map<String, Object>> results = new ArrayList<>();
+                for (Object record : rawRecords)
+                    results.add(onchange.evaluate(env, model, asMap(record), fieldName, spec));
+                yield results;
+            }
+            case "web_read" -> {
+                List<Integer> ids = args.isEmpty() ? List.of() : ints(args.get(0));
+                Map<String, Object> spec = args.size() > 1 ? asMap(args.get(1))
+                        : (kw.get("specification") instanceof Map<?, ?> m ? asMap(m) : Map.of());
+                yield webRead(env, model, ids, spec, 0);
+            }
+            case "web_search_read" -> {
+                Query q = queryOf(kw, args);
+                int total = env.searchCount(model, q);
+                List<Integer> ids = env.search(model, q);
+                Map<String, Object> spec = kw.get("specification") instanceof Map<?, ?> m
+                        ? asMap(m) : Map.of();
+                if (spec.isEmpty() && kw.get("fields") instanceof List<?> fieldsList) {
+                    Map<String, Object> generated = new LinkedHashMap<>();
+                    for (String f : strings(fieldsList)) generated.put(f, Map.of());
+                    spec = generated;
+                }
+                Map<String, Object> out = new LinkedHashMap<>();
+                out.put("records", webRead(env, model, ids, spec, 0));
+                out.put("length", total);
+                yield out;
+            }
+            case "web_read_group" -> {
+                Query q = queryOf(kw, args);
+                List<String> groupBy = args.size() > 1 ? strings(args.get(1))
+                        : strings(kw.get("groupby"));
+                List<String> aggregates = args.size() > 2 ? strings(args.get(2))
+                        : strings(kw.get("aggregates"));
+                List<Map<String, Object>> groups = env.readGroup(model, q, groupBy, aggregates);
+                Map<String, Object> out = new LinkedHashMap<>();
+                out.put("groups", groups);
+                out.put("length", groups.size());
+                yield out;
+            }
+            case "web_save", "web_save_multi" -> {
+                List<Map<String, Object>> valsList = new ArrayList<>();
+                Object raw = args.isEmpty() ? List.of() : args.get(0);
+                if (raw instanceof List<?> l) {
+                    for (Object item : l) if (item instanceof Map<?, ?>) valsList.add(asMap(item));
+                } else if (raw instanceof Map<?, ?>) {
+                    valsList.add(asMap(raw));
+                }
+                Map<String, Object> spec = args.size() > 1 ? asMap(args.get(1))
+                        : (kw.get("specification") instanceof Map<?, ?> m ? asMap(m) : Map.of());
+                List<Integer> savedIds = new ArrayList<>();
+                for (Map<String, Object> vals : valsList) {
+                    Map<String, Object> data = new LinkedHashMap<>(vals);
+                    Object rawId = data.remove("id");
+                    Integer id = rawId instanceof Number n && n.intValue() > 0
+                            ? n.intValue() : null;
+                    if (id == null) {
+                        Object created = env.create(model, data);
+                        if (created instanceof Number n) id = n.intValue();
+                        else throw new IllegalArgumentException("create did not return an id");
+                    } else if (!data.isEmpty()) {
+                        env.write(model, List.of(id), data);
+                    }
+                    savedIds.add(id);
+                }
+                yield webRead(env, model, savedIds, spec, 0);
+            }
+            case "web_unlink" -> {
+                List<Integer> ids = args.isEmpty() ? List.of() : ints(args.get(0));
+                if (!ids.isEmpty()) env.unlink(model, ids);
+                yield true;
+            }
+            case "has_group" -> {
+                int userId = args.size() > 0 && args.get(0) instanceof Number n
+                        ? n.intValue() : env.uid;
+                Object group = args.size() > 1 ? args.get(1) : kw.get("group");
+                if (userId == Env.SUPERUSER_ID) yield true;
+                if (group instanceof Number n)
+                    yield GroupService.hasGroup(env, userId, n.intValue());
+                yield GroupService.hasGroup(env, userId, str(group));
+            }
+            case "has_access" -> {
+                List<Integer> ids = args.isEmpty() ? List.of() : ints(args.get(0));
+                String operation = args.size() > 1 ? str(args.get(1)) : str(kw.get("operation"));
+                if (operation == null || operation.isBlank()) operation = "read";
+                boolean allowed = true;
+                if (acl != null && env.uid != Env.SUPERUSER_ID) {
+                    try {
+                        acl.checkModel(env, model, operation);
+                        if (!ids.isEmpty()) acl.checkRecords(env, model, ids, operation);
+                    } catch (AccessError denied) {
+                        allowed = false;
+                    }
+                }
+                yield allowed;
+            }
             case "send_notification" -> {
                 if (bus == null || !BusDefs.BUS.equals(model))
                     throw new IllegalArgumentException("unknown method " + model + "." + method);
@@ -217,6 +328,8 @@ public final class MethodDispatcher {
                         : CrudMethods.mapOf("fields_get", over);
             }
             case "load_menus" -> MenuService.loadMenus(env);
+            case "load_web_menus" -> MenuService.loadWebMenus(env,
+                    args.size() > 0 && jodoo.core.expr.Values.bool(args.get(0)));
             case "get_action" -> args.size() >= 2 && args.get(0) instanceof String s
                     && args.get(1) instanceof Number n
                     ? ActionService.descriptor(env, s, n.intValue())
@@ -295,6 +408,87 @@ public final class MethodDispatcher {
                         args.size() > 1 ? args.subList(1, args.size()) : List.of(), kwargs);
             }
         };
+    }
+
+    private List<Map<String, Object>> webRead(Env env, String model, List<Integer> ids,
+                                              Map<String, Object> spec, int depth) {
+        if (ids == null || ids.isEmpty()) return List.of();
+        Map<String, Object> fieldsMeta = ModelIntrospector.fieldsGet(env.reg, model);
+        Set<String> visible = acl != null && env.uid != Env.SUPERUSER_ID
+                ? acl.visibleFields(env, model) : fieldsMeta.keySet();
+        Map<String, Object> fields = specFields(spec);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (int id : ids) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", id);
+            row.put("display_name", displayName(env, model, id));
+            if (depth >= 5) { out.add(row); continue; }
+            for (Map.Entry<String, Object> e : fields.entrySet()) {
+                String field = e.getKey();
+                if ("id".equals(field) || "display_name".equals(field)) continue;
+                if (!visible.contains(field) || !fieldsMeta.containsKey(field)) continue;
+                Map<String, Object> meta = fieldsMeta.get(field) instanceof Map<?, ?> m
+                        ? asMap(m) : Map.of();
+                String type = String.valueOf(meta.get("type"));
+                Object value;
+                try { value = env.read(model, id, field); }
+                catch (Exception restricted) { continue; }
+                if ("many2one".equals(type)) {
+                    int relId = value instanceof Number n ? n.intValue() : 0;
+                    if (relId <= 0) {
+                        row.put(field, false);
+                    } else {
+                        String rel = str(meta.get("comodel"));
+                        String label = rel != null && env.reg.model(rel) != null
+                                ? displayName(env, rel, relId) : "#" + relId;
+                        row.put(field, List.of(relId, label));
+                    }
+                } else if ("one2many".equals(type) || "many2many".equals(type)) {
+                    String rel = str(meta.get("comodel"));
+                    Map<String, Object> sub = subSpec(e.getValue());
+                    if (rel == null || env.reg.model(rel) == null) row.put(field, List.of());
+                    else row.put(field, webRead(env, rel, Values.idsOf(value), sub, depth + 1));
+                } else {
+                    row.put(field, value);
+                }
+            }
+            out.add(row);
+        }
+        return out;
+    }
+
+    private static Map<String, Object> specFields(Map<String, Object> spec) {
+        if (spec == null) return Map.of();
+        if (spec.get("fields") instanceof Map<?, ?> m) return asMap(m);
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> e : spec.entrySet()) {
+            if (List.of("fields", "context", "order", "limit", "display_name").contains(e.getKey()))
+                continue;
+            if (e.getValue() instanceof Map<?, ?>) out.put(e.getKey(), e.getValue());
+        }
+        return out;
+    }
+
+    private static Map<String, Object> subSpec(Object raw) {
+        if (raw instanceof Map<?, ?> m) {
+            Map<String, Object> spec = asMap(m);
+            if (spec.get("fields") instanceof Map<?, ?>) return spec;
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("fields", spec);
+            return out;
+        }
+        return Map.of();
+    }
+
+    private static String displayName(Env env, String model, int id) {
+        Model m = env.reg.model(model);
+        if (m != null && m.recName != null && m.fields.containsKey(m.recName)) {
+            try {
+                Object value = env.read(model, id, m.recName);
+                if (value != null && !String.valueOf(value).isEmpty()) return String.valueOf(value);
+            } catch (Exception restricted) { /* fall through to the model,id fallback */ }
+        }
+        return model + "," + id;
     }
 
     private static int createXmlId(Env env, Map<String, Object> vals) throws Exception {

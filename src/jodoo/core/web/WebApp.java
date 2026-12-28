@@ -127,6 +127,9 @@ public final class WebApp {
         } catch (IllegalArgumentException notRegistered) {
             return withHeaders(json(404, Map.of("error", "web module is not installed")), path);
         }
+        if (path != null && (path.startsWith("/web/dataset/call_kw/")
+                || path.startsWith("/web/dataset/call_button/")))
+            return withHeaders(protocol.handle(method, path, query, body), path);
         Response response = switch (path == null ? "" : path) {
             case "/web", "/web/" -> readOnly(method, () -> new Response(200, HTML, SsrRenderer.render(this, query)));
             case "/web/app.css" -> readOnly(method, () -> new Response(200, CSS, WebBackend.css()));
@@ -137,7 +140,9 @@ public final class WebApp {
             case "/web/apps" -> readOnly(method, () -> json(200, apps(env(uid(query)))));
             case "/web/bootstrap" -> readOnly(method, () -> json(200, bootstrap(env(uid(query)))));
             case "/web/view" -> readOnly(method, () -> view(query));
-            case "/web/session", "/web/profile", "/web/action/load", "/web/action/run",
+            case "/web/session", "/web/session/get_session_info",
+                 "/web/webclient/version_info", "/web/webclient/load_menus",
+                 "/web/profile", "/web/action/load", "/web/action/run",
                  "/web/action/load_breadcrumbs", "/web/action/bindings", "/web/action/report",
                  "/web/dataset/search_read",
                  "/web/dataset/call_kw", "/web/dataset/onchange", "/web/dataset/load_views",

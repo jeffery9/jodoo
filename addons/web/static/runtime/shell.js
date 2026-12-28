@@ -250,7 +250,7 @@
         this.el.dataset.shellActive = "native";
         return this;
       }
-      this.el.innerHTML = String(rendered);
+      if (typeof runtime.patchElement === "function") runtime.patchElement(this.el, String(rendered));
       this.el.dataset.shellActive = "addon";
       return this;
     }
@@ -321,6 +321,43 @@
     clearAll() { this.items = []; return this; }
   }
 
+  /** JWC-SERVICE-003 DOM overlay rendering dialogs and the modal-open body class. */
+  class OverlayPlugin extends sdk.OverlayPlugin {
+    constructor(env, config) {
+      super(env, config);
+      const cfg = config || {};
+      this.document = cfg.document || null;
+      this.root = cfg.root || (this.document && this.document.body) || null;
+      this.bodyClass = "modal-open";
+    }
+    add(entry) {
+      super.add(entry);
+      if (this.document && this.document.body)
+        this.document.body.classList.add(this.bodyClass);
+      const target = entry && entry.options && entry.options.rootRef
+        ? entry.options.rootRef : this.root;
+      const html = entry && entry.instance && typeof entry.instance.html === "function"
+        ? String(entry.instance.html()) : "";
+      if (target && html) {
+        const node = runtime.dom.create("div", { class: "modal o_dialog dialog-overlay" });
+        runtime.patchElement(node, html);
+        target.appendChild(node);
+        entry.overlayNode = node;
+      }
+      return this;
+    }
+    remove(entry) {
+      super.remove(entry);
+      if (entry && entry.overlayNode && entry.overlayNode.parentNode)
+        entry.overlayNode.parentNode.removeChild(entry.overlayNode);
+      if (entry) entry.overlayNode = null;
+      if (this.document && this.document.body && !this.entries.length)
+        this.document.body.classList.remove(this.bodyClass);
+      return this;
+    }
+  }
+  runtime.OverlayPlugin = OverlayPlugin;
+
   /** Mounts outlets on every [data-shell-surface] region of the real shell markup. */
   function installShellOutlets(env, context) {
     const outlets = new Map();
@@ -336,7 +373,9 @@
       outlets,
       refresh(patch) {
         for (const outlet of outlets.values()) {
-          if (patch) Object.assign(outlet.props.context, patch);
+          if (patch) outlet.updateProps({
+            context: Object.assign({}, outlet.props.context, patch)
+          });
           outlet.render();
         }
       }
@@ -537,11 +576,34 @@
     get bus() { return this.cfg.bus; }
 
     notify(message, level) {
+      const plugin = this.cfg.notification;
+      if (plugin && typeof plugin.add === "function") {
+        const types = { error: "danger", warn: "warning", ok: "success", info: "info" };
+        const close = plugin.add(message,
+          { type: types[level] || "info", level: level || "info" });
+        const entry = Array.isArray(plugin.items)
+          ? plugin.items.find((item) => item.close === close) : null;
+        return entry && entry.legacy ? entry.legacy : entry;
+      }
       const entry = this.notifications.push(message, level);
       this.bus.emit("notify", entry);
       return entry;
     }
-    fail(e) { return this.notify(e && e.message ? e.message : e, "error"); }
+    fail(e) {
+      const dispatcher = this.cfg.errorDispatcher;
+      if (dispatcher && typeof dispatcher.handle === "function"
+          && dispatcher.handle(e, { notify: (descriptor) => this._notifyDescriptor(descriptor) }))
+        return;
+      return this.notify(e && e.message ? e.message : e, "error");
+    }
+
+    _notifyDescriptor(descriptor, error) {
+      const d = descriptor && typeof descriptor === "object" ? descriptor : {};
+      const text = d.message && d.title ? d.title + ": " + d.message
+        : (d.message || d.title || (error && error.message) || String(descriptor));
+      const level = d.type === "warning" ? "warn" : (d.type === "info" ? "info" : "error");
+      return this.notify(text, level);
+    }
 
     setAppDrawer(open) {
       const layout = this.cfg.document.querySelector(".o_web_client");
@@ -610,14 +672,22 @@
       }
       if (typeof cfg.setNavbarTitle === "function") cfg.setNavbarTitle();
       cfg.state.action = null;
-      cfg.client.request("/web/action/load", {
+      const params = {
         action_model: action.action_model, action_id: action.action_id, uid: cfg.session.uid
-      }).then((act) => cfg.actions.doAction(act)).catch((e) => this.fail(e));
+      };
+      if (action.action_path) params.action_path = action.action_path;
+      cfg.client.request("/web/action/load", params)
+        .then((act) => cfg.actions.doAction(act)).catch((e) => this.fail(e));
     }
 
     openMenu(menu) {
-      if (!menu || !menu.action_model || !menu.action_id) return;
-      this.openMenuAction({ action_model: menu.action_model, action_id: menu.action_id }, menu.name);
+      if (!menu) return;
+      const action = runtime.MenuTree && typeof runtime.MenuTree.actionOf === "function"
+        ? runtime.MenuTree.actionOf(menu)
+        : (menu.action_model && menu.action_id
+          ? { action_model: menu.action_model, action_id: menu.action_id } : null);
+      if (!action) return;
+      this.openMenuAction(action, menu.name);
     }
 
     openView(model, modes, domain, options) {
@@ -736,7 +806,12 @@
       const ids = (cfg.state.menus.root && cfg.state.menus.root.children) || [];
       for (const id of ids) {
         const menu = cfg.state.menus[id];
-        if (!menu || !menu.action_model || !menu.action_id) continue;
+        if (!menu) continue;
+        const action = runtime.MenuTree && typeof runtime.MenuTree.actionOf === "function"
+          ? runtime.MenuTree.actionOf(menu)
+          : (menu.action_model && menu.action_id
+            ? { action_model: menu.action_model, action_id: menu.action_id } : null);
+        if (!action) continue;
         cfg.palette.register({ id: "menu:" + id, title: menu.name, category: "Menus",
           keywords: [menu.name], run: () => this.openMenu(menu) });
       }
@@ -779,10 +854,19 @@
         el.addEventListener("click", (e) => {
           e.stopPropagation();
           const ids = el.hasAttribute("data-ids") ? JSON.parse(el.dataset.ids || "[]") : [];
-          cfg.dataset.callKw(cfg.state.model, el.dataset.objectButton, [ids],
-            { context: cfg.search.context }).then(() => {
+          const call = typeof cfg.dataset.callButton === "function"
+            ? cfg.dataset.callButton(cfg.state.model, el.dataset.objectButton, [ids],
+              { context: cfg.search.context })
+            : cfg.dataset.callKw(cfg.state.model, el.dataset.objectButton, [ids],
+              { context: cfg.search.context });
+          call.then((result) => {
+            if (result && typeof result === "object" && typeof result.type === "string"
+                && cfg.actions && typeof cfg.actions.doAction === "function") {
+              return cfg.actions.doAction(result);
+            }
             this.notify(el.dataset.objectButton + " executed", "ok");
             this.renderActiveView();
+            return result;
           }).catch((err) => this.fail(err));
         });
       });

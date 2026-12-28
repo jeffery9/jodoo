@@ -12,7 +12,7 @@ test("app boots from the real index.html shell and renders applications", async 
   assert.match(h.html("apps"), /Todo/);
   assert.equal(h.byId("nav").querySelector("[data-menu]"), null,
     "Odoo CE home shows no root application sections in the navbar");
-  assert.equal(h.calls.some((c) => c.route === "/web/session"), true);
+  assert.equal(h.calls.some((c) => c.route === "/web/session/get_session_info"), true);
   assert.equal(h.calls.some((c) => c.route === "/web/bootstrap"), true);
 });
 
@@ -150,7 +150,8 @@ test("app opens a form and saves edited values through dataset call_kw", async (
   await h.settle();
   assert.match(h.html("content"), /o_list_view/);
   assert.equal(h.byId("content").classList.contains("o_form_sheet_container"), false);
-  const writes = h.calls.filter((c) => c.route === "/web/dataset/call_kw" && c.body.method === "write");
+  const writes = h.calls.filter((c) => c.route.startsWith("/web/dataset/call_kw/")
+    && c.body.method === "write");
   assert.equal(writes.length, 1);
   assert.equal(writes[0].body.args[1].name, "Task A updated");
 });
@@ -166,9 +167,10 @@ test("form edits trigger onchange and update dependent controls without recursio
   nameInput.value = "Renamed";
   nameInput.fireInput();
   await h.settle();
-  const calls = h.calls.filter((c) => c.route === "/web/dataset/onchange");
+  const calls = h.calls.filter((c) => c.route.startsWith("/web/dataset/call_kw/")
+    && c.body.method === "onchange");
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].body.field_name, "name");
+  assert.equal(calls[0].body.args[1][0], "name");
   assert.equal(h.byId("content").querySelector('[name="state"]').value, "done");
   assert.match(h.html("notifications"), /State updated/);
 });
@@ -487,7 +489,8 @@ test("app routes actions through the action container, control panel and cog men
 
   h.byId("search-bar").querySelector('[data-item="duplicate"]').click();
   await h.settle();
-  const dupes = h.calls.filter((c) => c.route === "/web/dataset/call_kw" && c.body.method === "copy");
+  const dupes = h.calls.filter((c) => c.route.startsWith("/web/dataset/call_kw/")
+    && c.body.method === "copy");
   assert.equal(dupes.length, 1);
   assert.deepEqual(dupes[0].body.args[0], [1]);
 
@@ -559,9 +562,13 @@ test("computed fields are read-only and react to onchange", async () => {
   backend["/web/dataset/search_read"] = (entry) => ({
     records: [{ id: 1, name: "Task A", summary: "Task A (computed)" }], total: 1, generation: 3
   });
-  backend["/web/dataset/onchange"] = (entry) => ({
-    result: { value: { summary: entry.body.values.name + " (computed)" }, warning: null }, generation: 3
-  });
+  const baseCallKw = backend["/web/dataset/call_kw"];
+  backend["/web/dataset/call_kw"] = (entry) => {
+    if (entry.body.method === "onchange") return {
+      result: { value: { summary: entry.body.args[0].name + " (computed)" }, warning: null }, generation: 3
+    };
+    return baseCallKw(entry);
+  };
   const h = createHarness({ handlers: backend });
   await h.settle();
   h.openApp();
@@ -594,10 +601,10 @@ test("form save displays backend-computed values returned by search_read", async
   backend["/web/dataset/search_read"] = (entry) => ({
     records: [{ id: 1, name, summary: name + " (server)" }], total: 1, generation: 3
   });
-  backend["/web/dataset/onchange"] = () => ({
-    result: { value: { summary: "Stale Preview" } }, warning: null, generation: 3
-  });
   backend["/web/dataset/call_kw"] = (entry) => {
+    if (entry.body.method === "onchange") return {
+      result: { value: { summary: "Stale Preview" } }, warning: null, generation: 3
+    };
     if (entry.body.method === "write") name = entry.body.args[1].name;
     return { result: true, generation: 3 };
   };
@@ -617,7 +624,8 @@ test("form save displays backend-computed values returned by search_read", async
   assert.equal(h.byId("content").querySelector('[name="summary"]').value, "Stale Preview");
   h.byId("search-bar").querySelector('[data-action="cp-save"]').click();
   await h.settle();
-  const writes = h.calls.filter((c) => c.route === "/web/dataset/call_kw" && c.body.method === "write");
+  const writes = h.calls.filter((c) => c.route.startsWith("/web/dataset/call_kw/")
+    && c.body.method === "write");
   assert.equal(writes.length, 1);
   assert.equal(writes[0].body.args[1].summary, undefined, "computed fields are not written back");
   const computedReads = h.calls.filter((c) => c.route === "/web/dataset/search_read"
@@ -663,7 +671,8 @@ test("My Profile menu opens and saves the current user's profile", async () => {
   const posts = h.calls.filter((c) => c.route === "/web/profile" && c.method === "POST");
   assert.equal(posts.length, 1);
   assert.equal(posts[0].body.values.name, "Admin Profile");
-  assert.equal(h.calls.some((c) => c.route === "/web/dataset/onchange"), false,
+  assert.equal(h.calls.some((c) => c.route.startsWith("/web/dataset/call_kw/")
+    && c.body.method === "onchange"), false,
     "profile form must not invoke model onchange RPCs");
 });
 
@@ -815,4 +824,25 @@ test("Hostile menu, record and notification strings render as escaped text only"
     assert.ok(el.textContent.includes(payload),
       region + " must render hostile text literally, not as markup");
   }
+});
+
+test("JWC-LAYOUT-004 app boot publishes viewport mode and pointer modality", async () => {
+  const wide = createHarness({ handlers: mockBackend() });
+  await wide.settle();
+  assert.equal(wide.document.documentElement.getAttribute("data-viewport"), "wide");
+  assert.equal(wide.document.documentElement.getAttribute("data-pointer"), null);
+  const compact = createHarness({
+    handlers: mockBackend(),
+    onBeforeApp: (sandbox) => {
+      sandbox.innerWidth = 360;
+      sandbox.matchMedia = (query) => ({
+        matches: query === "(pointer: coarse)",
+        addEventListener() {},
+        removeEventListener() {}
+      });
+    }
+  });
+  await compact.settle();
+  assert.equal(compact.document.documentElement.getAttribute("data-viewport"), "compact");
+  assert.equal(compact.document.documentElement.getAttribute("data-pointer"), "coarse");
 });

@@ -1,7 +1,6 @@
 (function () {
   "use strict";
   const runtime = window.jodooRuntime = window.jodooRuntime || {};
-  const escapeHtml = runtime.escapeHtml;
 
   /** Applications grid: Odoo-style app drawer with search filtering and selection. */
   class AppsGrid extends runtime.Component {
@@ -63,6 +62,7 @@
 
   /** Hierarchical menu navigation rendered from the shell store with Odoo active state. */
   class MenuNav extends runtime.Component {
+    static get template() { return "web.MenuNav"; }
     static get viewType() { return "chrome-nav"; }
     static get MAX_TOP_SECTIONS() { return 10; }
     static get MAX_MENU_INDENT() { return 8; }
@@ -73,82 +73,10 @@
       this.moreOpen = false;
     }
 
-    entryHtml(m, menus, activeId, depth, position, section) {
-      const subs = (m.children || []).filter((cid) => menus[cid]);
-      const active = activeId != null && String(activeId) === String(m.id);
-      const open = this.openMenuId != null && String(this.openMenuId) === String(m.id);
-      const hotkey = depth === 0 && position < MenuNav.MAX_TOP_SECTIONS
-        ? String((position + 1) % 10) : "";
-      const xmlid = m.xmlid ? ' data-menu-xmlid="' + escapeHtml(m.xmlid) + '"' : "";
-      const sectionAttr = section != null ? ' data-section="' + escapeHtml(section) + '"' : "";
-      const hotkeyAttr = hotkey ? ' data-hotkey="' + hotkey + '"' : "";
-      const href = m.action_model && m.action_id
-        ? ' href="#menu_id=' + escapeHtml(m.id) + '"' : "";
-      const cls = "o_menu_section_link" + (subs.length ? " has-dropdown" : "")
-        + (depth === 0 ? " o_nav_entry" : " sub dropdown-item")
-        + (depth > 1 ? " o_dropdown_menu_group_entry" : "")
-        + (active ? " active" : "");
-      const indent = depth > 0
-        ? ' data-depth="' + Math.min(depth, MenuNav.MAX_MENU_INDENT) + '"' : "";
-      const tag = depth === 0 || subs.length ? "button" : "a";
-      const typeAttr = tag === "button" ? ' type="button"' : "";
-      const openAttr = subs.length
-        ? ' aria-haspopup="true" aria-expanded="' + (open ? "true" : "false") + '"'
-        : "";
-      const head = '<' + tag + typeAttr + ' class="' + cls + '"'
-        + ' data-action="' + (subs.length ? "toggle-menu" : "open-menu") + '"'
-        + ' data-menu="' + escapeHtml(m.id) + '"'
-        + xmlid + sectionAttr + hotkeyAttr + href + openAttr + indent
-        + (active ? ' aria-current="page"' : "")
-        + '>' + escapeHtml(m.name) + "</" + tag + ">";
-      if (!subs.length)
-        return '<div class="o_menu_section_item' + (active ? " active" : "")
-          + (open ? " open" : "") + '">' + head + "</div>";
-      let menu = '<div class="o_menu_section_dropdown" role="menu">';
-      for (const cid of subs) {
-        const child = menus[cid];
-        if (!child) continue;
-        const childSubs = (child.children || []).filter((gid) => menus[gid]);
-        if (childSubs.length && depth > 0)
-          menu += '<div class="dropdown-menu_group dropdown-header" data-depth="'
-            + Math.min(depth + 1, MenuNav.MAX_MENU_INDENT) + '"' + (child.xmlid
-              ? ' data-menu-xmlid="' + escapeHtml(child.xmlid) + '"' : "")
-            + ">" + escapeHtml(child.name) + "</div>";
-        menu += this.entryHtml(child, menus, activeId, depth + 1, 0,
-                section != null ? section : m.app_id || m.id);
-      }
-      return '<div class="o_menu_section_item' + (active ? " active" : "")
-        + (open ? " open" : "") + '">' + head + menu + "</div>";
-    }
-
-    itemsHtml(ids, menus, activeId, depth, section) {
-      let html = depth
-        ? '<div class="o_menu_section_dropdown" role="menu">'
-        : '<div class="o_menu_section_entries">';
-      const visible = ids.map((id) => menus[id]).filter(Boolean);
-      const more = !depth && visible.length > MenuNav.MAX_TOP_SECTIONS;
-      const shown = more ? visible.slice(0, MenuNav.MAX_TOP_SECTIONS - 1) : visible;
-      for (let i = 0; i < shown.length; i++)
-        html += this.entryHtml(shown[i], menus, activeId, depth, i, section);
-      if (more) {
-        let extra = '<div class="o_menu_section_dropdown" role="menu">';
-        for (const m of visible.slice(shown.length))
-          extra += this.entryHtml(m, menus, activeId, 1, 0, section);
-        extra += "</div>";
-        html += '<div class="o_menu_sections_more' + (this.moreOpen ? " open" : "") + '">'
-          + '<button type="button" class="o_menu_section_link has-dropdown"'
-          + ' data-action="toggle-more" aria-haspopup="true" aria-expanded="'
-          + (this.moreOpen ? "true" : "false") + '"'
-          + ' title="More Menu" aria-label="More Menu">+</button>'
-          + extra + "</div>";
-      }
-      return html + "</div>";
-    }
-
-    html() {
+    navState() {
       const store = this.props.store;
-      const menus = store.get("menus") || {};
-      const activeApp = store.get("activeApp");
+      const menus = (store && store.get("menus")) || {};
+      const activeApp = store ? store.get("activeApp") : null;
       const ids = (menus.root && menus.root.children) || [];
       const roots = ids.map((id) => menus[id]).filter(Boolean);
       const appId = activeApp && (activeApp.menuId != null ? activeApp.menuId : activeApp.id);
@@ -160,11 +88,77 @@
       // children as sections once an application is selected. Flat menu trees
       // without child sections keep the app root itself visible.
       const list = chosen ? (chosenKids.length ? chosenKids : [chosen]) : [];
-      const activeId = store.get("activeMenuId") || (chosenKids.length ? null : appId);
-      return '<div data-region="nav"><section class="o_menu_section">'
-        + this.itemsHtml(list.map((m) => m.id), menus, activeId, 0,
-                chosen ? chosen.id : null)
-        + "</section></div>";
+      const activeId = store && store.get("activeMenuId")
+        ? store.get("activeMenuId") : (chosenKids.length ? null : appId);
+      return { menus: menus, list: list, activeId: activeId,
+        section: chosen ? chosen.id : null };
+    }
+
+    menuEntry(m, state, depth, position, section) {
+      const menus = state.menus;
+      const activeId = state.activeId;
+      const subs = (m.children || []).filter((cid) => menus[cid]);
+      const active = activeId != null && String(activeId) === String(m.id);
+      const open = this.openMenuId != null && String(this.openMenuId) === String(m.id);
+      const hotkey = depth === 0 && position < MenuNav.MAX_TOP_SECTIONS
+        ? String((position + 1) % 10) : "";
+      const action = runtime.MenuTree && typeof runtime.MenuTree.actionOf === "function"
+        ? runtime.MenuTree.actionOf(m) : null;
+      const cls = "o_menu_section_link" + (subs.length ? " has-dropdown" : "")
+        + (depth === 0 ? " o_nav_entry" : " sub dropdown-item")
+        + (depth > 1 ? " o_dropdown_menu_group_entry" : "")
+        + (active ? " active" : "");
+      return {
+        menu: m, name: m.name, menuId: String(m.id),
+        tag: depth === 0 || subs.length ? "button" : "a",
+        cls: cls, active: active, open: open, hasChildren: subs.length > 0,
+        action: subs.length ? "toggle-menu" : "open-menu",
+        xmlid: m.xmlid ? String(m.xmlid) : null,
+        section: section != null ? String(section) : null,
+        hotkey: hotkey || null,
+        href: action ? "#menu_id=" + m.id : null,
+        haspopup: subs.length ? "true" : null,
+        expanded: subs.length ? (open ? "true" : "false") : null,
+        depthAttr: depth > 0 ? String(Math.min(depth, MenuNav.MAX_MENU_INDENT)) : null,
+        current: active ? "page" : null,
+        depth: depth, activeId: activeId, sectionValue: section
+      };
+    }
+
+    topEntries() {
+      const state = this.navState();
+      const visible = state.list;
+      const more = visible.length > MenuNav.MAX_TOP_SECTIONS;
+      const shown = more ? visible.slice(0, MenuNav.MAX_TOP_SECTIONS - 1) : visible;
+      return {
+        shown: shown.map((m, i) => this.menuEntry(m, state, 0, i, state.section)),
+        more: more,
+        extra: more
+          ? visible.slice(shown.length).map((m) => this.menuEntry(m, state, 1, 0, state.section))
+          : []
+      };
+    }
+
+    childNodes(entry) {
+      const menus = this.navState().menus;
+      const state = { menus: menus, activeId: entry.activeId, section: entry.sectionValue };
+      const m = entry.menu;
+      const subs = (m.children || []).filter((cid) => menus[cid]);
+      const nodes = [];
+      for (const cid of subs) {
+        const child = menus[cid];
+        if (!child) continue;
+        const childSubs = (child.children || []).filter((gid) => menus[gid]);
+        if (childSubs.length && entry.depth > 0) {
+          nodes.push({ group: true, label: child.name,
+            depth: String(Math.min(entry.depth + 1, MenuNav.MAX_MENU_INDENT)),
+            xmlid: child.xmlid ? String(child.xmlid) : null });
+        }
+        const childSection = entry.sectionValue != null ? entry.sectionValue
+          : (m.app_id || (m.appID !== undefined && m.appID !== false ? m.appID : m.id));
+        nodes.push({ entry: this.menuEntry(child, state, entry.depth + 1, 0, childSection) });
+      }
+      return nodes;
     }
 
     closeDropdowns() {
@@ -334,6 +328,13 @@
 
     refresh() {
       for (const region of Object.values(this.regions)) region.render();
+      return this;
+    }
+
+    updateProps(nextProps) {
+      super.updateProps(nextProps);
+      const next = this.props;
+      for (const region of Object.values(this.regions)) region.updateProps(next);
       return this;
     }
 

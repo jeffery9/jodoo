@@ -16,6 +16,22 @@
   class JodooValidationError extends JodooError {
     constructor(message, status, data) { super(message, status, data); this.name = "JodooValidationError"; }
   }
+  /** OWS WCR-ORM-001: server error field becomes an RPCError with the Odoo shape. */
+  class RPCError extends Error {
+    constructor(error) {
+      const raw = error && typeof error === "object" ? error : {};
+      const data = raw.data && typeof raw.data === "object" ? raw.data : {};
+      const message = raw.message !== undefined && raw.message !== null
+        ? String(raw.message) : (typeof error === "string" ? error : "RPC error");
+      super(message);
+      this.name = "RPC_ERROR";
+      this.code = raw.code !== undefined && raw.code !== null ? raw.code : null;
+      this.data = data;
+      this.exceptionName = data.name || null;
+      this.subType = Array.isArray(data.arguments) && data.arguments.length
+        ? String(data.arguments[0]) : null;
+    }
+  }
   /** OWS WCR-ORM-003: network failure becomes ConnectionLostError. */
   class ConnectionLostError extends Error {
     constructor(message, url) {
@@ -32,12 +48,27 @@
   }
 
   function parseError(status, payload) {
-    const message = payload && payload.error ? payload.error : "HTTP " + status;
-    if (status === 403 || /access|forbidden|denied/i.test(String(message)))
+    const raw = payload && payload.error;
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      const error = new RPCError(raw);
+      if (error.code === null) error.code = status;
+      return error;
+    }
+    const message = raw ? String(raw) : "HTTP " + status;
+    if (status === 403 || /access|forbidden|denied/i.test(message))
       return new JodooAccessError(message, status, payload);
-    if (/invalid|validation|unknown|required/i.test(String(message)))
+    if (/invalid|validation|unknown|required/i.test(message))
       return new JodooValidationError(message, status, payload);
     return new JodooError(message, status, payload);
+  }
+
+  /** OWS WCR-ORM-002: every request outcome is broadcast on rpcBus. */
+  const rpcBus = sdk.EventBus ? new sdk.EventBus() : null;
+  sdk.rpcBus = rpcBus;
+
+  function broadcast(outcome) {
+    if (!rpcBus) return;
+    rpcBus.emit("RPC:RESPONSE", outcome);
   }
 
   class RPCClient {
@@ -79,24 +110,44 @@
       try {
         response = await fetch(url, options);
       } catch (cause) {
-        throw networkError(cause, url);
+        const error = networkError(cause, url);
+        broadcast({ error: error });
+        throw error;
       }
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok || payload.error) throw parseError(response.status, payload);
-      return payload.result !== undefined ? payload.result : payload;
+      if (!response.ok || payload.error) {
+        const error = parseError(response.status, payload);
+        broadcast({ error: error });
+        throw error;
+      }
+      const result = payload.result !== undefined ? payload.result : payload;
+      broadcast({ result: result });
+      return result;
     }
 
     session() { return this.request("/web/session", { uid: this.uid }); }
+    getSessionInfo() { return this.request("/web/session/get_session_info", { uid: this.uid }); }
+    versionInfo() { return this.request("/web/webclient/version_info", {}); }
     setUid(uid) { this.uid = Number(uid) || 1; return this.request("/web/session", { action: "set_uid", uid: this.uid }, "POST"); }
     bootstrap() { return this.request("/web/bootstrap", { uid: this.uid }); }
     apps() { return this.request("/web/apps", { uid: this.uid }); }
+    loadMenus(debug) {
+      const params = { uid: this.uid };
+      if (debug) params.debug = debug;
+      return this.request("/web/webclient/load_menus", params);
+    }
     action(params) { return this.request("/web/action/load", Object.assign({ uid: this.uid }, params)); }
     runAction(params) {
       return this.request("/web/action/run", Object.assign({ uid: this.uid }, params), "POST");
     }
-    loadViews(model, views) {
-      return this.request("/web/dataset/load_views",
-        { model: model, views: RPCClient.list(views), uid: this.uid });
+    loadViews(model, views, options) {
+      const params = { model: model, views: RPCClient.list(views), uid: this.uid };
+      const opt = options || {};
+      for (const key of ["toolbar", "load_filters", "action_id", "embedded_action_id",
+        "embedded_parent_res_id", "mobile", "debug"])
+        if (opt[key] !== undefined && opt[key] !== null && opt[key] !== "")
+          params[key] = opt[key];
+      return this.request("/web/dataset/load_views", params);
     }
     searchRead(model, domain, fields, sort, limit, offset) {
       return this.request("/web/dataset/search_read", {
@@ -111,7 +162,16 @@
       });
     }
     callKw(model, method, args, kwargs) {
-      return this.request("/web/dataset/call_kw", {
+      const m = encodeURIComponent(String(model || ""));
+      const name = encodeURIComponent(String(method || ""));
+      return this.request("/web/dataset/call_kw/" + m + "/" + name, {
+        model: model, method: method, args: args || [], kwargs: kwargs || {}, uid: this.uid
+      }, "POST");
+    }
+    callButton(model, method, args, kwargs) {
+      const m = encodeURIComponent(String(model || ""));
+      const name = encodeURIComponent(String(method || ""));
+      return this.request("/web/dataset/call_button/" + m + "/" + name, {
         model: model, method: method, args: args || [], kwargs: kwargs || {}, uid: this.uid
       }, "POST");
     }
@@ -121,7 +181,7 @@
         params: { model: model, method: method, args: args || [], kwargs: kwargs || {}, context: Object.assign({ uid: this.uid }, this.context) }
       }, "POST");
     }
-    controller(method, path, body) {
+    async controller(method, path, body) {
       const verb = String(method || "GET").toUpperCase();
       const url = path + (path.includes("?") ? "&" : "?") + "uid=" + encodeURIComponent(this.uid);
       const options = { method: verb };
@@ -129,17 +189,28 @@
         options.headers = { "Content-Type": "application/json" };
         options.body = JSON.stringify(body);
       }
-      return fetch(url, options).then((r) => r.json().then((data) => {
-        if (!r.ok || data.error) throw parseError(r.status, data);
-        return data.result !== undefined ? data.result : data;
-      })).catch((cause) => {
-        if (cause instanceof JodooError || cause instanceof ConnectionLostError) throw cause;
-        throw networkError(cause, url);
-      });
+      let response;
+      try {
+        response = await fetch(url, options);
+      } catch (cause) {
+        const error = networkError(cause, url);
+        broadcast({ error: error });
+        throw error;
+      }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data.error) {
+        const error = parseError(response.status, data);
+        broadcast({ error: error });
+        throw error;
+      }
+      const result = data.result !== undefined ? data.result : data;
+      broadcast({ result: result });
+      return result;
     }
   }
 
   sdk.RPCClient = RPCClient;
+  sdk.RPCError = RPCError;
   sdk.JodooError = JodooError;
   sdk.JodooAccessError = JodooAccessError;
   sdk.JodooValidationError = JodooValidationError;

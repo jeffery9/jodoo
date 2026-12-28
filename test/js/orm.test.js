@@ -14,7 +14,7 @@ function fakeClient() {
   };
 }
 
-test("DisplayNames resolves name_get in batches and caches results", async () => {
+test("DisplayNames resolves web_read display_name in batches and caches results", async () => {
   const sdk = loadSdk();
   const client = fakeClient();
   const names = new sdk.DisplayNames(client);

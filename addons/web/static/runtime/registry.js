@@ -49,5 +49,7 @@
   runtime.actionRegistry = new RuntimeRegistry("action", "actions");
   runtime.viewWidgetRegistry = new RuntimeRegistry("viewWidget", "view_widgets");
   runtime.errorHandlerRegistry = new RuntimeRegistry("errorHandler", "error_handlers");
+  runtime.errorNotificationRegistry = new RuntimeRegistry("errorNotification", "error_notifications");
+  runtime.errorDialogRegistry = new RuntimeRegistry("errorDialog", "error_dialogs");
   runtime.formatterRegistry = new RuntimeRegistry("formatter", "formatters");
 })();

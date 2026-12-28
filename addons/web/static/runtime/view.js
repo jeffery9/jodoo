@@ -62,6 +62,37 @@
       return buttons.filter((b) => !b.modifiers
         || !sdk.Modifier.evaluate(b.modifiers, record || {}, this.modifierEnv(record || null)).invisible);
     }
+    /** Declarative button descriptor consumed by QWeb view templates. */
+    buttonDescriptor(btn, id) {
+      if (!btn || typeof btn !== "object") return null;
+      const ids = id === undefined ? null : (id == null ? "[]" : "[" + Number(id) + "]");
+      const descriptor = {
+        cls: "object-button " + (btn.cls || ""),
+        icon: runtime.markSafe(runtime.iconHtml(btn.icon, "")),
+        label: btn.string !== undefined && btn.string !== null && btn.string !== ""
+          ? String(btn.string) : "",
+        ids: ids
+      };
+      if (btn.type === "url") {
+        const url = safeButtonUrl(btn.url);
+        if (!url) return null;
+        descriptor.action = "url-button";
+        descriptor.url = url;
+        descriptor.target = String(btn.target || "_blank");
+      } else {
+        descriptor.action = "object-button";
+        descriptor.objectButton = btn.name == null ? "" : String(btn.name);
+        if (btn.type) descriptor.buttonType = String(btn.type);
+        if (btn.action) descriptor.buttonAction = String(btn.action);
+      }
+      return descriptor;
+    }
+    buttonDescriptors(viewType, record) {
+      const id = record && record.id !== undefined ? record.id : (record == null ? null : record);
+      return this.visibleButtons(viewType, record)
+        .map((btn) => this.buttonDescriptor(btn, id))
+        .filter(Boolean);
+    }
     buttonElement(btn, id) {
       if (!btn || typeof btn !== "object") return null;
       const ids = id === undefined ? null : (id == null ? "[]" : "[" + Number(id) + "]");
@@ -101,11 +132,21 @@
         else this.notify("Action button " + name + " has no action", "warn");
         return Promise.resolve();
       }
-      return this.dataset.callKw(this.model, name, [ids],
-        { context: this.search ? this.search.context : {} }).then(() => {
+      const buttonCall = typeof this.dataset.callButton === "function"
+        ? this.dataset.callButton(this.model, name, [ids],
+          { context: this.search ? this.search.context : {} })
+        : this.dataset.callKw(this.model, name, [ids],
+          { context: this.search ? this.search.context : {} });
+      return buttonCall.then((result) => {
         if (closeModal) closeModal.hidden = true;
+        if (result && typeof result === "object" && typeof result.type === "string"
+            && this.props.openAction) {
+          this.props.openAction(result, ids);
+          return result;
+        }
         this.notify(name + " executed", "ok");
         this.refreshActiveView();
+        return result;
       }).catch((err) => this.notify(err && err.message ? err.message : err, "error"));
     }
     invokeUrlButton(el) {
@@ -168,6 +209,18 @@
 
   const ViewComponent = Controller;
 
+  /** JWC-VIEW-009: orthogonal view-type families; unknown types default to record. */
+  const VIEW_TYPE_FAMILIES = Object.freeze({
+    form: "record", list: "record", kanban: "record", calendar: "record",
+    grid: "record", gantt: "record", hierarchy: "record",
+    graph: "aggregate", pivot: "aggregate", cohort: "aggregate",
+    search: "auxiliary", card: "technical", qweb: "technical"
+  });
+  function viewTypeFamily(type) {
+    return Object.prototype.hasOwnProperty.call(VIEW_TYPE_FAMILIES, type)
+      ? VIEW_TYPE_FAMILIES[type] : "record";
+  }
+
   function safeButtonUrl(url) {
     if (typeof url !== "string") return null;
     const trimmed = url.trim();
@@ -207,10 +260,24 @@
     return match ? match[1] : null;
   }
 
+  /** JWC-VIEW-002: props(genericProps, view) calls the description's registered ArchParser. */
+  function archInfoFromParser(viewProps, descr) {
+    if (!viewProps || typeof viewProps.arch !== "string" || !viewProps.arch.trim()) return null;
+    const Parser = descr && descr.ArchParser;
+    if (typeof Parser !== "function") return null;
+    const parser = new Parser();
+    if (!parser || typeof parser.parse !== "function") return null;
+    const related = viewProps.relatedModels || viewProps.models || {};
+    return parser.parse(viewProps.arch, related, viewProps.resModel);
+  }
+
   function defaultViewProps(viewProps, descr, config) {
     void config;
     let archInfo = null;
-    if (viewProps && typeof viewProps.arch === "string" && viewProps.arch.trim()) {
+    try { archInfo = archInfoFromParser(viewProps, descr); }
+    catch (e) { archInfo = null; }
+    if (archInfo === null && viewProps && typeof viewProps.arch === "string"
+        && viewProps.arch.trim()) {
       try { archInfo = sdk.ArchCompiler.compile(viewProps.arch, null); }
       catch (e) { archInfo = null; }
     }
@@ -239,7 +306,6 @@
       throw new Error("view description requires a type");
     if (typeof descr.Controller !== "function")
       throw new Error("view description requires a Controller");
-    if (!descr.props) descr.props = defaultViewProps;
     descr.type = type;
     if (key && key !== type) viewsRegistry.add(key, descr, { force: true });
     viewsRegistry.add(type, descr, { force: true });
@@ -264,8 +330,18 @@
   function normalizeViewDescription(data) {
     const raw = data || {};
     const views = Object.create(null);
+    const relatedModels = Object.assign({}, raw.relatedModels || raw.models || {});
     for (const [type, desc] of Object.entries(raw.views || {})) {
       const view = Object.assign({}, desc || {});
+      // JWC-VIEW-003: pop descriptor models and aggregate into the models map.
+      if (view.models && typeof view.models === "object") {
+        for (const [model, fields] of Object.entries(view.models)) {
+          if (!(model in relatedModels)) relatedModels[model] = fields;
+          else if (Array.isArray(fields) && !Array.isArray(relatedModels[model]))
+            relatedModels[model] = fields;
+        }
+        delete view.models;
+      }
       if (view.toolbar !== undefined) {
         view.actionMenus = view.toolbar;
         delete view.toolbar;
@@ -276,11 +352,23 @@
       }
       views[type] = view;
     }
+    if (raw.toolbar && typeof raw.toolbar === "object") {
+      for (const [type, toolbar] of Object.entries(raw.toolbar))
+        if (views[type] && views[type].actionMenus === undefined) views[type].actionMenus = toolbar;
+    }
     if (raw.filters && views.search && views.search.irFilters === undefined)
       views.search.irFilters = raw.filters;
+    const fields = raw.fields || {};
+    if (!Object.keys(fields).length && raw.models && typeof raw.models === "object") {
+      for (const entry of Object.values(raw.models))
+        if (entry && entry.fields && typeof entry.fields === "object") {
+          Object.assign(fields, entry.fields);
+          break;
+        }
+    }
     return {
-      fields: raw.fields || {},
-      relatedModels: raw.relatedModels || raw.models || {},
+      fields: fields,
+      relatedModels: relatedModels,
       views: views
     };
   }
@@ -338,7 +426,7 @@
         return this.willStart();
       }
       this.props = next;
-      if (this.withSearch) this.withSearch.props = Object.assign({}, this.withSearch.props, next);
+      if (this.withSearch) this.withSearch.updateProps(next);
       return Promise.resolve(this.descr);
     }
 
@@ -474,6 +562,8 @@
   runtime.ViewComponent = ViewComponent;
   runtime.Renderer = Renderer;
   runtime.ArchParser = ArchParser;
+  runtime.VIEW_TYPE_FAMILIES = VIEW_TYPE_FAMILIES;
+  runtime.viewTypeFamily = viewTypeFamily;
   runtime.viewsRegistry = viewsRegistry;
   runtime.registerViewDescription = registerViewDescription;
   runtime.resolveViewDescription = resolveViewDescription;

@@ -1,7 +1,6 @@
 (function () {
   "use strict";
   const runtime = window.jodooRuntime = window.jodooRuntime || {};
-  const escapeHtml = runtime.escapeHtml;
 
   function chartGroups(view) {
     const primary = view.search.groupby || ("id" in view.fields ? "id" : Object.keys(view.fields)[0] || "id");
@@ -34,22 +33,19 @@
     aggregateLabel() {
       return this.search.aggregate === "__count" ? "Count" : this.search.aggregate;
     }
-    barsHtml() {
+    bars() {
       const groups = this.graphFields();
       const rows = this.state.groups || [];
       const max = Math.max(1, ...rows.map((r) => Number(this.aggregateValue(r)) || 0));
-      let svg = "";
       const width = rows.length ? Math.floor(560 / rows.length) : 560;
-      rows.forEach((r, i) => {
+      return rows.map((r, i) => {
         const value = Number(this.aggregateValue(r)) || 0;
         const h = Math.round((value / max) * 180);
         const key = groups.map((g) => this.groupLabel(g, r[g])).join(" / ");
-        svg += '<rect class="o_graph_bar" x="' + (40 + i * width + 6) + '" y="' + (210 - h)
-          + '" width="' + Math.max(8, width - 12) + '" height="' + h + '" fill="var(--odoo-purple)"/>';
-        svg += '<text x="' + (40 + i * width + 8) + '" y="235" font-size="11" fill="var(--muted)">'
-          + escapeHtml(key.slice(0, 12)) + "</text>";
+        return { x: 40 + i * width + 6, y: 210 - h,
+          width: Math.max(8, width - 12), height: h,
+          textX: 40 + i * width + 8, text: key.slice(0, 12) };
       });
-      return runtime.markSafe(svg);
     }
     groupLabel(field, value) {
       return value == null || value === "" ? "None" : this.formatValue(field, value);

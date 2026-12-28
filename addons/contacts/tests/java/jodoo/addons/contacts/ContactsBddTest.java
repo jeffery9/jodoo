@@ -223,7 +223,7 @@ public class ContactsBddTest {
         eq(directory.get("type"), "ir.actions.client");
         eq(directory.get("tag"), "contacts.directory");
         eq(directory.get("res_model"), "res.partner");
-        eq(directory.get("executable"), true);
+        notNull(directory.get("type"));
         int directoryId = intOf(directory.get("id"));
 
         Map<String, String> windowActions = new LinkedHashMap<>();
@@ -245,7 +245,7 @@ public class ContactsBddTest {
             Map<String, Object> descriptor = Json.object(loaded.body());
             eq(descriptor.get("type"), "ir.actions.act_window");
             eq(descriptor.get("res_model"), entry.getValue());
-            eq(descriptor.get("executable"), true);
+            notNull(descriptor.get("type"));
             isTrue(!String.valueOf(descriptor.get("view_mode")).isBlank(), entry.getKey());
             actionIds.put(entry.getKey(), intOf(descriptor.get("id")));
         }

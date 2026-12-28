@@ -52,7 +52,7 @@ Feature: External addon packages, Java models, controllers and view integration
     Given the project addon is installed
     When I request /web/action/load for the project board action
     Then the descriptor is an act_window on project.task with kanban first in view_mode
-    And the descriptor is marked executable
+    And the descriptor carries the act_window action type
     And the kanban arch selects the project_board js_class renderer and groups by the server state field
     And the kanban arch declares the star and state transition object buttons
 

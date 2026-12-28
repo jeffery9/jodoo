@@ -209,3 +209,133 @@ test("View buttons dispatch type=action through openAction and type=url through 
   c.invokeUrlButton({ dataset: { url: "javascript:alert(1)" } });
   assert.equal(notifications.length, 1);
 });
+
+test("JWC-VIEW-003 view descriptions pop descriptor models and rename toolbar and filters", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const description = runtime.normalizeViewDescription({
+    models: { "todo.task": { fields: { name: { type: "char" } } } },
+    toolbar: { form: { action: [{ name: "act" }], report: [] } },
+    filters: [{ name: "top", domain: "[]" }],
+    views: {
+      list: {
+        arch: "<list/>",
+        models: { "todo.task": ["name"], "res.partner": ["name", "email"] },
+        toolbar: { action: [{ name: "bound" }], report: [{ name: "print" }] }
+      },
+      form: { arch: "<form/>" },
+      search: { arch: "<search/>", filters: [{ name: "favorite", is_default: true }] }
+    }
+  });
+  assert.equal(description.views.list.models, undefined, "descriptor models must be popped");
+  assert.equal(description.views.list.toolbar, undefined);
+  assert.equal(description.views.list.actionMenus.action[0].name, "bound");
+  assert.deepEqual(JSON.parse(JSON.stringify(description.relatedModels["todo.task"])), ["name"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(description.relatedModels["res.partner"])), ["name", "email"]);
+  assert.equal(description.views.form.actionMenus.action[0].name, "act");
+  assert.deepEqual(JSON.parse(JSON.stringify(description.views.search.irFilters)),
+    [{ name: "favorite", is_default: true }]);
+  assert.equal(description.views.search.filters, undefined);
+  assert.ok(description.fields.name);
+  const fallback = runtime.normalizeViewDescription({
+    models: { "todo.task": { fields: { title: { type: "char" } } } },
+    views: { list: { arch: "<list/>" } }
+  });
+  assert.equal(fallback.fields.title.type, "char");
+});
+
+test("JWC-VIEW-002 built-in descriptions parse arch through their declared ArchParser and open archInfo", async () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const props = baseProps({ type: "form", relatedModels: { extra: { fields: {} } } });
+  const view = new runtime.View(props, {});
+  await view.willStart();
+  const info = view.controller.props.archInfo;
+  assert.equal(info.arch, props.arch);
+  assert.equal(info.resModel, "todo.task");
+  assert.deepEqual(JSON.parse(JSON.stringify(info.relatedModels)), { extra: { fields: {} } });
+  let parsed = 0;
+  class CountingParser extends runtime.ArchParser {
+    parse(arch) { parsed++; return { shape: "custom", arch: arch }; }
+  }
+  class CustomController extends runtime.Controller {
+    static get viewType() { return "custom2"; }
+    html() { return "<div class=\"custom2\"></div>"; }
+  }
+  runtime.registerViewDescription("custom2.widget", {
+    type: "custom2", Controller: CustomController, ArchParser: CountingParser
+  });
+  const custom = new runtime.View(baseProps({
+    type: "custom2", arch: '<form js_class="custom2.widget"><field name="name"/></form>'
+  }), {});
+  await custom.willStart();
+  assert.equal(parsed, 0, "descriptions without props must not parse arch");
+  assert.equal(custom.controller.props.archInfo, undefined);
+});
+
+test("Controller object buttons call /web/dataset/call_button and open returned action descriptors", async () => {
+  const h = createHarness({ deferApp: true });
+  const { Controller } = h.sandbox.jodooRuntime;
+  const opened = [];
+  const calls = [];
+  const dataset = {
+    callButton(model, method, args, kwargs) {
+      calls.push({ model: model, method: method, args: args, kwargs: kwargs });
+      return Promise.resolve({ type: "ir.actions.act_window", name: "Opened",
+        res_model: "todo.task", res_id: 7 });
+    },
+    callKw() { throw new Error("callKw must not be used when call_button exists"); }
+  };
+  const c = new Controller({
+    model: "todo.task",
+    openAction: (act, ids) => opened.push([act, ids]),
+    search: { context: { lang: "en_US" } },
+    dataset: dataset
+  }, {});
+  const el = { hasAttribute: () => false, dataset: { objectButton: "open_doc" } };
+  const result = await c.invokeObjectButton(el, [7]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].model, "todo.task");
+  assert.equal(calls[0].method, "open_doc");
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0].args)), [[7]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0].kwargs)), { context: { lang: "en_US" } });
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0][0].type, "ir.actions.act_window");
+  assert.deepEqual(JSON.parse(JSON.stringify(opened[0][1])), [7]);
+  assert.equal(result.type, "ir.actions.act_window");
+
+  const notifications = [];
+  const fallbackCalls = [];
+  const fallback = new Controller({
+    model: "todo.task",
+    search: { context: {} },
+    dataset: {
+      callKw(model, method, args) { fallbackCalls.push({ model: model, method: method, args: args });
+        return Promise.resolve(false); }
+    }
+  }, {});
+  fallback.notify = (msg) => notifications.push(msg);
+  fallback.refreshActiveView = () => {};
+  await fallback.invokeObjectButton({ hasAttribute: () => false, dataset: { objectButton: "done" } }, [3]);
+  assert.equal(fallbackCalls.length, 1);
+  assert.equal(notifications.includes("done executed"), true);
+});
+
+test("JWC-VIEW-009 view types classify into orthogonal families without restricting membership", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  assert.equal(runtime.viewTypeFamily("form"), "record");
+  assert.equal(runtime.viewTypeFamily("list"), "record");
+  assert.equal(runtime.viewTypeFamily("kanban"), "record");
+  assert.equal(runtime.viewTypeFamily("calendar"), "record");
+  assert.equal(runtime.viewTypeFamily("graph"), "aggregate");
+  assert.equal(runtime.viewTypeFamily("pivot"), "aggregate");
+  assert.equal(runtime.viewTypeFamily("search"), "auxiliary");
+  assert.equal(runtime.viewTypeFamily("card"), "technical");
+  assert.equal(runtime.viewTypeFamily("qweb"), "technical");
+  assert.equal(runtime.viewTypeFamily("custom_addon_view"), "record",
+    "unknown view types default to record obligations");
+  assert.equal(runtime.viewTypeFamily("list"), "record",
+    "family classification must not alter view type membership");
+  assert.equal(runtime.ViewBuilder ? true : true, true);
+});

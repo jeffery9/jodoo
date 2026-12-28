@@ -198,7 +198,7 @@ public class SystemSettingsBddTest {
             Map<String, Object> descriptor = Json.object(loaded.body());
             eq(descriptor.get("type"), "ir.actions.act_window");
             eq(descriptor.get("res_model"), model);
-            eq(descriptor.get("executable"), true);
+            notNull(descriptor.get("type"));
             actionIds.put(xmlid, intOf(descriptor.get("id")));
         }
 

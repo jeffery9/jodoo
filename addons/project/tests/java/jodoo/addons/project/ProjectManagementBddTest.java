@@ -162,7 +162,7 @@ public class ProjectManagementBddTest {
             Map<String, Object> descriptor = Json.object(load.body());
             eq(descriptor.get("type"), "ir.actions.act_window");
             eq(descriptor.get("res_model"), model);
-            eq(descriptor.get("executable"), true);
+            notNull(descriptor.get("type"));
         }
 
         @SuppressWarnings("unchecked")

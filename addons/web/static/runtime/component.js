@@ -8,6 +8,80 @@
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
+  function isThenable(value) {
+    return Boolean(value) && typeof value.then === "function";
+  }
+
+  /** Child props are read-only: every props object is a fresh frozen copy. */
+  function readonlyProps(props) {
+    return Object.freeze(Object.assign({}, props || {}));
+  }
+
+  function depsChanged(previous, next) {
+    if (!Array.isArray(previous) || !Array.isArray(next)) return true;
+    if (previous.length !== next.length) return true;
+    for (let i = 0; i < next.length; i++)
+      if (!Object.is(previous[i], next[i])) return true;
+    return false;
+  }
+
+  function reactiveState(value) {
+    const reactive = window.jodooSDK && window.jodooSDK.Reactive;
+    if (!reactive || typeof reactive.reactive !== "function") return value;
+    return value && typeof value === "object" ? reactive.reactive(value) : value;
+  }
+
+  /** Resolves a service from env.services, active plugins or legacy service aliases. */
+  function resolveEnvService(env, name, strict) {
+    const services = env && env.services;
+    if (services && typeof services === "object") {
+      if (Object.prototype.hasOwnProperty.call(services, name)) return services[name];
+      if (typeof services.has === "function" && typeof services.get === "function"
+          && services.has(name)) return services.get(name);
+    }
+    const plugins = env && env.plugins;
+    if (plugins && typeof plugins.getPluginById === "function") {
+      const plugin = plugins.getPluginById(name);
+      if (plugin) return plugin;
+    }
+    if (env && typeof env.get === "function") {
+      if (typeof env.has !== "function" || env.has(name)) {
+        const value = env.get(name);
+        if (value !== undefined) return value;
+      }
+    }
+    if (env && env[name] !== undefined) return env[name];
+    const sdk = window.jodooSDK;
+    const registry = sdk && sdk.registry && typeof sdk.registry.category === "function"
+      ? sdk.registry.category("services") : null;
+    const entry = registry && typeof registry.contains === "function"
+      && registry.contains(name) ? registry.get(name) : null;
+    if (entry !== null && entry !== undefined) {
+      if (typeof entry === "function") {
+        let instance = plugins && typeof plugins.getPlugin === "function"
+          ? plugins.getPlugin(entry) : null;
+        if (!instance) {
+          if (plugins && typeof plugins.startPlugin === "function") {
+            const started = plugins.startPlugin(entry);
+            instance = isThenable(started) ? null : started;
+          } else {
+            instance = new entry(env, env.config || {});
+            if (typeof instance.setup === "function") instance.setup();
+          }
+        }
+        if (instance) {
+          if (services && typeof services === "object") services[name] = instance;
+          return instance;
+        }
+      } else {
+        return entry;
+      }
+    }
+    const shared = sdk && sdk.services;
+    if (shared && typeof shared.has === "function" && shared.has(name)) return shared.get(name);
+    return undefined;
+  }
+
   /**
    * Framework-free composable component base: props, local state, child
    * components, declarative event delegation, region-wise DOM patching and
@@ -15,15 +89,20 @@
    */
   class Component {
     constructor(props, env) {
-      this.props = props || {};
+      this.props = readonlyProps(props);
       this.env = env || null;
-      this.state = Object.create(null);
+      this._state = reactiveState(Object.create(null));
       this.el = null;
       this.mounted = false;
       this.subscriptions = [];
       this.children = [];
       this._effects = [];
       this._renderDispose = null;
+      this._plugins = new Map();
+      this._effectHooks = [];
+      this._hookCursor = 0;
+      this._refSlots = [];
+      this._starting = null;
       this.delegates = [];
       this.delegateUnbinds = [];
       this.events = ["click", "change", "input", "keydown"];
@@ -32,6 +111,10 @@
       this._handlingError = false;
     }
 
+    /** Reactive local state: direct key writes notify the render effect. */
+    get state() { return this._state; }
+    set state(value) { this._state = reactiveState(value || Object.create(null)); }
+
     static get viewType() { return ""; }
 
     /** QWeb template name (t-name) rendered by the default html(). */
@@ -39,10 +122,16 @@
 
     service(name) {
       if (!this.env) throw new Error("component has no environment");
+      const resolved = resolveEnvService(this.env, name);
+      if (resolved !== undefined) return resolved;
       if (typeof this.env.get === "function") return this.env.get(name);
       return this.env[name];
     }
-    bus() { return this.env ? this.service("bus") : null; }
+    bus() {
+      if (!this.env) return null;
+      if (this.env.bus) return this.env.bus;
+      return this.service("bus");
+    }
     emit(name, payload) { const b = this.bus(); if (b) b.emit(name, payload); }
     on(name, handler) {
       const b = this.bus();
@@ -76,7 +165,7 @@
     /** Updates props from a parent: the hook runs before the next render; props stay read-only. */
     updateProps(nextProps) {
       const prev = this.props || {};
-      const next = Object.assign({}, prev, nextProps || {});
+      const next = readonlyProps(Object.assign({}, prev, nextProps || {}));
       const changed = Object.keys(next).length !== Object.keys(prev).length
         || Object.keys(next).some((key) => !Object.is(prev[key], next[key]));
       if (!changed) return this;
@@ -94,6 +183,9 @@
 
     /** Lifecycle hook invoked with the next props before the component re-renders. */
     onWillUpdateProps(nextProps, prevProps) {}
+
+    /** Lifecycle hook run before the first render; may return a promise. */
+    onWillStart() {}
 
     /** Error hook; the default renders an escaped contained fallback. */
     onError(error, info) {
@@ -162,16 +254,210 @@
 
     /** Reactive local state; mutations read during html() re-render automatically. */
     useState(initial) {
+      this._hookCursor++;
       const reactive = window.jodooSDK && window.jodooSDK.Reactive;
       return reactive ? reactive.reactive(initial) : (initial || {});
     }
 
     /** Cached derived value tied to the component lifecycle. */
     useComputed(fn) {
+      this._hookCursor++;
       const reactive = window.jodooSDK && window.jodooSDK.Reactive;
       const value = reactive ? reactive.computed(fn) : null;
       if (value) this._effects.push(() => value.dispose());
       return value;
+    }
+
+    /** Stable mutable ref object bound to this component instance. */
+    useRef(initial) {
+      const index = this._hookCursor++;
+      if (this._refSlots[index] === undefined)
+        this._refSlots[index] = { current: initial };
+      return this._refSlots[index];
+    }
+
+    /** OWL-compatible effect: runs after render, re-runs when deps change, cleans up on unmount. */
+    useEffect(fn, deps) {
+      if (typeof fn !== "function") throw new Error("useEffect requires a function");
+      this._hookCursor++;
+      const isFn = typeof deps === "function";
+      const hook = {
+        fn: fn,
+        deps: deps === undefined || isFn ? null : (Array.isArray(deps) ? deps.slice() : null),
+        depsFn: isFn ? deps : null,
+        lastDeps: null,
+        always: deps === undefined,
+        ran: false,
+        cleanup: null
+      };
+      this._effectHooks.push(hook);
+      this._effects.push(() => {
+        if (typeof hook.cleanup === "function") {
+          try { hook.cleanup(); } catch (error) { this.handleError(error, { phase: "effect" }); }
+        }
+        hook.cleanup = null;
+      });
+      return this;
+    }
+
+    /** Runs effect hooks whose dependencies changed after a render. */
+    _runEffectHooks() {
+      if (!this._effectHooks.length) return;
+      const reactive = window.jodooSDK && window.jodooSDK.Reactive;
+      const run = () => {
+        for (const hook of this._effectHooks) {
+          let nextDeps = hook.deps;
+          if (hook.depsFn) {
+            try { nextDeps = hook.depsFn() || []; }
+            catch (error) { this.handleError(error, { phase: "effect" }); continue; }
+          }
+          if (!hook.always && hook.ran) {
+            if (nextDeps === null || !depsChanged(hook.lastDeps, nextDeps)) continue;
+          }
+          if (typeof hook.cleanup === "function") {
+            try { hook.cleanup(); } catch (error) { this.handleError(error, { phase: "effect" }); }
+            hook.cleanup = null;
+          }
+          hook.ran = true;
+          hook.lastDeps = nextDeps === null ? null : nextDeps.slice();
+          try {
+            const result = hook.fn();
+            if (typeof result === "function") hook.cleanup = result;
+          } catch (error) {
+            this.handleError(error, { phase: "effect" });
+          }
+        }
+      };
+      if (reactive && typeof reactive.untrack === "function") reactive.untrack(run);
+      else run();
+    }
+
+    /** Derives a child environment scoped to this component subtree. */
+    useSubEnv(patch) {
+      const base = this.env || {};
+      const next = Object.create(base);
+      if (patch && typeof patch === "object") Object.assign(next, patch);
+      this.env = next;
+      return next;
+    }
+
+    /** JWC-SERVICE-001: resolved scoped plugin instance for this component scope. */
+    usePlugin(PluginClass) {
+      if (!PluginClass || typeof PluginClass !== "function")
+        throw new Error("usePlugin requires a Plugin class");
+      if (this._plugins.has(PluginClass)) return this._plugins.get(PluginClass);
+      const env = this.env || {};
+      const manager = env.plugins || null;
+      let plugin = manager && typeof manager.getPlugin === "function"
+        ? manager.getPlugin(PluginClass) : null;
+      if (!plugin) {
+        if (manager && typeof manager.startPlugin === "function") {
+          const started = manager.startPlugin(PluginClass);
+          plugin = isThenable(started) ? null : started;
+        }
+        if (!plugin) {
+          plugin = new PluginClass(env, env.config || {});
+          if (manager && Array.isArray(manager.plugins)) manager.plugins.push(plugin);
+          if (typeof plugin.setup === "function") plugin.setup();
+        }
+      }
+      const scoped = PluginClass && typeof PluginClass.scoped === "function"
+        ? PluginClass.scoped(plugin, this) : plugin;
+      this._plugins.set(PluginClass, scoped);
+      if (scoped !== plugin && scoped && typeof scoped.dispose === "function")
+        this._effects.push(() => scoped.dispose());
+      else if (scoped !== plugin && scoped && typeof scoped.destroy === "function")
+        this._effects.push(() => scoped.destroy());
+      return scoped;
+    }
+
+    /** Binds a resource item to this component scope's destruction. */
+    use(item) {
+      if (typeof item === "function") return this.usePlugin(item);
+      if (item && item.__resourceItem && typeof item.pluginClass === "function") {
+        const plugin = this.usePlugin(item.pluginClass);
+        if (plugin && typeof plugin.dispose === "function")
+          this._effects.push(() => plugin.dispose());
+        else if (plugin && typeof plugin.destroy === "function")
+          this._effects.push(() => plugin.destroy());
+        else if (plugin && typeof plugin.close === "function")
+          this._effects.push(() => plugin.close());
+        return plugin;
+      }
+      if (item && typeof item.dispose === "function")
+        this._effects.push(() => item.dispose());
+      else if (item && typeof item.destroy === "function")
+        this._effects.push(() => item.destroy());
+      else if (item && typeof item.close === "function")
+        this._effects.push(() => item.close());
+      return item;
+    }
+
+    /** JWC-SERVICE-001/003: service lookup by name, including plugin and legacy aliases. */
+    useService(name) {
+      if (!this.env) throw new Error("component has no environment");
+      const resolved = resolveEnvService(this.env, name, true);
+      if (resolved !== undefined) return resolved;
+      throw new Error("unknown service: " + name);
+    }
+
+    /** JWC-SERVICE-002: subscribes on mount and unsubscribes on unmount. */
+    useBus(target, type, listener) {
+      const sdk = window.jodooSDK;
+      const bus = target || (this.env && this.env.bus)
+        || (sdk && sdk.GlobalBusPlugin ? sdk.GlobalBusPlugin.bus : null);
+      if (!bus || typeof bus.on !== "function") throw new Error("invalid bus target");
+      const off = bus.on(type, listener);
+      this.subscriptions.push(off);
+      return off;
+    }
+
+    /** Reads a validated config value from the component environment. */
+    useConfig(name, validator) {
+      const config = (this.env && this.env.config) || {};
+      const value = config[name];
+      if (value === undefined) {
+        if (validator && typeof validator === "object") {
+          if (Object.prototype.hasOwnProperty.call(validator, "default")) {
+            const fallback = validator.default;
+            return typeof fallback === "function" ? fallback() : fallback;
+          }
+          if (validator.optionalFlag || typeof validator.optional === "function") return undefined;
+        }
+        return undefined;
+      }
+      if (typeof validator === "function") {
+        if (!validator(value)) throw new Error("invalid config: " + name);
+        return value;
+      }
+      if (validator && typeof validator === "object") {
+        if (validator.instanceOf && !(value instanceof validator.instanceOf))
+          throw new Error("invalid config: " + name);
+        if (typeof validator.validate === "function" && !validator.validate(value))
+          throw new Error("invalid config: " + name);
+      }
+      return value;
+    }
+
+    /** JWC-SERVICE-001: creates a fresh plugin scope for a component subtree. */
+    providePlugins(list, config) {
+      const previous = runtime.currentComponent;
+      runtime.currentComponent = this;
+      try {
+        return runtime.providePlugins(list || [], config);
+      } finally {
+        runtime.currentComponent = previous;
+      }
+    }
+
+    _withActive(fn) {
+      const previous = runtime.currentComponent;
+      runtime.currentComponent = this;
+      try {
+        return fn();
+      } finally {
+        runtime.currentComponent = previous;
+      }
     }
 
     /**
@@ -239,55 +525,12 @@
 
     afterRender() {}
 
-    /** Patches changed [data-region] blocks and preserves live [data-slot] hosts. */
+    /** Patches changed DOM nodes in place and preserves live [data-slot] hosts. */
     patchHtml(markup) {
       if (!this.el || markup === null || markup === undefined) return this;
       const html = String(markup);
       if (this.el.innerHTML === html) return this;
-      const template = document.createElement("div");
-      template.innerHTML = html;
-      const hasRegions = typeof this.el.querySelector === "function"
-        && this.el.querySelector("[data-region]");
-      const nextRegions = Array.from(template.querySelectorAll("[data-region]") || []);
-      const liveSlotHosts = typeof this.el.querySelectorAll === "function"
-        ? Array.from(this.el.querySelectorAll("[data-slot]") || []) : [];
-      const nextSlotHosts = Array.from(template.querySelectorAll("[data-slot]") || []);
-      const liveRegionKeys = sortedAttrValues(this.el, "[data-region]", "data-region");
-      const nextRegionKeys = sortedAttrValues(template, "[data-region]", "data-region");
-      const liveSlotKeys = sortedAttrValues(this.el, "[data-slot]", "data-slot");
-      const nextSlotKeys = sortedAttrValues(template, "[data-slot]", "data-slot");
-      const regionsEquivalent = hasRegions && nextRegions.length
-        && liveRegionKeys.join("|") === nextRegionKeys.join("|");
-      const slotsEquivalent = liveSlotKeys.join("|") === nextSlotKeys.join("|");
-      const slotsInsideRegions = hasSlotWithinRegion(this.el)
-        || hasSlotWithinRegion(template);
-      if (regionsEquivalent && slotsEquivalent && !slotsInsideRegions) {
-        for (const next of nextRegions) {
-          const key = next.getAttribute("data-region");
-          const current = findByAttr(this.el, "data-region", key);
-          if (!current) continue;
-          if (current.innerHTML !== next.innerHTML) current.innerHTML = next.innerHTML;
-          for (const attr of Array.from(next.attributes))
-            if (attr.name !== "data-region" && current.getAttribute(attr.name) !== attr.value)
-              current.setAttribute(attr.name, attr.value);
-        }
-        return this;
-      }
-      for (const nextSlot of nextSlotHosts) {
-        const name = nextSlot.getAttribute("data-slot");
-        const current = liveSlotHosts.find((el) => el.getAttribute("data-slot") === name);
-        if (!current) continue;
-        for (const attr of Array.from(nextSlot.attributes))
-          if (attr.name !== "data-slot" && current.getAttribute(attr.name) !== attr.value)
-            current.setAttribute(attr.name, attr.value);
-        const parent = nextSlot.parentNode;
-        if (!parent) continue;
-        parent.insertBefore(current, nextSlot);
-        parent.removeChild(nextSlot);
-      }
-      while (this.el.firstChild) this.el.removeChild(this.el.firstChild);
-      for (const child of Array.from(template.childNodes || template.children || []))
-        this.el.appendChild(child);
+      patchElement(this.el, html);
       return this;
     }
 
@@ -302,6 +545,7 @@
         this.syncChildren();
         this.afterRender();
         this.lastError = null;
+        this._runEffectHooks();
       } catch (error) {
         this.handleError(error, { phase: "render" });
       }
@@ -323,10 +567,42 @@
       if (this.mounted) return this;
       this.el = container;
       this.mounted = true;
+      try {
+        if (typeof this.setup === "function") this._withActive(() => this.setup());
+      } catch (error) {
+        this.handleError(error, { phase: "setup" });
+      }
+      let started;
+      let startFailed = false;
+      try {
+        started = this._withActive(() => this.onWillStart());
+      } catch (error) {
+        startFailed = true;
+        this.handleError(error, { phase: "start" });
+      }
+      if (startFailed) return this;
+      if (isThenable(started)) {
+        this._starting = started.then(() => {
+          this._starting = null;
+          if (!this.mounted) return;
+          this._finishMount();
+        }, (error) => {
+          this._starting = null;
+          if (!this.mounted) return;
+          this.handleError(error, { phase: "start" });
+        });
+        return this;
+      }
+      this._finishMount();
+      return this;
+    }
+
+    _finishMount() {
+      if (!this.mounted || !this.el) return;
       this.bindEvents();
       this.bindDelegates();
       try {
-        this.onMounted();
+        this._withActive(() => this.onMounted());
       } catch (error) {
         this.handleError(error, { phase: "mount" });
       }
@@ -337,7 +613,6 @@
       } catch (error) {
         this.handleError(error, { phase: "mount" });
       }
-      return this;
     }
 
     mountChildren() {
@@ -387,6 +662,9 @@
       this._renderDispose = null;
       for (const off of this._effects) off();
       this._effects = [];
+      this._effectHooks = [];
+      this._refSlots = [];
+      this._plugins.clear();
       for (const off of this.subscriptions) off();
       this.subscriptions = [];
       this.unbindEvents();
@@ -458,20 +736,158 @@
     return null;
   }
 
-  function sortedAttrValues(root, selector, attr) {
-    if (!root || typeof root.querySelectorAll !== "function") return [];
-    return Array.from(root.querySelectorAll(selector) || [])
-      .map((el) => el.getAttribute(attr))
-      .filter((value) => value !== null)
-      .sort();
+  function childList(node) {
+    if (!node) return [];
+    if (node.childNodes !== undefined && node.childNodes !== null)
+      return Array.from(node.childNodes);
+    return node.children ? Array.from(node.children) : [];
   }
 
-  function hasSlotWithinRegion(root) {
-    if (!root || typeof root.querySelectorAll !== "function") return false;
-    for (const el of Array.from(root.querySelectorAll("[data-slot]") || [])) {
-      if (typeof el.closest === "function" && el.closest("[data-region]")) return true;
+  function isTextNode(node) {
+    return Boolean(node) && (node.nodeType === 3 || node.nodeType === 4
+      || String(node.localName || node.tagName || "").toLowerCase() === "#text");
+  }
+
+  function tagOf(node) {
+    return String((node && (node.tagName || node.localName)) || "").toLowerCase();
+  }
+
+  function textOf(node) {
+    if (node.nodeValue !== undefined && node.nodeValue !== null) return String(node.nodeValue);
+    if (typeof node.textContent === "string") return node.textContent;
+    return node._text === undefined ? "" : String(node._text);
+  }
+
+  function setText(node, text) {
+    if (node.nodeType === 3 && "nodeValue" in node) { node.nodeValue = text; return; }
+    if (Object.prototype.hasOwnProperty.call(node, "_text")) {
+      node._text = text;
+      return;
     }
-    return false;
+    node.textContent = text;
+  }
+
+  function attributePairs(node) {
+    const attrs = node && node.attributes;
+    if (!attrs) return [];
+    if (Array.isArray(attrs)) return attrs.map((a) => ({
+      name: a.name, value: a.value === undefined || a.value === null ? "" : String(a.value) }));
+    if (typeof attrs.length === "number" && typeof attrs.item === "function")
+      return Array.from(attrs).map((a) => ({
+        name: a.name, value: a.value === undefined || a.value === null ? "" : String(a.value) }));
+    if (typeof attrs.length === "number") {
+      const first = attrs[0];
+      if (first && typeof first === "object" && first.name)
+        return Array.from(attrs).map((a) => ({
+          name: a.name, value: a.value === undefined || a.value === null ? "" : String(a.value) }));
+    }
+    return Object.keys(attrs).map((name) => ({ name: name,
+      value: attrs[name] === undefined || attrs[name] === null ? "" : String(attrs[name]) }));
+  }
+
+  function syncAttributes(live, next, keepExtras) {
+    if (!live || typeof live.setAttribute !== "function") return;
+    const wanted = Object.create(null);
+    for (const attr of attributePairs(next)) {
+      wanted[attr.name] = attr.value;
+      if (live.getAttribute(attr.name) !== attr.value) live.setAttribute(attr.name, attr.value);
+    }
+    if (keepExtras) return;
+    for (const attr of attributePairs(live)) {
+      if (wanted[attr.name] === undefined && typeof live.removeAttribute === "function")
+        live.removeAttribute(attr.name);
+    }
+  }
+
+  function nodeKey(node) {
+    if (!node || isTextNode(node) || typeof node.getAttribute !== "function") return null;
+    const slot = node.getAttribute("data-slot");
+    if (slot !== null && slot !== undefined) return "slot:" + slot;
+    const key = node.getAttribute("data-t-key");
+    if (key !== null && key !== undefined) return "key:" + key;
+    return null;
+  }
+
+  function reconcileElement(live, next) {
+    if (!live || !next || isTextNode(live) || isTextNode(next)) return;
+    if (tagOf(live) !== tagOf(next)) return;
+    const slot = typeof live.getAttribute === "function" ? live.getAttribute("data-slot") : null;
+    syncAttributes(live, next, slot !== null && slot !== undefined);
+    if (slot !== null && slot !== undefined) return;
+    reconcileChildren(live, next);
+  }
+
+  /**
+   * Minimal DOM reconciliation: keyed nodes (data-slot hosts and t-key items)
+   * are reused by key, other elements by tag, text nodes by content, and only
+   * changed nodes are inserted, moved, updated or removed.
+   */
+  function reconcileChildren(live, nextParent) {
+    const nextNodes = childList(nextParent).filter((node) => !(node && node.nodeType === 8));
+    const liveAll = childList(live);
+    const liveNodes = liveAll.filter((node) => !(node && node.nodeType === 8));
+    const assigned = new Array(nextNodes.length).fill(null);
+    const used = new Set();
+    const keyed = new Map();
+    for (const node of liveNodes) {
+      const key = nodeKey(node);
+      if (!key) continue;
+      if (!keyed.has(key)) keyed.set(key, []);
+      keyed.get(key).push(node);
+    }
+    nextNodes.forEach((next, index) => {
+      const key = nodeKey(next);
+      if (!key) return;
+      const bucket = keyed.get(key);
+      if (!bucket || !bucket.length) return;
+      const found = bucket.findIndex((candidate) => tagOf(candidate) === tagOf(next));
+      if (found < 0) return;
+      const match = bucket.splice(found, 1)[0];
+      assigned[index] = match;
+      used.add(match);
+    });
+    nextNodes.forEach((next, index) => {
+      if (assigned[index]) return;
+      const wantsText = isTextNode(next);
+      for (const candidate of liveNodes) {
+        if (used.has(candidate)) continue;
+        if (wantsText) {
+          if (!isTextNode(candidate)) continue;
+        } else {
+          if (isTextNode(candidate) || nodeKey(candidate)) continue;
+          if (tagOf(candidate) !== tagOf(next)) continue;
+        }
+        assigned[index] = candidate;
+        used.add(candidate);
+        break;
+      }
+    });
+    nextNodes.forEach((next, index) => {
+      const match = assigned[index];
+      if (!match) return;
+      if (isTextNode(next)) {
+        if (textOf(match) !== textOf(next)) setText(match, textOf(next));
+      } else {
+        reconcileElement(match, next);
+      }
+    });
+    for (let index = 0; index < nextNodes.length; index++) {
+      const desired = assigned[index] || nextNodes[index];
+      const current = childList(live)[index];
+      if (current !== desired) live.insertBefore(desired, current || null);
+    }
+    const remaining = childList(live);
+    for (let index = remaining.length - 1; index >= nextNodes.length; index--)
+      live.removeChild(remaining[index]);
+    return live;
+  }
+
+  function patchElement(root, markup) {
+    if (!root) return root;
+    const template = document.createElement("div");
+    template.innerHTML = String(markup === null || markup === undefined ? "" : markup);
+    reconcileChildren(root, template);
+    return root;
   }
 
   /** Safe DOM construction helpers: values become text or attributes, never markup. */
@@ -538,6 +954,40 @@
 
   runtime.Component = Component;
   runtime.escapeHtml = escapeHtml;
+
+  /** Free hooks backed by the currently mounting/contextual component scope. */
+  function activeComponent(hook) {
+    if (!runtime.currentComponent)
+      throw new Error(hook + " must be called within a component scope");
+    return runtime.currentComponent;
+  }
+  runtime.usePlugin = (PluginClass) => activeComponent("usePlugin").usePlugin(PluginClass);
+  runtime.useService = (name) => activeComponent("useService").useService(name);
+  runtime.useBus = (target, type, listener) =>
+    activeComponent("useBus").useBus(target, type, listener);
+  runtime.useConfig = (name, validator) =>
+    activeComponent("useConfig").useConfig(name, validator);
+  runtime.useState = (initial) => activeComponent("useState").useState(initial);
+  runtime.useComputed = (fn) => activeComponent("useComputed").useComputed(fn);
+  runtime.useEffect = (fn, deps) => activeComponent("useEffect").useEffect(fn, deps);
+  runtime.useRef = (initial) => activeComponent("useRef").useRef(initial);
+  runtime.useSubEnv = (patch) => activeComponent("useSubEnv").useSubEnv(patch);
+  runtime.patchElement = patchElement;
+  runtime.reconcileChildren = reconcileChildren;
+
+  /** JWC-SERVICE-001: fresh plugin scope for the current component subtree. */
+  runtime.providePlugins = function providePlugins(list, config) {
+    const component = runtime.currentComponent;
+    const sdk = window.jodooSDK;
+    const base = (component && component.env) || (sdk && sdk.env) || {};
+    const pluginConfig = config || base.config || {};
+    const nextEnv = Object.assign({}, base, { config: pluginConfig });
+    const manager = new sdk.PluginManager(nextEnv, pluginConfig);
+    nextEnv.plugins = manager;
+    manager.startPlugins(list || []);
+    if (component) component.env = nextEnv;
+    return nextEnv;
+  };
   runtime.findByAttr = findByAttr;
   runtime.dom = { text: domText, create: domCreate, append: domAppend,
     clear: domClear, replace: domReplace };

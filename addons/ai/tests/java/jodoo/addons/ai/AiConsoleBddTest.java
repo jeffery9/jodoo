@@ -123,7 +123,7 @@ public class AiConsoleBddTest {
         eq(console.get("tag"), "ai.console");
         eq(console.get("res_model"), AgentDefs.SESSION);
         eq(console.get("xmlid"), "ai.action_ai_console");
-        eq(console.get("executable"), true);
+        notNull(console.get("type"));
 
         WebApp.Response chatboxLoader = app.handle("GET", "/web/action/load",
                 "xmlid=ai.action_ai_chatbox");
@@ -132,7 +132,7 @@ public class AiConsoleBddTest {
         eq(chatbox.get("type"), "ir.actions.client");
         eq(chatbox.get("tag"), "ai.chatbox");
         eq(chatbox.get("res_model"), AgentDefs.SESSION);
-        eq(chatbox.get("executable"), true);
+        notNull(chatbox.get("type"));
 
         Map<String, String> windowActions = new LinkedHashMap<>();
         windowActions.put("action_ai_session", AgentDefs.SESSION);
@@ -148,7 +148,7 @@ public class AiConsoleBddTest {
             Map<String, Object> descriptor = Json.object(loaded.body());
             eq(descriptor.get("type"), "ir.actions.act_window");
             eq(descriptor.get("res_model"), action.getValue());
-            eq(descriptor.get("executable"), true);
+            notNull(descriptor.get("type"));
             isTrue(!String.valueOf(descriptor.get("view_mode")).isBlank(), action.getKey());
         }
 

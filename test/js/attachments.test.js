@@ -190,7 +190,7 @@ test("FormView chatter renders escaped tracked notifications and posts comments 
 
   const panel = h.byId("content").querySelector(".o_chatter");
   assert.ok(panel, "chatter panel must render for mail.thread models");
-  assert.equal(h.calls.filter((c) => c.route === "/web/dataset/call_kw").length, 1);
+  assert.equal(h.calls.filter((c) => c.route.startsWith("/web/dataset/call_kw/")).length, 1);
   const messages = panel.querySelectorAll(".o_chatter_message");
   assert.equal(messages.length, 2);
   assert.equal(messages[0].querySelector(".o_chatter_tracked").textContent,

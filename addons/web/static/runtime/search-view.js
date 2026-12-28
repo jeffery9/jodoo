@@ -1,7 +1,6 @@
 (function () {
   "use strict";
   const runtime = window.jodooRuntime = window.jodooRuntime || {};
-  const escapeHtml = runtime.escapeHtml;
 
   /** Control/search panel component backed by the SearchManager semantic SDK. */
   class SearchView extends runtime.ViewComponent {
@@ -13,86 +12,58 @@
       return found ? found.string : name;
     }
 
-    facetHtml(label, value, attr) {
-      return '<span class="o_searchview_facet">'
-        + '<span class="o_facet_label">' + escapeHtml(label) + '</span>'
-        + '<span class="o_facet_value">' + escapeHtml(value) + '</span>'
-        + '<button type="button" class="o_facet_remove" ' + attr
-        + ' aria-label="Remove ' + escapeHtml(label) + '">\u00d7</button></span>';
-    }
-
-    /** Active search facets, filters and group-by chips rendered inside the template. */
-    facetsHtml() {
+    /** Active search facets, filters and group-by chips rendered by the template. */
+    facets() {
       const search = this.search;
       const filters = search.spec.filters;
-      let facets = "";
-      if (search.text) facets += this.facetHtml("Search", search.text, 'data-action="clear-text"');
+      const facets = [];
+      if (search.text)
+        facets.push({ label: "Search", value: search.text, action: "clear-text", filter: null });
       for (const name of search.activeFilters) {
         const found = filters.find((f) => f.name === name);
         const label = found ? found.string : name;
-        facets += this.facetHtml(label, label,
-          'data-action="filter" data-filter="' + escapeHtml(name) + '"');
+        facets.push({ label: label, value: label, action: "filter", filter: name });
       }
       if (search.groupby)
-        facets += this.facetHtml("Group By", this.groupByLabel(search.groupby),
-          'data-action="clear-group-by"');
+        facets.push({ label: "Group By", value: this.groupByLabel(search.groupby),
+          action: "clear-group-by", filter: null });
       if (search.groupby2)
-        facets += this.facetHtml("Then By", this.groupByLabel(search.groupby2),
-          'data-action="clear-group-by"');
-      return runtime.markSafe(facets);
+        facets.push({ label: "Then By", value: this.groupByLabel(search.groupby2),
+          action: "clear-group-by", filter: null });
+      return facets;
     }
 
-    filterItemsHtml() {
+    filterItems() {
       const search = this.search;
       const active = search.activeFilters;
       let previousSeparator = "";
-      return runtime.markSafe(search.spec.filters.map((f) => {
-        const divider = previousSeparator && previousSeparator !== f.separator
-          ? '<div class="o_dropdown_divider"></div>' : "";
+      return search.spec.filters.map((f) => {
+        const divider = Boolean(previousSeparator && previousSeparator !== f.separator);
         previousSeparator = f.separator;
-        return divider + '<button type="button" class="chip'
-          + (active.includes(f.name) ? " active" : "") + '"'
-          + ' data-action="filter" data-filter="' + escapeHtml(f.name) + '">'
-          + escapeHtml(f.string) + "</button>";
-      }).join(""));
+        return { divider: divider, name: f.name, label: f.string, active: active.includes(f.name) };
+      });
     }
 
-    groupItemsHtml(second) {
+    groupItems(second) {
       const search = this.search;
       const current = second ? search.groupby2 : search.groupby;
-      return runtime.markSafe(search.spec.groupbys.map((g) =>
-        '<button type="button" class="chip' + (current === g.name ? " active" : "") + '"'
-        + ' data-action="' + (second ? "group-by2" : "group-by")
-        + '" data-value="' + escapeHtml(g.name) + '">'
-        + escapeHtml(g.string) + "</button>").join(""));
+      return search.spec.groupbys.map((g) => ({
+        name: g.name, label: g.string, active: current === g.name,
+        action: second ? "group-by2" : "group-by"
+      }));
     }
 
-    favoritesHtml() {
+    favorites() {
       const search = this.search;
-      const favorites = search.favorites.map((f) =>
-        '<div class="o_favorite_entry' + (search.activeFavorite === f.id ? " active" : "") + '">'
-        + '<button type="button" class="chip' + (search.activeFavorite === f.id ? " active" : "") + '"'
-        + ' data-action="favorite" data-favorite="' + escapeHtml(f.id) + '">'
-        + escapeHtml(f.name) + "</button>"
-        + (f.arch ? "" : '<button type="button" class="o_favorite_remove"'
-          + ' data-action="favorite-remove" data-favorite="' + escapeHtml(f.id) + '"'
-          + ' aria-label="Remove ' + escapeHtml(f.name) + '">\u00d7</button>')
-        + "</div>").join("");
-      return runtime.markSafe(favorites || '<div class="o_favorite_empty">No favorites yet</div>');
+      return search.favorites.map((f) => ({
+        id: f.id, name: f.name, active: search.activeFavorite === f.id,
+        removable: !f.arch
+      }));
     }
 
-    aggregateOptionsHtml() {
-      const search = this.search;
-      return runtime.markSafe(this.aggregateOptions().map((o) =>
-        '<option value="' + escapeHtml(o.value) + '"' + (search.aggregate === o.value ? " selected" : "")
-        + ">" + escapeHtml(o.label) + "</option>").join(""));
-    }
-
-    pageSizeOptionsHtml() {
-      const search = this.search;
-      return runtime.markSafe([20, 50, 100].map((n) =>
-        '<option value="' + n + '"' + (search.limit === n ? " selected" : "") + ">"
-        + n + "</option>").join(""));
+    pageSizeOptions() {
+      const limit = this.search.limit;
+      return [20, 50, 100].map((n) => ({ value: n, selected: limit === n }));
     }
 
     hasClear() {

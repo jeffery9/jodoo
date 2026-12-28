@@ -90,18 +90,18 @@
       if (props.viewStore)
         props.viewStore.patch({ records: [], total: 0, expandedGroups: new Set(), calendarMonth: null });
       if (this.hosts.content)
-        this.hosts.content.innerHTML = props.sdk.Shell.Skeleton.html(4);
+        runtime.patchElement(this.hosts.content, props.sdk.Shell.Skeleton.html(4));
       const requested = String(modes || "list,form,search").split(",")
         .map((m) => m.trim()).filter(Boolean);
       return dataset.loadViews(model, requested).then((data) => {
         if (gate && typeof gate.isCurrent === "function" && !gate.isCurrent("view", token))
           return null;
-        const rawViews = data.views || {};
+        const description = runtime.normalizeViewDescription(data);
         const stateViews = Object.create(null);
-        for (const [mode, desc] of Object.entries(rawViews))
+        for (const [mode, desc] of Object.entries(description.views || {}))
           if (desc && typeof desc.arch === "string" && desc.arch.trim()) stateViews[mode] = desc;
         store.set("views", stateViews);
-        store.set("fields", data.fields || {});
+        store.set("fields", description.fields || {});
         const ir = Object.create(null);
         for (const mode of Object.keys(stateViews)) {
           const descriptor = stateViews[mode];
@@ -111,7 +111,7 @@
         store.set("ir", ir);
         search.setSearchIR(ir.search || null);
         if (typeof props.enrichSearchSpec === "function")
-          props.enrichSearchSpec(data.fields || {});
+          props.enrichSearchSpec(description.fields || {});
         if (opt.hash) search.restore(opt.hash);
         else search.reset();
         const keys = runtime.switchableViewModes(stateViews);
@@ -245,7 +245,7 @@
         return null;
       }
       if (content) {
-        content.innerHTML = "";
+        runtime.patchElement(content, "");
         props.viewBuilder.mount(surface.viewType, props.viewContext(), content);
         content.dataset.shellActive = "native";
       }
@@ -269,7 +269,7 @@
         this.props.viewStore.patch({ records: [], total: 0, expandedGroups: new Set(), calendarMonth: null });
       if (this.props.viewBuilder) this.props.viewBuilder.destroy();
       if (this.hosts.content) {
-        this.hosts.content.innerHTML = "";
+        runtime.patchElement(this.hosts.content, "");
         delete this.hosts.content.dataset.shellActive;
       }
       if (this.controlPanel) {

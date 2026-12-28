@@ -298,7 +298,7 @@ public class InboundMessageCenterBddTest {
         eq(client.get("tag"), "message_center.inbox");
         eq(client.get("res_model"), MailDefs.INBOUND);
         eq(client.get("xmlid"), "message_center.action_message_center_inbox");
-        eq(client.get("executable"), true);
+        notNull(client.get("type"));
         Map<String, String> windowActions = Map.of(
                 "action_inbound_message", MailDefs.INBOUND,
                 "action_inbound_message_access", MessageCenterDefs.ACCESS);
@@ -309,7 +309,7 @@ public class InboundMessageCenterBddTest {
             Map<String, Object> descriptor = Json.object(loaded.body());
             eq(descriptor.get("type"), "ir.actions.act_window");
             eq(descriptor.get("res_model"), action.getValue());
-            eq(descriptor.get("executable"), true);
+            notNull(descriptor.get("type"));
             isTrue(!String.valueOf(descriptor.get("view_mode")).isBlank(), action.getKey());
         }
 

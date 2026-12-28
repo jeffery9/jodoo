@@ -2,7 +2,6 @@
   "use strict";
   const runtime = window.jodooRuntime = window.jodooRuntime || {};
   const sdk = window.jodooSDK;
-  const escapeHtml = runtime.escapeHtml;
 
   /** Kanban component with grouped record cards and object buttons. */
   class KanbanView extends runtime.ViewComponent {
@@ -72,28 +71,43 @@
     /** Card presentation hook; js_class renderers decorate without redefining the page. */
     cardDecoration(record, rec) { void record; void rec; return ""; }
 
-    cardHtml(r) {
-      const rec = new sdk.RecordProxy(this.model, r, this.client);
-      const cards = this.irFieldNames("kanban") || [];
+    recordFor(r) {
+      return new sdk.RecordProxy(this.model, r, this.client);
+    }
+
+    cardClass(r) {
       const color = Number(r.color) || 0;
-      const priority = Number(r.priority) || 0;
       const colorCls = color >= 1 && color <= 11 ? " o_kanban_color_" + color : "";
-      const stars = priority > 0
-        ? '<div class="o_kanban_priority" aria-label="Priority ' + priority + '">'
-          + "\u2605".repeat(Math.min(5, priority)) + "</div>" : "";
-      return runtime.markSafe('<div class="kanban-card o_kanban_card o_kanban_record' + colorCls
-        + '" data-action="open" data-id="' + escapeHtml(r.id) + '">'
-        + stars + "<strong>"
-        + escapeHtml(rec.get("display_name") || "#" + r.id) + "</strong>"
-        + cards.filter((f) => f !== "id" && f !== "name").map((f) =>
-          '<div class="card-meta">' + escapeHtml(this.fieldLabel(f)) + ": "
-          + escapeHtml(this.formatValue(f, r[f])) + "</div>").join("")
-        + this.cardDecoration(r, rec)
-        + '<div class="card-actions">' + this.visibleButtons("kanban", rec)
-          .map((b) => {
-            const button = this.buttonElement(b, r.id);
-            return button ? button.outerHTML : "";
-          }).join("") + "</div></div>");
+      return "kanban-card o_kanban_card o_kanban_record" + colorCls;
+    }
+
+    cardPriority(r) { return Number(r.priority) || 0; }
+
+    cardStars(r) {
+      return "\u2605".repeat(Math.min(5, this.cardPriority(r)));
+    }
+
+    cardTitle(r) {
+      const rec = this.recordFor(r);
+      return rec.get("display_name") || "#" + r.id;
+    }
+
+    cardMeta(r) {
+      const cards = this.irFieldNames("kanban") || [];
+      return cards.filter((f) => f !== "id" && f !== "name").map((f) => ({
+        label: this.fieldLabel(f), value: this.formatValue(f, r[f])
+      }));
+    }
+
+    /** Trusted decoration markup returned by js_class cardDecoration hooks. */
+    cardDecorationMarkup(r) {
+      const markup = this.cardDecoration(r, this.recordFor(r));
+      return runtime.markSafe(markup == null ? "" : markup);
+    }
+
+    cardButtons(r) {
+      return this.visibleButtons("kanban", this.recordFor(r))
+        .map((b) => this.buttonDescriptor(b, r.id)).filter(Boolean);
     }
 
     columns() {

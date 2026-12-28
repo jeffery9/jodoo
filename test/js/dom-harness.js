@@ -48,17 +48,37 @@ class Element {
     this.onkeydown = null;
     this._valueInitialized = this.localName === "input" || this.localName === "textarea";
     this._value = this.attributes.value !== undefined ? this.attributes.value : "";
-    this.checked = this.attributes.checked !== undefined;
-    this.disabled = this.attributes.disabled !== undefined;
-    this.required = this.attributes.required !== undefined;
-    this.hidden = this.attributes.hidden !== undefined;
+    this._checked = this.attributes.checked !== undefined;
   }
 
   get id() { return this.attributes.id || ""; }
   get name() { return this.attributes.name || ""; }
-  setAttribute(name, value) { this.attributes[String(name)] = String(value); }
+  setAttribute(name, value) {
+    this.attributes[String(name)] = String(value);
+    if (name === "checked") this._checked = true;
+  }
   getAttribute(name) { return this.attributes[String(name)] !== undefined ? this.attributes[String(name)] : null; }
-  removeAttribute(name) { delete this.attributes[String(name)]; }
+  removeAttribute(name) {
+    delete this.attributes[String(name)];
+    if (name === "checked") this._checked = false;
+  }
+  get disabled() { return this.attributes.disabled !== undefined; }
+  set disabled(value) {
+    if (value) this.attributes.disabled = "";
+    else delete this.attributes.disabled;
+  }
+  get required() { return this.attributes.required !== undefined; }
+  set required(value) {
+    if (value) this.attributes.required = "";
+    else delete this.attributes.required;
+  }
+  get hidden() { return this.attributes.hidden !== undefined; }
+  set hidden(value) {
+    if (value) this.attributes.hidden = "";
+    else delete this.attributes.hidden;
+  }
+  get checked() { return this._checked; }
+  set checked(value) { this._checked = Boolean(value); }
   get type() { return this.attributes.type || (this.localName === "button" ? "submit" : "text"); }
   get className() { return this.attributes.class || ""; }
   set className(v) { this.attributes.class = String(v); }
@@ -492,7 +512,8 @@ function createHarness(options) {
         const custom = opt.onFetch(entry);
         if (custom) return Promise.resolve(custom);
       }
-      const handler = handlers[route];
+      const handler = handlers[route]
+        || (route.startsWith("/web/dataset/call_kw/") ? handlers["/web/dataset/call_kw"] : undefined);
       const result = typeof handler === "function" ? handler(entry) : handler;
       if (result === undefined) {
         return Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({ error: "no mock for " + route }) });

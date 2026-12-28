@@ -8,18 +8,18 @@ function fakeClient(handler) {
   return {
     uid: 1,
     calls: calls,
-    async request(path, params, method) {
-      calls.push({ path, params, method });
-      return handler ? handler(params, calls.length) : { result: { value: {} } };
+    async callKw(model, method, args, kwargs) {
+      calls.push({ model, method, args, kwargs });
+      return handler ? handler(args, calls.length) : { value: {} };
     }
   };
 }
 
-test("OnchangeManager requests the dataset endpoint with form values and field specs", async () => {
+test("OnchangeManager calls the model onchange method with form values and field specs", async () => {
   const sdk = loadSdk();
-  const client = fakeClient((p) => ({ result: {
-    value: { subtotal: p.values.qty * p.values.price }, warning: { title: "Note" }
-  } }));
+  const client = fakeClient((args) => ({
+    value: { subtotal: args[0].qty * args[0].price }, warning: { title: "Note" }
+  }));
   const bus = new sdk.EventBus();
   const warnings = [];
   bus.on("onchange:warning", (w) => warnings.push(w));
@@ -29,10 +29,10 @@ test("OnchangeManager requests the dataset endpoint with form values and field s
   record.registerOnchange(["subtotal"], () => onchangeHooks.push("subtotal"));
   const result = await manager.run(record, "qty", { qty: "qty,price", price: "qty,price" });
   assert.equal(client.calls.length, 1);
-  assert.equal(client.calls[0].path, "/web/dataset/onchange");
-  assert.equal(client.calls[0].method, "POST");
-  assert.equal(client.calls[0].params.field_name, "qty");
-  assert.equal(client.calls[0].params.field_onchange.qty, "qty,price");
+  assert.equal(client.calls[0].model, "sale.order.line");
+  assert.equal(client.calls[0].method, "onchange");
+  assert.deepEqual(client.calls[0].args[1], ["qty"]);
+  assert.equal(client.calls[0].args[2].qty, "qty,price");
   assert.equal(record.get("subtotal"), 6);
   assert.equal(onchangeHooks.length, 0, "server-applied values must not re-trigger onchange");
   assert.equal(warnings.length, 1);
@@ -42,9 +42,12 @@ test("OnchangeManager requests the dataset endpoint with form values and field s
 test("OnchangeManager discards stale responses and bounds recursion", async () => {
   const sdk = loadSdk();
   let resolveFirst;
-  const client = fakeClient((p) => p.field_name === "qty"
-    ? new Promise((resolve) => { resolveFirst = () => resolve({ result: { value: { total: 999 } } }); })
-    : Promise.resolve({ result: { value: { total: 10 } } }));
+  const client = fakeClient((args) => {
+    const field = Array.isArray(args[1]) ? args[1][0] : "";
+    return field === "qty"
+      ? new Promise((resolve) => { resolveFirst = () => resolve({ value: { total: 999 } }); })
+      : Promise.resolve({ value: { total: 10 } });
+  });
   const manager = new sdk.OnchangeManager(client, { maxDepth: 2 });
   const record = new sdk.RecordProxy("t.item", { qty: 1, total: 0 }, client);
   const first = manager.run(record, "qty", {});

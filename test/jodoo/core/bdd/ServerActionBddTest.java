@@ -241,9 +241,38 @@ public class ServerActionBddTest {
                 "active_model", "res.partner", "active_ids", List.of(frank)));
         WebApp.Response r = app.handle("POST", "/web/action/run", null, body);
         eq("status " + r.body(), r.status(), 200);
-        Map<String, Object> out = Json.object(r.body());
-        eq(out.get("result"), 1);
+        eq(Json.parse(r.body()), false);
         eq(env.read("res.partner", frank, "active"), false);
+    }
+
+
+    @Test("Given a code server action returning an act_window descriptor; when I POST /web/action/run; then the response is a cleaned act_window descriptor with defaults and no envelope")
+    @SuppressWarnings("unchecked")
+    public void httpActionRunCleansDescriptors() throws Exception {
+        WebApp app = webApp();
+        int action = serverAction("Open Partners", "code", Map.of("code", "test.open_partners"));
+        WebApp.Response r = app.handle("POST", "/web/action/run", null,
+                Json.stringify(Map.of("action_id", action, "uid", 1)));
+        eq("status " + r.body(), r.status(), 200);
+        Map<String, Object> desc = Json.object(r.body());
+        eq(desc.get("type"), IrDefs.IR_ACTIONS_ACT_WINDOW);
+        eq(desc.get("name"), "Partners");
+        eq(desc.get("res_model"), "res.partner");
+        eq(desc.get("view_mode"), "list,form");
+        eq(desc.get("target"), "current");
+        eq(desc.get("context"), "{}");
+        eq(desc.get("limit"), 80);
+        eq(desc.get("mobile_view_mode"), "kanban");
+        eq(desc.get("cache"), true);
+        eq(desc.get("filter"), false);
+        isTrue(desc.get("group_ids") instanceof java.util.List<?>
+                && desc.get("embedded_action_ids") instanceof java.util.List<?>,
+                "cleaned act_window descriptor must carry collection defaults");
+        isTrue(desc.get("views") instanceof java.util.List<?>
+                && ((java.util.List<?>) desc.get("views")).isEmpty(),
+                "a descriptor without a stored act_window row defaults views to an empty list");
+        isTrue(!desc.containsKey("result") && !desc.containsKey("generation"),
+                "action/run must return the cleaned descriptor directly");
     }
 
     @Test("Given a multi-record selection with null active_id; when I POST /web/action/run; then the server action executes without failing")
@@ -256,7 +285,7 @@ public class ServerActionBddTest {
                 + "],\"active_id\":null,\"uid\":1}";
         WebApp.Response r = app.handle("POST", "/web/action/run", null, body);
         eq("status " + r.body(), r.status(), 200);
-        eq(Json.object(r.body()).get("result"), 1);
+        eq(Json.parse(r.body()), false);
         eq(env.read("res.partner", frank, "active"), false);
     }
 
@@ -267,7 +296,7 @@ public class ServerActionBddTest {
         WebApp.Response load = app.handle("GET", "/web/action/load",
                 "action_model=" + IrDefs.IR_ACTIONS_SERVER + "&action_id=" + action, null);
         eq(load.status(), 200);
-        eq(Json.object(load.body()).get("executable"), true);
+        eq(Json.object(load.body()).get("type"), IrDefs.IR_ACTIONS_SERVER);
         String sdk = app.handle("GET", "/web/sdk/action.js", null, null).body();
         isTrue(sdk.contains("/web/action/run"), "ActionManager must call /web/action/run");
         String rpc = app.handle("GET", "/web/sdk/rpc.js", null, null).body();
@@ -372,7 +401,7 @@ public class ServerActionBddTest {
                 "active_model", "res.partner", "active_ids", List.of(liam)));
         WebApp.Response r = app.handle("POST", "/web/action/run", null, body);
         eq("status " + r.body(), r.status(), 200);
-        eq(Json.object(r.body()).get("result"), 1);
+        eq(Json.parse(r.body()), false);
         eq(env.read("res.partner", liam, "active"), false);
     }
 }

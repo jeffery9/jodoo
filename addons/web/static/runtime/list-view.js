@@ -1,7 +1,6 @@
 (function () {
   "use strict";
   const runtime = window.jodooRuntime = window.jodooRuntime || {};
-  const escapeHtml = runtime.escapeHtml;
 
   /** List component with sorting, paging, grouping, aggregates, selection and actions. */
   class ListView extends runtime.ViewComponent {
@@ -69,65 +68,43 @@
       return this.irFieldNames("list") || this.visibleFieldNames().slice(0, 8);
     }
 
-    sortArrow(column) {
+    sortArrowText(column) {
       const order = this.search.order;
-      if (order === column) return '<span class="o_sort_arrow">\u25b2</span>';
-      return order === column + " desc" ? '<span class="o_sort_arrow">\u25bc</span>' : "";
+      if (order === column) return "\u25b2";
+      return order === column + " desc" ? "\u25bc" : "";
     }
 
-    groupHeadsHtml() {
-      const groups = this.state.groupFields || [];
-      const label = this.search.aggregate === "__count" ? "Count" : this.search.aggregate;
-      return runtime.markSafe(groups.map((g) =>
-        "<th>" + escapeHtml(this.fieldLabel(g)) + "</th>").join("")
-        + "<th>" + escapeHtml(label) + "</th><th></th>");
+    groupAggregateLabel() {
+      return this.search.aggregate === "__count" ? "Count" : this.search.aggregate;
     }
 
-    groupRowsHtml() {
+    groupKey(row) {
       const groups = this.state.groupFields || [];
+      return groups.map((g) => this.formatValue(g, row[g])).join(" / ");
+    }
+
+    isGroupExpanded(key) {
       const expanded = this.props.state.expandedGroups;
-      let html = "";
-      for (const r of this.state.groups) {
-        const key = groups.map((g) => this.formatValue(g, r[g])).join(" / ");
-        const open = expanded.has(key);
-        html += '<tr class="group-row o_group_row" data-action="expand" data-key="'
-          + escapeHtml(key) + '">' + groups.map((g) =>
-          "<td>" + escapeHtml(this.formatValue(g, r[g])) + "</td>").join("")
-          + '<td class="o_list_count">' + escapeHtml(this.aggregateValue(r)) + "</td>"
-          + '<td><button type="button" class="o_group_toggle" data-action="expand" data-key="'
-          + escapeHtml(key) + '" aria-label="' + (open ? "Collapse" : "Expand") + '">'
-          + (open ? "\u25be" : "\u25b8") + "</button></td></tr>";
-        if (open)
-          html += '<tr class="group-items" data-key="' + escapeHtml(key)
-            + '" data-domain="' + escapeHtml(JSON.stringify(r.__domain || []))
-            + '"><td colspan="' + (groups.length + 2) + '"><div class="skeleton"><div class="skeleton-line"></div></div></td></tr>';
-      }
-      return runtime.markSafe(html);
+      return Boolean(expanded && expanded.has(key));
     }
 
-    recordHeadsHtml() {
-      return runtime.markSafe(this.listColumns().map((c) =>
-        '<th data-action="sort" data-sort="' + escapeHtml(c) + '">'
-        + escapeHtml(this.fieldLabel(c)) + this.sortArrow(c) + "</th>").join(""));
+    groupDomain(row) {
+      return JSON.stringify(row.__domain || []);
     }
 
-    recordRowsHtml() {
-      const records = this.props.state.records || [];
-      const cols = this.listColumns();
-      const body = records.length ? records.map((r) =>
-        '<tr class="o_data_row" data-action="edit" data-id="' + escapeHtml(r.id) + '">'
-        + '<td class="o_list_record_selector"><input type="checkbox" data-action="select-row" data-id="'
-        + escapeHtml(r.id) + '" aria-label="Select record ' + escapeHtml(r.id) + '"></td>' +
-        cols.map((c) => "<td>" + escapeHtml(this.formatValue(c, r[c])) + "</td>").join("") +
-        '<td class="o_list_record_actions">'
-        + this.visibleButtons("list", r).map((b) => {
-          const button = this.buttonElement(b, r.id);
-          return button ? button.outerHTML : "";
-        }).join("") + "</td></tr>").join("")
-        : '<tr><td colspan="' + (cols.length + 2) + '">'
-          + window.jodooSDK.Shell.EmptyState.html("No records",
-            "Adjust search filters or create a new record.") + "</td></tr>";
-      return runtime.markSafe(body);
+    recordRows() {
+      return this.props.state.records || [];
+    }
+
+    recordButtons(record) {
+      const id = record && record.id;
+      return this.visibleButtons("list", record)
+        .map((b) => this.buttonDescriptor(b, id)).filter(Boolean);
+    }
+
+    emptyHtml() {
+      return runtime.markSafe(window.jodooSDK.Shell.EmptyState.html("No records",
+        "Adjust search filters or create a new record."));
     }
 
     onAction(action, event, target) {

@@ -41,3 +41,15 @@ Feature: ir.ui.menu
     Then the restricted menu and its children are hidden while public menus stay visible
     When I load menus as superuser
     Then every menu is visible
+
+  Scenario: load_web_menus returns the Odoo web_menus payload with lifted app actions and icons
+    Given a menu hierarchy with an app without action, child action, icon data and a blacklisted menu
+    When I load web menus
+    Then the root and menu nodes carry appID, actionID, actionModel, actionPath, webIcon, webIconData, webIconDataMimetype and backgroundImage
+    And the app action is lifted from its first actionable child
+    And hidden, orphaned by an inactive ancestor and blacklisted menus are excluded
+
+  Scenario: load_web_menus respects user groups and implied groups
+    Given group-restricted menus and implied groups
+    When I load web menus for a user whose group implies the required group
+    Then implied groups expose the menu chain and unrelated users do not see it

@@ -1,9 +1,6 @@
 (function () {
   "use strict";
   const runtime = window.jodooRuntime = window.jodooRuntime || {};
-  const escapeHtml = runtime.escapeHtml || ((v) => String(v == null ? "" : v)
-    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;").replace(/'/g, "&#39;"));
 
   /** Offline-only tile sources: the CSP forbids external image references. */
   const TILE_SOURCES = Object.freeze({
@@ -100,7 +97,17 @@
     geoLabel() {
       return this.mapOptions().geoField || "coordinates";
     }
-    svgBodyHtml() {
+    mapGridLines() {
+      const width = 640, height = 360;
+      const lines = [];
+      for (let x = 40; x < width; x += 80)
+        lines.push({ x1: x, y1: 0, x2: x, y2: height });
+      for (let y = 40; y < height; y += 80)
+        lines.push({ x1: 0, y1: y, x2: width, y2: y });
+      return lines;
+    }
+
+    mapShapes() {
       const opt = this.mapOptions();
       const records = (this.props.state && this.props.state.records) || [];
       const items = [];
@@ -120,32 +127,28 @@
       }
       const bounds = { minX, minY, maxX, maxY };
       const width = 640, height = 360;
-      let svg = '<rect x="0" y="0" width="' + width + '" height="' + height
-        + '" fill="var(--surface-alt)"/>';
-      for (let x = 40; x < width; x += 80)
-        svg += '<line x1="' + x + '" y1="0" x2="' + x + '" y2="' + height + '" stroke="var(--border)"/>';
-      for (let y = 40; y < height; y += 80)
-        svg += '<line x1="0" y1="' + y + '" x2="' + width + '" y2="' + y + '" stroke="var(--border)"/>';
-      for (const item of items) {
+      return items.map((item) => {
         const shape = projected(item.geom, bounds, width, height);
-        const fill = item.geom.kind === "polygon" ? "var(--odoo-purple-soft)" : "none";
-        for (const d of shape.paths)
-          svg += '<path d="' + escapeHtml(d) + '" fill="' + fill + '" stroke="var(--odoo-purple)" stroke-width="2"/>';
-        if (item.geom.kind === "point" || item.geom.kind === "multipoint")
-          svg += '<circle cx="' + shape.center[0].toFixed(2) + '" cy="' + shape.center[1].toFixed(2)
-            + '" r="5" fill="var(--odoo-purple)"/>';
-        const title = item.record[opt.nameField] || ("#" + item.record.id);
-        svg += '<title>' + escapeHtml(title) + "</title>";
-      }
-      return runtime.markSafe(svg);
+        const point = item.geom.kind === "point" || item.geom.kind === "multipoint";
+        return {
+          paths: shape.paths,
+          fill: item.geom.kind === "polygon" ? "var(--odoo-purple-soft)" : "none",
+          point: point,
+          cx: shape.center[0].toFixed(2),
+          cy: shape.center[1].toFixed(2),
+          title: item.record[opt.nameField] || ("#" + item.record.id)
+        };
+      });
     }
-    tileNoteHtml() {
+
+    tileSource() {
       const opt = this.mapOptions();
-      const tileUrl = TILE_SOURCES[opt.tileSource] || "";
-      if (tileUrl)
-        return runtime.markSafe('<p class="map-tiles" data-tile-source="' + escapeHtml(opt.tileSource)
-          + '" data-tile-url="' + escapeHtml(tileUrl) + '">Tiles: ' + escapeHtml(opt.tileSource) + "</p>");
-      return runtime.markSafe('<p class="map-tiles" data-tile-source="none">Offline map grid (no external tiles)</p>');
+      return TILE_SOURCES[opt.tileSource] ? opt.tileSource : "none";
+    }
+
+    tileUrl() {
+      const opt = this.mapOptions();
+      return TILE_SOURCES[opt.tileSource] || "";
     }
   }
 

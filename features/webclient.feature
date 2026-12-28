@@ -123,11 +123,11 @@ Feature: Web application module and complete webclient protocol
     Then the response contains the action descriptor and its views
     And the descriptor targets res.partner
 
-  Scenario: The action endpoint marks server code actions as executable
+  Scenario: The action endpoint returns the server code action descriptor
     Given a full res-enabled runtime with the installed web application
     And a server action with a compiled handler exists
     When I request GET /web/action/load for that server action
-    Then the response marks the action as executable
+    Then the response carries the server action descriptor
 
   Scenario: Dataset search_read supports domain, fields, sorting and paging
     Given a full res-enabled runtime with the installed web application
@@ -177,8 +177,7 @@ Feature: Web application module and complete webclient protocol
     Given a full res-enabled runtime with the installed web application
     When I request GET /web/app.js
     Then the script implements list, form, search, kanban, graph, pivot and calendar views
-    And the script talks to /web/session, /web/action/load and /web/dataset/call_kw
-    And the script escapes HTML before inserting dynamic content
+    And the script loads the session through the SDK, uses the ORM service and escapes HTML before inserting dynamic content
 
   Scenario: The webclient loads a layered semantic SDK before the application
     Given a full res-enabled runtime with the installed web application
@@ -230,7 +229,7 @@ Feature: Web application module and complete webclient protocol
     When I request GET /web/app.js and the semantic SDK modules
     Then the client evaluates search view filter domains and separator groups
     And the client renders form groups from compiled arch with reactive modifiers
-    And relational values are resolved through name_get with a display-name cache
+    And relational values are resolved through web_read display_name with a display-name cache
 
   Scenario: The webclient persists view state in URL hash and guards asynchronous renders
     Given a full res-enabled runtime with the installed web application
@@ -260,7 +259,7 @@ Feature: Web application module and complete webclient protocol
   Scenario: The client applies onchange results to form fields without recursion
     Given the webclient source tree and the unified verification script
     When I run the executable JavaScript SDK and runtime suites
-    Then the onchange manager calls the dataset endpoint, applies field diffs silently and surfaces warnings
+    Then the onchange manager calls the model onchange method, applies field diffs silently and surfaces warnings
     And form field edits trigger onchange and update dependent controls
 
   Scenario: The runtime layer owns components, registries, field widgets and view construction
@@ -691,3 +690,51 @@ Feature: Web application module and complete webclient protocol
     Given the installed web client and its web.assets_backend bundle
     When I serve SDK and runtime JS assets
     Then every served file comes from the manifest bundle without hardcoded module sets
+
+  Scenario: Session info and version info endpoints expose the client data contract
+    Given a full res-enabled runtime with the installed web application
+    When I request GET /web/session/get_session_info and GET /web/webclient/version_info
+    Then the session payload carries capability flags, groups, view_info, companies, currencies and version fields
+    And the version payload carries server_version, server_version_info and server_serie
+
+  Scenario: Dataset call_kw path routes expose ORM web_* methods, capability queries and onchange
+    Given a full res-enabled runtime with the installed web application
+    When I post call_kw requests to /web/dataset/call_kw/<model>/<method>
+    Then web_save, web_read, web_search_read and web_read_group return the Odoo ORM data contracts
+    And has_group and has_access answer capability queries and onchange uses the model method signature
+
+  Scenario: The client SDK implements RPC, ORM, session and error dispatch contracts
+    Given the webclient source tree and the unified verification script
+    When I inspect the semantic SDK modules and the executable data contract suite
+    Then RPCError, rpcBus broadcasts, call_kw paths, ORM web_* methods, session capability caching and sequenced error handlers are implemented
+
+  Scenario: The client SDK implements service plugins, the global bus and notification/dialog services
+    Given the webclient source tree and the unified verification script
+    When I inspect the service container, plugin manager, global event bus and notification/dialog plugins
+    Then dependency-ordered startup, env.services, scoped plugins, useBus lifecycle and overlay dialogs are implemented
+
+  Scenario: The webclient loads menus through /web/webclient/load_menus and the ir.ui.menu method
+    Given an installed web application and menus with a multi-level app
+    When I request GET /web/webclient/load_menus and call the ir.ui.menu load_web_menus method
+    Then the web_menus payload carries root and menu fields, lifted app actions, actionPath, icon data URIs and default icon paths
+
+  Scenario: Action descriptors, call_button and view descriptors follow the Odoo data contracts
+    Given act_window actions with view bindings and view_id, a form view and a model button
+    When I load actions and call button methods
+    Then descriptors carry full act_window fields and ordered views without executable flags, server action runs return cleaned descriptors or false, and call_button returns cleaned action descriptors or false
+    And load_views with toolbar and load_filters options exposes models, toolbar and irFilters, field metadata carries the full attribute family, and view_info excludes card and qweb
+
+  Scenario: The client SDK implements menu loading, view descriptor normalization and call_button contracts
+    Given the webclient source tree and the unified verification script
+    When I inspect the menu service, view description normalization and call_button SDK
+    Then web_menus caching, selectMenu/setCurrentMenu, ArchParser descriptors, descriptor models popping and call_button contracts are implemented
+
+  Scenario: The client runtime implements OWL hooks, the QWeb compiler, keyed reconciliation and responsive layout
+    Given the webclient source tree and the unified verification script
+    When I inspect the component runtime, QWeb compiler, control panel template and responsive stylesheet
+    Then OWL hooks, whitelist-checked cached templates, FormRenderer compilation, keyed t-key reuse, effect-driven state and compact/medium/wide responsive rules are implemented
+
+  Scenario: The client view stack renders structural markup from QWeb templates
+    Given the webclient source tree and the unified verification script
+    When I inspect the search, list, kanban, graph, map and menu view templates and runtime
+    Then facets, list rows, kanban cards, graph bars, map shapes and recursive menu entries render from QWeb templates with descriptor buttons and DOM patching

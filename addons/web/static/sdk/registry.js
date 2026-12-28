@@ -94,6 +94,8 @@
     actions: Registry.category("actions"),
     actionHandlers: Registry.category("actionHandlers"),
     error_handlers: Registry.category("error_handlers"),
+    error_notifications: Registry.category("error_notifications"),
+    error_dialogs: Registry.category("error_dialogs"),
     systray: Registry.category("systray"),
     user_menuitems: Registry.category("user_menuitems"),
     services: Registry.category("services"),

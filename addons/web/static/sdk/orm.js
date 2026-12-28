@@ -60,6 +60,12 @@
       for (const key of bucket.values()) sdk.Reactive.trigger(key);
   }
 
+  /** Registry or template changes clear derived caches such as label maps. */
+  function invalidateDerivedCaches() {
+    invalidateAllLabels();
+    return true;
+  }
+
   /** Active-record style proxy with dirty tracking and onchange hooks. */
   class RecordProxy {
     constructor(model, data, client, fields) {
@@ -207,7 +213,7 @@
     }
   }
 
-  /** Batch name_get cache for relational fields and list display values. */
+  /** Batch display_name cache (web_read) for relational fields and list display values. */
   class DisplayNames {
     constructor(client) {
       this.client = client || null;
@@ -249,14 +255,18 @@
       if (!unique.length || !this.client) return this;
       const missing = unique.filter((id) => this.get(model, id) === null);
       if (!missing.length) return this;
-      const result = await this.client.callKw(model, "name_get", [missing]);
+      const result = await this.client.callKw(model, "web_read",
+        [missing, { fields: { display_name: {} } }],
+        { specification: { fields: { display_name: {} } } });
       const rows = Array.isArray(result) ? result
         : (result && Array.isArray(result.records) ? result.records : []);
       let bucket = this.cache.get(model);
       if (!bucket) { bucket = new Map(); this.cache.set(model, bucket); }
       for (const row of rows) {
         const id = Array.isArray(row) ? Number(row[0]) : Number(row.id);
-        const name = Array.isArray(row) ? row[1] : (row.display_name || row.name);
+        const name = Array.isArray(row) ? row[1]
+          : (row.display_name !== undefined && row.display_name !== null
+            ? row.display_name : (row.name !== undefined ? row.name : "#" + id));
         if (Number.isSafeInteger(id) && id > 0) bucket.set(id, String(name == null ? "#" + id : name));
       }
       for (const id of missing) if (!bucket.has(id)) bucket.set(id, "#" + id);
@@ -283,6 +293,158 @@
     }
   }
 
+  function normalizeSaved(result) {
+    if (Array.isArray(result)) return result;
+    if (result && typeof result === "object") return [result];
+    return [];
+  }
+
+  function normalizePairs(result) {
+    const rows = Array.isArray(result) ? result
+      : (result && Array.isArray(result.records) ? result.records : []);
+    const pairs = [];
+    for (const row of rows) {
+      if (Array.isArray(row)) {
+        pairs.push([Number(row[0]), String(row[1] == null ? "#" + row[0] : row[1])]);
+      } else if (row && typeof row === "object") {
+        const id = Number(row.id != null ? row.id : row[0]);
+        const label = row.display_name != null ? row.display_name
+          : (row.name != null ? row.name : "#" + id);
+        if (Number.isSafeInteger(id) && id > 0) pairs.push([id, String(label)]);
+      }
+    }
+    return pairs;
+  }
+
+  /** JWC-ORM-001/002: typed ORM surface over call_kw with merged context. */
+  class ORMManager {
+    constructor(client, options) {
+      const opts = options || {};
+      this.client = client;
+      this.context = opts.context || (() => ({}));
+    }
+
+    _context(kwargs) {
+      const base = typeof this.context === "function" ? (this.context() || {}) : (this.context || {});
+      const extra = kwargs && kwargs.context && typeof kwargs.context === "object" ? kwargs.context : {};
+      return Object.assign({}, base, extra);
+    }
+
+    call(model, method, args, kwargs) {
+      const kw = Object.assign({}, kwargs || {});
+      kw.context = this._context(kwargs);
+      const callArgs = Array.isArray(args) ? args : (args === undefined ? [] : [args]);
+      if (this.client && typeof this.client.callKw === "function")
+        return this.client.callKw(model, method, callArgs, kw);
+      if (this.client && typeof this.client.request === "function") {
+        return this.client.request(
+          "/web/dataset/call_kw/" + encodeURIComponent(String(model || "")) + "/"
+            + encodeURIComponent(String(method || "")),
+          { model: model, method: method, args: callArgs, kwargs: kw, uid: this.client.uid }, "POST");
+      }
+      return Promise.reject(new Error("ORM requires an RPC client"));
+    }
+
+    create(model, records) {
+      return this.call(model, "create", [records], {});
+    }
+
+    read(model, ids, fields) {
+      const list = Array.isArray(ids) ? ids : (ids == null ? [] : [ids]);
+      if (!list.length) return Promise.resolve([]);
+      return this.call(model, "read", [list, Array.isArray(fields) ? fields : []], {});
+    }
+
+    write(model, ids, data) {
+      const list = Array.isArray(ids) ? ids : (ids == null ? [] : [ids]);
+      if (!list.length) return Promise.resolve(true);
+      return this.call(model, "write", [list, data || {}], {});
+    }
+
+    unlink(model, ids) {
+      const list = Array.isArray(ids) ? ids : (ids == null ? [] : [ids]);
+      if (!list.length) return Promise.resolve(true);
+      return this.call(model, "unlink", [list], {});
+    }
+
+    webUnlink(model, ids) {
+      const list = Array.isArray(ids) ? ids : (ids == null ? [] : [ids]);
+      if (!list.length) return Promise.resolve(true);
+      return this.call(model, "web_unlink", [list], {});
+    }
+
+    webSave(model, ids, data, spec) {
+      const specification = spec && typeof spec === "object" ? spec : {};
+      const list = Array.isArray(ids) ? ids : (ids == null ? [] : [ids]);
+      const payload = Object.assign({}, data || {});
+      if (list.length && list[0] != null) payload.id = list[0];
+      return this.call(model, "web_save", [[payload], specification], { specification: specification })
+        .then(normalizeSaved);
+    }
+
+    webSaveMulti(model, ids, dataList, spec) {
+      const specification = spec && typeof spec === "object" ? spec : {};
+      const list = Array.isArray(ids) ? ids : (ids == null ? [] : [ids]);
+      const payloads = (Array.isArray(dataList) ? dataList : []).map((data, index) => {
+        const row = Object.assign({}, data || {});
+        if (list[index] != null) row.id = list[index];
+        return row;
+      });
+      return this.call(model, "web_save", [payloads, specification], { specification: specification })
+        .then(normalizeSaved);
+    }
+
+    webRead(model, ids, spec) {
+      const list = Array.isArray(ids) ? ids : (ids == null ? [] : [ids]);
+      if (!list.length) return Promise.resolve([]);
+      const specification = spec && typeof spec === "object" ? spec : {};
+      return this.call(model, "web_read", [list, specification], { specification: specification })
+        .then((result) => Array.isArray(result) ? result : []);
+    }
+
+    webSearchRead(model, domain, kwargs) {
+      const kw = Object.assign({}, kwargs || {});
+      return this.call(model, "web_search_read", [Array.isArray(domain) ? domain : []], kw)
+        .then((result) => {
+          if (Array.isArray(result)) return { records: result, length: result.length };
+          const records = result && Array.isArray(result.records) ? result.records : [];
+          const length = result && result.length !== undefined ? Number(result.length) : records.length;
+          return { records: records, length: Number.isFinite(length) ? length : records.length };
+        });
+    }
+
+    webReadGroup(model, domain, groupby, aggregates, kwargs) {
+      const groupList = Array.isArray(groupby) ? groupby : (groupby == null ? [] : [groupby]);
+      const aggList = Array.isArray(aggregates) ? aggregates : (aggregates == null ? [] : [aggregates]);
+      return this.call(model, "web_read_group",
+        [Array.isArray(domain) ? domain : [], groupList, aggList], kwargs || {})
+        .then((result) => {
+          const groups = result && Array.isArray(result.groups) ? result.groups
+            : (Array.isArray(result) ? result : []);
+          const length = result && result.length !== undefined ? Number(result.length) : groups.length;
+          return { groups: groups, length: Number.isFinite(length) ? length : groups.length };
+        });
+    }
+
+    nameCreate(model, name) {
+      return this.call(model, "name_create", [name], {}).then((result) => {
+        if (Array.isArray(result)) return [Number(result[0]), String(result[1] == null ? "" : result[1])];
+        if (result && typeof result === "object")
+          return [Number(result.id), String(result.display_name != null ? result.display_name : result.name)];
+        return [Number(result), String(name)];
+      });
+    }
+
+    nameSearch(model, name, domain, operator, limit) {
+      const max = limit === undefined || limit === null ? 100 : limit;
+      return this.call(model, "name_search",
+        [name == null ? "" : String(name), Array.isArray(domain) ? domain : [], max, operator || "ilike"], {})
+        .then(normalizePairs);
+    }
+  }
+
+  sdk.ORMManager = ORMManager;
   sdk.DisplayNames = DisplayNames;
+  sdk.invalidateDerivedCaches = invalidateDerivedCaches;
   sdk.RecordProxy = RecordProxy;
 })();

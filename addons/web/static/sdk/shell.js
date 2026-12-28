@@ -16,15 +16,52 @@
       .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
 
-  /** Minimal dependency-injection service bus with lazy singleton construction. */
+  function isThenable(value) {
+    return Boolean(value) && typeof value.then === "function";
+  }
+
+  /** Dependency-ordered async service container with lazy singleton fallback. */
   class ServiceContainer {
-    constructor() { this.definitions = new Map(); this.instances = new Map(); }
+    constructor(options) {
+      const opts = options || {};
+      this.definitions = new Map();
+      this.instances = new Map();
+      this.env = null;
+      this.resource = new ServicesResource();
+      this._starting = false;
+      this._startedDefs = new Map();
+      this._registry = opts.registry || null;
+      if (this._registry && typeof this._registry.addEventListener === "function") {
+        this._registry.addEventListener("UPDATE", () => this._ingestRegistry());
+        this._ingestRegistry();
+      }
+    }
+
+    _ingestRegistry() {
+      if (!this._registry || typeof this._registry.getEntries !== "function") return;
+      for (const entry of this._registry.getEntries()) {
+        const name = entry[0], value = entry[1];
+        const current = this.definitions.get(name);
+        if (!current || current.factory !== value) this.register(name, value);
+      }
+    }
 
     register(name, factory, options) {
       checkName(name, "service name");
-      if (typeof factory !== "function") throw new Error("service factory must be a function");
+      const valid = typeof factory === "function"
+        || (factory && typeof factory === "object" && typeof factory.start === "function");
+      if (!valid) throw new Error("service factory must be a function");
       const opts = options || {};
-      this.definitions.set(name, { factory: factory, singleton: opts.singleton !== false });
+      const rawDeps = Array.isArray(opts.dependencies) ? opts.dependencies
+        : (factory && Array.isArray(factory.dependencies) ? factory.dependencies : []);
+      const dependencies = [];
+      for (const dep of rawDeps) {
+        checkName(dep, "service dependency");
+        dependencies.push(dep);
+      }
+      this.definitions.set(name, {
+        factory: factory, singleton: opts.singleton !== false, dependencies: dependencies
+      });
       this.instances.delete(name);
       return this;
     }
@@ -32,11 +69,20 @@
     has(name) { return this.definitions.has(name); }
     names() { return Array.from(this.definitions.keys()); }
 
+    add(PluginClass) { return this.resource.add(PluginClass); }
+    hasPlugin(id) { return this.resource.has(id); }
+    pluginClass(id) { return this.resource.get(id); }
+    pluginClasses() { return this.resource.plugins(); }
+
     get(name) {
       checkName(name, "service name");
       const def = this.definitions.get(name);
       if (!def) throw new Error("unknown service: " + name);
       if (def.singleton && this.instances.has(name)) return this.instances.get(name);
+      if (this.env && this.env.services
+          && Object.prototype.hasOwnProperty.call(this.env.services, name))
+        return this.env.services[name];
+      if (typeof def.factory !== "function") throw new Error("service is not started: " + name);
       const instance = def.factory(this);
       if (def.singleton) this.instances.set(name, instance);
       return instance;
@@ -44,10 +90,100 @@
 
     unregister(name) {
       this.definitions.delete(name);
+      this._startedDefs.delete(name);
+      if (this.env && this.env.services) delete this.env.services[name];
       return this.instances.delete(name);
     }
 
-    clear() { this.definitions.clear(); this.instances.clear(); }
+    clear() {
+      this.definitions.clear();
+      this.instances.clear();
+      this._startedDefs.clear();
+    }
+
+    _dependenciesOf(name) {
+      const def = this.definitions.get(name);
+      return def && def.dependencies ? def.dependencies : [];
+    }
+
+    _commitService(name, def, env, value) {
+      this.instances.set(name, value);
+      env.services[name] = value;
+      this._startedDefs.set(name, def);
+    }
+
+    _invokeService(name, env) {
+      const def = this.definitions.get(name);
+      const deps = {};
+      for (const dep of def.dependencies) deps[dep] = env.services[dep];
+      const factory = def.factory;
+      const result = typeof factory === "function" ? factory(env, deps) : factory.start(env, deps);
+      if (isThenable(result))
+        return result.then((value) => {
+          this._commitService(name, def, env, value);
+          return value;
+        });
+      this._commitService(name, def, env, result);
+      return result;
+    }
+
+    start(env) {
+      const target = env || {};
+      if (!target.services || typeof target.services !== "object")
+        target.services = Object.create(null);
+      this.env = target;
+      this._starting = true;
+      const run = () => {
+        let guard = 0;
+        while (true) {
+          if (++guard > 10000) throw new Error("service startup did not converge");
+          const pending = [];
+          for (const [name, def] of this.definitions.entries()) {
+            const committed = this._startedDefs.get(name) === def
+              && Object.prototype.hasOwnProperty.call(target.services, name);
+            if (!committed) pending.push(name);
+          }
+          if (!pending.length) break;
+          const ready = pending.filter((name) => this._dependenciesOf(name)
+            .every((dep) => Object.prototype.hasOwnProperty.call(target.services, dep)));
+          if (!ready.length) {
+            const details = pending.map((name) => {
+              const missing = this._dependenciesOf(name).filter((dep) =>
+                !Object.prototype.hasOwnProperty.call(target.services, dep));
+              return name + " (missing: "
+                + (missing.length ? missing.join(", ") : "cyclic dependency") + ")";
+            });
+            throw new Error("cannot start services: " + details.join("; "));
+          }
+          const asyncValues = [];
+          for (const name of ready) {
+            const value = this._invokeService(name, target);
+            if (isThenable(value)) asyncValues.push(value);
+          }
+          if (asyncValues.length) {
+            return Promise.all(asyncValues).then(() => {
+              if (!this._starting) return target.services;
+              return run();
+            });
+          }
+        }
+        return target.services;
+      };
+      let result;
+      try {
+        result = run();
+      } catch (error) {
+        this._starting = false;
+        return Promise.reject(error);
+      }
+      if (isThenable(result)) {
+        return result.then(
+          (value) => { this._starting = false; return value; },
+          (error) => { this._starting = false; throw error; });
+      }
+      this._starting = false;
+      return Promise.resolve(result);
+    }
   }
 
   /** Progressive shell surfaces where addons contribute ordered fragments. */
@@ -112,14 +248,561 @@
     }
   };
 
+  /** JWC-DATA-003: error dialog classes keyed by Odoo exception names. */
+  class WarningDialog {
+    constructor(error, descriptor) {
+      this.name = "WarningDialog";
+      this.error = error || null;
+      this.descriptor = descriptor || {};
+      this.title = this.descriptor.title || "Warning";
+      this.message = (error && error.message) || this.descriptor.message || "";
+    }
+  }
+  class RedirectWarningDialog extends WarningDialog {
+    constructor(error, descriptor) {
+      super(error, descriptor);
+      this.name = "RedirectWarningDialog";
+      this.title = (descriptor && descriptor.title) || "Redirect Warning";
+      this.action = descriptor && descriptor.action ? descriptor.action : null;
+    }
+  }
+  class UnlinkBlockedErrorDialog extends WarningDialog {
+    constructor(error, descriptor) {
+      super(error, descriptor);
+      this.name = "UnlinkBlockedErrorDialog";
+      this.title = (descriptor && descriptor.title) || "Unlink Blocked";
+    }
+  }
+  const ErrorDialogs = {
+    ErrorDialog: WarningDialog,
+    WarningDialog: WarningDialog,
+    RedirectWarningDialog: RedirectWarningDialog,
+    UnlinkBlockedErrorDialog: UnlinkBlockedErrorDialog
+  };
+
+  function errorTitle(name) {
+    const text = String(name || "").split(".").pop().replace(/Exception$/, "");
+    return text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").trim() || "Error";
+  }
+
+  const SESSION_EXPIRED = {
+    title: "Session Expired",
+    message: "Your session has expired. Please reload the page.",
+    type: "warning",
+    sticky: true,
+    buttons: [{ text: "Reload", action: "reload" }]
+  };
+  const REQUEST_TIMEOUT = {
+    title: "Request Timeout",
+    message: "The server did not respond in time. Please try again.",
+    type: "warning",
+    sticky: true
+  };
+
+  /**
+   * OWS WCR-EXT-001/002 + JWC-DATA-003 error dispatcher: runs error_handlers in
+   * ascending sequence order and maps Odoo exceptions to notifications/dialogs.
+   */
+  class ErrorDispatcher {
+    constructor(options) {
+      this.options = options || {};
+      this.registerBuiltins();
+    }
+
+    registerBuiltins() {
+      const cats = sdk.registry;
+      if (!cats) return this;
+      const handlers = cats.category("error_handlers");
+      const add = (key, fn, sequence) => {
+        if (!handlers.contains(key)) handlers.add(key, fn, { sequence: sequence });
+      };
+      add("swallowAllVisitor", () => false, 0);
+      add("rpcErrorHandler", (error, context) => {
+        const dispatcher = context && context.dispatcher;
+        return dispatcher ? dispatcher._handleRpc(error, context) : false;
+      }, 97);
+      add("requestEntityTooLarge", (error, context) => {
+        const tooLarge = error && (error.status === 413 || error.code === 413
+          || /request entity too large/i.test(String(error.message || "")));
+        if (!tooLarge) return false;
+        if (context && typeof context.notify === "function")
+          context.notify({ title: "File Too Large", message: "The uploaded file is too large.",
+            type: "danger", sticky: true });
+        return true;
+      }, 99);
+      add("defaultHandler", (error, context) => {
+        if (context && typeof context.notify === "function") {
+          context.notify({
+            title: error && error.exceptionName ? errorTitle(error.exceptionName) : "Error",
+            message: error && error.message ? String(error.message) : String(error),
+            type: "danger",
+            sticky: false
+          });
+        }
+        return true;
+      }, 100);
+
+      const notifications = cats.category("error_notifications");
+      if (!notifications.contains("odoo.http.session.SessionExpiredException"))
+        notifications.add("odoo.http.session.SessionExpiredException", SESSION_EXPIRED);
+      if (!notifications.contains("werkzeug.exceptions.Forbidden"))
+        notifications.add("werkzeug.exceptions.Forbidden", SESSION_EXPIRED);
+
+      const dialogs = cats.category("error_dialogs");
+      const specs = {
+        AccessDenied: { title: "Access Denied", dialog: ErrorDialogs.WarningDialog },
+        AccessError: { title: "Access Error", dialog: ErrorDialogs.WarningDialog },
+        MissingError: { title: "Missing Record", dialog: ErrorDialogs.WarningDialog },
+        UserError: { title: "User Error", dialog: ErrorDialogs.WarningDialog },
+        ValidationError: { title: "Validation Error", dialog: ErrorDialogs.WarningDialog },
+        MissingActionError: { title: "Missing Action", dialog: ErrorDialogs.WarningDialog },
+        ServerActionWithWarningsError: { title: "Warnings", dialog: ErrorDialogs.WarningDialog },
+        RedirectWarning: { title: "Redirect Warning", dialog: ErrorDialogs.RedirectWarningDialog },
+        UnlinkBlockedError: { title: "Unlink Blocked", dialog: ErrorDialogs.UnlinkBlockedErrorDialog },
+        SessionExpiredException: { title: "Session Expired", dialog: ErrorDialogs.WarningDialog },
+        RequestTimeout: { title: "Request Timeout", dialog: ErrorDialogs.WarningDialog }
+      };
+      for (const key of Object.keys(specs)) {
+        if (dialogs.contains(key)) continue;
+        const spec = specs[key];
+        dialogs.add(key, { name: key, title: spec.title, dialog: spec.dialog });
+      }
+      return this;
+    }
+
+    _descriptorFor(error) {
+      const notifications = sdk.registry ? sdk.registry.category("error_notifications") : null;
+      const candidates = [
+        error && error.exceptionName, error && error.subType,
+        error && error.name, error && error.code != null ? String(error.code) : null
+      ];
+      if (notifications)
+        for (const key of candidates) {
+          if (!key || !notifications.contains(key)) continue;
+          const raw = notifications.get(key);
+          const value = typeof raw === "function" ? raw(error) : raw;
+          if (value && typeof value === "object") return Object.assign({}, value);
+        }
+      if (error && (error.code === 504 || error.status === 504)) return Object.assign({}, REQUEST_TIMEOUT);
+      const exceptionName = error && error.exceptionName ? String(error.exceptionName) : "";
+      const short = exceptionName.split(".").pop();
+      if (short === "SessionExpiredException" || exceptionName === "werkzeug.exceptions.Forbidden")
+        return Object.assign({}, SESSION_EXPIRED);
+      return null;
+    }
+
+    dialogFor(error) {
+      const dialogs = sdk.registry ? sdk.registry.category("error_dialogs") : null;
+      if (!dialogs || !error) return null;
+      const candidates = [error.exceptionName, error.subType, error.name];
+      for (const candidate of candidates) {
+        if (!candidate) continue;
+        const full = String(candidate);
+        const short = full.split(".").pop();
+        for (const key of [full, short]) {
+          if (dialogs.contains(key)) return dialogs.get(key);
+        }
+      }
+      return null;
+    }
+
+    _handleRpc(error, context) {
+      if (!error || (error.name !== "RPC_ERROR" && !error.exceptionName && error.status === undefined))
+        return false;
+      const notifications = sdk.registry ? sdk.registry.category("error_notifications") : null;
+      let explicit = null;
+      if (notifications) {
+        for (const key of [error.exceptionName, error.subType, error.code != null ? String(error.code) : null]) {
+          if (!key || !notifications.contains(key)) continue;
+          const raw = notifications.get(key);
+          explicit = typeof raw === "function" ? raw(error) : raw;
+          if (explicit) break;
+        }
+      }
+      if (explicit) {
+        context.notify(Object.assign({}, explicit));
+        return true;
+      }
+      const dialog = this.dialogFor(error);
+      if (dialog) {
+        context.openDialog(dialog, error);
+        return true;
+      }
+      const descriptor = this._descriptorFor(error);
+      if (descriptor) {
+        context.notify(descriptor);
+        return true;
+      }
+      return false;
+    }
+
+    handle(error, context) {
+      const source = context && typeof context === "object" ? context : {};
+      const handlers = sdk.registry ? sdk.registry.category("error_handlers") : null;
+      const ctx = Object.assign({}, source, {
+        dispatcher: this,
+        notify: (descriptor) => {
+          const target = typeof source.notify === "function" ? source.notify : this.options.notify;
+          if (typeof target === "function") target(descriptor, error);
+        },
+        openDialog: (entry, err) => {
+          const target = typeof source.openDialog === "function" ? source.openDialog : this.options.openDialog;
+          if (typeof target === "function") target(entry, err || error);
+        },
+        reload: () => {
+          const target = typeof source.reload === "function" ? source.reload : this.options.reload;
+          if (typeof target === "function") target();
+        }
+      });
+      if (!handlers) return false;
+      for (const entry of handlers.getEntries()) {
+        const fn = entry[1];
+        if (typeof fn !== "function") continue;
+        let handled = false;
+        try { handled = fn(error, ctx) === true; }
+        catch (e) { handled = false; }
+        if (handled) return true;
+      }
+      return false;
+    }
+  }
+
+  /** OWL 3 Resource<Plugin> compatible service resource: registers plugin classes. */
+  class ServicesResource {
+    constructor() { this.items = new Map(); }
+
+    add(PluginClass) {
+      if (typeof PluginClass !== "function")
+        throw new Error("services.add requires a Plugin subclass");
+      const id = PluginClass.id || PluginClass.name;
+      checkName(id, "plugin id");
+      this.items.set(id, PluginClass);
+      return { __resourceItem: true, id: id, pluginClass: PluginClass };
+    }
+
+    has(id) { return this.items.has(id); }
+    get(id) { return this.items.get(id) || null; }
+
+    plugins() {
+      return Array.from(this.items.values()).sort((a, b) =>
+        (Number(a.sequence) || 50) - (Number(b.sequence) || 50));
+    }
+  }
+
+  /** Base service plugin: static id/sequence, setup() and optional scoped(). */
+  class Plugin {
+    constructor(env, config) {
+      this.env = env || {};
+      this.config = config || {};
+    }
+    setup() {}
+    static scoped(plugin, scope) { return plugin; }
+    static get id() { return null; }
+    static get sequence() { return 50; }
+  }
+
+  /** Starts service plugins once each, in ascending sequence order. */
+  class PluginManager {
+    constructor(env, config) {
+      this.env = env || {};
+      this.config = config || {};
+      this.plugins = [];
+      this.ready = Promise.resolve(this.plugins);
+    }
+
+    getPluginById(id) {
+      return this.plugins.find((plugin) =>
+        plugin.id === id || (plugin.constructor && plugin.constructor.id === id)) || undefined;
+    }
+
+    getPlugin(Ctor) {
+      return this.plugins.find((plugin) => plugin instanceof Ctor) || undefined;
+    }
+
+    startPlugin(Ctor) {
+      if (typeof Ctor !== "function") throw new Error("invalid plugin class");
+      const existing = this.getPlugin(Ctor);
+      if (existing) return existing;
+      const plugin = new Ctor(this.env, this.config);
+      this.plugins.push(plugin);
+      let result;
+      try {
+        result = typeof plugin.setup === "function" ? plugin.setup() : undefined;
+      } catch (error) {
+        this.plugins = this.plugins.filter((entry) => entry !== plugin);
+        throw error;
+      }
+      if (isThenable(result))
+        return result.then(() => plugin, (error) => {
+          this.plugins = this.plugins.filter((entry) => entry !== plugin);
+          throw error;
+        });
+      return plugin;
+    }
+
+    startPlugins(list) {
+      const sorted = (list || []).slice().sort((a, b) =>
+        (Number(a.sequence) || 50) - (Number(b.sequence) || 50));
+      const pending = [];
+      for (const Ctor of sorted) {
+        const value = this.startPlugin(Ctor);
+        if (isThenable(value)) pending.push(value);
+      }
+      this.ready = pending.length
+        ? Promise.all(pending).then(() => this.plugins)
+        : Promise.resolve(this.plugins);
+      return this.ready;
+    }
+  }
+
+  /** JWC-SERVICE-003 notification service plugin: close handles and dedup. */
+  class NotificationPlugin extends Plugin {
+    static get id() { return "notification"; }
+    static get sequence() { return 60; }
+
+    constructor(env, config) {
+      super(env, config);
+      this.items = [];
+      this._seq = 1;
+      this._listeners = new Set();
+      this.host = (config && config.host) || (config && config.notificationHost) || null;
+    }
+
+    onChange(listener) {
+      if (typeof listener !== "function") return () => {};
+      this._listeners.add(listener);
+      return () => this._listeners.delete(listener);
+    }
+
+    _emit(event) {
+      for (const listener of Array.from(this._listeners)) {
+        try { listener(event, this); } catch (e) { /* listener failure is isolated */ }
+      }
+      const bus = this.env && this.env.bus;
+      if (bus && typeof bus.emit === "function") bus.emit("notification:" + event.kind, event);
+    }
+
+    _close(entry, reason) {
+      const index = this.items.indexOf(entry);
+      if (index < 0) return false;
+      this.items.splice(index, 1);
+      if (entry.timer) {
+        if (this.env && typeof this.env.clearTimeout === "function") this.env.clearTimeout(entry.timer);
+        else if (typeof clearTimeout === "function") clearTimeout(entry.timer);
+        entry.timer = null;
+      }
+      entry.closed = true;
+      try {
+        if (typeof entry.options.onClose === "function") entry.options.onClose(entry);
+      } catch (e) { /* close callbacks must not break the stack */ }
+      if (this.host && typeof this.host.remove === "function") {
+        try { this.host.remove(entry); } catch (e) { /* renderer failure is isolated */ }
+      }
+      this._emit({ kind: "close", entry: entry, reason: reason || "manual" });
+      return true;
+    }
+
+    add(message, options) {
+      const opts = Object.assign({}, options || {});
+      const allowed = ["warning", "danger", "success", "info"];
+      const type = allowed.includes(opts.type) ? opts.type : "info";
+      const text = String(message == null ? "" : message);
+      const last = this.items[this.items.length - 1];
+      if (last && last.message === text && last.type === type && !last.closed)
+        this._close(last, "dedupe");
+      const entry = {
+        id: this._seq++, message: text, type: type, title: opts.title || "",
+        sticky: Boolean(opts.sticky),
+        buttons: Array.isArray(opts.buttons) ? opts.buttons.slice() : [],
+        autocloseDelay: Number.isFinite(opts.autocloseDelay) ? opts.autocloseDelay : 0,
+        options: opts, closed: false, timer: null
+      };
+      this.items.push(entry);
+      const close = () => this._close(entry, "manual");
+      entry.close = close;
+      if (entry.autocloseDelay > 0) {
+        const schedule = (this.env && typeof this.env.setTimeout === "function")
+          ? this.env.setTimeout : (typeof setTimeout === "function" ? setTimeout : null);
+        if (schedule) entry.timer = schedule(() => close(), entry.autocloseDelay);
+      }
+      if (this.host && typeof this.host.add === "function") {
+        try { this.host.add(entry); } catch (e) { /* renderer failure is isolated */ }
+      }
+      this._emit({ kind: "add", entry: entry });
+      return close;
+    }
+
+    clear() {
+      for (const entry of this.items.slice()) this._close(entry, "clear");
+      return this;
+    }
+  }
+
+  /** JWC-SERVICE-003 dialog service plugin with a LIFO stack and overlay hooks. */
+  class DialogPlugin extends Plugin {
+    static get id() { return "dialog"; }
+    static get sequence() { return 65; }
+
+    constructor(env, config) {
+      super(env, config);
+      this.stack = [];
+      this._seq = 1;
+      this.overlay = (config && config.overlay) || (env && env.overlay) || null;
+    }
+
+    get active() { return this.stack.length ? this.stack[this.stack.length - 1] : null; }
+
+    _overlay() {
+      if (this.overlay) return this.overlay;
+      const manager = this.env && this.env.plugins;
+      if (manager && typeof manager.getPluginById === "function") {
+        const overlay = manager.getPluginById("overlay");
+        if (overlay) return overlay;
+      }
+      return null;
+    }
+
+    _activate(entry) {
+      entry.state = "active";
+      if (entry.instance && typeof entry.instance.activate === "function")
+        entry.instance.activate();
+      const overlay = this._overlay();
+      if (overlay && typeof overlay.add === "function") overlay.add(entry);
+    }
+
+    _deactivate(entry) {
+      if (entry.state !== "active") return;
+      entry.state = "inactive";
+      if (entry.instance && typeof entry.instance.deactivate === "function")
+        entry.instance.deactivate();
+    }
+
+    add(dialogClass, props, options) {
+      if (typeof dialogClass !== "function") throw new Error("dialog.add requires a dialog class");
+      const opts = Object.assign({}, options || {});
+      const env = (opts.scope && opts.scope.env) || this.env || {};
+      const instance = new dialogClass(env, Object.assign({}, props || {}), opts);
+      const entry = {
+        id: this._seq++, dialogClass: dialogClass, props: Object.assign({}, props || {}),
+        options: opts, instance: instance, state: "inactive"
+      };
+      const previous = this.active;
+      if (previous) this._deactivate(previous);
+      this.stack.push(entry);
+      this._activate(entry);
+      const remove = (reason) => {
+        const index = this.stack.indexOf(entry);
+        if (index < 0) return false;
+        this.stack.splice(index, 1);
+        this._deactivate(entry);
+        const overlay = this._overlay();
+        if (overlay && typeof overlay.remove === "function") overlay.remove(entry);
+        if (entry.state !== "closed") {
+          entry.state = "closed";
+          if (entry.instance && typeof entry.instance.close === "function") entry.instance.close();
+        }
+        try {
+          if (typeof opts.onClose === "function") opts.onClose(entry, reason || "close");
+        } catch (e) { /* close callbacks must not break the stack */ }
+        const next = this.active;
+        if (next && next.state === "inactive") this._activate(next);
+        return true;
+      };
+      entry.remove = remove;
+      return remove;
+    }
+
+    closeTop(reason) {
+      const top = this.active;
+      return top ? top.remove(reason) : false;
+    }
+
+    clear() {
+      while (this.active) this.active.remove("clear");
+      return this;
+    }
+  }
+
+  /** Base overlay plugin; the runtime provides the DOM presentation layer. */
+  class OverlayPlugin extends Plugin {
+    static get id() { return "overlay"; }
+    static get sequence() { return 2; }
+    constructor(env, config) {
+      super(env, config);
+      this.entries = [];
+    }
+    add(entry) { this.entries.push(entry); return this; }
+    remove(entry) {
+      const index = this.entries.indexOf(entry);
+      if (index >= 0) this.entries.splice(index, 1);
+      return this;
+    }
+  }
+
+  /** JWC-SERVICE-002 one stable global event bus exposed as GlobalBusPlugin.bus. */
+  class GlobalBusPlugin extends Plugin {
+    static get id() { return "bus"; }
+    static get sequence() { return 1; }
+    setup() {
+      const configured = this.config ? this.config.bus : undefined;
+      if (configured !== undefined && !(configured instanceof sdk.EventBus))
+        throw new Error("invalid config: bus");
+      this.bus = configured || GlobalBusPlugin.bus;
+      if (this.env) this.env.bus = this.bus;
+    }
+  }
+  GlobalBusPlugin.bus = new sdk.EventBus();
+
+  /** JWC-SERVICE-002 bridge assigning env.bus = GlobalBusPlugin.bus at sequence 1. */
+  class EnvBusBridgePlugin extends Plugin {
+    static get id() { return "env_bus"; }
+    static get sequence() { return 1; }
+    setup() {
+      if (this.env) this.env.bus = GlobalBusPlugin.bus;
+    }
+  }
+
+  /** Config validator helper matching the useConfig(name, instanceOf(C).optional()) shape. */
+  function instanceOf(Ctor) {
+    const spec = { instanceOf: Ctor, optionalFlag: false };
+    spec.optional = function (defaultValue) {
+      spec.optionalFlag = true;
+      if (arguments.length > 0) spec.default = defaultValue;
+      return spec;
+    };
+    return spec;
+  }
+
   sdk.Shell = {
     ServiceContainer: ServiceContainer,
+    ServicesResource: ServicesResource,
+    Plugin: Plugin,
+    PluginManager: PluginManager,
+    GlobalBusPlugin: GlobalBusPlugin,
+    EnvBusBridgePlugin: EnvBusBridgePlugin,
+    NotificationPlugin: NotificationPlugin,
+    DialogPlugin: DialogPlugin,
+    OverlayPlugin: OverlayPlugin,
     ShellRegistry: ShellRegistry,
     Skeleton: Skeleton,
     EmptyState: EmptyState,
+    ErrorDispatcher: ErrorDispatcher,
+    ErrorDialogs: ErrorDialogs,
     SURFACES: SURFACES,
     escapeHtml: escapeHtml
   };
+  sdk.ServicesResource = ServicesResource;
+  sdk.Plugin = Plugin;
+  sdk.PluginManager = PluginManager;
+  sdk.GlobalBusPlugin = GlobalBusPlugin;
+  sdk.EnvBusBridgePlugin = EnvBusBridgePlugin;
+  sdk.NotificationPlugin = NotificationPlugin;
+  sdk.DialogPlugin = DialogPlugin;
+  sdk.OverlayPlugin = OverlayPlugin;
+  sdk.instanceOf = instanceOf;
+  sdk.globalBus = GlobalBusPlugin.bus;
+  sdk.ErrorDispatcher = ErrorDispatcher;
+  sdk.ErrorDialogs = ErrorDialogs;
   sdk.services = new ServiceContainer();
   sdk.shell = new ShellRegistry();
 })();

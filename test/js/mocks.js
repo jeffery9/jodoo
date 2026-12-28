@@ -39,8 +39,35 @@ function mockBackend(overrides) {
     { id: 1, name: "Task A", state: "todo" },
     { id: 2, name: "Task B", state: "done" }
   ];
-  return Object.assign({
+  const webMenus = {
+    root: {
+      id: "root", name: "root", children: [1], appID: false, xmlid: "",
+      actionID: false, actionModel: false, actionPath: false,
+      webIcon: "", webIconData: "", webIconDataMimetype: "", backgroundImage: ""
+    },
+    1: {
+      id: 1, name: "Todo", children: [], appID: 1, xmlid: "todo.menu_todo",
+      actionID: 10, actionModel: "ir.actions.act_window", actionPath: false,
+      webIcon: "", webIconData: "/web/static/img/default_icon_app.png",
+      webIconDataMimetype: "image/png"
+    }
+  };
+  const base = Object.assign({
     "/web/session": { uid: 1, generation: 3, context: { lang: "en_US" } },
+    "/web/session/get_session_info": {
+      uid: 1, generation: 3, context: { lang: "en_US" }, user_context: { lang: "en_US" },
+      db: "jodoo", is_system: true, is_admin: true, is_public: false, is_internal_user: true,
+      name: "Administrator", username: "admin", partner_id: null,
+      active_ids_limit: 20000, max_file_upload_size: 134217728, home_action_id: null,
+      view_info: { list: { multi_record: true }, form: { multi_record: false } },
+      groups: { "base.group_user": true, "base.group_system": true },
+      currencies: {}, user_settings: {}, bundle_params: { lang: "en_US" },
+      server_version: "1.0", server_version_info: [1, 0, 0, "final", 0], server_serie: "1.0",
+      user_companies: { current_company: 1, allowed_companies: { 1: { name: "Acme" } } }
+    },
+    "/web/webclient/version_info": {
+      server_version: "1.0", server_version_info: [1, 0, 0, "final", 0], server_serie: "1.0"
+    },
     "/web/bootstrap": {
       menus: {
         root: { children: [1] },
@@ -61,8 +88,28 @@ function mockBackend(overrides) {
       value: entry.body.field_name === "name" ? { state: "done" } : {},
       warning: entry.body.field_name === "name" ? { title: "Changed", message: "State updated" } : null
     }, generation: 3 }),
-    "/web/dataset/call_kw": { result: true, generation: 3 }
+    "/web/dataset/call_kw": (entry) => {
+      const body = entry.body || {};
+      if (body.method === "onchange") {
+        const fieldName = body.args && Array.isArray(body.args[1]) ? body.args[1][0] : "";
+        return { result: {
+          value: fieldName === "name" ? { state: "done" } : {},
+          warning: fieldName === "name" ? { title: "Changed", message: "State updated" } : null
+        }, generation: 3 };
+      }
+      if (body.method === "web_read") {
+        const ids = body.args && Array.isArray(body.args[0]) ? body.args[0] : [];
+        return { result: ids.map((id) => ({ id: id, display_name: "Record #" + id })), generation: 3 };
+      }
+      return { result: true, generation: 3 };
+    }
   }, overrides || {});
+  const customBootstrap = overrides && overrides["/web/bootstrap"] && overrides["/web/bootstrap"].menus;
+  if (!overrides || !overrides["/web/webclient/load_menus"])
+    base["/web/webclient/load_menus"] = customBootstrap || webMenus;
+  if (!overrides || !overrides["/web/dataset/call_button"])
+    base["/web/dataset/call_button"] = () => false;
+  return base;
 }
 
 module.exports = { mockBackend };

@@ -127,6 +127,8 @@ public final class IrDefs {
                 .field(FieldDef.of("web_icon_data", FieldType.BINARY).build())
                 .field(FieldDef.of("action", FieldType.REFERENCE).build())
                 .method("load_menus", (c, a) -> MenuService.loadMenus(Env.of(c.env)))
+                .method("load_web_menus", (c, a) -> MenuService.loadWebMenus(Env.of(c.env),
+                        a.length > 0 && jodoo.core.expr.Values.bool(a[0])))
                 .build();
     }
 

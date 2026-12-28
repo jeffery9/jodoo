@@ -38,7 +38,11 @@ public final class ReadGroup {
         List<String> groups = groupBy == null ? List.of() : groupBy;
         List<Aggregate> aggs = new ArrayList<>();
         if (aggregates != null)
-            for (String spec : aggregates) if (spec != null && !spec.isBlank()) aggs.add(Aggregate.parse(spec));
+            for (String spec : aggregates) if (spec != null && !spec.isBlank()) {
+                Aggregate agg = Aggregate.parse(spec);
+                // __count is always emitted as its own row key.
+                if (!"__count".equals(agg.field())) aggs.add(agg);
+            }
 
         Store.CandidateSpec spec = Domain.candidateSpec(env, model, effective);
         if (spec != null && rule != null && !rule.isEmpty()) {
