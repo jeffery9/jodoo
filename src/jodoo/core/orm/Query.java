@@ -8,8 +8,10 @@ import jodoo.core.expr.Values;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Odoo-style ORM query options: domain with active_test, order, offset and limit.
@@ -42,6 +44,16 @@ public final class Query {
 
     /** Same ordering without offset/limit, for candidate sets already paged in SQL. */
     public Query withoutPaging() { return new Query(domain, order, 0, null, activeTest); }
+
+    /** Odoo keyword-argument map carrying only the non-null query options. */
+    public Map<String, Object> keywordArgs() {
+        Map<String, Object> kw = new LinkedHashMap<>();
+        if (order != null) kw.put("order", order);
+        if (offset != null) kw.put("offset", offset);
+        if (limit != null) kw.put("limit", limit);
+        if (activeTest != null) kw.put("active_test", activeTest);
+        return kw;
+    }
 
     /** Domain with Odoo's implicit active=true filter when applicable. */
     public List<Object> effectiveDomain(String model, Registry reg) {

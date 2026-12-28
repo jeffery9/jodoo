@@ -1,0 +1,113 @@
+# JDM Odoo ORM parity specification (Phase 1, Phase 2 and implemented Phase 4 scenarios).
+# Requirement ids JDM-PARITY-* map 1:1 to docs/DEVELOPER-MODEL-API.md §9.5
+# and to scenarios below. Later phases add their scenarios in this file when implemented.
+
+Feature: Typed Java developer model API Odoo ORM parity
+  As an addon author
+  I want typed Java ORM declarations, recordsets, relations and method adaptation
+  So that core Odoo ORM concepts are expressible without dropping to raw maps and lists
+
+  Scenario: JDM-PARITY-DECL-001 model fields inherit through non-model Java superclasses
+    Given model classes extending a non-model Java superclass declaring static Field descriptors
+    When the classes are compiled and an invalid duplicate or shadowed field is declared
+    Then base fields precede subclass fields in composed metadata and duplicates fail activation
+
+  Scenario: JDM-PARITY-DECL-002 static _inherit declares additive model attributes and rejects conflicts
+    Given a static _inherit extension declaring non-structural model attributes and a conflicting extension
+    When the addon is installed and the conflicting extension is composed
+    Then the target gains the attributes while a conflicting singleton attribute fails before publication
+
+  Scenario: JDM-PARITY-DECL-003 models apply a validated default order on search
+    Given a model declaring a default order over stored fields and an invalid order declaration
+    When records are searched with and without an explicit order
+    Then default order applies with deterministic id tie-breaks, explicit order overrides it, and invalid order fails activation
+
+  Scenario: JDM-PARITY-DECL-006 parentStore validates and maintains parent_path
+    Given a model declaring parentStore with a self-referential parent_id and invalid parentStore declarations
+    When records are created, moved and unlinked
+    Then parent_path is added and maintained, hierarchy domains agree, and invalid declarations fail before publication
+
+  Scenario: JDM-PARITY-DECL-007 description is exposed as model metadata
+    Given a model declaring a description
+    When the model is introspected and its API schema is generated
+    Then the description appears in both projections without changing runtime behavior
+
+  Scenario: JDM-PARITY-FIELD-002 field metadata attributes validate and project
+    Given fields declaring help, index, copy, domain and context attributes plus malformed attribute values
+    When metadata is compiled, introspected and projected to schema
+    Then all five attributes round-trip through fields_get and schema while malformed values fail before publication
+
+  Scenario: JDM-PARITY-FIELD-003 typed temporal, reference, priority and properties helpers round-trip
+    Given date, datetime, reference, priority and properties fields with valid and malformed values
+    When typed accessors and factories read, write and parse values
+    Then values convert with explicit IllegalArgumentException on malformed input and storage and wire formats stay unchanged
+
+  Scenario: JDM-PARITY-FIELD-005 ondelete SET_DEFAULT writes field defaults on unlink
+    Given referencing fields declaring ondelete SET_DEFAULT and scalar fields attempting it
+    When referenced records are unlinked
+    Then referencing fields receive their declared default, triggers run inside the transaction, and scalar declarations fail
+
+  Scenario: JDM-PARITY-FIELD-008 callable default methods populate create and defaultGet
+    Given a field with defaultMethod and static methods with invalid signatures
+    When records are created and defaults are requested with context overrides and ACL
+    Then the method runs inside Env honouring context overrides and field visibility while metadata exposes only the method name
+
+  Scenario: JDM-PARITY-RS-001 typed recordsets expose collection algebra
+    Given typed recordsets with existing deleted and foreign values
+    When ensureOne, exists, filtered, filteredDomain, mapped, sorted, union, intersect and subtract are called
+    Then results preserve order, Env, model and typed class while mismatched operands raise explicit errors
+
+  Scenario: JDM-PARITY-RS-002 copy duplicates records through the copy layer with rollback
+    Given a model with copy false fields, relations, defaults and an overridable copy method
+    When a record or recordset is copied with defaults and with a failing default
+    Then copied fields, child records and relations follow copy semantics, the override chain runs, and failures roll back fully
+
+  Scenario: JDM-PARITY-RS-003 typed metadata facades route through method layers
+    Given a model exposing defaultGet, nameCreate and fieldsGet overrides and base semantics
+    When the typed facades and RPC dispatch are called with context defaults and ACL
+    Then base results match existing shapes and overrides delegate through invokeSuper
+
+  Scenario: JDM-PARITY-RS-004 atomic batch creation supports single and list shapes
+    Given models with create and createMulti overrides and invalid batch payloads
+    When Env.createMulti, ModelSet.create(List) and RPC create with map and list shapes are called
+    Then batches are atomic and ordered, overrides run per item or through the batch layer, and non-map items fail cleanly
+
+  Scenario: JDM-PARITY-RS-005 typed value accessors guard multi-record sets
+    Given empty, single and multi-record typed recordsets
+    When new value-singleton accessors and ensureOne/id are called
+    Then multi-record access fails naming the count while legacy get, getRaw and set keep their documented behaviour
+
+  Scenario: JDM-PARITY-RS-006 fetch and searchFetch warm the existing read path
+    Given a model with a counting read override and typed search
+    When fetch and searchFetch are called
+    Then fields are warmed through the existing read path without persisting or adding a second cache
+
+  Scenario: JDM-PARITY-FIELD-001 related fields evaluate paths and recompute stored values
+    Given non-stored and stored related fields, proxy relations and invalid related declarations
+    When source records change through direct and reverse relation writes
+    Then related values evaluate through existing paths, stored related recomputes on dependency changes, and invalid paths fail before publication
+
+  Scenario: JDM-PARITY-FIELD-004 Command factories execute x2many commands in order
+    Given typed Command values, command tuples and invalid command inputs on one2many and many2many fields
+    When commands are executed through create, write and set
+    Then all codes mutate relations and targets in order with rollback, inverse sync and ondelete semantics, and invalid or foreign commands fail explicitly
+
+  Scenario: JDM-PARITY-METH-001 rich arguments, typed record parameters and @Kwargs dispatch
+    Given methods accepting JSON values, typed Record and ModelSet parameters and a trailing @Kwargs map
+    When invoked through Java calls, RPC positional args and callKw kwargs
+    Then numeric narrowing is checked, records bind to the caller Env or fail, kwargs forward to @Kwargs and non-empty kwargs without it fail explicitly
+
+  Scenario: JDM-PARITY-METH-002 canonical method layers cover helper lifecycle methods
+    Given model classes overriding copy, default_get, name_create, fields_get, create_multi and onchange aliases
+    When typed facades and RPC dispatch call them and invalid declarations are compiled
+    Then layers run with invokeSuper base fallback, camelCase aliases canonicalize, and invalid signatures fail compilation
+
+  Scenario: JDM-PARITY-FIELD-006 inverseMethod writes computed fields back with validation and rollback
+    Given computed fields declaring inverseMethod and invalid inverse declarations
+    When the computed field is written through the ORM
+    Then the inverse method receives the assigned value inside the Env transaction, re-entry fails explicitly, failures roll back all writes, and metadata exposes the inverse method name
+
+  Scenario: JDM-PARITY-ONCHANGE-001 ORM onchange core, typed facade and @Onchange staged overlay compose
+    Given models declaring @Onchange methods, a legacy onchange layer and invalid onchange declarations
+    When typed ModelSet.onchange and the web onchange service evaluate unsaved values
+    Then staged values compose deterministically without persistence or automation, ACL filters input and output, and declarations fail before publication

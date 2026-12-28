@@ -58,6 +58,33 @@ public final class DeclarativeModelDefCodec {
         out.put("recName", def.recName);
         out.put("recNamesSearch", def.recNamesSearch);
         out.put("abstractModel", def.abstractModel);
+        out.put("transientModel", def.transientModel);
+        out.put("immutable", def.immutable);
+        out.put("transientMaxHours", def.transientMaxHours);
+        out.put("transientMaxCount", def.transientMaxCount);
+        out.put("description", def.description);
+        out.put("order", def.order);
+        out.put("parentStore", def.parentStore);
+        out.put("logAccess", def.logAccess);
+        List<Object> sqlConstraints = new ArrayList<>();
+        for (SqlConstraintDef c : def.sqlConstraints) {
+            Map<String, Object> cm = new LinkedHashMap<>();
+            cm.put("name", c.name());
+            cm.put("fields", List.copyOf(c.fields()));
+            cm.put("message", c.message());
+            sqlConstraints.add(cm);
+        }
+        out.put("sqlConstraints", sqlConstraints);
+        out.put("kwargsMethods", List.copyOf(def.kwargsMethods));
+        Map<String, Object> onchange = new LinkedHashMap<>();
+        for (Map.Entry<String, List<String>> e : def.onchangeMethods.entrySet())
+            onchange.put(e.getKey(), List.copyOf(e.getValue()));
+        out.put("onchangeMethods", onchange);
+        out.put("annotations", def.annotations);
+        List<Object> annotationSources = new ArrayList<>();
+        for (ModelDef.AnnotationSource src : def.annotationSources)
+            annotationSources.add(src.toMap());
+        out.put("annotation_sources", annotationSources);
         out.put("delegates", def.delegates);
         List<Object> fields = new ArrayList<>();
         for (FieldDef f : def.fields) {
@@ -76,6 +103,14 @@ public final class DeclarativeModelDefCodec {
             fm.put("depends", f.depends);
             fm.put("store", f.store);
             fm.put("ondelete", f.ondelete == null ? null : f.ondelete.name());
+            fm.put("help", f.help);
+            fm.put("index", f.index);
+            fm.put("copy", f.copy);
+            fm.put("domain", f.domain);
+            fm.put("context", f.context);
+            fm.put("related", f.related);
+            fm.put("default_method", f.defaultMethod);
+            fm.put("inverse_method", f.inverseMethod);
             fields.add(fm);
         }
         out.put("fields", fields);
@@ -96,9 +131,47 @@ public final class DeclarativeModelDefCodec {
         ModelDef.Builder b = ModelDef.define(module, name);
         b.inherit(strs(map.get("inherit")).toArray(String[]::new));
         b.abstractModel(Boolean.TRUE.equals(map.get("abstractModel")));
+        if (Boolean.TRUE.equals(map.get("transientModel"))) b.transientModel(true);
+        if (Boolean.TRUE.equals(map.get("immutable"))) b.immutable(true);
+        if (map.get("transientMaxHours") instanceof Number n && n.intValue() > 0)
+            b.transientMaxHours(n.intValue());
+        if (map.get("transientMaxCount") instanceof Number n && n.intValue() > 0)
+            b.transientMaxCount(n.intValue());
+        if (map.get("annotations") instanceof Map<?, ?> am)
+            for (Map.Entry<?, ?> e : am.entrySet())
+                if (e.getKey() != null && e.getValue() != null)
+                    b.annotation(String.valueOf(e.getKey()), String.valueOf(e.getValue()));
+        if (map.get("annotation_sources") instanceof List<?> sources)
+            for (Object item : sources)
+                if (item instanceof Map<?, ?> sm && sm.get("annotation") != null)
+                    b.annotationSource(String.valueOf(sm.get("annotation")),
+                            sm.get("java_class") == null ? null : String.valueOf(sm.get("java_class")),
+                            sm.get("module") == null ? null : String.valueOf(sm.get("module")));
         if (map.get("recName") != null) b.recName(str(map.get("recName")));
         List<String> recNamesSearch = strs(map.get("recNamesSearch"));
         if (!recNamesSearch.isEmpty()) b.recNamesSearch(recNamesSearch.toArray(String[]::new));
+        if (map.get("description") != null && !str(map.get("description")).isBlank())
+            b.description(str(map.get("description")));
+        if (map.get("order") != null && !str(map.get("order")).isBlank())
+            b.order(str(map.get("order")));
+        if (Boolean.TRUE.equals(map.get("parentStore"))) b.parentStore(true);
+        if (Boolean.TRUE.equals(map.get("logAccess"))) b.logAccess(true);
+        if (map.get("sqlConstraints") instanceof List<?> sqls) {
+            for (Object item : sqls) {
+                if (!(item instanceof Map<?, ?> sm))
+                    throw new IllegalArgumentException("sql constraint declaration must be an object");
+                String cname = str(sm.get("name"));
+                if (cname == null || cname.isBlank())
+                    throw new IllegalArgumentException("sql constraint requires name");
+                List<String> cfields = strs(sm.get("fields"));
+                b.sqlConstraint(cname, cfields, str(sm.get("message")));
+            }
+        }
+        if (map.get("kwargsMethods") instanceof List<?> kws)
+            for (String kwMethod : strs(kws)) b.kwargsMethod(kwMethod);
+        if (map.get("onchangeMethods") instanceof Map<?, ?> om)
+            for (Map.Entry<?, ?> e : om.entrySet())
+                b.onchangeMethod(String.valueOf(e.getKey()), strs(e.getValue()).toArray(String[]::new));
         if (map.get("delegates") instanceof Map<?, ?> dm) {
             for (Map.Entry<?, ?> e : dm.entrySet())
                 b.delegate(String.valueOf(e.getKey()), String.valueOf(e.getValue()));
@@ -127,7 +200,8 @@ public final class DeclarativeModelDefCodec {
         FieldDef.Builder b = FieldDef.of(name, type);
         if (fm.get("label") != null) b.label(str(fm.get("label")));
         b.required(Boolean.TRUE.equals(fm.get("required")));
-        b.readonly(Boolean.TRUE.equals(fm.get("readonly")));
+        boolean readonly = Boolean.TRUE.equals(fm.get("readonly"));
+        b.readonly(readonly);
         b.store(!Boolean.FALSE.equals(fm.get("store")));
         if (fm.get("comodel") != null) b.comodel(str(fm.get("comodel")));
         if (fm.get("inverse") != null) b.inverse(str(fm.get("inverse")));
@@ -140,6 +214,22 @@ public final class DeclarativeModelDefCodec {
         if (fm.get("compute") != null)
             b.compute(str(fm.get("compute")), strs(fm.get("depends")).toArray(String[]::new));
         if (fm.get("ondelete") != null) b.ondelete(OnDelete.parse(str(fm.get("ondelete"))));
+        if (fm.get("help") != null) b.help(str(fm.get("help")));
+        if (Boolean.TRUE.equals(fm.get("index"))) b.index(true);
+        if (fm.containsKey("copy") && fm.get("copy") != null)
+            b.copy(Boolean.TRUE.equals(fm.get("copy")));
+        if (fm.get("domain") != null) {
+            Object d = fm.get("domain");
+            if (d instanceof List<?> l) b.domain(l);
+            else b.domain(str(d));
+        }
+        if (fm.get("context") != null) b.context(str(fm.get("context")));
+        if (fm.get("related") != null) {
+            b.related(str(fm.get("related")));
+            if (!readonly) b.readonly(false);
+        }
+        if (fm.get("default_method") != null) b.defaultMethod(str(fm.get("default_method")));
+        if (fm.get("inverse_method") != null) b.inverseMethod(str(fm.get("inverse_method")));
         return b.build();
     }
 

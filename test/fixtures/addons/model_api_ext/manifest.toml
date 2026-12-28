@@ -1,0 +1,17 @@
+name = "model_api_ext"
+version = "1.0"
+summary = "Second developer model API addon extending demo.order"
+short_desc = "JDM extension fixture"
+description = "Fixture addon extending demo.order through a second module"
+author = "jodoo"
+license = "AGPL-3"
+category = "Examples"
+application = false
+installable = true
+sequence = 620
+auto_install = false
+depends = ["model_api_demo"]
+model_classes = [
+  "jodoo.addons.model_api_ext.models.DemoOrderTopExt",
+  "jodoo.addons.model_api_ext.models.DemoNoteExt"
+]

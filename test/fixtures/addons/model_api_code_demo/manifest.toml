@@ -1,0 +1,14 @@
+name = "model_api_code_demo"
+version = "1.0"
+summary = "Developer model API AddonCode.modelClasses fixture"
+short_desc = "JDM AddonCode fixture"
+description = "Fixture addon declaring model classes through AddonCode.modelClasses()"
+author = "jodoo"
+license = "AGPL-3"
+category = "Examples"
+application = false
+installable = true
+sequence = 650
+auto_install = false
+depends = []
+code = ["jodoo.addons.model_api_code_demo.models.CodeModels"]

@@ -1,0 +1,17 @@
+name = "model_api_compute_ext"
+version = "1.0"
+summary = "Developer model API compute extension fixture"
+short_desc = "JDM compute extension fixture"
+description = "Fixture addon overriding demo.order Java compute method through static _inherit"
+author = "jodoo"
+license = "AGPL-3"
+category = "Examples"
+application = false
+installable = true
+sequence = 630
+auto_install = false
+depends = ["model_api_demo"]
+model_classes = [
+  "jodoo.addons.model_api_compute_ext.models.ComputeOrderExt",
+  "jodoo.addons.model_api_compute_ext.models.ComputeDependsExt"
+]

@@ -51,7 +51,7 @@ Business module lifecycle lives in `jodoo.core.module` (`ModuleManager`, `Module
 | `uninstall(name)` / `disable(name)` | Rejects if not installed or if `installedDependents` is non-empty; publishes `defsFor(nextOrder)` without `name`, then deletes `installedData.get(name)` rows in reverse order (`ModuleManager.java:145-176`) | Rolls back to `previous` generation on `compose` failure; reverse-dependency check occurs before any change |
 | `upgrade(name)` | Re-publishes current `installOrder` via `setModuleDefs`, runs `Env.bootstrap`, and reloads only `data` rows that have an `xmlId`: skips `noupdate` rows, writes existing targets, or creates missing rows and registers xmlids (`ModuleManager.java:178-213`) | Deletes newly created `DataRef` entries in reverse order and rolls back to `previous` on failure |
 
-`defsFor(order)` concatenates `catalog.get(name).models` plus the Java `AddonPackage.codeModels` / `codeExtensions` / `codeMethods` contributions of each installed addon in topological order, and `handlersFor(order)` merges `AddonPackage.codeServerActions` into an immutable `ServerActionHandler` map. `RegistryManager.setModuleDefs(defs, handlers)` publishes that complete set plus `dynamicDefs` as one atomic generation, and `rollback` restores `previous.serverActions` from the old generation. Compiled `AddonCode` classes are resolved only for modules in the active order (`hooksFor` / `defsFor` / `ownedModels` / `handlersFor`), so disabled addons are never instantiated and their `ir.actions.server` handlers are withdrawn. In-flight `Env` instances pinned to the old generation remain valid throughout (`AGENTS.md` §3 invariant 10).
+`defsFor(order)` concatenates `catalog.get(name).models` plus the Java `AddonPackage.codeModels` / `codeExtensions` / `codeMethods` contributions and the explicitly declared static-`_name`/`_inherit` model classes compiled by `ModelClassCompiler` (`AddonPackage.modelClasses(addon)` from `AddonCode.modelClasses()` and `manifest.toml` `model_classes`) of each installed addon in topological order, and `handlersFor(order)` merges `AddonPackage.codeServerActions` into an immutable `ServerActionHandler` map. `RegistryManager.setModuleDefs(defs, handlers)` publishes that complete set plus `dynamicDefs` as one atomic generation, and `rollback` restores `previous.serverActions` from the old generation. Compiled `AddonCode` classes are resolved only for modules in the active order (`hooksFor` / `defsFor` / `ownedModels` / `handlersFor`), so disabled addons are never instantiated and their `ir.actions.server` handlers are withdrawn. In-flight `Env` instances pinned to the old generation remain valid throughout (`AGENTS.md` §3 invariant 10).
 
 **Data cleanup boundary**: uninstall removes only `DataRef` records created by `data` (and their xmlid rows). User-created records of the module's models and `ondelete` propagation are not cascaded on uninstall (`AGENTS.md` §5; see `docs/ROADMAP.md` R8).
 
@@ -115,6 +115,8 @@ Business module lifecycle lives in `jodoo.core.module` (`ModuleManager`, `Module
 
 Boundaries retained from `AGENTS.md` §5: JSON-declared modules have no Java method bodies; uninstall does not cascade to user-created records or propagate `ondelete`; `ir.module*` is opt-in with IR, does not load `res.*` under `withIrModels`, approximates category hierarchy via `" / "` paths, and `button_immediate_*` does not execute Python or scan external module files.
 
+Java model classes (static `_name` / `_inherit` declarations, R51) follow the same lifecycle: `AddonPackage.modelClasses(addon)` validates explicit declarations (`AddonCode.modelClasses()` plus `manifest.toml` `model_classes` loaded with `Class.forName` and the class-name pattern, rejecting duplicates and non-`Record` types) only for modules in the active order; `ModuleManager.defsFor` appends each compiled class as its own `ModelDef` contribution; validation errors fail before publication with unchanged `generation` and installed set; `ownedModels` includes `_name` model names but not extension targets, so uninstall removes the addon's layers and owned records while foreign model records survive. See `docs/DEVELOPER-MODEL-API.md` and `features/developer_model_api.feature`.
+
 ---
 
 ## 7. Code Index and Verification
@@ -122,10 +124,10 @@ Boundaries retained from `AGENTS.md` §5: JSON-declared modules have no Java met
 | Topic | Key Files |
 | :--- | :--- |
 | Manifest and topology | `src/jodoo/core/module/ModuleManifest.java`, `ModuleGraph.java`, `ModuleSpec.java`, `ModuleInfo.java`, `ModuleState.java` |
-| Lifecycle and adapters | `src/jodoo/core/module/ModuleManager.java`, `ModuleAdmin.java`, `ModuleMetaAdmin.java` |
+| Lifecycle and adapters | `src/jodoo/core/module/ModuleManager.java`, `ModelClassCompiler.java`, `ModuleAdmin.java`, `ModuleMetaAdmin.java` |
 | Catalog declarations and service | `src/jodoo/core/ir/IrModuleDefs.java`, `IrModuleService.java` |
 | HTTP dispatch | `src/jodoo/core/RpcServer.java` |
-| Behavioral verification | `test/jodoo/core/module/ModuleManagerTest.java`; `test/jodoo/core/ir/IrModuleTest.java`; `test/jodoo/core/bdd/ModulesBddTest.java`, `IrModuleBddTest.java`; `features/modules.feature`, `features/ir_module.feature` |
+| Behavioral verification | `test/jodoo/core/module/ModuleManagerTest.java`; `test/jodoo/core/ir/IrModuleTest.java`; `test/jodoo/core/bdd/ModulesBddTest.java`, `IrModuleBddTest.java`, `DeveloperModelApiBddTest.java`; `features/modules.feature`, `features/ir_module.feature`, `features/developer_model_api.feature` |
 
 Verification entry point (required to pass after any production code change):
 

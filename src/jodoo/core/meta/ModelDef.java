@@ -1,9 +1,11 @@
 package jodoo.core.meta;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * One module's declarative contribution to a model, mirroring Odoo's
@@ -34,6 +36,37 @@ public final class ModelDef {
     public final Map<String, Method> methods;
     public final Map<String, MethodKind> methodKinds;
     public final List<Constraint> constraints;
+    /** Declaration metadata (e.g. Java annotation origin/class) for introspection. */
+    public final Map<String, String> annotations;
+    /** Every declaration source contributing to this model (one entry per model class). */
+    public final List<AnnotationSource> annotationSources;
+    /** Optional Odoo _description metadata. */
+    public final String description;
+    /** Optional Odoo _order default ordering expression. */
+    public final String order;
+    /** Odoo _parent_store flag: parent_path is maintained for parent_id hierarchies. */
+    public final boolean parentStore;
+    /** Odoo _log_access flag metadata (stamping is opt-in in a later phase). */
+    public final boolean logAccess;
+    /** Declarative model-level unique constraints. */
+    public final List<SqlConstraintDef> sqlConstraints;
+    /** Methods whose trailing parameter is annotated with @Kwargs. */
+    public final List<String> kwargsMethods;
+    /** Onchange method name to ordered trigger fields declared with @Onchange. */
+    public final Map<String, List<String>> onchangeMethods;
+    /** Compute method name to ordered dependency paths declared with @depends. */
+    public final Map<String, List<String>> computeDepends;
+
+    /** One Java/declarative declaration source: annotation origin, class and module. */
+    public record AnnotationSource(String annotation, String javaClass, String module) {
+        public Map<String, Object> toMap() {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("annotation", annotation);
+            out.put("java_class", javaClass);
+            out.put("module", module);
+            return out;
+        }
+    }
 
     private ModelDef(Builder b) {
         this.module = b.module;
@@ -51,6 +84,22 @@ public final class ModelDef {
         this.methods = Map.copyOf(b.methods);
         this.methodKinds = Map.copyOf(b.methodKinds);
         this.constraints = List.copyOf(b.constraints);
+        this.annotations = Map.copyOf(b.annotations);
+        this.annotationSources = List.copyOf(b.annotationSources);
+        this.description = b.description;
+        this.order = b.order;
+        this.parentStore = b.parentStore;
+        this.logAccess = b.logAccess;
+        this.sqlConstraints = List.copyOf(b.sqlConstraints);
+        this.kwargsMethods = List.copyOf(b.kwargsMethods);
+        Map<String, List<String>> onchange = new LinkedHashMap<>();
+        for (Map.Entry<String, List<String>> e : b.onchangeMethods.entrySet())
+            onchange.put(e.getKey(), List.copyOf(e.getValue()));
+        this.onchangeMethods = java.util.Collections.unmodifiableMap(onchange);
+        Map<String, List<String>> dependsMap = new LinkedHashMap<>();
+        for (Map.Entry<String, List<String>> e : b.computeDepends.entrySet())
+            dependsMap.put(e.getKey(), List.copyOf(e.getValue()));
+        this.computeDepends = java.util.Collections.unmodifiableMap(dependsMap);
     }
 
     public static Builder define(String name) { return new Builder("base", name); }
@@ -100,6 +149,17 @@ public final class ModelDef {
         b.methods.putAll(methods);
         b.methodKinds.putAll(methodKinds);
         b.constraints.addAll(constraints);
+        b.annotations.putAll(annotations);
+        b.annotationSources.addAll(annotationSources);
+        b.description = description;
+        b.order = order;
+        b.parentStore = parentStore;
+        b.logAccess = logAccess;
+        b.sqlConstraints.addAll(sqlConstraints);
+        b.kwargsMethods.addAll(kwargsMethods);
+        b.onchangeMethods.putAll(onchangeMethods);
+        for (Map.Entry<String, List<String>> cd : computeDepends.entrySet())
+            b.computeDepends.put(cd.getKey(), cd.getValue());
         return b;
     }
 
@@ -119,6 +179,17 @@ public final class ModelDef {
         b.methods.putAll(methods);
         b.methodKinds.putAll(methodKinds);
         b.constraints.addAll(constraints);
+        b.annotations.putAll(annotations);
+        b.annotationSources.addAll(annotationSources);
+        b.description = description;
+        b.order = order;
+        b.parentStore = parentStore;
+        b.logAccess = logAccess;
+        b.sqlConstraints.addAll(sqlConstraints);
+        b.kwargsMethods.addAll(kwargsMethods);
+        b.onchangeMethods.putAll(onchangeMethods);
+        for (Map.Entry<String, List<String>> cd : computeDepends.entrySet())
+            b.computeDepends.put(cd.getKey(), cd.getValue());
         return b.build();
     }
 
@@ -138,6 +209,16 @@ public final class ModelDef {
         private final Map<String, Method> methods = new LinkedHashMap<>();
         private final Map<String, MethodKind> methodKinds = new LinkedHashMap<>();
         private final List<Constraint> constraints = new ArrayList<>();
+        private final Map<String, String> annotations = new LinkedHashMap<>();
+        private final List<AnnotationSource> annotationSources = new ArrayList<>();
+        private String description;
+        private String order;
+        private boolean parentStore;
+        private boolean logAccess;
+        private final List<SqlConstraintDef> sqlConstraints = new ArrayList<>();
+        private final List<String> kwargsMethods = new ArrayList<>();
+        private final Map<String, List<String>> onchangeMethods = new LinkedHashMap<>();
+        private final Map<String, List<String>> computeDepends = new LinkedHashMap<>();
 
         private Builder(String module, String name) {
             this.module = module;
@@ -184,6 +265,88 @@ public final class ModelDef {
             constraints.add(new Constraint(fields, method));
             return this;
         }
+        /** Records declaration metadata (annotation origin and Java class name). */
+        public Builder annotation(String key, String value) {
+            if (key == null || key.isBlank())
+                throw new IllegalArgumentException("annotation metadata key is required");
+            if (value == null) annotations.remove(key);
+            else annotations.put(key, value);
+            return this;
+        }
+        /** Records one declaration source contributing to the composed model. */
+        public Builder annotationSource(String annotation, String javaClass, String module) {
+            if (annotation == null || annotation.isBlank())
+                throw new IllegalArgumentException("annotation source kind is required");
+            annotationSources.add(new AnnotationSource(annotation, javaClass, module));
+            return this;
+        }
+        public Builder description(String v) {
+            if (v != null && v.isBlank()) throw new IllegalArgumentException("description must not be blank");
+            description = v == null || v.isEmpty() ? null : v;
+            return this;
+        }
+        public Builder order(String v) {
+            if (v != null && v.isBlank()) throw new IllegalArgumentException("order must not be blank");
+            order = v == null || v.isEmpty() ? null : v.trim();
+            return this;
+        }
+        public Builder parentStore(boolean v) { parentStore = v; return this; }
+        /** Odoo _parent_store spelling alias. */
+        public Builder parentStore() { return parentStore(true); }
+        public Builder logAccess(boolean v) { logAccess = v; return this; }
+        public Builder sqlConstraint(String name, List<String> fields, String message) {
+            sqlConstraints.add(new SqlConstraintDef(name, fields, message));
+            return this;
+        }
+        public Builder sqlConstraint(String name, String... fields) {
+            return sqlConstraint(name, java.util.Arrays.asList(fields == null ? new String[0] : fields), "");
+        }
+        public Builder kwargsMethod(String method) {
+            if (method == null || method.isBlank())
+                throw new IllegalArgumentException("kwargs method name is required");
+            if (!kwargsMethods.contains(method)) kwargsMethods.add(method);
+            return this;
+        }
+        /** Declares a no-argument onchange method layer triggered by the named fields. */
+        public Builder onchangeMethod(String method, String... fields) {
+            if (method == null || !method.matches("[a-z_][a-z0-9_]*"))
+                throw new IllegalArgumentException("invalid onchange method name: " + method);
+            if (fields == null || fields.length == 0)
+                throw new IllegalArgumentException("onchange must watch at least one field: " + method);
+            List<String> list = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            for (String field : fields) {
+                if (field == null || !field.matches("[a-z_][a-z0-9_]*"))
+                    throw new IllegalArgumentException("invalid onchange field: " + field
+                            + " on " + method);
+                if (!seen.add(field))
+                    throw new IllegalArgumentException("duplicate onchange field: " + field
+                            + " on " + method);
+                list.add(field);
+            }
+            onchangeMethods.put(method, List.copyOf(list));
+            return this;
+        }
+        /** Declares @depends dependency paths for a compute method. */
+        public Builder computeDepends(String method, String... depends) {
+            if (method == null || !method.matches("[a-z_][a-z0-9_]*"))
+                throw new IllegalArgumentException("invalid depends method name: " + method);
+            if (depends == null || depends.length == 0)
+                throw new IllegalArgumentException("depends must list at least one field: " + method);
+            List<String> list = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            for (String field : depends) {
+                if (field == null || !field.matches("[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)*"))
+                    throw new IllegalArgumentException("invalid depends field: " + field
+                            + " on " + method);
+                if (!seen.add(field))
+                    throw new IllegalArgumentException("duplicate depends field: " + field
+                            + " on " + method);
+                list.add(field);
+            }
+            computeDepends.put(method, List.copyOf(list));
+            return this;
+        }
         public Builder clearFields() { fields.clear(); return this; }
         public Builder clearConstraints() { constraints.clear(); return this; }
         public Builder clearInherit() { inherit.clear(); return this; }
@@ -194,7 +357,11 @@ public final class ModelDef {
             return fields.isEmpty() && methods.isEmpty() && constraints.isEmpty()
                     && delegates.isEmpty() && inherit.isEmpty()
                     && recName == null && recNamesSearch.isEmpty() && !abstractModel
-                    && !transientModel && transientMaxHours == 0 && transientMaxCount == 0;
+                    && !transientModel && !immutable && transientMaxHours == 0 && transientMaxCount == 0
+                    && annotations.isEmpty() && annotationSources.isEmpty()
+                    && description == null && order == null && !parentStore && !logAccess
+                    && sqlConstraints.isEmpty() && kwargsMethods.isEmpty()
+                    && onchangeMethods.isEmpty() && computeDepends.isEmpty();
         }
 
         public ModelDef build() {

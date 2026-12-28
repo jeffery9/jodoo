@@ -10,6 +10,7 @@ import jodoo.core.expr.Reader;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
 import jodoo.core.meta.Model;
+import jodoo.core.meta.ModelIntrospector;
 import jodoo.core.meta.OnDelete;
 import jodoo.core.meta.Registry;
 import jodoo.core.res.CompanyService;
@@ -22,8 +23,10 @@ import jodoo.core.geo.SpatialIndex;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -49,6 +52,19 @@ public final class Env implements Reader, CallContext {
     /** Immutable Odoo-style execution context shared across views. */
     private final Map<String, Object> context;
 
+    private static final class ComputeFrame {
+        final String model;
+        final String field;
+        final Set<Integer> ids;
+        final Map<Integer, Object> staged = new HashMap<>();
+
+        ComputeFrame(String model, String field, Collection<Integer> ids) {
+            this.model = model;
+            this.field = field;
+            this.ids = new HashSet<>(ids);
+        }
+    }
+
     /** Shared transaction and compute state across withUser/withAcl/sudo views. */
     private static final class State {
         /** ACL of the owning Env; a sudo view switching back to a user must restore it. */
@@ -71,6 +87,12 @@ public final class Env implements Reader, CallContext {
         final Map<String, Map<Integer, Long>> expected = new HashMap<>();
         /** Row keys already pinned by FOR UPDATE inside this transaction. */
         final Set<String> locked = new HashSet<>();
+        /** Stack of active Java compute evaluations (top of stack receives self-assignments). */
+        final Deque<ComputeFrame> computeFrames = new ArrayDeque<>();
+        /** Depth of active CRUD read override chains per model (re-entrancy guard). */
+        final Map<String, Integer> readOverrideDepth = new HashMap<>();
+        /** Computed fields currently running an inverse method (recursive write guard). */
+        final Set<String> inverseActive = new HashSet<>();
 
         State(AccessControl ownerAcl) { this.ownerAcl = ownerAcl; }
 
@@ -135,6 +157,54 @@ public final class Env implements Reader, CallContext {
     }
 
     private final State state;
+
+    /** True when a record row still exists in the store or this transaction's cache. */
+    public boolean recordExists(String model, int id) {
+        if (id <= 0 || model == null || reg.model(model) == null) return false;
+        return state.cached(model, id) != null || store.get(model, id) != null;
+    }
+
+    /** Starts a compute frame so Java compute methods can assign the computed field via set(). */
+    private ComputeFrame beginCompute(String model, String field, Collection<Integer> ids) {
+        ComputeFrame frame = new ComputeFrame(model, field, ids);
+        state.computeFrames.push(frame);
+        return frame;
+    }
+
+    private void endCompute(ComputeFrame frame) {
+        if (state.computeFrames.peek() == frame) state.computeFrames.pop();
+        else state.computeFrames.remove(frame);
+    }
+
+    /** Captures a self-assignment made inside an active Java compute method. */
+    boolean stageCompute(String model, Collection<Integer> ids, String field, Object value) {
+        ComputeFrame frame = state.computeFrames.peek();
+        if (frame == null || !frame.model.equals(model) || !frame.field.equals(field)) return false;
+        boolean staged = false;
+        for (int id : ids) {
+            if (frame.ids.contains(id)) {
+                frame.staged.put(id, value);
+                staged = true;
+            }
+        }
+        return staged;
+    }
+
+    /** True while a CRUD {@code read} override is executing for {@code model}. */
+    boolean readOverrideActive(String model) {
+        Integer depth = state.readOverrideDepth.get(model);
+        return depth != null && depth > 0;
+    }
+
+    private void beginReadOverride(String model) {
+        state.readOverrideDepth.merge(model, 1, Integer::sum);
+    }
+
+    private void endReadOverride(String model) {
+        Integer depth = state.readOverrideDepth.get(model);
+        if (depth == null || depth <= 1) state.readOverrideDepth.remove(model);
+        else state.readOverrideDepth.put(model, depth - 1);
+    }
 
     /** Loads a batch of rows through Store.getAll for reuse by domain evaluation and reads. */
     public void prefetch(String model, Collection<Integer> ids) {
@@ -368,6 +438,13 @@ public final class Env implements Reader, CallContext {
         this.context = context;
     }
 
+    /** Internal detached Env over an overlay store (used by onchange evaluation). */
+    static Env overlay(Registry reg, Store store, int uid, AccessControl acl,
+                       Map<String, Object> context) {
+        Map<String, Object> ctx = context == null ? Map.of() : Map.copyOf(context);
+        return new Env(reg, store, uid, acl, new State(acl), ctx);
+    }
+
     /**
      * Returns a view of this environment running as another user, sharing the transaction state.
      * Switching back from a sudo view to a non-superuser restores the owning ACL so that
@@ -417,6 +494,14 @@ public final class Env implements Reader, CallContext {
                 ? base.activeTest(Values.bool(context.get("active_test"))) : base;
     }
 
+    /** Applies the model's declared default order when the query has no explicit order. */
+    private Query withDefaultOrder(String model, Query q) {
+        if (q == null) q = Query.of();
+        if (q.order != null) return q;
+        Model m = reg.model(model);
+        return m != null && m.order != null && !m.order.isBlank() ? q.order(m.order) : q;
+    }
+
     /** Applies context default_<field> values when the create payload omits the field. */
     private Map<String, Object> withDefaultContext(Model model, Map<String, Object> vals) {
         Map<String, Object> out = new LinkedHashMap<>();
@@ -443,9 +528,11 @@ public final class Env implements Reader, CallContext {
                 && !model.isProxyField("company_id");
     }
 
-    /** Odoo _parent_store: parent_path plus self-referential parent_id on the same model. */
+    /** Odoo _parent_store: explicit flag, or the legacy parent_path + self parent_id convention. */
     private boolean parentStore(Model m) {
-        return m != null && m.fields.containsKey("parent_path")
+        if (m == null) return false;
+        if (m.parentStore) return true;
+        return m.fields.containsKey("parent_path")
                 && m.fields.get("parent_path").type == FieldType.CHAR
                 && m.fields.containsKey("parent_id")
                 && m.fields.get("parent_id").type == FieldType.MANY2ONE
@@ -557,7 +644,7 @@ public final class Env implements Reader, CallContext {
                             }
                         }
                     }
-                    if (f.compute != null && f.store) {
+                    if (f.isComputed() && f.store) {
                         e.state.todo.computeIfAbsent(
                                 new Registry.FieldKey(m.name, f.name), k -> new LinkedHashSet<>()).addAll(ids);
                     }
@@ -633,7 +720,7 @@ public final class Env implements Reader, CallContext {
                 for (String f : cols) {
                     if (f.equals("id")) continue;
                     FieldDef fd = m.fields.get(f);
-                    if (fd == null || m.proxyOf(f) != null || fd.compute != null
+                    if (fd == null || m.proxyOf(f) != null || fd.isComputed()
                             || fd.protectMode != null
                             || (fd.inverse != null && fd.comodel != null
                                 && (fd.type == FieldType.ONE2MANY || fd.type == FieldType.MANY2MANY))) {
@@ -642,6 +729,8 @@ public final class Env implements Reader, CallContext {
                     }
                 }
             }
+            Map<String, Map<Integer, Object>> batchComputed = plain ? Map.of()
+                    : precomputeVoidNonStored(m, ids, cols);
             List<Map<String, Object>> out = new ArrayList<>();
             for (int id : ids) {
                 Map<String, Object> row = new LinkedHashMap<>();
@@ -652,7 +741,13 @@ public final class Env implements Reader, CallContext {
                         row.put(f, jodoo.core.security.MaskingService.maskField(
                                 this, model, f, cached == null ? null : cached.get(f)));
                 } else {
-                    for (String f : cols) if (!f.equals("id")) row.put(f, read(model, id, f));
+                    for (String f : cols) if (!f.equals("id")) {
+                        Map<Integer, Object> batch = batchComputed.get(f);
+                        if (batch != null)
+                            row.put(f, PrecisionService.round(this, m.fields.get(f), model,
+                                    batch.get(id), null, id));
+                        else row.put(f, read(model, id, f));
+                    }
                 }
                 out.add(row);
             }
@@ -660,6 +755,77 @@ public final class Env implements Reader, CallContext {
         } finally {
             state.endBatch();
         }
+    }
+
+    /** Evaluates non-stored void Java compute columns once for a whole read batch. */
+    private Map<String, Map<Integer, Object>> precomputeVoidNonStored(Model m, List<Integer> ids,
+                                                                     Collection<String> cols) {
+        if (ids == null || ids.isEmpty()) return Map.of();
+        Map<String, Map<Integer, Object>> out = new LinkedHashMap<>();
+        for (String f : cols) {
+            if ("id".equals(f)) continue;
+            FieldDef fd = m.fields.get(f);
+            if (fd == null || m.proxyOf(f) != null) continue;
+            if (fd.computeMethod != null && fd.computeVoid && !fd.store)
+                out.put(f, evaluateComputeBatch(m.name, ids, fd));
+        }
+        return out;
+    }
+
+    /** Evaluates a computed field through its expression or Java compute method layer. */
+    private Object evaluateCompute(String model, int id, FieldDef f) {
+        if (f.related != null) {
+            List<Object> values = Values.path(this, model, id, f.related);
+            if (f.type == FieldType.ONE2MANY || f.type == FieldType.MANY2MANY)
+                return Values.coerce(f, values);
+            return Values.coerce(f, values.isEmpty() ? null : values.get(0));
+        }
+        if (f.computeMethod != null) {
+            ComputeFrame frame = beginCompute(model, f.name, List.of(id));
+            Object raw;
+            try {
+                raw = sudo().invoke(model, List.of(id), f.computeMethod);
+            } catch (RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalStateException(model + "." + f.computeMethod + " failed", e);
+            } finally {
+                endCompute(frame);
+            }
+            if (raw != null) return Values.coerce(f, raw);
+            return Values.coerce(f, frame.staged.get(id));
+        }
+        Expr.Node node = state.compiled.computeIfAbsent(new Registry.FieldKey(model, f.name),
+                k -> Expr.parse(f.compute));
+        return Values.coerce(f, node.eval(this, model, id));
+    }
+
+    /** Evaluates a void Java compute method once for a whole flush batch. */
+    private Map<Integer, Object> evaluateComputeBatch(String model, Collection<Integer> ids, FieldDef f) {
+        ComputeFrame frame = beginCompute(model, f.name, ids);
+        try {
+            sudo().invoke(model, List.copyOf(ids), f.computeMethod);
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(model + "." + f.computeMethod + " failed", e);
+        } finally {
+            endCompute(frame);
+        }
+        Map<Integer, Object> out = new LinkedHashMap<>();
+        for (int id : ids) out.put(id, Values.coerce(f, frame.staged.get(id)));
+        return out;
+    }
+
+    private void storeComputed(Registry.FieldKey key, FieldDef f, int id, Object computed)
+            throws Exception {
+        Object value = PrecisionService.round(this, f, key.model(), computed, null, id);
+        Map<String, Object> row = store.get(key.model(), id);
+        if (row == null || java.util.Objects.equals(row.get(key.field()), value)) return;
+        Map<String, Object> updated = new LinkedHashMap<>(row);
+        updated.put(key.field(), value);
+        put(key.model(), id, updated);
+        queueTriggers(key.model(), Set.of(key.field()), List.of(id));
     }
 
     public Object read(String model, int id, String field) {
@@ -678,21 +844,20 @@ public final class Env implements Reader, CallContext {
         }
         FieldDef f = m.fields.get(field);
         if (f == null && !field.equals("id")) return null;
-        if (f != null && f.compute != null && !f.store) {
-            Expr.Node node = state.compiled.computeIfAbsent(new Registry.FieldKey(model, field),
-                    k -> Expr.parse(f.compute));
-            return PrecisionService.round(this, f, model, Values.coerce(f, node.eval(this, model, id)),
-                    null, id);
+        if (f != null && f.isComputed() && !f.store) {
+            return PrecisionService.round(this, f, model, evaluateCompute(model, id, f), null, id);
         }
         Object raw = readRaw(model, id, field);
-        if (raw == null && f != null && f.inverse != null && f.comodel != null
-                && (f.type == FieldType.ONE2MANY || f.type == FieldType.MANY2MANY)) {
-            List<Integer> out = new ArrayList<>();
-            Env internal = sudo();
-            for (int cid : store.ids(f.comodel)) {
-                if (Values.idsOf(internal.read(f.comodel, cid, f.inverse)).contains(id)) out.add(cid);
+        if (raw == null && f != null && f.inverse != null && f.comodel != null) {
+            if (f.type == FieldType.MANY2MANY) return List.of();
+            if (f.type == FieldType.ONE2MANY) {
+                List<Integer> out = new ArrayList<>();
+                Env internal = sudo();
+                for (int cid : store.ids(f.comodel)) {
+                    if (Values.idsOf(internal.read(f.comodel, cid, f.inverse)).contains(id)) out.add(cid);
+                }
+                return out;
             }
-            return out;
         }
         if (f != null && I18nService.isTranslatable(f) && f.type != FieldType.SELECTION)
             return jodoo.core.security.MaskingService.maskField(this, model, field,
@@ -755,6 +920,8 @@ public final class Env implements Reader, CallContext {
                 }
             }
             split = new Split(local, split.delegated, split.links, split.proxyFields);
+            Map<String, List<Command>> commands = extractCommands(model, local);
+            split = new Split(local, split.delegated, split.links, split.proxyFields);
             for (Map.Entry<String, Map<String, Object>> de : split.delegated.entrySet()) {
                 String delegate = de.getKey();
                 String m2o = split.links.get(delegate);
@@ -771,12 +938,17 @@ public final class Env implements Reader, CallContext {
             Map<String, Object> row = new LinkedHashMap<>();
             for (FieldDef f : reg.model(model).fields.values()) {
                 if (reg.model(model).isProxyField(f.name)) continue;
-                if (f.defaultValue != null && !local.containsKey(f.name))
+                if (local.containsKey(f.name)) continue;
+                if (f.defaultValue != null) {
                     row.put(f.name, Values.coerce(f, f.defaultValue));
+                } else if (f.defaultMethod != null) {
+                    Object computed = callDefaultMethod(model, f);
+                    if (computed != null) row.put(f.name, validate(model, f, computed, row, null));
+                }
             }
             for (Map.Entry<String, Object> e : local.entrySet()) {
                 FieldDef f = requireField(model, e.getKey());
-                if (f.readonly && f.compute != null) continue;
+                if (f.readonly && f.isComputed()) continue;
                 Object v = validate(model, f, e.getValue(), local, null);
                 row.put(f.name, v);
                 applyGeometrySidecar(row, f, v);
@@ -798,6 +970,11 @@ public final class Env implements Reader, CallContext {
                     syncMany2ManyInverse(model, id, f, List.of(), Values.idsOf(row.get(f.name)));
             checkCreate(model, id);
             Set<String> changed = new HashSet<>(row.keySet());
+            for (Map.Entry<String, List<Command>> ce : commands.entrySet()) {
+                FieldDef cf = requireField(model, ce.getKey());
+                applyCommandField(model, id, cf, ce.getValue());
+                changed.add(cf.name);
+            }
             changed.addAll(split.proxyFields);
             changed.addAll(localized.keySet());
             queueTriggers(model, changed, List.of(id));
@@ -833,6 +1010,8 @@ public final class Env implements Reader, CallContext {
                 }
             }
             split = new Split(local, split.delegated, split.links, split.proxyFields);
+            Map<String, List<Command>> commands = extractCommands(model, local);
+            split = new Split(local, split.delegated, split.links, split.proxyFields);
             for (Map.Entry<String, Object> e : localized.entrySet())
                 for (int id : target) I18nService.writeField(this, model, id, e.getKey(), e.getValue());
             if (enforced()) for (int id : target)
@@ -844,7 +1023,13 @@ public final class Env implements Reader, CallContext {
             try {
                 for (Map.Entry<String, Object> e : split.local.entrySet()) {
                     FieldDef f = requireField(model, e.getKey());
-                    if (f.readonly && f.compute != null) continue;
+                    if (f.inverseMethod != null) {
+                        Object v = validate(model, f, e.getValue(), split.local,
+                                target.isEmpty() ? null : target.get(0));
+                        for (int id : target) invokeInverse(model, f, id, v);
+                        continue;
+                    }
+                    if (f.readonly && f.isComputed()) continue;
                     Object v = validate(model, f, e.getValue(), split.local,
                             target.isEmpty() ? null : target.get(0));
                     prefetch(model, target);
@@ -925,6 +1110,14 @@ public final class Env implements Reader, CallContext {
                     }
                 }
             }
+            for (Map.Entry<String, List<Command>> ce : commands.entrySet()) {
+                FieldDef cf = requireField(model, ce.getKey());
+                for (int id : target) {
+                    if (store.get(model, id) == null) continue;
+                    applyCommandField(model, id, cf, ce.getValue());
+                }
+                changed.add(cf.name);
+            }
             changed.addAll(split.proxyFields);
             if (changed.isEmpty()) { commit(); return; }
             state.beginBatch();
@@ -941,6 +1134,29 @@ public final class Env implements Reader, CallContext {
             flush();
             commit();
         } catch (Exception e) { abort(); throw e; }
+    }
+
+    /** Runs a computed field's inverse method inside the current write transaction. */
+    private void invokeInverse(String model, FieldDef f, int id, Object value) throws Exception {
+        String key = model + "." + f.name + "#" + id;
+        if (!state.inverseActive.add(key))
+            throw new IllegalStateException(model + "." + f.name + ": recursive inverse write");
+        try {
+            try {
+                sudo().invoke(model, List.of(id), f.inverseMethod, value);
+            } catch (RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalStateException(model + "." + f.inverseMethod + " failed", e);
+            }
+        } finally {
+            state.inverseActive.remove(key);
+        }
+    }
+
+    /** Evaluates one computed field against this Env (used by onchange staged evaluation). */
+    Object computeField(String model, int id, FieldDef f) {
+        return evaluateCompute(model, id, f);
     }
 
     @FunctionalInterface
@@ -995,12 +1211,12 @@ public final class Env implements Reader, CallContext {
             if (def == null) continue;
             for (FieldDef f : def.fields.values())
                 if (f.type == FieldType.ONE2MANY && f.inverse != null && f.comodel != null) {
-                    if (f.ondelete == OnDelete.SET_NULL) return true;
+                    if (f.ondelete == OnDelete.SET_NULL || f.ondelete == OnDelete.SET_DEFAULT) return true;
                     if (f.ondelete == null || f.ondelete == OnDelete.CASCADE) queue.add(f.comodel);
                 }
             for (Registry.IncomingRef ref : reg.incomingReferences(m)) {
                 OnDelete action = ref.field().ondelete;
-                if (action == OnDelete.SET_NULL) return true;
+                if (action == OnDelete.SET_NULL || action == OnDelete.SET_DEFAULT) return true;
                 if (action == null || action == OnDelete.CASCADE) queue.add(ref.model());
             }
         }
@@ -1044,6 +1260,17 @@ public final class Env implements Reader, CallContext {
                         put(f.comodel, cid, updated);
                         queueTriggers(f.comodel, Set.of(f.inverse), List.of(cid));
                     }
+                    case SET_DEFAULT -> {
+                        FieldDef inverse = childModel.fields.get(f.inverse);
+                        Object next = inverse == null ? null : defaultForOnDelete(f.comodel, inverse);
+                        Map<String, Object> updated = new LinkedHashMap<>(row);
+                        updated.put(f.inverse, next);
+                        put(f.comodel, cid, updated);
+                        if (parentStore(childModel) && "parent_id".equals(f.inverse))
+                            recomputeParentSubtree(f.comodel, cid,
+                                    parentPathBase(f.comodel, next));
+                        queueTriggers(f.comodel, Set.of(f.inverse), List.of(cid));
+                    }
                 }
             }
         }
@@ -1075,6 +1302,28 @@ public final class Env implements Reader, CallContext {
                         put(owner, oid, updated);
                         if (parentStore(reg.model(owner)) && "parent_id".equals(f.name))
                             recomputeParentSubtree(owner, oid, "");
+                        queueTriggers(owner, Set.of(f.name), List.of(oid));
+                    }
+                    case SET_DEFAULT -> {
+                        Object next;
+                        if (f.type == FieldType.MANY2ONE) {
+                            next = defaultForOnDelete(owner, f);
+                        } else {
+                            Object declared = defaultForOnDelete(owner, f);
+                            if (declared != null) {
+                                next = declared;
+                            } else {
+                                List<Integer> remaining = new ArrayList<>(refs);
+                                remaining.removeAll(batchSet);
+                                next = remaining;
+                            }
+                        }
+                        Map<String, Object> updated = new LinkedHashMap<>(row);
+                        updated.put(f.name, next);
+                        put(owner, oid, updated);
+                        if (parentStore(reg.model(owner)) && "parent_id".equals(f.name))
+                            recomputeParentSubtree(owner, oid,
+                                    parentPathBase(owner, next));
                         queueTriggers(owner, Set.of(f.name), List.of(oid));
                     }
                 }
@@ -1119,6 +1368,7 @@ public final class Env implements Reader, CallContext {
             if (f == null || m.isProxyField(name)) continue;
             Object def = context.get("default_" + name);
             if (def == null) def = f.defaultValue;
+            if (def == null && f.defaultMethod != null) def = callDefaultMethod(model, f);
             if (def == null && "company_id".equals(name) && shouldDefaultCompany(m))
                 def = CompanyService.currentCompany(this);
             if (def == null && f.companyDependent)
@@ -1135,6 +1385,393 @@ public final class Env implements Reader, CallContext {
         int id = create(model, Map.of(m.recName, name));
         List<Map<String, Object>> got = nameGet(model, List.of(id));
         return got.isEmpty() ? List.of(id, name) : List.of(id, got.get(0).get("name"));
+    }
+
+    /** Odoo fields_get projection: ACL-visible, localized metadata for one model. */
+    public Map<String, Object> fieldsGet(String model, List<String> requested) {
+        requireModel(model);
+        Map<String, Object> all = ModelIntrospector.fieldsGet(reg, model, (scope, src) -> {
+            if (scope.startsWith("label:")) return I18nService.gettext(this, src);
+            String ref = scope.substring(scope.indexOf(':') + 1);
+            int dot = ref.lastIndexOf('.');
+            return dot > 0 ? I18nService.selectionLabel(this, ref.substring(0, dot),
+                    ref.substring(dot + 1), src) : src;
+        });
+        Set<String> only = null;
+        if (requested != null && !requested.isEmpty()) {
+            for (String r : requested)
+                if (all.containsKey(r)) { only = new LinkedHashSet<>(requested); break; }
+        }
+        Set<String> visible = enforced() ? acl.visibleFields(this, model) : null;
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> e : all.entrySet()) {
+            if (only != null && !only.contains(e.getKey())) continue;
+            if (visible != null && !visible.contains(e.getKey())) continue;
+            out.put(e.getKey(), e.getValue());
+        }
+        return out;
+    }
+
+    private static final Set<String> AUDIT_FIELDS =
+            Set.of("create_uid", "write_uid", "create_date", "write_date");
+
+    /**
+     * Odoo copy(): duplicates each source record into a new record inside one
+     * transaction, honoring {@code Field.copy}, defaults overrides, one2many child
+     * copies and delegated {@code _inherits} records.
+     */
+    public List<Integer> copy(String model, Collection<Integer> ids,
+                              Map<String, Object> defaults) throws Exception {
+        requireConcrete(model);
+        checkModel(model, "read");
+        List<Integer> source = ids == null ? List.of() : List.copyOf(ids);
+        checkRecords(model, source, "read");
+        Map<String, Object> overrides = new LinkedHashMap<>();
+        if (defaults != null)
+            for (Map.Entry<String, Object> e : defaults.entrySet())
+                if (!"id".equals(e.getKey())) overrides.put(e.getKey(), e.getValue());
+        if (source.isEmpty()) return List.of();
+        return inTransaction(() -> {
+            List<Integer> out = new ArrayList<>();
+            for (int id : source)
+                out.add(copyOne(model, id, overrides, new HashSet<>(), 0));
+            return List.copyOf(out);
+        });
+    }
+
+    private int copyOne(String model, int id, Map<String, Object> overrides,
+                        Set<String> guard, int depth) throws Exception {
+        if (depth > 32) throw new IllegalArgumentException("copy nesting too deep: " + model + "#" + id);
+        if (!guard.add(model + "#" + id))
+            throw new IllegalArgumentException("cyclic copy through " + model + "#" + id);
+        try {
+            Model m = requireConcrete(model);
+            if (store.get(model, id) == null)
+                throw new IllegalArgumentException("missing " + model + " record #" + id);
+            Map<String, Object> vals = new LinkedHashMap<>();
+            Map<String, List<Integer>> childO2m = new LinkedHashMap<>();
+            Map<String, String> linkFields = new LinkedHashMap<>();
+            for (Map.Entry<String, String> d : m.delegates().entrySet())
+                linkFields.put(d.getValue(), d.getKey());
+            for (FieldDef f : m.fields.values()) {
+                if ("id".equals(f.name) || AUDIT_FIELDS.contains(f.name)) continue;
+                if (!f.copy || !f.store) continue;
+                if (m.isProxyField(f.name) || linkFields.containsKey(f.name)) continue;
+                Object v = read(model, id, f.name);
+                if (f.type == FieldType.ONE2MANY) {
+                    List<Integer> childIds = Values.idsOf(v);
+                    if (!childIds.isEmpty() && f.inverse != null
+                            && !overrides.containsKey(f.name))
+                        childO2m.put(f.name, childIds);
+                    continue;
+                }
+                if (v == null) continue;
+                vals.put(f.name, v);
+            }
+            for (Map.Entry<String, String> link : linkFields.entrySet()) {
+                String linkField = link.getKey();
+                if (overrides.containsKey(linkField)) continue;
+                List<Integer> links = Values.idsOf(read(model, id, linkField));
+                if (links.size() == 1)
+                    vals.put(linkField, copyOne(link.getValue(), links.get(0),
+                            Map.of(), guard, depth + 1));
+            }
+            for (String key : overrides.keySet())
+                if (!m.fields.containsKey(key))
+                    throw new IllegalArgumentException("unknown field " + model + "." + key
+                            + " in copy defaults");
+            vals.putAll(overrides);
+            int newId = createViaChain(model, vals);
+            for (Map.Entry<String, List<Integer>> e : childO2m.entrySet()) {
+                FieldDef f = m.fields.get(e.getKey());
+                for (int cid : e.getValue()) {
+                    Map<String, Object> childDefaults = new LinkedHashMap<>();
+                    childDefaults.put(f.inverse, newId);
+                    copyOne(f.comodel, cid, childDefaults, guard, depth + 1);
+                }
+            }
+            return newId;
+        } finally {
+            guard.remove(model + "#" + id);
+        }
+    }
+
+    private int createViaChain(String model, Map<String, Object> vals) throws Exception {
+        Object result = CrudMethods.invoke(this, model, "create", List.of(), vals);
+        if (result == CrudMethods.PASSTHROUGH) return create(model, vals);
+        if (!(result instanceof Number n))
+            throw new IllegalArgumentException(model + ".create must return a record id");
+        int id;
+        try {
+            id = new java.math.BigDecimal(n.toString()).intValueExact();
+        } catch (ArithmeticException | NumberFormatException e) {
+            throw new IllegalArgumentException(model + ".create must return a positive integer id");
+        }
+        if (id <= 0) throw new IllegalArgumentException(model + ".create must return a positive integer id");
+        return id;
+    }
+
+    /** Atomic batch create: each item runs through a declared create override or base create. */
+    public List<Integer> createMulti(String model, List<Map<String, Object>> valuesList)
+            throws Exception {
+        requireConcrete(model);
+        if (valuesList == null)
+            throw new IllegalArgumentException("create_multi requires a list of value maps");
+        List<Map<String, Object>> items = new ArrayList<>(valuesList.size());
+        for (Object item : valuesList) {
+            if (!(item instanceof Map<?, ?> map))
+                throw new IllegalArgumentException("create_multi expects a list of value maps");
+            Map<String, Object> copy = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> e : map.entrySet()) {
+                if (e.getKey() == null)
+                    throw new IllegalArgumentException("create_multi value map key is required");
+                copy.put(String.valueOf(e.getKey()), e.getValue());
+            }
+            items.add(copy);
+        }
+        if (items.isEmpty()) return List.of();
+        return inTransaction(() -> {
+            List<Integer> out = new ArrayList<>(items.size());
+            for (Map<String, Object> item : items) {
+                Object over = CrudMethods.invoke(this, model, "create", List.of(), item);
+                if (over == CrudMethods.PASSTHROUGH) {
+                    out.add(create(model, item));
+                } else if (over instanceof Number n) {
+                    out.add(n.intValue());
+                } else {
+                    throw new IllegalArgumentException(model + ".create must return a record id");
+                }
+            }
+            return List.copyOf(out);
+        });
+    }
+
+    private Object callDefaultMethod(String model, FieldDef f) throws Exception {
+        Object raw;
+        try {
+            raw = sudo().invoke(model, List.of(), f.defaultMethod);
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(model + "." + f.defaultMethod + " failed", e);
+        }
+        return raw;
+    }
+
+    private Object defaultForOnDelete(String model, FieldDef f) {
+        Object raw = f.defaultValue;
+        if (raw == null && f.defaultMethod != null) {
+            try {
+                raw = callDefaultMethod(model, f);
+            } catch (RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalStateException(model + "." + f.defaultMethod + " failed", e);
+            }
+        }
+        if (raw == null) return null;
+        return validate(model, f, raw, null, null);
+    }
+
+    private void requireComodel(FieldDef f, int id) {
+        if (id <= 0 || f.comodel == null || reg.model(f.comodel) == null
+                || store.get(f.comodel, id) == null)
+            throw new IllegalArgumentException("missing " + f.comodel + " record #" + id);
+    }
+
+    private List<Command> toCommands(String model, FieldDef f, Object value) {
+        if (value instanceof Command c) return List.of(c);
+        if (!(value instanceof Collection<?> col) || col.isEmpty()) return null;
+        boolean hasCommands = false;
+        for (Object item : col)
+            if (item instanceof Command || item instanceof List<?>) { hasCommands = true; break; }
+        if (!hasCommands) return null;
+        List<Command> out = new ArrayList<>(col.size());
+        for (Object item : col) {
+            if (item instanceof Number)
+                throw new IllegalArgumentException("cannot mix record ids and commands for "
+                        + model + "." + f.name);
+            out.add(Command.from(item));
+        }
+        return out;
+    }
+
+    private Map<String, List<Command>> extractCommands(String model, Map<String, Object> local) {
+        Map<String, List<Command>> out = new LinkedHashMap<>();
+        for (Iterator<Map.Entry<String, Object>> it = local.entrySet().iterator(); it.hasNext();) {
+            Map.Entry<String, Object> e = it.next();
+            FieldDef f = requireField(model, e.getKey());
+            boolean x2m = f.type == FieldType.ONE2MANY || f.type == FieldType.MANY2MANY;
+            if (!x2m) {
+                if (e.getValue() instanceof Command)
+                    throw new IllegalArgumentException("commands are only valid for x2many fields: "
+                            + model + "." + f.name);
+                continue;
+            }
+            List<Command> commands = toCommands(model, f, e.getValue());
+            if (commands == null) continue;
+            it.remove();
+            if (f.readonly && f.isComputed()) continue;
+            out.put(f.name, commands);
+        }
+        return out;
+    }
+
+    private void applyCommandField(String model, int ownerId, FieldDef f,
+                                   List<Command> commands) throws Exception {
+        if (store.get(model, ownerId) == null)
+            throw new IllegalArgumentException("missing " + model + " record #" + ownerId);
+        if (f.type == FieldType.MANY2MANY) {
+            applyMany2manyCommands(model, ownerId, f, commands);
+        } else if (f.type == FieldType.ONE2MANY) {
+            applyOne2manyCommands(model, ownerId, f, commands);
+        } else {
+            throw new IllegalArgumentException("commands are only valid for x2many fields: "
+                    + model + "." + f.name);
+        }
+    }
+
+    private void applyMany2manyCommands(String model, int ownerId, FieldDef f,
+                                        List<Command> commands) throws Exception {
+        Map<String, Object> row = state.cached(model, ownerId);
+        if (row == null) row = store.get(model, ownerId);
+        if (row == null) throw new IllegalArgumentException("missing " + model + " record #" + ownerId);
+        List<Integer> current = new ArrayList<>(Values.idsOf(row.get(f.name)));
+        for (Command c : commands) {
+            c.checkTarget(this, f.comodel, model + "." + f.name);
+            switch (c.code()) {
+                case Command.CREATE -> {
+                    int created = create(f.comodel, c.values());
+                    if (!current.contains(created)) current.add(created);
+                }
+                case Command.UPDATE -> {
+                    requireComodel(f, c.id());
+                    write(f.comodel, List.of(c.id()), c.values());
+                }
+                case Command.DELETE -> {
+                    requireComodel(f, c.id());
+                    unlink(f.comodel, List.of(c.id()));
+                    current.remove(Integer.valueOf(c.id()));
+                }
+                case Command.UNLINK -> {
+                    requireComodel(f, c.id());
+                    current.remove(Integer.valueOf(c.id()));
+                }
+                case Command.LINK -> {
+                    for (int id : c.ids()) {
+                        requireComodel(f, id);
+                        if (!current.contains(id)) current.add(id);
+                    }
+                }
+                case Command.CLEAR -> current.clear();
+                case Command.SET -> {
+                    List<Integer> next = new ArrayList<>();
+                    for (int id : c.ids()) {
+                        requireComodel(f, id);
+                        if (!next.contains(id)) next.add(id);
+                    }
+                    current = next;
+                }
+                default -> throw new IllegalArgumentException("unknown x2many command code: " + c.code());
+            }
+        }
+        writeM2mIds(model, ownerId, f, current);
+    }
+
+    private void writeM2mIds(String model, int ownerId, FieldDef f, List<Integer> next) {
+        Map<String, Object> row = state.cached(model, ownerId);
+        if (row == null) row = store.get(model, ownerId);
+        if (row == null) throw new IllegalArgumentException("missing " + model + " record #" + ownerId);
+        List<Integer> old = Values.idsOf(row.get(f.name));
+        if (old.equals(next)) return;
+        Map<String, Object> updated = new LinkedHashMap<>(row);
+        updated.put(f.name, List.copyOf(next));
+        put(model, ownerId, updated);
+        syncMany2ManyInverse(model, ownerId, f, old, next);
+        queueTriggers(model, Set.of(f.name), List.of(ownerId));
+    }
+
+    private void applyOne2manyCommands(String model, int ownerId, FieldDef f,
+                                       List<Command> commands) throws Exception {
+        if (f.inverse == null || reg.model(f.comodel) == null
+                || !reg.model(f.comodel).fields.containsKey(f.inverse))
+            throw new IllegalArgumentException("one2many field has no inverse link: "
+                    + model + "." + f.name);
+        List<Integer> current = childrenOf(f, ownerId);
+        for (Command c : commands) {
+            c.checkTarget(this, f.comodel, model + "." + f.name);
+            switch (c.code()) {
+                case Command.CREATE -> {
+                    Map<String, Object> vals = new LinkedHashMap<>(c.values());
+                    vals.put(f.inverse, ownerId);
+                    int cid = create(f.comodel, vals);
+                    if (!current.contains(cid)) current.add(cid);
+                }
+                case Command.UPDATE -> {
+                    requireComodel(f, c.id());
+                    write(f.comodel, List.of(c.id()), c.values());
+                }
+                case Command.DELETE -> {
+                    requireComodel(f, c.id());
+                    unlink(f.comodel, List.of(c.id()));
+                    current.remove(Integer.valueOf(c.id()));
+                }
+                case Command.UNLINK -> {
+                    requireComodel(f, c.id());
+                    write(f.comodel, List.of(c.id()), singleField(f.inverse, null));
+                    current.remove(Integer.valueOf(c.id()));
+                }
+                case Command.LINK -> {
+                    for (int id : c.ids()) {
+                        requireComodel(f, id);
+                        write(f.comodel, List.of(id), singleField(f.inverse, ownerId));
+                        if (!current.contains(id)) current.add(id);
+                    }
+                }
+                case Command.CLEAR -> {
+                    if (!current.isEmpty())
+                        write(f.comodel, List.copyOf(current), singleField(f.inverse, null));
+                    current.clear();
+                }
+                case Command.SET -> {
+                    List<Integer> next = new ArrayList<>();
+                    for (int id : c.ids()) {
+                        requireComodel(f, id);
+                        if (!next.contains(id)) next.add(id);
+                    }
+                    List<Integer> detach = new ArrayList<>();
+                    for (int id : current) if (!next.contains(id)) detach.add(id);
+                    if (!detach.isEmpty())
+                        write(f.comodel, detach, singleField(f.inverse, null));
+                    List<Integer> attach = new ArrayList<>();
+                    for (int id : next) if (!current.contains(id)) attach.add(id);
+                    if (!attach.isEmpty())
+                        write(f.comodel, attach, singleField(f.inverse, ownerId));
+                    current = next;
+                }
+                default -> throw new IllegalArgumentException("unknown x2many command code: " + c.code());
+            }
+        }
+        queueTriggers(model, Set.of(f.name), List.of(ownerId));
+    }
+
+    private static Map<String, Object> singleField(String name, Object value) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put(name, value);
+        return out;
+    }
+
+    private List<Integer> childrenOf(FieldDef f, int ownerId) {
+        Set<Integer> indexed = store.indexLookupAny(f.comodel, f.inverse,
+                List.of(Store.indexKey(ownerId)));
+        List<Integer> candidates = indexed == null ? store.ids(f.comodel)
+                : new ArrayList<>(indexed);
+        List<Integer> out = new ArrayList<>();
+        for (int cid : candidates) {
+            Object v = sudo().read(f.comodel, cid, f.inverse);
+            if (Values.idsOf(v).contains(ownerId)) out.add(cid);
+        }
+        return out;
     }
 
     /** Odoo TransientModel._transient_vacuum using the current clock. */
@@ -1185,7 +1822,7 @@ public final class Env implements Reader, CallContext {
     }
 
     public List<Integer> search(String model, Query query) {
-        Query q = scoped(query);
+        Query q = withDefaultOrder(model, scoped(query));
         requireConcrete(model);
         checkModel(model, "read");
         checkDomainFields(model, q.domain);
@@ -1321,7 +1958,7 @@ public final class Env implements Reader, CallContext {
                 continue;
             }
             FieldDef f = m == null ? null : m.fields.get(path);
-            if (f == null || f.type.isRelational() || (f.compute != null && !f.store)
+            if (f == null || f.type.isRelational() || (f.isComputed() && !f.store)
                     || m.proxyOf(path) != null || !f.store) return List.of();
             boolean numeric = switch (f.type) {
                 case INTEGER, FLOAT, MONETARY, BOOLEAN -> true;
@@ -1340,7 +1977,7 @@ public final class Env implements Reader, CallContext {
     public List<Map<String, Object>> searchRead(String model, Query query, List<String> fields) {
         Model m = requireConcrete(model);
         checkModel(model, "read");
-        Query q = scoped(query);
+        Query q = withDefaultOrder(model, scoped(query));
         checkDomainFields(model, q.domain);
         List<Object> rule = ruleDomain(model, "read");
         List<String> cols = fields == null || fields.isEmpty() ? m.fieldOrder() : fields;
@@ -1353,7 +1990,7 @@ public final class Env implements Reader, CallContext {
             for (int c = 1; c < allowedCols.size(); c++) {
                 String f = allowedCols.get(c);
                 FieldDef fd = m.fields.get(f);
-                plain[c] = fd != null && m.proxyOf(f) == null && fd.compute == null
+                plain[c] = fd != null && m.proxyOf(f) == null && !fd.isComputed()
                         && fd.protectMode == null
                         && !(fd.inverse != null && fd.comodel != null
                             && (fd.type == FieldType.ONE2MANY || fd.type == FieldType.MANY2MANY));
@@ -1372,6 +2009,8 @@ public final class Env implements Reader, CallContext {
                         && (ruleCompiled == null || ruleCompiled.match(evalEnv, id)))
                     matched.add(id);
             List<Integer> selected = (cr.paged ? q.withoutPaging() : q).select(evalEnv, model, matched);
+            Map<String, Map<Integer, Object>> batchComputed =
+                    precomputeVoidNonStored(m, selected, allowedCols);
             List<Map<String, Object>> out = new ArrayList<>(selected.size());
             for (int id : selected) {
                 Map<String, Object> cached = state.cached(model, id);
@@ -1379,10 +2018,14 @@ public final class Env implements Reader, CallContext {
                 row.put("id", id);
                 for (int c = 1; c < allowedCols.size(); c++) {
                     String f = allowedCols.get(c);
-                    row.put(f, jodoo.core.security.MaskingService.maskField(this, model, f,
-                            plain[c]
+                    Map<Integer, Object> batch = batchComputed.get(f);
+                    Object value = batch != null
+                            ? PrecisionService.round(this, m.fields.get(f), model,
+                                    batch.get(id), null, id)
+                            : (plain[c]
                                     ? (cached == null ? readRaw(model, id, f) : cached.get(f))
-                                    : read(model, id, f)));
+                                    : read(model, id, f));
+                    row.put(f, jodoo.core.security.MaskingService.maskField(this, model, f, value));
                 }
                 out.add(row);
             }
@@ -1488,13 +2131,38 @@ public final class Env implements Reader, CallContext {
     }
 
     public Object invoke(String model, Collection<Integer> ids, String method, Object... args) throws Exception {
-        requireConcrete(model);
+        return invokeKw(model, ids, method, args == null ? List.of() : java.util.Arrays.asList(args), null);
+    }
+
+    /**
+     * Invokes a model method with optional named kwargs. Non-empty kwargs are
+     * forwarded only to methods declaring a trailing {@code @Kwargs} map.
+     */
+    public Object invokeKw(String model, Collection<Integer> ids, String method,
+                           List<?> args, Map<String, Object> kw) throws Exception {
+        String name = CrudMethods.canonicalName(method);
+        Model m = requireConcrete(model);
         // CRUD overrides delegate their permission checks to the base ORM layer.
-        if (!CrudMethods.isBase(method)) {
+        if (!CrudMethods.isCanonical(name) || "onchange".equals(name)) {
             checkModel(model, "read");
             checkRecords(model, ids, "read");
         }
-        return reg.model(model).invoke(this, List.copyOf(ids), method, args);
+        boolean guardRead = "read".equals(name) && CrudMethods.overridden(m, "read");
+        if (guardRead) beginReadOverride(model);
+        try {
+            Object[] all = args == null ? new Object[0] : args.toArray();
+            if (kw != null && !kw.isEmpty()) {
+                if (!m.hasKwargs(name))
+                    throw new IllegalArgumentException(model + "." + name
+                            + " does not accept keyword arguments: " + kw.keySet());
+                Object[] next = java.util.Arrays.copyOf(all, all.length + 1);
+                next[all.length] = kw;
+                all = next;
+            }
+            return m.invoke(this, List.copyOf(ids), name, all);
+        } finally {
+            if (guardRead) endReadOverride(model);
+        }
     }
 
     /** Unwraps the {@link CallContext} SPI back to the concrete ORM environment. */
@@ -1502,6 +2170,24 @@ public final class Env implements Reader, CallContext {
         if (ctx instanceof Env env) return env;
         throw new IllegalArgumentException("method context is not an Env: "
                 + (ctx == null ? "null" : ctx.getClass().getName()));
+    }
+
+    /**
+     * Typed developer facade bound to this Env (same uid, ACL, context,
+     * transaction state and pinned Registry generation). Resolves the model
+     * name from the static {@code _name} attribute of {@code type}.
+     */
+    public <T extends Record<T>> ModelSet<T> of(Class<T> type) {
+        if (type == null) throw new IllegalArgumentException("model class is required");
+        Class<?> raw = type;
+        if (!Record.class.isAssignableFrom(raw) || raw == Record.class)
+            throw new IllegalArgumentException("not a record model class: " + type.getName());
+        String name = jodoo.core.model.ModelAttributes.modelName(type);
+        if (name == null)
+            throw new IllegalArgumentException("not a model class: " + type.getName());
+        if (reg.model(name) == null)
+            throw new IllegalArgumentException("model is not present in the pinned registry: " + name);
+        return new ModelSet<>(this, type, name);
     }
 
     @Override public int uid() { return uid; }
@@ -1535,7 +2221,7 @@ public final class Env implements Reader, CallContext {
 
     @Override
     public Object invokeBase(String model, List<Integer> ids, String method, Object... args) throws Exception {
-        if (!CrudMethods.isBase(method))
+        if (!CrudMethods.isCanonical(method))
             throw new IllegalStateException(model + "." + method + ": no super layer");
         return CrudMethods.invokeBase(this, model, ids, method, args);
     }
@@ -1633,18 +2319,32 @@ public final class Env implements Reader, CallContext {
         for (int busId : busIds) state.undo.add(() -> store.delete(busModel, busId));
     }
 
+    /** A changed _inherits link field changes every proxy field backed by that link. */
+    private Set<String> expandProxyChanges(String model, Set<String> changed) {
+        Model m = reg.model(model);
+        if (m == null || changed.isEmpty()) return changed;
+        Set<String> out = null;
+        for (String name : m.fields.keySet()) {
+            String[] proxy = m.proxyOf(name);
+            if (proxy == null || !changed.contains(proxy[1])) continue;
+            if (out == null) out = new LinkedHashSet<>(changed);
+            out.add(name);
+        }
+        return out == null ? changed : out;
+    }
+
     private void queueTriggers(String model, Set<String> changed, List<Integer> ids) {
-        for (String field : changed) {
+        for (String field : expandProxyChanges(model, changed)) {
             state.checks.computeIfAbsent(model + "." + field, k -> new LinkedHashSet<>()).addAll(ids);
             for (Registry.ComputedSpec spec : reg.triggersFor(model, field)) {
                 for (String path : spec.depends()) {
                     if (!path.split("\\.")[0].equals(field)) continue;
-                    List<Integer> affected = resolveTargets(model, ids, path);
-                    if (affected.isEmpty()) continue;
+                    // The changed field's owner records are the compute targets; deeper
+                    // source changes arrive through cross/reverse triggers.
                     state.todo.computeIfAbsent(new Registry.FieldKey(spec.model(), spec.field()),
-                            k -> new LinkedHashSet<>()).addAll(affected);
+                            k -> new LinkedHashSet<>()).addAll(ids);
                     state.checks.computeIfAbsent(spec.model() + "." + spec.field(),
-                            k -> new LinkedHashSet<>()).addAll(affected);
+                            k -> new LinkedHashSet<>()).addAll(ids);
                 }
             }
             // _inherits: a delegated field change propagates to child computes via the link.
@@ -1691,25 +2391,6 @@ public final class Env implements Reader, CallContext {
         }
     }
 
-    private List<Integer> resolveTargets(String model, List<Integer> ids, String path) {
-        String[] seg = path.split("\\.");
-        if (seg.length == 1) return ids;
-        List<Integer> current = ids;
-        String curModel = model;
-        for (int i = 0; i < seg.length - 1; i++) {
-            FieldDef f = requireField(curModel, seg[i]);
-            List<Integer> next = new ArrayList<>();
-            for (int id : current) {
-                Object v = read(curModel, id, seg[i]);
-                if (f.type.isRelational()) next.addAll(Values.idsOf(v));
-            }
-            current = next;
-            curModel = f.comodel;
-            if (current.isEmpty()) break;
-        }
-        return current;
-    }
-
     public void flush() throws Exception {
         Set<String> processedConstraints = new HashSet<>();
         int guard = 0;
@@ -1726,16 +2407,13 @@ public final class Env implements Reader, CallContext {
                 Set<Integer> batch = state.todo.remove(key);
                 FieldDef f = requireField(key.model(), key.field());
                 if (!f.store) continue; // non-stored computed fields are evaluated on read
-                Expr.Node node = state.compiled.computeIfAbsent(key, k -> Expr.parse(f.compute));
-                for (int id : batch) {
-                    Object value = PrecisionService.round(this, f, key.model(),
-                            Values.coerce(f, node.eval(this, key.model(), id)), null, id);
-                    Map<String, Object> row = store.get(key.model(), id);
-                    if (row == null || java.util.Objects.equals(row.get(key.field()), value)) continue;
-                    Map<String, Object> updated = new LinkedHashMap<>(row);
-                    updated.put(key.field(), value);
-                    put(key.model(), id, updated);
-                    queueTriggers(key.model(), Set.of(key.field()), List.of(id));
+                if (f.computeMethod != null && f.computeVoid) {
+                    Map<Integer, Object> computed = evaluateComputeBatch(key.model(), batch, f);
+                    for (int id : batch)
+                        storeComputed(key, f, id, computed.get(id));
+                } else {
+                    for (int id : batch)
+                        storeComputed(key, f, id, evaluateCompute(key.model(), id, f));
                 }
             } else {
                 String key = state.checks.keySet().iterator().next();

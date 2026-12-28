@@ -613,7 +613,7 @@ public final class WebClientProtocol {
         if (q.containsKey("limit")) paged = paged.limit(nonNegative(q.get("limit"), "limit"));
         Set<String> visible = visibleFields(env, model);
         List<String> cols = columns(q.get("fields"), visible);
-        Map<String, Object> kw = queryKw(paged);
+        Map<String, Object> kw = paged.keywordArgs();
         Object over = CrudMethods.invoke(env, model, "search_read", List.of(), domain, cols, kw);
         List<Map<String, Object>> records;
         if (over != CrudMethods.PASSTHROUGH) {
@@ -829,15 +829,6 @@ public final class WebClientProtocol {
             throw new IllegalArgumentException("domain must be a JSON array");
         @SuppressWarnings("unchecked")
         List<Object> out = (List<Object>) l;
-        return out;
-    }
-
-    private static Map<String, Object> queryKw(Query q) {
-        Map<String, Object> out = new LinkedHashMap<>();
-        if (q.order != null) out.put("order", q.order);
-        if (q.offset != null) out.put("offset", q.offset);
-        if (q.limit != null) out.put("limit", q.limit);
-        if (q.activeTest != null) out.put("active_test", q.activeTest);
         return out;
     }
 

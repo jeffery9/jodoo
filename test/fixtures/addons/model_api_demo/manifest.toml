@@ -1,0 +1,31 @@
+name = "model_api_demo"
+version = "1.0"
+summary = "Developer model API fixture addon"
+short_desc = "JDM fixture"
+description = "Fixture addon declaring static _name/_inherit model classes through manifest model_classes"
+author = "jodoo"
+license = "AGPL-3"
+category = "Examples"
+application = false
+installable = true
+sequence = 610
+auto_install = false
+depends = []
+model_classes = [
+  "jodoo.addons.model_api_demo.models.DemoPartner",
+  "jodoo.addons.model_api_demo.models.DemoTag",
+  "jodoo.addons.model_api_demo.models.DemoOrderLine",
+  "jodoo.addons.model_api_demo.models.DemoOrder",
+  "jodoo.addons.model_api_demo.models.DemoParentOrder",
+  "jodoo.addons.model_api_demo.models.DemoPackageParentOrder",
+  "jodoo.addons.model_api_demo.models.DemoNameThree",
+  "jodoo.addons.model_api_demo.models.DemoMixin",
+  "jodoo.addons.model_api_demo.models.DemoChild",
+  "jodoo.addons.model_api_demo.models.DemoOrderExt",
+  "jodoo.addons.model_api_demo.models.DemoLead",
+  "jodoo.addons.model_api_demo.models.DemoNote",
+  "jodoo.addons.model_api_demo.models.DemoAppendOnly",
+  "jodoo.addons.model_api_demo.models.DemoWizard",
+  "jodoo.addons.model_api_demo.models.DemoDepends",
+  "jodoo.addons.model_api_demo.models.DemoOrderInnerExt"
+]

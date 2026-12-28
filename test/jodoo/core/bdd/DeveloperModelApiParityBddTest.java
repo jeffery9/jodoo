@@ -1,0 +1,2314 @@
+package jodoo.core.bdd;
+
+import java.util.Map;
+import jodoo.addons.model_api_parity.models.ParityBatch;
+import jodoo.addons.model_api_parity.models.ParityCalc;
+import jodoo.addons.model_api_parity.models.ParityFacade;
+import jodoo.addons.model_api_parity.models.ParityHolder;
+import jodoo.addons.model_api_parity.models.ParityItem;
+import jodoo.addons.model_api_parity.models.ParityLead;
+import jodoo.addons.model_api_parity.models.ParityInverse;
+import jodoo.addons.model_api_parity.models.ParityOnchange;
+import jodoo.addons.model_api_parity.models.ParityOnchangeLayer;
+import jodoo.addons.model_api_parity.models.ParityOnchangeTyped;
+import jodoo.addons.model_api_parity.models.ParityPartner;
+import jodoo.addons.model_api_parity.models.ParityPerItem;
+import jodoo.addons.model_api_parity.models.ParityTag;
+import jodoo.addons.model_api_parity_ext.models.ParityFacadeExt;
+import jodoo.addons.model_api_parity_ext.models.ParityOnchangeTypedExt;
+import jodoo.core.http.RegistryPresets;
+import jodoo.core.http.RpcServer;
+import jodoo.core.meta.DeclarativeModelDefCodec;
+import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.FieldType;
+import jodoo.core.meta.MethodKind;
+import jodoo.core.meta.ModelDef;
+import jodoo.core.meta.ModelIntrospector;
+import jodoo.core.meta.OnDelete;
+import jodoo.core.meta.Registry;
+import jodoo.core.meta.RegistryManager;
+import jodoo.core.orm.Command;
+import jodoo.core.model.Field;
+import jodoo.core.model.Kwargs;
+import jodoo.core.model.Onchange;
+import jodoo.core.model.ModelApiSchema;
+import jodoo.core.model.ReferenceValue;
+import jodoo.core.model.SqlConstraint;
+import jodoo.core.model.fields;
+import jodoo.core.module.AddonPackage;
+import jodoo.core.module.ModelClassCompiler;
+import jodoo.core.module.ModuleManager;
+import jodoo.core.orm.AccessControl;
+import jodoo.core.orm.AccessError;
+import jodoo.core.orm.Env;
+import jodoo.core.orm.ModelSet;
+import jodoo.core.orm.Query;
+import jodoo.core.orm.Record;
+import jodoo.core.orm.XmlIds;
+import jodoo.core.res.ResDefs;
+import jodoo.core.runtime.FakeJdbc;
+import jodoo.core.store.ConnectionPool;
+import jodoo.core.store.JdbcStore;
+import jodoo.core.store.Json;
+import jodoo.core.store.MemoryStore;
+import jodoo.core.store.PoolConfig;
+import jodoo.core.store.Store;
+import jodoo.core.test.Before;
+import jodoo.core.test.Test;
+import jodoo.core.worker.WorkerDefs;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Set;
+
+import static jodoo.core.test.Assert.*;
+
+/** Gherkin BDD scenarios from features/developer_model_api_parity.feature. */
+public class DeveloperModelApiParityBddTest {
+    private RegistryManager mgr;
+    private Store store;
+    private ModuleManager modules;
+
+    @Before
+    public void setup() {
+        mgr = RegistryPresets.withResModels(WorkerDefs.defs());
+        store = new MemoryStore();
+        modules = new ModuleManager(mgr, store);
+        AddonPackage.registerAll(modules);
+    }
+
+    private Env env() { return new Env(mgr.current(), store); }
+
+    private static Map<String, Object> map(Object... kv) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (int i = 0; i + 1 < kv.length; i += 2) out.put((String) kv[i], kv[i + 1]);
+        return out;
+    }
+
+    private static List<Integer> ints(Object raw) {
+        List<Integer> out = new ArrayList<>();
+        if (raw instanceof Collection<?> col)
+            for (Object item : col)
+                if (item instanceof Number n) out.add(n.intValue());
+        return out;
+    }
+
+    private static int indexOfField(List<FieldDef> fields, String name) {
+        for (int i = 0; i < fields.size(); i++)
+            if (name.equals(fields.get(i).name)) return i;
+        return -1;
+    }
+
+    private static void assertCompileFails(Class<?> cls, String messagePart) {
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        List<Class<? extends Record<?>>> list = (List) List.of(cls);
+        Throwable error = throwsOf(IllegalArgumentException.class,
+                () -> ModelClassCompiler.compile("model_api_check", list));
+        if (messagePart != null)
+            isTrue(String.valueOf(error.getMessage()).contains(messagePart),
+                    "expected <" + messagePart + "> in: " + error.getMessage());
+    }
+
+    private static void assertActivationFails(ModelDef def, String messagePart) {
+        Throwable error = throwsOf(IllegalArgumentException.class,
+                () -> new RegistryManager(List.of(def)));
+        if (messagePart != null)
+            isTrue(String.valueOf(error.getMessage()).contains(messagePart),
+                    "expected <" + messagePart + "> in: " + error.getMessage());
+    }
+
+    private static AccessControl aclDeny(String denyModel, String denyMode, Set<String> visible) {
+        return new AccessControl() {
+            @Override public void checkModel(Env env, String model, String mode) {
+                if (denyModel != null && denyModel.equals(model) && denyMode.equals(mode))
+                    throw new AccessError(model, mode, env.uid, List.of());
+            }
+            @Override public void checkFields(Env env, String model, Collection<String> fields,
+                                              String mode) { }
+            @Override public Set<String> visibleFields(Env env, String model) {
+                if (visible != null) return visible;
+                return env.reg.model(model).fields.keySet();
+            }
+            @Override public void checkRecords(Env env, String model, Collection<Integer> ids,
+                                               String mode) { }
+            @Override public void checkCreate(Env env, String model, int newId) { }
+            @Override public List<Object> ruleDomain(Env env, String model, String mode) {
+                return List.of();
+            }
+        };
+    }
+
+    private RpcServer rpcServer(AccessControl acl) {
+        return new RpcServer(mgr, store, modules, true, true, true, null, acl, null);
+    }
+
+    private Object rpcWith(RpcServer srv, int uid, String model, String method,
+                           List<?> args, Map<String, Object> kwargs) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("model", model);
+        params.put("method", method);
+        params.put("args", args);
+        params.put("kwargs", kwargs == null ? Map.of() : kwargs);
+        params.put("context", Map.of("uid", uid));
+        String body = Json.stringify(Map.of("jsonrpc", "2.0", "method", "call_kw",
+                "params", params));
+        RpcServer.Reply reply = srv.handleJsonRpc(body);
+        Map<String, Object> parsed = Json.object(reply.json());
+        if (reply.status() != 200)
+            throw new IllegalArgumentException(String.valueOf(parsed.get("error")));
+        return parsed.get("result");
+    }
+
+    private Object rpc(int uid, String model, String method, List<?> args,
+                       Map<String, Object> kwargs) {
+        return rpcWith(rpcServer(null), uid, model, method, args, kwargs);
+    }
+
+    private int partner(Env env, String name, String email, String code) throws Exception {
+        return env.create("parity.partner", map("name", name, "email", email, "code", code));
+    }
+
+    private void withJdbc(String name, JdbcWork work) throws Exception {
+        String url = FakeJdbc.url(name);
+        FakeJdbc.db(url);
+        try (ConnectionPool pool = new ConnectionPool(url, "", "",
+                PoolConfig.builder().minIdle(1).maxSize(2).evictionPeriodMs(0).build())) {
+            work.run(Env.bootstrap(mgr.current(), new JdbcStore(pool)));
+        }
+    }
+
+    @FunctionalInterface
+    private interface JdbcWork {
+        void run(Env env) throws Exception;
+    }
+
+    @Test("Given model classes extending a non-model Java superclass declaring static Field descriptors; when compiled and an invalid duplicate field is declared; then base fields precede subclass fields in composed metadata and duplicates fail activation")
+    public void decl001FieldsInheritThroughNonModelSuperclasses() throws Exception {
+        ModelDef def = ModelClassCompiler.compile("model_api_check", List.of(ParityItem.class)).get(0);
+        eq(def.fields.get(0).name, "base_note");
+        isTrue(indexOfField(def.fields, "base_note") < indexOfField(def.fields, "name"));
+        eq(def.fields.get(0).help, "Inherited field help");
+        isTrue(def.methods.containsKey("inherited_action"));
+
+        eq(modules.install("model_api_parity"), List.of("model_api_parity"));
+        jodoo.core.meta.Model item = mgr.current().model("parity.item");
+        List<String> order = item.fieldOrder();
+        eq(order.get(0), "base_note");
+        isTrue(order.indexOf("base_note") < order.indexOf("name"));
+
+        Env env = env();
+        int id = env.create("parity.item", map("name", "Item", "base_note", "B"));
+        eq(env.invoke("parity.item", List.of(id), "inherited_action"), "base:B");
+
+        assertCompileFails(DuplicateFieldModel.class, "duplicate model field name");
+        assertCompileFails(DuplicateInheritedFieldModel.class, "duplicate model field base_note");
+    }
+
+    @Test("Given a static _inherit extension declaring non-structural model attributes and a conflicting extension; when the addon is installed and the conflicting extension is composed; then the target gains the attributes while a conflicting singleton attribute fails before publication")
+    public void decl002InheritAdditiveAttributesAndConflicts() throws Exception {
+        modules.install("model_api_parity");
+        eq(modules.install("model_api_parity_ext"), List.of("model_api_parity_ext"));
+        jodoo.core.meta.Model ext = mgr.current().model("parity.extendable");
+        eq(ext.recName, "code");
+        eq(ext.description, "Extended parity model");
+        eq(ext.order, "code asc");
+        isTrue(ext.logAccess);
+        isTrue(ext.immutable);
+        eq(ext.recNamesSearch, List.of("name"));
+        eq(ext.sqlConstraints.size(), 1);
+        eq(ext.sqlConstraints.get(0).name(), "parity_extendable_code_uniq");
+        eq(ext.sqlConstraints.get(0).fields(), List.of("code"));
+        eq(ext.sqlConstraints.get(0).message(), "Code must be unique");
+        eq(ext.fields.get("note").help, "Extension note");
+
+        Env env = env();
+        int id = env.create("parity.extendable", map("name", "N", "code", "C"));
+        eq(env.invoke("parity.extendable", List.of(id), "ext_label"), "C:null");
+        Throwable immutable = throwsOf(IllegalArgumentException.class,
+                () -> env.write("parity.extendable", List.of(id), map("note", "x")));
+        isTrue(String.valueOf(immutable.getMessage()).contains("records are immutable"),
+                immutable.getMessage());
+
+        long generation = mgr.generation();
+        Throwable conflict = throwsOf(IllegalArgumentException.class,
+                () -> modules.install("model_api_parity_conflict"));
+        isTrue(String.valueOf(conflict.getMessage())
+                .contains("conflicting recName on parity.extendable"), conflict.getMessage());
+        eq(mgr.generation(), generation);
+        isFalse(modules.installed().contains("model_api_parity_conflict"));
+        eq(mgr.current().model("parity.extendable").description, "Extended parity model");
+
+        assertCompileFails(AbstractExtensionModel.class, "abstract model cannot extend an existing model");
+        assertCompileFails(ImmutableTransientInheritModel.class, "immutable model cannot be transient");
+        assertCompileFails(NegativeTransientInheritModel.class, "_transient_max_hours must be >= 0");
+        assertCompileFails(BadSqlConstraintNameModel.class, "invalid sql constraint name");
+        assertCompileFails(EmptySqlConstraintFieldsModel.class, "sql constraint must list fields");
+        assertActivationFails(
+                ModelClassCompiler.compile("model_api_check", List.of(UnknownSqlFieldModel.class)).get(0),
+                "unknown sql constraint field missing on parity.sql_bad");
+        assertActivationFails(
+                ModelClassCompiler.compile("model_api_check", List.of(NonScalarSqlFieldModel.class)).get(0),
+                "sql constraint field must be a stored scalar");
+
+        modules.uninstall("model_api_parity_ext");
+        jodoo.core.meta.Model reverted = mgr.current().model("parity.extendable");
+        isNull(reverted.description);
+        isNull(reverted.order);
+        isFalse(reverted.logAccess);
+        isFalse(reverted.immutable);
+        isNull(reverted.fields.get("note"));
+        eq(reverted.recName, "name");
+    }
+
+    private static void seedOrderItems(Env env) throws Exception {
+        env.create("parity.item", map("name", "A", "rank", 20));
+        env.create("parity.item", map("name", "B", "rank", 10));
+        env.create("parity.item", map("name", "A", "rank", 10));
+        env.create("parity.item", map("name", "A", "rank", 10));
+    }
+
+    @Test("Given a model declaring a default order over stored fields and an invalid order declaration; when records are searched with and without an explicit order; then default order applies with deterministic id tie-breaks, explicit order overrides it, and invalid order fails activation")
+    public void decl003DefaultOrderAndValidation() throws Exception {
+        modules.install("model_api_parity");
+        Env env = env();
+        seedOrderItems(env);
+        eq(env.search("parity.item", List.of()), List.of(3, 4, 2, 1));
+        eq(env.search("parity.item", Query.of().order("name desc")), List.of(2, 1, 3, 4));
+        eq(env.search("parity.item", Query.of().order("rank asc, name desc")), List.of(2, 3, 4, 1));
+        eq(env.search("parity.item", Query.of().limit(2)), List.of(3, 4));
+        eq(env.search("parity.item", Query.of().offset(1).limit(2)), List.of(4, 2));
+
+        long generation = mgr.generation();
+        Throwable bad = throwsOf(IllegalArgumentException.class,
+                () -> modules.install("model_api_parity_bad"));
+        isTrue(String.valueOf(bad.getMessage()).contains("unknown order field missing_field"),
+                bad.getMessage());
+        eq(mgr.generation(), generation);
+
+        assertActivationFails(ModelDef.define("check", "parity.bad_order_syntax")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .order("name sideways").build(), "invalid order clause");
+        assertActivationFails(ModelDef.define("check", "parity.bad_order_nostore")
+                .field(FieldDef.of("name", FieldType.CHAR).store(false).build())
+                .order("name asc").build(), "order field is not stored");
+        assertActivationFails(ModelDef.define("check", "parity.bad_order_path")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .order("name.foo asc").build(), "order path is not relational");
+
+        ModelDef partnerDef = ModelDef.define("check", "w.order_partner")
+                .field(FieldDef.of("name", FieldType.CHAR).build()).build();
+        ModelDef itemDef = ModelDef.define("check", "w.order_item")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .field(FieldDef.of("partner_id", FieldType.MANY2ONE)
+                        .comodel("w.order_partner").build())
+                .order("partner_id.name asc").build();
+        RegistryManager pathMgr = RegistryPresets.withResModels(List.of(partnerDef, itemDef));
+        Env pathEnv = Env.bootstrap(pathMgr.current(), new MemoryStore());
+        int pB = pathEnv.create("w.order_partner", Map.of("name", "B"));
+        int pA = pathEnv.create("w.order_partner", Map.of("name", "A"));
+        int iB = pathEnv.create("w.order_item", map("name", "ib", "partner_id", pB));
+        int iA1 = pathEnv.create("w.order_item", map("name", "ia1", "partner_id", pA));
+        int iA2 = pathEnv.create("w.order_item", map("name", "ia2", "partner_id", pA));
+        eq(pathEnv.search("w.order_item", List.of()), List.of(iA1, iA2, iB));
+
+        Env mem = Env.bootstrap(mgr.current(), new MemoryStore());
+        seedOrderItems(mem);
+        withJdbc("parity-order", jdbc -> {
+            seedOrderItems(jdbc);
+            eq(jdbc.search("parity.item", List.of()), mem.search("parity.item", List.of()));
+            eq(jdbc.search("parity.item", Query.of().order("name desc")),
+                    mem.search("parity.item", Query.of().order("name desc")));
+            eq(jdbc.search("parity.item", Query.of().limit(2)),
+                    mem.search("parity.item", Query.of().limit(2)));
+        });
+    }
+
+    @Test("Given a model declaring parentStore with a self-referential parent_id and invalid parentStore declarations; when records are created, moved and unlinked; then parent_path is added and maintained, hierarchy domains agree, and invalid declarations fail before publication")
+    public void decl006ParentStoreMaintainsParentPath() throws Exception {
+        modules.install("model_api_parity");
+        jodoo.core.meta.Model node = mgr.current().model("parity.node");
+        isTrue(node.parentStore);
+        FieldDef path = node.fields.get("parent_path");
+        notNull(path);
+        eq(path.type, FieldType.CHAR);
+        isTrue(path.readonly);
+        isFalse(path.copy);
+
+        Env env = env();
+        int root = env.create("parity.node", map("name", "root"));
+        int child = env.create("parity.node", map("name", "child", "parent_id", root));
+        int grand = env.create("parity.node", map("name", "grand", "parent_id", child));
+        eq(env.read("parity.node", root, "parent_path"), root + "/");
+        eq(env.read("parity.node", child, "parent_path"), root + "/" + child + "/");
+        eq(env.read("parity.node", grand, "parent_path"), root + "/" + child + "/" + grand + "/");
+        eq(env.search("parity.node", List.of(List.of("parent_id", "child_of", root))),
+                List.of(root, child, grand));
+        eq(env.search("parity.node", List.of(List.of("parent_id", "parent_of", grand))),
+                List.of(root, child, grand));
+
+        env.write("parity.node", List.of(child), map("parent_id", null));
+        eq(env.read("parity.node", child, "parent_path"), child + "/");
+        eq(env.read("parity.node", grand, "parent_path"), child + "/" + grand + "/");
+
+        env.write("parity.node", List.of(grand), map("parent_id", root));
+        eq(env.read("parity.node", grand, "parent_path"), root + "/" + grand + "/");
+        Throwable cycle = throwsOf(IllegalArgumentException.class,
+                () -> env.write("parity.node", List.of(root), map("parent_id", grand)));
+        isTrue(String.valueOf(cycle.getMessage()).contains("cyclic parent hierarchy"),
+                cycle.getMessage());
+        isNull(env.read("parity.node", root, "parent_id"));
+        eq(env.read("parity.node", grand, "parent_path"), root + "/" + grand + "/");
+
+        env.unlink("parity.node", List.of(root));
+        isNull(env.read("parity.node", grand, "parent_id"));
+        eq(env.read("parity.node", grand, "parent_path"), grand + "/");
+
+        int r2 = env.create("parity.node", map("name", "r2"));
+        int c2 = env.create("parity.node", map("name", "c2", "parent_id", r2));
+        int g2 = env.create("parity.node", map("name", "g2", "parent_id", c2));
+        env.unlink("parity.node", List.of(c2));
+        isNull(env.read("parity.node", g2, "parent_id"));
+        eq(env.read("parity.node", g2, "parent_path"), g2 + "/");
+        eq(env.read("parity.node", r2, "parent_path"), r2 + "/");
+
+        assertActivationFails(
+                ModelClassCompiler.compile("model_api_check", List.of(MissingParentIdModel.class)).get(0),
+                "parentStore requires a stored self-referential parent_id many2one");
+        assertActivationFails(
+                ModelClassCompiler.compile("model_api_check", List.of(BadParentPathModel.class)).get(0),
+                "parentStore requires a stored char parent_path");
+
+        ModelDef legacyDef = ModelClassCompiler.compile("model_api_check",
+                List.of(LegacyParentModel.class)).get(0);
+        RegistryManager legacyMgr = RegistryPresets.withResModels(List.of(legacyDef));
+        isFalse(legacyMgr.current().model("parity.legacy_parent").parentStore);
+        Env legacyEnv = Env.bootstrap(legacyMgr.current(), new MemoryStore());
+        int lr = legacyEnv.create("parity.legacy_parent", map("name", "lr"));
+        int lc = legacyEnv.create("parity.legacy_parent", map("name", "lc", "parent_id", lr));
+        eq(legacyEnv.read("parity.legacy_parent", lc, "parent_path"), lr + "/" + lc + "/");
+    }
+
+    @Test("Given a model declaring a description; when the model is introspected and its API schema is generated; then the description appears in both projections without changing runtime behavior")
+    public void decl007DescriptionIsMetadataOnly() throws Exception {
+        modules.install("model_api_parity");
+        Map<String, Object> models = ModelIntrospector.models(mgr);
+        Map<String, Object> entries = (Map<String, Object>) models.get("models");
+        Map<String, Object> itemEntry = (Map<String, Object>) entries.get("parity.item");
+        eq(itemEntry.get("description"), "Parity item catalog");
+        eq(ModelApiSchema.schema(mgr.current(), "parity.item").get("description"),
+                "Parity item catalog");
+        Map<String, Object> holderEntry = (Map<String, Object>) entries.get("parity.holder");
+        isNull(holderEntry.get("description"));
+        isNull(ModelApiSchema.schema(mgr.current(), "parity.holder").get("description"));
+
+        Env env = env();
+        int id = env.create("parity.item", map("name", "N"));
+        eq(env.read("parity.item", id, "name"), "N");
+        eq(env.search("parity.item", List.of()), List.of(id));
+        Throwable unknown = throwsOf(IllegalArgumentException.class,
+                () -> ModelApiSchema.schema(mgr.current(), "nope.model"));
+        isTrue(unknown.getMessage().contains("unknown model"), unknown.getMessage());
+
+        ModelDef def = ModelDef.define("check", "parity.codec")
+                .description("Desc").order("name asc")
+                .field(FieldDef.of("name", FieldType.CHAR).build()).build();
+        ModelDef back = DeclarativeModelDefCodec.decode(
+                DeclarativeModelDefCodec.encode(List.of(def))).get(0);
+        eq(back.description, "Desc");
+        eq(back.order, "name asc");
+    }
+
+    @Test("Given fields declaring help, index, copy, domain and context attributes plus malformed attribute values; when metadata is compiled, introspected and projected to schema; then all five attributes round-trip through fields_get and schema while malformed values fail before publication")
+    public void field002AttributesProjectAndValidate() throws Exception {
+        modules.install("model_api_parity");
+        jodoo.core.meta.Model item = mgr.current().model("parity.item");
+        FieldDef name = item.fields.get("name");
+        eq(name.help, "Display name for the parity item");
+        isTrue(name.index);
+        isTrue(name.copy);
+        eq(name.label, "Item Name");
+        isFalse(item.fields.get("secret").copy);
+        eq(item.fields.get("partner_id").domain, "[('active', '=', True)]");
+        eq(item.fields.get("partner_id").context, "{'default_active': True}");
+
+        Env env = env();
+        Map<String, Object> fields = env.fieldsGet("parity.item",
+                List.of("name", "secret", "partner_id"));
+        Map<String, Object> nameMeta = (Map<String, Object>) fields.get("name");
+        eq(nameMeta.get("help"), "Display name for the parity item");
+        eq(nameMeta.get("index"), true);
+        eq(nameMeta.get("copy"), true);
+        isNull(nameMeta.get("domain"));
+        isNull(nameMeta.get("context"));
+        Map<String, Object> secretMeta = (Map<String, Object>) fields.get("secret");
+        eq(secretMeta.get("copy"), false);
+        Map<String, Object> partnerMeta = (Map<String, Object>) fields.get("partner_id");
+        eq(partnerMeta.get("domain"), "[('active', '=', True)]");
+        eq(partnerMeta.get("context"), "{'default_active': True}");
+
+        Map<String, Object> schema = ModelApiSchema.schema(mgr.current(), "parity.item");
+        Map<String, Object> schemaFields = (Map<String, Object>) schema.get("fields");
+        Map<String, Object> schemaName = (Map<String, Object>) schemaFields.get("name");
+        eq(schemaName.get("help"), "Display name for the parity item");
+        eq(schemaName.get("index"), true);
+        eq(schemaName.get("copy"), true);
+        Map<String, Object> schemaSecret = (Map<String, Object>) schemaFields.get("secret");
+        eq(schemaSecret.get("copy"), false);
+        Map<String, Object> schemaPartner = (Map<String, Object>) schemaFields.get("partner_id");
+        eq(schemaPartner.get("domain"), "[('active', '=', True)]");
+        eq(schemaPartner.get("context"), "{'default_active': True}");
+
+        Object rpcFields = rpc(1, "parity.item", "fields_get", List.of(List.of("name")), Map.of());
+        Map<String, Object> rpcName = (Map<String, Object>)
+                ((Map<String, Object>) rpcFields).get("name");
+        eq(rpcName.get("help"), "Display name for the parity item");
+        eq(rpcName.get("index"), true);
+        eq(rpcName.get("copy"), true);
+
+        FieldDef fromList = FieldDef.of("name", FieldType.CHAR).label("string")
+                .domain(List.of(List.of("active", "=", true))).build();
+        eq(fromList.domain, "[[\"active\",\"=\",true]]");
+
+        ModelDef def = ModelDef.define("check", "parity.attrs")
+                .field(FieldDef.of("name", FieldType.CHAR).help("H").index(true).copy(false)
+                        .domain("[('a','=',1)]").context("{'b': 2}").build()).build();
+        ModelDef back = DeclarativeModelDefCodec.decode(
+                DeclarativeModelDefCodec.encode(List.of(def))).get(0);
+        FieldDef bf = back.fields.get(0);
+        eq(bf.help, "H");
+        isTrue(bf.index);
+        isFalse(bf.copy);
+        eq(bf.domain, "[('a','=',1)]");
+        eq(bf.context, "{'b': 2}");
+
+        Throwable help = throwsOf(IllegalArgumentException.class, () -> jodoo.core.model.fields.Char().help(" "));
+        isTrue(help.getMessage().contains("help must not be blank"), help.getMessage());
+        Throwable domain = throwsOf(IllegalArgumentException.class, () -> jodoo.core.model.fields.Char().domain(""));
+        isTrue(domain.getMessage().contains("domain must not be blank"), domain.getMessage());
+        Throwable context = throwsOf(IllegalArgumentException.class, () -> jodoo.core.model.fields.Char().context(" "));
+        isTrue(context.getMessage().contains("context must not be blank"), context.getMessage());
+        Throwable buildHelp = throwsOf(IllegalArgumentException.class,
+                () -> FieldDef.of("x", FieldType.CHAR).help(" ").build());
+        isTrue(buildHelp.getMessage().contains("help must not be blank"), buildHelp.getMessage());
+        Throwable buildDomain = throwsOf(IllegalArgumentException.class,
+                () -> FieldDef.of("x", FieldType.CHAR).domain(" ").build());
+        isTrue(buildDomain.getMessage().contains("domain must not be blank"), buildDomain.getMessage());
+        Throwable fromMap = throwsOf(IllegalArgumentException.class, () -> FieldDef.fromMap(
+                Map.of("name", "f", "type", "CHAR", "help", " ")));
+        isTrue(fromMap.getMessage().contains("help must not be blank"), fromMap.getMessage());
+    }
+
+    @Test("Given date, datetime, reference, priority and properties fields with valid and malformed values; when typed accessors and factories read, write and parse values; then values convert with explicit IllegalArgumentException on malformed input and storage and wire formats stay unchanged")
+    public void field003TypedTemporalReferencePriorityProperties() throws Exception {
+        modules.install("model_api_parity");
+        jodoo.core.meta.Model calcModel = mgr.current().model("parity.calc");
+        FieldDef priority = calcModel.fields.get("priority");
+        eq(priority.type, FieldType.SELECTION);
+        eq(priority.selection, List.of("0", "1", "2", "3"));
+        eq(priority.labelFor("0"), "Normal");
+        eq(priority.labelFor("1"), "Low");
+        eq(priority.labelFor("2"), "High");
+        eq(priority.labelFor("3"), "Very High");
+        FieldDef properties = calcModel.fields.get("properties");
+        eq(properties.type, FieldType.JSON);
+        eq(properties.label, "Properties");
+        Field<String> dateDescriptor = fields.Date();
+        Field<String> dateTimeDescriptor = fields.DateTime();
+        eq(dateDescriptor.type(), FieldType.DATE);
+        eq(dateTimeDescriptor.type(), FieldType.DATETIME);
+
+        Env env = env();
+        int refPartner = partner(env, "Ref Partner", "r@x", "RP");
+        ParityCalc calc = env.of(ParityCalc.class).create(map("name", "C",
+                "priority", "2", "properties", map("k", "v")));
+        calc.setDate(ParityCalc.date_value, LocalDate.of(2024, 2, 29));
+        calc.setInstant(ParityCalc.datetime_value, Instant.parse("2024-02-29T12:34:56Z"));
+        calc.setReference(ParityCalc.ref_value, ReferenceValue.of("parity.partner", refPartner));
+
+        Map<String, Object> row = env.read("parity.calc", List.of(calc.id()),
+                List.of("date_value", "datetime_value", "ref_value", "priority", "properties"))
+                .get(0);
+        eq(row.get("date_value"), "2024-02-29");
+        eq(row.get("datetime_value"), "2024-02-29T12:34:56Z");
+        eq(row.get("ref_value"), "parity.partner," + refPartner);
+        eq(row.get("priority"), "2");
+        eq(row.get("properties"), map("k", "v"));
+        eq(calc.getDate(ParityCalc.date_value), LocalDate.of(2024, 2, 29));
+        eq(calc.getInstant(ParityCalc.datetime_value), Instant.parse("2024-02-29T12:34:56Z"));
+        eq(calc.getReference(ParityCalc.ref_value), ReferenceValue.of("parity.partner", refPartner));
+
+        ParityCalc blank = env.of(ParityCalc.class).create(map("name", "Blank"));
+        isNull(blank.getDate(ParityCalc.date_value));
+        isNull(blank.getInstant(ParityCalc.datetime_value));
+        isNull(blank.getReference(ParityCalc.ref_value));
+
+        env.write("parity.calc", List.of(calc.id()), map("date_value", "not-a-date"));
+        Throwable badDate = throwsOf(IllegalArgumentException.class,
+                () -> env.of(ParityCalc.class).browse(calc.id()).getDate(ParityCalc.date_value));
+        isTrue(badDate.getMessage().contains("invalid date value for date_value"), badDate.getMessage());
+        env.write("parity.calc", List.of(calc.id()), map("datetime_value", "not-a-date"));
+        Throwable badTime = throwsOf(IllegalArgumentException.class,
+                () -> env.of(ParityCalc.class).browse(calc.id())
+                        .getInstant(ParityCalc.datetime_value));
+        isTrue(badTime.getMessage().contains("invalid datetime value for datetime_value"),
+                badTime.getMessage());
+
+        eq(ReferenceValue.parse("parity.partner, 5"), ReferenceValue.of("parity.partner", 5));
+        eq(ReferenceValue.parse(List.of("parity.partner", 5)), ReferenceValue.of("parity.partner", 5));
+        eq(ReferenceValue.of("parity.partner", 5).format(), "parity.partner,5");
+        Throwable badRef = throwsOf(IllegalArgumentException.class, () -> ReferenceValue.parse("bad"));
+        isTrue(badRef.getMessage().contains("invalid reference"), badRef.getMessage());
+        throwsOf(IllegalArgumentException.class, () -> ReferenceValue.parse(null));
+        throwsOf(IllegalArgumentException.class, () -> ReferenceValue.of("Bad Model", 1));
+        throwsOf(IllegalArgumentException.class, () -> ReferenceValue.of("parity.partner", 0));
+
+        Map<String, Object> raw = new LinkedHashMap<>(store.get("parity.calc", blank.id()));
+        raw.put("ref_value", "garbage");
+        store.put("parity.calc", blank.id(), raw);
+        Env fresh = new Env(mgr.current(), store);
+        Throwable storedRef = throwsOf(IllegalArgumentException.class,
+                () -> fresh.of(ParityCalc.class).browse(blank.id()).getReference(ParityCalc.ref_value));
+        isTrue(storedRef.getMessage().contains("invalid reference"), storedRef.getMessage());
+
+        Throwable selection = throwsOf(IllegalArgumentException.class,
+                () -> env.create("parity.calc", map("name", "Bad", "priority", "9")));
+        isTrue(selection.getMessage().contains("invalid selection value"), selection.getMessage());
+        Throwable wrongField = throwsOf(IllegalArgumentException.class,
+                () -> calc.getDate(ParityCalc.name));
+        isTrue(wrongField.getMessage().contains("not a date field"), wrongField.getMessage());
+    }
+
+    @Test("Given referencing fields declaring ondelete SET_DEFAULT and scalar fields attempting it; when referenced records are unlinked; then referencing fields receive their declared default, triggers run inside the transaction, and scalar declarations fail")
+    public void field005OnDeleteSetDefault() throws Exception {
+        modules.install("model_api_parity");
+        Env env = env();
+        int keepA = env.create("parity.category", map("name", "KeepA", "kind", "keep"));
+        int dropA = env.create("parity.category", map("name", "DropA", "kind", "drop"));
+        int holder = env.create("parity.holder", map("name", "H", "category_id", dropA));
+        eq(env.read("parity.holder", holder, "category_id"), dropA);
+        eq(env.read("parity.holder", holder, "category_name"), "DropA");
+        env.unlink("parity.category", List.of(dropA));
+        eq(env.read("parity.holder", holder, "category_id"), keepA);
+        eq(env.read("parity.holder", holder, "category_name"), "KeepA");
+
+        int keepB = env.create("parity.category", map("name", "KeepB", "kind", "keep"));
+        int holder2 = env.create("parity.holder", map("name", "H2", "category_id", keepB));
+        env.beginTransaction();
+        env.unlink("parity.category", List.of(keepB));
+        eq(env.read("parity.holder", holder2, "category_id"), keepA);
+        eq(env.read("parity.holder", holder2, "category_name"), "KeepA");
+        env.rollbackTransaction();
+        eq(env.read("parity.holder", holder2, "category_id"), keepB);
+        eq(env.read("parity.holder", holder2, "category_name"), "KeepB");
+        notNull(store.get("parity.category", keepB));
+
+        int extra = env.create("parity.category", map("name", "Extra", "kind", "drop"));
+        AccessControl denyUnlink = aclDeny("parity.category", "unlink", null);
+        Env user = new Env(mgr.current(), store, 2).withAcl(denyUnlink);
+        Throwable denied = throwsOf(AccessError.class,
+                () -> user.unlink("parity.category", List.of(extra)));
+        isTrue(denied.getMessage().contains("not allowed to unlink parity.category"),
+                denied.getMessage());
+        notNull(store.get("parity.category", extra));
+
+        Throwable scalar = throwsOf(IllegalArgumentException.class,
+                () -> FieldDef.of("x", FieldType.CHAR).ondelete(OnDelete.SET_DEFAULT).build());
+        isTrue(scalar.getMessage().contains("ondelete set_default requires a relation field"),
+                scalar.getMessage());
+        assertCompileFails(ScalarSetDefaultModel.class,
+                "ondelete set_default requires a relation field");
+    }
+
+    @Test("Given a field with defaultMethod and static methods with invalid signatures; when records are created and defaults are requested with context overrides and ACL; then the method runs inside Env honouring context overrides and field visibility while metadata exposes only the method name")
+    public void field008CallableDefaultMethods() throws Exception {
+        modules.install("model_api_parity");
+        Env env = env();
+        int id = env.create("parity.calc", map("name", "C"));
+        eq(env.read("parity.calc", id, "code"), "METHOD");
+        eq(env.read("parity.calc", id, "amount"), 7);
+
+        Map<String, Object> defaults = env.of(ParityCalc.class).defaultGet(List.of("code", "amount", "name"));
+        eq(defaults.get("code"), "METHOD");
+        eq(defaults.get("amount"), 7);
+        isFalse(defaults.containsKey("name"));
+
+        Env ctx = env.withContext(map("default_code", "CTX"));
+        Map<String, Object> ctxDefaults = ctx.of(ParityCalc.class).defaultGet(List.of("code", "amount"));
+        eq(ctxDefaults.get("code"), "CTX");
+        eq(ctxDefaults.get("amount"), 7);
+        int ctxId = ctx.create("parity.calc", map("name", "CtxCalc"));
+        eq(ctx.read("parity.calc", ctxId, "code"), "CTX");
+        eq(ctx.read("parity.calc", ctxId, "amount"), 7);
+
+        AccessControl acl = aclDeny(null, null, Set.of("name", "code"));
+        Env user = new Env(mgr.current(), store, 2).withAcl(acl);
+        Map<String, Object> visibleDefaults = user.of(ParityCalc.class)
+                .defaultGet(List.of("code", "amount"));
+        eq(visibleDefaults.keySet(), Set.of("code"));
+        eq(visibleDefaults.get("code"), "METHOD");
+
+        Map<String, Object> rpcDefaults = (Map<String, Object>) rpc(1, "parity.calc",
+                "default_get", List.of(List.of("code", "amount")), Map.of());
+        eq(rpcDefaults.get("code"), "METHOD");
+        eq(rpcDefaults.get("amount"), 7);
+
+        Map<String, Object> fieldMeta = ModelIntrospector.fieldsGet(mgr.current(), "parity.calc");
+        eq(((Map<String, Object>) fieldMeta.get("code")).get("default_method"), "_default_code");
+        eq(((Map<String, Object>) fieldMeta.get("amount")).get("default_method"), "_default_amount");
+        String introspected = Json.stringify(ModelIntrospector.models(mgr));
+        isTrue(introspected.contains("_default_code"));
+        isFalse(introspected.contains("METHOD"));
+        String schemaJson = ModelApiSchema.json(mgr.current(), "parity.calc");
+        isTrue(schemaJson.contains("_default_code"));
+        isFalse(schemaJson.contains("METHOD"));
+
+        ModelDef compiled = ModelClassCompiler.compile("model_api_check",
+                List.of(ParityCalc.class)).get(0);
+        String encoded = DeclarativeModelDefCodec.encode(List.of(compiled));
+        isFalse(encoded.contains("METHOD"));
+
+        Throwable both = throwsOf(IllegalArgumentException.class,
+                () -> fields.Char().defaultValue("x").defaultMethod("_m"));
+        isTrue(both.getMessage().contains("cannot have both default value and default method"),
+                both.getMessage());
+        Throwable badName = throwsOf(IllegalArgumentException.class,
+                () -> fields.Char().defaultMethod("Bad Name"));
+        isTrue(badName.getMessage().contains("invalid default method name"), badName.getMessage());
+        assertCompileFails(MissingDefaultMethodModel.class, "default method not found");
+        assertCompileFails(InstanceDefaultMethodModel.class,
+                "default method must be a public static method");
+        assertCompileFails(ArgsDefaultMethodModel.class,
+                "default method must take Env as its only parameter");
+        assertCompileFails(ReturnDefaultMethodModel.class, "incompatible with field");
+    }
+
+    @Test("Given typed recordsets with existing deleted and foreign values; when ensureOne, exists, filtered, filteredDomain, mapped, sorted, union, intersect and subtract are called; then results preserve order, Env, model and typed class while mismatched operands raise explicit errors")
+    public void rs001TypedRecordsetAlgebra() throws Exception {
+        modules.install("model_api_parity");
+        Env env = env();
+        int p1 = partner(env, "A", "a@x", "A");
+        int p2 = partner(env, "B", "b@x", "B");
+        int p3 = partner(env, "C", "c@x", "C");
+        env.unlink("parity.partner", List.of(p2));
+
+        ParityPartner records = env.of(ParityPartner.class).browse(List.of(p3, p2, p1));
+        eq(records.count(), 3);
+        isFalse(records.isEmpty());
+        eq(records.env(), env);
+        eq(records.exists().ids(), List.of(p3, p1));
+        isTrue(records.filtered(p -> "A".equals(p.get(ParityPartner.name))).ids().equals(List.of(p1)));
+        ParityPartner existing = records.exists();
+        eq(existing.filteredDomain(List.of(List.of("name", "in", List.of("A", "C")))).ids(),
+                List.of(p3, p1));
+        eq(existing.filteredDomain(List.of(List.of("id", ">=", p1))).ids(), List.of(p3, p1));
+
+        ParityPartner live = env.of(ParityPartner.class).browse(List.of(p3, p1));
+        eq(live.mapped(ParityPartner.name), List.of("C", "A"));
+        eq(live.sorted("name asc").ids(), List.of(p1, p3));
+        eq(live.sorted("name desc").ids(), List.of(p3, p1));
+
+        int t1 = env.create("parity.tag", map("name", "T1"));
+        int t2 = env.create("parity.tag", map("name", "T2"));
+        int item = env.create("parity.item", map("name", "I", "tag_ids", List.of(t2, t1)));
+        ParityItem itemRec = env.of(ParityItem.class).browse(item);
+        eq(itemRec.mapped(ParityItem.tag_ids), List.of(t2, t1));
+
+        ParityPartner setA = env.of(ParityPartner.class).browse(List.of(p1, p3));
+        ParityPartner setB = env.of(ParityPartner.class).browse(List.of(p3, p2));
+        ParityPartner union = setA.union(setB);
+        eq(union.ids(), List.of(p1, p3, p2));
+        eq(union.env(), env);
+        eq(setA.intersect(setB).ids(), List.of(p3));
+        eq(setA.subtract(setB).ids(), List.of(p1));
+        eq(setA.intersect(setB).ensureOne(), p3);
+        isTrue(setA instanceof ParityPartner);
+
+        Throwable multi = throwsOf(IllegalStateException.class, setA::ensureOne);
+        isTrue(multi.getMessage().contains("got 2"), multi.getMessage());
+        Throwable empty = throwsOf(IllegalStateException.class,
+                () -> env.of(ParityPartner.class).browse(List.of()).ensureOne());
+        isTrue(empty.getMessage().contains("got 0"), empty.getMessage());
+        Throwable idMulti = throwsOf(IllegalStateException.class, setA::id);
+        isTrue(idMulti.getMessage().contains("got 2"), idMulti.getMessage());
+        Throwable idEmpty = throwsOf(IllegalStateException.class,
+                () -> env.of(ParityPartner.class).browse(List.of()).id());
+        isTrue(idEmpty.getMessage().contains("got 0"), idEmpty.getMessage());
+
+        Env env2 = new Env(mgr.current(), store);
+        ParityPartner foreign = env2.of(ParityPartner.class).browse(p1);
+        Throwable eventMismatch = throwsOf(IllegalArgumentException.class, () -> setA.union(foreign));
+        isTrue(eventMismatch.getMessage().contains("mismatch for union"), eventMismatch.getMessage());
+        Throwable nullOther = throwsOf(IllegalArgumentException.class, () -> setA.union(null));
+        isTrue(nullOther.getMessage().contains("requires a recordset"), nullOther.getMessage());
+
+        int pItem = env.create("parity.partner", map("name", "D", "email", "d@x", "code", "D"));
+        int itemA = env.create("parity.item", map("name", "IA", "partner_id", p1));
+        int itemD = env.create("parity.item", map("name", "ID", "partner_id", pItem));
+        ParityItem items = env.of(ParityItem.class).browse(List.of(itemA, itemD));
+        eq(items.filteredDomain(List.of(List.of("partner_name", "=", "D"))).ids(), List.of(itemD));
+
+        AccessControl denyRead = aclDeny("parity.partner", "read", null);
+        Env user = new Env(mgr.current(), store, 2).withAcl(denyRead);
+        ParityPartner hidden = user.of(ParityPartner.class).browse(List.of(p1));
+        Throwable denied = throwsOf(AccessError.class,
+                () -> hidden.filteredDomain(List.of(List.of("name", "=", "A"))));
+        isTrue(denied.getMessage().contains("not allowed to read parity.partner"),
+                denied.getMessage());
+        Throwable deniedMapped = throwsOf(AccessError.class, () -> hidden.mapped(ParityPartner.name));
+        isTrue(deniedMapped.getMessage().contains("not allowed to read parity.partner"),
+                deniedMapped.getMessage());
+    }
+
+    @Test("Given a model with copy false fields, relations, defaults and an overridable copy method; when a record or recordset is copied with defaults and with a failing default; then copied fields, child records and relations follow copy semantics, the override chain runs, and failures roll back fully")
+    public void rs002CopySemanticsAndRollback() throws Exception {
+        modules.install("model_api_parity");
+        modules.install("model_api_parity_ext");
+        Env env = env();
+        int p = partner(env, "Partner", "p@x", "P");
+        int t1 = env.create("parity.tag", map("name", "T1"));
+        int t2 = env.create("parity.tag", map("name", "T2"));
+        int item = env.create("parity.item", map("name", "Item", "rank", 5, "secret", "shh",
+                "partner_id", p, "tag_ids", List.of(t1, t2), "base_note", "bn"));
+        env.create("parity.line", map("name", "L1", "item_id", item));
+        env.create("parity.line", map("name", "L2", "item_id", item));
+
+        ParityItem copy = env.of(ParityItem.class).browse(item).copy(map("name", "Item Copy"));
+        eq(copy.count(), 1);
+        eq(copy.get(ParityItem.name), "Item Copy");
+        eq(copy.get(ParityItem.rank), 5);
+        isNull(copy.get(ParityItem.secret));
+        eq(copy.get(ParityItem.partner_id), p);
+        eq(copy.get(ParityItem.base_note), "bn");
+        eq(copy.mapped(ParityItem.tag_ids), List.of(t1, t2));
+        List<Integer> copiedLines = env.search("parity.line",
+                List.of(List.of("item_id", "=", copy.id())));
+        eq(copiedLines.size(), 2);
+        eq(env.read("parity.line", copiedLines.get(0), "name"), "L1");
+        eq(env.read("parity.line", copiedLines.get(1), "name"), "L2");
+        eq(env.search("parity.line", List.of(List.of("item_id", "=", item))).size(), 2);
+        eq(env.read("parity.tag", t1, "item_ids").toString(),
+                env.read("parity.tag", t1, "item_ids").toString());
+        isTrue(ints(env.read("parity.tag", t1, "item_ids")).contains(copy.id()));
+
+        ParityItem copiedViaSet = env.of(ParityItem.class).copy(List.of(item), map("name", "Set Copy"));
+        eq(copiedViaSet.count(), 1);
+        eq(copiedViaSet.get(ParityItem.name), "Set Copy");
+        eq(env.of(ParityItem.class).browse(List.of()).copy().count(), 0);
+        eq(env.copy("parity.item", List.of(), Map.of()), List.of());
+
+        int copySource = partner(env, "Copy Source", "cs@x", "CS");
+        int sourceItem = env.create("parity.item", map("name", "Source Item",
+                "partner_id", copySource));
+        env.create("parity.line", map("name", "SL1", "item_id", sourceItem));
+        env.create("parity.line", map("name", "SL2", "item_id", sourceItem));
+        int partnerCopyId = env.of(ParityPartner.class).browse(copySource)
+                .copy(map("name", "Partner Copy")).id();
+        List<Integer> childItems = env.search("parity.item",
+                List.of(List.of("partner_id", "=", partnerCopyId)));
+        eq(childItems.size(), 1);
+        eq(env.search("parity.line",
+                List.of(List.of("item_id", "=", childItems.get(0)))).size(), 2);
+        eq(env.read("parity.item", childItems.get(0), "line_ids").toString(),
+                env.read("parity.item", childItems.get(0), "line_ids").toString());
+
+        int lead = env.create("parity.lead", map("partner_id", p, "title", "Lead"));
+        ParityLead leadCopy = env.of(ParityLead.class).browse(lead).copy(map("title", "Lead Copy"));
+        int copiedDelegate = leadCopy.get(ParityLead.partner_id);
+        isTrue(copiedDelegate != p);
+        eq(env.read("parity.partner", copiedDelegate, "name"), "Partner");
+        eq(leadCopy.get(ParityLead.title), "Lead Copy");
+
+        ParityFacade.copyCalls = 0;
+        ParityFacadeExt.copyCalls = 0;
+        int facade = env.create("parity.facade", map("name", "F", "tag", "orig", "qty", 3));
+        ParityFacade fac = env.of(ParityFacade.class).browse(facade);
+        ParityFacade facCopy = fac.copy(Map.of());
+        eq(facCopy.get(ParityFacade.name), "F");
+        eq(facCopy.get(ParityFacade.tag), "ext");
+        eq(facCopy.get(ParityFacade.qty), 9);
+        eq(ParityFacade.copyCalls, 1);
+        eq(ParityFacadeExt.copyCalls, 1);
+        ParityFacade facCustom = fac.copy(map("qty", 5, "tag", "custom"));
+        eq(facCustom.get(ParityFacade.qty), 5);
+        eq(facCustom.get(ParityFacade.tag), "custom");
+        eq(ParityFacade.copyCalls, 2);
+        eq(ParityFacadeExt.copyCalls, 2);
+
+        int itemsBefore = env.searchCount("parity.item", Query.of());
+        int linesBefore = env.searchCount("parity.line", Query.of());
+        Throwable unknown = throwsOf(IllegalArgumentException.class,
+                () -> env.of(ParityItem.class).browse(item).copy(map("bad_field", 1)));
+        isTrue(unknown.getMessage().contains("unknown field parity.item.bad_field"),
+                unknown.getMessage());
+        eq(env.searchCount("parity.item", Query.of()), itemsBefore);
+        eq(env.searchCount("parity.line", Query.of()), linesBefore);
+        Throwable required = throwsOf(IllegalArgumentException.class,
+                () -> env.of(ParityItem.class).browse(item).copy(map("name", null)));
+        isTrue(required.getMessage().contains("missing required field parity.item.name"),
+                required.getMessage());
+        eq(env.searchCount("parity.item", Query.of()), itemsBefore);
+        eq(env.searchCount("parity.line", Query.of()), linesBefore);
+        Throwable missing = throwsOf(IllegalArgumentException.class,
+                () -> env.copy("parity.item", List.of(item, 999999), Map.of()));
+        isTrue(missing.getMessage().contains("missing parity.item record #999999"),
+                missing.getMessage());
+        eq(env.searchCount("parity.item", Query.of()), itemsBefore);
+        eq(env.searchCount("parity.line", Query.of()), linesBefore);
+
+        AccessControl denyRead = aclDeny("parity.item", "read", null);
+        Env deniedEnv = new Env(mgr.current(), store, 2).withAcl(denyRead);
+        Throwable deniedRead = throwsOf(AccessError.class,
+                () -> deniedEnv.of(ParityItem.class).browse(item).copy());
+        isTrue(deniedRead.getMessage().contains("not allowed to read parity.item"),
+                deniedRead.getMessage());
+        AccessControl denyCreate = aclDeny("parity.item", "create", null);
+        Env noCreate = new Env(mgr.current(), store, 2).withAcl(denyCreate);
+        Throwable deniedCreate = throwsOf(AccessError.class,
+                () -> noCreate.of(ParityItem.class).browse(item).copy());
+        isTrue(deniedCreate.getMessage().contains("not allowed to create parity.item"),
+                deniedCreate.getMessage());
+        eq(env.searchCount("parity.item", Query.of()), itemsBefore);
+
+        withJdbc("parity-copy", jdbc -> {
+            int jp = jdbc.create("parity.partner", map("name", "JPartner", "code", "JP"));
+            int jt = jdbc.create("parity.tag", map("name", "JTag"));
+            int ji = jdbc.create("parity.item", map("name", "JItem", "secret", "s",
+                    "partner_id", jp, "tag_ids", List.of(jt)));
+            jdbc.create("parity.line", map("name", "JL", "item_id", ji));
+            ParityItem jc = jdbc.of(ParityItem.class).browse(ji).copy(map("name", "JCopy"));
+            eq(jc.get(ParityItem.name), "JCopy");
+            eq(jc.get(ParityItem.partner_id), jp);
+            isNull(jc.get(ParityItem.secret));
+            eq(jc.mapped(ParityItem.tag_ids), List.of(jt));
+            eq(jdbc.search("parity.line", List.of(List.of("item_id", "=", jc.id()))).size(), 1);
+        });
+    }
+
+    @Test("Given a model exposing defaultGet, nameCreate and fieldsGet overrides and base semantics; when the typed facades and RPC dispatch are called with context defaults and ACL; then base results match existing shapes and overrides delegate through invokeSuper")
+    public void rs003TypedMetadataFacadesRouteThroughLayers() throws Exception {
+        modules.install("model_api_parity");
+        ParityFacade.defaultGetCalls = 0;
+        ParityFacade.nameCreateCalls = 0;
+        ParityFacade.fieldsGetCalls = 0;
+        Env env = env();
+
+        Map<String, Object> defaults = env.of(ParityFacade.class)
+                .defaultGet(List.of("tag", "qty", "name"));
+        eq(defaults.get("tag"), "layer-default");
+        eq(defaults.get("qty"), 2);
+        isFalse(defaults.containsKey("name"));
+        eq(ParityFacade.defaultGetCalls, 1);
+
+        Env ctx = env.withContext(map("default_qty", 5, "default_tag", "ctx"));
+        Map<String, Object> ctxDefaults = ctx.of(ParityFacade.class)
+                .defaultGet(List.of("qty", "tag"));
+        eq(ctxDefaults.get("qty"), 5);
+        eq(ctxDefaults.get("tag"), "layer-default");
+
+        AccessControl acl = aclDeny(null, null, Set.of("name", "tag"));
+        Env user = new Env(mgr.current(), store, 2).withAcl(acl);
+        Map<String, Object> limited = user.of(ParityFacade.class)
+                .defaultGet(List.of("tag", "qty", "secret"));
+        eq(limited.keySet(), Set.of("tag"));
+        eq(limited.get("tag"), "layer-default");
+
+        List<Object> created = env.of(ParityFacade.class).nameCreate("  New Facade  ");
+        eq(created.size(), 2);
+        int createdId = ((Number) created.get(0)).intValue();
+        eq(created.get(1), "New Facade");
+        eq(env.read("parity.facade", createdId, "name"), "New Facade");
+        eq(ParityFacade.nameCreateCalls, 1);
+        List<Object> baseCreated = env.of(ParityTag.class).nameCreate("Tag A");
+        eq(baseCreated.size(), 2);
+        eq(baseCreated.get(1), "Tag A");
+        eq(env.read("parity.tag", ((Number) baseCreated.get(0)).intValue(), "name"), "Tag A");
+
+        Map<String, Object> fields = env.of(ParityFacade.class).fieldsGet();
+        eq(ParityFacade.fieldsGetCalls, 1);
+        Map<String, Object> nameMeta = (Map<String, Object>) fields.get("name");
+        eq(nameMeta.get("string"), "Layer Name");
+        eq(((Map<String, Object>) fields.get("qty")).get("default"), 2);
+        eq(((Map<String, Object>) fields.get("label")).get("compute"), true);
+        Map<String, Object> itemFields = env.of(ParityItem.class).fieldsGet();
+        eq(((Map<String, Object>) itemFields.get("name")).get("help"),
+                "Display name for the parity item");
+        Map<String, Object> visibleOnly = user.of(ParityFacade.class).fieldsGet();
+        isTrue(visibleOnly.containsKey("name") && visibleOnly.containsKey("tag"));
+        isFalse(visibleOnly.containsKey("qty"));
+        isFalse(visibleOnly.containsKey("secret"));
+
+        ParityFacade.defaultGetCalls = 0;
+        ParityFacade.nameCreateCalls = 0;
+        ParityFacade.fieldsGetCalls = 0;
+        Object rpcDefaults = rpc(1, "parity.facade", "default_get",
+                List.of(List.of("tag", "qty")), Map.of());
+        eq(((Map<String, Object>) rpcDefaults).get("tag"), "layer-default");
+        eq(ParityFacade.defaultGetCalls, 1);
+        Object rpcName = rpc(1, "parity.facade", "name_create",
+                List.of("  RPC Name  "), Map.of());
+        eq(((List<Object>) rpcName).get(1), "RPC Name");
+        eq(ParityFacade.nameCreateCalls, 1);
+        Object rpcFields = rpc(1, "parity.facade", "fields_get",
+                List.of(List.of("name")), Map.of());
+        eq(((Map<String, Object>) rpcFields).keySet(), Set.of("name"));
+        eq(((Map<String, Object>) ((Map<String, Object>) rpcFields).get("name")).get("string"),
+                "Layer Name");
+        eq(ParityFacade.fieldsGetCalls, 1);
+        Object rpcItemFields = rpc(1, "parity.item", "fields_get",
+                List.of(List.of("name", "rank")), Map.of());
+        eq(((Map<String, Object>) rpcItemFields).keySet(), Set.of("name", "rank"));
+
+        ParityFacade.defaultGetCalls = 0;
+        ParityFacade.fieldsGetCalls = 0;
+        RpcServer limitedSrv = rpcServer(acl);
+        Object rpcLimited = rpcWith(limitedSrv, 2, "parity.facade", "default_get",
+                List.of(List.of("tag", "qty", "secret")), Map.of());
+        eq(((Map<String, Object>) rpcLimited).keySet(), Set.of("tag"));
+        eq(((Map<String, Object>) rpcLimited).get("tag"), "layer-default");
+        Object rpcLimitedFields = rpcWith(limitedSrv, 2, "parity.facade", "fields_get",
+                List.of(List.of("name", "qty")), Map.of());
+        eq(((Map<String, Object>) rpcLimitedFields).keySet(), Set.of("name"));
+    }
+
+    @Test("Given models with create and createMulti overrides and invalid batch payloads; when Env.createMulti, ModelSet.create(List) and RPC create with map and list shapes are called; then batches are atomic and ordered, overrides run per item or through the batch layer, and non-map items fail cleanly")
+    public void rs004AtomicBatchCreate() throws Exception {
+        modules.install("model_api_parity");
+        Env env = env();
+
+        List<Integer> ids = env.createMulti("parity.item", List.of(
+                map("name", "A"), map("name", "B", "rank", 3)));
+        eq(ids.size(), 2);
+        eq(env.read("parity.item", ids.get(0), "name"), "A");
+        eq(env.read("parity.item", ids.get(1), "name"), "B");
+        eq(env.read("parity.item", ids.get(1), "rank"), 3);
+        isTrue(ids.get(0) < ids.get(1));
+
+        int tag = env.create("parity.tag", map("name", "BatchTag"));
+        List<Integer> tagged = env.createMulti("parity.item", List.of(
+                map("name", "Cmd", "tag_ids", List.of(Command.link(tag)))));
+        eq(env.read("parity.item", tagged.get(0), "tag_ids"), List.of(tag));
+        int cat = env.create("parity.category", map("name", "Cat", "kind", "keep"));
+        List<Integer> holders = env.createMulti("parity.holder", List.of(
+                map("name", "H1", "category_id", cat), map("name", "H2")));
+        eq(env.read("parity.holder", holders.get(0), "category_name"), "Cat");
+
+        List<Integer> lines = env.createMulti("parity.line", List.of(
+                map("name", "One"), map("name", "Two")));
+        eq(lines.size(), 2);
+
+        int itemsBefore = env.searchCount("parity.item", Query.of());
+        Throwable missing = throwsOf(IllegalArgumentException.class,
+                () -> env.createMulti("parity.item", List.of(
+                        map("name", "Rollback"), map("rank", 1))));
+        isTrue(missing.getMessage().contains("missing required field parity.item.name"),
+                missing.getMessage());
+        eq(env.searchCount("parity.item", Query.of()), itemsBefore);
+        eq(env.search("parity.item", List.of(List.of("name", "=", "Rollback"))), List.of());
+        int linesBefore = env.searchCount("parity.line", Query.of());
+        Throwable constraint = throwsOf(IllegalArgumentException.class,
+                () -> env.createMulti("parity.line", List.of(
+                        map("name", "OkLine"), map("name", "forbidden-line"))));
+        isTrue(constraint.getMessage().contains("line name is forbidden"),
+                constraint.getMessage());
+        eq(env.searchCount("parity.line", Query.of()), linesBefore);
+
+        Throwable nullList = throwsOf(IllegalArgumentException.class,
+                () -> env.createMulti("parity.item", null));
+        isTrue(nullList.getMessage().contains("create_multi requires a list of value maps"),
+                nullList.getMessage());
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        List rawItems = List.of("not-a-map");
+        Throwable nonMap = throwsOf(IllegalArgumentException.class,
+                () -> env.createMulti("parity.item", rawItems));
+        isTrue(nonMap.getMessage().contains("create_multi expects a list of value maps"),
+                nonMap.getMessage());
+        Map<String, Object> nullKey = new HashMap<>();
+        nullKey.put(null, "x");
+        nullKey.put("name", "x");
+        Throwable nullKeyErr = throwsOf(IllegalArgumentException.class,
+                () -> env.createMulti("parity.item", List.of(nullKey)));
+        isTrue(nullKeyErr.getMessage().contains("create_multi value map key is required"),
+                nullKeyErr.getMessage());
+        eq(env.createMulti("parity.item", List.of()), List.of());
+
+        ParityBatch.createMultiCalls = 0;
+        ParityBatch batch = env.of(ParityBatch.class).create(List.of(
+                map("name", "B1"), map("name", "B2", "marker", "custom")));
+        eq(batch.count(), 2);
+        eq(ParityBatch.createMultiCalls, 1);
+        List<Integer> batchIds = batch.ids();
+        eq(env.read("parity.batch", batchIds.get(0), "name"), "B1");
+        eq(env.read("parity.batch", batchIds.get(0), "marker"), "batch");
+        eq(env.read("parity.batch", batchIds.get(1), "name"), "B2");
+        eq(env.read("parity.batch", batchIds.get(1), "marker"), "custom");
+
+        ParityPerItem.createCalls = 0;
+        List<Integer> perIds = env.createMulti("parity.per_item", List.of(
+                map("name", "P1"), map("name", "P2")));
+        eq(perIds.size(), 2);
+        eq(ParityPerItem.createCalls, 2);
+        eq(env.read("parity.per_item", perIds.get(0), "marker"), "per-item");
+        eq(env.read("parity.per_item", perIds.get(1), "marker"), "per-item");
+        ParityPerItem.createCalls = 0;
+        ParityPerItem perSet = env.of(ParityPerItem.class).create(List.of(
+                map("name", "P3"), map("name", "P4")));
+        eq(perSet.count(), 2);
+        eq(ParityPerItem.createCalls, 2);
+        ParityItem itemSet = env.of(ParityItem.class).create(List.of(
+                map("name", "MS1"), map("name", "MS2")));
+        eq(itemSet.count(), 2);
+        eq(itemSet.get(ParityItem.name), "MS1");
+
+        Object rpcSingle = rpc(1, "parity.batch", "create",
+                List.of(map("name", "RS")), Map.of());
+        isTrue(rpcSingle instanceof Number);
+        ParityBatch.createMultiCalls = 0;
+        Object rpcBatch = rpc(1, "parity.batch", "create",
+                List.of(List.of(map("name", "RB1"), map("name", "RB2"))), Map.of());
+        isTrue(rpcBatch instanceof List<?>);
+        eq(ParityBatch.createMultiCalls, 1);
+        eq(((List<?>) rpcBatch).size(), 2);
+        ParityPerItem.createCalls = 0;
+        Object rpcPer = rpc(1, "parity.per_item", "create",
+                List.of(List.of(map("name", "RP1"), map("name", "RP2"))), Map.of());
+        eq(((List<?>) rpcPer).size(), 2);
+        eq(ParityPerItem.createCalls, 2);
+        Object rpcEmpty = rpc(1, "parity.batch", "create",
+                List.of(List.of()), Map.of());
+        eq(((List<?>) rpcEmpty).size(), 0);
+        ParityBatch.createMultiCalls = 0;
+        Object rpcDirect = rpc(1, "parity.batch", "create_multi",
+                List.of(List.of(map("name", "DM1"))), Map.of());
+        isTrue(rpcDirect instanceof List<?>);
+        eq(ParityBatch.createMultiCalls, 1);
+
+        Throwable rpcBadMap = throwsOf(IllegalArgumentException.class, () -> rpc(1, "parity.batch",
+                "create", List.of(List.of("bad")), Map.of()));
+        isTrue(rpcBadMap.getMessage().contains("create expects a value map or a list of value maps"),
+                rpcBadMap.getMessage());
+        Throwable rpcBadArg = throwsOf(IllegalArgumentException.class, () -> rpc(1, "parity.batch",
+                "create", List.of("not-a-map"), Map.of()));
+        isTrue(rpcBadArg.getMessage().contains("create expects a value map or a list of value maps"),
+                rpcBadArg.getMessage());
+    }
+
+    @Test("Given empty, single and multi-record typed recordsets; when new value-singleton accessors and ensureOne/id are called; then multi-record access fails naming the count while legacy get, getRaw and set keep their documented behaviour")
+    public void rs005ValueAccessorsGuardSingleton() throws Exception {
+        modules.install("model_api_parity");
+        Env env = env();
+        int p = partner(env, "P", "p@x", "P");
+        ParityCalc c1 = env.of(ParityCalc.class).create(map("name", "C1"));
+        ParityCalc c2 = env.of(ParityCalc.class).create(map("name", "C2"));
+        c1.setDate(ParityCalc.date_value, LocalDate.of(2024, 1, 2));
+        c1.setInstant(ParityCalc.datetime_value, Instant.parse("2024-01-02T03:04:05Z"));
+        c1.setReference(ParityCalc.ref_value, ReferenceValue.of("parity.partner", p));
+        c2.setDate(ParityCalc.date_value, LocalDate.of(2024, 5, 6));
+
+        ModelSet<ParityCalc> all = env.of(ParityCalc.class);
+        ParityCalc empty = all.browse(List.of());
+        ParityCalc multi = all.browse(List.of(c1.id(), c2.id()));
+
+        isTrue(empty.isEmpty());
+        eq(empty.count(), 0);
+        isNull(empty.get(ParityCalc.name));
+        isNull(empty.getRaw(ParityCalc.name));
+        empty.set(ParityCalc.name, "Noop");
+        eq(multi.get(ParityCalc.name), "C1");
+        eq(multi.getRaw(ParityCalc.name), "C1");
+
+        Throwable dateMulti = throwsOf(IllegalStateException.class,
+                () -> multi.getDate(ParityCalc.date_value));
+        isTrue(dateMulti.getMessage().contains("requires a single record, got 2"),
+                dateMulti.getMessage());
+        Throwable dateEmpty = throwsOf(IllegalStateException.class,
+                () -> empty.getDate(ParityCalc.date_value));
+        isTrue(dateEmpty.getMessage().contains("requires a single record, got 0"),
+                dateEmpty.getMessage());
+        Throwable timeMulti = throwsOf(IllegalStateException.class,
+                () -> multi.getInstant(ParityCalc.datetime_value));
+        isTrue(timeMulti.getMessage().contains("requires a single record, got 2"),
+                timeMulti.getMessage());
+        Throwable timeEmpty = throwsOf(IllegalStateException.class,
+                () -> empty.getInstant(ParityCalc.datetime_value));
+        isTrue(timeEmpty.getMessage().contains("requires a single record, got 0"),
+                timeEmpty.getMessage());
+        Throwable refMulti = throwsOf(IllegalStateException.class,
+                () -> multi.getReference(ParityCalc.ref_value));
+        isTrue(refMulti.getMessage().contains("requires a single record, got 2"),
+                refMulti.getMessage());
+        Throwable refEmpty = throwsOf(IllegalStateException.class,
+                () -> empty.getReference(ParityCalc.ref_value));
+        isTrue(refEmpty.getMessage().contains("requires a single record, got 0"),
+                refEmpty.getMessage());
+        Throwable ensureEmpty = throwsOf(IllegalStateException.class, empty::ensureOne);
+        isTrue(ensureEmpty.getMessage().contains("recordset must contain exactly one record, got 0"),
+                ensureEmpty.getMessage());
+
+        multi.set(ParityCalc.name, "Renamed");
+        eq(env.read("parity.calc", c1.id(), "name"), "Renamed");
+        eq(env.read("parity.calc", c2.id(), "name"), "Renamed");
+        c1 = env.of(ParityCalc.class).browse(c1.id());
+        c1.setDate(ParityCalc.date_value, LocalDate.of(2025, 3, 4));
+        eq(env.read("parity.calc", c1.id(), "date_value"), "2025-03-04");
+
+        Throwable wrongDate = throwsOf(IllegalArgumentException.class,
+                () -> multi.getInstant(ParityCalc.date_value));
+        isTrue(wrongDate.getMessage().contains("not a datetime field"), wrongDate.getMessage());
+        Throwable wrongRef = throwsOf(IllegalArgumentException.class,
+                () -> multi.getReference(ParityCalc.date_value));
+        isTrue(wrongRef.getMessage().contains("not a reference field"), wrongRef.getMessage());
+    }
+
+    @Test("Given a model with a counting read override and typed search; when fetch and searchFetch are called; then fields are warmed through the existing read path without persisting or adding a second cache")
+    public void rs006FetchAndSearchFetchWarmReadPath() throws Exception {
+        modules.install("model_api_parity");
+        Env env = env();
+        int f1 = env.create("parity.facade", map("name", "B", "tag", "x"));
+        int f2 = env.create("parity.facade", map("name", "A", "tag", "x"));
+        int f3 = env.create("parity.facade", map("name", "C", "tag", "y"));
+        int totalBefore = env.searchCount("parity.facade", Query.of());
+        ParityFacade.readCalls = 0;
+
+        ParityFacade fac = env.of(ParityFacade.class).browse(f1);
+        ParityFacade fetched = fac.fetch("name", "tag");
+        eq(ParityFacade.readCalls, 1);
+        eq(fetched.ids(), List.of(f1));
+        eq(fetched.env(), env);
+        eq(fetched.getRaw(ParityFacade.name), "B");
+        eq(env.searchCount("parity.facade", Query.of()), totalBefore);
+
+        int callsAfterFetch = ParityFacade.readCalls;
+        ParityFacade emptyFetch = env.of(ParityFacade.class).browse(List.of())
+                .fetch("name", "tag");
+        eq(emptyFetch.count(), 0);
+        eq(ParityFacade.readCalls, callsAfterFetch);
+        fac.fetch();
+        isTrue(ParityFacade.readCalls > callsAfterFetch);
+
+        int callsBeforeSearch = ParityFacade.readCalls;
+        ParityFacade found = env.of(ParityFacade.class)
+                .searchFetch(List.of(List.of("tag", "=", "x")), "name", "tag");
+        eq(found.ids(), List.of(f1, f2));
+        isTrue(ParityFacade.readCalls > callsBeforeSearch);
+        eq(found.get(ParityFacade.name), "B");
+        eq(env.searchCount("parity.facade", Query.of()), totalBefore);
+
+        int callsBeforeQuery = ParityFacade.readCalls;
+        ParityFacade ordered = env.of(ParityFacade.class)
+                .searchFetch(Query.of().domain(List.of(List.of("tag", "=", "x")))
+                        .order("name desc"), "name");
+        eq(ordered.ids(), List.of(f1, f2));
+        isTrue(ParityFacade.readCalls > callsBeforeQuery);
+        eq(env.searchCount("parity.facade", Query.of()), totalBefore);
+
+        ParityFacade none = env.of(ParityFacade.class)
+                .searchFetch(List.of(List.of("tag", "=", "missing")), "name");
+        eq(none.count(), 0);
+        eq(env.searchCount("parity.facade", Query.of()), totalBefore);
+
+        AccessControl denyRead = aclDeny("parity.facade", "read", null);
+        Env user = new Env(mgr.current(), store, 2).withAcl(denyRead);
+        Throwable deniedFetch = throwsOf(AccessError.class,
+                () -> user.of(ParityFacade.class).browse(f1).fetch("name"));
+        isTrue(deniedFetch.getMessage().contains("not allowed to read parity.facade"),
+                deniedFetch.getMessage());
+        Throwable deniedSearch = throwsOf(AccessError.class,
+                () -> user.of(ParityFacade.class).searchFetch(List.of(), "name"));
+        isTrue(deniedSearch.getMessage().contains("not allowed to read parity.facade"),
+                deniedSearch.getMessage());
+    }
+
+    @Test("Given non-stored and stored related fields, proxy relations and invalid related declarations; when source records change through direct and reverse relation writes; then related values evaluate through existing paths, stored related recomputes on dependency changes, and invalid paths fail before publication")
+    public void field001RelatedFieldsAndInvalidDeclarations() throws Exception {
+        modules.install("model_api_parity");
+        Env env = env();
+        int p1 = partner(env, "Acme", "a@x", "ACME");
+        int p2 = partner(env, "Beta", "b@x", "BETA");
+        int item = env.create("parity.item", map("name", "I", "partner_id", p1));
+        ParityItem rec = env.of(ParityItem.class).browse(item);
+        eq(rec.get(ParityItem.partner_name), "Acme");
+        eq(rec.get(ParityItem.partner_email), "a@x");
+        eq(rec.get(ParityItem.partner_code), "ACME");
+        isTrue(mgr.current().model("parity.item").fields.get("partner_name").readonly);
+        isTrue(mgr.current().model("parity.item").fields.get("partner_email").readonly);
+        isFalse(mgr.current().model("parity.item").fields.get("partner_code").readonly);
+
+        rec.set(ParityItem.partner_code, "MANUAL");
+        eq(env.read("parity.item", item, "partner_code"), "MANUAL");
+        env.write("parity.partner", List.of(p1), map("code", "ACME2", "email", "a2@x"));
+        eq(env.read("parity.item", item, "partner_code"), "ACME2");
+        eq(env.read("parity.item", item, "partner_email"), "a2@x");
+        eq(rec.get(ParityItem.partner_name), "Acme");
+
+        rec.set(ParityItem.partner_id, p2);
+        eq(env.read("parity.item", item, "partner_email"), "b@x");
+        eq(env.read("parity.item", item, "partner_code"), "BETA");
+        eq(rec.get(ParityItem.partner_name), "Beta");
+        env.write("parity.partner", List.of(p2), map("name", "Beta2", "email", "b2@x"));
+        eq(rec.get(ParityItem.partner_name), "Beta2");
+        eq(env.read("parity.item", item, "partner_email"), "b2@x");
+
+        int lead = env.create("parity.lead", map("partner_id", p1, "title", "L"));
+        ParityLead leadRec = env.of(ParityLead.class).browse(lead);
+        eq(env.read("parity.lead", lead, "name"), "Acme");
+        eq(env.read("parity.lead", lead, "email"), "a2@x");
+        eq(leadRec.get(ParityLead.partner_display), "Acme");
+        eq(leadRec.get(ParityLead.partner_email_copy), "a2@x");
+        env.write("parity.partner", List.of(p1), map("name", "Acme3", "email", "a3@x"));
+        eq(leadRec.get(ParityLead.partner_display), "Acme3");
+        eq(env.read("parity.lead", lead, "partner_email_copy"), "a3@x");
+
+        int p3 = partner(env, "Gamma", "g@x", "GAMMA");
+        ParityLead updatedLead = env.of(ParityLead.class).browse(lead);
+        updatedLead.set(ParityLead.partner_id, p3);
+        eq(env.read("parity.lead", lead, "partner_email_copy"), "g@x");
+        eq(updatedLead.get(ParityLead.partner_display), "Gamma");
+        env.write("parity.partner", List.of(p3), map("email", "g2@x"));
+        eq(env.read("parity.lead", lead, "partner_email_copy"), "g2@x");
+
+        ModelDef def = ModelDef.define("check", "w.related")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .field(FieldDef.of("partner_id", FieldType.MANY2ONE).comodel("parity.partner").build())
+                .field(FieldDef.of("pname", FieldType.CHAR).related("partner_id.name").build())
+                .build();
+        eq(def.fields.get(2).readonly, true);
+        eq(def.fields.get(2).depends, List.of("partner_id.name"));
+        ModelDef decoded = DeclarativeModelDefCodec.decode(
+                DeclarativeModelDefCodec.encode(List.of(def))).get(0);
+        eq(decoded.fields.get(2).related, "partner_id.name");
+        isTrue(decoded.fields.get(2).readonly);
+        ModelDef writable = ModelDef.define("check", "w.related_w")
+                .field(FieldDef.of("partner_id", FieldType.MANY2ONE).comodel("parity.partner").build())
+                .field(FieldDef.of("pcode", FieldType.CHAR).related("partner_id.code")
+                        .readonly(false).build()).build();
+        ModelDef writableBack = DeclarativeModelDefCodec.decode(
+                DeclarativeModelDefCodec.encode(List.of(writable))).get(0);
+        eq(writableBack.fields.get(1).related, "partner_id.code");
+        isFalse(writableBack.fields.get(1).readonly);
+
+        Throwable blank = throwsOf(IllegalArgumentException.class,
+                () -> fields.Char().related(" "));
+        isTrue(blank.getMessage().contains("related path is required"), blank.getMessage());
+        Throwable malformed = throwsOf(IllegalArgumentException.class,
+                () -> fields.Char().related("Bad-Name"));
+        isTrue(malformed.getMessage().contains("invalid related path"), malformed.getMessage());
+        Throwable both = throwsOf(IllegalArgumentException.class,
+                () -> fields.Char().compute("name").related("name"));
+        isTrue(both.getMessage().contains("cannot have both compute and related"),
+                both.getMessage());
+        Throwable both2 = throwsOf(IllegalArgumentException.class,
+                () -> fields.Char().related("name").compute("name"));
+        isTrue(both2.getMessage().contains("cannot have both compute and related"),
+                both2.getMessage());
+        assertCompileFails(NonRelationalRelatedModel.class,
+                "related path segment is not relational");
+        assertActivationFails(
+                ModelClassCompiler.compile("model_api_check", List.of(MissingRelatedHopModel.class)).get(0),
+                "unknown related field missing");
+        assertActivationFails(
+                ModelClassCompiler.compile("model_api_check", List.of(MissingRelatedComodelModel.class)).get(0),
+                "unknown comodel");
+        Throwable cyclic = throwsOf(RuntimeException.class, () -> new RegistryManager(
+                ModelClassCompiler.compile("model_api_check", List.of(CyclicRelatedModel.class))));
+        isTrue(String.valueOf(cyclic.getMessage()).toLowerCase().contains("cyclic"),
+                cyclic.getMessage());
+    }
+
+    private static List<Object> runM2mCommands(Env env) throws Exception {
+        int t1 = env.create("parity.tag", map("name", "T1"));
+        int t2 = env.create("parity.tag", map("name", "T2"));
+        int t3 = env.create("parity.tag", map("name", "T3"));
+        int item = env.create("parity.item", map("name", "Item", "tag_ids", List.of(t1, t2)));
+        int otherItem = env.create("parity.item", map("name", "OtherItem",
+                "tag_ids", List.of(t3)));
+        env.write("parity.item", List.of(item), map("tag_ids", List.of(
+                Command.clear(),
+                Command.link(t1, t3),
+                Command.link(t2),
+                Command.unlink(t3),
+                Command.update(t1, map("name", "T1x")),
+                Command.set(t2, t3),
+                Command.create(map("name", "Made")),
+                Command.delete(t3))));
+        List<Integer> finalTags = ints(env.read("parity.item", item, "tag_ids"));
+        int made = finalTags.get(finalTags.size() - 1);
+        return List.of(
+                finalTags,
+                env.read("parity.tag", t1, "name"),
+                env.read("parity.item", otherItem, "tag_ids"),
+                ints(env.read("parity.tag", t2, "item_ids")),
+                env.read("parity.tag", made, "name"),
+                ints(env.read("parity.tag", made, "item_ids")),
+                env.recordExists("parity.tag", t3));
+    }
+
+    @Test("Given typed Command values, command tuples and invalid command inputs on one2many and many2many fields; when commands are executed through create, write and set; then all codes mutate relations and targets in order with rollback, inverse sync and ondelete semantics, and invalid or foreign commands fail explicitly")
+    public void field004CommandFactoriesAndExecution() throws Exception {
+        modules.install("model_api_parity");
+        Env env = env();
+        List<Object> memState = runM2mCommands(env);
+        List<Object> finalTags = (List<Object>) memState.get(0);
+        eq(finalTags.size(), 2);
+        eq(memState.get(1), "T1x");
+        eq(memState.get(2), List.of());
+        scaleState(memState, 6, 6);
+        List<Object> jdbcState = new ArrayList<>();
+        withJdbc("parity-commands", jdbc -> jdbcState.addAll(runM2mCommands(jdbc)));
+        eq(jdbcState, memState);
+
+        int tagA = env.create("parity.tag", map("name", "RawA"));
+        int tagB = env.create("parity.tag", map("name", "RawB"));
+        int item = env.create("parity.item", map("name", "RawItem"));
+        ParityItem rec = env.of(ParityItem.class).browse(item);
+        eq(env.read("parity.item", item, "tag_ids"), List.of());
+        rec.set(ParityItem.tag_ids, Command.link(tagA));
+        eq(env.read("parity.item", item, "tag_ids"), List.of(tagA));
+        env.write("parity.item", List.of(item), map("tag_ids",
+                List.of(List.of(Command.SET, 0, List.of(tagB, tagA)))));
+        eq(env.read("parity.item", item, "tag_ids"), List.of(tagB, tagA));
+        eq(ints(env.read("parity.tag", tagA, "item_ids")), List.of(item));
+        eq(ints(env.read("parity.tag", tagB, "item_ids")), List.of(item));
+
+        Throwable updateRollback = throwsOf(IllegalArgumentException.class,
+                () -> env.write("parity.item", List.of(item), map("tag_ids", List.of(
+                        Command.update(tagA, map("name", "Changed")),
+                        Command.link(999999)))));
+        isTrue(updateRollback.getMessage().contains("missing parity.tag record #999999"),
+                updateRollback.getMessage());
+        eq(env.read("parity.tag", tagA, "name"), "RawA");
+        eq(env.read("parity.item", item, "tag_ids"), List.of(tagB, tagA));
+        Throwable missing = throwsOf(IllegalArgumentException.class,
+                () -> env.write("parity.item", List.of(item),
+                        map("tag_ids", List.of(Command.link(999999)))));
+        isTrue(missing.getMessage().contains("missing parity.tag record #999999"),
+                missing.getMessage());
+        eq(env.read("parity.item", item, "tag_ids"), List.of(tagB, tagA));
+        eq(ints(env.read("parity.tag", tagA, "item_ids")), List.of(item));
+
+        Env env2 = new Env(mgr.current(), store);
+        ParityTag foreignTag = env2.of(ParityTag.class).browse(tagA);
+        Throwable foreignEnv = throwsOf(IllegalArgumentException.class,
+                () -> rec.set(ParityItem.tag_ids, Command.link(foreignTag)));
+        isTrue(foreignEnv.getMessage().contains("belongs to a different Env"),
+                foreignEnv.getMessage());
+        ParityItem wrongModelRecord = env.of(ParityItem.class).browse(item);
+        Throwable foreignModel = throwsOf(IllegalArgumentException.class,
+                () -> rec.set(ParityItem.tag_ids, Command.link(wrongModelRecord)));
+        isTrue(foreignModel.getMessage().contains("does not match comodel parity.tag"),
+                foreignModel.getMessage());
+        Throwable mixed = throwsOf(IllegalArgumentException.class,
+                () -> env.write("parity.item", List.of(item),
+                        map("tag_ids", List.of(tagA, Command.link(tagB)))));
+        isTrue(mixed.getMessage().contains("cannot mix record ids and commands"),
+                mixed.getMessage());
+        Throwable notX2many = throwsOf(IllegalArgumentException.class,
+                () -> env.write("parity.item", List.of(item), map("name", Command.clear())));
+        isTrue(notX2many.getMessage().contains("commands are only valid for x2many fields"),
+                notX2many.getMessage());
+        Throwable setOnScalar = throwsOf(IllegalArgumentException.class,
+                () -> rec.set(ParityItem.name, Command.clear()));
+        isTrue(setOnScalar.getMessage().contains("name is not an x2many field"),
+                setOnScalar.getMessage());
+
+        Throwable unknown = throwsOf(IllegalArgumentException.class,
+                () -> env.write("parity.item", List.of(item),
+                        map("tag_ids", List.of(List.of(99, 0, 0)))));
+        isTrue(unknown.getMessage().contains("unknown x2many command code: 99"),
+                unknown.getMessage());
+        Throwable arity = throwsOf(IllegalArgumentException.class,
+                () -> env.write("parity.item", List.of(item),
+                        map("tag_ids", List.of(List.of(4)))));
+        isTrue(arity.getMessage().contains("x2many command 4 expects 1 argument(s), got 0"),
+                arity.getMessage());
+        Throwable badRaw = throwsOf(IllegalArgumentException.class, () -> Command.from("x"));
+        isTrue(badRaw.getMessage().contains("invalid x2many command"), badRaw.getMessage());
+        throwsOf(IllegalArgumentException.class, () -> Command.from(null));
+        Throwable noTargets = throwsOf(IllegalArgumentException.class, Command::link);
+        isTrue(noTargets.getMessage().contains("command requires target ids"),
+                noTargets.getMessage());
+        Throwable badId = throwsOf(IllegalArgumentException.class, () -> Command.link(0));
+        isTrue(badId.getMessage().contains("link id must be positive"), badId.getMessage());
+        Throwable badUpdate = throwsOf(IllegalArgumentException.class,
+                () -> Command.update(0, Map.of()));
+        isTrue(badUpdate.getMessage().contains("update command id must be positive"),
+                badUpdate.getMessage());
+
+        int o2mItem = env.create("parity.item", map("name", "O2M", "line_ids", List.of(
+                Command.create(map("name", "L1")), Command.create(map("name", "L2")))));
+        List<Integer> lineIds = ints(env.read("parity.item", o2mItem, "line_ids"));
+        eq(lineIds.size(), 2);
+        eq(env.read("parity.line", lineIds.get(0), "name"), "L1");
+        eq(env.read("parity.line", lineIds.get(0), "item_id"), o2mItem);
+        env.write("parity.item", List.of(o2mItem), map("line_ids",
+                List.of(Command.update(lineIds.get(0), map("name", "L1x")))));
+        eq(env.read("parity.line", lineIds.get(0), "name"), "L1x");
+        int otherItem = env.create("parity.item", map("name", "OtherItem"));
+        int extraLine = env.create("parity.line", map("name", "L3", "item_id", otherItem));
+        env.of(ParityItem.class).browse(o2mItem).set(ParityItem.line_ids,
+                Command.link(extraLine));
+        eq(env.read("parity.line", extraLine, "item_id"), o2mItem);
+        isFalse(ints(env.read("parity.item", otherItem, "line_ids")).contains(extraLine));
+        env.write("parity.item", List.of(o2mItem), map("line_ids",
+                List.of(Command.unlink(lineIds.get(1)))));
+        isNull(env.read("parity.line", lineIds.get(1), "item_id"));
+        eq(ints(env.read("parity.item", o2mItem, "line_ids")).size(), 2);
+        env.write("parity.item", List.of(o2mItem), map("line_ids",
+                List.of(Command.set(lineIds.get(0)))));
+        isNull(env.read("parity.line", extraLine, "item_id"));
+        eq(env.read("parity.item", o2mItem, "line_ids"), List.of(lineIds.get(0)));
+        env.write("parity.item", List.of(o2mItem), map("line_ids",
+                List.of(Command.delete(lineIds.get(0)))));
+        isFalse(env.recordExists("parity.line", lineIds.get(0)));
+        eq(env.read("parity.item", o2mItem, "line_ids"), List.of());
+        env.write("parity.item", List.of(o2mItem), map("line_ids", List.of(
+                Command.create(map("name", "L4")), Command.create(map("name", "L5")))));
+        List<Integer> more = ints(env.read("parity.item", o2mItem, "line_ids"));
+        eq(more.size(), 2);
+        eq(env.read("parity.line", more.get(0), "name"), "L4");
+        eq(env.read("parity.line", more.get(1), "name"), "L5");
+        eq(env.read("parity.line", more.get(0), "item_id"), o2mItem);
+        env.write("parity.item", List.of(o2mItem), map("line_ids",
+                List.of(Command.clear())));
+        isNull(env.read("parity.line", more.get(0), "item_id"));
+        isNull(env.read("parity.line", more.get(1), "item_id"));
+        eq(env.read("parity.item", o2mItem, "line_ids"), List.of());
+    }
+
+    private static void scaleState(List<Object> state, int index, int count) {
+        // helper reserved for shape documentation; equality between stores is asserted by list eq
+    }
+
+    @Test("Given methods accepting JSON values, typed Record and ModelSet parameters and a trailing @Kwargs map; when invoked through Java calls, RPC positional args and callKw kwargs; then numeric narrowing is checked, records bind to the caller Env or fail, kwargs forward to @Kwargs and non-empty kwargs without it fail explicitly")
+    public void meth001RichArgumentsTypedRecordsAndKwargs() throws Exception {
+        modules.install("model_api_parity");
+        Env env = env();
+        ParityCalc calc = env.of(ParityCalc.class).create(map("name", "Calc"));
+        int calcId = calc.id();
+        int p1 = partner(env, "Alice", "a@x", "A");
+        int p2 = partner(env, "Bob", "b@x", "B");
+        ParityPartner partners = env.of(ParityPartner.class).browse(List.of(p1, p2));
+
+        eq(env.invoke("parity.calc", List.of(), "echo_values", new Object[]{
+                "s", List.of(1, 2), map("k", "v"), "any"}), "s|2|v|any");
+        eq(env.invoke("parity.calc", List.of(), "echo_values", new Object[]{
+                null, null, null, null}), "null|null|null|null");
+        eq(env.invoke("parity.calc", List.of(), "echo_numeric", new Object[]{
+                1, 2, 3L, 4L, 1.5, 2.5, true, false}), "1|2|3|4|1.5|2.5|true|false");
+        eq(env.invoke("parity.calc", List.of(), "echo_numeric", new Object[]{
+                1, null, 2L, null, 1.5, null, true, null}), "1|null|2|null|1.5|null|true|null");
+        Throwable intFraction = throwsOf(IllegalArgumentException.class,
+                () -> env.invoke("parity.calc", List.of(), "echo_numeric", new Object[]{
+                        1.5, 2, 3L, 4L, 1.5, 2.5, true, false}));
+        isTrue(intFraction.getMessage().contains("argument 0 expects int but got Double"),
+                intFraction.getMessage());
+        Throwable intOverflow = throwsOf(IllegalArgumentException.class,
+                () -> env.invoke("parity.calc", List.of(), "echo_numeric", new Object[]{
+                        5_000_000_000L, 2, 3L, 4L, 1.5, 2.5, true, false}));
+        isTrue(intOverflow.getMessage().contains("argument 0 expects int but got Long"),
+                intOverflow.getMessage());
+        Throwable longFraction = throwsOf(IllegalArgumentException.class,
+                () -> env.invoke("parity.calc", List.of(), "echo_numeric", new Object[]{
+                        1, 2, 3.5, 4L, 1.5, 2.5, true, false}));
+        isTrue(longFraction.getMessage().contains("argument 2 expects long but got Double"),
+                longFraction.getMessage());
+        Throwable booleanTwo = throwsOf(IllegalArgumentException.class,
+                () -> env.invoke("parity.calc", List.of(), "echo_numeric", new Object[]{
+                        1, 2, 3L, 4L, 1.5, 2.5, 2, false}));
+        isTrue(booleanTwo.getMessage().contains("argument 6 expects boolean but got Integer"),
+                booleanTwo.getMessage());
+        Throwable nullPrimitive = throwsOf(IllegalArgumentException.class,
+                () -> env.invoke("parity.calc", List.of(), "echo_numeric", new Object[]{
+                        null, 2, 3L, 4L, 1.5, 2.5, true, false}));
+        isTrue(nullPrimitive.getMessage().contains("argument 0 expects int but got null"),
+                nullPrimitive.getMessage());
+        Throwable nonJson = throwsOf(IllegalArgumentException.class,
+                () -> env.invoke("parity.calc", List.of(), "echo_values", new Object[]{
+                        "s", null, null, new Object()}));
+        isTrue(nonJson.getMessage().contains("argument 3 expects Object"), nonJson.getMessage());
+        Map<Object, Object> badKeyMap = new HashMap<>();
+        badKeyMap.put(1, "x");
+        Throwable badJsonMap = throwsOf(IllegalArgumentException.class,
+                () -> env.invoke("parity.calc", List.of(), "echo_values", new Object[]{
+                        "s", null, null, badKeyMap}));
+        isTrue(badJsonMap.getMessage().contains("argument 3 expects Object"),
+                badJsonMap.getMessage());
+
+        eq(rpc(1, "parity.calc", "echo_numeric",
+                List.of(7, 8, 9, 10, 2.5, 3.5, true, false), Map.of()),
+                "7|8|9|10|2.5|3.5|true|false");
+        Throwable rpcFraction = throwsOf(IllegalArgumentException.class, () -> rpc(1,
+                "parity.calc", "echo_numeric",
+                List.of(1.5, 8, 9, 10, 2.5, 3.5, true, false), Map.of()));
+        isTrue(rpcFraction.getMessage().contains("argument 0 expects int but got Double"),
+                rpcFraction.getMessage());
+        Throwable rpcBool = throwsOf(IllegalArgumentException.class, () -> rpc(1,
+                "parity.calc", "echo_numeric",
+                List.of(7, 8, 9, 10, 2.5, 3.5, 2, false), Map.of()));
+        isTrue(rpcBool.getMessage().contains("argument 6 expects boolean but got Integer"),
+                rpcBool.getMessage());
+        eq(rpc(1, "parity.calc", "echo_values",
+                List.of("s", List.of(1, 2), map("k", "v"), "any"), Map.of()), "s|2|v|any");
+        eq(rpc(1, "parity.calc", "echo_values",
+                Arrays.asList(null, null, null, null), Map.of()), "null|null|null|null");
+
+        eq(env.invoke("parity.calc", List.of(calcId), "partner_count",
+                new Object[]{partners}), "2");
+        eq(env.invoke("parity.calc", List.of(calcId), "partner_count",
+                new Object[]{p1}), "1");
+        eq(env.invoke("parity.calc", List.of(calcId), "partner_count",
+                new Object[]{List.of(p1, p2)}), "2");
+        eq(env.invoke("parity.calc", List.of(calcId), "partner_count",
+                new Object[]{null}), "null");
+        int tag = env.create("parity.tag", map("name", "T"));
+        ParityTag tagRec = env.of(ParityTag.class).browse(tag);
+        Throwable wrongModel = throwsOf(IllegalArgumentException.class,
+                () -> env.invoke("parity.calc", List.of(calcId), "partner_count",
+                        new Object[]{tagRec}));
+        isTrue(wrongModel.getMessage().contains("expects parity.partner record but got parity.tag"),
+                wrongModel.getMessage());
+        Env env2 = new Env(mgr.current(), store);
+        ParityPartner foreign = env2.of(ParityPartner.class).browse(p1);
+        Throwable crossEnv = throwsOf(IllegalArgumentException.class,
+                () -> env.invoke("parity.calc", List.of(calcId), "partner_count",
+                        new Object[]{foreign}));
+        isTrue(crossEnv.getMessage().contains("record belongs to a different Env"),
+                crossEnv.getMessage());
+        eq(rpc(1, "parity.calc", "partner_count",
+                List.of(List.of(calcId), p1), Map.of()), "1");
+        eq(rpc(1, "parity.calc", "partner_count",
+                List.of(List.of(calcId), List.of(p1, p2)), Map.of()), "2");
+        Throwable badRecordId = throwsOf(IllegalArgumentException.class, () -> rpc(1,
+                "parity.calc", "partner_count", List.of(List.of(calcId), -1), Map.of()));
+        isTrue(badRecordId.getMessage().contains("argument 0 expects ParityPartner"),
+                badRecordId.getMessage());
+        Throwable badRecordString = throwsOf(IllegalArgumentException.class, () -> rpc(1,
+                "parity.calc", "partner_count", List.of(List.of(calcId), "x"), Map.of()));
+        isTrue(badRecordString.getMessage().contains("argument 0 expects ParityPartner"),
+                badRecordString.getMessage());
+
+        eq(env.invoke("parity.calc", List.of(calcId), "partner_names",
+                new Object[]{List.of(1, 2, 3), partners}), "3:Alice,Bob");
+        eq(rpc(1, "parity.calc", "partner_names",
+                List.of(List.of(calcId), List.of("u", "v"), List.of(p1, p2)), Map.of()),
+                "2:Alice,Bob");
+
+        eq(env.invoke("parity.calc", List.of(calcId), "partner_set_label",
+                new Object[]{env.of(ParityPartner.class)}), "parity.partner:ParityPartner");
+        eq(env.invoke("parity.calc", List.of(calcId), "partner_set_label",
+                new Object[]{partners}), "parity.partner:ParityPartner");
+        eq(env.invoke("parity.calc", List.of(calcId), "partner_set_label",
+                new Object[]{env.of(ParityPartner.class).browse(p1)}),
+                "parity.partner:ParityPartner");
+        eq(env.invoke("parity.calc", List.of(calcId), "partner_set_label",
+                new Object[]{null}), "null");
+        Throwable setEnv = throwsOf(IllegalArgumentException.class,
+                () -> env.invoke("parity.calc", List.of(calcId), "partner_set_label",
+                        new Object[]{env2.of(ParityPartner.class)}));
+        isTrue(setEnv.getMessage().contains("ModelSet belongs to a different Env"),
+                setEnv.getMessage());
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        ModelSet<ParityPartner> wrongSet = (ModelSet) env.of(ParityTag.class);
+        Throwable setModel = throwsOf(IllegalArgumentException.class,
+                () -> env.invoke("parity.calc", List.of(calcId), "partner_set_label",
+                        new Object[]{wrongSet}));
+        isTrue(setModel.getMessage().contains("expects parity.partner ModelSet but got parity.tag"),
+                setModel.getMessage());
+        Throwable setBareId = throwsOf(IllegalArgumentException.class,
+                () -> env.invoke("parity.calc", List.of(calcId), "partner_set_label",
+                        new Object[]{p1}));
+        isTrue(setBareId.getMessage().contains("expects ModelSet but got Integer"),
+                setBareId.getMessage());
+        Throwable rpcSet = throwsOf(IllegalArgumentException.class, () -> rpc(1,
+                "parity.calc", "partner_set_label",
+                List.of(List.of(calcId), List.of(p1)), Map.of()));
+        isTrue(rpcSet.getMessage().contains("expects ModelSet"), rpcSet.getMessage());
+
+        eq(calc.callKw("tagged_args", List.of("pre"), map("suffix", "S", "n", 2)),
+                "pre:S/2");
+        eq(calc.callKw("tagged_args", List.of("pre"), Map.of()), "pre:null/null");
+        eq(env.of(ParityCalc.class).callKw("model_kwargs", List.of("pre"),
+                map("suffix", "S")), "M:pre:S");
+        eq(env.of(ParityCalc.class).callKw("model_kwargs", List.of("pre"), Map.of()),
+                "M:pre:null");
+        eq(calc.call("tagged_args", "pre", map("suffix", "J", "n", 1)), "pre:J/1");
+        Throwable noKw = throwsOf(IllegalArgumentException.class,
+                () -> calc.callKw("plain_args", List.of("x"), map("k", 1)));
+        isTrue(noKw.getMessage().contains(
+                "parity.calc.plain_args does not accept keyword arguments: [k]"),
+                noKw.getMessage());
+        eq(calc.callKw("plain_args", List.of("x"), Map.of()), "plain:x");
+        eq(rpc(1, "parity.calc", "tagged_args",
+                List.of(List.of(calcId), "pre"), map("suffix", "RPC", "n", 3)),
+                "pre:RPC/3");
+        eq(rpc(1, "parity.calc", "model_kwargs", List.of("pre"),
+                map("suffix", "RPC")), "M:pre:RPC");
+        eq(rpc(1, "parity.calc", "tagged_args",
+                List.of(List.of(calcId), "pre"), Map.of()), "pre:null/null");
+        Throwable rpcNoKw = throwsOf(IllegalArgumentException.class, () -> rpc(1,
+                "parity.calc", "plain_args", List.of(List.of(calcId), "x"), map("k", 1)));
+        isTrue(rpcNoKw.getMessage().contains(
+                "parity.calc.plain_args does not accept keyword arguments: [k]"),
+                rpcNoKw.getMessage());
+
+        jodoo.core.meta.Model calcModel = mgr.current().model("parity.calc");
+        isTrue(calcModel.kwargsMethods.contains("tagged_args"));
+        isTrue(calcModel.kwargsMethods.contains("model_kwargs"));
+        isFalse(calcModel.kwargsMethods.contains("plain_args"));
+        eq((ModelIntrospector.models(mgr).get("models") instanceof Map<?, ?> mm
+                ? ((Map<?, ?>) mm.get("parity.calc")).get("kwargs_methods") : null),
+                List.of("tagged_args", "model_kwargs"));
+        eq(ModelApiSchema.schema(mgr.current(), "parity.calc").get("kwargs_methods"),
+                List.of("tagged_args", "model_kwargs"));
+        assertCompileFails(KwargsNotTrailingModel.class, "@Kwargs must be the trailing parameter");
+        assertCompileFails(KwargsNotMapModel.class, "@Kwargs parameter must be a Map");
+    }
+
+    @Test("Given model classes overriding copy, default_get, name_create, fields_get, create_multi and onchange aliases; when typed facades and RPC dispatch call them and invalid declarations are compiled; then layers run with invokeSuper base fallback, camelCase aliases canonicalize, and invalid signatures fail compilation")
+    public void meth002CanonicalHelperMethodLayers() throws Exception {
+        modules.install("model_api_parity");
+        Env pinned = env();
+        long pinnedGeneration = mgr.generation();
+        eq(pinned.reg.model("parity.facade").methodChain("copy").size(), 1);
+        eq(pinned.reg.model("parity.facade").methodKind("copy"), MethodKind.UNDECLARED);
+        eq(pinned.reg.model("parity.facade").methodKind("default_get"), MethodKind.UNDECLARED);
+        eq(pinned.reg.model("parity.facade").methodKind("name_create"), MethodKind.UNDECLARED);
+        eq(pinned.reg.model("parity.facade").methodKind("fields_get"), MethodKind.UNDECLARED);
+        eq(pinned.reg.model("parity.batch").methodKind("create_multi"), MethodKind.UNDECLARED);
+        eq(pinned.reg.model("parity.onchange").methodKind("onchange"), MethodKind.UNDECLARED);
+        jodoo.core.meta.Model facade = pinned.reg.model("parity.facade");
+        isTrue(facade.methodNames().contains("copy"));
+        isTrue(facade.methodNames().contains("default_get"));
+        isTrue(facade.methodNames().contains("name_create"));
+        isTrue(facade.methodNames().contains("fields_get"));
+        isTrue(pinned.reg.model("parity.batch").methodNames().contains("create_multi"));
+        isTrue(pinned.reg.model("parity.onchange").methodNames().contains("onchange"));
+        Map<String, Object> introspected = (Map<String, Object>) ((Map<String, Object>)
+                ModelIntrospector.models(mgr).get("models")).get("parity.facade");
+        isTrue(((List<?>) introspected.get("methods")).contains("copy"));
+
+        modules.install("model_api_parity_ext");
+        eq(mgr.generation(), pinnedGeneration + 1);
+        eq(pinned.reg.model("parity.facade").methodChain("copy").size(), 1);
+        Env current = env();
+        eq(current.reg.model("parity.facade").methodChain("copy").size(), 2);
+
+        ParityFacade.copyCalls = 0;
+        ParityFacadeExt.copyCalls = 0;
+        int pinnedFacade = pinned.create("parity.facade", map("name", "Pinned", "tag", "t"));
+        pinned.of(ParityFacade.class).browse(pinnedFacade).copy(Map.of());
+        eq(ParityFacade.copyCalls, 1);
+        eq(ParityFacadeExt.copyCalls, 0);
+
+        ParityFacade.copyCalls = 0;
+        ParityFacadeExt.copyCalls = 0;
+        ParityFacade.defaultGetCalls = 0;
+        ParityFacade.nameCreateCalls = 0;
+        ParityFacade.fieldsGetCalls = 0;
+        ParityBatch.createMultiCalls = 0;
+        ParityOnchange.onchangeCalls = 0;
+        int facId = current.create("parity.facade", map("name", "F", "tag", "t"));
+        ParityFacade fac = current.of(ParityFacade.class).browse(facId);
+        ParityFacade facCopy = fac.copy(map("name", "F2"));
+        eq(facCopy.get(ParityFacade.name), "F2");
+        eq(facCopy.get(ParityFacade.tag), "ext");
+        eq(facCopy.get(ParityFacade.qty), 9);
+        eq(ParityFacade.copyCalls, 1);
+        eq(ParityFacadeExt.copyCalls, 1);
+
+        ParityFacade.copyCalls = 0;
+        ParityFacadeExt.copyCalls = 0;
+        Object rpcCopy = rpc(1, "parity.facade", "copy",
+                List.of(List.of(facId), map("qty", 4)), Map.of());
+        isTrue(rpcCopy instanceof List<?>);
+        eq(((List<?>) rpcCopy).size(), 1);
+        int rpcCopyId = ((Number) ((List<?>) rpcCopy).get(0)).intValue();
+        eq(current.read("parity.facade", rpcCopyId, "tag"), "ext");
+        eq(current.read("parity.facade", rpcCopyId, "qty"), 4);
+        eq(ParityFacade.copyCalls, 1);
+        eq(ParityFacadeExt.copyCalls, 1);
+
+        ParityFacade.defaultGetCalls = 0;
+        Map<String, Object> defaults = current.of(ParityFacade.class)
+                .defaultGet(List.of("qty", "tag"));
+        eq(defaults.get("qty"), 2);
+        eq(defaults.get("tag"), "layer-default");
+        eq(ParityFacade.defaultGetCalls, 1);
+        ParityFacade.defaultGetCalls = 0;
+        Object rpcDefaults = rpc(1, "parity.facade", "default_get",
+                List.of(List.of("qty", "tag")), Map.of());
+        eq(((Map<String, Object>) rpcDefaults).get("tag"), "layer-default");
+        eq(ParityFacade.defaultGetCalls, 1);
+
+        ParityFacade.nameCreateCalls = 0;
+        List<Object> created = current.of(ParityFacade.class).nameCreate("  Layer Name  ");
+        eq(ParityFacade.nameCreateCalls, 1);
+        eq(created.get(1), "Layer Name");
+        ParityFacade.nameCreateCalls = 0;
+        Object rpcName = rpc(1, "parity.facade", "name_create",
+                List.of("  RPC Layer  "), Map.of());
+        eq(ParityFacade.nameCreateCalls, 1);
+        eq(((List<Object>) rpcName).get(1), "RPC Layer");
+
+        ParityFacade.fieldsGetCalls = 0;
+        Map<String, Object> fields = current.of(ParityFacade.class).fieldsGet();
+        eq(ParityFacade.fieldsGetCalls, 1);
+        eq(((Map<String, Object>) fields.get("name")).get("string"), "Layer Name");
+        ParityFacade.fieldsGetCalls = 0;
+        Object rpcFields = rpc(1, "parity.facade", "fields_get",
+                List.of(List.of("name")), Map.of());
+        eq(ParityFacade.fieldsGetCalls, 1);
+        eq(((Map<String, Object>) ((Map<String, Object>) rpcFields).get("name")).get("string"),
+                "Layer Name");
+        ParityFacade.fieldsGetCalls = 0;
+        rpc(1, "parity.facade", "fieldsGet", List.of(List.of("name")), Map.of());
+        eq(ParityFacade.fieldsGetCalls, 1);
+        ParityFacade.defaultGetCalls = 0;
+        rpc(1, "parity.facade", "defaultGet", List.of(List.of("qty")), Map.of());
+        eq(ParityFacade.defaultGetCalls, 1);
+        ParityFacade.nameCreateCalls = 0;
+        rpc(1, "parity.facade", "nameCreate", List.of("Alias"), Map.of());
+        eq(ParityFacade.nameCreateCalls, 1);
+
+        ParityBatch.createMultiCalls = 0;
+        Object rpcBatch = rpc(1, "parity.batch", "createMulti",
+                List.of(List.of(map("name", "CB"))), Map.of());
+        isTrue(rpcBatch instanceof List<?>);
+        eq(ParityBatch.createMultiCalls, 1);
+        Object rpcBatchCreate = rpc(1, "parity.batch", "create",
+                List.of(List.of(map("name", "CB2"))), Map.of());
+        isTrue(rpcBatchCreate instanceof List<?>);
+        eq(ParityBatch.createMultiCalls, 2);
+
+        ParityOnchange.onchangeCalls = 0;
+        Object onchange = rpc(1, "parity.onchange", "onchange",
+                List.of(map("name", "Draft"), "name", Map.of()), Map.of());
+        Map<String, Object> value = (Map<String, Object>)
+                ((Map<String, Object>) onchange).get("value");
+        eq(value.get("note"), "onchange:name");
+        eq(ParityOnchange.onchangeCalls, 1);
+        eq(store.ids("parity.onchange").size(), 0);
+
+        AccessControl denyRead = aclDeny("parity.facade", "read", null);
+        Env user = new Env(mgr.current(), store, 2).withAcl(denyRead);
+        Throwable deniedDefault = throwsOf(AccessError.class,
+                () -> user.of(ParityFacade.class).defaultGet(List.of("qty")));
+        isTrue(deniedDefault.getMessage().contains("not allowed to read parity.facade"),
+                deniedDefault.getMessage());
+        Throwable deniedRpc = throwsOf(IllegalArgumentException.class,
+                () -> rpcWith(rpcServer(denyRead), 2, "parity.facade", "default_get",
+                        List.of(List.of("qty")), Map.of()));
+        isTrue(deniedRpc.getMessage().contains("Access denied"), deniedRpc.getMessage());
+        AccessControl denyCreate = aclDeny("parity.facade", "create", null);
+        Env noCreate = new Env(mgr.current(), store, 2).withAcl(denyCreate);
+        int before = current.searchCount("parity.facade", Query.of());
+        Throwable deniedCopy = throwsOf(AccessError.class,
+                () -> noCreate.of(ParityFacade.class).browse(facId).copy());
+        isTrue(deniedCopy.getMessage().contains("not allowed to create parity.facade"),
+                deniedCopy.getMessage());
+        eq(current.searchCount("parity.facade", Query.of()), before);
+
+        assertCompileFails(BadCopyArityModel.class, "invalid parameter count");
+        assertCompileFails(BadDefaultGetParamModel.class, "invalid parameter type");
+        assertCompileFails(BadNameCreateReturnModel.class, "invalid return type");
+        assertCompileFails(BadFieldsGetParamModel.class, "invalid parameter type");
+        assertCompileFails(BadOnchangeArityModel.class, "invalid parameter count");
+        assertCompileFails(BadCreateMultiParamModel.class, "invalid parameter type");
+        assertCompileFails(StaticCopyModel.class,
+                "CRUD base method must be a public instance method");
+    }
+
+    @Test("Given computed fields declaring inverseMethod and invalid inverse declarations; when the computed field is written through the ORM; then the inverse method receives the assigned value inside the Env transaction, re-entry fails explicitly, failures roll back all writes, and metadata exposes the inverse method name")
+    public void field006InverseMethodWriteBack() throws Exception {
+        modules.install("model_api_parity");
+        Env env = env();
+        int id = env.create("parity.inverse", map("name", "Draft"));
+        ParityInverse rec = env.of(ParityInverse.class).browse(id);
+        eq(rec.get(ParityInverse.note), "note:Draft");
+
+        rec.set(ParityInverse.note, "Hello");
+        eq(env.read("parity.inverse", id, "name"), "Hello");
+        eq(env.read("parity.inverse", id, "alias"), "alias:Hello");
+        eq(rec.get(ParityInverse.note), "note:Hello");
+
+        env.write("parity.inverse", List.of(id), map("note", "Raw"));
+        eq(env.read("parity.inverse", id, "name"), "Raw");
+        eq(env.read("parity.inverse", id, "alias"), "alias:Raw");
+
+        Map<String, Object> introspected = (Map<String, Object>) ((Map<String, Object>)
+                ModelIntrospector.models(mgr).get("models")).get("parity.inverse");
+        Map<String, Object> noteMeta = (Map<String, Object>)
+                ((Map<String, Object>) introspected.get("fields")).get("note");
+        eq(noteMeta.get("inverse_method"), "_inverse_note");
+        Map<String, Object> fieldsGet = ModelIntrospector.fieldsGet(mgr.current(), "parity.inverse");
+        eq(((Map<String, Object>) fieldsGet.get("note")).get("inverse_method"), "_inverse_note");
+        Map<String, Object> schema = ModelApiSchema.schema(mgr.current(), "parity.inverse");
+        eq(((Map<String, Object>) ((Map<String, Object>) schema.get("fields")).get("note"))
+                .get("inverse_method"), "_inverse_note");
+
+        ModelDef def = ModelDef.define("model_api_check", "parity.decl_inverse")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .field(FieldDef.of("calc", FieldType.CHAR).compute("name", "name")
+                        .inverseMethod("_inv").build())
+                .method("_inv", (c, a) -> null, MethodKind.RECORD).build();
+        List<ModelDef> decoded = DeclarativeModelDefCodec.decode(DeclarativeModelDefCodec.encode(List.of(def)));
+        eq(decoded.get(0).fields.get(1).inverseMethod, "_inv");
+        assertActivationFails(ModelDef.define("model_api_check", "parity.bad_inverse")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .field(FieldDef.of("calc", FieldType.CHAR).compute("name", "name")
+                        .inverseMethod("_missing").build()).build(),
+                "inverse method not found");
+        Throwable nonComputed = throwsOf(IllegalArgumentException.class,
+                () -> FieldDef.of("plain", FieldType.CHAR).inverseMethod("_inv").build());
+        isTrue(nonComputed.getMessage().contains("inverse_method requires a computed field"),
+                nonComputed.getMessage());
+        Throwable badName = throwsOf(IllegalArgumentException.class,
+                () -> fields.Char().inverseMethod("Bad Name"));
+        isTrue(badName.getMessage().contains("invalid inverse method name"), badName.getMessage());
+
+        assertCompileFails(MissingInverseModel.class, "inverse method not found");
+        assertCompileFails(StaticInverseModel.class, "inverse method must be a public instance method");
+        assertCompileFails(ArityInverseModel.class, "inverse method must take exactly one parameter");
+        assertCompileFails(TypeInverseModel.class, "incompatible with field");
+        assertCompileFails(ReturnInverseModel.class, "inverse method must return void");
+        assertCompileFails(NonComputedInverseModel.class, "inverse_method requires a computed field");
+
+        String nameBefore = (String) env.read("parity.inverse", id, "name");
+        String aliasBefore = (String) env.read("parity.inverse", id, "alias");
+        Throwable recursive = throwsOf(IllegalStateException.class,
+                () -> env.write("parity.inverse", List.of(id), map("note", "reenter")));
+        isTrue(recursive.getMessage().contains("recursive inverse write"), recursive.getMessage());
+        eq(env.read("parity.inverse", id, "name"), nameBefore);
+        eq(env.read("parity.inverse", id, "alias"), aliasBefore);
+
+        Throwable failed = throwsOf(IllegalStateException.class,
+                () -> env.write("parity.inverse", List.of(id), map("note", "fail")));
+        eq(failed.getMessage(), "inverse failed");
+        eq(env.read("parity.inverse", id, "name"), nameBefore);
+        eq(env.read("parity.inverse", id, "alias"), aliasBefore);
+
+        throwsOf(IllegalStateException.class, () -> {
+            env.inTransaction(() -> {
+                env.write("parity.inverse", List.of(id), map("alias", "temporary"));
+                env.write("parity.inverse", List.of(id), map("note", "fail"));
+                return null;
+            });
+        });
+        eq(env.read("parity.inverse", id, "name"), nameBefore);
+        eq(env.read("parity.inverse", id, "alias"), aliasBefore);
+
+        AccessControl denyWrite = aclDeny("parity.inverse", "write", null);
+        Env restricted = new Env(mgr.current(), store, 2).withAcl(denyWrite);
+        Throwable denied = throwsOf(AccessError.class,
+                () -> restricted.write("parity.inverse", List.of(id), map("note", "Denied")));
+        isTrue(denied.getMessage().contains("not allowed to write parity.inverse"),
+                denied.getMessage());
+        eq(env.read("parity.inverse", id, "name"), nameBefore);
+    }
+
+    @Test("Given models declaring @Onchange methods, a legacy onchange layer and invalid onchange declarations; when typed ModelSet.onchange and the web onchange service evaluate unsaved values; then staged values compose deterministically without persistence or automation, ACL filters input and output, and declarations fail before publication")
+    public void onchange001OrmCoreTypedFacadeAndAnnotation() throws Exception {
+        modules.install("model_api_parity");
+        Env pinned = env();
+        ParityOnchangeTyped.calls = 0;
+        ParityOnchangeTypedExt.extCalls = 0;
+
+        assertCompileFails(PrivateOnchangeModel.class, "onchange method must be public");
+        assertCompileFails(StaticOnchangeModel.class, "onchange method must be a public instance method");
+        assertCompileFails(ArgsOnchangeModel.class, "onchange method must take no parameters");
+        assertCompileFails(EmptyOnchangeFieldsModel.class, "onchange must watch at least one field");
+        assertCompileFails(InvalidOnchangeFieldModel.class, "invalid onchange field");
+        assertCompileFails(DuplicateOnchangeFieldModel.class, "duplicate onchange field");
+        assertCompileFails(CanonicalOnchangeModel.class, "must not override a CRUD method");
+        Throwable missingField = throwsOf(IllegalArgumentException.class,
+                () -> Registry.compose(1, ModelClassCompiler.compile("model_api_check",
+                        List.of(MissingOnchangeFieldModel.class))));
+        isTrue(missingField.getMessage().contains("unknown onchange field"), missingField.getMessage());
+        Throwable missingMethod = throwsOf(IllegalArgumentException.class,
+                () -> Registry.compose(1, List.of(ModelDef.define("model_api_check", "parity.bad_onchange")
+                        .field(FieldDef.of("name", FieldType.CHAR).build())
+                        .onchangeMethod("_missing", "name").build())));
+        isTrue(missingMethod.getMessage().contains("onchange method not found"), missingMethod.getMessage());
+
+        ModelSet<ParityOnchangeTyped> typed = pinned.of(ParityOnchangeTyped.class);
+        Map<String, Object> first = typed.onchange(map("name", "Draft"), "name");
+        Map<String, Object> firstValue = Json.object(Json.stringify(first.get("value")));
+        eq(firstValue.get("title"), "A:Draft");
+        eq(firstValue.get("note"), "B:A:Draft");
+        eq(firstValue.get("stamp"), "S:Draft");
+        eq(ParityOnchangeTyped.calls, 2);
+        eq(store.ids("parity.onchange_typed").size(), 0);
+
+        Map<String, Object> titleOnly = typed.onchange(map("title", "Head"), "title");
+        Map<String, Object> titleValue = Json.object(Json.stringify(titleOnly.get("value")));
+        eq(titleValue.get("note"), "T:Head");
+        isTrue(!titleValue.containsKey("stamp"), "unrelated computes must not be staged");
+        eq(ParityOnchangeTyped.calls, 3);
+
+        Map<String, Object> untouched = typed.onchange(map("note", "Manual"), "note");
+        isTrue(Json.object(Json.stringify(untouched.get("value"))).isEmpty(),
+                "non-trigger fields must not stage");
+        eq(ParityOnchangeTyped.calls, 3);
+
+        int recId = pinned.create("parity.onchange_typed",
+                map("name", "Stored", "title", "Old", "note", "Keep"));
+        Map<String, Object> edited = typed.onchange(map("id", recId, "name", "Edited"), "name");
+        Map<String, Object> editedValue = Json.object(Json.stringify(edited.get("value")));
+        eq(editedValue.get("title"), "A:Edited");
+        eq(editedValue.get("note"), "B:A:Edited");
+        eq(editedValue.get("stamp"), "S:Edited");
+        eq(pinned.read("parity.onchange_typed", recId, "name"), "Stored");
+        eq(pinned.read("parity.onchange_typed", recId, "title"), "Old");
+
+        Throwable overlayFail = throwsOf(IllegalStateException.class,
+                () -> typed.onchange(map("flag", "fail"), "flag"));
+        eq(overlayFail.getMessage(), "onchange failed");
+        eq(pinned.read("parity.onchange_typed", recId, "title"), "Old");
+        Map<String, Object> afterFail = typed.onchange(map("name", "Again"), "name");
+        eq(Json.object(Json.stringify(afterFail.get("value"))).get("title"), "A:Again");
+
+        long generation = mgr.generation();
+        modules.install("model_api_parity_ext");
+        Env current = env();
+        eq(mgr.generation(), generation + 1);
+        eq(current.reg.model("parity.onchange_typed").methodChain("_onchange_b").size(), 2);
+        ParityOnchangeTyped.calls = 0;
+        ParityOnchangeTypedExt.extCalls = 0;
+        Map<String, Object> extended = current.of(ParityOnchangeTyped.class)
+                .onchange(map("name", "Layered"), "name");
+        Map<String, Object> extendedValue = Json.object(Json.stringify(extended.get("value")));
+        eq(extendedValue.get("title"), "A:Layered");
+        eq(extendedValue.get("note"), "B:A:Layered:ext");
+        eq(ParityOnchangeTypedExt.extCalls, 1);
+        eq(ParityOnchangeTyped.calls, 2);
+        Map<String, Object> pinnedAgain = pinned.of(ParityOnchangeTyped.class)
+                .onchange(map("name", "Layered"), "name");
+        eq(Json.object(Json.stringify(pinnedAgain.get("value"))).get("note"), "B:A:Layered");
+
+        ParityOnchangeLayer.layerCalls = 0;
+        Map<String, Object> layered = current.of(ParityOnchangeLayer.class)
+                .onchange(map("name", "Form"), "name");
+        Map<String, Object> layeredValue = Json.object(Json.stringify(layered.get("value")));
+        eq(layeredValue.get("computed"), "base:Form");
+        eq(layeredValue.get("layered"), "layer:name");
+        eq(((Map<?, ?>) layered.get("warning")).get("title"), "Layer");
+        isTrue(layered.get("domain") instanceof Map<?, ?>, "domain map must be preserved");
+        eq(ParityOnchangeLayer.layerCalls, 1);
+
+        AccessControl restrictedAcl = aclDeny(null, "read", Set.of("name", "title", "note"));
+        Env restricted = new Env(mgr.current(), store, 2).withAcl(restrictedAcl);
+        Map<String, Object> filtered = restricted.of(ParityOnchangeTyped.class)
+                .onchange(map("name", "Acl", "secret", "Hidden"), "name");
+        Map<String, Object> filteredValue = Json.object(Json.stringify(filtered.get("value")));
+        eq(filteredValue.get("title"), "A:Acl");
+        eq(filteredValue.get("note"), "B:A:Acl:ext");
+        isTrue(!filteredValue.containsKey("secret"), "hidden input value must not be staged");
+        isTrue(!filteredValue.containsKey("stamp"), "hidden computed field must be filtered");
+        AccessControl denyRead = aclDeny("parity.onchange_typed", "read", null);
+        Env denied = new Env(mgr.current(), store, 2).withAcl(denyRead);
+        Throwable deniedRead = throwsOf(AccessError.class,
+                () -> denied.of(ParityOnchangeTyped.class).onchange(map("name", "X"), "name"));
+        isTrue(deniedRead.getMessage().contains("not allowed to read parity.onchange_typed"),
+                deniedRead.getMessage());
+
+        int[] automated = {0};
+        mgr.current().automationHook = (ctx, trigger, model, ids, fields) -> automated[0]++;
+        current.of(ParityOnchangeTyped.class).onchange(map("name", "Auto"), "name");
+        eq(automated[0], 0);
+        current.write("parity.onchange_typed", List.of(recId), map("note", "Real"));
+        eq(automated[0], 1);
+        mgr.current().automationHook = null;
+
+        Map<String, Object> core = new jodoo.core.orm.OnchangeService(store, null)
+                .evaluate(current, "parity.onchange_typed", map("name", "Core"), "name", Map.of());
+        eq(Json.object(Json.stringify(core.get("value"))).get("note"), "B:A:Core:ext");
+        Map<String, Object> web = new jodoo.core.web.OnchangeService(mgr, store, null)
+                .evaluate(current, "parity.onchange_typed", map("name", "Core"), "name", Map.of());
+        eq(Json.stringify(web), Json.stringify(core));
+
+        ParityOnchange.onchangeCalls = 0;
+        Map<String, Object> legacy = current.of(ParityOnchange.class)
+                .onchange(map("name", "Draft"), "name");
+        Map<String, Object> legacyValue = Json.object(Json.stringify(legacy.get("value")));
+        eq(legacyValue.get("note"), "onchange:name");
+        eq(ParityOnchange.onchangeCalls, 1);
+        eq(store.ids("parity.onchange").size(), 0);
+    }
+
+    // ---- invalid declaration fixtures for compile/activation failures ----
+
+    public abstract static class DupBase<T extends DupBase<T>> extends Record<T> {
+        public static final Field<String> name = fields.Char();
+    }
+
+    public static class DuplicateFieldModel extends DupBase<DuplicateFieldModel> {
+    public static final String _name = "parity.dup_field";
+        public static final Field<String> name = fields.Char();
+    }
+
+    public abstract static class DupBase2<T extends DupBase2<T>> extends Record<T> {
+        public static final Field<String> base_note = fields.Char();
+    }
+
+    public static class DuplicateInheritedFieldModel extends DupBase2<DuplicateInheritedFieldModel> {
+    public static final String _name = "parity.dup_inherited";
+        public static final Field<String> base_note = fields.Char();
+    }
+
+    public static class ImmutableTransientInheritModel extends Record<ImmutableTransientInheritModel> {
+    public static final String _inherit = "parity.extendable";
+    public static final boolean _transient = true;
+    public static final boolean _immutable = true;}
+
+    public static class NegativeTransientInheritModel extends Record<NegativeTransientInheritModel> {
+        public static final String _inherit = "parity.extendable";
+        public static final int _transient_max_hours = -1;
+    }
+
+    public static class AbstractExtensionModel extends Record<AbstractExtensionModel> {
+        public static final String _inherit = "parity.extendable";
+        public static final boolean _abstract = true;
+    }
+
+    public static class BadSqlConstraintNameModel extends Record<BadSqlConstraintNameModel> {
+    public static final String _name = "parity.sql_bad";
+    public static final SqlConstraint[] _sql_constraints = {new SqlConstraint("Bad Name", new String[]{"name"}, "")};
+        public static final Field<String> name = fields.Char();
+    }
+
+    public static class EmptySqlConstraintFieldsModel extends Record<EmptySqlConstraintFieldsModel> {
+    public static final String _name = "parity.sql_bad";
+    public static final SqlConstraint[] _sql_constraints = {new SqlConstraint("ok_name", new String[]{}, "")};
+        public static final Field<String> name = fields.Char();
+    }
+
+    public static class UnknownSqlFieldModel extends Record<UnknownSqlFieldModel> {
+    public static final String _name = "parity.sql_bad";
+    public static final SqlConstraint[] _sql_constraints = {new SqlConstraint("ok_name", new String[]{"missing"}, "")};
+        public static final Field<String> name = fields.Char();
+    }
+
+    public static class NonScalarSqlFieldModel extends Record<NonScalarSqlFieldModel> {
+    public static final String _name = "parity.sql_bad";
+    public static final SqlConstraint[] _sql_constraints = {new SqlConstraint("ok_name", new String[]{"data"}, "")};
+        public static final Field<Object> data = fields.Json();
+    }
+
+    public static class MissingParentIdModel extends Record<MissingParentIdModel> {
+    public static final String _name = "parity.bad_parent_missing";
+    public static final boolean _parent_store = true;
+        public static final Field<String> name = fields.Char();
+    }
+
+    public static class BadParentPathModel extends Record<BadParentPathModel> {
+    public static final String _name = "parity.bad_parent_path";
+    public static final boolean _parent_store = true;
+        public static final Field<String> name = fields.Char();
+        public static final Field<Integer> parent_id = fields.Many2one(BadParentPathModel.class);
+        public static final Field<Integer> parent_path = fields.Integer();
+    }
+
+    public static class LegacyParentModel extends Record<LegacyParentModel> {
+    public static final String _name = "parity.legacy_parent";
+        public static final Field<String> name = fields.Char();
+        public static final Field<Integer> parent_id = fields.Many2one(LegacyParentModel.class);
+        public static final Field<String> parent_path = fields.Char().readonly();
+    }
+
+    public static class ScalarSetDefaultModel extends Record<ScalarSetDefaultModel> {
+    public static final String _name = "parity.scalar_default";
+        public static final Field<String> name = fields.Char().ondelete(OnDelete.SET_DEFAULT);
+    }
+
+    public static class MissingDefaultMethodModel extends Record<MissingDefaultMethodModel> {
+    public static final String _name = "parity.bad_default_missing";
+        public static final Field<String> x = fields.Char().defaultMethod("_missing");
+    }
+
+    public static class InstanceDefaultMethodModel extends Record<InstanceDefaultMethodModel> {
+    public static final String _name = "parity.bad_default_instance";
+        public static final Field<String> x = fields.Char().defaultMethod("_bad");
+        public String _bad() { return "x"; }
+    }
+
+    public static class ArgsDefaultMethodModel extends Record<ArgsDefaultMethodModel> {
+    public static final String _name = "parity.bad_default_args";
+        public static final Field<String> x = fields.Char().defaultMethod("_bad");
+        public static String _bad(jodoo.core.orm.Env env, String extra) { return "x"; }
+    }
+
+    public static class ReturnDefaultMethodModel extends Record<ReturnDefaultMethodModel> {
+    public static final String _name = "parity.bad_default_return";
+        public static final Field<Integer> x = fields.Integer().defaultMethod("_bad");
+        public static String _bad(jodoo.core.orm.Env env) { return "x"; }
+    }
+
+    public static class NonRelationalRelatedModel extends Record<NonRelationalRelatedModel> {
+    public static final String _name = "parity.bad_related_nonrel";
+        public static final Field<String> name = fields.Char();
+        public static final Field<String> bad = fields.Char().related("name.value");
+    }
+
+    public static class MissingRelatedHopModel extends Record<MissingRelatedHopModel> {
+    public static final String _name = "parity.bad_related_missing";
+        public static final Field<String> name = fields.Char();
+        public static final Field<String> bad = fields.Char().related("missing.name");
+    }
+
+    public static class MissingRelatedComodelModel extends Record<MissingRelatedComodelModel> {
+    public static final String _name = "parity.bad_related_comodel";
+        public static final Field<Integer> partner_id =
+                fields.Many2one(ParityPartner.class);
+        public static final Field<String> bad =
+                fields.Char().related("partner_id.name");
+    }
+
+    public static class CyclicRelatedModel extends Record<CyclicRelatedModel> {
+    public static final String _name = "parity.bad_related_cycle";
+        public static final Field<String> a = fields.Char().related("b");
+        public static final Field<String> b = fields.Char().related("a");
+    }
+
+    public static class KwargsNotTrailingModel extends Record<KwargsNotTrailingModel> {
+    public static final String _name = "parity.bad_kw_trailing";
+        public String m(@Kwargs Map<String, Object> kw, String s) { return s; }
+    }
+
+    public static class KwargsNotMapModel extends Record<KwargsNotMapModel> {
+    public static final String _name = "parity.bad_kw_not_map";
+        public String m(@Kwargs String kw) { return kw; }
+    }
+
+    public static class BadCopyArityModel extends Record<BadCopyArityModel> {
+    public static final String _name = "parity.bad_copy_arity";
+        public List<Integer> copyRecord() throws Exception { return List.of(); }
+    }
+
+    public static class BadDefaultGetParamModel extends Record<BadDefaultGetParamModel> {
+    public static final String _name = "parity.bad_default_get_param";
+        public Map<String, Object> defaultGet(String s) throws Exception { return Map.of(); }
+    }
+
+    public static class BadNameCreateReturnModel extends Record<BadNameCreateReturnModel> {
+    public static final String _name = "parity.bad_name_create_return";
+        public Integer name_create(String name) { return 1; }
+    }
+
+    public static class BadFieldsGetParamModel extends Record<BadFieldsGetParamModel> {
+    public static final String _name = "parity.bad_fields_get_param";
+        public Map<String, Object> fields_get(Map<String, Object> m) { return Map.of(); }
+    }
+
+    public static class BadOnchangeArityModel extends Record<BadOnchangeArityModel> {
+    public static final String _name = "parity.bad_onchange_arity";
+        public Map<String, Object> onchange(Map<String, Object> values) { return Map.of(); }
+    }
+
+    public static class BadCreateMultiParamModel extends Record<BadCreateMultiParamModel> {
+    public static final String _name = "parity.bad_create_multi_param";
+        public List<Integer> createMulti(Map<String, Object> m) { return List.of(); }
+    }
+
+    public static class StaticCopyModel extends Record<StaticCopyModel> {
+    public static final String _name = "parity.bad_static_copy";
+        public static List<Integer> copyRecord(Map<String, Object> d) { return List.of(); }
+    }
+
+    public static class MissingInverseModel extends Record<MissingInverseModel> {
+    public static final String _name = "parity.bad_inverse_missing";
+        public static final Field<String> x =
+                fields.Char().computeMethod("_compute_x").inverseMethod("_missing");
+        public String _compute_x() { return "x"; }
+    }
+
+    public static class StaticInverseModel extends Record<StaticInverseModel> {
+    public static final String _name = "parity.bad_inverse_static";
+        public static final Field<String> x =
+                fields.Char().computeMethod("_compute_x").inverseMethod("_bad");
+        public String _compute_x() { return "x"; }
+        public static void _bad(Env env, String value) { }
+    }
+
+    public static class ArityInverseModel extends Record<ArityInverseModel> {
+    public static final String _name = "parity.bad_inverse_arity";
+        public static final Field<String> x =
+                fields.Char().computeMethod("_compute_x").inverseMethod("_bad");
+        public String _compute_x() { return "x"; }
+        public void _bad() { }
+    }
+
+    public static class TypeInverseModel extends Record<TypeInverseModel> {
+    public static final String _name = "parity.bad_inverse_type";
+        public static final Field<String> x =
+                fields.Char().computeMethod("_compute_x").inverseMethod("_bad");
+        public String _compute_x() { return "x"; }
+        public void _bad(Integer value) { }
+    }
+
+    public static class ReturnInverseModel extends Record<ReturnInverseModel> {
+    public static final String _name = "parity.bad_inverse_return";
+        public static final Field<String> x =
+                fields.Char().computeMethod("_compute_x").inverseMethod("_bad");
+        public String _compute_x() { return "x"; }
+        public String _bad(String value) { return value; }
+    }
+
+    public static class NonComputedInverseModel extends Record<NonComputedInverseModel> {
+    public static final String _name = "parity.bad_inverse_noncomputed";
+        public static final Field<String> x = fields.Char().inverseMethod("_bad");
+        public void _bad(String value) { }
+    }
+
+    public static class PrivateOnchangeModel extends Record<PrivateOnchangeModel> {
+    public static final String _name = "parity.bad_onchange_private";
+        public static final Field<String> name = fields.Char();
+        @Onchange({"name"}) private void _bad() { }
+    }
+
+    public static class StaticOnchangeModel extends Record<StaticOnchangeModel> {
+    public static final String _name = "parity.bad_onchange_static";
+        public static final Field<String> name = fields.Char();
+        @Onchange({"name"}) public static void _bad(Env env) { }
+    }
+
+    public static class ArgsOnchangeModel extends Record<ArgsOnchangeModel> {
+    public static final String _name = "parity.bad_onchange_args";
+        public static final Field<String> name = fields.Char();
+        @Onchange({"name"}) public void _bad(String value) { }
+    }
+
+    public static class EmptyOnchangeFieldsModel extends Record<EmptyOnchangeFieldsModel> {
+    public static final String _name = "parity.bad_onchange_empty";
+        public static final Field<String> name = fields.Char();
+        @Onchange({}) public void _bad() { }
+    }
+
+    public static class InvalidOnchangeFieldModel extends Record<InvalidOnchangeFieldModel> {
+    public static final String _name = "parity.bad_onchange_field";
+        public static final Field<String> name = fields.Char();
+        @Onchange({"name", "Bad Field"}) public void _bad() { }
+    }
+
+    public static class DuplicateOnchangeFieldModel extends Record<DuplicateOnchangeFieldModel> {
+    public static final String _name = "parity.bad_onchange_duplicate";
+        public static final Field<String> name = fields.Char();
+        @Onchange({"name", "name"}) public void _bad() { }
+    }
+
+    public static class CanonicalOnchangeModel extends Record<CanonicalOnchangeModel> {
+    public static final String _name = "parity.bad_onchange_canonical";
+        public static final Field<String> name = fields.Char();
+        @Onchange({"name"}) public void write() { }
+    }
+
+    public static class MissingOnchangeFieldModel extends Record<MissingOnchangeFieldModel> {
+    public static final String _name = "parity.bad_onchange_unknown";
+        public static final Field<String> name = fields.Char();
+        @Onchange({"missing"}) public void _bad() { }
+    }
+}

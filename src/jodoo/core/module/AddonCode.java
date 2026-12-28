@@ -9,6 +9,7 @@ import jodoo.core.meta.Constraint;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.Method;
 import jodoo.core.meta.MethodKind;
+import jodoo.core.orm.Record;
 import jodoo.core.ir.ServerActionHandler;
 
 import java.util.List;
@@ -47,6 +48,12 @@ public interface AddonCode extends ModuleHook {
 
     /** Named Java method layers added to models, in declaration order. */
     default List<MethodSpec> methods() { return List.of(); }
+
+    /**
+     * Explicitly declared developer model classes (static {@code _name} or
+     * {@code _inherit}) contributed by this addon, in declaration order.
+     */
+    default List<Class<? extends Record<?>>> modelClasses() { return List.of(); }
 
     /** Java-defined HTTP controller routes, in declaration order. */
     default List<AddonController> controllers() { return List.of(); }
@@ -137,7 +144,7 @@ public interface AddonCode extends ModuleHook {
                 throw new IllegalArgumentException("invalid method name: " + name);
             if (body == null) throw new IllegalArgumentException("method body is required: " + name);
             if (kind == null) throw new IllegalArgumentException("method kind is required: " + name);
-            if (kind != MethodKind.UNDECLARED && jodoo.core.orm.CrudMethods.isBase(name))
+            if (kind != MethodKind.UNDECLARED && jodoo.core.orm.CrudMethods.isCanonical(name))
                 throw new IllegalArgumentException("CRUD override cannot declare a kind: " + name);
         }
     }

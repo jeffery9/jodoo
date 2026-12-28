@@ -232,6 +232,11 @@ name, and contributes four faces:
 - `serverActions()` — `List<ServerActionSpec(name, handler)>` compiled Java
   handlers for `ir.actions.server` rows, published in `Registry.serverActions`
   for the installed generation and withdrawn on uninstall.
+- `modelClasses()` (optional, default empty) — ordered `Class<? extends Record<?>>`
+  list of static-`_name`/`_inherit` model classes compiled into `ModelSpec` /
+  `ExtensionSpec` / `MethodSpec` contributions; addons that do not implement `AddonCode` may list
+  the same classes in `manifest.toml` `model_classes` (see §9 and
+  `docs/DEVELOPER-MODEL-API.md`).
 
 Handlers receive `(Env env, AddonController.Request request)`, where `Request`
 carries `addon`, `route`, `httpMethod`, `path`, `query`, `body`, and `uid`.
@@ -497,3 +502,45 @@ without restarting the process or upgrading the module through `ModuleManager`.
 Only `static/` files and `icons/icon.png` of installed addons are served;
 `manifest.toml`, `data/`, `views/`, `security/`, `i18n/`, `models/`,
 `controllers/`, and `actions/` are not exposed as static files.
+
+## 9. Typed Java model classes (static `_name` / `_inherit`, R51)
+
+Besides declarative `AddonCode.models()` / `extensions()` / `methods()` records,
+addons may declare model classes carrying Odoo-style static attributes (`_name`,
+`_inherit`, `_inherits`, `_rec_name`, `_abstract`, flags) and extending
+`jodoo.core.orm.Record<T>`. They are
+listed explicitly — either returned from `AddonCode.modelClasses()` or named in
+`manifest.toml` `model_classes` as fully qualified class names (validated
+against the class-name pattern, loaded with `Class.forName`, no classpath
+scanning). `AddonPackage.modelClasses(addon)` merges both sources in
+declaration order and rejects duplicates or non-`Record` classes.
+`ModelClassCompiler` validates static declarations, public no-argument constructors,
+static immutable `Field<T>` declarations, public instance `RECORD` methods,
+public static `MODEL` methods with injected `Env`, public instance
+`CrudMethods.BASE` overrides (as `UNDECLARED` layers with arity, parameter-type
+and return-type validation plus camelCase aliases), Java `computeMethod`
+declarations (value-returning or void, including inherited non-model parent
+compute methods, with return-type validation), static flags (`_transient`, `_transient_max_hours`,
+`_transient_max_count`, `_immutable`, `_rec_names_search`), invalid `@Constraint`
+declarations and unsupported parameter types before any generation is
+published, rejecting overloads, static CRUD declarations, invalid CRUD
+parameter counts/types/return types, invalid compute return types and invalid
+flag or compute combinations. `@Constraint`
+methods add `ModelDef` constraints and run through the existing `Env.flush`
+constraint layer; static `_inherits` `Map<String,String>` entries compile to `ModelDef`
+`_inherits` delegation links; `Field.computeMethod` fields evaluate stored
+computes through `Env.flush` (void methods batch once per flush) and non-stored
+computes on read (void methods batch once per read batch), with extension
+compute overrides wrapping the base layer; typed `Record`/`ModelSet` accessors
+(including `searchRead`/`readGroup`/`nameSearch` and `getRaw`) route through
+CRUD overrides with read-override re-entrancy protection; `Record.getMany2one` / `related` return validated typed comodel
+recordsets and `setMany2one` / `setRelated` enforce comodel and `Env` identity;
+and `ModelApiSchema` plus `ModelIntrospector` expose JSON Schema
+(`json_schema_dialect`/`json_schema`) and per-source `annotation_sources` metadata. The resulting `ModelDef` contributions enter
+`ModuleManager.defsFor` after the addon's existing catalog/code contributions;
+`_name` model names are owned for uninstall cleanup while extension targets are not.
+Fixture addons under `test/fixtures/addons/model_api_*` and
+`features/developer_model_api.feature` + `DeveloperModelApiBddTest.java` cover
+discovery, compilation, typed recordsets, multi-addon ordering, rollback, RPC
+parity, compute methods, typed relations, CRUD overrides, model flags and schema
+generation; full gate `./run-tests.sh` PASS.

@@ -67,6 +67,8 @@ public final class TestSuite {
             jodoo.core.bdd.AccessTokensBddTest.class,
             jodoo.core.bdd.WebhookBddTest.class,
             jodoo.core.bdd.AddonExtensionBddTest.class,
+            jodoo.core.bdd.DeveloperModelApiBddTest.class,
+            jodoo.core.bdd.DeveloperModelApiParityBddTest.class,
             jodoo.core.bdd.FaIconBddTest.class,
             jodoo.core.bdd.AddonTestsBddTest.class,
             jodoo.core.bdd.AgentSessionBddTest.class,

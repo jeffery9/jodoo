@@ -1,0 +1,16 @@
+name = "model_api_parity_bad"
+version = "1.0"
+summary = "JDM ORM parity invalid activation fixture addon"
+short_desc = "JDM ORM parity invalid fixture"
+description = "Fixture addon declaring an invalid model order for activation rollback"
+author = "jodoo"
+license = "AGPL-3"
+category = "Examples"
+application = false
+installable = true
+sequence = 643
+auto_install = false
+depends = []
+model_classes = [
+  "jodoo.addons.model_api_parity_bad.models.BadOrderModel"
+]

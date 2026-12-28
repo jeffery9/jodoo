@@ -1,0 +1,17 @@
+name = "model_api_attr_ext"
+version = "1.0"
+summary = "Developer model API static attribute extension fixture addon"
+short_desc = "JDM static attribute extension fixture"
+description = "Fixture addon extending attr.child through static _inherit attributes"
+author = "jodoo"
+license = "AGPL-3"
+category = "Examples"
+application = false
+installable = true
+sequence = 613
+auto_install = false
+depends = ["model_api_attr"]
+model_classes = [
+  "jodoo.addons.model_api_attr_ext.models.AttrChildExt",
+  "jodoo.addons.model_api_attr_ext.models.AttrChildModelExt"
+]

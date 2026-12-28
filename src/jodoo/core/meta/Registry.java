@@ -90,6 +90,16 @@ public final class Registry {
         boolean immutable;
         int transientMaxHours;
         int transientMaxCount;
+        String description;
+        String order;
+        boolean parentStore;
+        boolean logAccess;
+        final List<SqlConstraintDef> sqlConstraints = new ArrayList<>();
+        final List<String> kwargsMethods = new ArrayList<>();
+        final Map<String, List<String>> onchangeMethods = new LinkedHashMap<>();
+        final Map<String, List<String>> computeDepends = new LinkedHashMap<>();
+        final Map<String, String> annotations = new LinkedHashMap<>();
+        final List<ModelDef.AnnotationSource> annotationSources = new ArrayList<>();
 
         Effective(String target) { this.target = target; }
     }
@@ -193,6 +203,7 @@ public final class Registry {
     }
 
     private void compose(Set<String> affected) {
+        checkDeclaredAttributeConflicts(defs);
         Map<String, List<ModelDef>> byTarget = new LinkedHashMap<>();
         for (ModelDef d : defs) byTarget.computeIfAbsent(d.target(), k -> new ArrayList<>()).add(d);
 
@@ -215,10 +226,33 @@ public final class Registry {
                     jodoo.core.orm.Env.of(c.env).transientVacuum(c.model.name),
                     MethodKind.UNDECLARED)));
         }
+        ensureParentStore(affected);
         expandDelegation(affected);
+        resolveComputeDepends(affected);
+        validate(affected);
         buildTriggersAndRank();
         buildWriteTimeTables();
-        validate(affected);
+    }
+
+    /** Rejects conflicting singleton model attributes declared for the same target. */
+    private static void checkDeclaredAttributeConflicts(List<ModelDef> defs) {
+        Map<String, String> recNames = new HashMap<>();
+        Map<String, String> orders = new HashMap<>();
+        Map<String, String> descriptions = new HashMap<>();
+        for (ModelDef d : defs) {
+            String target = d.target();
+            mergeDeclared(target, "recName", recNames, d.recName);
+            mergeDeclared(target, "order", orders, d.order);
+            mergeDeclared(target, "description", descriptions, d.description);
+        }
+    }
+
+    private static void mergeDeclared(String target, String attr, Map<String, String> seen, String value) {
+        if (value == null || value.isEmpty()) return;
+        String previous = seen.putIfAbsent(target, value);
+        if (previous != null && !previous.equals(value))
+            throw new IllegalArgumentException("conflicting " + attr + " on " + target
+                    + ": " + previous + " vs " + value);
     }
 
     /** Precomputes required-field sets and incoming m2o/m2m references for write paths. */
@@ -227,7 +261,7 @@ public final class Registry {
             if (m.abstractModel) continue;
             List<FieldDef> required = new ArrayList<>();
             for (FieldDef f : m.fields.values())
-                if (f.required && f.compute == null && !m.isProxyField(f.name)) required.add(f);
+                if (f.required && !f.isComputed() && !m.isProxyField(f.name)) required.add(f);
             if (!required.isEmpty()) requiredFields.put(m.name, List.copyOf(required));
             for (FieldDef f : m.fields.values()) {
                 if ((f.type == FieldType.MANY2ONE || f.type == FieldType.MANY2MANY)
@@ -255,6 +289,22 @@ public final class Registry {
         e.recName = d.recName;
         e.recNamesSearch.addAll(d.recNamesSearch);
         e.abstractModel = d.abstractModel;
+        e.transientModel |= d.transientModel;
+        e.immutable |= d.immutable;
+        e.transientMaxHours = Math.max(e.transientMaxHours, d.transientMaxHours);
+        e.transientMaxCount = Math.max(e.transientMaxCount, d.transientMaxCount);
+        e.description = d.description;
+        e.order = d.order;
+        e.parentStore |= d.parentStore;
+        e.logAccess |= d.logAccess;
+        e.sqlConstraints.addAll(d.sqlConstraints);
+        e.kwargsMethods.addAll(d.kwargsMethods);
+        for (Map.Entry<String, List<String>> oc : d.onchangeMethods.entrySet())
+            e.onchangeMethods.put(oc.getKey(), oc.getValue());
+        for (Map.Entry<String, List<String>> cd : d.computeDepends.entrySet())
+            e.computeDepends.put(cd.getKey(), cd.getValue());
+        e.annotations.putAll(d.annotations);
+        e.annotationSources.addAll(d.annotationSources);
         if (!d.isExtension()) e.inherit.addAll(d.inherit);
         return e;
     }
@@ -276,6 +326,12 @@ public final class Registry {
             }
             merge(acc, contribution(d));
             acc.abstractModel = d.abstractModel; // abstractness is declared, never inherited
+            acc.transientModel = d.transientModel;
+            acc.immutable = d.immutable;
+            acc.transientMaxHours = d.transientMaxHours;
+            acc.transientMaxCount = d.transientMaxCount;
+            acc.parentStore = d.parentStore;
+            acc.logAccess = d.logAccess;
             cache.put(key, acc);
             return acc;
         } finally {
@@ -293,16 +349,21 @@ public final class Registry {
             for (String parent : d.inherit) {
                 if (parent.equals(key)) continue;
                 Effective pe = resolveParent(parent, byTarget, cache, visiting);
+                checkConflict(acc, pe, key);
                 merge(acc, pe);
                 addAllUnique(acc.inherit, pe.inherit);
                 addAllUnique(acc.inherit, List.of(parent));
             }
-            merge(acc, contribution(d));
+            Effective own = contribution(d);
+            checkConflict(acc, own, key);
+            merge(acc, own);
         acc.abstractModel = d.abstractModel;
         acc.transientModel = d.transientModel;
         acc.immutable = d.immutable;
         acc.transientMaxHours = d.transientMaxHours;
         acc.transientMaxCount = d.transientMaxCount;
+        acc.parentStore = d.parentStore;
+        acc.logAccess = d.logAccess;
         return acc;
         } finally {
             visiting.remove(key);
@@ -338,6 +399,46 @@ public final class Registry {
         addAllUnique(acc.inherit, part.inherit);
         if (part.recName != null) acc.recName = part.recName;
         addAllUnique(acc.recNamesSearch, part.recNamesSearch);
+        for (Map.Entry<String, String> e : part.annotations.entrySet())
+            acc.annotations.putIfAbsent(e.getKey(), e.getValue());
+        for (ModelDef.AnnotationSource src : part.annotationSources)
+            if (!acc.annotationSources.contains(src)) acc.annotationSources.add(src);
+        acc.transientModel |= part.transientModel;
+        acc.immutable |= part.immutable;
+        acc.transientMaxHours = Math.max(acc.transientMaxHours, part.transientMaxHours);
+        acc.transientMaxCount = Math.max(acc.transientMaxCount, part.transientMaxCount);
+        if (part.description != null) acc.description = part.description;
+        if (part.order != null) acc.order = part.order;
+        acc.parentStore |= part.parentStore;
+        acc.logAccess |= part.logAccess;
+        for (SqlConstraintDef c : part.sqlConstraints) {
+            SqlConstraintDef prev = acc.sqlConstraints.stream()
+                    .filter(x -> x.name().equals(c.name())).findFirst().orElse(null);
+            if (prev == null) acc.sqlConstraints.add(c);
+            else if (!prev.equals(c))
+                throw new IllegalArgumentException("duplicate sql constraint " + c.name()
+                        + " on " + acc.target);
+        }
+        for (String kw : part.kwargsMethods) if (!acc.kwargsMethods.contains(kw)) acc.kwargsMethods.add(kw);
+        for (Map.Entry<String, List<String>> oc : part.onchangeMethods.entrySet())
+            acc.onchangeMethods.put(oc.getKey(), oc.getValue());
+        for (Map.Entry<String, List<String>> cd : part.computeDepends.entrySet()) {
+            List<String> merged = acc.computeDepends.computeIfAbsent(
+                    cd.getKey(), k -> new ArrayList<>());
+            for (String dep : cd.getValue()) if (!merged.contains(dep)) merged.add(dep);
+        }
+    }
+
+    private static void checkConflict(Effective acc, Effective part, String target) {
+        checkSingleton(target, "recName", acc.recName, part.recName);
+        checkSingleton(target, "order", acc.order, part.order);
+        checkSingleton(target, "description", acc.description, part.description);
+    }
+
+    private static void checkSingleton(String target, String attr, String existing, String incoming) {
+        if (existing != null && incoming != null && !existing.equals(incoming))
+            throw new IllegalArgumentException("conflicting " + attr + " on " + target
+                    + ": " + existing + " vs " + incoming);
     }
 
     private void addAllUnique(List<String> into, List<String> from) {
@@ -353,6 +454,29 @@ public final class Registry {
         m.transientMaxCount = Math.max(m.transientMaxCount, e.transientMaxCount);
         if (e.recName != null) m.recName = e.recName;
         addAllUnique(m.recNamesSearch, e.recNamesSearch);
+        if (e.description != null) m.description = e.description;
+        if (e.order != null) m.order = e.order;
+        m.parentStore |= e.parentStore;
+        m.logAccess |= e.logAccess;
+        for (SqlConstraintDef c : e.sqlConstraints) {
+            SqlConstraintDef prev = m.sqlConstraints.stream()
+                    .filter(x -> x.name().equals(c.name())).findFirst().orElse(null);
+            if (prev == null) m.sqlConstraints.add(c);
+            else if (!prev.equals(c))
+                throw new IllegalArgumentException("duplicate sql constraint " + c.name()
+                        + " on " + e.target);
+        }
+        for (String kw : e.kwargsMethods) if (!m.kwargsMethods.contains(kw)) m.kwargsMethods.add(kw);
+        m.onchangeMethods.putAll(e.onchangeMethods);
+        for (Map.Entry<String, List<String>> cd : e.computeDepends.entrySet()) {
+            List<String> merged = m.computeDepends.computeIfAbsent(
+                    cd.getKey(), k -> new ArrayList<>());
+            for (String dep : cd.getValue()) if (!merged.contains(dep)) merged.add(dep);
+        }
+        for (Map.Entry<String, String> en : e.annotations.entrySet())
+            m.annotations.putIfAbsent(en.getKey(), en.getValue());
+        for (ModelDef.AnnotationSource src : e.annotationSources)
+            if (!m.annotationSources.contains(src)) m.annotationSources.add(src);
         addAllUnique(m.mods, e.mods);
         addAllUnique(m.inherit, e.inherit);
         for (FieldDef f : e.fields.values()) {
@@ -376,9 +500,6 @@ public final class Registry {
                 .comodel(next.comodel != null ? next.comodel : prev.comodel)
                 .inverse(next.inverse != null ? next.inverse : prev.inverse)
                 .defaultValue(next.defaultValue != null ? next.defaultValue : prev.defaultValue)
-                .compute(next.compute != null ? next.compute : prev.compute,
-                        next.depends.isEmpty() ? prev.depends.toArray(String[]::new)
-                                : next.depends.toArray(String[]::new))
                 .store(next.store)
                 .ondelete(next.ondelete != null ? next.ondelete : prev.ondelete)
                 .currencyField(next.currencyField != null ? next.currencyField : prev.currencyField)
@@ -394,6 +515,25 @@ public final class Registry {
         if (next.srid != prev.srid) b.srid(next.srid);
         if (next.geometryType != null) b.geometryType(next.geometryType);
         else if (prev.geometryType != null) b.geometryType(prev.geometryType);
+        if (next.help != null) b.help(next.help);
+        else if (prev.help != null) b.help(prev.help);
+        if (prev.index || next.index) b.index(true);
+        if (!prev.copy || !next.copy) b.copy(false);
+        if (next.domain != null) b.domain(next.domain);
+        else if (prev.domain != null) b.domain(prev.domain);
+        if (next.context != null) b.context(next.context);
+        else if (prev.context != null) b.context(prev.context);
+        String related = next.related != null ? next.related : prev.related;
+        if (related != null) {
+            if ((next.compute != null || next.computeMethod != null)
+                    || (prev.compute != null || prev.computeMethod != null))
+                throw new IllegalArgumentException("field cannot have both compute and related: " + prev.name);
+            b.related(related);
+        }
+        if (next.defaultMethod != null) b.defaultMethod(next.defaultMethod);
+        else if (prev.defaultMethod != null) b.defaultMethod(prev.defaultMethod);
+        if (next.inverseMethod != null) b.inverseMethod(next.inverseMethod);
+        else if (prev.inverseMethod != null) b.inverseMethod(prev.inverseMethod);
         if (next.digits >= 0) b.digits(next.digits);
         else if (next.precision != null) b.precision(next.precision);
         else {
@@ -403,7 +543,62 @@ public final class Registry {
         if (!prev.selection.isEmpty()) b.selection(prev.selection.toArray(String[]::new));
         if (!next.selection.isEmpty()) b.selection(next.selection.toArray(String[]::new));
         b.selectionLabels(prev).selectionLabels(next);
+        if (related == null) {
+            String computeMethod = next.computeMethod != null ? next.computeMethod : prev.computeMethod;
+            boolean computeVoid = next.computeMethod != null ? next.computeVoid : prev.computeVoid;
+            String computeExpr = computeMethod == null
+                    ? (next.compute != null ? next.compute : prev.compute) : null;
+            String[] deps = next.depends.isEmpty() ? prev.depends.toArray(String[]::new)
+                    : next.depends.toArray(String[]::new);
+            if (computeMethod != null) {
+                b.computeMethod(computeMethod, deps);
+                if (computeVoid) b.computeVoid(true);
+            }
+            else if (computeExpr != null || !prev.depends.isEmpty() || !next.depends.isEmpty())
+                b.compute(computeExpr, deps);
+        }
         return b.build();
+    }
+
+    /** Ensures parentStore declarations add/validate parent_path before triggers and validation. */
+    private void ensureParentStore(Set<String> affected) {
+        for (Model m : models.values()) {
+            if (affected != null && !affected.contains(m.name)) continue;
+            if (!m.parentStore || m.abstractModel) continue;
+            FieldDef parentId = m.fields.get("parent_id");
+            if (parentId == null || parentId.type != FieldType.MANY2ONE
+                    || !m.name.equals(parentId.comodel) || !parentId.store)
+                throw new IllegalArgumentException("parentStore requires a stored self-referential "
+                        + "parent_id many2one on " + m.name);
+            FieldDef path = m.fields.get("parent_path");
+            if (path == null) {
+                m.fields.put("parent_path", FieldDef.of("parent_path", FieldType.CHAR)
+                        .readonly(true).copy(false).build());
+            } else if (path.type != FieldType.CHAR || !path.store) {
+                throw new IllegalArgumentException("parentStore requires a stored char parent_path on "
+                        + m.name);
+            }
+        }
+    }
+
+    /** Applies @depends annotations from compute methods onto composed field metadata. */
+    private void resolveComputeDepends(Set<String> affected) {
+        for (Model m : models.values()) {
+            if (affected != null && !affected.contains(m.name)) continue;
+            for (Map.Entry<String, List<String>> e : m.computeDepends.entrySet()) {
+                boolean used = false;
+                for (Map.Entry<String, FieldDef> fe : new ArrayList<>(m.fields.entrySet())) {
+                    FieldDef f = fe.getValue();
+                    if (f.computeMethod != null && f.computeMethod.equals(e.getKey())) {
+                        used = true;
+                        m.fields.put(fe.getKey(), f.withDepends(e.getValue()));
+                    }
+                }
+                if (!used)
+                    throw new IllegalArgumentException("depends method is not a compute method: "
+                            + e.getKey() + " on " + m.name);
+            }
+        }
     }
 
     /** _inherits: expose delegate fields as proxy fields on the child model. */
@@ -442,6 +637,18 @@ public final class Registry {
                             .selectionLabels(f)
                             .precision(f.precision).currencyField(f.currencyField);
                     if (f.digits >= 0) fb.digits(f.digits);
+                    if (f.help != null) fb.help(f.help);
+                    if (f.index) fb.index(true);
+                    if (!f.copy) fb.copy(false);
+                    if (f.domain != null) fb.domain(f.domain);
+                    if (f.context != null) fb.context(f.context);
+                    if (f.related != null) fb.related(f.related);
+                    if (f.defaultMethod != null) fb.defaultMethod(f.defaultMethod);
+                    if (f.ondelete != null) fb.ondelete(f.ondelete);
+                    if (f.track) fb.track(true);
+                    if (f.companyDependent) fb.companyDependent(true);
+                    if (f.translate) fb.translate(true);
+                    if (f.store != true) fb.store(f.store);
                     if (m.fields.putIfAbsent(f.name, fb.build()) == null) {
                         m.proxyFields.put(f.name, new String[]{delegateName, m2o, f.name});
                     }
@@ -456,7 +663,7 @@ public final class Registry {
         for (Model m : models.values()) {
             if (m.abstractModel) continue;
             for (FieldDef f : m.fields.values()) {
-                if (f.compute == null || f.depends.isEmpty()) continue;
+                if (!f.isComputed() || f.depends.isEmpty()) continue;
                 for (String path : f.depends) {
                     if (path == null || path.isEmpty()) continue;
                     String root = path.split("\\.")[0];
@@ -482,7 +689,7 @@ public final class Registry {
                 graph.computeIfAbsent(new FieldKey(delegate, source), k -> new HashSet<>())
                         .add(new FieldKey(m.name, source));
                 for (FieldDef cf : m.fields.values()) {
-                    if (cf.compute == null) continue;
+                    if (!cf.isComputed()) continue;
                     for (String path : cf.depends) {
                         if (path.equals(source)) {
                             ComputedSpec spec = new ComputedSpec(m.name, cf.name, cf.depends, 0);
@@ -588,8 +795,141 @@ public final class Registry {
                         throw new IllegalArgumentException("abstract model cannot be used as comodel: "
                                 + f.comodel + " on " + m.name + "." + f.name);
                 }
+                if (f.related != null) validateRelated(m, f);
+                if (f.defaultMethod != null && !m.methods.containsKey(f.defaultMethod))
+                    throw new IllegalArgumentException("default method not found: " + f.defaultMethod
+                            + " for field " + m.name + "." + f.name);
+                if (f.inverseMethod != null && !m.methods.containsKey(f.inverseMethod))
+                    throw new IllegalArgumentException("inverse method not found: " + f.inverseMethod
+                            + " for field " + m.name + "." + f.name);
+            }
+            for (Map.Entry<String, List<String>> oc : m.onchangeMethods.entrySet()) {
+                if (!m.methods.containsKey(oc.getKey()))
+                    throw new IllegalArgumentException("onchange method not found: " + oc.getKey()
+                            + " on " + m.name);
+                if (m.methodKind(oc.getKey()) == MethodKind.MODEL)
+                    throw new IllegalArgumentException(
+                            "onchange method must be a public instance method: "
+                                    + oc.getKey() + " on " + m.name);
+                for (String field : oc.getValue())
+                    if (!m.fields.containsKey(field))
+                        throw new IllegalArgumentException("unknown onchange field " + field
+                                + " for " + m.name + "." + oc.getKey());
+            }
+            validateOrder(m);
+            validateSqlConstraints(m);
+        }
+    }
+
+    private void validateRelated(Model owner, FieldDef f) {
+        if (f.compute != null || f.computeMethod != null)
+            throw new IllegalArgumentException("field cannot have both compute and related: "
+                    + owner.name + "." + f.name);
+        String[] segs = f.related.split("\\.");
+        Model cur = owner;
+        for (int i = 0; i < segs.length; i++) {
+            FieldDef hop = cur.fields.get(segs[i]);
+            if (hop == null)
+                throw new IllegalArgumentException("unknown related field " + segs[i]
+                        + " on " + cur.name + " for " + owner.name + "." + f.name);
+            if (relatedCycle(owner.name, f.name, cur.name, segs[i], new HashSet<>()))
+                throw new IllegalArgumentException("cyclic related field "
+                        + owner.name + "." + f.name);
+            if (i < segs.length - 1) {
+                if (!hop.type.isRelational() || hop.comodel == null)
+                    throw new IllegalArgumentException("related path segment is not relational: "
+                            + cur.name + "." + segs[i] + " for " + owner.name + "." + f.name);
+                Model next = models.get(hop.comodel);
+                if (next == null)
+                    throw new IllegalArgumentException("unknown related comodel " + hop.comodel
+                            + " for " + owner.name + "." + f.name);
+                cur = next;
             }
         }
+    }
+
+    private boolean relatedCycle(String startModel, String startField,
+                                 String modelName, String fieldName, Set<String> seen) {
+        if (modelName.equals(startModel) && fieldName.equals(startField)) return true;
+        if (!seen.add(modelName + "." + fieldName)) return false;
+        Model m = models.get(modelName);
+        FieldDef f = m == null ? null : m.fields.get(fieldName);
+        if (f == null || f.related == null) return false;
+        String[] segs = f.related.split("\\.");
+        String curModel = modelName;
+        for (int i = 0; i < segs.length; i++) {
+            Model cm = models.get(curModel);
+            FieldDef hop = cm == null ? null : cm.fields.get(segs[i]);
+            if (hop == null) return false;
+            if (relatedCycle(startModel, startField, curModel, segs[i], seen)) return true;
+            if (i < segs.length - 1) curModel = hop.comodel;
+        }
+        return false;
+    }
+
+    private void validateOrder(Model m) {
+        if (m.order == null || m.order.isBlank()) return;
+        for (String part : m.order.split(",")) {
+            String[] words = part.trim().split("\\s+");
+            if (words.length == 0 || words[0].isEmpty())
+                throw new IllegalArgumentException("invalid order clause on " + m.name + ": " + m.order);
+            if (words.length > 2 || (words.length == 2
+                    && !"asc".equalsIgnoreCase(words[1]) && !"desc".equalsIgnoreCase(words[1])))
+                throw new IllegalArgumentException("invalid order clause on " + m.name + ": " + m.order);
+            validateOrderPath(m, words[0].toLowerCase(java.util.Locale.ROOT), m.order);
+        }
+    }
+
+    private void validateOrderPath(Model owner, String path, String order) {
+        String[] segs = path.split("\\.");
+        Model cur = owner;
+        for (int i = 0; i < segs.length; i++) {
+            String seg = segs[i];
+            if (i == 0 && "id".equals(seg) && segs.length == 1) return;
+            FieldDef f = cur.fields.get(seg);
+            if (f == null)
+                throw new IllegalArgumentException("unknown order field " + seg + " on " + cur.name
+                        + " in order " + order);
+            if (!f.store)
+                throw new IllegalArgumentException("order field is not stored: " + cur.name + "." + seg);
+            if (i < segs.length - 1) {
+                if (!f.type.isRelational() || f.comodel == null)
+                    throw new IllegalArgumentException("order path is not relational: " + cur.name + "." + seg);
+                Model next = models.get(f.comodel);
+                if (next == null)
+                    throw new IllegalArgumentException("unknown order comodel " + f.comodel);
+                cur = next;
+            }
+        }
+    }
+
+    private void validateSqlConstraints(Model m) {
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (SqlConstraintDef c : m.sqlConstraints) {
+            if (!c.name().matches("[a-z_][a-z0-9_]*"))
+                throw new IllegalArgumentException("invalid sql constraint name: " + c.name()
+                        + " on " + m.name);
+            if (!names.add(c.name()))
+                throw new IllegalArgumentException("duplicate sql constraint " + c.name()
+                        + " on " + m.name);
+            for (String field : c.fields()) {
+                FieldDef f = m.fields.get(field);
+                if (f == null)
+                    throw new IllegalArgumentException("unknown sql constraint field " + field
+                            + " on " + m.name);
+                if (!f.store || !scalarComparable(f.type))
+                    throw new IllegalArgumentException("sql constraint field must be a stored scalar: "
+                            + m.name + "." + field);
+            }
+        }
+    }
+
+    private static boolean scalarComparable(FieldType type) {
+        return switch (type) {
+            case CHAR, TEXT, HTML, INTEGER, FLOAT, MONETARY, BOOLEAN, DATE, DATETIME,
+                    SELECTION, REFERENCE -> true;
+            default -> false;
+        };
     }
 
     public Model model(String name) { return models.get(name); }

@@ -21,6 +21,10 @@ public final class FieldDef {
     public final Map<String, String> selectionLabels;
     public final Object defaultValue;
     public final String compute;
+    /** Java compute method name (model method layer); null for expression computes. */
+    public final String computeMethod;
+    /** True when the Java compute method returns void and assigns the field via set(). */
+    public final boolean computeVoid;
     public final List<String> depends;
     public final boolean store;
     public final OnDelete ondelete;
@@ -48,6 +52,22 @@ public final class FieldDef {
     public final String geometryType;
     /** R26 Odoo track_visibility: generate a tracked chatter message when this field changes. */
     public final boolean track;
+    /** Odoo help text (metadata only). */
+    public final String help;
+    /** Odoo index=True storage hint (no uniqueness semantics). */
+    public final boolean index;
+    /** Odoo copy=True: field participates in Record.copy. */
+    public final boolean copy;
+    /** Odoo relation domain metadata (string form). */
+    public final String domain;
+    /** Odoo relation context metadata (string form). */
+    public final String context;
+    /** Odoo related path evaluated through existing ORM/Values semantics. */
+    public final String related;
+    /** Public static model method name providing the field default value. */
+    public final String defaultMethod;
+    /** Public instance model method name writing this computed field back on write. */
+    public final String inverseMethod;
 
     private FieldDef(Builder b) {
         if ((b.digits >= 0 || b.precision != null)
@@ -67,6 +87,40 @@ public final class FieldDef {
         if ((b.srid != 0 || b.geometryType != null) && b.type != FieldType.GEOMETRY)
             throw new IllegalArgumentException("srid/geometry_type requires a geometry field: " + b.name);
         if (b.geometryType != null) jodoo.core.geo.GeoGeometry.Type.parse(b.geometryType);
+        if (b.compute != null && b.computeMethod != null)
+            throw new IllegalArgumentException("field cannot have both compute and compute_method: " + b.name);
+        if (b.computeVoid && b.computeMethod == null)
+            throw new IllegalArgumentException("compute_void requires compute_method: " + b.name);
+        if (b.related != null) {
+            if (b.compute != null || b.computeMethod != null)
+                throw new IllegalArgumentException("field cannot have both compute and related: " + b.name);
+            String[] segs = b.related.split("\\.", -1);
+            if (b.related.isBlank() || segs.length == 0)
+                throw new IllegalArgumentException("invalid related path: " + b.related);
+            for (String seg : segs)
+                if (!seg.matches("[a-z_][a-z0-9_]*"))
+                    throw new IllegalArgumentException("invalid related path: " + b.related);
+        }
+        if (b.defaultMethod != null) {
+            if (!b.defaultMethod.matches("[a-z_][a-z0-9_]*"))
+                throw new IllegalArgumentException("invalid default method name: " + b.defaultMethod);
+            if (b.defaultValue != null)
+                throw new IllegalArgumentException("field cannot have both default value and default method: " + b.name);
+        }
+        if (b.inverseMethod != null) {
+            if (!b.inverseMethod.matches("[a-z_][a-z0-9_]*"))
+                throw new IllegalArgumentException("invalid inverse method name: " + b.inverseMethod);
+            if (b.compute == null && b.computeMethod == null && b.related == null)
+                throw new IllegalArgumentException("inverse_method requires a computed field: " + b.name);
+        }
+        if (b.ondelete == OnDelete.SET_DEFAULT && !b.type.isRelational())
+            throw new IllegalArgumentException("ondelete set_default requires a relation field: " + b.name);
+        if (b.help != null && b.help.isBlank())
+            throw new IllegalArgumentException("help must not be blank: " + b.name);
+        if (b.domain != null && b.domain.isBlank())
+            throw new IllegalArgumentException("domain must not be blank: " + b.name);
+        if (b.context != null && b.context.isBlank())
+            throw new IllegalArgumentException("context must not be blank: " + b.name);
         this.name = b.name;
         this.type = b.type;
         this.label = b.label != null ? b.label : b.name;
@@ -78,7 +132,12 @@ public final class FieldDef {
         this.selectionLabels = Map.copyOf(b.selectionLabels);
         this.defaultValue = b.defaultValue;
         this.compute = b.compute;
-        this.depends = List.copyOf(b.depends);
+        this.computeMethod = b.computeMethod;
+        this.computeVoid = b.computeVoid;
+        List<String> effectiveDepends = new ArrayList<>();
+        if (b.related != null) effectiveDepends.add(b.related);
+        for (String dep : b.depends) if (!effectiveDepends.contains(dep)) effectiveDepends.add(dep);
+        this.depends = List.copyOf(effectiveDepends);
         this.store = b.store;
         this.ondelete = b.ondelete != null ? b.ondelete : OnDelete.defaultFor(type.name());
         this.digits = b.digits;
@@ -95,9 +154,82 @@ public final class FieldDef {
                 ? (b.srid > 0 ? b.srid : jodoo.core.geo.GeoGeometry.DEFAULT_SRID) : 0;
         this.geometryType = b.geometryType;
         this.track = b.track;
+        this.help = b.help;
+        this.index = b.index;
+        this.copy = b.copy;
+        this.domain = b.domain;
+        this.context = b.context;
+        this.related = b.related;
+        this.defaultMethod = b.defaultMethod;
+        this.inverseMethod = b.inverseMethod;
+    }
+
+    private FieldDef(FieldDef src, boolean computeVoid) {
+        this(src, computeVoid, src.depends);
+    }
+
+    private FieldDef(FieldDef src, boolean computeVoid, List<String> depends) {
+        this.name = src.name;
+        this.type = src.type;
+        this.label = src.label;
+        this.required = src.required;
+        this.readonly = src.readonly;
+        this.comodel = src.comodel;
+        this.inverse = src.inverse;
+        this.selection = src.selection;
+        this.selectionLabels = src.selectionLabels;
+        this.defaultValue = src.defaultValue;
+        this.compute = src.compute;
+        this.computeMethod = src.computeMethod;
+        this.computeVoid = computeVoid;
+        this.depends = List.copyOf(depends);
+        this.store = src.store;
+        this.ondelete = src.ondelete;
+        this.digits = src.digits;
+        this.precision = src.precision;
+        this.currencyField = src.currencyField;
+        this.groups = src.groups;
+        this.companyDependent = src.companyDependent;
+        this.translate = src.translate;
+        this.maskPolicy = src.maskPolicy;
+        this.revealGroups = src.revealGroups;
+        this.protectMode = src.protectMode;
+        this.keyId = src.keyId;
+        this.srid = src.srid;
+        this.geometryType = src.geometryType;
+        this.track = src.track;
+        this.help = src.help;
+        this.index = src.index;
+        this.copy = src.copy;
+        this.domain = src.domain;
+        this.context = src.context;
+        this.related = src.related;
+        this.defaultMethod = src.defaultMethod;
+        this.inverseMethod = src.inverseMethod;
+    }
+
+    /** Returns a copy of this field marked as computed by a void Java compute method. */
+    public FieldDef withComputeVoid() {
+        if (computeMethod == null)
+            throw new IllegalArgumentException("compute_void requires compute_method: " + name);
+        return computeVoid ? this : new FieldDef(this, true);
+    }
+
+    /** Returns a copy merging additional dependency paths (deduplicated, order-preserving). */
+    public FieldDef withDepends(List<String> extra) {
+        if (extra == null || extra.isEmpty()) return this;
+        if (!isComputed())
+            throw new IllegalArgumentException("depends requires a computed field: " + name);
+        List<String> merged = new ArrayList<>(depends);
+        for (String dep : extra) if (dep != null && !merged.contains(dep)) merged.add(dep);
+        if (merged.equals(depends)) return this;
+        return new FieldDef(this, computeVoid, merged);
     }
 
     public static Builder of(String name, FieldType type) { return new Builder(name, type); }
+
+    /** True when this field is computed by an expression or a Java compute method. */
+    public boolean isComputed() { return compute != null || computeMethod != null || related != null; }
 
     /** Odoo-style human-readable label for a selection key; explicit labels win over humanization. */
     public String labelFor(String key) {
@@ -131,7 +263,8 @@ public final class FieldDef {
         Builder b = of(str(f.get("name")), t);
         if (f.containsKey("label")) b.label(str(f.get("label")));
         if (f.containsKey("required")) b.required(Boolean.TRUE.equals(f.get("required")));
-        if (f.containsKey("readonly")) b.readonly(Boolean.TRUE.equals(f.get("readonly")));
+        boolean readonly = Boolean.TRUE.equals(f.get("readonly"));
+        if (f.containsKey("readonly")) b.readonly(readonly);
         if (f.containsKey("store")) b.store(Boolean.TRUE.equals(f.get("store")));
         if (f.containsKey("ondelete")) b.ondelete(str(f.get("ondelete")));
         if (f.containsKey("comodel")) b.comodel(str(f.get("comodel")));
@@ -163,6 +296,10 @@ public final class FieldDef {
         }
         if (f.containsKey("compute"))
             b.compute(str(f.get("compute")), strs(f.get("depends")).toArray(String[]::new));
+        if (f.containsKey("compute_method")) {
+            b.computeMethod(str(f.get("compute_method")), strs(f.get("depends")).toArray(String[]::new));
+            if (Boolean.TRUE.equals(f.get("compute_void"))) b.computeVoid(true);
+        }
         if (f.containsKey("groups")) b.groups(strs(f.get("groups")).toArray(String[]::new));
         if (f.containsKey("digits")) {
             Object d = f.get("digits");
@@ -182,6 +319,21 @@ public final class FieldDef {
         if (f.containsKey("srid")) b.srid(Integer.parseInt(str(f.get("srid"))));
         if (f.containsKey("geometry_type")) b.geometryType(str(f.get("geometry_type")));
         if (f.containsKey("track")) b.track(Boolean.TRUE.equals(f.get("track")));
+        if (f.containsKey("help")) b.help(str(f.get("help")));
+        if (f.containsKey("index")) b.index(Boolean.TRUE.equals(f.get("index")));
+        if (f.containsKey("copy")) b.copy(Boolean.TRUE.equals(f.get("copy")));
+        if (f.containsKey("domain")) {
+            Object d = f.get("domain");
+            if (d instanceof List<?> l) b.domain(l);
+            else b.domain(str(d));
+        }
+        if (f.containsKey("context")) b.context(str(f.get("context")));
+        if (f.containsKey("related") && f.get("related") != null) {
+            b.related(str(f.get("related")));
+            if (!readonly) b.readonly(false);
+        }
+        if (f.containsKey("default_method")) b.defaultMethod(str(f.get("default_method")));
+        if (f.containsKey("inverse_method")) b.inverseMethod(str(f.get("inverse_method")));
         return b.build();
     }
 
@@ -224,6 +376,8 @@ public final class FieldDef {
         private final Map<String, String> selectionLabels = new LinkedHashMap<>();
         private Object defaultValue;
         private String compute;
+        private String computeMethod;
+        private boolean computeVoid;
         private final List<String> depends = new ArrayList<>();
         private boolean store = true;
         private OnDelete ondelete;
@@ -240,6 +394,14 @@ public final class FieldDef {
         private int srid;
         private String geometryType;
         private boolean track;
+        private String help;
+        private boolean index;
+        private boolean copy = true;
+        private String domain;
+        private String context;
+        private String related;
+        private String defaultMethod;
+        private String inverseMethod;
 
         private Builder(String name, FieldType type) {
             if (name == null || !name.matches("[a-z][a-z0-9_]*"))
@@ -272,12 +434,32 @@ public final class FieldDef {
         }
         public Builder defaultValue(Object v) { defaultValue = v; return this; }
         public Builder compute(String expr, String... deps) {
+            if (related != null)
+                throw new IllegalArgumentException("field cannot have both compute and related: " + name);
+            if (computeMethod != null)
+                throw new IllegalArgumentException("field cannot have both compute and compute_method: " + name);
             compute = expr;
             depends.clear();
             depends.addAll(List.of(deps));
             if (expr != null) readonly = true;
             return this;
         }
+        /** Declares a Java compute method layer evaluated by Env as a computed field. */
+        public Builder computeMethod(String method, String... deps) {
+            if (related != null)
+                throw new IllegalArgumentException("field cannot have both compute and related: " + name);
+            if (method == null || !method.matches("[a-z_][a-z0-9_]*"))
+                throw new IllegalArgumentException("invalid compute method name: " + method);
+            if (compute != null)
+                throw new IllegalArgumentException("field cannot have both compute and compute_method: " + name);
+            computeMethod = method;
+            depends.clear();
+            depends.addAll(List.of(deps));
+            readonly = true;
+            return this;
+        }
+        /** Marks the compute method as void; the method assigns the field via Record.set. */
+        public Builder computeVoid(boolean v) { computeVoid = v; return this; }
         public Builder store(boolean v) { store = v; return this; }
         public Builder ondelete(OnDelete v) { ondelete = v; return this; }
         public Builder ondelete(String v) { ondelete = OnDelete.parse(v); return this; }
@@ -332,6 +514,37 @@ public final class FieldDef {
         public Builder geometryType(String v) { geometryType = v; return this; }
         /** R26 Odoo track_visibility: emit a tracked diff message on change. */
         public Builder track(boolean v) { track = v; return this; }
+        public Builder help(String v) { help = v; return this; }
+        public Builder index(boolean v) { index = v; return this; }
+        public Builder copy(boolean v) { copy = v; return this; }
+        public Builder domain(String v) { domain = v; return this; }
+        public Builder domain(List<?> v) {
+            if (v == null) throw new IllegalArgumentException("domain must not be null");
+            domain = jodoo.core.store.Json.stringify(v);
+            return this;
+        }
+        public Builder context(String v) { context = v; return this; }
+        public Builder related(String v) {
+            if (v == null || v.isBlank())
+                throw new IllegalArgumentException("related path is required");
+            related = v;
+            if (compute != null || computeMethod != null)
+                throw new IllegalArgumentException("field cannot have both compute and related: " + name);
+            readonly = true;
+            return this;
+        }
+        public Builder defaultMethod(String v) {
+            if (v == null || !v.matches("[a-z_][a-z0-9_]*"))
+                throw new IllegalArgumentException("invalid default method name: " + v);
+            defaultMethod = v;
+            return this;
+        }
+        public Builder inverseMethod(String v) {
+            if (v == null || !v.matches("[a-z_][a-z0-9_]*"))
+                throw new IllegalArgumentException("invalid inverse method name: " + v);
+            inverseMethod = v;
+            return this;
+        }
         public FieldDef build() { return new FieldDef(this); }
     }
 }

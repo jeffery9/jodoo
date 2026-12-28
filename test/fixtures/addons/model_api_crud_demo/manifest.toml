@@ -1,0 +1,14 @@
+name = "model_api_crud_demo"
+version = "1.0"
+summary = "Developer model API CRUD override fixture"
+short_desc = "JDM CRUD fixture"
+description = "Fixture addon overriding create and search on demo.order through AddonCode"
+author = "jodoo"
+license = "AGPL-3"
+category = "Examples"
+application = false
+installable = true
+sequence = 640
+auto_install = false
+depends = ["model_api_demo"]
+code = ["jodoo.addons.model_api_crud_demo.models.CrudCode"]

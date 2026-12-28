@@ -7,6 +7,7 @@ import jodoo.core.meta.AiProviderSpec;
 import jodoo.core.meta.AiSkillSpec;
 import jodoo.core.meta.AiToolSpec;
 import jodoo.core.meta.ModelDef;
+import jodoo.core.orm.Record;
 import jodoo.core.ir.ServerActionHandler;
 import jodoo.core.module.ModuleManifest.DataRow;
 import org.w3c.dom.Document;
@@ -33,6 +34,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
@@ -520,6 +522,53 @@ public final class AddonPackage {
         List<AddonCode.MethodSpec> out = new ArrayList<>();
         for (AddonCode impl : code(addon)) out.addAll(impl.methods());
         return out;
+    }
+
+    /**
+     * Returns the explicit developer model classes of one addon: the
+     * {@link AddonCode#modelClasses()} order followed by the manifest
+     * {@code model_classes} order. Duplicate classes are rejected; no
+     * classpath scanning is performed.
+     */
+    public static List<Class<? extends Record<?>>> modelClasses(String addon) {
+        if (!exists(addon)) return List.of();
+        List<Class<? extends Record<?>>> out = new ArrayList<>();
+        for (AddonCode impl : code(addon)) {
+            List<Class<? extends Record<?>>> declared = impl.modelClasses();
+            if (declared == null)
+                throw new IllegalArgumentException("modelClasses() returned null for addon " + addon);
+            for (Class<? extends Record<?>> type : declared) {
+                if (type == null)
+                    throw new IllegalArgumentException("null model class declared by addon " + addon);
+                out.add(type);
+            }
+        }
+        Map<String, String> kv = parseToml(text(addon, "manifest.toml"));
+        for (String className : parseList(kv.getOrDefault("model_classes", "[]"))) {
+            if (!CLASS_NAME.matcher(className).matches())
+                throw new IllegalArgumentException("invalid addon model class: " + className);
+            out.add(loadModelClass(className));
+        }
+        Set<Class<?>> seen = new java.util.HashSet<>();
+        for (Class<? extends Record<?>> type : out)
+            if (!seen.add(type))
+                throw new IllegalArgumentException("duplicate model class in addon "
+                        + addon + ": " + type.getName());
+        return List.copyOf(out);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Class<? extends Record<?>> loadModelClass(String className) {
+        try {
+            Class<?> type = Class.forName(className);
+            if (type == Record.class || !Record.class.isAssignableFrom(type))
+                throw new IllegalArgumentException("model class must extend Record: " + className);
+            return (Class<? extends Record<?>>) type;
+        } catch (ClassNotFoundException e) {
+            throw new IllegalArgumentException("cannot load addon model class: " + className, e);
+        } catch (LinkageError e) {
+            throw new IllegalArgumentException("cannot initialize addon model class: " + className, e);
+        }
     }
 
     /** Returns Java-defined HTTP controller routes contributed by one addon package. */

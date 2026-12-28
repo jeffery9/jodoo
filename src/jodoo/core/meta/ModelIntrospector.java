@@ -25,7 +25,18 @@ public final class ModelIntrospector {
             entry.put("modules", m.mods);
             entry.put("abstract", m.abstractModel);
             entry.put("transient", m.transientModel);
+            entry.put("immutable", m.immutable);
             entry.put("rec_name", m.recName);
+            entry.put("rec_names_search", m.recNamesSearch);
+            entry.put("description", m.description);
+            entry.put("order", m.order);
+            entry.put("parent_store", m.parentStore);
+            entry.put("log_access", m.logAccess);
+            entry.put("sql_constraints", sqlConstraints(m));
+            entry.put("kwargs_methods", List.copyOf(m.kwargsMethods));
+            entry.put("onchange_methods", onchangeMethods(m));
+            entry.put("annotations", m.annotations);
+            entry.put("annotation_sources", annotationSources(m));
             entry.put("inherit", m.inheritChain());
             entry.put("mixins", m.mixins());
             entry.put("inherits", m.delegates());
@@ -34,6 +45,34 @@ public final class ModelIntrospector {
             models.put(m.name, entry);
         }
         out.put("models", models);
+        return out;
+    }
+
+    /** Onchange trigger metadata projected as method name to trigger field list. */
+    public static Map<String, Object> onchangeMethods(Model m) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<String, List<String>> e : m.onchangeMethods.entrySet())
+            out.put(e.getKey(), List.copyOf(e.getValue()));
+        return out;
+    }
+
+    /** Declarative unique constraints projected as name/fields/message maps. */
+    public static List<Object> sqlConstraints(Model m) {
+        List<Object> out = new ArrayList<>();
+        for (SqlConstraintDef c : m.sqlConstraints()) {
+            Map<String, Object> cm = new LinkedHashMap<>();
+            cm.put("name", c.name());
+            cm.put("fields", List.copyOf(c.fields()));
+            if (c.message() != null && !c.message().isEmpty()) cm.put("message", c.message());
+            out.add(cm);
+        }
+        return out;
+    }
+
+    /** Declaration sources (annotation kind, Java class, module) in composition order. */
+    public static List<Object> annotationSources(Model m) {
+        List<Object> out = new ArrayList<>();
+        for (ModelDef.AnnotationSource src : m.annotationSources) out.add(src.toMap());
         return out;
     }
 
@@ -84,7 +123,9 @@ public final class ModelIntrospector {
         meta.put("translate", f.translate);
         meta.put("required", f.required);
         meta.put("readonly", f.readonly);
-        meta.put("compute", f.compute != null);
+        meta.put("compute", f.isComputed());
+        if (f.computeMethod != null) meta.put("compute_method", f.computeMethod);
+        if (f.computeVoid) meta.put("compute_void", true);
         meta.put("store", f.store);
         meta.put("searchable", f.store);
         meta.put("sortable", f.store);
@@ -96,8 +137,17 @@ public final class ModelIntrospector {
         if (!f.depends.isEmpty()) meta.put("depends", f.depends);
         meta.put("ondelete", f.ondelete == null ? null : f.ondelete.name());
         meta.put("proxy", m.isProxyField(f.name));
+        meta.put("help", f.help);
+        meta.put("index", f.index);
+        meta.put("copy", f.copy);
+        meta.put("domain", f.domain);
+        meta.put("context", f.context);
         if (m.proxyOf(f.name) != null)
             meta.put("related", m.proxyOf(f.name)[1] + "." + m.proxyOf(f.name)[2]);
+        else if (f.related != null)
+            meta.put("related", f.related);
+        if (f.defaultMethod != null) meta.put("default_method", f.defaultMethod);
+        if (f.inverseMethod != null) meta.put("inverse_method", f.inverseMethod);
         if (f.defaultValue != null) meta.put("default", f.defaultValue);
         if (f.digits >= 0) meta.put("digits", f.digits);
         if (f.precision != null) meta.put("precision", f.precision);

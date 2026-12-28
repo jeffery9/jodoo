@@ -1,0 +1,14 @@
+name = "model_api_bad"
+version = "1.0"
+summary = "Developer model API invalid fixture"
+short_desc = "JDM invalid fixture"
+description = "Fixture addon declaring an invalid model class for activation rollback"
+author = "jodoo"
+license = "AGPL-3"
+category = "Examples"
+application = false
+installable = true
+sequence = 660
+auto_install = false
+depends = []
+model_classes = ["jodoo.addons.model_api_bad.models.BadModel"]

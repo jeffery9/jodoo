@@ -71,7 +71,7 @@ public final class MetaModelDefs {
                 .field(FieldDef.of("readonly", FieldType.BOOLEAN).defaultValue(false).build())
                 .field(FieldDef.of("store", FieldType.BOOLEAN).defaultValue(true).build())
                 .field(FieldDef.of("ondelete", FieldType.SELECTION)
-                        .selection("restrict", "set_null", "cascade").build())
+                        .selection("restrict", "set_null", "set_default", "cascade").build())
                 .field(FieldDef.of("comodel_id", FieldType.MANY2ONE)
                         .comodel(IR_MODEL).ondelete("set_null").build())
                 .field(FieldDef.of("inverse", FieldType.CHAR).build())

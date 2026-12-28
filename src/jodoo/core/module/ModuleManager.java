@@ -336,6 +336,8 @@ public final class ModuleManager {
             if (!d.name.isEmpty() && name.equals(d.module)) out.add(d.name);
         for (AddonCode.ModelSpec spec : AddonPackage.codeModels(name))
             out.add(spec.name());
+        for (ModelDef d : ModelClassCompiler.compile(name, AddonPackage.modelClasses(name)))
+            if (!d.name.isEmpty()) out.add(d.name);
         return out;
     }
 
@@ -458,6 +460,7 @@ public final class ModuleManager {
                 code.computeIfAbsent(spec.model(), m -> ModelDef.extendFor(name, m))
                         .method(spec.name(), spec.body(), spec.kind());
             for (ModelDef.Builder b : code.values()) out.add(b.build());
+            out.addAll(ModelClassCompiler.compile(name, AddonPackage.modelClasses(name)));
         }
         return out;
     }

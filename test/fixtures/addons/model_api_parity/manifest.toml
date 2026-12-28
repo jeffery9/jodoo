@@ -1,0 +1,32 @@
+name = "model_api_parity"
+version = "1.0"
+summary = "JDM ORM parity fixture addon"
+short_desc = "JDM ORM parity fixture"
+description = "Fixture addon covering JDM ORM parity Phase 1 and Phase 2 declarations"
+author = "jodoo"
+license = "AGPL-3"
+category = "Examples"
+application = false
+installable = true
+sequence = 640
+auto_install = false
+depends = []
+model_classes = [
+  "jodoo.addons.model_api_parity.models.ParityPartner",
+  "jodoo.addons.model_api_parity.models.ParityTag",
+  "jodoo.addons.model_api_parity.models.ParityLine",
+  "jodoo.addons.model_api_parity.models.ParityItem",
+  "jodoo.addons.model_api_parity.models.ParityNode",
+  "jodoo.addons.model_api_parity.models.ParityCategory",
+  "jodoo.addons.model_api_parity.models.ParityHolder",
+  "jodoo.addons.model_api_parity.models.ParityLead",
+  "jodoo.addons.model_api_parity.models.ParityCalc",
+  "jodoo.addons.model_api_parity.models.ParityFacade",
+  "jodoo.addons.model_api_parity.models.ParityBatch",
+  "jodoo.addons.model_api_parity.models.ParityPerItem",
+  "jodoo.addons.model_api_parity.models.ParityOnchange",
+  "jodoo.addons.model_api_parity.models.ParityOnchangeTyped",
+  "jodoo.addons.model_api_parity.models.ParityOnchangeLayer",
+  "jodoo.addons.model_api_parity.models.ParityInverse",
+  "jodoo.addons.model_api_parity.models.ParityExtendable"
+]

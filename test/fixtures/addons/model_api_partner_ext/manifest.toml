@@ -1,0 +1,14 @@
+name = "model_api_partner_ext"
+version = "1.0"
+summary = "Developer model API fixture extending res.partner"
+short_desc = "JDM partner extension fixture"
+description = "Fixture addon extending res.partner with a field and method layers"
+author = "jodoo"
+license = "AGPL-3"
+category = "Examples"
+application = false
+installable = true
+sequence = 630
+auto_install = false
+depends = []
+model_classes = ["jodoo.addons.model_api_partner_ext.models.PartnerExt"]

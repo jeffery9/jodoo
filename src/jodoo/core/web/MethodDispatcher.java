@@ -14,6 +14,7 @@ import jodoo.core.ir.ViewService;
 import jodoo.core.meta.MethodKind;
 import jodoo.core.meta.Model;
 import jodoo.core.meta.ModelIntrospector;
+import jodoo.core.model.ModelApiSchema;
 import jodoo.core.orm.AccessControl;
 import jodoo.core.orm.CrudMethods;
 import jodoo.core.orm.CsvService;
@@ -61,6 +62,7 @@ public final class MethodDispatcher {
 
     public Object dispatch(Env env, String model, String method, List<?> args,
                            Map<String, Object> kw) throws Exception {
+        method = CrudMethods.canonicalName(method);
         return switch (method) {
             case "search_read" -> {
                 Query q = queryOf(kw, args);
@@ -105,8 +107,31 @@ public final class MethodDispatcher {
                         ? env.nameSearch(model, str(args.get(0)), asList(args, 1),
                                 args.size() > 2 ? ((Number) args.get(2)).intValue() : 0, operator) : over;
             }
-            case "default_get" -> env.defaultGet(model, args.isEmpty() ? List.of() : strings(args.get(0)));
-            case "name_create" -> env.nameCreate(model, str(args.get(0)));
+            case "default_get" -> {
+                List<String> fields = args.isEmpty() ? List.of() : strings(args.get(0));
+                Object over = CrudMethods.invoke(env, model, method, List.of(), fields);
+                yield over == CrudMethods.PASSTHROUGH ? env.defaultGet(model, fields)
+                        : CrudMethods.mapOf("default_get", over);
+            }
+            case "name_create" -> {
+                String name = args.isEmpty() ? null : str(args.get(0));
+                Object over = CrudMethods.invoke(env, model, method, List.of(), name);
+                yield over == CrudMethods.PASSTHROUGH ? env.nameCreate(model, name) : over;
+            }
+            case "copy" -> {
+                List<Integer> ids = args.isEmpty() ? List.of() : ints(args.get(0));
+                Map<String, Object> defaults = args.size() > 1 ? asMap(args.get(1)) : Map.of();
+                Object over = CrudMethods.invoke(env, model, method, ids, defaults);
+                yield over == CrudMethods.PASSTHROUGH ? env.copy(model, ids, defaults) : over;
+            }
+            case "create_multi" -> {
+                if (args.isEmpty()) throw new IllegalArgumentException(
+                        "create_multi expects a list of value maps");
+                List<Map<String, Object>> maps = batchMaps(args.get(0));
+                Object over = CrudMethods.invoke(env, model, method, List.of(), maps);
+                yield over == CrudMethods.PASSTHROUGH ? env.createMulti(model, maps)
+                        : CrudMethods.idList("create_multi", over);
+            }
             case "next_by_code" -> SequenceService.nextByCode(env,
                     args.isEmpty() ? str(kw.get("code")) : str(args.get(0)));
             case "next_by_id" -> SequenceService.nextById(env,
@@ -153,8 +178,19 @@ public final class MethodDispatcher {
             case "unlink_xmlid" -> XmlIds.unlink(env, str(args.get(0)));
             case "create" -> {
                 if (XmlIds.MODEL.equals(model)) yield createXmlId(env, asMap(args.get(0)));
-                Object over = CrudMethods.invoke(env, model, method, List.of(), asMap(args.get(0)));
-                yield over == CrudMethods.PASSTHROUGH ? env.create(model, asMap(args.get(0))) : over;
+                Object first = args.isEmpty() ? null : args.get(0);
+                if (first instanceof List<?>) {
+                    List<Map<String, Object>> maps = batchMaps(first);
+                    Object over = CrudMethods.invoke(env, model, "create_multi", List.of(), maps);
+                    yield over == CrudMethods.PASSTHROUGH ? env.createMulti(model, maps)
+                            : CrudMethods.idList("create_multi", over);
+                }
+                if (!(first instanceof Map<?, ?>))
+                    throw new IllegalArgumentException(
+                            "create expects a value map or a list of value maps");
+                Map<String, Object> vals = asMap(first);
+                Object over = CrudMethods.invoke(env, model, method, List.of(), vals);
+                yield over == CrudMethods.PASSTHROUGH ? env.create(model, vals) : over;
             }
             case "write" -> {
                 if (XmlIds.MODEL.equals(model))
@@ -172,20 +208,13 @@ public final class MethodDispatcher {
                 if (over == CrudMethods.PASSTHROUGH) env.unlink(model, ids);
                 yield true;
             }
+            case "jdm_model_schema" -> ModelApiSchema.schema(env.reg, model);
             case "fields_get" -> {
-                Map<String, Object> all = ModelIntrospector.fieldsGet(env.reg, model, (scope, src) -> {
-                    if (scope.startsWith("label:")) return I18nService.gettext(env, src);
-                    String ref = scope.substring(scope.indexOf(':') + 1);
-                    int dot = ref.lastIndexOf('.');
-                    return dot > 0 ? I18nService.selectionLabel(env, ref.substring(0, dot),
-                            ref.substring(dot + 1), src) : src;
-                });
-                if (acl == null || env.uid == Env.SUPERUSER_ID) yield all;
-                Set<String> visible = acl.visibleFields(env, model);
-                Map<String, Object> out = new LinkedHashMap<>();
-                for (Map.Entry<String, Object> e : all.entrySet())
-                    if (visible.contains(e.getKey())) out.put(e.getKey(), e.getValue());
-                yield out;
+                List<String> requested = args.size() > 0 && args.get(0) instanceof List<?> l
+                        ? strings(l) : List.of();
+                Object over = CrudMethods.invoke(env, model, method, List.of(), requested);
+                yield over == CrudMethods.PASSTHROUGH ? env.fieldsGet(model, requested)
+                        : CrudMethods.mapOf("fields_get", over);
             }
             case "load_menus" -> MenuService.loadMenus(env);
             case "get_action" -> args.size() >= 2 && args.get(0) instanceof String s
@@ -255,11 +284,15 @@ public final class MethodDispatcher {
                 Model target = env.reg.model(model);
                 MethodKind kind = target == null
                         ? MethodKind.UNDECLARED : target.methodKind(method);
+                Map<String, Object> kwargs = kw == null ? Map.of() : kw;
+                if (target != null && !kwargs.isEmpty() && !target.hasKwargs(method))
+                    throw new IllegalArgumentException(model + "." + method
+                            + " does not accept keyword arguments: " + kwargs.keySet());
                 // A declared model-level method consumes no id list: all args are method args.
                 if (kind == MethodKind.MODEL)
-                    yield env.invoke(model, List.of(), method, args.toArray());
-                yield env.invoke(model, ints(args.get(0)), method,
-                        args.size() > 1 ? args.subList(1, args.size()).toArray() : new Object[0]);
+                    yield env.invokeKw(model, List.of(), method, args, kwargs);
+                yield env.invokeKw(model, ints(args.get(0)), method,
+                        args.size() > 1 ? args.subList(1, args.size()) : List.of(), kwargs);
             }
         };
     }
@@ -302,6 +335,26 @@ public final class MethodDispatcher {
             throw new IllegalArgumentException("domain must be a list");
         }
         return List.of();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> batchMaps(Object raw) {
+        if (!(raw instanceof List<?> list))
+            throw new IllegalArgumentException("create expects a value map or a list of value maps");
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Object item : list) {
+            if (!(item instanceof Map<?, ?> map))
+                throw new IllegalArgumentException(
+                        "create expects a value map or a list of value maps");
+            Map<String, Object> copy = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> e : map.entrySet()) {
+                if (e.getKey() == null)
+                    throw new IllegalArgumentException("create value map key is required");
+                copy.put(String.valueOf(e.getKey()), e.getValue());
+            }
+            out.add(copy);
+        }
+        return out;
     }
 
     @SuppressWarnings("unchecked")

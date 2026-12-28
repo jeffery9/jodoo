@@ -17,8 +17,22 @@ public final class Model {
     public boolean immutable;                                         // append-only records
     public int transientMaxHours;                                     // Odoo _transient_max_hours
     public int transientMaxCount;                                     // Odoo _transient_max_count
+    /** Declaration metadata merged from ModelDef annotations (annotation origin, java_class). */
+    public final Map<String, String> annotations = new LinkedHashMap<>();
+    /** Every declaration source contributing to this composed model. */
+    public final List<ModelDef.AnnotationSource> annotationSources = new ArrayList<>();
     public String recName = "name";                                   // Odoo _rec_name
     public final List<String> recNamesSearch = new ArrayList<>();     // Odoo _rec_names_search
+    public String description;                                        // Odoo _description
+    public String order;                                              // Odoo _order default ordering
+    public boolean parentStore;                                       // Odoo _parent_store
+    public boolean logAccess;                                         // Odoo _log_access metadata
+    public final List<SqlConstraintDef> sqlConstraints = new ArrayList<>();
+    public final List<String> kwargsMethods = new ArrayList<>();
+    /** Onchange method name to ordered trigger fields declared with @Onchange. */
+    public final Map<String, List<String>> onchangeMethods = new LinkedHashMap<>();
+    /** Compute method name to ordered dependency paths declared with @depends. */
+    public final Map<String, List<String>> computeDepends = new LinkedHashMap<>();
     final List<String> mixins = new ArrayList<>();                   // abstract parents in inherit chain
     final Map<String, List<Layer>> methods = new LinkedHashMap<>();
     final List<Constraint> constraints = new ArrayList<>();
@@ -39,6 +53,9 @@ public final class Model {
         return out;
     }
     public List<Constraint> constraints() { return List.copyOf(constraints); }
+    public List<SqlConstraintDef> sqlConstraints() { return List.copyOf(sqlConstraints); }
+    /** True when the method declares a trailing @Kwargs map parameter. */
+    public boolean hasKwargs(String method) { return kwargsMethods.contains(method); }
     public List<String> methodNames() { return List.copyOf(methods.keySet()); }
     /** Ordered method layers for {@code method}, from base to top; empty when absent. */
     public List<Method> methodLayers(String method) {

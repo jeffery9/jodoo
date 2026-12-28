@@ -1,0 +1,20 @@
+name = "model_api_attr"
+version = "1.0"
+summary = "Developer model API static attribute fixture addon"
+short_desc = "JDM static attribute fixture"
+description = "Fixture addon declaring Odoo static _inherit and _inherits model attributes"
+author = "jodoo"
+license = "AGPL-3"
+category = "Examples"
+application = false
+installable = true
+sequence = 612
+auto_install = false
+depends = []
+model_classes = [
+  "jodoo.addons.model_api_attr.models.AttrPartner",
+  "jodoo.addons.model_api_attr.models.AttrBase",
+  "jodoo.addons.model_api_attr.models.AttrMixin",
+  "jodoo.addons.model_api_attr.models.AttrChild",
+  "jodoo.addons.model_api_attr.models.AttrLead"
+]

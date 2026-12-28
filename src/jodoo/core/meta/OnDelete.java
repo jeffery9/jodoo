@@ -4,11 +4,11 @@ import java.util.Locale;
 
 /** Referential action when a referenced record is unlinked (Odoo ondelete). */
 public enum OnDelete {
-    RESTRICT, SET_NULL, CASCADE;
+    RESTRICT, SET_NULL, CASCADE, SET_DEFAULT;
 
     public static OnDelete parse(String s) {
         if (s == null) return null;
-        return valueOf(s.trim().toUpperCase(Locale.ROOT));
+        return valueOf(s.trim().toUpperCase(Locale.ROOT).replace(' ', '_'));
     }
 
     /** Odoo defaults: m2o/m2m set null, o2m cascade. */

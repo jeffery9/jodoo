@@ -1,0 +1,16 @@
+name = "model_api_parity_conflict"
+version = "1.0"
+summary = "JDM ORM parity conflicting extension fixture addon"
+short_desc = "JDM ORM parity conflict"
+description = "Fixture addon declaring a conflicting extension for parity.extendable"
+author = "jodoo"
+license = "AGPL-3"
+category = "Examples"
+application = false
+installable = true
+sequence = 642
+auto_install = false
+depends = ["model_api_parity_ext"]
+model_classes = [
+  "jodoo.addons.model_api_parity_conflict.models.ParityConflictExt"
+]

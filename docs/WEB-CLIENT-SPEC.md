@@ -393,7 +393,7 @@ The current jodoo web client is **not yet 100% Odoo-compatible**. The sections a
 
 ### 8.3 Verification baseline
 
-Existing suites (`./run-tests.sh`, `./run-js-tests.sh`) pass for the current jodoo behaviour (1047 Java / 186 JavaScript at the last run). They do not demonstrate Odoo conformance for any gap row above. Conformance work must be driven by Odoo-contract tests (OWS requirement IDs and the §13 data contracts) that fail until the gap is closed.
+Existing suites (`./run-tests.sh`, `./run-js-tests.sh`) pass for the current jodoo behaviour (1076 Java / 186 JavaScript at the last run). They do not demonstrate Odoo conformance for any gap row above. Conformance work must be driven by Odoo-contract tests (OWS requirement IDs and the §13 data contracts) that fail until the gap is closed.
 
 ---
 
