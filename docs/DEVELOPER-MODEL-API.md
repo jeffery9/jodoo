@@ -30,7 +30,7 @@ The following are explicitly outside this API:
 
 ### P3. Naming decision
 
-A developer base class named `jodoo.core.model.Model` cannot coexist with a `@Model` annotation in the same package: two types with the same simple name cannot share a package, and importing both in the same compilation unit is a compile-time error. The developer base class also collides conceptually with the existing composed model `jodoo.core.meta.Model` (`src/jodoo/core/meta/Model.java:9`).
+A developer base class named `jodoo.core.model.Model` cannot coexist with a `@Model` annotation in the same package: two types with the same simple name cannot share a package, and importing both in the same compilation unit is a compile-time error. The developer base class also collides conceptually with the existing composed model `jodoo.core.meta.Model`.
 
 Resolution:
 
@@ -64,7 +64,7 @@ ModelDef builder (dynamic, /admin, meta-model)    ──> ModelDef (same IR)
                                               Env / Call / Store (unchanged ORM runtime)
 ```
 
-`AddonCode.MethodSpec` remains an addon-side contribution record, not an alternative to `ModelDef`: `ModuleManager.defsFor` already converts `MethodSpec` entries into `ModelDef.extendFor(module, model).method(...)` layers (`ModuleManager.java:457-461`). `ModelClassCompiler` feeds the same three records, so the IR and the Registry are untouched.
+`AddonCode.MethodSpec` remains an addon-side contribution record, not an alternative to `ModelDef`: `ModuleManager.defsFor` already converts `MethodSpec` entries into `ModelDef.extendFor(module, model).method(...)` layers. `ModelClassCompiler` feeds the same three records, so the IR and the Registry are untouched.
 
 ---
 
@@ -97,20 +97,21 @@ class's own strictly static fields:
 | Attribute | Java type | Meaning |
 | :--- | :--- | :--- |
 | `_name` | `String` | New model name: `[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*` (`AddonCode.MODEL`) |
-| `_inherit` | `String` or `String[]` | Odoo inheritance: extension target(s), prototype parents or mixins |
+| `_inherit` | `String` or `String[]` | Odoo inheritance: extension target(s), prototype parents or mixins (Odoo 20 accepts `str | list[str] | tuple[str, ...]`; Java arrays cover the list form) |
 | `_inherits` | `Map<String, String>` | `_inherits` delegation entries `delegate model -> local link field` (§2.7) |
-| `_abstract` | `boolean` | Abstract model / mixin; rejected on extensions |
-| `_rec_name` | `String` | Optional `_rec_name` |
-| `_rec_names_search` | `String[]` | Extra `name_search` fields (`JDM-MODEL-ATTR-001`) |
-| `_transient` | `boolean` | Odoo `TransientModel` |
-| `_transient_max_hours` | `int` | Transient vacuum age limit (0 = none) |
-| `_transient_max_count` | `int` | Transient vacuum count limit (0 = none) |
-| `_immutable` | `boolean` | Append-only: write/unlink rejected |
-| `_description` | `String` | Optional `_description` metadata |
-| `_order` | `String` | Optional `_order` default ordering |
+| `_abstract` | `boolean` | Abstract model / mixin; valid only on new-model declarations, rejected on extensions |
+| `_rec_name` | `String` | Optional `_rec_name` (Odoo default: empty, falling back to `name`/`id`) |
+| `_rec_names_search` | `String[]` | Extra `name_search` fields (`JDM-MODEL-ATTR-001`; Odoo default: empty) |
+| `_transient` | `boolean` | Odoo `TransientModel`; cannot be changed by an extension class |
+| `_transient_max_hours` | `double` | Transient vacuum age limit in hours, non-negative (`0` = none); Odoo 20 stores a float from `transient_age_limit` |
+| `_transient_max_count` | `int` | Transient vacuum count limit, non-negative (`0` = none) |
+| `_immutable` | `boolean` | Append-only: write/unlink rejected (jodoo extension, not an Odoo 20 model attribute) |
+| `_description` | `String` | Optional `_description` metadata (Odoo default: `_name`) |
+| `_order` | `String` | Optional `_order` default ordering (Odoo default: `id`) |
 | `_parent_store` | `boolean` | Odoo `_parent_store` `parent_path` maintenance |
-| `_log_access` | `boolean` | Odoo `_log_access` flag and audit-field metadata (`JDM-PARITY-DECL-004`) |
-| `_sql_constraints` | `SqlConstraint[]` | Declarative unique-constraint metadata (`JDM-PARITY-DECL-005`) |
+| `_parent_name` | `String` | Optional parent field name for `_parent_store`/`child_of`/`parent_of` (Odoo default: `parent_id`) |
+| `_log_access` | `boolean` | Odoo `_log_access` flag and audit-field metadata (`JDM-PARITY-DECL-004`); Odoo 20 defaults it to `_auto` (`true` on `Model`, `false` on `AbstractModel`) and requires it `true` on `TransientModel` |
+| `_sql_constraints` | `SqlConstraint[]` | JDM declarative unique-constraint metadata (`JDM-PARITY-DECL-005`); Odoo 19/20 no longer reads `_sql_constraints` and uses `models.Constraint`/`models.UniqueIndex` class attributes instead (§9.2) |
 
 Example:
 
@@ -133,7 +134,8 @@ public class AttrChild extends Record<AttrChild> {              // other names =
 public class AttrLead extends Record<AttrLead> {
     public static final String _name = "attr.lead";
     public static final Map<String, String> _inherits = Map.of("attr.partner", "partner_id");
-    public static final Field<Integer> partner_id = fields.Many2one(AttrPartner.class);
+    public static final Field<Integer> partner_id =
+            fields.Many2one(AttrPartner.class).required().ondelete(OnDelete.CASCADE).delegate();
 }
 ```
 
@@ -142,14 +144,16 @@ Rules (`JDM-API-001`, `JDM-API-002`, `JDM-API-003`):
 1. A compiled model class MUST be a public top-level or public static nested class, MUST extend `jodoo.core.orm.Record` (directly or through another model class), and MUST expose a public no-argument constructor. The constructor is used only to create short-lived bound recordset views; it MUST NOT perform ORM operations.
 2. A class MUST declare at least one of static `_name` or static `_inherit`; a class declaring neither fails activation (`model class must declare static _name or _inherit`). Attributes MUST be declared on the class itself and MUST be `static`; a non-static attribute fails compilation (`model attribute <name> must be static`).
 3. `_name` MUST be a non-null `String` matching `AddonCode.MODEL` (`invalid model name: ...`); `_inherit` MUST be a non-null `String` or `String[]` holding at least one valid model identifier without duplicates (`invalid inherit model`, `duplicate inherit model`).
-4. A class declaring only `_inherit` is an in-place extension of its first entry and treats the remaining entries as mixins. A class declaring both `_name` and `_inherit` is an extension when `_inherit` contains `_name` (the target is `_name`, remaining entries are mixins) and otherwise a new model whose `_inherit` entries are prototype parents/mixins. An extension class MUST NOT be abstract (`_abstract = true` fails with `abstract model cannot extend an existing model`).
-5. New-model classes map to an `AddonCode.ModelSpec` contribution (`AddonCode.java:70-94`) with `name = _name`, `recName`, `abstractModel`, `inherit` and compiled `FieldDef` fields.
-6. Extension classes map to an `AddonCode.ExtensionSpec` (`AddonCode.java:102-126`) targeting the extension target with additive fields and constraints, plus `MethodSpec` layers for the target model. The extension class does not own the model and is never itself a recordset type for `env.of`.
+4. A class declaring only `_inherit` is an in-place extension of its first entry and treats the remaining entries as mixins. A class declaring both `_name` and `_inherit` is an extension when `_inherit` contains `_name` (the target is `_name`, remaining entries are mixins) and otherwise a new model whose `_inherit` entries are prototype parents/mixins. An extension class MUST NOT change the target's abstractness or transientness (`_abstract = true` or a conflicting `_transient` value fails activation, matching Odoo 20 `_check_model_extension`), and `_table` is not a JDM declaration attribute.
+5. New-model classes map to an `AddonCode.ModelSpec` contribution with `name = _name`, `recName`, `abstractModel`, `inherit` and compiled `FieldDef` fields.
+6. Extension classes map to an `AddonCode.ExtensionSpec` targeting the extension target with additive fields and constraints, plus `MethodSpec` layers for the target model. The extension class does not own the model and is never itself a recordset type for `env.of`.
 7. `_inherits` MUST be a non-null `Map<String, String>` from delegate model name to local link field; entries pass through the same validation and compilation as delegation entries (`_inherits` on an abstract model is rejected) (§2.7).
 8. Missing, non-static, null, wrong-typed, malformed, empty or duplicate declarations and invalid flag values fail activation with `IllegalArgumentException` before a Registry generation is published.
 9. Model class instances are not entity POJOs and hold no persisted state. All business state is read and written through `Env`; instance fields on model classes are not supported across calls and SHOULD NOT be declared.
 
-`_name`/`_inherit`/`_inherits` declare model structure, while `_rec_name`, `_description`, `_order`, `_parent_store`, `_log_access`, `_rec_names_search`, `_transient`/limits, `_immutable` and `_sql_constraints` declare model flags and metadata, compiled into the existing `ModelDef` fields and runtime behaviors (§2.11, §2.13); extension classes support additive contributions of the same attributes except `_abstract`, with conflicting singleton attributes (`_rec_name`, `_order`, `_description`) rejected at composition.
+`_name`/`_inherit`/`_inherits` declare model structure, while `_rec_name`, `_description`, `_order`, `_parent_store`, `_parent_name`, `_log_access`, `_rec_names_search`, `_transient`/limits, `_immutable` and `_sql_constraints` declare model flags and metadata, compiled into the existing `ModelDef` fields and runtime behaviors (§2.11, §2.13). Extension classes support additive contributions of the non-structural attributes except `_abstract`, `_transient` (transientness cannot be changed), `_table` and `_parent_name`; conflicting singleton attributes (`_rec_name`, `_order`, `_description`) are rejected at composition.
+
+Odoo 20 attributes that are storage/runtime details and are outside this JDM declaration surface are `_table`, `_auto`, `_register`, `_sequence`, `_active_name`, `_fold_name`, `_check_company_auto`, `_allow_sudo_commands`, `_depends`, `_translate`, `_explanation` and the `CachedModel` `_clear_cache_*` attributes (§9.2).
 
 ### 2.3 Field descriptors
 
@@ -177,44 +181,46 @@ public class DemoOrder extends Record<DemoOrder> {
 `Field<T>` is an immutable descriptor, not data storage (`JDM-FIELD-001`, `JDM-FIELD-002`):
 
 - Every modifier returns a new `Field<T>` carrying the previous attributes; static `final` declarations are safe to share and there is no `.build()` step. `fields.Char()` already returns a `Field<String>`.
-- The Java static field identifier is the ORM field name. `partner_id`, `line_ids` and `name` are declared and used with their exact ORM spelling; the name pattern is enforced by `FieldDef.Builder` (`FieldDef.java:245-248`). There is no `.name(...)` modifier and no field-name annotation.
+- The Java static field identifier is the ORM field name. `partner_id`, `line_ids` and `name` are declared and used with their exact ORM spelling; the name pattern is enforced by `FieldDef.Builder`. There is no `.name(...)` modifier and no field-name annotation.
 - The compiler scans static `Field` declarations across the class and its non-model Java superclasses base-first (`ModelClassCompiler.compileFields`): each static `Field` is compiled with its own identifier as name; non-static fields and non-`Field` fields are ignored; the same field name declared on both a superclass and subclass fails compilation (`duplicate model field ...`); an inherited static field is not re-registered on an extension subclass.
 - Field order is base-first declaration order of non-model superclasses followed by the declaring class; it is presentation-only in jodoo (views and `ir.ui.view` define visible order). Models MUST NOT rely on cross-JVM field declaration order.
-- Every modifier maps 1:1 to an existing `FieldDef.Builder` method: `label`, `required()`, `readonly()`, `defaultValue(T)`, `selectionLabel(String key, String label)`, `compute(String expression, String... dependsOn)`, `computeMethod(String method, String... dependsOn)`, `store(boolean)`, `inverse(String)`, `related(String path)`, `defaultMethod(String method)`, `help(String)`, `index(boolean)`, `copy(boolean)`, `domain(String)`/`domain(List<?>)`, `context(String)`, `digits(int decimalPlaces)`, `precision(String name)`, `currencyField(String field)`, `groups(String...)`, `companyDependent()`, `translate()`, `mask(String policy, String... revealGroups)`, `protect(String mode, String keyId)`, `track()`, `ondelete(OnDelete)` (including `SET_DEFAULT`), `srid(int)`, `geometryType(String)`.
+- Every modifier maps 1:1 to an existing `FieldDef.Builder` method: `label`, `required()`, `readonly()`, `defaultValue(T)`, `selectionLabel(String key, String label)`, `compute(String expression, String... dependsOn)`, `computeMethod(String method, String... dependsOn)`, `store(boolean)`, `inverse(String)`, `related(String path)`, `defaultMethod(String method)`, `help(String)`, `index(boolean)`/`index(String kind)` (`btree`, `btree_not_null`, `trigram`), `copy(boolean)`, `domain(String)`/`domain(List<?>)`, `context(String)`, `digits(int decimalPlaces)`, `precision(String name)`, `currencyField(String field)`, `groups(String...)`, `companyDependent()`, `translate()`, `delegate()`, `mask(String policy, String... revealGroups)`, `protect(String mode, String keyId)`, `track()`, `ondelete(OnDelete)` (including `SET_DEFAULT`), `srid(int)`, `geometryType(String)`.
 - `related(path)` declares a related field: `FieldDef.related` implies `depends = List.of(path)`, defaults to readonly unless `.readonly(false)`, rejects blank/malformed paths and compute/related conflicts at descriptor build time, and is validated against composed metadata at activation; stored related values recompute through the existing trigger/rank/flush machinery and non-stored related values evaluate on read through `Values.path` (§2.13).
 - `defaultMethod(name)` registers a callable default method: the referenced public static method must take `Env` as its only parameter and return a field-compatible value; `defaultValue` and `defaultMethod` are mutually exclusive. Defaults resolve in order `default_*` context override, `defaultValue`, `defaultMethod`.
-- `help`, `index`, `copy`, `domain` and `context` are additive field attributes: blank `help`/`domain`/`context` fail validation; `domain`/`context` lists are stored as JSON strings; all five project through `ModelIntrospector`, `ModelApiSchema` and `fields_get` (§2.13).
-- `compute(...)` stores the existing `Expr` expression string and its `depends` list (`FieldDef.Builder.compute`, `FieldDef.java:285-294`).
-- `computeMethod(method, dependsOn...)` stores a Java compute method name (`FieldDef.computeMethod`, `FieldDef.java:25`; `FieldDef.Builder.computeMethod`, `FieldDef.java:295-304`) evaluated through method layers (§2.8).
+- `help`, `index`, `copy`, `domain` and `context` are additive field attributes: blank `help`/`domain`/`context` fail validation; `domain`/`context` lists are stored as JSON strings; all five project through `ModelIntrospector`, `ModelApiSchema` and `fields_get` (§2.13). Odoo 20 `index` also accepts the string kinds `btree`, `btree_not_null` and `trigram`; the JDM boolean form only records index presence unless a kind string is supplied.
+- `compute(...)` stores the existing `Expr` expression string and its `depends` list.
+- `computeMethod(method, dependsOn...)` stores a Java compute method name (`FieldDef.computeMethod`, `FieldDef.Builder.computeMethod`) evaluated through method layers (§2.8).
 - Relation descriptors created with `fields.Many2one(Class)` / `One2many(Class, inverse)` / `Many2many(Class)` retain the comodel class (`Field.comodelClass()`) and support typed relation accessors (§2.10).
-- `digits(int)` is the decimal-places form supported by the builder (`FieldDef.java:285-291`), not the Odoo two-element `(total, places)` tuple; named precision uses `precision("...")`.
+- `delegate()` marks a `Many2one` as an `_inherits` delegation link (Odoo `delegate=True`); `_inherits` links MUST be `Many2one` with `delegate()`, `required()` and `ondelete(CASCADE|RESTRICT)` (§2.7).
+- `digits(int)` is the decimal-places form supported by the builder, not the Odoo two-element `(total, places)` tuple; named precision uses `precision("...")`. Odoo 20 `Float` accepts `(total, decimal)`, a precision name, or falsy digits (unbounded NUMERIC) plus `min_display_digits`; total digits and `min_display_digits` are not represented by this descriptor surface (§9.2).
+- `fields.Selection(String... keys)` supports static key/label lists only; Odoo 20 dynamic selection (callable or method name), `selection_add`, selection `ondelete` policy maps, `order_by_key`, `validate` and `group_expand` are outside the descriptor surface (§9.2).
 
 Descriptor factories and Java type mapping:
 
 | Factory | `T` | `FieldType` | Value observed by `get` | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| `fields.Char()` | `String` | `CHAR` | `String` | |
+| `fields.Char()` | `String` | `CHAR` | `String` | Odoo 20 `Char` also has `size`/`trim`/`translate`; JDM exposes `translate()` only (`size`/`trim` are outside the descriptor surface, §9.2) |
 | `fields.Text()` | `String` | `TEXT` | `String` | |
-| `fields.Html()` | `String` | `HTML` | `String` | |
+| `fields.Html()` | `String` | `HTML` | `String` | Odoo 20 `Html` sanitizes by default (`sanitize=True`); JDM `String` carries no sanitize flags (§9.2) |
 | `fields.Integer()` | `Integer` | `INTEGER` | `Integer` | |
-| `fields.Float()` | `Double` | `FLOAT` | `Double` | `.digits(int)` applies |
+| `fields.Float()` | `Double` | `FLOAT` | `Double` | `.digits(int)` applies; see the `digits` adaptation note above |
 | `fields.Monetary()` | `Double` | `MONETARY` | `Double` | `.currencyField("currency_id")` |
 | `fields.Boolean()` | `Boolean` | `BOOLEAN` | `Boolean` | |
-| `fields.Date()` | `String` | `DATE` | `String` | Stored ISO string; typed `getDate`/`setDate` wrap `java.time.LocalDate` |
-| `fields.DateTime()` | `String` | `DATETIME` | `String` | Stored string; typed `getInstant`/`setInstant` wrap `java.time.Instant` |
-| `fields.Selection(String... keys)` | `String` | `SELECTION` | `String` | Labels via `.selectionLabel(key, label)` |
-| `fields.Many2one(Class<? extends Record<?>> comodel)` | `Integer` | `MANY2ONE` | `Integer` or `null` | Comodel name from target class static `_name` |
-| `fields.One2many(Class<? extends Record<?>> comodel, String inverse)` | `List<Integer>` | `ONE2MANY` | `List<Integer>` | Sets `comodel` and `inverse` |
-| `fields.Many2many(Class<? extends Record<?>> comodel)` | `List<Integer>` | `MANY2MANY` | `List<Integer>` | |
-| `fields.Binary()` | `String` | `BINARY` | `String` | Existing runtime representation |
-| `fields.Image()` | `String` | `IMAGE` | `String` | Existing runtime representation |
-| `fields.Json()` | `Object` | `JSON` | `Object` | Maps/lists/scalars |
-| `fields.Geometry()` | `String` | `GEOMETRY` | `String` | WKT string as produced by `GeoGeometry` |
-| `fields.Reference()` | `String` | `REFERENCE` | `String` | `"model,id"` notation; typed `getReference`/`setReference` wrap `ReferenceValue` |
-| `fields.Priority()` | `String` | `SELECTION` | `String` | Odoo priority metadata (selection values) |
-| `fields.Properties()` | `Object` | `JSON` | `Object` | Odoo properties metadata (map/list payload) |
+| `fields.Date()` | `String` | `DATE` | `String` | Stored ISO string; typed `getDate`/`setDate` wrap `java.time.LocalDate`; Odoo 20 record values are Python `date` objects, so this is a Java representation adaptation |
+| `fields.DateTime()` | `String` | `DATETIME` | `String` | Stored string; typed `getInstant`/`setInstant` wrap `java.time.Instant`; Odoo 20 record values are naive UTC Python `datetime` objects and expose `today`/`context_today`/`context_timestamp`/`to_datetime`/`to_string`/`start_of`/`end_of`/`add`/`subtract` helpers |
+| `fields.Selection(String... keys)` | `String` | `SELECTION` | `String` | Static keys/labels only; Odoo 20 dynamic selection, `selection_add`, selection `ondelete`, `order_by_key`, `validate`, `group_expand` are outside this descriptor surface (§9.2) |
+| `fields.Many2one(Class<? extends Record<?>> comodel)` | `Integer` | `MANY2ONE` | `Integer` or `null` | Comodel name from target class static `_name`; Odoo 20 returns an empty recordset when unset |
+| `fields.One2many(Class<? extends Record<?>> comodel, String inverse)` | `List<Integer>` | `ONE2MANY` | `List<Integer>` | Sets `comodel` and `inverse`; Odoo 20 returns a recordset |
+| `fields.Many2many(Class<? extends Record<?>> comodel)` | `List<Integer>` | `MANY2MANY` | `List<Integer>` | Odoo 20 returns a recordset |
+| `fields.Binary()` | `String` | `BINARY` | `String` | JDM runtime representation; Odoo 20 uses `BinaryValue`/`BinaryBytes` and reads `{filename?, content: base64, size}` (§9.2) |
+| `fields.Image()` | `String` | `IMAGE` | `String` | JDM runtime representation; Odoo 20 `Image` extends `Binary`, supports `max_width`/`max_height`/`verify_resolution`, and requires `_log_access = true` |
+| `fields.Json()` | `Object` | `JSON` | `Object` | Maps/lists/scalars; Odoo 20 `Json` is non-searchable/non-indexable and deep-copies on read |
+| `fields.Geometry()` | `String` | `GEOMETRY` | `String` | jodoo extension (no Odoo 20 `Geometry` field class); WKT string as produced by `GeoGeometry` |
+| `fields.Reference()` | `String` | `REFERENCE` | `String` | `"model,id"` notation; typed `getReference`/`setReference` wrap `ReferenceValue`; Odoo 20 `Reference` requires a model `selection` whitelist and returns a recordset |
+| `fields.Priority()` | `String` | `SELECTION` | `String` | jodoo convenience factory (not an Odoo 20 field class; Odoo models declare priority as `fields.Selection`) mapping to a documented selection keyset |
+| `fields.Properties()` | `Object` | `JSON` | `Object` | JDM JSON-backed adaptation; Odoo 20 `Properties` is a distinct `type='properties'` field with `definition="container.definition_field"`, a companion `PropertiesDefinition` field, `list[dict]` read values, `copy=False` and `precompute=True` (§9.2) |
 
-The value column matches existing `Values.coerce` behavior (`src/jodoo/core/expr/Values.java:109-128`): `INTEGER` is `Integer`, `FLOAT`/`MONETARY` are `Double`, `BOOLEAN` is `Boolean`, and `CHAR`/`TEXT`/`HTML`/`DATE`/`DATETIME`/`SELECTION`/`BINARY`/`IMAGE` are strings.
+The value column matches existing `Values.coerce` behavior: `INTEGER` is `Integer`, `FLOAT`/`MONETARY` are `Double`, `BOOLEAN` is `Boolean`, and `CHAR`/`TEXT`/`HTML`/`DATE`/`DATETIME`/`SELECTION`/`BINARY`/`IMAGE` are strings. These Java values are JDM representations; Odoo 20 ORM values are recordsets for relational/`Reference` fields, `date`/`datetime` objects for temporal fields, and `BinaryValue` for binary fields. Odoo 20 field classes not represented by JDM factories are `Many2oneReference` (`model_field`), `PropertiesDefinition` and `Id` (the automatic `id` field); `Priority` and `Geometry` are jodoo extensions. Automatic fields `id`, `display_name` and the `_log_access` audit fields (`create_uid`, `create_date`, `write_uid`, `write_date`) follow `JDM-PARITY-DISPLAY-001` and `JDM-PARITY-DECL-004`.
 
 ### 2.4 Java methods as method layers
 
@@ -230,11 +236,12 @@ Additional rules:
 
 1. The method name MUST match `[a-z_][a-z0-9_]*` (`AddonCode.METHOD`) and MUST be unique among action methods in the class; overloaded public methods are rejected at activation.
 2. Synthetic and bridge methods, `Object` methods, and methods inherited from `Record` or from a model Java parent (a class declaring static `_name` or `_inherit`) are never registered (the latter keeps Java `super` distinct from method layers). Public instance methods declared on non-model Java superclasses (for example a shared abstract compute base, including package-private superclasses) are compiled as layers of the concrete model subclass, so parent-class compute methods resolve normally; non-model static helpers and non-method public helpers are ignored.
-3. Public instance methods whose names are in `CrudMethods.CANONICAL` (`create`, `write`, `unlink`, `read`, `search`, `search_count`, `search_read`, `read_group`, `name_get`, `name_search`, plus parity helpers `copy`, `default_get`, `name_create`, `fields_get`, `create_multi`, `onchange`) are supported as canonical override layers (`JDM-CRUD-001`, §2.9, §2.13): they compile with `MethodKind.UNDECLARED` and canonical arguments, are entered through `CrudMethods.invoke`, and delegate downward with `invokeSuper(args)` / `superWith(vals)`; snake_case names and camelCase aliases (`copyRecord`, `defaultGet`, `nameCreate`, `fieldsGet`, `createMulti`, `searchCount`, `searchRead`, `readGroup`, `nameGet`, `nameSearch`) map to the same layers. Static CRUD declarations are rejected with `IllegalArgumentException`.
+3. Public instance methods whose names are in `CrudMethods.CANONICAL` (`create`, `write`, `unlink`, `read`, `search`, `search_count`, `search_read`, `read_group`, `name_get`, `name_search`, plus parity helpers `copy`, `default_get`, `name_create`, `fields_get`, `create_multi`, `onchange`) are supported as canonical override layers (`JDM-CRUD-001`, §2.9, §2.13): they compile with `MethodKind.UNDECLARED` and canonical arguments, are entered through `CrudMethods.invoke`, and delegate downward with `invokeSuper(args)` / `superWith(vals)`; snake_case names and camelCase aliases (`copyRecord`, `defaultGet`, `nameCreate`, `fieldsGet`, `createMulti`, `searchCount`, `searchRead`, `readGroup`, `nameGet`, `nameSearch`) map to the same layers. Static CRUD declarations are rejected with `IllegalArgumentException`. `name_get` is an Odoo ≤16 legacy API (deprecated in 17 and absent from Odoo 18–20, which use the automatic `display_name` field, `_compute_display_name` and `_search_display_name`); `create_multi`/`createMulti` is a JDM layer alias because Odoo 20 decorates `create` itself with `@api.model_create_multi`; `onchange` follows the Odoo 20 four-argument contract (§2.9). The `display_name` parity target is `JDM-PARITY-DISPLAY-001`.
 4. Instance methods receive the positional `args` of the method layer converted to their declared parameter types. Supported parameter types: `String`, `boolean`/`Boolean`, `int`/`Integer`, `long`/`Long`, `double`/`Double`, `List<?>`, `Map<String, Object>`, `Object`, typed `Record<C>` and typed `ModelSet<C>` parameters (§2.13). A trailing `@Kwargs Map<String, Object>` parameter receives RPC/call kwargs; positional arity is fixed (optional/kwargs methods accept the positional prefix and an empty map when kwargs are absent). Numeric conversion is exact (fractional values are not truncated and out-of-range `long` values are rejected); `Object` parameters accept only JSON-compatible values (null, String, Boolean, finite Number, List, string-keyed Map); `null` for primitive parameters and wrong/foreign/incompatible arguments fail with `IllegalArgumentException`.
-5. A `MODEL` static method's first parameter is always `Env` and is supplied by the adapter; remaining parameters follow rule 4. `MethodKind.MODEL` dispatch already normalizes the recordset to empty (`Model.java:58-61`) and forbids `self` field reads on `Call` (`Call.java:111-115`).
+5. A `MODEL` static method's first parameter is always `Env` and is supplied by the adapter; remaining parameters follow rule 4. `MethodKind.MODEL` dispatch already normalizes the recordset to empty and forbids `self` field reads on `Call`.
 6. Return values are passed through unchanged. A `void` method returns `null`. `InvocationTargetException` is unwrapped and the original exception is propagated to the caller.
 7. Business methods that must respect all addons' extensions are invoked through layer dispatch (`record.call("action_confirm", args)`, `env.invoke(...)`, JSON-RPC, controllers). A direct Java call is defined in §4.2.
+8. Odoo 20 decorators without a JDM equivalent are tracked as parity requirements rather than implicit conventions: `@api.depends_context` (context-dependent non-stored computes), `@api.ondelete(at_uninstall=...)` (unlink guards), `@api.private` (RPC privacy) and `@api.readonly` (read-only calls) are `JDM-PARITY-METH-003`. Odoo private `_`-prefixed methods still participate in MRO overriding; in JDM only public methods become layers, so overridable methods MUST be public (§4.1, §6.2).
 
 ### 2.5 Example (declaration)
 
@@ -302,7 +309,8 @@ public class DemoLead extends Record<DemoLead> {
     public static final String _name = "demo.lead";
     public static final Map<String, String> _inherits = Map.of("demo.partner", "partner_id");
     public static final Field<String> title = fields.Char();
-    public static final Field<Integer> partner_id = fields.Many2one(DemoPartner.class);
+    public static final Field<Integer> partner_id =
+            fields.Many2one(DemoPartner.class).required().ondelete(OnDelete.CASCADE).delegate();
 
     public String action_partner_name() throws Exception {
         return get(DemoPartner.name);
@@ -322,11 +330,18 @@ Rules:
    exposes delegate fields as proxy fields (`Model.isProxyField(field)` /
    `proxyOf(field)`) and validates at compose time that the delegate exists, is
    concrete, that the link is a Many2one to the delegate and that no delegation
-   cycle exists.
-3. Proxy fields are read and written through the link by `Env`; creating a child
-   with delegated values and no link auto-creates the delegate record. Typed
-   reads may use the delegate model's `Field` descriptor on the child recordset
-   (for example `get(DemoPartner.name)`).
+   cycle exists. Matching Odoo 20 `_check_inherits`, the link field MUST also be
+   declared with `delegate()`, `required()` and `ondelete(CASCADE)` or
+   `ondelete(RESTRICT)`; missing or incompatible link declarations fail activation
+   before publication.
+3. Proxy fields are read and written through the link by `Env`; Odoo 20
+   implements delegated fields as non-stored related fields
+   (`related = link + "." + field`, `related_sudo = false`) and exposes them on
+   the composed model's field map. Creating a child with delegated values and no
+   link auto-creates the delegate record. Typed reads may use the delegate
+   model's `Field` descriptor on the child recordset (for example
+   `get(DemoPartner.name)`). Chained `_inherits` delegation is not guaranteed by
+   Odoo 20 and is outside this contract (§9.2).
 4. Delegation entries are ordinary `ModelDef` metadata: new-model entries are
    owned by and withdrawn with the owning model on uninstall; extension entries
    are withdrawn with the extension delta.
@@ -412,7 +427,9 @@ Rules:
    method-level alternative to `dependsOn` arguments (`JDM-COMPUTE-002`). The
    compiler validates the annotated method (public instance, no parameters,
    not a CRUD-base override) and its paths (`[a-z_][a-z0-9_]*` segments joined
-   by `.`; non-empty, no duplicates) before publication, records them on the
+   by `.`; non-empty, no duplicates; no path segment may be `id`, matching Odoo
+   20 `@api.depends`, which raises `NotImplementedError("Compute method cannot
+   depend on field 'id'.")`) before publication, records them on the
    `ModelDef` and merges them (deduplicated, order preserved) into every field
    whose `computeMethod` names that method in addition to any explicit
    `dependsOn`. A model or extension `@depends` method that matches no
@@ -420,7 +437,8 @@ Rules:
    method`). Extension overrides may add `@depends` paths; they merge into the
    composed field's `depends` during composition, and all existing trigger,
    rank, dotted/`_inherits` propagation, unknown-field, self-dependency and
-   cycle detection behavior applies unchanged.
+   cycle detection behavior applies unchanged. Odoo 20 context-dependent
+   non-stored computes (`@api.depends_context`) are `JDM-PARITY-METH-003`.
 
 ### 2.9 Model-class CRUD overrides (`JDM-CRUD-001`)
 
@@ -465,28 +483,25 @@ Rules:
    type (`int`/`Integer`/`Number` for `create`/`search_count`,
    `boolean`/`Boolean` for `write`/`unlink`, `List` for the read/search/name
    methods) are all checked (`ModelClassCompiler.validateCrudSignature`).
-2. Canonical signatures follow `CrudMethods`:
-   `create(vals)` (1), `write(ids, vals)` (2), `unlink(ids)` (1),
-   `read(ids, fields)` (2), `search(domain, kw)` (2),
-   `search_count(domain, kw)` (2), `search_read(domain, fields, kw)` (3),
-   `read_group(groupby, aggregates, domain, kw)` (4), `name_get(ids)` (1),
-   `name_search(needle, domain, limit[, operator])` (3 or 4),
-   `copy(ids, defaults)` (2, returns `List<Integer>`/`Number`),
-   `default_get(fields)` (1, returns `Map`), `name_create(name)` (1, returns
-   `List`), `fields_get(requested)` (1, returns `Map`),
-   `create_multi(listOfMaps)` (1, returns `List<Integer>`),
-   `onchange(values, field_name, field_onchange)` (3, returns `Map`). Java methods may
-   use the ORM snake_case names or the camelCase aliases `searchCount`,
-   `searchRead`, `readGroup`, `nameGet`, `nameSearch`, `createMulti`,
-   `copyRecord`, `defaultGet`, `nameCreate` and `fieldsGet`, which
-   `CrudMethods.canonicalName` maps to the ORM layer name. `create` RPC/typed
-   input accepts one map or a list of maps; the list shape enters the
-   `create_multi` layer chain with `create` per-item fallback when no batch
-   override exists (§3.4). Supported Java parameter types are the same as
-   ordinary method layers (§2.4 rule 4), including typed `Record`/`ModelSet`
-   and trailing `@Kwargs`. A three- or four-parameter `name_search` override is
-   accepted; `RecordAdapters` supplies `ilike` or drops the trailing operator
-   when call arity differs.
+2. Canonical signatures follow `CrudMethods` and Odoo 20 contracts:
+   `create(vals)` (1; Odoo 20 decorates `create` with `@api.model_create_multi`, accepts one map or a list of maps and returns a recordset; JDM accepts one map or a list and returns the created id or id list),
+   `write(ids, vals)` (2; Odoo 20 `write(vals)` returns bool),
+   `unlink(ids)` (1; Odoo 20 `unlink()` returns bool),
+   `read(ids, fields[, load])` (2; Odoo 20 `read(fields=None, load='_classic_read')`),
+   `search(domain, kw)` (2; Odoo 20 `search(domain, offset=0, limit=None, order=None)` is a high-level method documented not to be overridden — override `_search` instead),
+   `search_count(domain, kw)` (2; Odoo 20 `search_count(domain, limit=None)` is high-level — override `_search`),
+   `search_read(domain, fields, kw)` (3; `kw` carries `offset`/`limit`/`order`),
+   `read_group(domain, groupby, aggregates, kw)` (4; Odoo 20 marks `read_group` `@typing.final` and overrides target `_read_group`; `kw` carries `having`/`offset`/`limit`/`order`),
+   `_read_group(domain, groupby, aggregates, kw)` (4; Odoo 20 override target),
+   `name_get(ids)` (1; Odoo ≤16 legacy — use `display_name`/`_compute_display_name` in Odoo 20),
+   `name_search(needle, domain, operator, limit)` (4; Odoo 20 default `operator='ilike'`, `limit=100`, returning `(id, name)` pairs; JDM returns row maps),
+   `copy(ids, defaults)` (2; Odoo 20 `copy(default=None)` returns a recordset; JDM returns `List<Integer>`/`Number`),
+   `default_get(fields)` (1, returns `Map`),
+   `name_create(name)` (1, returns `List`; Odoo 20 returns `(id, display_name)`),
+   `fields_get(requested[, attributes])` (1 or 2, returns `Map`),
+   `create_multi(listOfMaps)` (1, returns `List<Integer>`; JDM alias — Odoo 20 has no `create_multi` method name),
+   `onchange(ids, changes, field_names, fields_spec)` (4, returns `Map`; Odoo 20 web client calls `onchange([ids], changes, fieldNames, spec)`; the 3-argument `onchange(values, field_name, field_onchange)` shape is Odoo ≤16 compatibility only).
+   Java methods may use the ORM snake_case names or the camelCase aliases `searchCount`, `searchRead`, `readGroup`, `nameGet`, `nameSearch`, `createMulti`, `copyRecord`, `defaultGet`, `nameCreate` and `fieldsGet`, which `CrudMethods.canonicalName` maps to the ORM layer name. `create` RPC/typed input accepts one map or a list of maps; the list shape enters the `create_multi` layer chain with `create` per-item fallback when no batch override exists (§3.4). Supported Java parameter types are the same as ordinary method layers (§2.4 rule 4), including typed `Record`/`ModelSet` and trailing `@Kwargs`. A four-parameter `name_search` override is canonical; a legacy three-parameter override is accepted for compatibility and `RecordAdapters` supplies `ilike` or drops the trailing operator when call arity differs.
 3. Existing dispatchers (`MethodDispatcher`, `WebClientProtocol`,
    `Env.invoke`, `ModelSet.create`/`search`/`searchCount`/`read`/`write`/
    `unlink`/`nameGet`/`searchRead`/`readGroup`/`nameSearch`) enter the layer
@@ -500,8 +515,7 @@ Rules:
    without recursing; `Record.getRaw(field)` always reads directly through
    `Env`. Inside the
    method, `invokeSuper(args)` and `Call.superWith(vals)` delegate to the
-   previous layer or to the base ORM method (`Call.invokeSuper`,
-   `Call.java:100-110`). CRUD overrides are also subject to the existing
+   previous layer or to the base ORM method (`Call.invokeSuper`). CRUD overrides are also subject to the existing
    `Env` ACL checks performed by the base layer.
 4. `Model.methodKind("<base>")` is `UNDECLARED` and `methodChain` lists the
    Java layers in addon order; extension classes may stack CRUD layers the same
@@ -555,32 +569,32 @@ Rules:
 
 Model classes expose static flags `_transient`, `_transient_max_hours`,
 `_transient_max_count`, `_immutable` and `_rec_names_search`; `ModelClassCompiler`
-maps them to the existing `ModelDef.Builder` flags (`ModelDef.java:173-192`) and
-`Registry.compose` propagates them through extension/prototype resolution
-(`Registry.java:275-315`):
+maps them to the existing `ModelDef.Builder` flags and `Registry.compose`
+propagates them through extension/prototype resolution:
 
 | Attribute (static) | `ModelDef` / `Model` field | Runtime behavior |
 | :--- | :--- | :--- |
-| `_transient = true` | `transientModel` | `_transient_vacuum` method, `create_date` defaulting, `transientVacuum` enforcement |
-| `_transient_max_hours = n` / `_transient_max_count = n` | same (0 = no limit) | age/count vacuum limits; implies transient |
-| `_immutable = true` | `immutable` | `Env.write` / `Env.unlink` reject with `IllegalArgumentException` |
+| `_transient = true` | `transientModel` | `_transient_vacuum` method, `create_date` defaulting, `transientVacuum` enforcement; `TransientModel` requires `_log_access = true` in Odoo 20 |
+| `_transient_max_hours = n` / `_transient_max_count = n` | same (0 = no limit) | age/count vacuum limits; `_transient_max_hours` is a non-negative `double` in hours (Odoo 20 float), `_transient_max_count` a non-negative `int`; implies transient |
+| `_immutable = true` | `immutable` | jodoo extension (not an Odoo 20 attribute): `Env.write` / `Env.unlink` reject with `IllegalArgumentException` |
 | `_rec_names_search = {"name", "code"}` | `recNamesSearch` | `Env.nameSearch` searches all listed fields |
 
 Rules:
 
-1. `_transient_max_hours` / `_transient_max_count` MUST be non-negative `int`s;
-   negative values fail compilation. `_rec_names_search` entries MUST match
+1. `_transient_max_hours` MUST be a non-negative `double` (hours) and
+   `_transient_max_count` MUST be a non-negative `int`; negative values fail
+   compilation. `_rec_names_search` entries MUST match
    `[a-z_][a-z0-9_]*` and be unique; invalid entries fail compilation.
 2. `_immutable = true` together with `_transient = true` or nonzero transient
    limits is rejected (`immutable model cannot be transient`).
-3. Flags are merged from declaring and inheriting definitions through Registry composition; extension classes support additive contributions of `_rec_name`, `_description`, `_order`, `_log_access`, `_rec_names_search`, `_transient`/limits, `_immutable`, `_parent_store` and `_sql_constraints` (not `_abstract`). Conflicting singleton attributes (`_rec_name`, `_order`, `_description`) on the same target fail before publication; `_immutable` + `_transient`/limits and negative transient limits fail compilation. `_log_access` is metadata only until parity Phase 4; `_sql_constraints` metadata is validated but not enforced until Phase 4.
+3. Flags are merged from declaring and inheriting definitions through Registry composition; extension classes support additive contributions of `_rec_name`, `_description`, `_order`, `_log_access`, `_rec_names_search`, `_transient_max_hours`, `_transient_max_count` (only on an already-transient target), `_immutable`, `_parent_store` and `_sql_constraints` (not `_abstract`, `_transient`, `_table` or `_parent_name`). Conflicting singleton attributes (`_rec_name`, `_order`, `_description`) on the same target fail before publication; `_immutable` + `_transient`/limits and negative transient limits fail compilation. `_log_access` is metadata only until parity Phase 4; `_sql_constraints` metadata is validated but not enforced until Phase 4.
 4. `ModelIntrospector.models` exposes `transient`, `immutable`,
    `rec_names_search` and `annotations`; `ModelApiSchema` exposes the same plus
    transient limits.
 
 ### 2.12 Schema generation and declaration metadata (`JDM-SCHEMA-001`)
 
-`jodoo.core.model.ModelApiSchema` (`ModelApiSchema.java:18`) generates stable
+`jodoo.core.model.ModelApiSchema` generates stable
 JSON-friendly API documentation from the composed Registry:
 
 ```java
@@ -624,6 +638,8 @@ and `ModelApiSchema` expose `annotations` and `annotation_sources`, and
 `DeclarativeModelDefCodec` round-trips `annotation_sources` while still omitting
 method bodies.
 
+`ModelApiSchema`, `jdm_model_schema`, `annotations`, `annotation_sources`, `kind` and `json_schema_dialect` are JDM-internal metadata contracts, not Odoo 20 API; the Odoo 20 counterparts are `fields_get`, `get_views`, `ir.model` and `ir.model.fields`. Odoo 20 `fields_get(allfields=None, attributes=None)` filters fields by field access (`has_field_access(field, 'read'/'write')`) and adjusts `readonly`; `Env.fieldsGet` in JDM applies field visibility filtering only and is documented as an adaptation (§2.13).
+
 The RPC/webclient method `jdm_model_schema` returns
 `ModelApiSchema.schema(env.reg, model)` for the addressed model. There is no
 `/admin/jdm` HTML route and no `/admin` JSON `jdm_schema` action; schema
@@ -639,16 +655,23 @@ registry, dispatch path or metadata store; the requirement register and
 permanent boundaries are in §9.4 and §9.2:
 
 - **Declaration metadata**: static attributes `_description`,
-  `_order`, `_parent_store`, `_log_access`, `_sql_constraints`, `_rec_names_search`;
+  `_order`, `_parent_store`, `_parent_name`, `_log_access`, `_sql_constraints`, `_rec_names_search`;
   non-model superclass static `Field` inheritance with duplicate rejection;
   default ordering validated against stored/relational paths and applied by
   `Env` selection when `Query.order` is unset; `parentStore` validates a stored
   self-referential `parent_id` Many2one, auto-adds stored `CHAR parent_path`
-  and maintains subtree paths on create/write/unlink.
-- **Field descriptors**: `help`, `index`, `copy`, `domain`/`domain(List)`,
+  and maintains subtree paths on create/write/unlink. `_sql_constraints` is the
+  JDM declarative unique-constraint form (Odoo ≤18 spelling); Odoo 20 replaces it
+  with `models.Constraint`/`models.UniqueIndex` class attributes, whose arbitrary
+  SQL/CHECK/FK/callable-message semantics are outside this contract (§9.2).
+  Extension classes cannot change `_abstract`, `_transient` or `_table`.
+- **Field descriptors**: `help`, `index`/`index(String kind)`, `copy`, `domain`/`domain(List)`,
   `context`, `related(path)`, `defaultMethod(name)`, `OnDelete.SET_DEFAULT`
-  (resolved through `defaultValue` / `defaultMethod`), `fields.Priority()`,
-  `fields.Properties()`, and typed temporal/reference helpers
+  (resolved through `defaultValue` / `defaultMethod`), `delegate()`,
+  `fields.Priority()` (jodoo convenience factory, not an Odoo 20 field class),
+  `fields.Properties()` (JSON-backed JDM adaptation of Odoo 20 `Properties`,
+  which requires `definition` and a companion `PropertiesDefinition` field),
+  and typed temporal/reference helpers
   `Record.getDate`/`setDate` (`LocalDate`), `getInstant`/`setInstant`
   (`Instant`) and `getReference`/`setReference` (`ReferenceValue`). New value
   singleton accessors require exactly one record and throw
@@ -658,13 +681,19 @@ permanent boundaries are in §9.4 and §9.2:
   `fields_get` expose `description`, `order`, `parent_store`, `log_access`,
   `sql_constraints`, `kwargs_methods`, field `help`/`index`/`copy`/`domain`/
   `context`/`related`/`default_method` and related metadata; `Env.fieldsGet`
-  applies field visibility filtering only (no extra model ACL check).
+  applies field visibility filtering only (no extra model ACL check), whereas
+  Odoo 20 `fields_get` also filters by field read/write access and adjusts
+  `readonly` (`JDM-PARITY-SCHEMA-001`).
 - **Commands**: `jodoo.core.orm.Command` provides `CREATE`, `UPDATE`, `DELETE`,
   `UNLINK`, `LINK`, `CLEAR`, `SET` factories and tuple parsing; `Env` executes
   commands in order for x2many writes/creates with inverse sync, existence
   validation, compute/constraint triggers and rollback, and rejects malformed
   codes, arity, mixings, scalar-field commands and foreign-Env/foreign-model
-  targets with explicit `IllegalArgumentException`s.
+  targets with explicit `IllegalArgumentException`s. Odoo 20 command tuples are
+  three-element `(code, id, values|ids)` values; Odoo `Command.link(id)` and
+  `Command.set(ids)` take a single id/collection, while JDM factories accept
+  variadic/list/record overloads and normalize x2many inputs from commands,
+  dicts, recordsets, flat id lists and tuples.
 - **Typed recordsets**: `Record<T>` adds `ensureOne`, `exists`,
   `filtered(Predicate)`, `filteredDomain`, `mapped`, `sorted`, `union`,
   `subtract`, `intersect`, `copy()`/`copy(Map)`, `fetch(String...)`,
@@ -672,13 +701,25 @@ permanent boundaries are in §9.4 and §9.2:
   `create(List<Map>)`, `copy`, `defaultGet`, `nameCreate`, `fieldsGet`,
   `callKw` and `searchFetch` (List/Query). Operations preserve Env identity,
   model/class identity, order, ACL and override dispatch; mismatched operands
-  fail explicitly.
+  fail explicitly. Odoo 20 recordset/environment parity helpers (`grouped`,
+  `new`, `update`, `get_metadata`, `modified`, `flush_model`/`flush_recordset`/
+  `invalidate_model`/`invalidate_recordset`, `has_access`/`check_access`/
+  `has_field_access`/`check_field_access`, `has_group`, recordset
+  `sudo`/`with_context`/`with_user`/`with_company`/`with_env` and
+  `env.ref`/`is_admin`/`is_system`/`is_superuser`/`lang`/`tz`/`company`/
+  `companies`/`execute_query`) are `JDM-PARITY-RS-007`; Odoo 20 `mapped(func)`
+  accepts callable/string paths and `sorted(key, reverse)`/`grouped(key)`
+  signatures are broader than the JDM `Field`-based forms.
 - **Copy and batch create**: `Env.copy`/`Record.copy`/`ModelSet.copy` copy
-  stored fields per `Field.copy`, skip `id`/audit/proxy/link fields, copy o2m
+  stored fields per `Field.copy` (`Field.copy` defaults to `true`; o2m, related
+  and computed fields default to `false`; `Char` fields named `name`/`x_name`
+  copy with the Odoo `(copy)` suffix via `mark_as_copy`), skip `id`/audit/proxy/link fields, copy o2m
   children and `_inherits` delegates, apply defaults as overrides, and run in
   one transaction with full rollback. `Env.createMulti`/`ModelSet.create(List)`
   run one transaction preserving order, using per-item `create` overrides when
-  no `create_multi` layer exists, and rejecting non-map items.
+  no `create_multi` layer exists, and rejecting non-map items; Odoo 20 has no
+  `create_multi` method name because `create` itself accepts a list under
+  `@api.model_create_multi`.
 - **Typed method adaptation**: `RecordAdapters` converts typed `Record<C>`
   parameters from single ids, id lists or same-Env records, and typed
   `ModelSet<C>` parameters from `null`, same-Env typed ModelSets or same-Env
@@ -708,23 +749,31 @@ permanent boundaries are in §9.4 and §9.2:
   evaluates unsaved form values on a non-persisting overlay (only the target
   record row is writable; automation/track/bus hooks are skipped);
   `jodoo.core.web.OnchangeService` delegates to it preserving web payloads,
-  and `ModelSet.onchange(values, fieldName)` exposes the typed facade.
-  `@Onchange({"field", ...})` on public instance no-argument methods compiles
-  to `ModelDef.onchangeMethods` (rejecting private/static/parameterized/empty/
-  invalid/duplicate/CRUD-name declarations and unknown trigger fields before
-  publication). Triggered methods run in deterministic method-map order,
-  dependent expression and `computeMethod` computes refresh on changed or
-  staged triggers, and a legacy three-parameter `onchange` layer runs on top
-  with `CrudMethods.invokeBase("onchange")` returning the staged base so
-  `invokeSuper` composes; ACL filters visible input and output value/domain
-  leaves, and failures propagate without persisting or polluting later calls.
+  and `ModelSet.onchange(ids, changes, fieldNames, fieldsSpec)` exposes the
+  Odoo 20 four-argument facade. `@Onchange({"field", ...})` on public instance
+  no-argument methods compiles to `ModelDef.onchangeMethods` (rejecting private/
+  static/parameterized/empty/invalid/duplicate/CRUD-name declarations and
+  unknown trigger fields before publication). Triggered methods run in
+  deterministic method-map order, dependent expression and `computeMethod`
+  computes refresh on changed or staged triggers, and a legacy three-parameter
+  `onchange` layer runs on top with `CrudMethods.invokeBase("onchange")`
+  returning the staged base so `invokeSuper` composes; the three-parameter shape
+  is Odoo ≤16 compatibility only and Odoo 20 web client calls
+  `onchange([ids], changes, fieldNames, spec)`. ACL filters visible input and
+  output value/domain leaves, and failures propagate without persisting or
+  polluting later calls.
+- **Odoo 20 display names and decorators**: `display_name`/`_compute_display_name`/
+  `_search_display_name` (`JDM-PARITY-DISPLAY-001`) replace legacy `name_get`;
+  context-dependent computes, unlink guards, RPC privacy and read-only calls
+  (`@api.depends_context`, `@api.ondelete`, `@api.private`, `@api.readonly`) are
+  `JDM-PARITY-METH-003`.
 
 ## 3. Typed Recordset
 
 ### 3.1 `env.of(Class<T>)` and `ModelSet<T>`
 
 ```java
-// Existing static helper stays unchanged: Env.of(CallContext) at Env.java:1501.
+// Existing static helper stays unchanged: Env.of(CallContext).
 // New instance overload:
 public <T extends Record<T>> ModelSet<T> of(Class<T> type);
 ```
@@ -746,25 +795,25 @@ public final class ModelSet<T extends Record<T>> {
     public List<Map<String, Object>> read(List<Integer> ids, String... fields) throws Exception;
     public void write(List<Integer> ids, Map<String, Object> values) throws Exception;
     public boolean unlink(List<Integer> ids) throws Exception;
-    public List<Map<String, Object>> nameGet(List<Integer> ids) throws Exception;
+    public List<Map<String, Object>> nameGet(List<Integer> ids) throws Exception; // legacy Odoo <=16; use display_name
     public List<Map<String, Object>> searchRead(List<Object> domain, String... fields) throws Exception;
     public List<Map<String, Object>> searchRead(Query query, String... fields) throws Exception;
-    public List<Map<String, Object>> readGroup(List<String> groupby, List<String> aggregates, List<Object> domain) throws Exception;
+    public List<Map<String, Object>> readGroup(List<Object> domain, List<String> groupby, List<String> aggregates) throws Exception;
     public List<Map<String, Object>> readGroup(Query query, List<String> groupby, List<String> aggregates) throws Exception;
-    public List<Map<String, Object>> nameSearch(String needle, List<Object> domain, int limit) throws Exception;
-    public List<Map<String, Object>> nameSearch(String needle, List<Object> domain, int limit, String operator) throws Exception;
+    public List<Map<String, Object>> nameSearch(String needle, List<Object> domain, String operator, int limit) throws Exception;
+    public List<Map<String, Object>> nameSearch(String needle, List<Object> domain, int limit, String operator) throws Exception; // legacy order
 }
 ```
 
 Rules (`JDM-RS-001`):
 
 1. `env.of(type)` inspects the runtime static `_name` attribute of `type` (`jodoo.core.model.ModelAttributes.modelName`) to resolve the model name; it does not keep a global class map. A class without a static `_name` (including extension-only classes), or a model absent from `env.reg` (module not installed in this generation), fails with `IllegalArgumentException`.
-2. The returned `ModelSet` and every recordset it creates are bound to the same `Env` instance: same uid, ACL, context, transaction state, and pinned Registry generation (`Env` constructors `Env.java:353-355`). `env.sudo()` or other Env views produce additional bound facades against the same generation.
+2. The returned `ModelSet` and every recordset it creates are bound to the same `Env` instance: same uid, ACL, context, transaction state, and pinned Registry generation. `env.sudo()` or other Env views produce additional bound facades against the same generation.
 3. `browse(ids)` creates a bound view without reading the store; ids are preserved in caller order. `ids` MUST be positive integers; non-positive ids fail with `IllegalArgumentException`.
-4. `create(values)` creates a record using existing ORM validation, defaults, computes, constraints and ACL, returns a single-record `T` bound to the new id. It MUST enter the same CRUD override entry point as existing dispatchers when a model declares a `create` override, and use `Env.create` otherwise (`JDM-RS-002`).
+4. `create(values)` creates a record using existing ORM validation, defaults, computes, constraints and ACL, returns a single-record `T` bound to the new id. It MUST enter the same CRUD override entry point as existing dispatchers when a model declares a `create` override, and use `Env.create` otherwise (`JDM-RS-002`). Batch creation via `create(List<Map>)` follows Odoo 20 `@api.model_create_multi` semantics (§3.4, `JDM-PARITY-RS-004`).
 5. `search(domain)` and `search(Query)` return a recordset bound to all matching ids in result order; an empty result is a valid empty recordset, not `null`. They MUST honour existing CRUD `search` overrides through the same entry points used by `MethodDispatcher` / `WebClientProtocol`.
-6. Typed operations MUST NOT bypass ACL, field groups, record rules, or pinning; every read and write goes through `Env` (`Env.java:617-665`, `Env.java:736-813`).
-7. `searchRead`/`readGroup`/`nameSearch` route through the same CRUD override chains and keyword maps as the RPC dispatchers, with `List<Object> domain` and `Query` overloads; they return copied row maps and raise `IllegalArgumentException` when an override returns a malformed result.
+6. Typed operations MUST NOT bypass ACL, field groups, record rules, or pinning; every read and write goes through `Env`.
+7. `searchRead`/`readGroup`/`nameSearch` route through the same CRUD override chains and keyword maps as the RPC dispatchers, with `List<Object> domain` and `Query` overloads; they return copied row maps and raise `IllegalArgumentException` when an override returns a malformed result. `readGroup` uses Odoo 20's `(domain, groupby, aggregates, ...)` order; `nameSearch` follows Odoo 20's `(name, domain, operator, limit)` order with defaults `ilike`/`100` and returns row maps whose `id`/`name` entries correspond to Odoo's `(id, name)` pairs.
 
 ### 3.2 Recordset base API
 
@@ -797,7 +846,7 @@ Rules (`JDM-RS-003`):
 
 1. `ids()` returns an immutable list snapshot; the recordset itself is immutable. `count()` and `isEmpty()` agree with `ids()`.
 2. `id()` requires exactly one id and follows Odoo `ensure_one` semantics; multi-record and empty recordsets throw `IllegalStateException`.
-3. `get(field)` reads the first record of the recordset; an empty recordset returns `null` (consistent with `Call.get` at `Call.java:41-44`). Before returning, the raw `Env` value is converted to the descriptor's `T` according to the §2.3 table. `get` reads through the CRUD `read` override chain, but when a read override is active for the model it bypasses the chain and reads directly through `Env` to prevent recursion; `getRaw(field)` always bypasses overrides.
+3. `get(field)` reads the first record of the recordset; an empty recordset returns `null` (consistent with `Call.get`). Before returning, the raw `Env` value is converted to the descriptor's `T` according to the §2.3 table. `get` reads through the CRUD `read` override chain, but when a read override is active for the model it bypasses the chain and reads directly through `Env` to prevent recursion; `getRaw(field)` always bypasses overrides. Odoo 20 raises on field access on an empty recordset and returns an empty recordset for unset relational fields; JDM's `null`/first-record behavior is a documented compatibility adaptation (`JDM-PARITY-RS-005`).
 4. `set(field, value)` writes all ids in the recordset in one `Env.write` operation; an empty recordset is a no-op. Input coercion is delegated to existing `Env`/`Values` rules; passing a relation a single `Integer` instead of `List<Integer>` for `One2many`/`Many2many` is an error.
 5. `iterator()` yields one bound `T` per id in `ids()` order, each with a single-element id list. Empty recordsets iterate zero times. It does not reload the list lazily.
 6. `call(method, args)` delegates to `env.invoke(modelName, ids, method, args)`, preserving ACL, `MethodKind` dispatch, RPC parity and method-chain semantics; it is the typed entry point to the full layer chain.
@@ -835,29 +884,42 @@ base API above (requirement mapping in §9.4):
   flatten to ids), `sorted(String order)`, `union`/`subtract`/`intersect`,
   `copy()`/`copy(Map<String,Object>)`, `fetch(String... fields)`,
   `callKw(method, args, kw)`, `set(Field<?>, Command)`, `write(Map)`,
-  `unlink()`, `read(String...)`, `nameGet()`, `getDate`/`setDate`,
-  `getInstant`/`setInstant`, `getReference`/`setReference`.
+  `unlink()`, `read(String...)`, `nameGet()` (legacy; prefer `display_name`),
+  `getDate`/`setDate`, `getInstant`/`setInstant`, `getReference`/`setReference`.
+  Odoo 20's broader `mapped(func)`/`sorted(key, reverse)`/`grouped(key)`/
+  `new()`/`update()`/`get_metadata()`/`modified()` and flush/invalidate/access
+  helpers are tracked in `JDM-PARITY-RS-001` and `JDM-PARITY-RS-007`.
 - `ModelSet<T>`: `create(List<Map<String,Object>>)` (atomic batch),
   `copy(List<Integer>[, Map])`, `defaultGet([List<String>])`,
-  `nameCreate(String)`, `fieldsGet()`, `callKw`, `onchange(Map<String,Object>
-  values, String fieldName)`, `searchFetch(List<Object>|Query, String...)`;
-  computed fields declare write-back with `Field.inverseMethod(String)` and
-  `@Onchange({"field", ...})` methods use the ORM onchange core (§2.13).
+  `nameCreate(String)`, `fieldsGet([List<String> attributes])`, `callKw`,
+  `onchange(List<Integer> ids, Map<String,Object> changes,
+  List<String> fieldNames, Map<String,Object> fieldsSpec)` (Odoo 20
+  four-argument shape; the convenience `onchange(values, fieldName)` adapts to
+  it), `searchFetch(List<Object>|Query, String...)`; computed fields declare
+  write-back with `Field.inverseMethod(String)` and `@Onchange({"field", ...})`
+  methods use the ORM onchange core (§2.13).
 - `Command` factories: `create(Map)`, `update(id, Map)`, `delete(id)`,
   `unlink(id)`, `link(ids...|List|Record)`, `clear()`,
   `set(ids...|List|Record)`, and `from(tuple)`; code constants
   `CREATE=0`, `UPDATE=1`, `DELETE=2`, `UNLINK=3`, `LINK=4`, `CLEAR=5`,
-  `SET=6`.
+  `SET=6`. Odoo 20 command tuples are `(code, id, values|ids)`;
+  `Command.link(id)` and `Command.set(ids)` accept a single id/collection,
+  while the JDM factories add variadic/list/record overloads. x2many inputs
+  normalize commands, dicts (new records), recordsets, flat id lists and tuples
+  to the same ordered command stream.
 - Typed method parameters and `@Kwargs`: a typed `Record<C>` parameter accepts a
   single id, a list of ids or a same-Env record; a typed `ModelSet<C>` parameter
   accepts `null`, a same-Env typed ModelSet or a same-Env typed Record (bare ids
   are rejected); a trailing `@Kwargs Map<String,Object>` receives named
   arguments through `callKw`/RPC, while non-empty kwargs on methods without
   `@Kwargs` raise an explicit error.
-- `copy` semantics: stored fields are copied per `Field.copy`, `id` and audit
-  fields are skipped, o2m children are copied with their inverse link pointing
-  to the new parent, `_inherits` delegates are copied, defaults override copied
-  values, and any failure aborts the whole transaction (no partial copies).
+- `copy` semantics: stored fields are copied per `Field.copy` (`Field.copy`
+  defaults to `true`; o2m, related and computed fields default to `false`;
+  `Char` fields named `name`/`x_name` copy with the Odoo `(copy)` suffix via
+  `mark_as_copy`), `id` and audit fields are skipped, o2m children are copied
+  with their inverse link pointing to the new parent, m2m links are copied by
+  default, `_inherits` delegates are copied, defaults override copied values,
+  and any failure aborts the whole transaction (no partial copies).
 
 ## 4. Method Extension
 
@@ -868,7 +930,7 @@ base API above (requirement mapping in §9.4):
 | Java `extends` | Compile time, one parent | Type reuse and Java method inheritance; does not define an Odoo extension |
 | `static _inherit = "target"` | Registry composition | In-place model extension: additive fields and method layers on `target` |
 | Java `super.method()` | Java dispatch only | Calls the Java parent body directly; bypasses Registry layers |
-| `invokeSuper(args)` | Registry method chain | Delegates to the previous layer of the composed model (`Call.invokeSuper`, `Call.java:100-109`) |
+| `invokeSuper(args)` | Registry method chain | Delegates to the previous layer of the composed model (`Call.invokeSuper`) |
 | `record.call(...)` / `env.invoke` / RPC | Registry method chain | Starts at the outermost layer and traverses all addon layers |
 
 Consequences (`JDM-EXT-001`):
@@ -878,6 +940,7 @@ Consequences (`JDM-EXT-001`):
 3. `super.method()` and `@Override` are Java conveniences only. An extension that calls `super.method()` bypasses other addon layers and is not a valid substitute for `invokeSuper`; the specification and docs MUST state this boundary.
 4. `invokeSuper` only works while a record is being executed through a registered layer. During a direct Java call no layer context exists and `invokeSuper` throws; use `call(...)` or `env.invoke(...)` when super delegation must run.
 5. `@Override` is legal only when the extension class actually extends a Java parent declaring that method; it has no effect on Registry ordering.
+6. Odoo private `_`-prefixed methods (`_compute_*`, `_check_*`, `_onchange_*`, `_inverse_*`, `_search_*`, `_unlink_*`) are still model methods that participate in Python MRO overriding. In JDM only public methods become layers; an overridable compute, constraint, inverse or helper method MUST therefore be declared `public` (the name may keep the `_` prefix).
 
 ### 4.2 Direct Java call versus layer call
 
@@ -894,17 +957,17 @@ The direct Java call is intentionally a plain Java invocation: no bytecode gener
 
 The order is the existing Registry order, with no new ordering rules:
 
-1. Modules are processed in dependency installation order by `ModuleManager.defsFor` (`ModuleManager.java:436-461`). For each module, its `ModelDef` contributions are appended to the generation.
+1. Modules are processed in dependency installation order by `ModuleManager.defsFor`. For each module, its `ModelDef` contributions are appended to the generation.
 2. Within one addon, existing contributions from `AddonCode.models()`, `extensions()` and `methods()` are processed first (unchanged). Java model-class contributions follow in the order returned by `AddonCode.modelClasses()`, then `manifest.toml` `model_classes` entries.
 3. Each Java class is emitted as its own contribution in declaration-list order. Multiple extension classes in the same addon that define the same method therefore form a chain in list order; the later class is outer and its `invokeSuper()` reaches the earlier class. (Merging all method specs of one model into one builder, as the legacy `defsFor` loop does for `MethodSpec`, would overwrite same-named layers and MUST NOT be used across Java classes.)
-4. `Registry.apply` appends same-named methods to the end of the composed model's method list (`Registry.java`); invocation starts at the last layer. `invokeSuper` moves to the previous layer; the bottom layer's `invokeSuper` reaches `env.invokeBase` only for base CRUD names (`Call.java:105-108`), otherwise throws "no super layer".
+4. `Registry.apply` appends same-named methods to the end of the composed model's method list; invocation starts at the last layer. `invokeSuper` moves to the previous layer; the bottom layer's `invokeSuper` reaches `env.invokeBase` only for base CRUD names, otherwise throws "no super layer".
 5. If addon B and addon C both extend `demo.order` and B is installed before C, the chain for `action_confirm` is `[base, B, C]`; invoking starts at C, C's `invokeSuper` runs B, B's `invokeSuper` runs base. Java `extends` never changes this order.
-6. Uninstall withdraws only the addon's own contributions (`ownedModels` includes new-model declarations (`_name`) and not extension targets, `ModuleManager.java:333-340`); target model records survive extension uninstall, matching `ADDON-EXTENSION.md` §3.
+6. Uninstall withdraws only the addon's own contributions (`ownedModels` includes new-model declarations (`_name`) and not extension targets); target model records survive extension uninstall, matching `ADDON-EXTENSION.md` §3.
 
 ### 4.4 Compatibility with `MethodKind`, `MethodSpec`, RPC and controllers
 
-- The compiler emits `AddonCode.MethodSpec` entries with `RECORD` or `MODEL` (`MethodKind.java`) and an adapter implementing the existing `jodoo.core.meta.Method` interface. `MethodSpec` validation and CRUD-name kind rejection remain in force (`AddonCode.java:133-142`).
-- `Model.invoke` (`Model.java:52-64`), `Call`/`CallContext`, `MethodDispatcher`, `WebClientProtocol`, and `AddonRouter` are unchanged. Static `MODEL` methods consume no id list and no `self` reads; instance `RECORD` methods require a non-empty recordset; declared kinds travel through the existing `Layer` mechanism.
+- The compiler emits `AddonCode.MethodSpec` entries with `RECORD` or `MODEL` (`MethodKind`) and an adapter implementing the existing `jodoo.core.meta.Method` interface. `MethodSpec` validation and CRUD-name kind rejection remain in force.
+- `Model.invoke`, `Call`/`CallContext`, `MethodDispatcher`, `WebClientProtocol`, and `AddonRouter` are unchanged. Static `MODEL` methods consume no id list and no `self` reads; instance `RECORD` methods require a non-empty recordset; declared kinds travel through the existing `Layer` mechanism.
 - RPC callers see the Java method under its Java method name with the same argument list contract minus the injected `Env`; controllers and view buttons calling `env.invoke` work unchanged. No new protocol fields or dispatch tables are added.
 - The `AddonCode.MethodSpec` validated name regex and method kind rules apply to Java methods; invalid names, overloads and static CRUD declarations fail activation before generation publication, while public instance CRUD overrides compile as `UNDECLARED` layers (§2.9).
 
@@ -942,16 +1005,16 @@ Model classes are discovered only from explicit declarations (`JDM-META-001`, no
    ```
    The returned list is ordered and is the programmatic declaration for addons that already implement `AddonCode`.
 2. `manifest.toml` gains an optional ordered string list `model_classes = ["jodoo.addons.demo.models.DemoOrder", ...]` for addons without an `AddonCode` class. Class names use the same validation pattern as the existing `code` key (`AddonPackage.CLASS_NAME`).
-3. `AddonPackage.modelClasses(addon)` loads classes explicitly with `Class.forName` (same mechanism as `AddonPackage.code`, `AddonPackage.java:491-499`). It does not scan jars, directories, or annotations on unlisted classes. The combined list is `AddonCode.modelClasses()` order followed by manifest `model_classes` order; duplicate classes or duplicate targets are rejected.
+3. `AddonPackage.modelClasses(addon)` loads classes explicitly with `Class.forName` (same mechanism as `AddonPackage.code`). It does not scan jars, directories, or annotations on unlisted classes. The combined list is `AddonCode.modelClasses()` order followed by manifest `model_classes` order; duplicate classes or duplicate targets are rejected.
 4. Each loaded class MUST extend `Record`, be concrete and have a public no-arg constructor; missing `_name`/`_inherit`, non-static or malformed attributes, invalid model/field name, or missing class fails module activation with a clear error. These checks run while `ModuleManager.defsFor` builds the candidate definitions, before `RegistryManager` publishes a generation, so the existing install/upgrade rollback path handles failures.
 5. Non-Java addons continue to use `ModelSpec`/`ExtensionSpec`/`MethodSpec` directly; nothing requires a model class, and runtime/meta-model dynamic definitions remain untouched.
 
 ### 5.3 Registry generations and lifecycle (`JDM-META-002`)
 
-- All model-class contributions are ordinary module definitions consumed by the existing `ModuleManager.defsFor` and published by `RegistryManager` as one immutable `Registry` generation. `Registry.compose` / `composeIncremental` (`Registry.java:130-170`) are unchanged.
+- All model-class contributions are ordinary module definitions consumed by the existing `ModuleManager.defsFor` and published by `RegistryManager` as one immutable `Registry` generation. `Registry.compose` / `composeIncremental` are unchanged.
 - A bound `Record`/`ModelSet` holds its `Env`, hence its pinned Registry generation; reinstalling/uninstalling an addon never mutates an in-flight recordset (invariant 10).
-- `ownedModels` (`ModuleManager.java:333-340`) MUST include Java new-model names (from compiled `ModelSpec`s) so uninstall cleanup behaves like existing `ModelSpec` models; extension targets are never added.
-- Method adapter class names and method bodies are never serialized into `ModelDef` / `ir.model*`. `DeclarativeModelDefCodec` (`DeclarativeModelDefCodec.java:24-28`) continues to encode only declarative metadata and drop method layers; follower nodes load the same compiled Java classes from their addon classpath as they already do for `AddonCode`.
+- `ownedModels` MUST include Java new-model names (from compiled `ModelSpec`s) so uninstall cleanup behaves like existing `ModelSpec` models; extension targets are never added.
+- Method adapter class names and method bodies are never serialized into `ModelDef` / `ir.model*`. `DeclarativeModelDefCodec` continues to encode only declarative metadata and drop method layers; follower nodes load the same compiled Java classes from their addon classpath as they already do for `AddonCode`.
 - `MetaModelMutations` and `DeclarativeModelDefCodec` see only `ModelDef`/`FieldDef`/`Constraint`; Java model classes add no new meta-model records. Declaration metadata is carried as inert `ModelDef.annotations` map entries (exposed by `ModelIntrospector.models` / `ModelApiSchema`); compute method names and method bodies are not serialized into `ir.model*` or `DeclarativeModelDefCodec` metadata.
 
 ### 5.4 Coexistence with existing declaration forms
@@ -974,7 +1037,7 @@ Model classes are discovered only from explicit declarations (`JDM-META-001`, no
 
 1. **No second Registry, no second dispatch.** Only `Registry.compose` produces models; only `Model.invoke`/`Call` resolve method layers; only `Env` touches the store. The new code adds a compiler, descriptor/recordset facade types, one `Env` overload and explicit discovery hooks.
 2. **No changes to `ModelDef`, `FieldDef`, `Method`, `MethodKind`, `Call`, `Registry`, `RegistryManager`, `MetaModelMutations`, `DeclarativeModelDefCodec`, `RPC` or `WebClientProtocol` semantics.** Existing-type additions are limited to additive metadata and APIs: `AddonCode.modelClasses()`, `AddonPackage.modelClasses(...)`, `Env.of(Class)`/`recordExists`, `FieldDef.computeMethod`/`computeVoid`/`isComputed()`, `ModelDef.annotations`/`annotationSources`/`Builder.annotation(...)`/`Builder.annotationSource(...)`, `Model.annotations`/`annotationSources`, `ModelIntrospector` metadata keys, `Record.getMany2one`/`related`/`write`/`unlink`/`read`/`getRaw`/`nameGet`/`setMany2one`/`setRelated`, `ModelSet.searchCount`/`searchRead`/`readGroup`/`nameSearch`/`read`/`write`/`unlink`/`nameGet`, `Env`'s read-override re-entrancy guard, the `jdm_model_schema` RPC/webclient method, and the existing `ModuleManager.defsFor` / `ownedModels` integration points.
-3. **Pure JDK 17 and no code generation.** Only `java.lang.reflect` on explicitly listed classes and public members, the same mechanism used by `AddonPackage.code` (`AddonPackage.java:491-499`). No `JavaCompiler`, no bytecode generation, no third-party library, no new runtime thread or service.
+3. **Pure JDK 17 and no code generation.** Only `java.lang.reflect` on explicitly listed classes and public members, the same mechanism used by `AddonPackage.code`. No `JavaCompiler`, no bytecode generation, no third-party library, no new runtime thread or service.
 4. **WASM and browser impact is zero.** Model classes are server-side compiled Java only; the browser WASM kernel (`host/WasmBuild.java` → `addons/web/static/wasm`) and the JS client never load them. No new JS/CSS/XML assets, routes, or webclient payload keys are introduced.
 5. **Hostile inputs fail cleanly.** Missing, non-static, null or wrong-typed static model attributes, invalid flag values, missing classes, non-`Record` classes, classes declaring neither `_name` nor `_inherit`, overloaded action methods, static CRUD declarations, invalid compute methods, wrong argument types and unbound `invokeSuper` produce explicit `IllegalArgumentException` / `IllegalStateException` errors; no `NullPointerException` or silent fallback.
 6. **Existing tests and behavior stay green.** All existing `AddonCode` models/methods, dynamic model tests, meta-model codecs, registry sync and addon extension tests MUST pass unchanged after integration.
@@ -984,9 +1047,12 @@ Model classes are discovered only from explicit declarations (`JDM-META-001`, no
 - Direct Java method calls do not traverse Registry layers and cannot use `invokeSuper` (§4.2); use `call(...)`/`env.invoke(...)`/RPC for extension-aware dispatch.
 - Java compute methods are public instance no-argument methods declared on the model class or inherited from a non-model Java superclass; they either return the computed value (with a return type compatible with the field) or return `void` and assign through `Record.set`/`Record.setRelated`. Void stored computes batch per flush; void non-stored computes batch per `Env.read`/`searchRead` batch (once per column for all selected ids); value-returning computes run per id. A value-returning or non-stored method runs with the recordset it receives (one id), while a void method receives the whole batch and may iterate `this`.
 - Java compute method names and bodies, like all method layers, are not serialized into `DeclarativeModelDefCodec` / `MetaModelCodec`; follower nodes must load the same Java classes from their addon classpath.
-- Extension classes accept additive model attributes except `_abstract`; `_abstract` is valid only on a new-model declaration. `_log_access` and `_sql_constraints` are metadata declarations; audit stamping and constraint enforcement are specified by `JDM-PARITY-DECL-004` and `JDM-PARITY-DECL-005`.
-- `ModelApiSchema` documents the composed Registry metadata as a JSON-friendly map/string with `kind`/`json_schema_dialect` and embeds standard JSON Schema payload schemas (`json_schema`, carrying `$schema`). Schema metadata is exposed only through the Java API and the `jdm_model_schema` RPC method, with no dedicated admin route. It is not an OpenAPI endpoint server and does not add a second meta-model store.
+- Extension classes accept additive model attributes except `_abstract`, `_transient`, `_table` and `_parent_name`; `_abstract` and `_transient` are fixed by the target model (Odoo 20 `_check_model_extension`). `_log_access` and `_sql_constraints` are metadata declarations; audit stamping and constraint enforcement are specified by `JDM-PARITY-DECL-004` and `JDM-PARITY-DECL-005`.
+- `_sql_constraints` is the JDM declarative unique-constraint form (Odoo ≤18 spelling). Odoo 20 no longer reads `_sql_constraints`; it uses `models.Constraint`/`models.Index`/`models.UniqueIndex` class attributes whose names start with `_`, whose DB name is `{table}_{name}`, and whose definitions may be CHECK/FK/UNIQUE SQL with callable messages and conditional index definitions. Arbitrary SQL and non-unique constraint kinds are outside this contract (§9.2, §9.6).
+- Odoo 20 APIs and field types that are not represented by the JDM surface are explicit boundaries: `name_get` (legacy Odoo ≤16; Odoo 20 uses `display_name`/`_compute_display_name`/`_search_display_name`), the 3-argument `onchange` form (legacy Odoo ≤16; Odoo 20 uses 4 arguments), `_immutable` (jodoo extension), `fields.Priority`/`fields.Geometry` (jodoo extensions; Odoo 20 has no such field classes), `fields.Properties` definition/`PropertiesDefinition` semantics (JDM maps it to JSON), `Many2oneReference`/`PropertiesDefinition`/`Id` field classes, dynamic `Selection`/`selection_add`/selection `ondelete`/`order_by_key`/`validate`/`group_expand`, `Float.digits` total digits and `min_display_digits`, `Char.size`/`trim` (server-side DB/import effects, not merely presentation), `Html.sanitize` options, `Binary`/`Image` `BinaryValue` and resize options, `Reference` model whitelist/recordset values, `Date`/`Datetime` Python date/datetime values and helper methods, recordset comparison/slicing operators, and the Odoo 20 model attributes `_table`, `_auto`, `_register`, `_sequence`, `_active_name`, `_fold_name`, `_check_company_auto`, `_allow_sudo_commands`, `_depends`, `_translate`, `_explanation` and `_clear_cache_*`.
+- `ModelApiSchema` documents the composed Registry metadata as a JSON-friendly map/string with `kind`/`json_schema_dialect` and embeds standard JSON Schema payload schemas (`json_schema`, carrying `$schema`). Schema metadata is exposed only through the Java API and the `jdm_model_schema` RPC method, with no dedicated admin route. It is not an OpenAPI endpoint server and does not add a second meta-model store. `ModelApiSchema`, `jdm_model_schema`, `annotations`, `annotation_sources`, `kind` and `json_schema_dialect` are JDM-internal metadata contracts, not Odoo 20 API.
 - Controller, server-action and AI-contribution declarations remain on `AddonCode` rather than model-class declarations.
+- Odoo 20 `@api.depends_context`, `@api.ondelete(at_uninstall=...)`, `@api.private` and `@api.readonly` are tracked as `JDM-PARITY-METH-003`; Odoo 20 `ir.access` merges ACLs and record rules internally, while JDM keeps `AccessControl` semantics as the contract (`JDM-PARITY-COMPAT-002`).
 
 ---
 
@@ -1046,15 +1112,15 @@ The `JDM-PARITY-*` requirements of the Odoo ORM parity plan are indexed separate
 
 ### 9.1 Goal and definition of parity
 
-> **A Java addon author can express and operate on every core Odoo ORM model concept through typed JDM APIs, with the same observable semantics, without dropping to raw `Env`/`Map`/`List` calls for routine model work.**
+> **A Java addon author can express and operate on every Odoo 20 ORM model concept covered by §9.4 through typed JDM APIs, with the same observable semantics, without dropping to raw `Env`/`Map`/`List` calls for routine model work.**
 
-"Complete" means every requirement in §9.4 is satisfied. It does NOT mean copying Odoo Python syntax or running Python code. Parity is defined over:
+"Complete" means every requirement in §9.4 is satisfied; concepts explicitly excluded in §9.2 are boundaries rather than parity gaps. It does NOT mean copying Odoo Python syntax or running Python code. Parity is defined over:
 
 1. **Declarations**: model attributes, inheritance, field descriptors, field modifiers, computed fields, constraints, ordering, audit fields, unique constraints.
 2. **Runtime behavior**: CRUD, domains, queries, grouping, x2many write commands, onchange, compute settlement, ondelete, inheritance/`_inherits`, context and multi-company, ACL, transactions and rollback.
 3. **Typed ergonomics**: recordset algebra, copy, defaults, name helpers, batch create, metadata introspection, method dispatch and keyword arguments.
 
-Every requirement MUST be implemented as a projection onto the existing `ModelDef`/`FieldDef`/`Method`/`Registry`/`Env`/`Store` stack. No requirement may introduce a second Registry, a second meta-model, a second ORM runtime, or a parallel query engine.
+The register targets Odoo 20.0 semantics. Odoo ≤18 legacy APIs retained by JDM (`name_get`, `_sql_constraints`, the 3-argument `onchange` form) are documented as compatibility aliases, not as the Odoo 20 contract. Every requirement MUST be implemented as a projection onto the existing `ModelDef`/`FieldDef`/`Method`/`Registry`/`Env`/`Store` stack. No requirement may introduce a second Registry, a second meta-model, a second ORM runtime, or a parallel query engine.
 
 ### 9.2 Non-goals and permanent boundaries
 
@@ -1071,8 +1137,13 @@ The following are permanent boundaries derived from `AGENTS.md` and §6.2. They 
 | Controllers, server actions, AI contributions, views and menus stay on `AddonCode`/XML declarations, not model-class static attributes | Out of scope for ORM parity |
 | No dedicated admin JDM page route or `jdm_schema` action (`JDM-FIX-ADMIN-001`) | Schema remains a Java API plus the existing `jdm_model_schema` RPC method |
 | Webclient/RPC payloads remain compatible (`JDM-COMPAT-001`) | New capabilities are additive; changed defaults keep old behavior unless explicitly opted in (§9.4, `JDM-PARITY-COMPAT-001`) |
+| Odoo 20 `models.Constraint`/`models.Index`/`models.UniqueIndex` class attributes with arbitrary SQL definitions (CHECK/FK/UNIQUE, callable messages, conditional indexes) | JDM keeps the Odoo ≤18 `_sql_constraints` attribute name with a `SqlConstraint[]` declarative unique-only form (`JDM-PARITY-DECL-005`); arbitrary SQL, non-unique constraints and index declarations are out of scope |
+| Odoo 20 field classes and value representations: `Properties` with `definition`/`PropertiesDefinition`, `Many2oneReference`, `Id`, dynamic `Selection`/`selection_add`/selection `ondelete`/`order_by_key`/`validate`/`group_expand`, `Char.size`/`trim`, `Html.sanitize`, `Float.digits` total digits/`min_display_digits`, `BinaryValue`/`Image` resize, `Reference` whitelist/recordset, `Date`/`Datetime` Python objects and helper methods | Not represented by the JDM descriptor surface; JDM values remain the §2.3 Java representations. `fields.Priority`, `fields.Geometry`, `Mask`, `Protect`, `Track`, `Srid` are jodoo extensions; Odoo 20 has no `Priority`/`Geometry` field classes |
+| Odoo 20 model attributes `_table`, `_auto`, `_register`, `_sequence`, `_active_name`, `_fold_name`, `_check_company_auto`, `_allow_sudo_commands`, `_depends`, `_translate`, `_explanation`, `_clear_cache_*`; `_immutable` is a jodoo extension | Storage/runtime attributes outside the JDM declaration surface; extension classes cannot change `_abstract`, `_transient` or `_table` (Odoo 20 `_check_model_extension`) |
+| Odoo ≤18 legacy APIs `name_get`, `_sql_constraints`, 3-argument `onchange(values, field_name, field_onchange)` | Retained only as documented compatibility aliases; Odoo 20 uses `display_name`/`_compute_display_name`/`_search_display_name`, `models.Constraint`, and 4-argument `onchange(ids, changes, field_names, fields_spec)` |
+| Odoo 20 `ir.access` (merged ACL/record-rule storage) | JDM keeps `AccessControl` and `Env` ACL semantics as the contract (`JDM-PARITY-COMPAT-002`) |
 
-Out of scope for "ORM parity" (transport/UI concerns, not typed ORM API): view architecture, widgets, controllers, server actions, report rendering, asset pipeline, and presentation-only field attributes whose sole consumer is the Odoo web client (`size`, `trim`, `sanitize`, `widget`). `web_search_read`/`web_read_group`/`formatted_read_group` remain webclient protocol helpers; their underlying ORM capabilities (`search_read`, `read_group` with granularity) are in scope through §9.5.
+Out of scope for "ORM parity" (transport/UI concerns, not typed ORM API): view architecture, widgets, controllers, server actions, report rendering, and the asset pipeline. Field attributes `size`, `trim` and `sanitize` are server-side in Odoo 20 (`Char.size` affects the `varchar` column, `trim` affects imports and `Html.sanitize` filters values) and are explicitly excluded from this contract rather than treated as presentation-only. `web_search_read`/`web_read_group` are webclient protocol helpers; `formatted_read_group`/`formatted_read_grouping_sets` are Odoo 20 ORM methods and are in scope through `JDM-PARITY-QRY-004`.
 
 ### 9.3 Odoo-to-Java adaptation rules
 
@@ -1085,16 +1156,18 @@ Java has no `self`, decorators, dynamic attributes, arbitrary kwargs, or operato
 | `_inherits` delegation | `public static final Map<String,String> _inherits = Map.of("model.name", "link_field")` (`JDM-INHERITS-001`) |
 | Recordset `self` | `this` inside a `Record<T>` subclass, or a `ModelSet<T>` from `env.of(Class)` |
 | `@api.model` | `public static` model method whose first parameter is `Env` |
-| `@api.depends` | `@depends({"dep1", ...})` on the public instance compute method (§2.8), `Field.computeMethod("method", "dep1", ...)` / expression `compute(expr, deps...)` |
-| `@api.constrains` | `@Constraint({"field", ...})` on a public instance method |
+| `@api.depends` | `@depends({"dep1", ...})` on the public instance compute method (§2.8), `Field.computeMethod("method", "dep1", ...)` / expression `compute(expr, deps...)`; dependencies containing `id` are rejected as in Odoo 20 |
+| `@api.constrains` | `@Constraint({"field", ...})` on a public instance method (simple field names only) |
 | `@api.onchange` | `@Onchange({"field", ...})` on a public instance method (§9.4 `JDM-PARITY-ONCHANGE-001`) |
-| `@api.model_create_multi` / batch `create(vals_list)` | `ModelSet.create(List<Map<String,Object>>)` and CRUD layer `createMulti`/`create_multi` (`JDM-PARITY-RS-004`) |
-| `_order`, `_sql_constraints`, `_parent_store`, `_log_access`, `_description` | Static model attributes compiled to additive `ModelDef` metadata (`JDM-PARITY-DECL-003..007`) |
-| Field `related`, `inverse`, `search`, `default`, `copy` | `Field.related(path)`, `Field.inverseMethod(name)` (distinct from existing o2m `inverse(String)`), `Field.searchMethod(name)`, `Field.defaultMethod(name)`, `Field.copy(boolean)` |
-| Domain expressions and x2many command tuples | Existing `List<Object>` domain representation, `Query`, and typed `Command` factories (`JDM-PARITY-FIELD-004`) |
+| `@api.depends_context`, `@api.ondelete(at_uninstall=...)`, `@api.private`, `@api.readonly` | Tracked by `JDM-PARITY-METH-003`; no implicit JDM equivalent yet |
+| `@api.model_create_multi` / batch `create(vals_list)` | Odoo 20 decorates `create` itself and accepts a dict or list; JDM `ModelSet.create(List<Map<String,Object>>)` and CRUD layer `createMulti`/`create_multi` alias (`JDM-PARITY-RS-004`) |
+| `_order`, `_parent_store`, `_parent_name`, `_log_access`, `_description` | Static model attributes compiled to additive `ModelDef` metadata (`JDM-PARITY-DECL-003..007`) |
+| `_sql_constraints` (Odoo ≤18) vs `models.Constraint` (Odoo 20) | JDM keeps `_sql_constraints`/`SqlConstraint[]` for declarative unique constraints; Odoo 20 `models.Constraint`/`UniqueIndex` arbitrary SQL is out of scope (§9.2) |
+| Field `related`, `inverse`, `search`, `default`, `copy`, `delegate` | `Field.related(path)`, `Field.inverseMethod(name)` (distinct from existing o2m `inverse(String)`), `Field.searchMethod(name)`, `Field.defaultMethod(name)`, `Field.copy(boolean)`, `Field.delegate()` |
+| Domain expressions and x2many command tuples | Existing `List<Object>` domain representation, `Query`, and typed `Command` factories (`JDM-PARITY-FIELD-004`); Odoo 20 `Domain` AST (`&`/`|`/`~`, `Domain.AND/OR/TRUE/FALSE`, `optimize`/`validate`) is adapted to the list/`Query` representation |
 | Python kwargs / optional arguments | Trailing `@Kwargs Map<String,Object>` parameter on Java model methods and `callKw(...)` on typed facades (`JDM-PARITY-METH-001`) |
 | Python recordsets as method parameters | Java `Record<C>`/`ModelSet<C>` parameters bound to the caller's `Env` (`JDM-PARITY-METH-001`) |
-| `fields_get` metadata | `ModelSet.fieldsGet()` plus existing `ModelIntrospector` / `ModelApiSchema` projections (`JDM-PARITY-RS-003`, `JDM-PARITY-SCHEMA-001`) |
+| `fields_get` metadata | `ModelSet.fieldsGet()` plus existing `ModelIntrospector` / `ModelApiSchema` projections (`JDM-PARITY-RS-003`, `JDM-PARITY-SCHEMA-001`); Odoo 20 field-access filtering is `JDM-PARITY-SCHEMA-001` |
 
 Java naming rule: public static field identifier = ORM field name (existing rule, `JDM-FIELD-001`); Odoo snake_case names such as `partner_id` are legal Java identifiers and remain the canonical metadata names. New API names use Java camelCase with snake_case aliases where an Odoo method is overridable (`create_multi`/`createMulti`).
 
@@ -1107,22 +1180,23 @@ Each row states one normative requirement. Requirements MUST preserve the perman
 | ID | Odoo ORM capability | Normative requirement |
 | :--- | :--- | :--- |
 | `JDM-PARITY-DECL-001` | Model fields inherited through the Python class MRO | `ModelClassCompiler` MUST collect static `Field` descriptors declared on the model class and on every non-model Java superclass in the inheritance chain, in base-first declaration order; a field name declared more than once in the chain or shadowing an inherited field MUST fail activation before publication; methods inherited from non-model superclasses keep their existing layer behavior. |
-| `JDM-PARITY-DECL-002` | `_inherit` can set model attributes | A class declaring static `_inherit` MUST accept the same non-structural static model attributes as a new-model declaration that the runtime supports (`_rec_names_search`, `_transient`/limits, `_immutable`, `_description`, `_order`, `_log_access`, `_parent_store`, `_sql_constraints`) and compile them as additive `ModelDef` extension metadata; conflicting values for an existing singleton attribute (`_rec_name`, `_order`, `_description`, flags) MUST be rejected before publication; `_abstract` remains valid only on new-model declarations. |
-| `JDM-PARITY-DECL-003` | `_order` default ordering | Models MUST support a static `_order` attribute on model and extension classes and `ModelDef.Builder.order(String)`, validated at composition against existing stored, sortable fields/paths. Searches with no explicit `Query.order` MUST apply the model's default order (id ascending when unset, preserving current behavior); explicit `Query.order` overrides it. Memory and JDBC paths MUST produce identical ordering and deterministic id tie-breaks. |
-| `JDM-PARITY-DECL-004` | `_log_access` and automatic `create_uid`/`write_uid`/`create_date`/`write_date` | Models MUST support a `logAccess` attribute/flag. When enabled, the model MUST expose `create_uid`, `write_uid`, `create_date`, and `write_date` fields, populate them on create/write with the acting uid and current time, keep them readonly to callers (writable only by system/sudo paths), include them in introspection/schema, and not break existing required/compute/constraint/rpc behavior. The change MUST NOT alter existing models by default: enabling follows an explicit declaration or a preference whose default preserves current behavior (`JDM-PARITY-COMPAT-001`). |
-| `JDM-PARITY-DECL-005` | `_sql_constraints` declarative database constraints | Models MUST support named declarative unique constraints through `ModelDef.Builder.sqlConstraint(...)` and a static `SqlConstraint[] _sql_constraints` array usable on model and extension classes. The supported declarative constraint type is `unique(fields)` on stored scalar/comparable fields; unknown/unsupported constraint types, empty names/fields, duplicate names, and references to missing or non-stored/non-scalar fields MUST fail validation before publication. Enabled constraints MUST be enforced on create and write inside the existing transaction/undo boundary with the declared message, rolling back all effects on failure; JDBC enforcement MUST be safe against concurrent writers (no committed duplicate), and introspection/schema MUST expose constraints. Arbitrary SQL text is explicitly not part of this requirement. |
-| `JDM-PARITY-DECL-006` | `_parent_store = True` with maintained `parent_path` | Models MUST support an explicit static `_parent_store` flag on model and extension classes and `ModelDef`. When true, the model MUST validate a stored self-referential `parent_id` many2one and ensure `parent_path` is part of effective metadata and maintained on create, parent change, and unlink; `child_of`/`parent_of` MUST use the materialized path consistently; invalid declarations (missing self-referential `parent_id`, incompatible `parent_path`) MUST fail before publication. An unspecified flag MUST preserve the existing `parent_path`-presence inference so current models keep working. |
-| `JDM-PARITY-DECL-007` | `_description` model metadata | Models MUST accept an optional static `_description` string on model and extension classes and `ModelDef.Builder`; it is metadata-only and MUST appear in `ModelIntrospector` and `ModelApiSchema` without affecting runtime behavior. |
+| `JDM-PARITY-DECL-002` | `_inherit` can set model attributes | A class declaring static `_inherit` MUST accept the same non-structural static model attributes as a new-model declaration that the runtime supports (`_rec_names_search`, `_transient_max_hours`/`_transient_max_count` only when the target is already transient, `_immutable`, `_description`, `_order`, `_log_access`, `_parent_store`, `_sql_constraints`) and compile them as additive `ModelDef` extension metadata; conflicting values for an existing singleton attribute (`_rec_name`, `_order`, `_description`, flags) MUST be rejected before publication; `_abstract`, `_transient` (transientness), `_table` and `_parent_name` are fixed by the target model and MUST NOT be changed by an extension (Odoo 20 `_check_model_extension`). |
+| `JDM-PARITY-DECL-003` | `_order` default ordering | Models MUST support a static `_order` attribute on model and extension classes and `ModelDef.Builder.order(String)`, validated at composition against existing stored, sortable fields/paths. Searches with no explicit `Query.order` MUST apply the model's default order (Odoo default and JDM fallback: `id` ascending); explicit `Query.order` overrides it. Memory and JDBC paths MUST produce identical ordering and deterministic id tie-breaks. |
+| `JDM-PARITY-DECL-004` | `_log_access` and automatic `create_uid`/`write_uid`/`create_date`/`write_date` | Models MUST support a `logAccess` attribute/flag. When enabled, the model MUST expose `create_uid`, `write_uid`, `create_date`, and `write_date` fields, populate them on create/write with the acting uid and current time, keep them readonly to callers (writable only by system/sudo paths), include them in introspection/schema, and not break existing required/compute/constraint/rpc behavior. Odoo 20 defaults `_log_access` to `_auto` (`true` on `Model`, `false` on `AbstractModel`) and requires it `true` on `TransientModel`; JDM keeps the change opt-in: enabling follows an explicit declaration or a preference whose default preserves current behavior (`JDM-PARITY-COMPAT-001`). |
+| `JDM-PARITY-DECL-005` | `_sql_constraints` declarative database constraints (Odoo ≤18 spelling; Odoo 20 uses `models.Constraint`) | Models MUST support named declarative unique constraints through `ModelDef.Builder.sqlConstraint(...)` and a static `SqlConstraint[] _sql_constraints` array usable on model and extension classes. The supported declarative constraint type is `unique(fields)` on stored scalar/comparable fields; unknown/unsupported constraint types, empty names/fields, duplicate names, and references to missing or non-stored/non-scalar fields MUST fail validation before publication. Enabled constraints MUST be enforced on create and write inside the existing transaction/undo boundary with the declared message, rolling back all effects on failure; JDBC enforcement MUST be safe against concurrent writers (no committed duplicate), and introspection/schema MUST expose constraints. Odoo 20 no longer reads `_sql_constraints` and uses `models.Constraint`/`models.UniqueIndex` class attributes (names starting with `_`, DB name `{table}_{name}`, SQL definitions including CHECK/FK/UNIQUE, callable messages, conditional indexes); arbitrary SQL and non-unique constraints are explicitly outside this requirement (§9.2). |
+| `JDM-PARITY-DECL-006` | `_parent_store = True` with maintained `parent_path` | Models MUST support explicit static `_parent_store` and `_parent_name` attributes on model classes and `ModelDef`. When `_parent_store` is true, the model MUST validate a stored self-referential `parent_id` (or `_parent_name`) many2one and ensure `parent_path` is part of effective metadata and maintained on create, parent change, and unlink; `child_of`/`parent_of` MUST use the materialized path consistently; invalid declarations (missing self-referential parent many2one, incompatible `parent_path`) MUST fail before publication. `_parent_name` defaults to `parent_id`; an unspecified `_parent_store` flag MUST preserve the existing `parent_path`-presence inference so current models keep working. |
+| `JDM-PARITY-DECL-007` | `_description` model metadata | Models MUST accept an optional static `_description` string on model and extension classes and `ModelDef.Builder`; it is metadata-only and MUST appear in `ModelIntrospector` and `ModelApiSchema` without affecting runtime behavior. Odoo 20 defaults `_description` to `_name`; JDM may report the explicit value or that default without changing runtime behavior. |
+| `JDM-PARITY-DISPLAY-001` | Automatic `display_name`, `_compute_display_name` and `_search_display_name` (replacement for legacy `name_get`) | Models MUST expose the automatic `display_name` field computed by `_compute_display_name` (defaulting to `_rec_name`/`id`) and searchable through `_search_display_name`; both methods MUST be overridable through method layers (public instance methods in JDM), `display_name` MUST be exposed in `fields_get`/introspection and typed `Record.displayName()`/row reads, and `name_get`/`nameGet` MUST remain only a documented legacy compatibility alias (Odoo ≤16; absent in Odoo 18–20). `name_search` MUST use `_rec_names_search`/`_search_display_name` consistently. |
 
 #### 9.4.2 Field descriptors, types, and field-level behavior
 
 | ID | Odoo ORM capability | Normative requirement |
 | :--- | :--- | :--- |
 | `JDM-PARITY-FIELD-001` | `related="path"` fields | `Field.related(String path)` MUST compile to `FieldDef` metadata and evaluate the dotted relation path through existing ORM/`Values`/`Expr` semantics. Non-stored related fields MUST read on demand; stored related fields MUST be recomputed when path dependencies change (through existing trigger/dependency machinery), MUST derive dependencies from the path, MUST default to readonly unless explicitly written, and MUST reject malformed paths, missing first-hop fields/comodels, or conflicting `compute`/`related` declarations at compile/activation time. Related fields over `_inherits` proxy fields follow proxy read/write rules. |
-| `JDM-PARITY-FIELD-002` | Field attributes `help`, `index`, `copy`, `domain`, `context` | `Field`/`FieldDef` MUST support `help`, `index(boolean)`, `copy(boolean)`, `domain(String)`/`List<Object>` and `context(String)` descriptors with these semantics: `help` is metadata; `index` is a storage hint with no uniqueness semantics; `copy` controls `Record.copy` (`JDM-PARITY-RS-002`); relation `domain` and `context` are metadata consumed by clients and schema and do not add server-side write rejection beyond existing relation existence/ACL. All five MUST be exposed through `ModelIntrospector`/`fields_get` and `ModelApiSchema`, and malformed attribute values MUST fail validation before publication. |
-| `JDM-PARITY-FIELD-003` | Typed temporal/reference/priority/properties values and factories | JDM MUST provide typed helpers without changing storage/wire formats: `Record` accessors converting `Date` ↔ `java.time.LocalDate` and `DateTime` ↔ `java.time.Instant` (null/empty stays null; malformed stored/input strings raise `IllegalArgumentException`), `fields.Priority()` mapping to a documented selection keyset, `fields.Properties()` mapping onto the existing JSON/flexible-property contract (no new field type without a runtime consumer), and typed `Reference` parse/format helpers. Existing `fields.Date()`/`DateTime()` descriptor Java types remain compatible. |
-| `JDM-PARITY-FIELD-004` | x2many write commands (Odoo command tuples 0–6) | JDM MUST provide immutable typed command factories (`create`, `update`, `delete`, `unlink`, `link`, `clear`, `set`; codes 0–6) accepted by `Record.set`/`write`, `ModelSet.write`, create values, and existing list/map RPC inputs. `Env` MUST execute all commands in order under the existing transaction/undo/ACL/inverse-sync/ondelete/compute-trigger semantics, reject unknown codes, wrong arity, missing target ids, and cross-Env/model records with explicit errors, and remain exact between Memory and JDBC stores. |
-| `JDM-PARITY-FIELD-005` | `ondelete='set default'` | `OnDelete` MUST add `SET_DEFAULT` with Odoo semantics: when a referenced record is unlinked, referencing many2one/related fields are written to the field's declared default value (or cleared when Odoo would clear); scalar fields reject `SET_DEFAULT`; cycle, ACL, undo/rollback, and trigger behavior remain identical to existing `ondelete` paths. |
+| `JDM-PARITY-FIELD-002` | Field attributes `help`, `index`, `copy`, `domain`, `context` | `Field`/`FieldDef` MUST support `help`, `index(boolean)`/`index(String kind)` (`btree`, `btree_not_null`, `trigram`), `copy(boolean)`, `domain(String)`/`List<Object>` and `context(String)` descriptors with these semantics: `help` is metadata; `index` is a storage hint with no uniqueness semantics; `copy` controls `Record.copy` (`JDM-PARITY-RS-002`); relation `domain` and `context` are metadata consumed by clients and schema and do not add server-side write rejection beyond existing relation existence/ACL. All five MUST be exposed through `ModelIntrospector`/`fields_get` and `ModelApiSchema`, and malformed attribute values MUST fail validation before publication. Odoo 20 `Char.size`/`trim` and `Html.sanitize` have server-side effects and are explicit non-goals (§9.2), not part of these attributes. |
+| `JDM-PARITY-FIELD-003` | Typed temporal/reference/priority/properties values and factories | JDM MUST provide typed helpers without changing storage/wire formats: `Record` accessors converting `Date` ↔ `java.time.LocalDate` and `DateTime` ↔ `java.time.Instant` (null/empty stays null; malformed stored/input strings raise `IllegalArgumentException`; Odoo 20 values are Python `date`/naive-UTC `datetime` objects, so the Java representation is an adaptation), `fields.Priority()` mapping to a documented selection keyset (jodoo convenience factory; Odoo 20 has no `Priority` field class and uses `Selection`), `fields.Properties()` mapping onto the existing JSON/flexible-property contract (jodoo JSON-backed adaptation; Odoo 20 `Properties` requires `definition="container.definition_field"` and a companion `PropertiesDefinition` field with `list[dict]` read values, `copy=False` and `precompute=True`, whose full definition semantics are outside this contract), and typed `Reference` parse/format helpers (Odoo 20 `Reference` requires a model `selection` whitelist and returns a recordset; JDM keeps `"model,id"` string values). Existing `fields.Date()`/`DateTime()` descriptor Java types remain compatible. |
+| `JDM-PARITY-FIELD-004` | x2many write commands (Odoo command tuples 0–6) | JDM MUST provide immutable typed command factories (`create`, `update`, `delete`, `unlink`, `link`, `clear`, `set`; codes 0–6) accepted by `Record.set`/`write`, `ModelSet.write`, create values, and existing list/map RPC inputs. `Env` MUST execute all commands in order under the existing transaction/undo/ACL/inverse-sync/ondelete/compute-trigger semantics, reject unknown codes, wrong arity, missing target ids, and cross-Env/model records with explicit errors, and remain exact between Memory and JDBC stores. Odoo 20 tuples are `(code, id, values|ids)`; `Command.link(id)`/`Command.set(ids)` take one id/collection, while JDM factories may add variadic/list/record overloads; x2many inputs normalize commands, dicts (new records), recordsets, flat id lists and tuples to the same ordered stream. |
+| `JDM-PARITY-FIELD-005` | `ondelete` policies (`set null`, `restrict`, `cascade`; Selection `set default`/`set VALUE`/callable) | Odoo 20 `Many2one` `ondelete` supports `set null`, `restrict` and `cascade`; `Selection` `selection_add` `ondelete` supports `set null`, `cascade`, `set default`, `set VALUE` and callable policies. JDM MUST preserve those semantics for the corresponding descriptor surfaces and reject unsupported values; `OnDelete.SET_DEFAULT` on a many2one/related field is a jodoo extension rather than Odoo 20 `Many2one` semantics and MUST be documented as such. Cycle, ACL, undo/rollback and trigger behavior remain identical to existing `ondelete` paths. |
 | `JDM-PARITY-FIELD-006` | Field `inverse` write-back for computed fields | JDM MUST add a distinct `Field.inverseMethod(String)` (and `FieldDef` metadata) for computed-field write-back, preserving existing `inverse(String)` o2m semantics. The referenced public instance method MUST be validated at compile/activation time; writing the computed field MUST invoke it with the assigned value under the existing Env transaction/undo/ACL boundary, prevent recursive re-entry into the same field write, and roll back all writes on failure. |
 | `JDM-PARITY-FIELD-007` | Custom field `search` methods and domains on non-stored fields | JDM MUST support `Field.searchMethod(String)` referencing a public static model method `List<Object> method(Env, String operator, Object value)` (canonical domain return) and MUST make domains over non-stored computed/related fields evaluate exactly (no silent omission). Custom search methods MUST be validated at compile/activation, used by `search`/`searchCount`/`searchRead`/`readGroup`/`nameSearch` and relation domain checks, and MUST remain exact/pushdown-equivalent for Memory and JDBC paths; invalid method names/signatures/returns fail before publication. `fields_get` searchable/sortable/groupable flags MUST reflect the actual supported operations. |
 | `JDM-PARITY-FIELD-008` | Callable field defaults (`default=lambda self: ...`) | JDM MUST support `Field.defaultMethod(String)` referencing a public static model method (leading `Env` parameter) returning a value compatible with the field. The method MUST be validated at compile/activation, run inside `Env` on create and `defaultGet` (respecting context `default_*` overrides and ACL field visibility), and its metadata name MUST be exposed by introspection/schema without serializing the method body (`§9.2`). |
@@ -1131,46 +1205,52 @@ Each row states one normative requirement. Requirements MUST preserve the perman
 
 | ID | Odoo ORM capability | Normative requirement |
 | :--- | :--- | :--- |
-| `JDM-PARITY-RS-001` | Recordset algebra: `exists`, `filtered`, `filtered_domain`, `mapped`, `sorted`, union/intersection/difference, `ensure_one` | Typed facades MUST provide `ensureOne()`, `exists()`, `filtered(Predicate<T>)`, `filteredDomain(List<Object>)`, `mapped(Field<F>)` (relational fields flatten to related ids/records consistently with `RecordSet.mapped`), `sorted(String)` and `union`/`intersect`/`subtract` compatible with `RecordSet`. Operations MUST preserve Env identity, model identity, order, typed class, ACL, read-override dispatch rules and compute behavior; mismatched Env/model/class operands MUST raise explicit errors. |
-| `JDM-PARITY-RS-002` | `copy(default=None)` | `Record.copy(Map<String,Object> defaults)` (plus `ModelSet` convenience if useful) MUST create a duplicated recordset through the existing CRUD/layer chain, copying stored data fields per `Field.copy` semantics, excluding `id` and audit fields, honoring defaults as overrides, applying Odoo copy rules for o2m (child copies) and m2m/x2many per §9.3, checking ACL, running in one transaction with full rollback on failure, and working identically on Memory/JDBC. `copy` MUST be overridable as a model method layer (`JDM-PARITY-METH-002`). |
-| `JDM-PARITY-RS-003` | `default_get(fields_list)`, `name_create(name)`, `fields_get(...)` | `ModelSet<T>` MUST expose typed `defaultGet(List<String>)`, `nameCreate(String)` and `fieldsGet()` delegating to the existing ORM metadata semantics (ACL field visibility, i18n, context defaults) and routing through overridable model method layers (`JDM-PARITY-METH-002`); return shapes MUST match existing RPC payloads while typed values remain the same Java representations used elsewhere. |
-| `JDM-PARITY-RS-004` | Batch create (`@api.model_create_multi` / `create(vals_list)`) | JDM MUST provide atomic batch creation: `Env.createMulti(model, List<Map<String,Object>>)`, `ModelSet.create(List<Map<String,Object>>)` returning a recordset of all created ids, RPC `create` accepting either one map (existing) or a list of maps (Odoo 19 shape), and a `createMulti`/`create_multi` model override layer with base fallback. A batch MUST execute in one transaction/undo boundary (all created or none on failure), preserve creation order, honor single-record `create` overrides per item when no batch override is declared, support x2many commands, computes, constraints, unique constraints, automation and ACL exactly like single create, and reject non-map items cleanly. |
-| `JDM-PARITY-RS-005` | Recordset singleton and multi-record consistency | New typed operations MUST NOT silently truncate multi-record sets: value-singleton accessors MUST throw `IllegalStateException` naming the record count, while multi-value access MUST use explicit `mapped`/row APIs. `ensureOne()` and `id()` MUST share the singleton rule; `get`/`getRaw`/`set` retain documented compatibility behavior (first-record read; write-all set) with explicit Javadoc, and tests MUST cover empty/single/multi sets for every new accessor. |
+| `JDM-PARITY-RS-001` | Recordset algebra: `exists`, `filtered`, `filtered_domain`, `mapped`, `sorted`, `grouped`, union/intersection/difference, `ensure_one` | Typed facades MUST provide `ensureOne()`, `exists()`, `filtered(Predicate<T>)` (plus Odoo-style field-name/callable filtering), `filteredDomain(List<Object>)`, `mapped(Field<F>)` (plus Odoo-style callable/string paths with multi-hop relation traversal and relational flattening), `sorted(String)` (plus Odoo-style `sorted(key, reverse)`), `grouped(key)`, and `union`/`intersect`/`subtract` compatible with `RecordSet`. Operations MUST preserve Env identity, model identity, order, typed class, ACL, read-override dispatch rules and compute behavior; mismatched Env/model/class operands MUST raise explicit errors. Odoo 20 recordset comparison/slicing operators (`|`, `&`, `-`, `in`, `not in`, `<=`, `<`, `>=`, `>`, slicing) are documented Java adaptation boundaries (§6.2). |
+| `JDM-PARITY-RS-002` | `copy(default=None)` | `Record.copy(Map<String,Object> defaults)` (plus `ModelSet` convenience if useful) MUST create a duplicated recordset through the existing CRUD/layer chain, copying stored data fields per `Field.copy` semantics (`Field.copy` defaults to `true`; o2m, related and computed fields default to `false`; `Char` fields named `name`/`x_name` copy with the Odoo `(copy)` suffix via `mark_as_copy`), excluding `id` and audit fields, honoring defaults as overrides, applying Odoo copy rules for o2m (child copies) and m2m/x2many (m2m links copied by default), checking ACL, running in one transaction with full rollback on failure, and working identically on Memory/JDBC. `copy` MUST be overridable as a model method layer (`JDM-PARITY-METH-002`). |
+| `JDM-PARITY-RS-003` | `default_get(fields_list)`, `name_create(name)`, `fields_get(...)` | `ModelSet<T>` MUST expose typed `defaultGet(List<String>)`, `nameCreate(String)` and `fieldsGet()` (with optional `attributes` list) delegating to the existing ORM metadata semantics (ACL field visibility, i18n, context defaults) and routing through overridable model method layers (`JDM-PARITY-METH-002`); return shapes MUST match existing RPC payloads while typed values remain the same Java representations used elsewhere. Odoo 20 `name_create` returns `(id, display_name)`; JDM returns the equivalent two-element list. `fields_get(allfields=None, attributes=None)` MUST support the `attributes` filter and the Odoo 20 field read/write access filtering and `readonly` adjustment (`JDM-PARITY-SCHEMA-001`). |
+| `JDM-PARITY-RS-004` | Batch create (`@api.model_create_multi` / `create(vals_list)`) | JDM MUST provide atomic batch creation: `Env.createMulti(model, List<Map<String,Object>>)`, `ModelSet.create(List<Map<String,Object>>)` returning a recordset of all created ids, RPC `create` accepting either one map (existing) or a list of maps (Odoo 19/20 shape), and a `createMulti`/`create_multi` model override layer with base fallback. Odoo 20 has no `create_multi` method name: `create(vals_list)` is decorated with `@api.model_create_multi` and accepts a dict or list; JDM's `create_multi` layer is an alias for that batch path. A batch MUST execute in one transaction/undo boundary (all created or none on failure), preserve creation order, honor single-record `create` overrides per item when no batch override is declared, support x2many commands, computes, constraints, unique constraints, automation and ACL exactly like single create, and reject non-map items cleanly. |
+| `JDM-PARITY-RS-005` | Recordset singleton and multi-record consistency | New typed operations MUST NOT silently truncate multi-record sets: value-singleton accessors MUST throw `IllegalStateException` naming the record count, while multi-value access MUST use explicit `mapped`/row APIs. `ensureOne()` and `id()` MUST share the singleton rule; `get`/`getRaw`/`set` retain documented compatibility behavior (first-record read; write-all set) with explicit Javadoc, and tests MUST cover empty/single/multi sets for every new accessor. Odoo 20 field access on an empty recordset raises and unset relational fields return an empty recordset; JDM's `null`/first-record behavior is a documented compatibility adaptation. |
 | `JDM-PARITY-RS-006` | `fetch(fields)` / `search_fetch(domain, fields, order)` caching conveniences | JDM SHOULD provide `Record.fetch(String... fields)` (prefetch into the existing read cache/override-safe path without persisting) and `ModelSet.searchFetch(List<Object>/Query, String... fields)` returning a typed recordset. They MUST use existing `Env` prefetch/read paths, preserve ACL/compute/read-override rules, and not introduce a second cache; if either API is omitted, the requirement remains unsatisfied. |
+| `JDM-PARITY-RS-007` | Recordset/environment parity helpers (`grouped`, `new`, `update`, `get_metadata`, `modified`, flush/invalidate, access checks, environment properties) | JDM MUST provide the Odoo 20 recordset/environment helpers used by routine model work: `grouped(key)`, `new(values)`/`update(values)` on pseudo-records, `get_metadata()`, `modified(fields)`, `flush_model`/`flush_recordset`/`invalidate_model`/`invalidate_recordset`, `has_access(operation)`/`check_access(operation)`/`has_field_access(field, operation)`/`check_field_access(field, operation)`, `has_group(group)` on `res.users`, recordset `sudo`/`with_context`/`with_user`/`with_company`/`with_env`, and environment `ref`/`is_admin`/`is_system`/`is_superuser`/`lang`/`tz`/`company`/`companies`/`execute_query`. They MUST preserve ACL, Env identity, pinned generation and existing dispatch behavior. |
 | `JDM-PARITY-METH-001` | Rich method arguments: recordsets, collections, nullable values, keyword/optional arguments | Model methods MUST accept all JSON-compatible values (nullable `String`/wrappers/`List`/`Map`/`Object`, numbers with checked narrowing to Java parameter types, booleans, lists, maps), plus typed `Record<C>`/`ModelSet<C>` parameters bound to the caller's `Env` (accepting a single id, id list, or matching typed record/recordset; rejects wrong model/Env). Java methods MUST express optional/named arguments through a trailing `@Kwargs`-annotated `Map<String,Object>` parameter (validated at compile time, forwarded from RPC `kw`); non-empty `kw` sent to a method without `@Kwargs` MUST fail explicitly rather than be dropped. Typed facades MUST expose `callKw(method, args, kw)`; positional `call`/`Env.invoke` remain. Overloads remain rejected, and Java's lack of overloads/default arguments MUST be documented as the adaptation boundary. |
-| `JDM-PARITY-METH-002` | Model layers for overridable lifecycle/helper methods (`copy`, `default_get`, `name_create`, `fields_get`, `onchange`, batch `create`) | The canonical method-layer chain MUST cover the ten existing CRUD methods plus `copy`, `default_get`, `name_create`, `fields_get`, `onchange`, and batch create (`createMulti`/`create_multi`), with typed facade entry points, `invokeSuper`/base fallback, camelCase aliases, compile-time signature validation, generation-pinned dispatch and ACL entry points. Existing CRUD argument/kw maps and `JDM-FIX-CRUD-001` behavior MUST remain unchanged. |
+| `JDM-PARITY-METH-002` | Model layers for overridable lifecycle/helper methods (`copy`, `default_get`, `name_create`, `fields_get`, `onchange`, batch `create`) | The canonical method-layer chain MUST cover the ten existing CRUD methods plus `copy`, `default_get`, `name_create`, `fields_get`, `onchange`, `_read_group` and batch create (`createMulti`/`create_multi`), with typed facade entry points, `invokeSuper`/base fallback, camelCase aliases, compile-time signature validation, generation-pinned dispatch and ACL entry points. Odoo 20 `read_group` is `@typing.final` and overrides target `_read_group`; `search`/`search_count` are high-level methods documented not to be overridden (override `_search`); `onchange` takes four arguments `(ids, changes, field_names, fields_spec)` (the three-argument form is Odoo ≤16 compatibility only); `name_get` is legacy and `display_name`/`_compute_display_name` is the Odoo 20 path (`JDM-PARITY-DISPLAY-001`). Existing CRUD argument/kw maps and `JDM-FIX-CRUD-001` behavior MUST remain unchanged. |
+| `JDM-PARITY-METH-003` | Odoo 20 method decorators without implicit Java equivalents (`@api.depends_context`, `@api.ondelete`, `@api.private`, `@api.readonly`) | JDM MUST provide equivalents for context-dependent non-stored computes (`@api.depends_context` keys and recomputation when those context keys change), unlink guards (`@api.ondelete(at_uninstall=...)` with the `at_uninstall` flag and `_unlink_if_*`/`_unlink_except_*` convention), non-RPC-callable methods (`@api.private`) and read-only RPC calls (`@api.readonly`). Validation MUST occur before publication, and the mechanisms MUST compose with existing method layers and ACL/transaction boundaries. |
 
 #### 9.4.4 Domains, queries, and grouping
 
 | ID | Odoo ORM capability | Normative requirement |
 | :--- | :--- | :--- |
-| `JDM-PARITY-QRY-001` | Full domain operator set including `=like`, `not =like`, and `any`/`not any` subdomains | `Domain` MUST implement and document the full operator matrix for equality/inequality, ordering, `in`/`not in`, `like`/`not like`, `ilike`/`not ilike`, `=?`, `=like`, `=ilike` with exact Odoo matching semantics, `child_of`/`parent_of`, geospatial operators, and nested `any`/`not any` subdomains over x2many/relational paths. Invalid operator/operand arity MUST raise explicit errors. Memory and JDBC paths MUST agree on every operator (including null handling and case folding), verified by a shared conformance matrix. |
-| `JDM-PARITY-QRY-002` | `read_group` date/time granularity and range bounds | `read_group` MUST support Odoo date/datetime granularity specifications (`field:day`, `field:week`, `field:month`, `field:quarter`, `field:year`), group labels, `__range` boundaries, and deterministic timezone handling from context (`tz`, default UTC), in addition to existing `__count`/`__domain`/aggregates. Results MUST be identical between Memory and JDBC paths, date boundaries MUST be tested across month/year/quarter/timezone edges, and invalid granularities/fields MUST fail explicitly. |
+| `JDM-PARITY-QRY-001` | Full Odoo 20 domain operator set including `=like`, `not =like`, `=ilike`, `not =ilike`, `=?`, `any!`/`not any!` and `access` | `Domain` MUST implement and document the full Odoo 20 operator matrix: equality/inequality (`=`, `!=`), ordering (`<`, `>`, `<=`, `>=`), `in`/`not in`, `like`/`not like`, `ilike`/`not ilike`, `=like`/`not =like`, `=ilike`/`not =ilike`, `=?` (`a =? b` means `not b or a = b`), `child_of`/`parent_of`, `access` (many2one/`id` field access check with `read`/`write`/`create`/`unlink`), and nested `any`/`not any`/`any!`/`not any!` subdomains over x2many/relational paths (`any!`/`not any!` bypass comodel record rules). Odoo 20 `domains.py` has no geospatial operators; none are required. Invalid operator/operand arity MUST raise explicit errors. Memory and JDBC paths MUST agree on every operator (including null handling and case folding), verified by a shared conformance matrix. Odoo 20's immutable `Domain` AST (`&`/`|`/`~`, `Domain.AND`/`OR`/`TRUE`/`FALSE`, `Domain(field, op, value)`, `optimize`/`validate`/`iter_conditions`/`map_conditions`) is adapted to the JDM `List<Object>`/`Query` representation. |
+| `JDM-PARITY-QRY-002` | `read_group` date/time granularity and range bounds | `read_group` MUST support Odoo 20 date/datetime granularity specifications (`field:day`, `field:week`, `field:month`, `field:quarter`, `field:year`), Odoo 20 field-expression number properties (`year_number`, `quarter_number`, `month_number`, `iso_week_number`, `day_of_week`, `day_of_month`, `day_of_year`, `hour_number`, `minute_number`, `second_number`), group labels, `__range` boundaries, and deterministic timezone handling from context (`tz`, default UTC; `tz` is honored only when it is a valid IANA timezone, otherwise Odoo logs a warning and falls back to UTC; `week` uses the language's `week_start` rather than a fixed Monday), in addition to existing `__count`/`__domain`/aggregates. Results MUST be identical between Memory and JDBC paths, date boundaries MUST be tested across month/year/quarter/timezone edges, and invalid granularities/fields MUST fail explicitly. |
 | `JDM-PARITY-QRY-003` | Arbitrary dotted relation paths and nested domains | Dotted domain paths MUST be validated against composed metadata (fields, relations, proxies, related fields) and support the full traversable relationship depth permitted by metadata, not a hardcoded 3-hop limit. Evaluation and any SQL/JDBC pushdown MUST agree exactly, guard against cycles and excessive depth with explicit bounded errors, and preserve existing `MAX_DOT_HOPS`-compatible behavior for previously valid domains. |
+| `JDM-PARITY-QRY-004` | `formatted_read_group` and `formatted_read_grouping_sets` | `formatted_read_group` and `formatted_read_grouping_sets` are Odoo 20 ORM methods (not merely webclient protocol helpers) and MUST be exposed as typed/CRUD-callable operations with grouping sets, formatted date/datetime granularity labels, `__range`/`__domain`/`__count` and aggregates, consistent with `read_group`/`_read_grouping_sets`. `web_search_read` and `web_read_group` remain webclient protocol helpers outside this requirement. |
 
 #### 9.4.5 Onchange, schema, and compatibility
 
 | ID | Odoo ORM capability | Normative requirement |
 | :--- | :--- | :--- |
-| `JDM-PARITY-ONCHANGE-001` | `@api.onchange` methods and programmatic onchange API | The onchange evaluation core MUST live in a layer accessible to `jodoo.core.orm` (e.g., `jodoo.core.orm.OnchangeService`) with the web service delegating to it and existing `/web/dataset/onchange` payloads unchanged. JDM MUST expose typed `ModelSet.onchange(Map<String,Object> values, String fieldName)` (result with staged values and optional warning/domain maps, ACL-filtered) and `@Onchange({"field", ...})` on public instance no-argument methods that read/write staged fields through typed `Record` accessors on a non-persisting overlay, without persisting, triggering automation, or bypassing ACL/undo; trigger fields and method declarations MUST be validated before publication, and multiple onchange layers MUST compose deterministically with existing method-layer order. |
-| `JDM-PARITY-SCHEMA-001` | `fields_get` and schema reflect all ORM capabilities | `ModelIntrospector`/`fields_get` and `ModelApiSchema` MUST expose every new metadata item from this document (model attributes, field attributes, related/inverse/search/default method names, constraints, audit/order/parent-store flags, typed capabilities where relevant) without adding a second metadata store; existing document shapes (`kind`, `json_schema_dialect`, embedded `json_schema` with `$schema`, `annotation_sources`, unknown-model rejection) MUST remain compatible, and no `/admin/jdm` route or `jdm_schema` action may be added (`JDM-FIX-ADMIN-001`). |
+| `JDM-PARITY-ONCHANGE-001` | `@api.onchange` methods and programmatic onchange API | The onchange evaluation core MUST live in a layer accessible to `jodoo.core.orm` (e.g., `jodoo.core.orm.OnchangeService`) with the web service delegating to it and existing `/web/dataset/onchange` payloads unchanged. JDM MUST expose typed `ModelSet.onchange(List<Integer> ids, Map<String,Object> changes, List<String> fieldNames, Map<String,Object> fieldsSpec)` as the Odoo 20 contract (`onchange([ids], changes, fieldNames, spec)`, where `ids` may be empty for a new record and `fieldNames`/`spec` are optional) with a convenience `onchange(Map<String,Object> values, String fieldName)` adapting to that shape for staged-field callers (the three-argument `onchange(values, fieldNames, spec)` form without `ids` is Odoo ≤16 compatibility only), returning staged values and optional warning/domain maps, ACL-filtered, plus `@Onchange({"field", ...})` on public instance no-argument methods that read/write staged fields through typed `Record` accessors on a non-persisting overlay, without persisting, triggering automation, or bypassing ACL/undo; trigger fields and method declarations MUST be validated before publication, and multiple onchange layers MUST compose deterministically with existing method-layer order. |
+| `JDM-PARITY-SCHEMA-001` | `fields_get` and schema reflect all ORM capabilities | `ModelIntrospector`/`fields_get` and `ModelApiSchema` MUST expose every new metadata item from this document (model attributes, field attributes, related/inverse/search/default method names, constraints, audit/order/parent-store flags, typed capabilities where relevant) without adding a second metadata store; `fields_get` MUST follow Odoo 20 field access filtering (fields the caller cannot read are omitted, fields the caller cannot write report `readonly: true`) (`JDM-PARITY-RS-003`). `ModelApiSchema`/`jdm_model_schema`/`annotation_sources`/`kind`/`json_schema_dialect` are JDM-internal schema contracts rather than Odoo 20 APIs (Odoo's equivalents are `fields_get`, `get_views`, `ir.model`/`ir.model.fields`); existing document shapes MUST remain compatible, and no `/admin/jdm` route or `jdm_schema` action may be added (`JDM-FIX-ADMIN-001`). |
 | `JDM-PARITY-COMPAT-001` | Backward-compatible evolution | Every requirement MUST preserve existing public APIs and wire contracts (`JDM-COMPAT-001`) or document an explicit additive replacement (e.g., `inverseMethod` beside o2m `inverse`). Any behavior that changes defaults for existing models (notably audit fields/log access, copy behavior, order, searchability flags) MUST remain opt-in or be governed by a documented preference whose default preserves existing behavior; documentation and the change record MUST state the decision. Existing JDM feature scenarios and all core/addon tests MUST stay green. |
-| `JDM-PARITY-COMPAT-002` | Architectural invariants | All parity behavior MUST flow through existing `ModelDef`/`FieldDef`/`Method`/`Registry`/`Env`/`Store`/`AccessControl` and `Call` dispatch; no code generation, proxies, annotation processing, third-party dependencies, method-body serialization, new package cycles, or side stores. All reads/writes MUST be ACL-checked through `Env`, all failures MUST roll back within the existing undo/transaction boundary and leave Registry generations/data unchanged, and hostile inputs MUST fail with explicit `IllegalArgumentException`/`IllegalStateException` rather than NPE/panic. |
+| `JDM-PARITY-COMPAT-002` | Architectural invariants | All parity behavior MUST flow through existing `ModelDef`/`FieldDef`/`Method`/`Registry`/`Env`/`Store`/`AccessControl` and `Call` dispatch (Odoo 20's unified `ir.access` model replacing `ir.model.access`/`ir.rule` is adapted through `AccessControl`, §9.2); no code generation, proxies, annotation processing, third-party dependencies, method-body serialization, new package cycles, or side stores. All reads/writes MUST be ACL-checked through `Env`, all failures MUST roll back within the existing undo/transaction boundary and leave Registry generations/data unchanged, and hostile inputs MUST fail with explicit `IllegalArgumentException`/`IllegalStateException` rather than NPE/panic. |
 
 ### 9.5 Requirement-to-phase mapping
 
 | Phase | Name | Requirements |
 | :--- | :--- | :--- |
 | Phase 1 | Declaration and descriptor parity | `JDM-PARITY-DECL-001`, `JDM-PARITY-DECL-002`, `JDM-PARITY-DECL-003`, `JDM-PARITY-DECL-006`, `JDM-PARITY-DECL-007`, `JDM-PARITY-FIELD-002`, `JDM-PARITY-FIELD-003`, `JDM-PARITY-FIELD-005`, `JDM-PARITY-FIELD-008` |
-| Phase 2 | Typed recordset, CRUD, x2many and method adaptation | `JDM-PARITY-RS-001`, `JDM-PARITY-RS-002`, `JDM-PARITY-RS-003`, `JDM-PARITY-RS-004`, `JDM-PARITY-RS-005`, `JDM-PARITY-RS-006`, `JDM-PARITY-FIELD-001`, `JDM-PARITY-FIELD-004`, `JDM-PARITY-METH-001`, `JDM-PARITY-METH-002` |
-| Phase 3 | Query, domain and grouping parity | `JDM-PARITY-QRY-001`, `JDM-PARITY-QRY-002`, `JDM-PARITY-QRY-003`, `JDM-PARITY-FIELD-007` |
+| Phase 2 | Typed recordset, CRUD, x2many and method adaptation | `JDM-PARITY-RS-001`, `JDM-PARITY-RS-002`, `JDM-PARITY-RS-003`, `JDM-PARITY-RS-004`, `JDM-PARITY-RS-005`, `JDM-PARITY-RS-006`, `JDM-PARITY-RS-007`, `JDM-PARITY-FIELD-001`, `JDM-PARITY-FIELD-004`, `JDM-PARITY-METH-001`, `JDM-PARITY-METH-002`, `JDM-PARITY-METH-003`, `JDM-PARITY-DISPLAY-001` |
+| Phase 3 | Query, domain and grouping parity | `JDM-PARITY-QRY-001`, `JDM-PARITY-QRY-002`, `JDM-PARITY-QRY-003`, `JDM-PARITY-QRY-004`, `JDM-PARITY-FIELD-007` |
 | Phase 4 | Transactional behavior, onchange and schema closure | `JDM-PARITY-DECL-004`, `JDM-PARITY-DECL-005`, `JDM-PARITY-FIELD-006`, `JDM-PARITY-ONCHANGE-001`, `JDM-PARITY-SCHEMA-001`, `JDM-PARITY-COMPAT-001`, `JDM-PARITY-COMPAT-002` |
 
 ### 9.6 Resolved decisions
 
 1. **Projection only**: every requirement extends existing metadata/runtime; no second Registry/ORM/query engine, no runtime codegen/dynamic proxies, no Python (§9.1, §9.2).
-2. **Naming disambiguation**: existing o2m `Field.inverse(String)` keeps its meaning; computed-field write-back is `Field.inverseMethod(String)`. Model-level unique constraints are `SqlConstraint`/static `_sql_constraints` and `ModelDef.Builder.sqlConstraint` with `unique(fields)` only; arbitrary SQL is out of scope.
+2. **Naming disambiguation**: existing o2m `Field.inverse(String)` keeps its meaning; computed-field write-back is `Field.inverseMethod(String)`. Model-level unique constraints are `SqlConstraint`/static `_sql_constraints` and `ModelDef.Builder.sqlConstraint` with `unique(fields)` only. Odoo 20 no longer reads `_sql_constraints` and declares `models.Constraint`/`models.UniqueIndex` class attributes (DB name `{table}_{name}`, arbitrary SQL, callable messages); that arbitrary-SQL surface is out of scope by design (§9.2), and `_sql_constraints` is kept as the documented Odoo ≤18-compatible spelling.
 3. **Compatibility defaulting**: audit fields/log access, default order behavior, copy semantics and searchability changes remain opt-in or preference-gated so existing models and wire payloads keep current behavior unless explicitly enabled (`JDM-PARITY-COMPAT-001`).
 4. **Method adaptation**: overloads remain rejected; optional/named arguments use a trailing `@Kwargs Map<String,Object>` parameter plus `callKw`; typed `Record`/`ModelSet` parameters bind to the caller's Env; RPC `kwargs` MUST NOT be silently dropped.
-5. **Onchange layering**: evaluation core lives in `jodoo.core.orm.OnchangeService` (no `orm` → `web` dependency) with `jodoo.core.web.OnchangeService` delegating to it; `@Onchange` methods operate on a non-persisting writable-overlay typed record, legacy three-parameter `onchange` layers compose through `invokeSuper` over the staged base, and results return staged values plus optional warning/domain maps with ACL filtering and no automation/persistence side effects.
+5. **Onchange layering**: evaluation core lives in `jodoo.core.orm.OnchangeService` (no `orm` → `web` dependency) with `jodoo.core.web.OnchangeService` delegating to it; `@Onchange` methods operate on a non-persisting writable-overlay typed record, `ModelSet.onchange(ids, changes, fieldNames, fieldsSpec)` is the Odoo 20 canonical entry (legacy three-argument `onchange` layers compose through `invokeSuper` over the staged base), and results return staged values plus optional warning/domain maps with ACL filtering and no automation/persistence side effects.
 6. **Constraint scope**: `_sql_constraints` parity is limited to declarative unique constraints; arbitrary SQL execution is rejected by design (hostile-input and pure-JDK boundaries).
+7. **Odoo 20 value and field-class boundaries**: Odoo 20 ORM values (Python `date`/naive-UTC `datetime`, recordsets for relational/reference fields, `list[dict]` for `Properties`, `BinaryValue` for binary/image, `Command` tuples) are adapted to JDM Java representations (`LocalDate`/`Instant`, `Record`/`ModelSet` or ids, JSON maps/lists, `"model,id"` strings, typed `Command` factories); field classes absent from Odoo 20 (`Priority`) or absent from JDM (`Many2oneReference`, `PropertiesDefinition`, `Id`, `Image`) and server-side field options (`Char.size`/`trim`, `Html.sanitize`, `Float.digits` total/min_display_digits, dynamic `Selection`/`selection_add`/`ondelete`, `Many2one`/`One2many`/`Many2many` Odoo-specific options) are documented boundaries (§6.2, §9.2), not silent parity gaps.
+8. **Legacy API aliases**: Odoo ≤18 APIs (`name_get`/`nameGet`, three-argument `onchange`, `_sql_constraints`, `create_multi`) remain documented compatibility aliases only; the Odoo 20 canonical paths are `display_name`/`_compute_display_name`/`_search_display_name`, four-argument `onchange`, `models.Constraint` (out of scope) and `create` decorated with `@api.model_create_multi` (`createMulti`/`create_multi` JDM alias).
+9. **Extension immutability and `_parent_name`**: extensions MAY add non-structural attributes (`_rec_name`, `_description`, `_order`, `_log_access`, `_rec_names_search`, `_transient_max_hours`/`_transient_max_count` only when the target is already transient, `_immutable`, `_parent_store`, `_sql_constraints`) and MUST NOT change `_abstract`, `_transient`, `_table` or `_parent_name` (Odoo 20 `_check_model_extension`); `_parent_name` is a supported model attribute defaulting to `parent_id` (`JDM-PARITY-DECL-006`).
