@@ -35,10 +35,11 @@ public interface AccessControl {
 
     /** Enforces field visibility on leaf field names used inside a search domain. */
     default void checkDomainFields(Env env, String model, List<Object> domain) {
-        checkDomainLeaves(env, model, domain);
+        checkDomainLeaves(env, model, domain, 0);
     }
 
-    private void checkDomainLeaves(Env env, String model, List<?> domain) {
+    private void checkDomainLeaves(Env env, String model, List<?> domain, int depth) {
+        if (depth > 128) throw new IllegalArgumentException("domain nesting too deep");
         Set<String> allowed = visibleFields(env, model);
         for (Object token : domain == null ? List.of() : domain) {
             if (!(token instanceof Collection<?> leaf) || leaf.size() != 3) continue;
@@ -54,7 +55,7 @@ public interface AccessControl {
                     || "any!".equals(op) || "not any!".equals(op))
                     && expected instanceof List<?> subdomain) {
                 String comodel = relationComodel(env, model, field);
-                if (comodel != null) this.checkDomainLeaves(env, comodel, subdomain);
+                if (comodel != null) this.checkDomainLeaves(env, comodel, subdomain, depth + 1);
             }
         }
     }

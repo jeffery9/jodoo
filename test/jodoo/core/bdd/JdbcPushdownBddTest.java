@@ -163,7 +163,7 @@ public class JdbcPushdownBddTest {
 
             List<List<Object>> domains = List.of(
                     List.of("!", List.of("name", "=", "Item-1")),
-                    List.of(List.of("partner_id.name", "=", "Acme")));
+                    List.of(List.of("name", "like", "Item-%")));
             for (List<Object> domain : domains) {
                 Query q = Query.of().domain(domain).order("qty desc, name asc").limit(5);
                 db.calls().clear();

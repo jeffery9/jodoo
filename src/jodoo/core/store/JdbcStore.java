@@ -757,7 +757,8 @@ public final class JdbcStore implements Store {
     private static String dotPathOrderClause(Store.OrderBy term, List<Object> params) {
         List<String> path = term.path();
         List<String> comodels = term.comodels();
-        if (path.isEmpty() || path.size() > 3 || comodels == null || comodels.size() != path.size()
+        if (path.isEmpty() || path.size() > Store.MAX_DOT_HOPS
+                || comodels == null || comodels.size() != path.size()
                 || !validField(term.field())) return null;
         for (String hop : path) if (!validField(hop)) return null;
         for (String model : comodels)
@@ -807,7 +808,8 @@ public final class JdbcStore implements Store {
     private static PredicateSql dotPathPredicate(Store.Leaf leaf) {
         List<String> path = leaf.path();
         List<String> comodels = leaf.comodels();
-        if (path.isEmpty() || path.size() > 3 || comodels == null || comodels.size() != path.size())
+        if (path.isEmpty() || path.size() > Store.MAX_DOT_HOPS
+                || comodels == null || comodels.size() != path.size())
             return null;
         if (!validField(leaf.field())) return null;
         for (String hop : path) if (!validField(hop)) return null;

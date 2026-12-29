@@ -116,3 +116,8 @@ Feature: Typed Java developer model API Odoo ORM parity
     Given models with scalar, relational and x2many fields and comodel record rules
     When domains using every Odoo 20 operator including =like, not =like, =ilike, not =ilike, =?, any, not any, any!, not any! and access are evaluated on Memory and JDBC stores
     Then results agree on both stores with null and case-folding semantics, any! bypasses comodel record rules, and invalid operators or operand arity fail explicitly
+
+  Scenario: JDM-PARITY-QRY-003 arbitrary metadata-validated dotted paths and nested domains agree across stores
+    Given models with stored many2one chains, related fields, proxy fields, one2many relations and self-referential hierarchies
+    When domains and orders traverse metadata-valid dotted relation paths beyond three hops and nested any domains at arbitrary depth
+    Then metadata-valid paths evaluate identically on Memory and JDBC stores with depth-bounded explicit failures for invalid segments, cycles and excessive depth, while domains valid within the former three-hop limit keep their behavior

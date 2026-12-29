@@ -61,6 +61,13 @@ public interface Store {
     int MAX_LOCK_IDS = 1000;
 
     /**
+     * Maximum number of relation hops traversed by a dotted domain path or
+     * dotted order term. Deeper paths fail explicitly instead of pushing
+     * unbounded correlated subqueries or recursive metadata traversal.
+     */
+    int MAX_DOT_HOPS = 16;
+
+    /**
      * Whether the store captures row revisions at transaction start for
      * long-running optimistic transactions.
      */

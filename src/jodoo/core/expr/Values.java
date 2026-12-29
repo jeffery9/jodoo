@@ -29,8 +29,9 @@ public final class Values {
             String seg = segs[i];
             Model m = env.model(curModel);
             if (m == null) return List.of();
-            boolean pseudoId = i == 0 && "id".equals(seg);
-            FieldDef f = pseudoId ? null : m.fields.get(seg);
+            FieldDef found = m.fields.get(seg);
+            boolean pseudoId = found == null && "id".equals(seg);
+            FieldDef f = pseudoId ? null : found;
             if (f == null && !pseudoId) return List.of();
             List<Object> next = new ArrayList<>();
             for (Object o : current) {

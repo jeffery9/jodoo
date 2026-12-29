@@ -48,9 +48,14 @@ public final class Domain {
      */
     public static Compiled compile(Reader env, String model, List<Object> tokens,
                                    Principal principal) {
+        return compile(env, model, tokens, principal, 0);
+    }
+
+    private static Compiled compile(Reader env, String model, List<Object> tokens,
+                                    Principal principal, int depth) {
         Principal p = principal == null ? Principal.UNRESTRICTED : principal;
         return new Compiled(tokens == null || tokens.isEmpty()
-                ? null : parseDomain(env, model, tokens, 0, p).node());
+                ? null : parseDomain(env, model, tokens, 0, depth, p).node());
     }
 
     private static Principal principalOf(Reader env) {
@@ -101,12 +106,12 @@ public final class Domain {
      * is {@code ['&', '|', A, B, C]}; implicit AND binds outermost.
      */
     private static ResNode parseDomain(Reader env, String model, List<Object> t, int pos,
-                                       Principal principal) {
-        ResNode first = parseTerm(env, model, t, pos, 0, principal);
+                                       int depth, Principal principal) {
+        ResNode first = parseTerm(env, model, t, pos, depth, principal);
         Node node = first.node();
         int next = first.next();
         while (next < t.size()) {
-            ResNode more = parseTerm(env, model, t, next, 0, principal);
+            ResNode more = parseTerm(env, model, t, next, depth, principal);
             node = new And(node, more.node());
             next = more.next();
         }
@@ -155,11 +160,12 @@ public final class Domain {
                         "operator '" + op + "' requires a domain list: " + model + "." + field);
             boolean bypass = op.endsWith("!");
             Principal subPrincipal = bypass ? Principal.UNRESTRICTED : principal;
-            Compiled sub = compile(env, comodel, new ArrayList<>(subList), subPrincipal);
+            Compiled sub = compile(env, comodel, new ArrayList<>(subList), subPrincipal, depth + 1);
             Compiled rule = null;
             if (!bypass) {
                 List<Object> ruleDomain = subPrincipal.ruleDomain(comodel, "read");
-                if (!ruleDomain.isEmpty()) rule = compile(env, comodel, ruleDomain, subPrincipal);
+                if (!ruleDomain.isEmpty())
+                    rule = compile(env, comodel, ruleDomain, subPrincipal, depth + 1);
             }
             return new ResNode(new AnyNode(model, field, comodel, kind == NOT_ANY_SUB, sub, rule),
                     pos + 1);
@@ -185,8 +191,9 @@ public final class Domain {
                 throw new IllegalArgumentException(op + " requires a GEOMETRY field: " + model + "." + field);
             expected = jodoo.core.geo.SpatialOps.operand(expected, f.srid);
         }
+        if (field.indexOf('.') >= 0) validateDottedPath(env, model, field);
         boolean simpleLocal = f != null && !f.type.isRelational()
-                && (m.proxyOf(field) == null) && (f.compute == null || f.store);
+                && (m.proxyOf(field) == null) && (!f.isComputed() || f.store);
         return new ResNode(new Leaf(model, field, kind, op, expected, simpleLocal), pos + 1);
     }
 
@@ -195,8 +202,13 @@ public final class Domain {
         if (field == null || field.isBlank())
             throw new IllegalArgumentException(
                     "operator '" + op + "' requires a relational field path: " + model + "." + field);
+        String[] parts = field.split("\\.", -1);
+        if (parts.length > Store.MAX_DOT_HOPS)
+            throw new IllegalArgumentException(
+                    "operator '" + op + "' relation path exceeds " + Store.MAX_DOT_HOPS
+                            + " hops: " + model + "." + field);
         String current = model;
-        for (String part : field.split("\\.", -1)) {
+        for (String part : parts) {
             Model m = env.model(current);
             FieldDef f = part.isEmpty() || m == null ? null : m.fields.get(part);
             if (f == null || !f.type.isRelational() || f.comodel == null)
@@ -205,6 +217,49 @@ public final class Domain {
             current = f.comodel;
         }
         return current;
+    }
+
+    /**
+     * Validates a dotted domain path against composed metadata before evaluation.
+     * Intermediate segments must be relational fields with a known model comodel
+     * (stored, related and proxy fields are all traversable through the ORM);
+     * the final segment must name a field or the implicit {@code id} on the final
+     * model. Paths longer than {@link Store#MAX_DOT_HOPS} relation hops fail
+     * explicitly, bounding correlated subquery depth and recursive traversal.
+     */
+    private static void validateDottedPath(Reader env, String model, String field) {
+        String[] parts = field.split("\\.", -1);
+        int hops = parts.length - 1;
+        if (hops > Store.MAX_DOT_HOPS)
+            throw new IllegalArgumentException("dotted path exceeds " + Store.MAX_DOT_HOPS
+                    + " relation hops: " + model + "." + field);
+        for (String part : parts)
+            if (part == null || part.isBlank())
+                throw new IllegalArgumentException("invalid dotted path: " + model + "." + field);
+        Model current = env.model(model);
+        if (current == null) return;
+        for (int i = 0; i < parts.length; i++) {
+            String seg = parts[i];
+            boolean leaf = i == parts.length - 1;
+            FieldDef f = current.fields.get(seg);
+            if (leaf) {
+                if (f == null && !"id".equals(seg))
+                    throw new IllegalArgumentException("unknown field " + seg
+                            + " in domain path " + model + "." + field);
+                return;
+            }
+            if (f == null)
+                throw new IllegalArgumentException("unknown field " + seg
+                        + " in domain path " + model + "." + field);
+            if ("id".equals(seg) || !f.type.isRelational() || f.comodel == null)
+                throw new IllegalArgumentException("dotted path segment is not relational: "
+                        + current.name + "." + seg + " in domain path " + model + "." + field);
+            Model next = env.model(f.comodel);
+            if (next == null)
+                throw new IllegalArgumentException("unknown comodel " + f.comodel + " for "
+                        + current.name + "." + seg + " in domain path " + model + "." + field);
+            current = next;
+        }
     }
 
     /**
@@ -701,8 +756,6 @@ public final class Domain {
         return branches;
     }
 
-    private static final int MAX_DOT_HOPS = 3;
-
     private static Store.Leaf candidateLeaf(Reader env, String model,
                                             String field, String op, Object expected) {
         if ("id".equals(field)) return null;
@@ -711,7 +764,7 @@ public final class Domain {
         Model m = env.model(model);
         FieldDef f = m == null ? null : m.fields.get(field);
         boolean simpleLocal = f != null && !f.type.isRelational()
-                && (m.proxyOf(field) == null) && (f.compute == null || f.store);
+                && (m.proxyOf(field) == null) && (!f.isComputed() || f.store);
         if (!simpleLocal) return null;
         Store.Leaf scalar = scalarLeaf(field, op, expected);
         if (scalar != null) return scalar;
@@ -759,7 +812,7 @@ public final class Domain {
     private static Store.Leaf dotPathCandidate(Reader env, String model,
                                                String field, String op, Object expected) {
         String[] parts = field.split("\\.", -1);
-        if (parts.length < 2 || parts.length - 1 > MAX_DOT_HOPS) return null;
+        if (parts.length < 2 || parts.length - 1 > Store.MAX_DOT_HOPS) return null;
         for (String part : parts) if (part == null || part.isBlank()) return null;
         List<String> path = new ArrayList<>();
         List<String> comodels = new ArrayList<>();
@@ -769,7 +822,7 @@ public final class Domain {
             String hop = parts[i];
             FieldDef hf = current.fields.get(hop);
             if (hf == null || hf.type != FieldType.MANY2ONE || hf.comodel == null
-                    || (hf.compute != null && !hf.store) || current.proxyOf(hop) != null)
+                    || (hf.isComputed() && !hf.store) || current.proxyOf(hop) != null)
                 return null;
             Model next = env.model(hf.comodel);
             if (next == null) return null;
@@ -780,7 +833,7 @@ public final class Domain {
         String leafField = parts[parts.length - 1];
         FieldDef f = current.fields.get(leafField);
         if (f == null || f.type.isRelational() || "id".equals(leafField)
-                || (f.compute != null && !f.store) || current.proxyOf(leafField) != null)
+                || (f.isComputed() && !f.store) || current.proxyOf(leafField) != null)
             return null;
         Store.Leaf scalar = scalarLeaf(leafField, op, expected);
         return scalar == null ? null
@@ -795,7 +848,7 @@ public final class Domain {
      */
     public static Store.OrderBy dotPathOrder(Reader env, String model, String path, boolean desc) {
         String[] parts = path == null ? new String[0] : path.split("\\.", -1);
-        if (parts.length < 2 || parts.length - 1 > MAX_DOT_HOPS) return null;
+        if (parts.length < 2 || parts.length - 1 > Store.MAX_DOT_HOPS) return null;
         for (String part : parts) if (part == null || part.isBlank()) return null;
         List<String> hops = new ArrayList<>();
         List<String> comodels = new ArrayList<>();
@@ -805,7 +858,7 @@ public final class Domain {
             String hop = parts[i];
             FieldDef hf = current.fields.get(hop);
             if (hf == null || hf.type != FieldType.MANY2ONE || hf.comodel == null
-                    || (hf.compute != null && !hf.store) || current.proxyOf(hop) != null)
+                    || (hf.isComputed() && !hf.store) || current.proxyOf(hop) != null)
                 return null;
             Model next = env.model(hf.comodel);
             if (next == null) return null;
@@ -816,7 +869,7 @@ public final class Domain {
         String leafField = parts[parts.length - 1];
         FieldDef f = current.fields.get(leafField);
         if (f == null || f.type.isRelational() || "id".equals(leafField)
-                || (f.compute != null && !f.store) || current.proxyOf(leafField) != null)
+                || (f.isComputed() && !f.store) || current.proxyOf(leafField) != null)
             return null;
         boolean numeric = switch (f.type) {
             case INTEGER, FLOAT, MONETARY, BOOLEAN -> true;

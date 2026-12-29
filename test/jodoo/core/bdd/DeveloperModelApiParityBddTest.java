@@ -2244,6 +2244,177 @@ public class DeveloperModelApiParityBddTest {
         }
     }
 
+    private static List<Integer> seedQry003(Env env) throws Exception {
+        int acme = env.create("parity.partner", map("name", "Acme", "email", "a@x", "code", "A"));
+        int beta = env.create("parity.partner", map("name", "Beta", "email", "b@x", "code", "B"));
+        int item1 = env.create("parity.item", map("name", "I1", "partner_id", acme,
+                "line_ids", List.of(Command.create(map("name", "Line A")))));
+        int lead = env.create("parity.lead", map("partner_id", acme, "title", "L1"));
+        int prevA = 0, prevB = 0, a4 = 0, b4 = 0;
+        for (int depth = 0; depth < 5; depth++) {
+            prevA = env.create("parity.node", prevA == 0
+                    ? map("name", "A" + depth)
+                    : map("name", "A" + depth, "parent_id", prevA));
+            prevB = env.create("parity.node", prevB == 0
+                    ? map("name", "B" + depth)
+                    : map("name", "B" + depth, "parent_id", prevB));
+        }
+        a4 = prevA;
+        b4 = prevB;
+        int holder1 = env.create("x.qry_holder", map("name", "H1", "node_id", a4, "partner_id", acme));
+        int holder2 = env.create("x.qry_holder", map("name", "H2", "node_id", b4, "partner_id", beta));
+        return List.of(acme, beta, item1, lead, a4, b4, holder1, holder2);
+    }
+
+    @Test("Given models with stored many2one chains, related fields, proxy fields, one2many relations and self-referential hierarchies; when domains and orders traverse metadata-valid dotted relation paths beyond three hops and nested any domains at arbitrary depth; then metadata-valid paths evaluate identically on Memory and JDBC stores with depth-bounded explicit failures for invalid segments, cycles and excessive depth, while domains valid within the former three-hop limit keep their behavior")
+    public void qry003ArbitraryDottedPathsAndNestedDomainsAgree() throws Exception {
+        modules.install("model_api_parity");
+        mgr.addModel("x.qry_holder", List.of(
+                FieldDef.of("name", FieldType.CHAR).required(true).build(),
+                FieldDef.of("node_id", FieldType.MANY2ONE).comodel("parity.node").build(),
+                FieldDef.of("partner_id", FieldType.MANY2ONE).comodel("parity.partner").build(),
+                FieldDef.of("owner_id", FieldType.MANY2ONE).comodel("parity.partner")
+                        .related("partner_id").store(false).build()));
+        Env mem = env();
+        List<Integer> ids = seedQry003(mem);
+        int acme = ids.get(0), item1 = ids.get(2), lead = ids.get(3);
+        int a4 = ids.get(4), b4 = ids.get(5), holder1 = ids.get(6);
+
+        final String deepFour = "parent_id.parent_id.parent_id.parent_id";
+        final String deepFive = "node_id.parent_id.parent_id.parent_id.parent_id";
+        record Case(String label, String model, List<Object> domain, List<Integer> expected) {}
+        List<Case> cases = List.of(
+                new Case("legacy two-hop", "parity.item",
+                        List.of(leaf("partner_id.name", "=", "Acme")), List.of(item1)),
+                new Case("four-hop hierarchy", "parity.node",
+                        List.of(leaf(deepFour + ".name", "=", "A0")), List.of(a4)),
+                new Case("five-hop from holder", "x.qry_holder",
+                        List.of(leaf(deepFive + ".name", "=", "A0")), List.of(holder1)),
+                new Case("four-hop any", "parity.node",
+                        List.of(leaf(deepFour, "any", List.of(leaf("name", "=", "B0")))), List.of(b4)),
+                new Case("five-hop any", "x.qry_holder",
+                        List.of(leaf(deepFive, "any", List.of(leaf("name", "=", "A0")))),
+                        List.of(holder1)),
+                new Case("proxy relation path", "parity.lead",
+                        List.of(leaf("item_ids.name", "=", "I1")), List.of(lead)),
+                new Case("proxy leaf", "parity.lead", List.of(leaf("name", "=", "Acme")), List.of(lead)),
+                new Case("stored related leaf", "parity.item",
+                        List.of(leaf("partner_email", "=", "a@x")), List.of(item1)),
+                new Case("non-stored related leaf", "parity.item",
+                        List.of(leaf("partner_name", "=", "Acme")), List.of(item1)),
+                new Case("related hop traversal", "x.qry_holder",
+                        List.of(leaf("owner_id.name", "=", "Acme")), List.of(holder1)),
+                new Case("id leaf", "parity.item", List.of(leaf("partner_id.id", "=", acme)),
+                        List.of(item1)),
+                new Case("nested any dotted leaf", "parity.item",
+                        List.of(leaf("line_ids", "any",
+                                List.of(leaf("item_id.partner_id.name", "=", "Acme")))),
+                        List.of(item1)));
+
+        List<Object> memoryOut = new ArrayList<>();
+        for (Case c : cases) {
+            eq("memory " + c.label(), c.expected(), mem.search(c.model(), c.domain()));
+            eq("memory count " + c.label(), c.expected().size(),
+                    mem.searchCount(c.model(), Query.of().domain(c.domain())));
+            memoryOut.add(mem.search(c.model(), c.domain()));
+            memoryOut.add(mem.searchCount(c.model(), Query.of().domain(c.domain())));
+        }
+        List<Query> orderQueries = List.of(
+                Query.of().domain(List.of(leaf(deepFour + ".name", "in", List.of("A0", "B0"))))
+                        .order(deepFour + ".name asc"),
+                Query.of().domain(List.of(leaf(deepFour + ".name", "in", List.of("A0", "B0"))))
+                        .order(deepFour + ".name desc"),
+                Query.of().order(deepFour + ".name asc"));
+        List<Object> memoryOrders = new ArrayList<>();
+        for (Query q : orderQueries) memoryOrders.add(mem.search("parity.node", q));
+        eq("deep order asc", mem.search("parity.node", orderQueries.get(0)), List.of(a4, b4));
+        eq("deep order desc", mem.search("parity.node", orderQueries.get(1)), List.of(b4, a4));
+
+        List<Object> jdbcOut = new ArrayList<>();
+        List<Object> jdbcOrders = new ArrayList<>();
+        withJdbc("parity-qry003", jdbc -> {
+            List<Integer> jdbcIds = seedQry003(jdbc);
+            eq("deterministic seeded ids", jdbcIds, ids);
+            for (Case c : cases) {
+                eq("jdbc " + c.label(), c.expected(), jdbc.search(c.model(), c.domain()));
+                jdbcOut.add(jdbc.search(c.model(), c.domain()));
+                jdbcOut.add(jdbc.searchCount(c.model(), Query.of().domain(c.domain())));
+            }
+            for (Query q : orderQueries) jdbcOrders.add(jdbc.search("parity.node", q));
+        });
+        eq("memory and jdbc agree on every dotted path", jdbcOut, memoryOut);
+        eq("memory and jdbc agree on deep dotted ordering", jdbcOrders, memoryOrders);
+
+        String sqlUrl = FakeJdbc.url("parity-qry003-sql");
+        FakeJdbc.Database db = FakeJdbc.db(sqlUrl);
+        try (ConnectionPool pool = new ConnectionPool(sqlUrl, "", "",
+                PoolConfig.builder().minIdle(1).maxSize(2).evictionPeriodMs(0).build())) {
+            Env jdbc = Env.bootstrap(mgr.current(), new JdbcStore(pool));
+            List<Integer> jdbcIds = seedQry003(jdbc);
+            db.calls().clear();
+            eq("four-hop domain result", List.of(jdbcIds.get(4)), jdbc.search("parity.node",
+                    List.of(leaf(deepFour + ".name", "=", "A0"))));
+            List<FakeJdbc.SqlCall> domainCalls = db.calls().stream()
+                    .filter(c -> c.sql().startsWith("SELECT id FROM jodoo_record WHERE model=?"))
+                    .toList();
+            eq("one candidate query for the four-hop domain", 1, domainCalls.size());
+            isTrue("four-hop domain pushes nested EXISTS down to r4",
+                    domainCalls.get(0).sql().contains("jodoo_record r4")
+                            && domainCalls.get(0).params().contains("parity.node"));
+            db.calls().clear();
+            eq("deep dotted order result", List.of(jdbcIds.get(5), jdbcIds.get(4)),
+                    jdbc.search("parity.node", orderQueries.get(1)));
+            List<FakeJdbc.SqlCall> orderCalls = db.calls().stream()
+                    .filter(c -> c.sql().startsWith("SELECT id FROM jodoo_record WHERE model=?"))
+                    .toList();
+            eq("one candidate query for the four-hop order", 1, orderCalls.size());
+            isTrue("four-hop order pushes correlated scalar subquery down to r4",
+                    orderCalls.get(0).sql().contains(
+                            "FROM jodoo_record r1, jodoo_record r2, jodoo_record r3, jodoo_record r4"));
+        }
+
+        record Bad(String model, List<Object> domain, String messagePart) {}
+        List<Bad> bads = List.of(
+                new Bad("parity.item", List.of(leaf("ghost.name", "=", "x")), "unknown field"),
+                new Bad("parity.item", List.of(leaf("partner_id.ghost.name", "=", "x")), "unknown field"),
+                new Bad("parity.item", List.of(leaf("partner_id.name.value", "=", "x")), "not relational"),
+                new Bad("parity.item", List.of(leaf("partner_id.ghost", "=", "x")), "unknown field"),
+                new Bad("parity.item", List.of(leaf("partner_id.", "=", "x")), "invalid dotted path"),
+                new Bad("parity.item", List.of(leaf(".name", "=", "x")), "invalid dotted path"),
+                new Bad("parity.node", List.of(leaf("parent_id.".repeat(17) + "name", "=", "A0")),
+                        "exceeds"),
+                new Bad("parity.node", List.of(leaf("parent_id.".repeat(17) + "parent_id", "any",
+                        List.of(leaf("name", "=", "A0")))), "exceeds"),
+                new Bad("parity.item", List.of(leaf("name", "any", List.of(leaf("name", "=", "x")))),
+                        "relational field path"));
+        for (Bad bad : bads) {
+            Throwable error = throwsOf(IllegalArgumentException.class,
+                    () -> mem.search(bad.model(), bad.domain()));
+            isTrue(String.valueOf(error.getMessage()).contains(bad.messagePart()),
+                    "error mentions " + bad.messagePart() + " for " + bad.domain().get(0)
+                            + ": " + error.getMessage());
+            throwsOf(IllegalArgumentException.class,
+                    () -> mem.searchCount(bad.model(), Query.of().domain(bad.domain())));
+        }
+        withJdbc("parity-qry003-bad", jdbc -> {
+            for (Bad bad : bads)
+                throwsOf(IllegalArgumentException.class,
+                        () -> jdbc.search(bad.model(), bad.domain()));
+        });
+
+        List<Object> nested = List.of(leaf("name", "=", "A0"));
+        for (int i = 0; i < 130; i++) nested = List.of(leaf("parent_id", "any", nested));
+        List<Object> tooDeep = nested;
+        Throwable nesting = throwsOf(IllegalArgumentException.class,
+                () -> mem.search("parity.node", tooDeep));
+        isTrue(nesting.getMessage().contains("domain nesting too deep"), nesting.getMessage());
+
+        Throwable cyclic = throwsOf(RuntimeException.class, () -> new RegistryManager(
+                ModelClassCompiler.compile("model_api_check", List.of(CyclicRelatedModel.class))));
+        isTrue(String.valueOf(cyclic.getMessage()).toLowerCase().contains("cyclic"),
+                cyclic.getMessage());
+    }
+
     // ---- invalid declaration fixtures for compile/activation failures ----
 
     public abstract static class DupBase<T extends DupBase<T>> extends Record<T> {
