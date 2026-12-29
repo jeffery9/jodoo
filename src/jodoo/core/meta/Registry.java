@@ -231,6 +231,10 @@ public final class Registry {
                     jodoo.core.orm.Env.of(c.env).transientVacuum(c.model.name),
                     MethodKind.UNDECLARED)));
         }
+        for (Model m : models.values()) {
+            if (affected != null && !affected.contains(m.name)) continue;
+            if (m.logAccess && !m.abstractModel) addAuditFields(m);
+        }
         ensureParentStore(affected);
         expandDelegation(affected);
         resolveComputeDepends(affected);
@@ -238,6 +242,18 @@ public final class Registry {
         validate(affected);
         buildTriggersAndRank();
         buildWriteTimeTables();
+    }
+
+    /** Materializes Odoo _log_access audit fields on concrete logAccess models. */
+    private static void addAuditFields(Model m) {
+        m.fields.putIfAbsent("create_uid", FieldDef.of("create_uid", FieldType.INTEGER)
+                .label("Created by").readonly(true).build());
+        m.fields.putIfAbsent("write_uid", FieldDef.of("write_uid", FieldType.INTEGER)
+                .label("Last Updated by").readonly(true).build());
+        m.fields.putIfAbsent("create_date", FieldDef.of("create_date", FieldType.DATETIME)
+                .label("Created on").readonly(true).build());
+        m.fields.putIfAbsent("write_date", FieldDef.of("write_date", FieldType.DATETIME)
+                .label("Last Updated on").readonly(true).build());
     }
 
     /** Rejects conflicting singleton model attributes declared for the same target. */
@@ -346,7 +362,7 @@ public final class Registry {
             acc.transientMaxHours = d.transientMaxHours;
             acc.transientMaxCount = d.transientMaxCount;
             acc.parentStore = d.parentStore;
-            acc.logAccess = d.logAccess;
+            acc.logAccess = acc.logAccess || d.logAccess;
             cache.put(key, acc);
             return acc;
         } finally {
@@ -378,7 +394,7 @@ public final class Registry {
         acc.transientMaxHours = d.transientMaxHours;
         acc.transientMaxCount = d.transientMaxCount;
         acc.parentStore = d.parentStore;
-        acc.logAccess = d.logAccess;
+        acc.logAccess = acc.logAccess || d.logAccess;
         return acc;
         } finally {
             visiting.remove(key);

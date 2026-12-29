@@ -151,3 +151,8 @@ Feature: Typed Java developer model API Odoo ORM parity
     Given models declaring @depends_context computes, @ondelete guards with at_uninstall flags, @Private and @Readonly methods and invalid decorator declarations
     When computes are read under changing contexts, unlink guards run on unlink and module uninstall, and private or readonly methods are called through Java and RPC
     Then context-key changes recompute non-stored values, guards block unlink and honor at_uninstall, private methods reject RPC, readonly RPC writes fail, and invalid declarations fail before publication
+
+  Scenario: JDM-PARITY-DECL-004 opt-in log_access audit fields
+    Given models declaring _log_access true and false, including an additive extension enabling it, plus required, computed and audit-field declarations
+    When records are created, written, copied and read through Java and RPC by regular and superuser environments
+    Then enabled models expose readonly create_uid, write_uid, create_date and write_date fields, stamp acting uid and time on create and write, reject caller audit writes unless sudo or system, expose audit metadata, and leave disabled models and existing required, computed and constraint behavior unchanged

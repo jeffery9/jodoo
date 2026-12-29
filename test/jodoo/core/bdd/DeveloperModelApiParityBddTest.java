@@ -4422,6 +4422,201 @@ public class DeveloperModelApiParityBddTest {
         eq(decoded.readonlyMethods, List.of("safe"));
     }
 
+    @Test("Given models declaring _log_access true and false, including an additive extension enabling it, plus required, computed and audit-field declarations; when records are created, written, copied and read through Java and RPC by regular and superuser environments; then enabled models expose readonly create_uid, write_uid, create_date and write_date fields, stamp acting uid and time on create and write, reject caller audit writes unless sudo or system, expose audit metadata, and leave disabled models and existing required, computed and constraint behavior unchanged")
+    public void decl004LogAccessAuditFields() throws Exception {
+        modules.install("model_api_parity");
+        Env base = env();
+
+        jodoo.core.meta.Model audit = mgr.current().model("parity.audit");
+        isTrue(audit.logAccess);
+        for (String field : List.of("create_uid", "write_uid", "create_date", "write_date")) {
+            FieldDef def = audit.fields.get(field);
+            notNull(def);
+            isTrue(def.readonly);
+            isTrue(def.store);
+        }
+        eq(audit.fields.get("create_uid").type, FieldType.INTEGER);
+        eq(audit.fields.get("write_uid").type, FieldType.INTEGER);
+        eq(audit.fields.get("create_date").type, FieldType.DATETIME);
+        eq(audit.fields.get("write_date").type, FieldType.DATETIME);
+
+        jodoo.core.meta.Model plain = mgr.current().model("parity.partner");
+        isFalse(plain.logAccess);
+        isNull(plain.fields.get("create_uid"));
+        isNull(plain.fields.get("write_date"));
+        Map<String, Object> plainFields = base.fieldsGet("parity.partner", List.of());
+        isFalse(plainFields.containsKey("create_uid"));
+        isFalse(plainFields.containsKey("write_date"));
+
+        int id = base.create("parity.audit", map("name", "Alpha", "code", "C1", "amount", 5));
+        eq(base.read("parity.audit", id, "create_uid"), 1);
+        eq(base.read("parity.audit", id, "write_uid"), 1);
+        String created = String.valueOf(base.read("parity.audit", id, "create_date"));
+        String written = String.valueOf(base.read("parity.audit", id, "write_date"));
+        Instant.parse(created);
+        Instant.parse(written);
+        eq(base.read("parity.audit", id, "label"), "Alpha:5");
+        List<Map<String, Object>> meta = base.getMetadata("parity.audit", List.of(id));
+        eq(meta.get(0).get("create_uid"), 1);
+        eq(meta.get(0).get("write_uid"), 1);
+        eq(meta.get(0).get("create_date"), created);
+        eq(meta.get(0).get("write_date"), written);
+
+        int count = base.searchCount("parity.audit", Query.of());
+        Throwable missingRequired = throwsOf(IllegalArgumentException.class,
+                () -> base.create("parity.audit", map("name", "NoCode")));
+        isTrue(missingRequired.getMessage().contains("missing required field parity.audit.code"),
+                missingRequired.getMessage());
+        eq(base.searchCount("parity.audit", Query.of()), count);
+
+        Env user = new Env(mgr.current(), store, 2);
+        Throwable callerCreate = throwsOf(IllegalArgumentException.class,
+                () -> user.create("parity.audit", map("name", "Denied", "code", "C2",
+                        "create_uid", 9)));
+        isTrue(callerCreate.getMessage().contains("parity.audit.create_uid is readonly"),
+                callerCreate.getMessage());
+        eq(base.searchCount("parity.audit", Query.of()), count);
+        int userId = user.create("parity.audit", map("name", "User", "code", "C3", "amount", 2));
+        eq(base.read("parity.audit", userId, "create_uid"), 2);
+        eq(base.read("parity.audit", userId, "write_uid"), 2);
+        String userCreateDate = String.valueOf(base.read("parity.audit", userId, "create_date"));
+        Instant.parse(userCreateDate);
+
+        base.write("parity.audit", List.of(userId), map("write_date", "2020-01-01T00:00:00Z"));
+        user.write("parity.audit", List.of(userId), map("name", "User2"));
+        eq(base.read("parity.audit", userId, "name"), "User2");
+        eq(base.read("parity.audit", userId, "create_uid"), 2);
+        eq(base.read("parity.audit", userId, "write_uid"), 2);
+        eq(base.read("parity.audit", userId, "create_date"), userCreateDate);
+        String userWriteDate = String.valueOf(base.read("parity.audit", userId, "write_date"));
+        isFalse("2020-01-01T00:00:00Z".equals(userWriteDate));
+        Instant.parse(userWriteDate);
+
+        for (String field : List.of("create_uid", "write_uid", "create_date", "write_date")) {
+            Object value = field.endsWith("uid") ? 9 : "2020-01-01T00:00:00Z";
+            Throwable denied = throwsOf(IllegalArgumentException.class,
+                    () -> user.write("parity.audit", List.of(userId), map(field, value)));
+            isTrue(denied.getMessage().contains("parity.audit." + field + " is readonly"),
+                    denied.getMessage());
+        }
+        eq(base.read("parity.audit", userId, "name"), "User2");
+        eq(base.read("parity.audit", userId, "write_date"), userWriteDate);
+
+        int sysId = base.create("parity.audit", map("name", "System", "code", "C4",
+                "create_uid", 7, "create_date", "2020-01-01T00:00:00Z",
+                "write_uid", 8, "write_date", "2020-01-02T00:00:00Z"));
+        eq(base.read("parity.audit", sysId, "create_uid"), 7);
+        eq(base.read("parity.audit", sysId, "create_date"), "2020-01-01T00:00:00Z");
+        eq(base.read("parity.audit", sysId, "write_uid"), 8);
+        eq(base.read("parity.audit", sysId, "write_date"), "2020-01-02T00:00:00Z");
+        base.write("parity.audit", List.of(sysId), map("write_uid", 9,
+                "write_date", "2020-01-03T00:00:00Z"));
+        eq(base.read("parity.audit", sysId, "write_uid"), 9);
+        eq(base.read("parity.audit", sysId, "write_date"), "2020-01-03T00:00:00Z");
+        base.write("parity.audit", List.of(sysId), map("name", "System2"));
+        eq(base.read("parity.audit", sysId, "write_uid"), 1);
+        isFalse("2020-01-03T00:00:00Z".equals(base.read("parity.audit", sysId, "write_date")));
+        eq(base.read("parity.audit", sysId, "create_uid"), 7);
+        eq(base.read("parity.audit", sysId, "create_date"), "2020-01-01T00:00:00Z");
+
+        List<Integer> copied = user.copy("parity.audit", List.of(sysId), map("code", "C5"));
+        eq(copied.size(), 1);
+        int copyId = copied.get(0);
+        isTrue(copyId != sysId);
+        eq(base.read("parity.audit", copyId, "create_uid"), 2);
+        eq(base.read("parity.audit", copyId, "write_uid"), 2);
+        isFalse("2020-01-01T00:00:00Z".equals(base.read("parity.audit", copyId, "create_date")));
+        eq(base.read("parity.audit", copyId, "code"), "C5");
+        eq(base.read("parity.audit", copyId, "name"), "System2");
+
+        RpcServer allowAll = rpcServer(aclDeny(null, null, null));
+        Object rpcCreated = rpcWith(allowAll, 2, "parity.audit", "create",
+                List.of(map("name", "Rpc", "code", "C6")), Map.of());
+        int rpcId = ((Number) rpcCreated).intValue();
+        eq(base.read("parity.audit", rpcId, "create_uid"), 2);
+        eq(base.read("parity.audit", rpcId, "write_uid"), 2);
+        Throwable rpcAuditWrite = throwsOf(IllegalArgumentException.class,
+                () -> rpcWith(allowAll, 2, "parity.audit", "write",
+                        List.of(List.of(rpcId), map("write_date", "2020-01-01T00:00:00Z")),
+                        Map.of()));
+        isTrue(rpcAuditWrite.getMessage().contains("parity.audit.write_date is readonly"),
+                rpcAuditWrite.getMessage());
+        rpcWith(allowAll, 1, "parity.audit", "write",
+                List.of(List.of(rpcId), map("write_uid", 5)), Map.of());
+        eq(base.read("parity.audit", rpcId, "write_uid"), 5);
+        Map<String, Object> rpcFields = asMeta(
+                rpc(1, "parity.audit", "fields_get", List.of(), Map.of()));
+        for (String field : List.of("create_uid", "write_uid", "create_date", "write_date")) {
+            isTrue(rpcFields.containsKey(field));
+            eq(asMeta(rpcFields.get(field)).get("readonly"), true);
+        }
+
+        Map<String, Object> envFields = base.fieldsGet("parity.audit", List.of());
+        for (String field : List.of("create_uid", "write_uid", "create_date", "write_date")) {
+            isTrue(envFields.containsKey(field));
+            eq(asMeta(envFields.get(field)).get("readonly"), true);
+        }
+        Map<String, Object> schema = ModelApiSchema.schema(mgr.current(), "parity.audit");
+        eq(schema.get("log_access"), true);
+        Map<String, Object> schemaFields = asMeta(schema.get("fields"));
+        for (String field : List.of("create_uid", "write_uid", "create_date", "write_date")) {
+            isTrue(schemaFields.containsKey(field));
+            eq(asMeta(schemaFields.get(field)).get("readonly"), true);
+        }
+        Map<String, Object> introspected = asMeta(asMeta(
+                ModelIntrospector.models(mgr).get("models")).get("parity.audit"));
+        eq(introspected.get("log_access"), true);
+        eq(asMeta(asMeta(introspected.get("fields")).get("create_date")).get("readonly"), true);
+
+        ModelDef auditDef = ModelDef.define("model_api_check", "parity.audit_dyn")
+                .logAccess(true)
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .build();
+        jodoo.core.meta.Model dyn = new RegistryManager(List.of(auditDef))
+                .current().model("parity.audit_dyn");
+        isTrue(dyn.logAccess);
+        isTrue(dyn.fields.containsKey("create_uid"));
+        isTrue(dyn.fields.containsKey("write_date"));
+        ModelDef decoded = DeclarativeModelDefCodec.decode(
+                DeclarativeModelDefCodec.encode(List.of(auditDef))).get(0);
+        isTrue(decoded.logAccess);
+        jodoo.core.meta.Model decodedDyn = new RegistryManager(List.of(decoded))
+                .current().model("parity.audit_dyn");
+        isTrue(decodedDyn.fields.containsKey("create_uid"));
+        isTrue(decodedDyn.fields.containsKey("write_date"));
+        ModelDef plainDef = ModelDef.define("model_api_check", "parity.noaudit_dyn")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .build();
+        jodoo.core.meta.Model plainDyn = new RegistryManager(List.of(plainDef))
+                .current().model("parity.noaudit_dyn");
+        isFalse(plainDyn.logAccess);
+        isFalse(plainDyn.fields.containsKey("create_uid"));
+
+        ModelDef baseAudit = ModelDef.define("model_api_check", "parity.audit_base")
+                .logAccess(true)
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .build();
+        ModelDef extAudit = ModelDef.extendFor("model_api_check", "parity.audit_base")
+                .field(FieldDef.of("note", FieldType.CHAR).build())
+                .build();
+        jodoo.core.meta.Model composed = new RegistryManager(List.of(baseAudit, extAudit))
+                .current().model("parity.audit_base");
+        isTrue(composed.logAccess);
+        isTrue(composed.fields.containsKey("create_uid"));
+        isTrue(composed.fields.containsKey("note"));
+
+        eq(modules.install("model_api_parity_ext"), List.of("model_api_parity_ext"));
+        jodoo.core.meta.Model extended = mgr.current().model("parity.extendable");
+        isTrue(extended.logAccess);
+        isTrue(extended.fields.containsKey("create_uid"));
+        isTrue(extended.fields.containsKey("write_date"));
+        modules.uninstall("model_api_parity_ext");
+        jodoo.core.meta.Model reverted = mgr.current().model("parity.extendable");
+        isFalse(reverted.logAccess);
+        isFalse(reverted.fields.containsKey("create_uid"));
+        isFalse(reverted.fields.containsKey("write_date"));
+    }
+
     private static List<Integer> seedField007(Env env) throws Exception {
         List<Integer> ids = new ArrayList<>();
         ids.add(env.create("parity.searchable", map("name", "Alpha", "amount", 10,

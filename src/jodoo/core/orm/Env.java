@@ -948,6 +948,7 @@ public final class Env implements Reader, Principal, CallContext {
         Model target = requireConcrete(model);
         Map<String, Object> input = withDefaultContext(target, vals);
         checkModel(model, "create");
+        checkAuditWritable(model, target, input);
         checkFields(model, localFieldNames(target, input.keySet()), "create");
         if (enforced()) CompanyService.checkCompany(this, model, input, null);
         begin();
@@ -999,6 +1000,7 @@ public final class Env implements Reader, Principal, CallContext {
                 row.put(f.name, v);
                 applyGeometrySidecar(row, f, v);
             }
+            stampCreateAudit(target, row);
             if (target.transientModel && target.fields.containsKey("create_date")
                     && row.get("create_date") == null)
                 row.put("create_date", Instant.now().toString());
@@ -1038,6 +1040,7 @@ public final class Env implements Reader, Principal, CallContext {
         Model modelDef = requireConcrete(model);
         if (modelDef.immutable) throw new IllegalArgumentException("records are immutable: " + model);
         checkModel(model, "write");
+        checkAuditWritable(model, modelDef, vals);
         checkFields(model, localFieldNames(modelDef, vals.keySet()), "write");
         checkRecords(model, ids, "write");
         begin();
@@ -1056,6 +1059,7 @@ public final class Env implements Reader, Principal, CallContext {
                     }
                 }
             }
+            stampWriteAudit(modelDef, local, vals != null && !vals.isEmpty());
             split = new Split(local, split.delegated, split.links, split.proxyFields);
             Map<String, List<Command>> commands = extractCommands(model, local);
             split = new Split(local, split.delegated, split.links, split.proxyFields);
@@ -1489,6 +1493,44 @@ public final class Env implements Reader, Principal, CallContext {
 
     private static final Set<String> AUDIT_FIELDS =
             Set.of("create_uid", "write_uid", "create_date", "write_date");
+
+    /** Rejects caller-supplied audit fields on logAccess models; sudo/system writes stay allowed. */
+    private void checkAuditWritable(String model, Model def, Map<String, Object> vals) {
+        if (!def.logAccess || uid == SUPERUSER_ID || vals == null || vals.isEmpty()) return;
+        for (String audit : AUDIT_FIELDS)
+            if (vals.containsKey(audit))
+                throw new IllegalArgumentException(model + "." + audit + " is readonly");
+    }
+
+    /** Stamps create_uid/create_date and initial write_uid/write_date on logAccess creates. */
+    private void stampCreateAudit(Model def, Map<String, Object> row) {
+        if (!def.logAccess) return;
+        String now = Instant.now().toString();
+        if (uid == SUPERUSER_ID) {
+            row.putIfAbsent("create_uid", uid);
+            row.putIfAbsent("create_date", now);
+            row.putIfAbsent("write_uid", uid);
+            row.putIfAbsent("write_date", now);
+        } else {
+            row.put("create_uid", uid);
+            row.put("create_date", now);
+            row.put("write_uid", uid);
+            row.put("write_date", now);
+        }
+    }
+
+    /** Stamps write_uid/write_date on logAccess writes; sudo/system explicit values are kept. */
+    private void stampWriteAudit(Model def, Map<String, Object> local, boolean hasInput) {
+        if (!def.logAccess || !hasInput) return;
+        String now = Instant.now().toString();
+        if (uid == SUPERUSER_ID) {
+            local.putIfAbsent("write_uid", uid);
+            local.putIfAbsent("write_date", now);
+        } else {
+            local.put("write_uid", uid);
+            local.put("write_date", now);
+        }
+    }
 
     /**
      * Odoo copy(): duplicates each source record into a new record inside one
