@@ -714,7 +714,7 @@ public final class ModelClassCompiler {
                     "fields_get", "create_multi" -> count == 1;
             case "write", "read", "search", "search_count" -> count == 2;
             case "search_read" -> count == 3;
-            case "read_group" -> count == 4;
+            case "read_group", "formatted_read_group", "formatted_read_grouping_sets" -> count == 4;
             case "onchange" -> count == 3;
             case "name_search" -> count == 3 || count == 4;
             default -> true;
@@ -743,7 +743,7 @@ public final class ModelClassCompiler {
                 requireListParam(name, params, 1, cls);
                 requireMapParam(name, params, 2, cls);
             }
-            case "read_group" -> {
+            case "read_group", "formatted_read_group", "formatted_read_grouping_sets" -> {
                 requireListParam(name, params, 0, cls);
                 requireListParam(name, params, 1, cls);
                 requireListParam(name, params, 2, cls);
@@ -775,7 +775,8 @@ public final class ModelClassCompiler {
             case "create", "search_count" -> ret == int.class || ret == Integer.class
                     || ret == long.class || ret == Long.class || ret == Number.class;
             case "write", "unlink" -> ret == boolean.class || ret == Boolean.class;
-            case "read", "search", "search_read", "read_group", "name_get", "name_search",
+            case "read", "search", "search_read", "read_group", "formatted_read_group",
+                    "formatted_read_grouping_sets", "name_get", "name_search",
                     "name_create", "create_multi" -> List.class.isAssignableFrom(ret);
             case "copy" -> List.class.isAssignableFrom(ret) || ret == int.class
                     || ret == Integer.class || ret == long.class || ret == Long.class

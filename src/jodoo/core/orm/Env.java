@@ -2065,6 +2065,53 @@ public final class Env implements Reader, Principal, CallContext {
 
     public List<Map<String, Object>> readGroup(String model, Query query,
                                                List<String> groupBy, List<String> aggregates) {
+        return readGroupRows(model, query, groupBy, aggregates, false);
+    }
+
+    /** Odoo formatted_read_group: read_group rows with formatted date/datetime labels. */
+    public List<Map<String, Object>> formattedReadGroup(String model, Query query,
+                                                        List<String> groupBy, List<String> aggregates) {
+        return readGroupRows(model, query, groupBy, aggregates, true);
+    }
+
+    public List<Map<String, Object>> formattedReadGroup(String model, Object query,
+                                                        List<String> groupBy, List<String> aggregates) {
+        return formattedReadGroup(model, query instanceof Query q ? q : Query.of(),
+                groupBy, aggregates);
+    }
+
+    /**
+     * Odoo formatted_read_grouping_sets: one formatted read_group result per grouping set.
+     * Grouping sets run independently and preserve the requested order.
+     */
+    public List<List<Map<String, Object>>> formattedReadGroupingSets(String model, Query query,
+                                                                     List<List<String>> groupingSets,
+                                                                     List<String> aggregates) {
+        requireConcrete(model);
+        if (groupingSets == null || groupingSets.isEmpty())
+            throw new IllegalArgumentException("formatted_read_grouping_sets requires at least one grouping set");
+        List<List<String>> sets = new ArrayList<>(groupingSets.size());
+        for (List<String> set : groupingSets) {
+            if (set == null)
+                throw new IllegalArgumentException("formatted_read_grouping_sets grouping set must not be null");
+            sets.add(List.copyOf(set));
+        }
+        List<List<Map<String, Object>>> out = new ArrayList<>(sets.size());
+        for (List<String> set : sets)
+            out.add(formattedReadGroup(model, query, set, aggregates));
+        return out;
+    }
+
+    public List<List<Map<String, Object>>> formattedReadGroupingSets(String model, Object query,
+                                                                     List<List<String>> groupingSets,
+                                                                     List<String> aggregates) {
+        return formattedReadGroupingSets(model, query instanceof Query q ? q : Query.of(),
+                groupingSets, aggregates);
+    }
+
+    private List<Map<String, Object>> readGroupRows(String model, Query query,
+                                                    List<String> groupBy, List<String> aggregates,
+                                                    boolean formatted) {
         requireConcrete(model);
         checkModel(model, "read");
         Query q = scoped(query);
@@ -2074,8 +2121,9 @@ public final class Env implements Reader, Principal, CallContext {
         List<Object> eff = q.effectiveDomain(model, reg);
         state.beginBatch();
         try {
-            List<Map<String, Object>> rows =
-                    ReadGroup.execute(sudo(), model, q, eff, rule, groupBy, aggregates, this);
+            List<Map<String, Object>> rows = formatted
+                    ? ReadGroup.executeFormatted(sudo(), model, q, eff, rule, groupBy, aggregates, this)
+                    : ReadGroup.execute(sudo(), model, q, eff, rule, groupBy, aggregates, this);
             List<Map<String, Object>> out = new ArrayList<>(rows.size());
             for (Map<String, Object> row : rows)
                 out.add(jodoo.core.security.MaskingService.maskRow(this, model, row));

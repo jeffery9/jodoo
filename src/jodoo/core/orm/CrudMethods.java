@@ -44,12 +44,14 @@ public final class CrudMethods {
     /** Standard ORM methods that have an implicit base layer. */
     public static final Set<String> BASE = Set.of(
             "create", "write", "unlink", "read", "search", "search_count",
-            "search_read", "read_group", "name_get", "name_search");
+            "search_read", "read_group", "formatted_read_group",
+            "formatted_read_grouping_sets", "name_get", "name_search");
 
     /** All canonical overridable method-layer names (the original ten plus parity helpers). */
     public static final Set<String> CANONICAL = Set.of(
             "create", "write", "unlink", "read", "search", "search_count",
-            "search_read", "read_group", "name_get", "name_search",
+            "search_read", "read_group", "formatted_read_group",
+            "formatted_read_grouping_sets", "name_get", "name_search",
             "copy", "default_get", "name_create", "fields_get", "onchange",
             "create_multi");
 
@@ -73,6 +75,8 @@ public final class CrudMethods {
             case "searchCount" -> "search_count";
             case "searchRead" -> "search_read";
             case "readGroup" -> "read_group";
+            case "formattedReadGroup" -> "formatted_read_group";
+            case "formattedReadGroupingSets" -> "formatted_read_grouping_sets";
             case "nameGet" -> "name_get";
             case "nameSearch" -> "name_search";
             case "createMulti" -> "create_multi";
@@ -127,6 +131,12 @@ public final class CrudMethods {
                     args.length > 1 ? strings(args[1]) : List.of());
             case "read_group" -> env.readGroup(model, queryOf(args, 2),
                     strings(args.length > 0 ? args[0] : null),
+                    strings(args.length > 1 ? args[1] : null));
+            case "formatted_read_group" -> env.formattedReadGroup(model, queryOf(args, 2),
+                    strings(args.length > 0 ? args[0] : null),
+                    strings(args.length > 1 ? args[1] : null));
+            case "formatted_read_grouping_sets" -> env.formattedReadGroupingSets(model, queryOf(args, 2),
+                    groupingSets(args.length > 0 ? args[0] : null),
                     strings(args.length > 1 ? args[1] : null));
             case "name_get" -> env.nameGet(model, ints(args, 0));
             case "name_search" -> env.nameSearch(model,
@@ -218,6 +228,44 @@ public final class CrudMethods {
             out.add(new LinkedHashMap<>((Map<String, Object>) item));
         }
         return List.copyOf(out);
+    }
+
+    /** Validates a CRUD override result as a list of row-map lists (grouping sets). */
+    @SuppressWarnings("unchecked")
+    public static List<List<Map<String, Object>>> rowListsOf(String method, Object result) {
+        if (!(result instanceof List<?> sets))
+            throw new IllegalArgumentException(method + " must return a list of grouping set rows");
+        List<List<Map<String, Object>>> out = new ArrayList<>();
+        for (Object set : sets) {
+            if (!(set instanceof List<?> rows))
+                throw new IllegalArgumentException(method + " must return a list of grouping set rows");
+            List<Map<String, Object>> copied = new ArrayList<>();
+            for (Object item : rows) {
+                if (!(item instanceof Map<?, ?>))
+                    throw new IllegalArgumentException(method + " returned a non-map row");
+                copied.add(new LinkedHashMap<>((Map<String, Object>) item));
+            }
+            out.add(List.copyOf(copied));
+        }
+        return List.copyOf(out);
+    }
+
+    /** Parses a grouping-sets argument (a list of lists of groupby expressions). */
+    public static List<List<String>> groupingSets(Object raw) {
+        if (!(raw instanceof List<?> sets)) return List.of();
+        List<List<String>> out = new ArrayList<>();
+        for (Object set : sets) {
+            if (set == null) {
+                out.add(List.of());
+                continue;
+            }
+            if (!(set instanceof List<?> items))
+                throw new IllegalArgumentException("grouping sets must be a list of lists");
+            List<String> group = new ArrayList<>();
+            for (Object item : items) group.add(String.valueOf(item));
+            out.add(group);
+        }
+        return out;
     }
 
     private static Query queryOf(Object[] args, int domainIndex) {

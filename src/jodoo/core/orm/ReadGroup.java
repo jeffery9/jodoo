@@ -138,6 +138,21 @@ public final class ReadGroup {
                                                     List<Object> effective, List<Object> rule,
                                                     List<String> groupBy, List<String> aggregates,
                                                     Principal principal) {
+        return execute(env, model, query, effective, rule, groupBy, aggregates, principal, false);
+    }
+
+    /** Same as {@link #execute} with formatted date/datetime granularity group labels. */
+    public static List<Map<String, Object>> executeFormatted(Env env, String model, Query query,
+                                                             List<Object> effective, List<Object> rule,
+                                                             List<String> groupBy, List<String> aggregates,
+                                                             Principal principal) {
+        return execute(env, model, query, effective, rule, groupBy, aggregates, principal, true);
+    }
+
+    private static List<Map<String, Object>> execute(Env env, String model, Query query,
+                                                     List<Object> effective, List<Object> rule,
+                                                     List<String> groupBy, List<String> aggregates,
+                                                     Principal principal, boolean formatted) {
         List<String> groups = groupBy == null ? List.of() : groupBy;
         Model m = env.reg.model(model);
         List<GroupSpec> specs = new ArrayList<>();
@@ -161,7 +176,9 @@ public final class ReadGroup {
             if (pushGroups != null && pushAggs != null) {
                 List<Store.GroupRow> pushed =
                         env.store.groupCandidates(model, spec, pushGroups, pushAggs);
-                if (pushed != null) return finish(pushedRows(m, groups, aggs, pushed), query);
+                if (pushed != null)
+                    return formatRows(finish(pushedRows(m, groups, aggs, pushed), query),
+                            specs, formatted);
             }
         }
 
@@ -206,7 +223,22 @@ public final class ReadGroup {
             for (Aggregate a : aggs) row.put(a.field() + ":" + a.op(), aggregate(env, model, e.getValue(), a));
             rows.add(row);
         }
-        return finish(rows, query);
+        return formatRows(finish(rows, query), specs, formatted);
+    }
+
+    /** Replaces date/datetime granularity labels with formatted labels after ordering/paging. */
+    private static List<Map<String, Object>> formatRows(List<Map<String, Object>> rows,
+                                                        List<GroupSpec> specs, boolean formatted) {
+        if (!formatted) return rows;
+        for (Map<String, Object> row : rows) {
+            for (GroupSpec gs : specs) {
+                if (gs.granularity() == null) continue;
+                Object label = row.get(gs.key());
+                if (label != null)
+                    row.put(gs.key(), Temporal.formattedLabel(String.valueOf(label), gs.granularity()));
+            }
+        }
+        return rows;
     }
 
     private static Object groupValue(Env env, String model, int id, GroupSpec gs, GroupOptions opts) {

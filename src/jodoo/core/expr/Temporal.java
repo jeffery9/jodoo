@@ -9,8 +9,11 @@ import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.WeekFields;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -28,6 +31,10 @@ public final class Temporal {
     private static final Set<String> DATE_PROPERTIES = Set.of(
             "year_number", "quarter_number", "month_number", "iso_week_number",
             "day_of_week", "day_of_month", "day_of_year");
+    private static final DateTimeFormatter FORMATTED_DAY =
+            DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.ENGLISH);
+    private static final DateTimeFormatter FORMATTED_MONTH =
+            DateTimeFormatter.ofPattern("MMMM uuuu", Locale.ENGLISH);
 
     private Temporal() {}
 
@@ -146,6 +153,36 @@ public final class Temporal {
             case "year" -> String.format("%04d", date.getYear());
             default -> throw new IllegalArgumentException("unknown date granularity: " + granularity);
         };
+    }
+
+    /**
+     * Human-readable English label for a read_group granularity label:
+     * {@code Jan 1, 2024} (day), {@code Week 1, 2024} (ISO week of the week-start date),
+     * {@code January 2024} (month), {@code Q1 2024} (quarter) and {@code 2024} (year).
+     * Unknown or malformed labels are returned unchanged.
+     */
+    public static String formattedLabel(String label, String granularity) {
+        if (label == null || granularity == null) return label;
+        try {
+            return switch (granularity) {
+                case "day" -> FORMATTED_DAY.format(LocalDate.parse(label));
+                case "week" -> {
+                    LocalDate date = LocalDate.parse(label);
+                    yield "Week " + date.get(WeekFields.ISO.weekOfWeekBasedYear())
+                            + ", " + date.get(WeekFields.ISO.weekBasedYear());
+                }
+                case "month" -> FORMATTED_MONTH.format(YearMonth.parse(label));
+                case "quarter" -> {
+                    int marker = label.indexOf(" Q");
+                    if (marker <= 0) yield label;
+                    yield "Q" + label.substring(marker + 2) + " " + label.substring(0, marker);
+                }
+                case "year" -> label;
+                default -> label;
+            };
+        } catch (RuntimeException e) {
+            return label;
+        }
     }
 
     public static LocalDate startOfWeek(LocalDate date, int weekStart) {

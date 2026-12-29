@@ -22,6 +22,7 @@ model_classes = [
   "jodoo.addons.model_api_parity.models.ParityHolder",
   "jodoo.addons.model_api_parity.models.ParityLead",
   "jodoo.addons.model_api_parity.models.ParityCalc",
+  "jodoo.addons.model_api_parity.models.ParityGrouped",
   "jodoo.addons.model_api_parity.models.ParityFacade",
   "jodoo.addons.model_api_parity.models.ParityBatch",
   "jodoo.addons.model_api_parity.models.ParityPerItem",

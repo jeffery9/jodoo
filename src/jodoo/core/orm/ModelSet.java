@@ -1,5 +1,6 @@
 package jodoo.core.orm;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -321,6 +322,70 @@ public final class ModelSet<T extends Record<T>> {
         if (result == CrudMethods.PASSTHROUGH)
             return env.readGroup(modelName, query, cols, aggs);
         return CrudMethods.rowsOf("read_group", result);
+    }
+
+    /** Groups records with formatted date/datetime labels through the CRUD formatted_read_group chain. */
+    public List<Map<String, Object>> formattedReadGroup(List<Object> domain, List<String> groupby,
+                                                        List<String> aggregates) throws Exception {
+        if (domain == null) throw new IllegalArgumentException("domain is required");
+        return formattedReadGroup(Query.of().domain(domain), groupby, aggregates);
+    }
+
+    /** Groups records with formatted date/datetime labels through the CRUD formatted_read_group chain. */
+    public List<Map<String, Object>> formattedReadGroup(Query query, List<String> groupby,
+                                                        List<String> aggregates) throws Exception {
+        if (query == null) throw new IllegalArgumentException("query is required");
+        List<String> cols = groupby == null ? List.of() : List.copyOf(groupby);
+        List<String> aggs = aggregates == null ? List.of() : List.copyOf(aggregates);
+        Object result;
+        try {
+            result = CrudMethods.invoke(env, modelName, "formatted_read_group", List.of(),
+                    cols, aggs, query.domain, query.keywordArgs());
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(modelName + ".formatted_read_group failed", e);
+        }
+        if (result == CrudMethods.PASSTHROUGH)
+            return env.formattedReadGroup(modelName, query, cols, aggs);
+        return CrudMethods.rowsOf("formatted_read_group", result);
+    }
+
+    /** Runs formatted_read_group for each grouping set through the CRUD formatted_read_grouping_sets chain. */
+    public List<List<Map<String, Object>>> formattedReadGroupingSets(List<Object> domain,
+                                                                     List<List<String>> groupingSets,
+                                                                     List<String> aggregates) throws Exception {
+        if (domain == null) throw new IllegalArgumentException("domain is required");
+        return formattedReadGroupingSets(Query.of().domain(domain), groupingSets, aggregates);
+    }
+
+    /** Runs formatted_read_group for each grouping set through the CRUD formatted_read_grouping_sets chain. */
+    public List<List<Map<String, Object>>> formattedReadGroupingSets(Query query,
+                                                                     List<List<String>> groupingSets,
+                                                                     List<String> aggregates) throws Exception {
+        if (query == null) throw new IllegalArgumentException("query is required");
+        List<List<String>> sets = new ArrayList<>();
+        if (groupingSets != null) {
+            for (List<String> set : groupingSets) {
+                if (set == null)
+                    throw new IllegalArgumentException(
+                            "formatted_read_grouping_sets grouping set must not be null");
+                sets.add(List.copyOf(set));
+            }
+        }
+        List<String> aggs = aggregates == null ? List.of() : List.copyOf(aggregates);
+        Object result;
+        try {
+            result = CrudMethods.invoke(env, modelName, "formatted_read_grouping_sets", List.of(),
+                    sets, aggs, query.domain, query.keywordArgs());
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(modelName + ".formatted_read_grouping_sets failed", e);
+        }
+        if (result == CrudMethods.PASSTHROUGH)
+            return env.formattedReadGroupingSets(modelName, query, sets, aggs);
+        return CrudMethods.rowListsOf("formatted_read_grouping_sets", result);
     }
 
     /** Searches display names through the CRUD name_search override chain. */

@@ -95,6 +95,29 @@ public final class MethodDispatcher {
                 yield over == CrudMethods.PASSTHROUGH
                         ? env.readGroup(model, q, groupBy, aggregates) : over;
             }
+            case "formatted_read_group" -> {
+                Query q = queryOf(kw, args);
+                List<String> groupBy = kw.containsKey("groupby") ? strings(kw.get("groupby"))
+                        : (args.size() > 1 ? strings(args.get(1)) : List.of());
+                List<String> aggregates = kw.containsKey("aggregates") ? strings(kw.get("aggregates"))
+                        : (args.size() > 2 ? strings(args.get(2)) : List.of());
+                Object over = CrudMethods.invoke(env, model, method, List.of(),
+                        groupBy, aggregates, q.domain, kw);
+                yield over == CrudMethods.PASSTHROUGH
+                        ? env.formattedReadGroup(model, q, groupBy, aggregates) : over;
+            }
+            case "formatted_read_grouping_sets" -> {
+                Query q = queryOf(kw, args);
+                List<List<String>> sets = kw.containsKey("groupby")
+                        ? CrudMethods.groupingSets(kw.get("groupby"))
+                        : (args.size() > 1 ? CrudMethods.groupingSets(args.get(1)) : List.of());
+                List<String> aggregates = kw.containsKey("aggregates") ? strings(kw.get("aggregates"))
+                        : (args.size() > 2 ? strings(args.get(2)) : List.of());
+                Object over = CrudMethods.invoke(env, model, method, List.of(),
+                        sets, aggregates, q.domain, kw);
+                yield over == CrudMethods.PASSTHROUGH
+                        ? env.formattedReadGroupingSets(model, q, sets, aggregates) : over;
+            }
             case "name_get" -> {
                 List<Integer> ids = ints(args.get(0));
                 Object over = CrudMethods.invoke(env, model, method, ids, ids);

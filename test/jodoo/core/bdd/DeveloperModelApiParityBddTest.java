@@ -4,6 +4,7 @@ import java.util.Map;
 import jodoo.addons.model_api_parity.models.ParityBatch;
 import jodoo.addons.model_api_parity.models.ParityCalc;
 import jodoo.addons.model_api_parity.models.ParityFacade;
+import jodoo.addons.model_api_parity.models.ParityGrouped;
 import jodoo.addons.model_api_parity.models.ParityHolder;
 import jodoo.addons.model_api_parity.models.ParityItem;
 import jodoo.addons.model_api_parity.models.ParityLead;
@@ -2825,6 +2826,212 @@ public class DeveloperModelApiParityBddTest {
         });
     }
 
+    @Test("Given models with date and datetime records and a model overriding the formatted read group CRUD layers; when formatted_read_group and formatted_read_grouping_sets run through the typed facade, the CRUD override chain and RPC dispatch; then date and datetime granularity labels are formatted while __range, __domain, __count and aggregates match read_group on Memory and JDBC, grouping sets return one result per set, and malformed declarations or inputs fail explicitly")
+    public void qry004FormattedReadGroupAndGroupingSetsAgree() throws Exception {
+        modules.install("model_api_parity");
+        Env base = env();
+        List<Integer> ids = seedQry002(base);
+        Map<String, Object> fr = map("lang", "fr_FR");
+        Map<String, Object> en = map("lang", "en_US");
+        Map<String, Object> brussels = map("lang", "fr_FR", "tz", "Europe/Brussels");
+
+        record FormattedCase(String label, Map<String, Object> ctx, List<String> groupBy,
+                             List<String> aggregates, String order) {}
+        List<FormattedCase> cases = List.of(
+                new FormattedCase("date day", fr, List.of("date_value:day"),
+                        List.of("amount:sum"), null),
+                new FormattedCase("date month", fr, List.of("date_value:month"),
+                        List.of("amount:sum"), null),
+                new FormattedCase("date quarter", fr, List.of("date_value:quarter"),
+                        List.of("amount:sum"), null),
+                new FormattedCase("date year", fr, List.of("date_value:year"),
+                        List.of("amount:sum"), null),
+                new FormattedCase("date week en_US", en, List.of("date_value:week"),
+                        List.of("amount:sum"), null),
+                new FormattedCase("date week fr_FR", fr, List.of("date_value:week"),
+                        List.of("amount:sum"), null),
+                new FormattedCase("datetime day Brussels", brussels,
+                        List.of("datetime_value:day"), List.of("amount:sum"), null),
+                new FormattedCase("datetime month Brussels", brussels,
+                        List.of("datetime_value:month"), List.of("amount:sum"), null),
+                new FormattedCase("date month_number", fr, List.of("date_value.month_number"),
+                        List.of("amount:sum"), null),
+                new FormattedCase("date month ordered", fr, List.of("date_value:month"),
+                        List.of("amount:sum"), "date_value:month asc"));
+
+        List<List<Map<String, Object>>> memFormatted = new ArrayList<>();
+        for (FormattedCase c : cases) {
+            Env e = base.withContext(c.ctx());
+            Query q = c.order() == null ? Query.of() : Query.of().order(c.order());
+            List<Map<String, Object>> machine = e.readGroup("parity.calc", q,
+                    c.groupBy(), c.aggregates());
+            List<Map<String, Object>> formatted = e.formattedReadGroup("parity.calc", q,
+                    c.groupBy(), c.aggregates());
+            eq(c.label() + " row count", formatted.size(), machine.size());
+            for (int i = 0; i < machine.size(); i++) {
+                Map<String, Object> m = machine.get(i);
+                Map<String, Object> f = formatted.get(i);
+                eq(c.label() + " __count", f.get("__count"), m.get("__count"));
+                eq(c.label() + " __domain", f.get("__domain"), m.get("__domain"));
+                eq(c.label() + " __range", f.get("__range"), m.get("__range"));
+                eq(c.label() + " aggregate", f.get("amount:sum"), m.get("amount:sum"));
+            }
+            assertGroupDomainsReplay(e, "parity.calc", formatted);
+            memFormatted.add(formatted);
+        }
+
+        Map<String, Object> dayRow = groupRow(memFormatted.get(0), "date_value:day", "Jan 1, 2024");
+        eq(dayRow.get("__count"), 1);
+        numEq(dayRow.get("amount:sum"), 20.0);
+        eq(dayRow.get("__range"), List.of("2024-01-01", "2024-01-02"));
+        eq(groupRow(memFormatted.get(0), "date_value:day", "Dec 31, 2023").get("__count"), 1);
+        isNull(groupRow(memFormatted.get(0), "date_value:day", null).get("__range"));
+
+        Map<String, Object> jan = groupRow(memFormatted.get(1), "date_value:month", "January 2024");
+        eq(jan.get("__count"), 2);
+        numEq(jan.get("amount:sum"), 50.0);
+        eq(jan.get("__range"), List.of("2024-01-01", "2024-02-01"));
+        eq(groupRow(memFormatted.get(1), "date_value:month", "February 2024").get("__count"), 1);
+
+        Map<String, Object> q1 = groupRow(memFormatted.get(2), "date_value:quarter", "Q1 2024");
+        eq(q1.get("__count"), 4);
+        numEq(q1.get("amount:sum"), 140.0);
+        eq(q1.get("__range"), List.of("2024-01-01", "2024-04-01"));
+        eq(groupRow(memFormatted.get(2), "date_value:quarter", "Q4 2023").get("__count"), 1);
+
+        eq(groupRow(memFormatted.get(3), "date_value:year", "2024").get("__count"), 5);
+
+        Map<String, Object> weekEn = groupRow(memFormatted.get(4), "date_value:week",
+                "Week 52, 2023");
+        eq(weekEn.get("__count"), 2);
+        numEq(weekEn.get("amount:sum"), 30.0);
+        eq(weekEn.get("__range"), List.of("2023-12-31", "2024-01-07"));
+        eq(groupRow(memFormatted.get(5), "date_value:week", "Week 1, 2024").get("__count"), 1);
+
+        Map<String, Object> dtDay = groupRow(memFormatted.get(6), "datetime_value:day",
+                "Jan 1, 2024");
+        eq(dtDay.get("__count"), 2);
+        numEq(dtDay.get("amount:sum"), 30.0);
+        eq(dtDay.get("__range"),
+                List.of("2023-12-31T23:00:00Z", "2024-01-01T23:00:00Z"));
+        eq(groupRow(memFormatted.get(7), "datetime_value:month", "January 2024").get("__count"), 2);
+        eq(groupRow(memFormatted.get(7), "datetime_value:month", "January 2025").get("__count"), 2);
+
+        eq("property groups stay numeric",
+                groupRow(memFormatted.get(8), "date_value.month_number", 1).get("__count"), 3);
+        eq("ordered month labels", memFormatted.get(9).get(0).get("date_value:month"),
+                "December 2023");
+        eq("ordered month labels keep machine order", memFormatted.get(9).get(5).get("date_value:month"),
+                "January 2025");
+        isNull(memFormatted.get(9).get(6).get("date_value:month"));
+
+        List<List<String>> sets = List.of(
+                List.of("date_value:month"),
+                List.of("date_value:year"),
+                List.of("date_value:month", "name"),
+                List.of());
+        Env frEnv = base.withContext(fr);
+        List<List<Map<String, Object>>> setResults = frEnv.formattedReadGroupingSets(
+                "parity.calc", Query.of(), sets, List.of("amount:sum"));
+        eq(setResults.size(), 4);
+        for (int i = 0; i < 3; i++)
+            eq("grouping set " + i, setResults.get(i),
+                    frEnv.formattedReadGroup("parity.calc", Query.of(), sets.get(i),
+                            List.of("amount:sum")));
+        eq(setResults.get(3).size(), 1);
+        eq(setResults.get(3).get(0).get("__count"), 8);
+        numEq(setResults.get(3).get(0).get("amount:sum"), 360.0);
+        eq(setResults.get(3).get(0).get("__domain"), List.of());
+        for (List<Map<String, Object>> rows : setResults)
+            assertGroupDomainsReplay(frEnv, "parity.calc", rows);
+
+        List<Object> memSnapshot = new ArrayList<>();
+        memSnapshot.add(memFormatted);
+        memSnapshot.add(setResults);
+        List<Object> jdbcSnapshot = new ArrayList<>();
+        withJdbc("parity-qry004", jdbc -> {
+            eq("deterministic seeded ids", seedQry002(jdbc), ids);
+            List<List<Map<String, Object>>> jdbcFormatted = new ArrayList<>();
+            for (FormattedCase c : cases) {
+                Env e = jdbc.withContext(c.ctx());
+                Query q = c.order() == null ? Query.of() : Query.of().order(c.order());
+                List<Map<String, Object>> formatted = e.formattedReadGroup("parity.calc", q,
+                        c.groupBy(), c.aggregates());
+                assertGroupDomainsReplay(e, "parity.calc", formatted);
+                jdbcFormatted.add(formatted);
+            }
+            List<List<Map<String, Object>>> jdbcSets = jdbc.withContext(fr)
+                    .formattedReadGroupingSets("parity.calc", Query.of(), sets,
+                            List.of("amount:sum"));
+            jdbcSnapshot.add(jdbcFormatted);
+            jdbcSnapshot.add(jdbcSets);
+        });
+        eq("memory and jdbc agree on formatted_read_group", jdbcSnapshot, memSnapshot);
+
+        ParityGrouped.formattedCalls = 0;
+        ParityGrouped.groupingSetCalls = 0;
+        base.create("parity.grouped", map("name", "g1", "group_name", "A", "amount", 10,
+                "date_value", "2024-01-01"));
+        base.create("parity.grouped", map("name", "g2", "group_name", "B", "amount", 20,
+                "date_value", "2024-02-01"));
+        ModelSet<ParityGrouped> grouped = base.of(ParityGrouped.class);
+        List<Map<String, Object>> custom = grouped.formattedReadGroup(List.of(),
+                List.of("date_value:month"), List.of("amount:sum"));
+        eq("formatted override entered", ParityGrouped.formattedCalls, 1);
+        eq("formatted override rows", custom.size(), 2);
+        isTrue(custom.get(0).containsKey("__formatted_layer"));
+        Map<String, Object> customJan = groupRow(custom, "date_value:month", "January 2024");
+        eq(customJan.get("__count"), 1);
+        numEq(customJan.get("amount:sum"), 10.0);
+        List<List<Map<String, Object>>> customSets = grouped.formattedReadGroupingSets(List.of(),
+                List.of(List.of("date_value:month"), List.of("group_name")),
+                List.of("amount:sum"));
+        eq("grouping sets override entered", ParityGrouped.groupingSetCalls, 1);
+        eq("grouping sets override sets", customSets.size(), 2);
+        isTrue(customSets.get(0).get(0).containsKey("__sets_layer"));
+        eq(groupRow(customSets.get(1), "group_name", "A").get("__count"), 1);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> rpcRows = (List<Map<String, Object>>) rpc(1, "parity.grouped",
+                "formatted_read_group",
+                List.of(List.of(), List.of("date_value:month"), List.of("amount:sum")), Map.of());
+        eq("rpc formatted rows", rpcRows.size(), 2);
+        isTrue(rpcRows.get(0).containsKey("__formatted_layer"));
+        numEq(groupRow(rpcRows, "date_value:month", "January 2024").get("__count"), 1);
+        @SuppressWarnings("unchecked")
+        List<List<Map<String, Object>>> rpcSetRows = (List<List<Map<String, Object>>>) rpc(1,
+                "parity.grouped", "formatted_read_grouping_sets",
+                List.of(List.of(), List.of(List.of("date_value:month"), List.of("group_name")),
+                        List.of("amount:sum")), Map.of());
+        eq("rpc grouping set results", rpcSetRows.size(), 2);
+        isTrue(rpcSetRows.get(0).get(0).containsKey("__sets_layer"));
+
+        AccessControl denyRead = aclDeny("parity.grouped", "read", null);
+        Env denied = new Env(mgr.current(), store, 2).withAcl(denyRead);
+        Throwable deniedFormatted = throwsOf(AccessError.class,
+                () -> denied.formattedReadGroup("parity.grouped", Query.of(),
+                        List.of("date_value:month"), List.of("amount:sum")));
+        isTrue(deniedFormatted.getMessage().contains("not allowed to read parity.grouped"),
+                deniedFormatted.getMessage());
+        throwsOf(AccessError.class, () -> denied.formattedReadGroupingSets("parity.grouped",
+                Query.of(), List.of(List.of("date_value:month")), List.of()));
+
+        throwsOf(IllegalArgumentException.class, () -> base.formattedReadGroup("parity.calc",
+                Query.of(), List.of("date_value:decade"), List.of()));
+        throwsOf(IllegalArgumentException.class, () -> base.formattedReadGroupingSets("parity.calc",
+                Query.of(), List.of(List.of("date_value:decade")), List.of()));
+        throwsOf(IllegalArgumentException.class, () -> base.formattedReadGroupingSets("parity.calc",
+                Query.of(), List.of(), List.of()));
+        throwsOf(IllegalArgumentException.class, () -> base.formattedReadGroupingSets("parity.calc",
+                Query.of(), null, List.of()));
+        List<List<String>> nullSet = new ArrayList<>();
+        nullSet.add(null);
+        throwsOf(IllegalArgumentException.class, () -> base.formattedReadGroupingSets("parity.calc",
+                Query.of(), nullSet, List.of()));
+        assertCompileFails(BadFormattedSignatureModel.class, "invalid parameter count");
+        assertCompileFails(BadFormattedReturnModel.class, "invalid return type");
+    }
+
     // ---- invalid declaration fixtures for compile/activation failures ----
 
     public abstract static class DupBase<T extends DupBase<T>> extends Record<T> {
@@ -3113,5 +3320,26 @@ public class DeveloperModelApiParityBddTest {
     public static final String _name = "parity.bad_onchange_unknown";
         public static final Field<String> name = fields.Char();
         @Onchange({"missing"}) public void _bad() { }
+    }
+
+    public static class BadFormattedSignatureModel extends Record<BadFormattedSignatureModel> {
+        public static final String _name = "parity.bad_formatted_sig";
+        public static final Field<String> name = fields.Char();
+        public List<Map<String, Object>> formatted_read_group(List<String> groupby,
+                                                              List<String> aggregates,
+                                                              List<Object> domain) {
+            return List.of();
+        }
+    }
+
+    public static class BadFormattedReturnModel extends Record<BadFormattedReturnModel> {
+        public static final String _name = "parity.bad_formatted_ret";
+        public static final Field<String> name = fields.Char();
+        public Map<String, Object> formatted_read_group(List<String> groupby,
+                                                        List<String> aggregates,
+                                                        List<Object> domain,
+                                                        Map<String, Object> kw) {
+            return Map.of();
+        }
     }
 }
