@@ -573,22 +573,25 @@ test("FormView declares and renders its web.FormView template", () => {
     props: { dialog: true },
     readonly: false,
     formTitle: () => "New record",
-    statusbarHtml: () => "",
-    formGroupsHtml: () => runtime.markSafe('<div class="form-group"></div>'),
-    formButtonsHtml: () => runtime.markSafe('<button data-action="save">Save</button>')
+    statusbarPills: () => [],
+    formGroups: () => [{ label: "", fields: [] }],
+    fieldHtml: () => ""
   });
   assert.match(dialog, /class="panel o_form_view"/);
   assert.match(dialog, /data-action="cancel" aria-label="Close"/);
-  assert.match(dialog, /class="actions o_form_actions"><button data-action="save">Save<\/button>/);
+  assert.match(dialog, /class="actions o_form_actions"><button type="button" data-action="cancel">Discard<\/button><button type="button" class="primary" data-action="save">Save<\/button>/);
   const inline = runtime.renderTemplate("web.FormView", {
     ready: true,
     props: {},
     readonly: true,
     formTitle: () => "Acme",
-    statusbarHtml: () => runtime.markSafe('<div class="o_form_statusbar"></div>'),
-    formGroupsHtml: () => runtime.markSafe('<div class="form-group"></div>'),
-    attachmentsHtml: () => "",
-    chatterHtml: () => runtime.markSafe('<div class="o_form_chatter_slot" data-slot="chatter"></div>')
+    statusbarPills: () => [{ field: "state", code: "done", label: "Done",
+      stateClass: "", active: true }],
+    formGroups: () => [{ label: "", fields: [] }],
+    fieldHtml: () => "",
+    attachmentPanel: () => false,
+    chatterEnabledForRecord: () => true,
+    embeddedChatterComponent: () => ({ mount() {} })
   });
   assert.match(inline, /class="o_form_view o_form_readonly"/);
   assert.match(inline, /<h2>Acme<\/h2>/);

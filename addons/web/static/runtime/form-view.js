@@ -116,14 +116,6 @@
       });
     }
 
-    statusbarPillsHtml() {
-      return this.statusbarPills().map((pill) =>
-        '<button type="button" class="o_statusbar_pill' + (pill.active ? " active" : "")
-        + pill.stateClass + '" data-action="statusbar" data-field="'
-        + escapeHtml(pill.field) + '" data-value="' + escapeHtml(pill.code) + '">'
-        + escapeHtml(pill.label) + "</button>").join("");
-    }
-
     statusbarPillElements() {
       return this.statusbarPills().map((pill) => runtime.dom.create("button",
         { type: "button",
@@ -132,32 +124,14 @@
           "data-value": pill.code }, String(pill.label)));
     }
 
-    statusbarHtml(buttons) {
-      const pills = this.statusbarPillsHtml();
-      if (!pills && !buttons) return "";
-      return runtime.markSafe('<div class="o_form_statusbar"><div class="o_statusbar_status">'
-        + pills + '</div><div class="o_statusbar_buttons">' + (buttons || "")
-        + "</div></div>");
-    }
-
     formTitle() {
       const singular = String(this.model).split(".").pop().replace(/_/g, " ");
       return (this.id && (this.record.get("name") || this.record.get("display_name")))
         || ("New " + singular.charAt(0).toUpperCase() + singular.slice(1));
     }
 
-    formButtonsHtml() {
-      return runtime.markSafe((this.id
-        ? '<button type="button" data-action="delete">Delete</button>' : "")
-        + '<button type="button" data-action="cancel">Discard</button>'
-        + '<button type="button" class="primary" data-action="save">Save</button>');
-    }
-
-    formGroupsHtml() {
-      return runtime.markSafe(this.layout.groups.map((group) =>
-        '<div class="form-group o_form_group">' + (group.label
-          ? '<h4 class="group-label">' + escapeHtml(group.label) + "</h4>" : "")
-        + group.fields.map((spec) => this.fieldHtml(spec)).join("") + "</div>").join(""));
+    formGroups() {
+      return (this.layout && this.layout.groups) || [];
     }
 
     get readonly() { return !!this.props.readonly; }
@@ -240,12 +214,12 @@
         names: this.names, widget: spec.widget || "" };
       const Widget = runtime.widgets.component(meta);
       if (!Widget) {
-        return '<div class="field' + (invisible ? " is-hidden" : "") + '" data-field-wrap="'
+        return runtime.markSafe('<div class="field' + (invisible ? " is-hidden" : "") + '" data-field-wrap="'
           + escapeHtml(spec.name) + '"><label class="o_form_label">'
           + escapeHtml(label) + (required ? " *" : "") + "</label>"
           + runtime.widgets.html(spec.name, meta, this.record.get(spec.name), readonly, required,
             options)
-          + "</div>";
+          + "</div>");
       }
       this.ensureFieldComponent(spec, Widget, {
         name: spec.name, meta: meta, record: this.record,
@@ -253,8 +227,8 @@
         placeholder: spec.placeholder || null, options: options, label: label,
         names: this.names
       });
-      return '<div class="field' + (invisible ? " is-hidden" : "") + '" data-field-wrap="'
-        + escapeHtml(spec.name) + '" data-slot="field:' + escapeHtml(spec.name) + '"></div>';
+      return runtime.markSafe('<div class="field' + (invisible ? " is-hidden" : "") + '" data-field-wrap="'
+        + escapeHtml(spec.name) + '" data-slot="field:' + escapeHtml(spec.name) + '"></div>');
     }
 
     bindReactivity() {
@@ -350,19 +324,16 @@
     }
 
     /** Odoo chatter-style attachment list with safe download links and upload input. */
-    attachmentsHtml() {
-      if (!this.id || !sdk.AttachmentManager) return "";
-      const items = (this.attachments || []).map((row) => {
+    attachmentPanel() {
+      return Boolean(this.id && sdk.AttachmentManager);
+    }
+
+    attachmentLinks() {
+      if (!this.attachmentPanel()) return [];
+      return (this.attachments || []).map((row) => {
         const url = sdk.Attachment.downloadUrl(row.id);
-        if (!url) return "";
-        return '<li class="o_attachment"><a href="' + escapeHtml(url) + '" download="'
-          + escapeHtml(row.name || "attachment") + '">' + escapeHtml(row.name || "attachment")
-          + "</a></li>";
-      }).join("");
-      return runtime.markSafe('<div class="o_attachments"><h4>Attachments</h4>'
-        + '<ul class="o_attachment_list">' + items + "</ul>"
-        + '<label class="o_attachment_upload">Upload'
-        + '<input type="file" data-action="attachment-upload" class="o_hidden"/></label></div>');
+        return url ? { url: url, name: row.name || "attachment" } : null;
+      }).filter(Boolean);
     }
 
     loadAttachments() {
@@ -478,20 +449,19 @@
       });
     }
 
-    chatterMessagesHtml() {
-      return this.chatterMessageElements().map((el) => el.outerHTML).join("");
-    }
-
-    /** Uses the mail addon chatter component when registered, else legacy markup. */
-    chatterHtml() {
-      if (!this.chatterEnabledForRecord()) return "";
-      if (this.embeddedChatterComponent())
-        return runtime.markSafe('<div class="o_form_chatter_slot" data-slot="chatter"></div>');
-      return runtime.markSafe('<div class="o_chatter"><h4>Chatter</h4>'
-        + '<ul class="o_chatter_messages">' + this.chatterMessagesHtml() + "</ul>"
-        + '<div class="o_chatter_composer"><textarea data-action="chatter-body"'
-        + ' rows="2" placeholder="Log a note..."></textarea>'
-        + '<button type="button" data-action="chatter-post">Post</button></div></div>');
+    chatterMessageDescriptors() {
+      return (this.chatter || []).map((m) => {
+        const kind = m.message_type === "notification" ? "notification" : "comment";
+        return {
+          kind: kind,
+          subject: m.subject || "",
+          body: m.body || "",
+          tracked_field: m.tracked_field || "",
+          trackedText: m.tracked_field ? String(m.tracked_field) + ": "
+            + String(m.old_value == null ? "" : m.old_value) + " → "
+            + String(m.new_value == null ? "" : m.new_value) : ""
+        };
+      });
     }
 
     loadChatter() {

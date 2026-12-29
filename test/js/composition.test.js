@@ -1653,3 +1653,56 @@ test("List, kanban empty states and selection options render from QWeb partials"
   assert.equal((markup.match(/selected/g) || []).length, 1,
     "only the matching selection option may be selected");
 });
+
+test("FormView renders statusbar, buttons, groups, attachments and chatter from QWeb partials", () => {
+  const staticDir = path.join(__dirname, "../../addons/web/static");
+  const source = fs.readFileSync(path.join(staticDir, "runtime/form-view.js"), "utf8");
+  for (const method of ["statusbarPillsHtml", "statusbarHtml", "formButtonsHtml",
+    "formGroupsHtml", "attachmentsHtml", "chatterMessagesHtml", "chatterHtml"])
+    assert.equal(new RegExp(method + "\\(\\)").test(source), false,
+      "FormView must not build " + method + " in JavaScript");
+  const xml = fs.readFileSync(path.join(staticDir, "src/xml/web_views.xml"), "utf8");
+  const form = xml.slice(xml.indexOf('<t t-name="web.FormView">'),
+    xml.indexOf('<t t-name="web.ListView">'));
+  assert.equal(/t-out="(statusbar|formButtons|formGroups|attachments|chatter)Html\(\)"/.test(form),
+    false, "web.FormView must call QWeb partials instead of *Html() fragments");
+  for (const partial of ["web.FormStatusbar", "web.FormButtons", "web.FormGroup",
+    "web.FormField", "web.FormAttachments", "web.FormChatter"])
+    assert.ok(xml.includes('<t t-name="' + partial + '">'), "missing partial " + partial);
+  assert.ok(form.includes('t-call="web.FormStatusbar"')
+    && form.includes('t-call="web.FormButtons"')
+    && form.includes('t-call="web.FormGroup"')
+    && form.includes('t-call="web.FormAttachments"')
+    && form.includes('t-call="web.FormChatter"'),
+    "web.FormView must use the Form partials");
+
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const statusbar = runtime.renderTemplate("web.FormStatusbar", {
+    statusbarPills: () => [{ field: "state", code: "done", label: "<Done>",
+      stateClass: " o_state_done", active: true }]
+  });
+  assert.match(statusbar, /class="o_form_statusbar"/);
+  assert.match(statusbar, /data-action="statusbar"/);
+  assert.match(statusbar, /class="o_statusbar_pill active o_state_done"/);
+  assert.match(statusbar, /data-field="state" data-value="done"/);
+  assert.match(statusbar, /&lt;Done&gt;</);
+  const buttons = runtime.renderTemplate("web.FormButtons", { id: 7 });
+  assert.match(buttons, /data-action="delete"/);
+  assert.match(buttons, /data-action="save"/);
+  const attachments = runtime.renderTemplate("web.FormAttachments", {
+    attachmentPanel: () => true,
+    attachmentLinks: () => [{ url: "/web/content/1?download=true", name: "<spec>.pdf" }]
+  });
+  assert.match(attachments, /&lt;spec&gt;\.pdf/);
+  assert.match(attachments, /data-action="attachment-upload"/);
+  const chatter = runtime.renderTemplate("web.FormChatter", {
+    chatterEnabledForRecord: () => true,
+    embeddedChatterComponent: () => null,
+    chatterMessageDescriptors: () => [{ kind: "comment", subject: "<Subject>",
+      body: "Hello & welcome", tracked_field: null, trackedText: "" }]
+  });
+  assert.match(chatter, /&lt;Subject&gt;/);
+  assert.match(chatter, /Hello &amp; welcome/);
+  assert.match(chatter, /data-action="chatter-post"/);
+});

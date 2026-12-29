@@ -2137,10 +2137,13 @@ public class WebClientBddTest {
                 "breadcrumb navigation must return to the action");
         String form = get("/web/runtime/form-view.js", null).body();
         String formTemplate = AddonPackage.text("web", "static/src/xml/web_views.xml");
-        isTrue(formTemplate.contains("t-elif=\"props.dialog\"")
-                        && formTemplate.contains("formButtonsHtml()")
-                        && formTemplate.indexOf("formButtonsHtml()")
-                                < formTemplate.indexOf("t-else=\"\""),
+        String formViewTemplate = formTemplate.substring(
+                formTemplate.indexOf("t-name=\"web.FormView\""),
+                formTemplate.indexOf("t-name=\"web.ListView\""));
+        isTrue(formViewTemplate.contains("t-elif=\"props.dialog\"")
+                        && formViewTemplate.contains("t-call=\"web.FormButtons\"")
+                        && formViewTemplate.indexOf("t-call=\"web.FormButtons\"")
+                                < formViewTemplate.indexOf("t-else=\"\""),
                 "inline form must not duplicate control panel Save and Discard");
         String list = get("/web/runtime/list-view.js", null).body();
         isTrue(list.contains("all.indeterminate"), "select-all must expose indeterminate state");
