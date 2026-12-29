@@ -423,6 +423,82 @@ public class AgentHandoffPageDeliveryBddTest {
         assertNoSecretsInAudits(f.env(), expirePage, List.of(expiringRef));
     }
 
+    @Test("Given a valid handoff page descriptor for a bound operator; when descriptor validation is invoked with a missing required field, an extra transferable capability field, an unsupported mode, a non-positive page id and a non-RFC 3339 expires_at; then validation rejects each malformed descriptor with an error and the valid descriptor is accepted")
+    public void descriptorSchemaRejectsMalformedOrCapabilityBearingDescriptors() {
+        Map<String, Object> valid = new java.util.LinkedHashMap<>();
+        valid.put("page_id", 7);
+        valid.put("version", 1);
+        valid.put("delivery_ref", "opaque-delivery-reference-value-123456");
+        valid.put("modes", List.of("url", "embed"));
+        valid.put("expires_at", "2026-08-01T10:30:00Z");
+        valid.put("channel", "chatbox");
+        String canonical = HandoffJsonSchema.validateDescriptor(valid);
+        isTrue(canonical.contains("\"page_id\":7"), canonical);
+        isTrue(canonical.contains("\"channel\":\"chatbox\""), canonical);
+
+        Map<String, Object> missing = new java.util.LinkedHashMap<>(valid);
+        missing.remove("delivery_ref");
+        throwsOf(IllegalArgumentException.class,
+                () -> HandoffJsonSchema.validateDescriptor(missing));
+
+        Map<String, Object> capability = new java.util.LinkedHashMap<>(valid);
+        capability.put("page_token", "transferable-page-token");
+        throwsOf(IllegalArgumentException.class,
+                () -> HandoffJsonSchema.validateDescriptor(capability));
+        Map<String, Object> sessionSecret = new java.util.LinkedHashMap<>(valid);
+        sessionSecret.put("session_secret", "transferable-session-secret");
+        throwsOf(IllegalArgumentException.class,
+                () -> HandoffJsonSchema.validateDescriptor(sessionSecret));
+        Map<String, Object> exchange = new java.util.LinkedHashMap<>(valid);
+        exchange.put("exchange_code", "one-time-code");
+        throwsOf(IllegalArgumentException.class,
+                () -> HandoffJsonSchema.validateDescriptor(exchange));
+
+        Map<String, Object> badMode = new java.util.LinkedHashMap<>(valid);
+        badMode.put("modes", List.of("url", "inline"));
+        throwsOf(IllegalArgumentException.class,
+                () -> HandoffJsonSchema.validateDescriptor(badMode));
+        Map<String, Object> duplicateMode = new java.util.LinkedHashMap<>(valid);
+        duplicateMode.put("modes", List.of("url", "url"));
+        throwsOf(IllegalArgumentException.class,
+                () -> HandoffJsonSchema.validateDescriptor(duplicateMode));
+        Map<String, Object> emptyModes = new java.util.LinkedHashMap<>(valid);
+        emptyModes.put("modes", List.of());
+        throwsOf(IllegalArgumentException.class,
+                () -> HandoffJsonSchema.validateDescriptor(emptyModes));
+
+        Map<String, Object> zeroPage = new java.util.LinkedHashMap<>(valid);
+        zeroPage.put("page_id", 0);
+        throwsOf(IllegalArgumentException.class,
+                () -> HandoffJsonSchema.validateDescriptor(zeroPage));
+        Map<String, Object> zeroVersion = new java.util.LinkedHashMap<>(valid);
+        zeroVersion.put("version", 0);
+        throwsOf(IllegalArgumentException.class,
+                () -> HandoffJsonSchema.validateDescriptor(zeroVersion));
+
+        Map<String, Object> badMonth = new java.util.LinkedHashMap<>(valid);
+        badMonth.put("expires_at", "2026-13-45T99:99:99Z");
+        throwsOf(IllegalArgumentException.class,
+                () -> HandoffJsonSchema.validateDescriptor(badMonth));
+        Map<String, Object> noOffset = new java.util.LinkedHashMap<>(valid);
+        noOffset.put("expires_at", "2026-08-01T10:30:00");
+        throwsOf(IllegalArgumentException.class,
+                () -> HandoffJsonSchema.validateDescriptor(noOffset));
+        Map<String, Object> badOffset = new java.util.LinkedHashMap<>(valid);
+        badOffset.put("expires_at", "2026-08-01T10:30:00+99:99");
+        throwsOf(IllegalArgumentException.class,
+                () -> HandoffJsonSchema.validateDescriptor(badOffset));
+        Map<String, Object> notAString = new java.util.LinkedHashMap<>(valid);
+        notAString.put("expires_at", 1785570600);
+        throwsOf(IllegalArgumentException.class,
+                () -> HandoffJsonSchema.validateDescriptor(notAString));
+
+        Map<String, Object> offsetValid = new java.util.LinkedHashMap<>(valid);
+        offsetValid.put("expires_at", "2026-08-01T12:30:00+02:00");
+        isTrue(HandoffJsonSchema.validateDescriptor(offsetValid).contains("+02:00"),
+                "RFC 3339 offset is accepted");
+    }
+
     @Test("Given a delivered page whose Page Link token was issued by redemption; when the bound operator opens the page, and anonymous, token-only, forwarded, wrong-identity, wrong-token, expired-token and revoked-token callers attempt to open it, and the operator rotates or revokes the token; then only the valid token with a matching authenticated session opens the page at the delivered version, and denied attempts are audited without secrets, rotation invalidates the previous token, revocation denies access, completed pages open only as a read-only receipt, and page revocation or expiry invalidates the token and delivery references")
     public void pageLinkOpeningRequiresTokenAndMatchingAuthenticatedSession() throws Exception {
         Fixture f = setup();

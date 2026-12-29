@@ -22,3 +22,8 @@ Feature: Agent Handoff Pages: system-mediated delivery descriptors, delivery ref
     When the bound operator opens the page, and anonymous, token-only, forwarded, wrong-identity, wrong-token, expired-token and revoked-token callers attempt to open it, and the operator rotates or revokes the token
     Then only the valid token with a matching authenticated session opens the page at the delivered version
     And denied attempts are audited without secrets, rotation invalidates the previous token, revocation denies access, completed pages open only as a read-only receipt, and page revocation or expiry invalidates the token and delivery references
+
+  Scenario: Descriptor schema rejects malformed or capability-bearing descriptors and non-RFC 3339 expiry
+    Given a valid handoff page descriptor for a bound operator
+    When descriptor validation is invoked with a missing required field, an extra transferable capability field, an unsupported mode, a non-positive page id and a non-RFC 3339 expires_at
+    Then validation rejects each malformed descriptor with an error and the valid descriptor is accepted

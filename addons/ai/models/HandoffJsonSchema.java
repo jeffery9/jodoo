@@ -2,6 +2,8 @@ package jodoo.addons.ai.models;
 
 import jodoo.core.store.Json;
 
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -116,6 +118,14 @@ public final class HandoffJsonSchema {
         Object schema = parse(DESCRIPTOR_SCHEMA_JSON, "page descriptor schema");
         validateSchema(schema);
         validateValue(schema, parsed, schema instanceof Map<?, ?> m ? cast(m) : null, 0, "$");
+        if (parsed instanceof Map<?, ?> row && row.get("expires_at") instanceof String expiresAt) {
+            try {
+                OffsetDateTime.parse(expiresAt);
+            } catch (DateTimeParseException e) {
+                throw new IllegalArgumentException(
+                        "page descriptor expires_at must be an RFC 3339 date-time");
+            }
+        }
         return Json.stringify(parsed);
     }
 
