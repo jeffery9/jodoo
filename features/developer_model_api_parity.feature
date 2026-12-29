@@ -166,3 +166,13 @@ Feature: Typed Java developer model API Odoo ORM parity
     Given models with readable and group-restricted fields, read-only and read-write ACLs, custom AccessControl writability and full parity metadata
     When fields_get is called through Env, typed ModelSet, CRUD overrides and RPC with allfields, attributes and caller identities, and ModelIntrospector and ModelApiSchema are inspected
     Then unreadable fields are omitted, fields the caller cannot write report readonly true, attributes restrict each field's metadata, all model, field, constraint and capability metadata is exposed consistently, and schema shapes stay compatible
+
+  Scenario: JDM-PARITY-COMPAT-001 backward-compatible defaults and contracts
+    Given legacy models and existing public APIs that do not opt into new parity defaults
+    When models, records, methods, RPC payloads, schema and codec are exercised through existing entry points
+    Then existing defaults, payload shapes, declaration APIs and behaviors remain unchanged and new parity semantics stay additive or opt-in
+
+  Scenario: JDM-PARITY-COMPAT-002 architectural invariants audit
+    Given the JDM core and parity implementation sources and runtime
+    When dependencies, codegen, serialization, ACL paths, rollback boundaries and hostile inputs are audited
+    Then all parity behavior flows through ModelDef, FieldDef, Method, Registry, Env, Store, AccessControl and Call dispatch with no codegen, proxies, third-party dependencies, method-body serialization or side stores, failures roll back without changing Registry generations or data, and hostile inputs fail explicitly

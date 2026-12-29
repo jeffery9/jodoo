@@ -79,6 +79,8 @@ import jodoo.core.test.Before;
 import jodoo.core.test.Test;
 import jodoo.core.worker.WorkerDefs;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -5060,6 +5062,321 @@ public class DeveloperModelApiParityBddTest {
 
         assertCompileFails(BadFieldsGetArityModel.class, "invalid parameter count");
         assertCompileFails(BadFieldsGetAttrParamModel.class, "invalid parameter type");
+    }
+
+    @Test("Given legacy models and existing public APIs that do not opt into new parity defaults; when models, records, methods, RPC payloads, schema and codec are exercised through existing entry points; then existing defaults, payload shapes, declaration APIs and behaviors remain unchanged and new parity semantics stay additive or opt-in")
+    public void compat001BackwardCompatibleDefaultsAndContracts() throws Exception {
+        modules.install("model_api_parity");
+        new MetaAdmin(mgr, store, EnvRecordOps.factory(mgr, store));
+        Env base = env();
+
+        jodoo.core.meta.Model partner = mgr.current().model("parity.partner");
+        isFalse(partner.logAccess);
+        isNull(partner.fields.get("create_uid"));
+        isNull(partner.fields.get("write_date"));
+        isTrue(partner.order == null || partner.order.isEmpty(), String.valueOf(partner.order));
+        Map<String, Object> partnerIntro = asMeta(
+                asMeta(ModelIntrospector.models(mgr).get("models")).get("parity.partner"));
+        eq(partnerIntro.get("log_access"), false);
+        Map<String, Object> partnerSchema = ModelApiSchema.schema(mgr.current(), "parity.partner");
+        eq(partnerSchema.get("log_access"), false);
+
+        FieldDef nameDef = partner.fields.get("name");
+        isTrue(nameDef.required);
+        isFalse(nameDef.readonly);
+        isTrue(nameDef.store);
+        isTrue(nameDef.copy);
+        FieldDef secretDef = mgr.current().model("parity.item").fields.get("secret");
+        isFalse(secretDef.copy);
+        eq(mgr.current().model("parity.item").fields.get("tag_ids").inverse, "item_ids");
+        eq(mgr.current().model("parity.inverse").fields.get("note").inverseMethod,
+                "_inverse_note");
+
+        Map<String, Object> itemFields = base.fieldsGet("parity.item",
+                List.of("name", "partner_name"));
+        eq(itemFields.keySet(), Set.of("name", "partner_name"));
+        for (String fname : itemFields.keySet()) {
+            Map<String, Object> meta = asMeta(itemFields.get(fname));
+            eq(meta.get("searchable"), true);
+            eq(meta.get("sortable"), true);
+            eq(meta.get("groupable"), true);
+        }
+        Map<String, Object> nameFieldMeta = asMeta(itemFields.get("name"));
+        eq(nameFieldMeta.get("string"), "Item Name");
+        eq(nameFieldMeta.get("help"), "Display name for the parity item");
+        eq(nameFieldMeta.get("index"), true);
+
+        ModelDef legacy = ModelDef.define("compat", "w.compat_legacy")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .field(FieldDef.of("qty", FieldType.INTEGER).defaultValue(3).build())
+                .build();
+        isFalse(legacy.logAccess);
+        isNull(legacy.order);
+        eq(legacy.parentName, "parent_id");
+        eq(legacy.transientMaxHours, 0);
+        eq(legacy.sqlConstraints.size(), 0);
+        RegistryManager legacyMgr = RegistryPresets.withResModels(List.of(legacy));
+        MemoryStore legacyStore = new MemoryStore();
+        Env legacyEnv = Env.bootstrap(legacyMgr.current(), legacyStore);
+        int a = legacyEnv.create("w.compat_legacy", map("name", "A"));
+        int b = legacyEnv.create("w.compat_legacy", map("name", "B"));
+        eq(legacyEnv.search("w.compat_legacy", List.of()), List.of(a, b));
+        eq(legacyEnv.read("w.compat_legacy", a, "qty"), 3);
+        eq(legacyEnv.defaultGet("w.compat_legacy", List.of("name", "qty")).get("qty"), 3);
+        List<Object> created = legacyEnv.nameCreate("w.compat_legacy", "C");
+        eq(created.get(1), "C");
+        List<Map<String, Object>> rows = legacyEnv.searchRead("w.compat_legacy",
+                List.of(), List.of("name"));
+        eq(rows.size(), 3);
+        isTrue(rows.get(0).containsKey("id"));
+        isTrue(rows.get(0).containsKey("name"));
+        List<Map<String, Object>> named = legacyEnv.nameSearch("w.compat_legacy", "A",
+                List.of(), 10);
+        isFalse(named.isEmpty());
+        isTrue(named.get(0).containsKey("id"));
+        eq(named.get(0).get("name"), "A");
+        List<Integer> copied = legacyEnv.copy("w.compat_legacy", List.of(a), Map.of());
+        eq(copied.size(), 1);
+        eq(legacyEnv.read("w.compat_legacy", copied.get(0), "name"), "A");
+
+        Map<String, Object> fields = legacyEnv.fieldsGet("w.compat_legacy", List.of("name"));
+        eq(fields.keySet(), Set.of("name"));
+        Map<String, Object> legacyMeta = asMeta(fields.get("name"));
+        eq(legacyMeta.get("name"), "name");
+        eq(legacyMeta.get("type"), "char");
+        eq(legacyMeta.get("required"), false);
+        eq(legacyMeta.get("readonly"), false);
+        eq(legacyMeta.get("store"), true);
+        isTrue(legacyMeta.containsKey("string"));
+
+        RpcServer srv = new RpcServer(legacyMgr, legacyStore,
+                new ModuleManager(legacyMgr, legacyStore), true, true, true, null, null, null);
+        Object rpcFields = rpcWith(srv, 1, "w.compat_legacy", "fields_get",
+                List.of(List.of("name")), Map.of());
+        eq(asMeta(rpcFields).keySet(), Set.of("name"));
+        Object rpcRows = rpcWith(srv, 1, "w.compat_legacy", "search_read",
+                List.of(List.of()), Map.of("fields", List.of("name")));
+        isTrue(rpcRows instanceof List<?>);
+        eq(((List<?>) rpcRows).size(), 4);
+        Object rpcDefault = rpcWith(srv, 1, "w.compat_legacy", "default_get",
+                List.of(List.of("qty")), Map.of());
+        eq(asMeta(rpcDefault).get("qty"), 3);
+        Object rpcNames = rpcWith(srv, 1, "w.compat_legacy", "name_search",
+                List.of("A"), Map.of());
+        isTrue(rpcNames instanceof List<?>);
+        Object rpcNameGet = rpcWith(srv, 1, "w.compat_legacy", "name_get",
+                List.of(List.of(a)), Map.of());
+        eq(((List<?>) rpcNameGet).size(), 1);
+        Object rpcGroup = rpcWith(srv, 1, "w.compat_legacy", "read_group",
+                List.of(List.of(), List.of(), List.of("qty:sum")), Map.of());
+        isTrue(rpcGroup instanceof List<?>);
+        Object rpcCopy = rpcWith(srv, 1, "w.compat_legacy", "copy",
+                List.of(List.of(a)), Map.of());
+        isTrue(rpcCopy instanceof List<?>);
+        eq(((List<?>) rpcCopy).size(), 1);
+
+        String legacyJson = "[{\"module\":\"compat\",\"name\":\"w.compat_codec\","
+                + "\"fields\":[{\"name\":\"title\",\"type\":\"char\","
+                + "\"required\":true}]}]";
+        List<ModelDef> decoded = DeclarativeModelDefCodec.decode(legacyJson);
+        eq(decoded.size(), 1);
+        eq(decoded.get(0).name, "w.compat_codec");
+        eq(decoded.get(0).fields.get(0).name, "title");
+        isTrue(decoded.get(0).fields.get(0).required);
+        String roundTrip = DeclarativeModelDefCodec.encode(decoded);
+        eq(DeclarativeModelDefCodec.decode(roundTrip).get(0).fields.get(0).name, "title");
+    }
+
+    @Test("Given the JDM core and parity implementation sources and runtime; when dependencies, codegen, serialization, ACL paths, rollback boundaries and hostile inputs are audited; then all parity behavior flows through ModelDef, FieldDef, Method, Registry, Env, Store, AccessControl and Call dispatch with no codegen, proxies, third-party dependencies, method-body serialization or side stores, failures roll back without changing Registry generations or data, and hostile inputs fail explicitly")
+    public void compat002ArchitecturalInvariantsAudit() throws Exception {
+        modules.install("model_api_parity");
+        new MetaAdmin(mgr, store, EnvRecordOps.factory(mgr, store));
+        Env base = env();
+
+        List<Path> coreSources;
+        try (var stream = Files.walk(Path.of("src/jodoo/core"))) {
+            coreSources = stream.filter(p -> p.toString().endsWith(".java")).toList();
+        }
+        isFalse(coreSources.isEmpty());
+        for (Path file : coreSources) {
+            for (String line : Files.readAllLines(file)) {
+                String trimmed = line.trim();
+                if (!trimmed.startsWith("import ")) continue;
+                String target = trimmed.substring("import ".length()).replace("static ", "");
+                isTrue(target.startsWith("java.") || target.startsWith("javax.")
+                                || target.startsWith("org.w3c.") || target.startsWith("org.xml.")
+                                || target.startsWith("com.sun.") || target.startsWith("jodoo."),
+                        file + " has a non-JDK import: " + trimmed);
+            }
+        }
+        List<String> parityFiles = List.of(
+                "src/jodoo/core/model/ModelApiSchema.java",
+                "src/jodoo/core/model/Field.java", "src/jodoo/core/model/fields.java",
+                "src/jodoo/core/meta/ModelDef.java", "src/jodoo/core/meta/FieldDef.java",
+                "src/jodoo/core/meta/Model.java", "src/jodoo/core/meta/Registry.java",
+                "src/jodoo/core/meta/ModelIntrospector.java",
+                "src/jodoo/core/meta/DeclarativeModelDefCodec.java",
+                "src/jodoo/core/meta/Method.java", "src/jodoo/core/meta/Call.java",
+                "src/jodoo/core/orm/Env.java", "src/jodoo/core/orm/ModelSet.java",
+                "src/jodoo/core/orm/Record.java", "src/jodoo/core/orm/RecordAdapters.java",
+                "src/jodoo/core/orm/CrudMethods.java", "src/jodoo/core/orm/AccessControl.java",
+                "src/jodoo/core/orm/OnchangeService.java",
+                "src/jodoo/core/module/ModelClassCompiler.java",
+                "src/jodoo/core/ir/AclService.java",
+                "src/jodoo/core/web/MethodDispatcher.java",
+                "src/jodoo/core/agent/AgentRoleService.java");
+        for (String path : parityFiles) {
+            Path file = Path.of(path);
+            isTrue(Files.exists(file), "missing parity source " + path);
+            String source = Files.readString(file);
+            for (String forbidden : List.of("javax.tools", "JavaCompiler",
+                    "java.lang.reflect.Proxy", "InvocationHandler", "javax.script",
+                    "ScriptEngine", "org.objectweb"))
+                isFalse(source.contains(forbidden), path + " must not contain " + forbidden);
+            for (String line : source.split("\\R")) {
+                String trimmed = line.trim();
+                if (!trimmed.startsWith("import ")) continue;
+                String target = trimmed.substring("import ".length()).replace("static ", "");
+                isTrue(target.startsWith("java.") || target.startsWith("jodoo."),
+                        path + " has a non-JDK/non-core import: " + trimmed);
+            }
+        }
+        assertPackageImports(Path.of("src/jodoo/core/store"), Set.of());
+        assertPackageImports(Path.of("src/jodoo/core/config"), Set.of());
+        assertPackageImports(Path.of("src/jodoo/core/meta"), Set.of("store"));
+        assertPackageImports(Path.of("src/jodoo/core/model"), Set.of("meta", "store"));
+        assertPackageImports(Path.of("src/jodoo/core/expr"), Set.of("meta", "store"));
+        isFalse(Files.readString(Path.of("src/jodoo/core/orm/Env.java"))
+                .contains("import jodoo.core.ir."), "Env must not import ir");
+        isTrue(Files.readString(Path.of("src/jodoo/core/ir/AclService.java"))
+                .contains("implements AccessControl"),
+                "AclService must implement AccessControl");
+
+        long generation = mgr.current().generation;
+        Map<String, Integer> countsBefore = new LinkedHashMap<>();
+        for (String model : mgr.current().models.keySet())
+            countsBefore.put(model, store.ids(model).size());
+        notNull(ModelIntrospector.models(mgr));
+        notNull(ModelApiSchema.schema(mgr.current(), "parity.facade"));
+        notNull(base.fieldsGet("parity.facade", List.of()));
+        eq(mgr.current().generation, generation);
+        eq(mgr.current().models.keySet(), countsBefore.keySet());
+        for (Map.Entry<String, Integer> e : countsBefore.entrySet())
+            eq(e.getKey() + " rows", store.ids(e.getKey()).size(), e.getValue());
+
+        ModelDef withMethod = ModelDef.define("compat", "w.compat_codec_methods")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .method("_compute_name", (c, a) -> "computed-value-marker",
+                        MethodKind.RECORD)
+                .build();
+        Map<String, Object> encoded = DeclarativeModelDefCodec.encode(withMethod);
+        isFalse(encoded.containsKey("methods"));
+        isFalse(Json.stringify(encoded).contains("computed-value-marker"));
+        ModelDef decoded = DeclarativeModelDefCodec.decode(encoded);
+        eq(decoded.name, "w.compat_codec_methods");
+        eq(decoded.methods.size(), 0);
+
+        int company = BddSupport.resCompany(base, "Compat Co",
+                BddSupport.resCurrency(base, "USD", "$"));
+        int readerGroup = BddSupport.resGroup(base, "Compat Reader", null);
+        int writerGroup = BddSupport.resGroup(base, "Compat Writer", null);
+        BddSupport.resUser(base, "compat_admin", "Admin", company, List.of());
+        int reader = BddSupport.resUser(base, "compat_reader", "Reader", company,
+                List.of(readerGroup));
+        int writer = BddSupport.resUser(base, "compat_writer", "Writer", company,
+                List.of(writerGroup));
+        int modelId = BddSupport.modelId(base, "parity.facade");
+        base.create(AclDefs.IR_MODEL_ACCESS, map("name", "compat reader read",
+                "model_id", modelId, "group_id", readerGroup, "perm_read", true,
+                "perm_write", false, "perm_create", false, "perm_unlink", false,
+                "active", true));
+        base.create(AclDefs.IR_MODEL_ACCESS, map("name", "compat writer all",
+                "model_id", modelId, "group_id", writerGroup, "perm_read", true,
+                "perm_write", true, "perm_create", true, "perm_unlink", true,
+                "active", true));
+        int facadeId = base.create("parity.facade", map("name", "Compat", "tag", "t"));
+        AclService acl = new AclService();
+        Env readerEnv = new Env(mgr.current(), store, reader, acl);
+        Env writerEnv = new Env(mgr.current(), store, writer, acl);
+        eq(readerEnv.read("parity.facade", facadeId, "name"), "Compat");
+        throwsOf(AccessError.class, () -> readerEnv.write("parity.facade",
+                List.of(facadeId), map("name", "No")));
+        throwsOf(AccessError.class, () -> readerEnv.create("parity.facade",
+                map("name", "No")));
+        throwsOf(AccessError.class, () -> readerEnv.unlink("parity.facade",
+                List.of(facadeId)));
+        throwsOf(AccessError.class, () -> readerEnv.read("parity.facade", facadeId,
+                "secret"));
+        Map<String, Object> readerDefaults = readerEnv.of(ParityFacade.class).defaultGet();
+        isFalse(readerDefaults.containsKey("secret"));
+        List<Map<String, Object>> readerRows = readerEnv.searchRead("parity.facade",
+                List.of(), List.of("name"));
+        eq(readerRows.size(), 1);
+        eq(base.read("parity.facade", facadeId, "name"), "Compat");
+        writerEnv.write("parity.facade", List.of(facadeId), map("name", "Updated"));
+        eq(base.read("parity.facade", facadeId, "name"), "Updated");
+        readerEnv.sudo().write("parity.facade", List.of(facadeId), map("name", "Sudo"));
+        eq(base.read("parity.facade", facadeId, "name"), "Sudo");
+
+        long genBefore = mgr.current().generation;
+        int u1 = base.create("parity.unique", map("name", "One", "code", "C1"));
+        int uniqueCount = base.searchCount("parity.unique", Query.of());
+        throwsOf(IllegalArgumentException.class, () -> base.create("parity.unique",
+                map("name", "Dup", "code", "C1")));
+        eq(base.searchCount("parity.unique", Query.of()), uniqueCount);
+        throwsOf(IllegalArgumentException.class, () -> base.createMulti("parity.unique",
+                List.of(map("name", "Batch1", "code", "C2"),
+                        map("name", "Batch2", "code", "C1"))));
+        eq(base.searchCount("parity.unique", Query.of()), uniqueCount);
+        eq(base.read("parity.unique", u1, "name"), "One");
+        int invId = base.create("parity.inverse", map("name", "start"));
+        throwsOf(IllegalStateException.class, () -> base.write("parity.inverse",
+                List.of(invId), map("note", "fail")));
+        eq(base.read("parity.inverse", invId, "name"), "start");
+        assertCompileFails(BadFieldsGetArityModel.class, "invalid parameter count");
+        eq(mgr.current().generation, genBefore);
+
+        List<Runnable> hostile = List.of(
+                () -> base.fieldsGet(null, List.of()),
+                () -> base.fieldsGet("missing.model", List.of()),
+                () -> ModelApiSchema.schema(mgr.current(), "missing.model"),
+                () -> base.search("parity.item",
+                        List.of(List.of("partner_id.ghost.name", "=", "x"))),
+                () -> base.search("parity.facade",
+                        List.of(List.of("name", "bogus_op", "x"))),
+                () -> DeclarativeModelDefCodec.decode("not-json"));
+        for (int i = 0; i < hostile.size(); i++) {
+            Throwable err = null;
+            try {
+                hostile.get(i).run();
+            } catch (Throwable t) {
+                err = t;
+            }
+            isTrue(err != null, "hostile input #" + i + " did not throw");
+            isTrue(err instanceof IllegalArgumentException
+                            || err instanceof IllegalStateException,
+                    "hostile input #" + i + " must fail explicitly, got " + err);
+        }
+    }
+
+    private static void assertPackageImports(Path dir, Set<String> allowed) throws Exception {
+        String pkg = dir.getFileName().toString();
+        try (var stream = Files.walk(dir)) {
+            for (Path file : stream.filter(p -> p.toString().endsWith(".java")).toList()) {
+                for (String line : Files.readAllLines(file)) {
+                    String trimmed = line.trim();
+                    if (!trimmed.startsWith("import ")) continue;
+                    String target = trimmed.substring("import ".length()).replace("static ", "");
+                    if (!target.startsWith("jodoo.core.")) continue;
+                    String rest = target.substring("jodoo.core.".length());
+                    int dot = rest.indexOf('.');
+                    String importedPkg = dot < 0 ? rest : rest.substring(0, dot);
+                    if (importedPkg.equals(pkg)) continue;
+                    isTrue(allowed.contains(importedPkg),
+                            file + " imports forbidden package " + importedPkg);
+                }
+            }
+        }
     }
 
     private static List<Integer> seedField007(Env env) throws Exception {
