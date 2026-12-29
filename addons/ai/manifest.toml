@@ -12,13 +12,13 @@ sequence = 250
 auto_install = false
 depends = ["base", "web"]
 data = ["views/ai_views.xml"]
-code = ["jodoo.addons.ai.models.AiModels"]
+code = ["jodoo.addons.ai.models.AiModels", "jodoo.addons.ai.models.AiHandoffModels"]
 [assets]
 "web.assets_backend" = [
     "static/src/css/ai_console.css",
     "static/src/js/ai_console.js",
 ]
 [tests]
-java = ["tests/java/jodoo/addons/ai/AgentSkillBddTest.java", "tests/java/jodoo/addons/ai/AiConsoleBddTest.java", "tests/java/jodoo/addons/ai/AiAgentManagementBddTest.java", "tests/java/jodoo/addons/ai/AiProviderManagementBddTest.java"]
+java = ["tests/java/jodoo/addons/ai/AgentSkillBddTest.java", "tests/java/jodoo/addons/ai/AiConsoleBddTest.java", "tests/java/jodoo/addons/ai/AiAgentManagementBddTest.java", "tests/java/jodoo/addons/ai/AiProviderManagementBddTest.java", "tests/java/jodoo/addons/ai/AgentHandoffPageBddTest.java"]
 js = ["tests/js/ai_console.test.js"]
-features = ["tests/features/agent_skills.feature", "tests/features/ai_console.feature", "tests/features/ai_agent_management.feature", "tests/features/ai_provider_management.feature"]
+features = ["tests/features/agent_skills.feature", "tests/features/ai_console.feature", "tests/features/ai_agent_management.feature", "tests/features/ai_provider_management.feature", "tests/features/agent_handoff_page.feature"]
