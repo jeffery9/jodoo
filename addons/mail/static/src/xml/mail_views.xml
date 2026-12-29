@@ -84,4 +84,115 @@
       </div>
     </article>
   </t>
+
+  <t t-name="mail.Discuss">
+    <div class="o_mail_discuss">
+      <header class="o_mail_discuss_header">
+        <div>
+          <h2>Discuss</h2>
+          <p>Channels, direct chats and message history.</p>
+        </div>
+        <div class="o_mail_discuss_actions">
+          <button type="button" data-action="toggle-create">New channel</button>
+          <button type="button" data-action="refresh">Refresh</button>
+        </div>
+      </header>
+      <div t-if="state.error" class="o_mail_error" role="alert" t-esc="state.error"></div>
+      <t t-if="state.showCreate" t-call="mail.DiscussCreateForm"></t>
+      <div class="o_mail_discuss_layout">
+        <aside class="o_mail_discuss_channels" aria-label="Channels">
+          <div class="o_mail_section_head">
+            <h3>Channels</h3>
+            <span class="o_mail_count" t-esc="channelCount()"></span>
+          </div>
+          <t t-call="mail.DiscussChannels"></t>
+        </aside>
+        <section class="o_mail_discuss_stream" aria-label="Conversation">
+          <div t-if="activeChannel()" class="o_mail_discuss_channel_head">
+            <h3 t-esc="channelName(activeChannel())"></h3>
+            <span class="o_mail_discuss_channel_type" t-esc="channelTypeLabel(activeChannel())"></span>
+            <p t-if="activeChannelDescription()" t-esc="activeChannelDescription()"></p>
+          </div>
+          <t t-call="mail.DiscussMessages"></t>
+          <t t-if="activeChannel()" t-call="mail.DiscussComposer"></t>
+        </section>
+      </div>
+    </div>
+  </t>
+
+  <t t-name="mail.DiscussCreateForm">
+    <section class="o_mail_channel_create">
+      <h3>New channel</h3>
+      <div class="o_mail_channel_create_grid">
+        <label>Name<input name="channel-name" type="text"/></label>
+        <label>Type<select name="channel-type">
+          <t t-foreach="createOptions()" t-as="option">
+            <option t-att-value="option.key" t-esc="option.label"></option>
+          </t>
+        </select></label>
+        <label>Description<input name="channel-description" type="text"/></label>
+      </div>
+      <div class="o_mail_composer_actions">
+        <button type="button" class="btn-primary" data-action="create-channel" t-att-disabled="'disabled' if state.creating else None">Create</button>
+        <button type="button" data-action="cancel-create">Cancel</button>
+      </div>
+      <div t-if="state.createError" class="o_mail_error" role="alert" t-esc="state.createError"></div>
+    </section>
+  </t>
+
+  <t t-name="mail.DiscussChannels">
+    <div t-if="channelMode() == 'loading'" class="o_mail_loading">Loading channels...</div>
+    <div t-elif="channelMode() == 'empty'" class="o_mail_empty">No channels yet. Create the first channel.</div>
+    <div t-else="" class="o_mail_channel_list">
+      <t t-foreach="channelCards()" t-as="card">
+        <t t-call="mail.DiscussChannel">
+          <t t-set="card" t-value="card"/>
+        </t>
+      </t>
+    </div>
+  </t>
+
+  <t t-name="mail.DiscussChannel">
+    <button type="button" t-att-class="card.cls" data-action="select-channel" t-att-data-id="card.id">
+      <span class="o_mail_channel_head">
+        <span class="o_mail_channel_name" t-esc="card.name"></span>
+        <span class="o_mail_channel_type" t-esc="card.typeLabel"></span>
+      </span>
+      <span t-if="card.description" class="o_mail_channel_desc" t-esc="card.description"></span>
+    </button>
+  </t>
+
+  <t t-name="mail.DiscussMessages">
+    <div t-if="messageMode() == 'select'" class="o_mail_empty">Select or create a channel to start discussing.</div>
+    <div t-elif="messageMode() == 'loading'" class="o_mail_loading">Loading messages...</div>
+    <div t-elif="messageMode() == 'empty'" class="o_mail_empty">No messages in this channel yet.</div>
+    <div t-else="" class="o_mail_discuss_messages">
+      <t t-foreach="messageCards()" t-as="message">
+        <t t-call="mail.DiscussMessage">
+          <t t-set="message" t-value="message"/>
+        </t>
+      </t>
+    </div>
+  </t>
+
+  <t t-name="mail.DiscussMessage">
+    <article t-att-class="'o_mail_discuss_message o_mail_discuss_' + message.kind">
+      <header class="o_mail_discuss_message_head">
+        <span class="o_mail_discuss_author" t-esc="message.author"></span>
+        <span class="o_mail_discuss_type" t-esc="message.typeLabel"></span>
+      </header>
+      <strong t-if="message.subject" t-esc="message.subject"></strong>
+      <div t-if="message.body" class="o_mail_discuss_body" t-esc="message.body"></div>
+    </article>
+  </t>
+
+  <t t-name="mail.DiscussComposer">
+    <div class="o_mail_discuss_composer">
+      <textarea data-action="discuss-body" rows="2" placeholder="Write a message..."></textarea>
+      <div class="o_mail_composer_actions">
+        <button type="button" class="btn-primary" data-action="discuss-send" t-att-disabled="'disabled' if state.composing else None" t-esc="'Posting...' if state.composing else 'Send'"></button>
+      </div>
+      <div t-if="state.composerError" class="o_mail_error" role="alert" t-esc="state.composerError"></div>
+    </div>
+  </t>
 </templates>

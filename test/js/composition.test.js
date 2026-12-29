@@ -1502,21 +1502,34 @@ test("Component routes effect and event failures to onError", async () => {
   }
 });
 
-test("MailActivities renders from its QWeb template without JS-built structural markup", () => {
+test("MailActivities and MailDiscuss render from QWeb templates without JS-built structural markup", () => {
   const source = fs.readFileSync(
     path.join(__dirname, "../../addons/mail/static/src/js/mail_components.js"), "utf8");
-  const start = source.indexOf("class MailActivities extends MailComponent");
-  const end = source.indexOf("class MailDiscuss extends MailComponent");
-  assert.ok(start > 0 && end > start, "MailActivities section must exist");
-  const section = source.slice(start, end);
-  assert.match(section, /static get template\(\) \{ return "mail\.Activities"; \}/);
-  assert.equal(/html\(\)\s*\{/.test(section), false,
-    "MailActivities must not override html()");
-  assert.equal(/escapeHtml\(/.test(section), false,
-    "MailActivities must not build structural markup or escaping in JavaScript");
+  const sections = [
+    ["MailActivities", "class MailActivities extends MailComponent",
+      "class MailDiscuss extends MailComponent", "mail.Activities",
+      ["mail.Activities", "mail.ActivityScheduleForm", "mail.ActivityList",
+        "mail.ActivityCard"]],
+    ["MailDiscuss", "class MailDiscuss extends MailComponent",
+      "class MailActivityBoard extends runtime.KanbanView", "mail.Discuss",
+      ["mail.Discuss", "mail.DiscussCreateForm", "mail.DiscussChannels",
+        "mail.DiscussChannel", "mail.DiscussMessages", "mail.DiscussMessage",
+        "mail.DiscussComposer"]]
+  ];
   const xml = fs.readFileSync(
     path.join(__dirname, "../../addons/mail/static/src/xml/mail_views.xml"), "utf8");
-  for (const name of ["mail.Activities", "mail.ActivityScheduleForm",
-    "mail.ActivityList", "mail.ActivityCard"])
-    assert.ok(xml.includes('t-name="' + name + '"'), "missing template " + name);
+  for (const [label, from, to, templateName, templates] of sections) {
+    const start = source.indexOf(from);
+    const end = source.indexOf(to);
+    assert.ok(start > 0 && end > start, label + " section must exist");
+    const section = source.slice(start, end);
+    assert.ok(section.includes('static get template() { return "' + templateName + '"; }'),
+      label + " must declare its template");
+    assert.equal(/html\(\)\s*\{/.test(section), false,
+      label + " must not override html()");
+    assert.equal(/escapeHtml\(/.test(section), false,
+      label + " must not build structural markup or escaping in JavaScript");
+    for (const name of templates)
+      assert.ok(xml.includes('t-name="' + name + '"'), "missing template " + name);
+  }
 });

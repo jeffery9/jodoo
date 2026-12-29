@@ -980,6 +980,7 @@
    * stream posting through mail.channel.message_post (mail.thread mixin).
    */
   class MailDiscuss extends MailComponent {
+    static get template() { return "mail.Discuss"; }
     static get viewType() { return "mail-discuss"; }
 
     constructor(props, env) {
@@ -1174,137 +1175,77 @@
         || (channel && channel.channel_type != null ? String(channel.channel_type) : "channel");
     }
 
-    channelsHtml() {
-      const channels = this.state.channels || [];
-      if (this.state.loading && !channels.length)
-        return '<div class="o_mail_loading">Loading channels...</div>';
-      if (!channels.length)
-        return '<div class="o_mail_empty">No channels yet. Create the first channel.</div>';
-      const items = channels.map((channel) => {
-        const id = positiveId(channel && channel.id);
-        const active = id === positiveId(this.state.activeId);
-        const description = channel && channel.description != null
-          && String(channel.description) !== "" ? String(channel.description) : "";
-        return '<button type="button" class="o_mail_channel'
-          + (active ? " active" : "") + '" data-action="select-channel" data-id="'
-          + escapeHtml(String(id)) + '">'
-          + '<span class="o_mail_channel_head"><span class="o_mail_channel_name">'
-          + escapeHtml(this.channelName(channel)) + "</span>"
-          + '<span class="o_mail_channel_type">'
-          + escapeHtml(this.channelTypeLabel(channel)) + "</span></span>"
-          + (description ? '<span class="o_mail_channel_desc">'
-            + escapeHtml(description) + "</span>" : "")
-          + "</button>";
-      }).join("");
-      return '<div class="o_mail_channel_list">' + items + "</div>";
+    activeChannel() {
+      const activeId = positiveId(this.state.activeId);
+      return ((this.state.channels || []).find((channel) =>
+        positiveId(channel && channel.id) === activeId)) || null;
     }
 
-    createFormHtml() {
-      if (!this.state.showCreate) return "";
+    channelCount() {
+      return (this.state.channels || []).length;
+    }
+
+    activeChannelDescription() {
+      const channel = this.activeChannel();
+      return channel && channel.description != null
+        && String(channel.description) !== "" ? String(channel.description) : "";
+    }
+
+    channelMode() {
+      const channels = this.state.channels || [];
+      if (this.state.loading && !channels.length) return "loading";
+      return channels.length ? "list" : "empty";
+    }
+
+    channelCards() {
+      const activeId = positiveId(this.state.activeId);
+      return (this.state.channels || []).map((channel) => {
+        const id = positiveId(channel && channel.id);
+        const description = channel && channel.description != null
+          && String(channel.description) !== "" ? String(channel.description) : "";
+        return {
+          id: String(id),
+          active: id === activeId,
+          cls: "o_mail_channel" + (id === activeId ? " active" : ""),
+          name: this.channelName(channel),
+          typeLabel: this.channelTypeLabel(channel),
+          description: description
+        };
+      });
+    }
+
+    createOptions() {
       const declared = this.selectionOptions(CHANNEL, "channel_type");
-      const options = (declared.length ? declared : [
+      return declared.length ? declared : [
         { key: "channel", label: "Channel" },
         { key: "chat", label: "Chat" },
         { key: "group", label: "Group" }
-      ]).map((option) => '<option value="' + escapeHtml(option.key) + '">'
-        + escapeHtml(option.label) + "</option>").join("");
-      return '<section class="o_mail_channel_create">'
-        + "<h3>New channel</h3>"
-        + '<div class="o_mail_channel_create_grid">'
-        + '<label>Name<input name="channel-name" type="text"/></label>'
-        + '<label>Type<select name="channel-type">' + options + "</select></label>"
-        + '<label>Description<input name="channel-description" type="text"/></label>'
-        + "</div>"
-        + '<div class="o_mail_composer_actions">'
-        + '<button type="button" class="btn-primary" data-action="create-channel"'
-        + (this.state.creating ? " disabled" : "") + ">Create</button>"
-        + '<button type="button" data-action="cancel-create">Cancel</button></div>'
-        + (this.state.createError
-          ? '<div class="o_mail_error" role="alert">' + escapeHtml(this.state.createError)
-            + "</div>" : "")
-        + "</section>";
+      ];
     }
 
-    messageHtml(message) {
-      const type = message && message.message_type != null
-        ? String(message.message_type) : "comment";
-      const kind = type === "notification" ? "notification"
-        : (type === "email" ? "email" : "comment");
-      const typeLabel = this.formatValue(MESSAGE, "message_type", type) || type;
-      const author = this.formatValue(MESSAGE, "author_id", message && message.author_id);
-      const subject = message && message.subject != null && message.subject !== ""
-        ? String(message.subject) : "";
-      const body = message && message.body != null ? String(message.body) : "";
-      return '<article class="o_mail_discuss_message o_mail_discuss_' + kind + '">'
-        + '<header class="o_mail_discuss_message_head">'
-        + '<span class="o_mail_discuss_author">'
-        + escapeHtml(author || "System") + "</span>"
-        + '<span class="o_mail_discuss_type">' + escapeHtml(typeLabel) + "</span>"
-        + "</header>"
-        + (subject ? "<strong>" + escapeHtml(subject) + "</strong>" : "")
-        + (body ? '<div class="o_mail_discuss_body">' + escapeHtml(body) + "</div>" : "")
-        + "</article>";
-    }
-
-    messagesHtml(activeChannel) {
-      if (!activeChannel)
-        return '<div class="o_mail_empty">Select or create a channel to start discussing.</div>';
+    messageMode() {
+      if (!this.activeChannel()) return "select";
       const messages = this.state.messages || [];
-      if (this.state.loading && !messages.length)
-        return '<div class="o_mail_loading">Loading messages...</div>';
-      if (!messages.length)
-        return '<div class="o_mail_empty">No messages in this channel yet.</div>';
-      return '<div class="o_mail_discuss_messages">'
-        + messages.map((message) => this.messageHtml(message)).join("") + "</div>";
+      if (this.state.loading && !messages.length) return "loading";
+      return messages.length ? "list" : "empty";
     }
 
-    composerHtml(activeChannel) {
-      if (!activeChannel) return "";
-      return '<div class="o_mail_discuss_composer">'
-        + '<textarea data-action="discuss-body" rows="2" placeholder="Write a message..."></textarea>'
-        + '<div class="o_mail_composer_actions">'
-        + '<button type="button" class="btn-primary" data-action="discuss-send"'
-        + (this.state.composing ? " disabled" : "") + ">"
-        + (this.state.composing ? "Posting..." : "Send") + "</button></div>"
-        + (this.state.composerError
-          ? '<div class="o_mail_error" role="alert">' + escapeHtml(this.state.composerError)
-            + "</div>" : "")
-        + "</div>";
-    }
-
-    html() {
-      const activeId = positiveId(this.state.activeId);
-      const channels = this.state.channels || [];
-      const activeChannel = channels.find((channel) => positiveId(channel && channel.id) === activeId)
-        || null;
-      const description = activeChannel && activeChannel.description != null
-        && String(activeChannel.description) !== "" ? String(activeChannel.description) : "";
-      return '<div class="o_mail_discuss">'
-        + '<header class="o_mail_discuss_header"><div><h2>Discuss</h2>'
-        + "<p>Channels, direct chats and message history.</p></div>"
-        + '<div class="o_mail_discuss_actions">'
-        + '<button type="button" data-action="toggle-create">New channel</button>'
-        + '<button type="button" data-action="refresh">Refresh</button></div></header>'
-        + (this.state.error
-          ? '<div class="o_mail_error" role="alert">' + escapeHtml(this.state.error)
-            + "</div>" : "")
-        + this.createFormHtml()
-        + '<div class="o_mail_discuss_layout">'
-        + '<aside class="o_mail_discuss_channels" aria-label="Channels">'
-        + '<div class="o_mail_section_head"><h3>Channels</h3>'
-        + '<span class="o_mail_count">' + escapeHtml(String(channels.length)) + "</span></div>"
-        + this.channelsHtml() + "</aside>"
-        + '<section class="o_mail_discuss_stream" aria-label="Conversation">'
-        + (activeChannel
-          ? '<div class="o_mail_discuss_channel_head"><h3>'
-            + escapeHtml(this.channelName(activeChannel)) + "</h3>"
-            + '<span class="o_mail_discuss_channel_type">'
-            + escapeHtml(this.channelTypeLabel(activeChannel)) + "</span>"
-            + (description ? '<p>' + escapeHtml(description) + "</p>" : "")
-            + "</div>"
-          : "")
-        + this.messagesHtml(activeChannel) + this.composerHtml(activeChannel)
-        + "</section></div></div>";
+    messageCards() {
+      return (this.state.messages || []).map((message) => {
+        const type = message && message.message_type != null
+          ? String(message.message_type) : "comment";
+        const kind = type === "notification" ? "notification"
+          : (type === "email" ? "email" : "comment");
+        return {
+          kind: kind,
+          typeLabel: this.formatValue(MESSAGE, "message_type", type) || type,
+          author: this.formatValue(MESSAGE, "author_id", message && message.author_id)
+            || "System",
+          subject: message && message.subject != null && message.subject !== ""
+            ? String(message.subject) : "",
+          body: message && message.body != null ? String(message.body) : ""
+        };
+      });
     }
 
     onAction(action, event, target) {
