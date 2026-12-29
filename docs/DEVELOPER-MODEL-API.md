@@ -110,7 +110,7 @@ class's own strictly static fields:
 | `_order` | `String` | Optional `_order` default ordering (Odoo default: `id`) |
 | `_parent_store` | `boolean` | Odoo `_parent_store` `parent_path` maintenance |
 | `_parent_name` | `String` | Optional parent field name for `_parent_store`/`child_of`/`parent_of` (Odoo default: `parent_id`) |
-| `_log_access` | `boolean` | Odoo `_log_access` flag and audit-field metadata (`JDM-PARITY-DECL-004`); Odoo 20 defaults it to `_auto` (`true` on `Model`, `false` on `AbstractModel`) and requires it `true` on `TransientModel` |
+| `_log_access` | `boolean` | Odoo `_log_access` flag (`JDM-PARITY-DECL-004`): when `true` on a concrete model, Registry composes the readonly stored audit fields `create_uid`/`write_uid`/`create_date`/`write_date` and `Env` stamps them on create/write; opt-in, default `false` preserves current behavior; Odoo 20 defaults it to `_auto` (`true` on `Model`, `false` on `AbstractModel`) and requires it `true` on `TransientModel` |
 | `_sql_constraints` | `SqlConstraint[]` | JDM declarative unique-constraint metadata (`JDM-PARITY-DECL-005`); Odoo 19/20 no longer reads `_sql_constraints` and uses `models.Constraint`/`models.UniqueIndex` class attributes instead (§9.2) |
 
 Example:
@@ -589,6 +589,7 @@ propagates them through extension/prototype resolution:
 | `_transient_max_hours = n` / `_transient_max_count = n` | same (0 = no limit) | age/count vacuum limits; `_transient_max_hours` is a non-negative `double` in hours (Odoo 20 float), `_transient_max_count` a non-negative `int`; implies transient |
 | `_immutable = true` | `immutable` | jodoo extension (not an Odoo 20 attribute): `Env.write` / `Env.unlink` reject with `IllegalArgumentException` |
 | `_rec_names_search = {"name", "code"}` | `recNamesSearch` | `Env.nameSearch` searches all listed fields |
+| `_log_access = true` | `logAccess` | Registry composes readonly stored `create_uid`/`write_uid` (`INTEGER`) and `create_date`/`write_date` (`DATETIME`); `Env` stamps them on create/write; extension declarations combine additively |
 
 Rules:
 
@@ -598,10 +599,27 @@ Rules:
    `[a-z_][a-z0-9_]*` and be unique; invalid entries fail compilation.
 2. `_immutable = true` together with `_transient = true` or nonzero transient
    limits is rejected (`immutable model cannot be transient`).
-3. Flags are merged from declaring and inheriting definitions through Registry composition; extension classes support additive contributions of `_rec_name`, `_description`, `_order`, `_log_access`, `_rec_names_search`, `_transient_max_hours`, `_transient_max_count` (only on an already-transient target), `_immutable`, `_parent_store` and `_sql_constraints` (not `_abstract`, `_transient`, `_table` or `_parent_name`). Conflicting singleton attributes (`_rec_name`, `_order`, `_description`) on the same target fail before publication; `_immutable` + `_transient`/limits and negative transient limits fail compilation. `_log_access` is metadata only until parity Phase 4; `_sql_constraints` metadata is validated but not enforced until Phase 4.
+3. Flags are merged from declaring and inheriting definitions through Registry composition; extension classes support additive contributions of `_rec_name`, `_description`, `_order`, `_log_access`, `_rec_names_search`, `_transient_max_hours`, `_transient_max_count` (only on an already-transient target), `_immutable`, `_parent_store` and `_sql_constraints` (not `_abstract`, `_transient`, `_table` or `_parent_name`). Conflicting singleton attributes (`_rec_name`, `_order`, `_description`) on the same target fail before publication; `_immutable` + `_transient`/limits and negative transient limits fail compilation. `_sql_constraints` metadata is validated but not enforced until `JDM-PARITY-DECL-005`.
 4. `ModelIntrospector.models` exposes `transient`, `immutable`,
    `rec_names_search` and `annotations`; `ModelApiSchema` exposes the same plus
    transient limits.
+5. `_log_access = true` on a concrete (non-abstract) model composes four
+   readonly stored audit fields when they are not already declared:
+   `create_uid`/`write_uid` (`INTEGER`, labels `Created by`/`Last Updated by`)
+   and `create_date`/`write_date` (`DATETIME`, labels `Created on`/`Last Updated on`);
+   models without `_log_access` expose none. `Env.create` stamps
+   `create_uid`/`write_uid` with the acting uid and `create_date`/`write_date`
+   with the current UTC instant; `Env.write` with non-empty values stamps
+   `write_uid`/`write_date` (empty writes leave them unchanged). Non-superuser
+   callers passing any audit field to `create`/`write` fail with
+   `IllegalArgumentException("<model>.<field> is readonly")`; superuser/sudo
+   paths may pass explicit values, which are preserved, otherwise they are
+   stamped with the acting uid/current time. `copy` skips audit fields so the
+   copy receives fresh stamps; `getMetadata`, `fields_get`, `ModelIntrospector`
+   and `ModelApiSchema` report the fields as `readonly` and `log_access = true`;
+   extension declarations of `_log_access = true` enable the target model
+   additively (uninstalling the extension reverts when no other declaration
+   enables it). Existing required/compute/constraint/RPC behavior is unchanged.
 
 ### 2.12 Schema generation and declaration metadata (`JDM-SCHEMA-001`)
 
@@ -681,7 +699,11 @@ permanent boundaries are in §9.4 and §9.2:
   with `models.Constraint`/`models.UniqueIndex` class attributes, whose arbitrary
   SQL/CHECK/FK/callable-message semantics are outside this contract (§9.2).
   Extension classes cannot change `_abstract`, `_transient`, `_table` or
-  `_parent_name`.
+  `_parent_name`. `_log_access` is opt-in (default `false`): when enabled on a
+  concrete model, Registry composes readonly stored `create_uid`/`write_uid`/
+  `create_date`/`write_date` fields that `Env` stamps on create/write and that
+  only superuser/sudo paths may set explicitly; extension `_log_access`
+  declarations combine additively.
 - **Field descriptors**: `help`, `index`/`index(String kind)`, `copy`, `domain`/`domain(List)`,
   `context`, `related(path)`, `defaultMethod(name)`, `searchMethod(name)`, `OnDelete.SET_DEFAULT`
   (resolved through `defaultValue` / `defaultMethod`), `delegate()`,
@@ -698,7 +720,9 @@ permanent boundaries are in §9.4 and §9.2:
   `fields_get` expose `description`, `order`, `parent_store`, `parent_name`, `log_access`,
   `sql_constraints`, `kwargs_methods`, field `help`/`index`/`copy`/`domain`/
   `context`/`related`/`default_method`/`search_method`, the automatic
-  `display_name` field metadata, and related metadata;
+  `display_name` field metadata, and related metadata; synthesized `_log_access`
+  audit fields (`create_uid`/`write_uid`/`create_date`/`write_date`) appear as
+  readonly stored fields;
   `searchable`/`sortable`/`groupable` reflect supported field operations rather than
   storage; `Env.fieldsGet`
   applies field visibility filtering only (no extra model ACL check), whereas
@@ -1224,7 +1248,7 @@ Model classes are discovered only from explicit declarations (`JDM-META-001`, no
 - Direct Java method calls do not traverse Registry layers and cannot use `invokeSuper` (§4.2); use `call(...)`/`env.invoke(...)`/RPC for extension-aware dispatch.
 - Java compute methods are public instance no-argument methods declared on the model class or inherited from a non-model Java superclass; they either return the computed value (with a return type compatible with the field) or return `void` and assign through `Record.set`/`Record.setRelated`. Void stored computes batch per flush; void non-stored computes batch per `Env.read`/`searchRead` batch (once per column for all selected ids); value-returning computes run per id. A value-returning or non-stored method runs with the recordset it receives (one id), while a void method receives the whole batch and may iterate `this`.
 - Java compute method names and bodies, like all method layers, are not serialized into `DeclarativeModelDefCodec` / `MetaModelCodec`; follower nodes must load the same Java classes from their addon classpath.
-- Extension classes accept additive model attributes except `_abstract`, `_transient`, `_table` and `_parent_name`; `_abstract` and `_transient` are fixed by the target model (Odoo 20 `_check_model_extension`). `_log_access` and `_sql_constraints` are metadata declarations; audit stamping and constraint enforcement are specified by `JDM-PARITY-DECL-004` and `JDM-PARITY-DECL-005`.
+- Extension classes accept additive model attributes except `_abstract`, `_transient`, `_table` and `_parent_name`; `_abstract` and `_transient` are fixed by the target model (Odoo 20 `_check_model_extension`). `_log_access` enables the `JDM-PARITY-DECL-004` audit-field behavior (opt-in, default `false`); `_sql_constraints` metadata is validated but constraint enforcement remains specified by `JDM-PARITY-DECL-005`.
 - `_sql_constraints` is the JDM declarative unique-constraint form (Odoo ≤18 spelling). Odoo 20 no longer reads `_sql_constraints`; it uses `models.Constraint`/`models.Index`/`models.UniqueIndex` class attributes whose names start with `_`, whose DB name is `{table}_{name}`, and whose definitions may be CHECK/FK/UNIQUE SQL with callable messages and conditional index definitions. Arbitrary SQL and non-unique constraint kinds are outside this contract (§9.2, §9.6).
 - Odoo 20 APIs and field types that are not represented by the JDM surface are explicit boundaries: `name_get` (legacy Odoo ≤16; Odoo 20 uses `display_name`/`_compute_display_name`/`_search_display_name`), the 3-argument `onchange` form (legacy Odoo ≤16; Odoo 20 uses 4 arguments), `_immutable` (jodoo extension), `fields.Priority`/`fields.Geometry` (jodoo extensions; Odoo 20 has no such field classes), `fields.Properties` definition/`PropertiesDefinition` semantics (JDM maps it to JSON), `Many2oneReference`/`PropertiesDefinition`/`Id` field classes, dynamic `Selection`/`selection_add`/selection `ondelete`/`order_by_key`/`validate`/`group_expand`, `Float.digits` total digits and `min_display_digits`, `Char.size`/`trim` (server-side DB/import effects, not merely presentation), `Html.sanitize` options, `Binary`/`Image` `BinaryValue` and resize options, `Reference` model whitelist/recordset values, `Date`/`Datetime` Python date/datetime values and helper methods, recordset comparison/slicing operators, and the Odoo 20 model attributes `_table`, `_auto`, `_register`, `_sequence`, `_active_name`, `_fold_name`, `_check_company_auto`, `_allow_sudo_commands`, `_depends`, `_translate`, `_explanation` and `_clear_cache_*`.
 - `ModelApiSchema` documents the composed Registry metadata as a JSON-friendly map/string with `kind`/`json_schema_dialect` and embeds standard JSON Schema payload schemas (`json_schema`, carrying `$schema`). Schema metadata is exposed only through the Java API and the `jdm_model_schema` RPC method, with no dedicated admin route. It is not an OpenAPI endpoint server and does not add a second meta-model store. `ModelApiSchema`, `jdm_model_schema`, `annotations`, `annotation_sources`, `kind` and `json_schema_dialect` are JDM-internal metadata contracts, not Odoo 20 API.
@@ -1362,7 +1386,7 @@ Each row states one normative requirement. Requirements MUST preserve the perman
 | `JDM-PARITY-DECL-001` | Model fields inherited through the Python class MRO | `ModelClassCompiler` MUST collect static `Field` descriptors declared on the model class and on every non-model Java superclass in the inheritance chain, in base-first declaration order; a field name declared more than once in the chain or shadowing an inherited field MUST fail activation before publication; methods inherited from non-model superclasses keep their existing layer behavior. |
 | `JDM-PARITY-DECL-002` | `_inherit` can set model attributes | A class declaring static `_inherit` MUST accept the same non-structural static model attributes as a new-model declaration that the runtime supports (`_rec_names_search`, `_transient_max_hours`/`_transient_max_count` only when the target is already transient, `_immutable`, `_description`, `_order`, `_log_access`, `_parent_store`, `_sql_constraints`) and compile them as additive `ModelDef` extension metadata; conflicting values for an existing singleton attribute (`_rec_name`, `_order`, `_description`, flags) MUST be rejected before publication; `_abstract`, `_transient` (transientness), `_table` and `_parent_name` are fixed by the target model and MUST NOT be changed by an extension (Odoo 20 `_check_model_extension`). |
 | `JDM-PARITY-DECL-003` | `_order` default ordering | Models MUST support a static `_order` attribute on model and extension classes and `ModelDef.Builder.order(String)`, validated at composition against existing stored, sortable fields/paths. Searches with no explicit `Query.order` MUST apply the model's default order (Odoo default and JDM fallback: `id` ascending); explicit `Query.order` overrides it. Memory and JDBC paths MUST produce identical ordering and deterministic id tie-breaks. |
-| `JDM-PARITY-DECL-004` | `_log_access` and automatic `create_uid`/`write_uid`/`create_date`/`write_date` | Models MUST support a `logAccess` attribute/flag. When enabled, the model MUST expose `create_uid`, `write_uid`, `create_date`, and `write_date` fields, populate them on create/write with the acting uid and current time, keep them readonly to callers (writable only by system/sudo paths), include them in introspection/schema, and not break existing required/compute/constraint/rpc behavior. Odoo 20 defaults `_log_access` to `_auto` (`true` on `Model`, `false` on `AbstractModel`) and requires it `true` on `TransientModel`; JDM keeps the change opt-in: enabling follows an explicit declaration or a preference whose default preserves current behavior (`JDM-PARITY-COMPAT-001`). |
+| `JDM-PARITY-DECL-004` | `_log_access` and automatic `create_uid`/`write_uid`/`create_date`/`write_date` | Models MUST support a `logAccess` attribute/flag (`_log_access = true` / `ModelDef.Builder.logAccess(true)`), opt-in with default `false` preserving current behavior (`JDM-PARITY-COMPAT-001`); extension declarations combine additively. When enabled on a concrete model, Registry MUST compose the stored readonly fields `create_uid`/`write_uid` (`INTEGER`) and `create_date`/`write_date` (`DATETIME`) unless already declared, `Env` MUST stamp them on create (`create_uid`/`write_uid` = acting uid, `create_date`/`write_date` = current UTC instant) and on write with non-empty values (`write_uid`/`write_date` only), non-superuser callers passing audit fields to create/write MUST fail with `IllegalArgumentException`, superuser/sudo paths MUST be able to set explicit values (otherwise stamped), `copy` MUST skip audit fields, and introspection/`fields_get`/`ModelApiSchema`/`getMetadata` MUST expose them as readonly with `log_access = true`. Odoo 20 defaults `_log_access` to `_auto` (`true` on `Model`, `false` on `AbstractModel`) and requires it `true` on `TransientModel`; JDM keeps the change opt-in through the explicit declaration. |
 | `JDM-PARITY-DECL-005` | `_sql_constraints` declarative database constraints (Odoo ≤18 spelling; Odoo 20 uses `models.Constraint`) | Models MUST support named declarative unique constraints through `ModelDef.Builder.sqlConstraint(...)` and a static `SqlConstraint[] _sql_constraints` array usable on model and extension classes. The supported declarative constraint type is `unique(fields)` on stored scalar/comparable fields; unknown/unsupported constraint types, empty names/fields, duplicate names, and references to missing or non-stored/non-scalar fields MUST fail validation before publication. Enabled constraints MUST be enforced on create and write inside the existing transaction/undo boundary with the declared message, rolling back all effects on failure; JDBC enforcement MUST be safe against concurrent writers (no committed duplicate), and introspection/schema MUST expose constraints. Odoo 20 no longer reads `_sql_constraints` and uses `models.Constraint`/`models.UniqueIndex` class attributes (names starting with `_`, DB name `{table}_{name}`, SQL definitions including CHECK/FK/UNIQUE, callable messages, conditional indexes); arbitrary SQL and non-unique constraints are explicitly outside this requirement (§9.2). |
 | `JDM-PARITY-DECL-006` | `_parent_store = True` with maintained `parent_path` | Models MUST support explicit static `_parent_store` and `_parent_name` attributes on model classes and `ModelDef`. When `_parent_store` is true, the model MUST validate a stored self-referential `parent_id` (or `_parent_name`) many2one and ensure `parent_path` is part of effective metadata and maintained on create, parent change, and unlink; `child_of`/`parent_of` MUST use the materialized path consistently; invalid declarations (missing self-referential parent many2one, incompatible `parent_path`) MUST fail before publication. `_parent_name` defaults to `parent_id`; an unspecified `_parent_store` flag MUST preserve the existing `parent_path`-presence inference so current models keep working. |
 | `JDM-PARITY-DECL-007` | `_description` model metadata | Models MUST accept an optional static `_description` string on model and extension classes and `ModelDef.Builder`; it is metadata-only and MUST appear in `ModelIntrospector` and `ModelApiSchema` without affecting runtime behavior. Odoo 20 defaults `_description` to `_name`; JDM may report the explicit value or that default without changing runtime behavior. |
