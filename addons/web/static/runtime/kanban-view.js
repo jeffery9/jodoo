@@ -115,11 +115,6 @@
       return this.kanbanColumns(group, this.props.state.records || []);
     }
 
-    emptyStateHtml() {
-      return runtime.markSafe(window.jodooSDK.Shell.EmptyState.html(
-        "No records", "No cards to display."));
-    }
-
     onAction(action, event, target) {
       if (action === "open") this.props.openForm(this.model, Number(target.dataset.id));
       else if (action === "object-button") this.invokeObjectButton(target, []);

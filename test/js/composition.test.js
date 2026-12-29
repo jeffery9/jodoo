@@ -1603,3 +1603,53 @@ test("ActionContainer renders from a QWeb template and mounts children through d
   assert.equal(h.byId("action-container"), root, "unmount must keep the shell root in the DOM");
   assert.equal(panel.mounted, false, "unmount must unmount composed children");
 });
+
+test("List, kanban empty states and selection options render from QWeb partials", () => {
+  const staticDir = path.join(__dirname, "../../addons/web/static");
+  const xml = fs.readFileSync(path.join(staticDir, "src/xml/web_views.xml"), "utf8");
+  assert.ok(xml.includes('<t t-name="web.EmptyState">'), "missing web.EmptyState partial");
+  assert.ok(xml.includes('<t t-name="web.FieldSelectionOptions">'),
+    "missing web.FieldSelectionOptions partial");
+  const listTemplate = xml.slice(xml.indexOf('<t t-name="web.ListView">'),
+    xml.indexOf('<t t-name="web.KanbanView">'));
+  const kanbanTemplate = xml.slice(xml.indexOf('<t t-name="web.KanbanView">'),
+    xml.indexOf('<t t-name="web.GraphView">'));
+  const selectionTemplate = xml.slice(xml.indexOf('<t t-name="web.FieldSelection">'),
+    xml.indexOf('<t t-name="web.FieldInteger">'));
+  assert.ok(listTemplate.includes('t-call="web.EmptyState"'),
+    "web.ListView must invoke the EmptyState partial");
+  assert.ok(kanbanTemplate.includes('t-call="web.EmptyState"'),
+    "web.KanbanView must invoke the EmptyState partial");
+  assert.ok(selectionTemplate.includes('t-call="web.FieldSelectionOptions"'),
+    "web.FieldSelection must invoke the options partial");
+  assert.equal(/emptyHtml\(\)/.test(fs.readFileSync(
+    path.join(staticDir, "runtime/list-view.js"), "utf8")), false,
+    "ListView must not build its empty state in JavaScript");
+  assert.equal(/emptyStateHtml\(\)/.test(fs.readFileSync(
+    path.join(staticDir, "runtime/kanban-view.js"), "utf8")), false,
+    "KanbanView must not build its empty state in JavaScript");
+  assert.equal(/optionsHtml\(\)/.test(fs.readFileSync(
+    path.join(staticDir, "runtime/fields.js"), "utf8")), false,
+    "FieldSelection must not build options in JavaScript");
+
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const escaped = runtime.renderTemplate("web.EmptyState", {
+    title: "<img src=x>", message: "<script>alert(1)</script>"
+  });
+  assert.match(escaped, /class="empty-state"/);
+  assert.match(escaped, /&lt;img src=x&gt;/);
+  assert.equal(escaped.includes("<script>"), false);
+  assert.match(escaped, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+
+  const FieldSelection = runtime.fieldComponentRegistry.get("selection");
+  const field = new FieldSelection({
+    name: "state", value: "<done>",
+    meta: { selection: [["draft", "Draft"], ["<done>", "<Done> & Co"]] }
+  }, {});
+  const markup = field.html();
+  assert.match(markup, /<option value="draft">Draft<\/option>/);
+  assert.match(markup, /<option value="&lt;done&gt;" selected="">&lt;Done&gt; &amp; Co<\/option>/);
+  assert.equal((markup.match(/selected/g) || []).length, 1,
+    "only the matching selection option may be selected");
+});

@@ -102,11 +102,6 @@
         .map((b) => this.buttonDescriptor(b, id)).filter(Boolean);
     }
 
-    emptyHtml() {
-      return runtime.markSafe(window.jodooSDK.Shell.EmptyState.html("No records",
-        "Adjust search filters or create a new record."));
-    }
-
     onAction(action, event, target) {
       const state = this.props.state;
       switch (action) {

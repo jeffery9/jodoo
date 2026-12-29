@@ -42,14 +42,13 @@
     return (meta && Array.isArray(meta.selection) ? meta.selection : []).map((s) =>
       Array.isArray(s) ? [s[0], s[1] || s[0]] : [s, s]);
   }
-  function selectionOptionsHtml(meta, value) {
+  function selectionOptionDescriptors(meta, value) {
     const pairs = selectionOptions(meta);
     const matched = pairs.some(([code]) => String(value) === String(code));
-    return pairs.map(([code, label], i) =>
-      '<option value="' + escapeHtml(code) + '"'
-      + (matched ? (String(value) === String(code) ? " selected" : "")
-        : (i === 0 ? " selected" : "")) + ">"
-      + escapeHtml(label) + "</option>").join("");
+    return pairs.map(([code, label], i) => ({
+      code: code, label: label,
+      selected: matched ? String(value) === String(code) : i === 0
+    }));
   }
   /** Parses [1,2] / JSON / scalar ids from an x2many control without eval. */
   function parseIds(value) {
@@ -237,7 +236,7 @@
         return el.options[0].value;
       return el.value;
     }
-    optionsHtml() { return markSafe(selectionOptionsHtml(this.meta, this.value)); }
+    selectionOptions() { return selectionOptionDescriptors(this.meta, this.value); }
   }
   class FieldInteger extends FieldComponent {
     static get template() { return "web.FieldInteger"; }

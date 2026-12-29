@@ -81,9 +81,9 @@ test("Field widgets render and read typed controls", () => {
   assert.equal(widgets.format("in_progress", flat), "in_progress");
   const select = widgets.html("state", flat, "done", false, false);
   assert.match(select, /<option value="todo">todo<\/option>/);
-  assert.match(select, /<option value="done" selected>done<\/option>/);
+  assert.match(select, /<option value="done" selected="">done<\/option>/);
   assert.match(widgets.html("state", flat, null, false, false),
-    /<option value="todo" selected>todo<\/option>/,
+    /<option value="todo" selected="">todo<\/option>/,
     "selection widget must preselect a valid option when no value is supplied");
   const char = widgets.html("name", { type: "char" }, "A", false, true, { placeholder: "Name" });
   assert.match(char, /placeholder="Name"/);
