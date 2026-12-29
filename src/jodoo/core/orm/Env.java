@@ -2061,7 +2061,7 @@ public final class Env implements Reader, Principal, CallContext {
         checkModel(model, "read");
         Query q = scoped(query);
         checkDomainFields(model, q.domain);
-        checkFields(model, groupBy == null ? List.of() : groupBy, "read");
+        checkFields(model, ReadGroup.accessFields(groupBy), "read");
         List<Object> rule = ruleDomain(model, "read");
         List<Object> eff = q.effectiveDomain(model, reg);
         state.beginBatch();

@@ -191,10 +191,39 @@ public final class Domain {
                 throw new IllegalArgumentException(op + " requires a GEOMETRY field: " + model + "." + field);
             expected = jodoo.core.geo.SpatialOps.operand(expected, f.srid);
         }
-        if (field.indexOf('.') >= 0) validateDottedPath(env, model, field);
+        if (field.indexOf('.') >= 0) {
+            PropertyLeaf property = dateProperty(env, model, field, kind, op, expected);
+            if (property != null) return new ResNode(property, pos + 1);
+            validateDottedPath(env, model, field);
+        }
         boolean simpleLocal = f != null && !f.type.isRelational()
                 && (m.proxyOf(field) == null) && (!f.isComputed() || f.store);
         return new ResNode(new Leaf(model, field, kind, op, expected, simpleLocal), pos + 1);
+    }
+
+    /**
+     * Odoo 20 date/datetime field-expression number properties, e.g.
+     * {@code date_value.month_number}. Returns {@code null} when the dotted path
+     * does not start with a DATE/DATETIME field so relation paths keep their
+     * existing validation. Unknown or type-incompatible properties fail explicitly.
+     */
+    private static PropertyLeaf dateProperty(Reader env, String model, String path,
+                                             int kind, String op, Object expected) {
+        Model m = env.model(model);
+        if (m == null) return null;
+        int dot = path.indexOf('.');
+        if (dot <= 0) return null;
+        String base = path.substring(0, dot);
+        String prop = path.substring(dot + 1);
+        FieldDef f = m.fields.get(base);
+        if (f == null || (f.type != FieldType.DATE && f.type != FieldType.DATETIME)) return null;
+        if (prop.isEmpty() || prop.indexOf('.') >= 0 || !Temporal.isProperty(prop))
+            throw new IllegalArgumentException("unknown date property " + prop
+                    + " in domain path " + model + "." + path);
+        if (!Temporal.supports(f.type, prop))
+            throw new IllegalArgumentException("date property " + prop
+                    + " is not supported for " + f.type + " field " + model + "." + base);
+        return new PropertyLeaf(model, base, f.type, prop, kind, op, expected);
     }
 
     /** Resolves a relational field path to its final comodel or fails explicitly. */
@@ -355,6 +384,25 @@ public final class Domain {
                 return matchOne(kind, op, row == null ? null : row.get(field), null, expected);
             }
             return eval(env, id);
+        }
+    }
+
+    /** Numeric date/datetime property leaf evaluated in the context timezone. */
+    private record PropertyLeaf(String model, String field, FieldType type, String property,
+                                int kind, String op, Object expected) implements Node {
+        @Override public boolean eval(Reader env, int id) {
+            return evalValue(env, env.read(model, id, field));
+        }
+
+        @Override public boolean evalRow(Reader env, int id, Map<String, Object> row) {
+            Object raw = row != null && row.containsKey(field)
+                    ? row.get(field) : env.read(model, id, field);
+            return evalValue(env, raw);
+        }
+
+        private boolean evalValue(Reader env, Object raw) {
+            Object value = Temporal.property(type, raw, property, Temporal.zone(env.context()));
+            return matchOne(kind, op, value, null, expected);
         }
     }
 

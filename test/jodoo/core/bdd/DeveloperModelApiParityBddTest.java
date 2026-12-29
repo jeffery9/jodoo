@@ -2415,6 +2415,314 @@ public class DeveloperModelApiParityBddTest {
                 cyclic.getMessage());
     }
 
+    private static List<Integer> seedQry002(Env env) throws Exception {
+        env.create("res.lang", map("name", "English (US)", "code", "en_US",
+                "url_code", "en_US", "week_start", "7"));
+        env.create("res.lang", map("name", "French (FR)", "code", "fr_FR",
+                "url_code", "fr_FR", "week_start", "1"));
+        List<Integer> ids = new ArrayList<>();
+        ids.add(env.create("parity.calc", map("name", "A", "amount", 10,
+                "date_value", "2023-12-31", "datetime_value", "2023-12-31T23:30:00Z")));
+        ids.add(env.create("parity.calc", map("name", "B", "amount", 20,
+                "date_value", "2024-01-01", "datetime_value", "2024-01-01T00:30:00Z")));
+        ids.add(env.create("parity.calc", map("name", "C", "amount", 30,
+                "date_value", "2024-01-15", "datetime_value", "2024-02-29T12:34:56Z")));
+        ids.add(env.create("parity.calc", map("name", "D", "amount", 40,
+                "date_value", "2024-02-29", "datetime_value", "2024-03-01T00:10:00Z")));
+        ids.add(env.create("parity.calc", map("name", "E", "amount", 50,
+                "date_value", "2024-03-01", "datetime_value", "2024-03-31T23:59:59Z")));
+        ids.add(env.create("parity.calc", map("name", "F", "amount", 60,
+                "date_value", "2024-04-01", "datetime_value", "2024-12-31T23:30:00Z")));
+        ids.add(env.create("parity.calc", map("name", "G", "amount", 70,
+                "date_value", null, "datetime_value", null)));
+        ids.add(env.create("parity.calc", map("name", "H", "amount", 80,
+                "date_value", "2025-01-01", "datetime_value", "2025-01-01T00:30:00Z")));
+        return ids;
+    }
+
+    private static Map<String, Object> groupRow(List<Map<String, Object>> rows,
+                                                String key, Object value) {
+        for (Map<String, Object> row : rows)
+            if (java.util.Objects.equals(row.get(key), value)) return row;
+        throw new AssertionError("missing read_group row " + key + "=" + value + " in " + rows);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void assertGroupDomainsReplay(Env env, String model,
+                                                 List<Map<String, Object>> rows) {
+        for (Map<String, Object> row : rows)
+            eq("group __domain replays count for " + row, ((Number) row.get("__count")).intValue(),
+                    env.searchCount(model, Query.of().domain((List<Object>) row.get("__domain"))));
+    }
+
+    @Test("Given models with date and datetime fields, language week_start records and records on month, quarter, year and timezone edges; when read_group and property domains use day, week, month, quarter and year granularities, date number properties, __range bounds and context tz and lang; then group labels, ranges, domains, counts and aggregates are deterministic, identical on Memory and JDBC stores, honor valid IANA timezones and language week_start with UTC fallback for invalid tz, and invalid granularities or fields fail explicitly")
+    public void qry002ReadGroupGranularityRangesAndTimezonesAgree() throws Exception {
+        modules.install("model_api_parity");
+        Env base = env();
+        List<Integer> ids = seedQry002(base);
+        List<Integer> calcIds = ids;
+        Map<String, Object> fr = map("lang", "fr_FR");
+        Map<String, Object> en = map("lang", "en_US");
+        Map<String, Object> brussels = map("lang", "fr_FR", "tz", "Europe/Brussels");
+        Map<String, Object> utc = map("lang", "fr_FR", "tz", "UTC");
+        Map<String, Object> invalidTz = map("lang", "fr_FR", "tz", "Mars/Olympus");
+        Map<String, Object> brusselsDate = map("lang", "fr_FR", "tz", "Europe/Brussels");
+
+        record GroupCase(String label, Map<String, Object> ctx, List<String> groupBy,
+                         List<String> aggregates, String order) {}
+        List<GroupCase> cases = List.of(
+                new GroupCase("date day", fr, List.of("date_value:day"), List.of("amount:sum"), null),
+                new GroupCase("date month", fr, List.of("date_value:month"), List.of("amount:sum"), null),
+                new GroupCase("date quarter", fr, List.of("date_value:quarter"), List.of("amount:sum"), null),
+                new GroupCase("date year", fr, List.of("date_value:year"), List.of("amount:sum"), null),
+                new GroupCase("date week en_US", en, List.of("date_value:week"),
+                        List.of("amount:sum"), null),
+                new GroupCase("date week fr_FR", fr, List.of("date_value:week"),
+                        List.of("amount:sum"), null),
+                new GroupCase("datetime day Brussels", brussels, List.of("datetime_value:day"),
+                        List.of("amount:sum"), null),
+                new GroupCase("datetime day UTC", utc, List.of("datetime_value:day"),
+                        List.of("amount:sum"), null),
+                new GroupCase("datetime day invalid tz", invalidTz, List.of("datetime_value:day"),
+                        List.of("amount:sum"), null),
+                new GroupCase("datetime month Brussels", brussels, List.of("datetime_value:month"),
+                        List.of("amount:sum"), null),
+                new GroupCase("datetime hour Brussels", brussels,
+                        List.of("datetime_value.hour_number"), List.of("amount:sum"), null),
+                new GroupCase("datetime minute Brussels", brussels,
+                        List.of("datetime_value.minute_number"), List.of("amount:sum"), null),
+                new GroupCase("datetime second Brussels", brussels,
+                        List.of("datetime_value.second_number"), List.of("amount:sum"), null),
+                new GroupCase("date month_number", fr, List.of("date_value.month_number"),
+                        List.of("amount:sum"), null),
+                new GroupCase("date colon month_number", fr, List.of("date_value:month_number"),
+                        List.of("amount:sum"), null),
+                new GroupCase("date year_number", fr, List.of("date_value.year_number"),
+                        List.of("amount:sum"), null),
+                new GroupCase("date quarter_number", fr, List.of("date_value.quarter_number"),
+                        List.of("amount:sum"), null),
+                new GroupCase("date iso_week_number", fr, List.of("date_value.iso_week_number"),
+                        List.of("amount:sum"), null),
+                new GroupCase("date day_of_week", fr, List.of("date_value.day_of_week"),
+                        List.of("amount:sum"), null),
+                new GroupCase("date day_of_month", fr, List.of("date_value.day_of_month"),
+                        List.of("amount:sum"), null),
+                new GroupCase("date day_of_year", fr, List.of("date_value.day_of_year"),
+                        List.of("amount:sum"), null),
+                new GroupCase("datetime month_number Brussels", brussels,
+                        List.of("datetime_value.month_number"), List.of("amount:sum"), null),
+                new GroupCase("date month ordered", fr, List.of("date_value:month"),
+                        List.of("amount:sum"), "date_value:month asc"),
+                new GroupCase("datetime week Brussels", brussels, List.of("datetime_value:week"),
+                        List.of("amount:sum"), null),
+                new GroupCase("date day Brussels", brusselsDate, List.of("date_value:day"),
+                        List.of("amount:sum"), null));
+
+        List<Object> memOut = new ArrayList<>();
+        for (GroupCase c : cases) {
+            Env e = base.withContext(c.ctx());
+            Query q = c.order() == null ? Query.of() : Query.of().order(c.order());
+            List<Map<String, Object>> rows = e.readGroup("parity.calc", q, c.groupBy(), c.aggregates());
+            assertGroupDomainsReplay(e, "parity.calc", rows);
+            memOut.add(rows);
+        }
+        List<Object> memSearches = new ArrayList<>();
+        memSearches.add(base.withContext(fr).search("parity.calc",
+                List.of(leaf("date_value.month_number", "=", 1))));
+        memSearches.add(base.withContext(brussels).search("parity.calc",
+                List.of(leaf("datetime_value.hour_number", "=", 13))));
+        memSearches.add(base.withContext(fr).search("parity.calc",
+                List.of(leaf("date_value.day_of_week", "=", 7))));
+
+        List<Object> jdbcOut = new ArrayList<>();
+        List<Object> jdbcSearches = new ArrayList<>();
+        withJdbc("parity-qry002", jdbc -> {
+            eq("deterministic seeded ids", seedQry002(jdbc), ids);
+            for (GroupCase c : cases) {
+                Env e = jdbc.withContext(c.ctx());
+                Query q = c.order() == null ? Query.of() : Query.of().order(c.order());
+                List<Map<String, Object>> rows = e.readGroup("parity.calc", q,
+                        c.groupBy(), c.aggregates());
+                assertGroupDomainsReplay(e, "parity.calc", rows);
+                jdbcOut.add(rows);
+            }
+            jdbcSearches.add(jdbc.withContext(fr).search("parity.calc",
+                    List.of(leaf("date_value.month_number", "=", 1))));
+            jdbcSearches.add(jdbc.withContext(brussels).search("parity.calc",
+                    List.of(leaf("datetime_value.hour_number", "=", 13))));
+            jdbcSearches.add(jdbc.withContext(fr).search("parity.calc",
+                    List.of(leaf("date_value.day_of_week", "=", 7))));
+        });
+        eq("memory and jdbc agree on every read_group case", jdbcOut, memOut);
+        eq("memory and jdbc agree on date property domains", jdbcSearches, memSearches);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) memOut.get(0);
+        Map<String, Object> day = groupRow(rows, "date_value:day", "2024-01-01");
+        eq(day.get("__count"), 1);
+        numEq(day.get("amount:sum"), 20.0);
+        eq(day.get("__range"), List.of("2024-01-01", "2024-01-02"));
+        Map<String, Object> nullDay = groupRow(rows, "date_value:day", null);
+        eq(nullDay.get("__count"), 1);
+        eq(nullDay.get("amount:sum"), 70.0);
+        isNull(nullDay.get("__range"));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> months = (List<Map<String, Object>>) memOut.get(1);
+        Map<String, Object> jan = groupRow(months, "date_value:month", "2024-01");
+        eq(jan.get("__count"), 2);
+        numEq(jan.get("amount:sum"), 50.0);
+        eq(jan.get("__range"), List.of("2024-01-01", "2024-02-01"));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> quarters = (List<Map<String, Object>>) memOut.get(2);
+        Map<String, Object> q1 = groupRow(quarters, "date_value:quarter", "2024 Q1");
+        eq(q1.get("__count"), 4);
+        numEq(q1.get("amount:sum"), 140.0);
+        eq(q1.get("__range"), List.of("2024-01-01", "2024-04-01"));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> years = (List<Map<String, Object>>) memOut.get(3);
+        Map<String, Object> y2024 = groupRow(years, "date_value:year", "2024");
+        eq(y2024.get("__count"), 5);
+        numEq(y2024.get("amount:sum"), 200.0);
+        eq(y2024.get("__range"), List.of("2024-01-01", "2025-01-01"));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> weekEn = (List<Map<String, Object>>) memOut.get(4);
+        Map<String, Object> weekEnRow = groupRow(weekEn, "date_value:week", "2023-12-31");
+        eq(weekEnRow.get("__count"), 2);
+        numEq(weekEnRow.get("amount:sum"), 30.0);
+        eq(weekEnRow.get("__range"), List.of("2023-12-31", "2024-01-07"));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> weekFr = (List<Map<String, Object>>) memOut.get(5);
+        Map<String, Object> weekFrRow = groupRow(weekFr, "date_value:week", "2024-01-01");
+        eq(weekFrRow.get("__count"), 1);
+        numEq(weekFrRow.get("amount:sum"), 20.0);
+        eq(weekFrRow.get("__range"), List.of("2024-01-01", "2024-01-08"));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> dtDay = (List<Map<String, Object>>) memOut.get(6);
+        Map<String, Object> dtDayRow = groupRow(dtDay, "datetime_value:day", "2024-01-01");
+        eq(dtDayRow.get("__count"), 2);
+        numEq(dtDayRow.get("amount:sum"), 30.0);
+        eq(dtDayRow.get("__range"),
+                List.of("2023-12-31T23:00:00Z", "2024-01-01T23:00:00Z"));
+        eq("invalid tz falls back to UTC", memOut.get(8), memOut.get(7));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> dtUtc = (List<Map<String, Object>>) memOut.get(7);
+        Map<String, Object> utcRow = groupRow(dtUtc, "datetime_value:day", "2023-12-31");
+        eq(utcRow.get("__count"), 1);
+        eq(utcRow.get("__range"),
+                List.of("2023-12-31T00:00:00Z", "2024-01-01T00:00:00Z"));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> dtMonth = (List<Map<String, Object>>) memOut.get(9);
+        Map<String, Object> dtJan = groupRow(dtMonth, "datetime_value:month", "2024-01");
+        eq(dtJan.get("__count"), 2);
+        numEq(dtJan.get("amount:sum"), 30.0);
+        Map<String, Object> dt2025 = groupRow(dtMonth, "datetime_value:month", "2025-01");
+        eq(dt2025.get("__count"), 2);
+        numEq(dt2025.get("amount:sum"), 140.0);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> hours = (List<Map<String, Object>>) memOut.get(10);
+        Map<String, Object> hour13 = groupRow(hours, "datetime_value.hour_number", 13);
+        eq(hour13.get("__count"), 1);
+        numEq(hour13.get("amount:sum"), 30.0);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> minutes = (List<Map<String, Object>>) memOut.get(11);
+        eq(groupRow(minutes, "datetime_value.minute_number", 34).get("__count"), 1);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> seconds = (List<Map<String, Object>>) memOut.get(12);
+        eq(groupRow(seconds, "datetime_value.second_number", 56).get("__count"), 1);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> monthNumbers = (List<Map<String, Object>>) memOut.get(13);
+        Map<String, Object> month1 = groupRow(monthNumbers, "date_value.month_number", 1);
+        eq(month1.get("__count"), 3);
+        numEq(month1.get("amount:sum"), 130.0);
+        eq(groupRow(monthNumbers, "date_value.month_number", 12).get("__count"), 1);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> colonMonths = (List<Map<String, Object>>) memOut.get(14);
+        Map<String, Object> colonMonth1 = groupRow(colonMonths, "date_value:month_number", 1);
+        eq(colonMonth1.get("__count"), 3);
+        numEq(colonMonth1.get("amount:sum"), 130.0);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> yearNumbers = (List<Map<String, Object>>) memOut.get(15);
+        eq(groupRow(yearNumbers, "date_value.year_number", 2024).get("__count"), 5);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> quarterNumbers = (List<Map<String, Object>>) memOut.get(16);
+        eq(groupRow(quarterNumbers, "date_value.quarter_number", 1).get("__count"), 5);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> isoWeeks = (List<Map<String, Object>>) memOut.get(17);
+        eq(groupRow(isoWeeks, "date_value.iso_week_number", 3).get("__count"), 1);
+        eq(groupRow(isoWeeks, "date_value.iso_week_number", 52).get("__count"), 1);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> dow = (List<Map<String, Object>>) memOut.get(18);
+        eq(groupRow(dow, "date_value.day_of_week", 7).get("__count"), 1);
+        eq(groupRow(dow, "date_value.day_of_week", 1).get("__count"), 3);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> dom = (List<Map<String, Object>>) memOut.get(19);
+        eq(groupRow(dom, "date_value.day_of_month", 29).get("__count"), 1);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> doy = (List<Map<String, Object>>) memOut.get(20);
+        eq(groupRow(doy, "date_value.day_of_year", 60).get("__count"), 1);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> dtMonthNumbers = (List<Map<String, Object>>) memOut.get(21);
+        Map<String, Object> dtMonth1 = groupRow(dtMonthNumbers, "datetime_value.month_number", 1);
+        eq(dtMonth1.get("__count"), 4);
+        numEq(dtMonth1.get("amount:sum"), 170.0);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> ordered = (List<Map<String, Object>>) memOut.get(22);
+        List<Object> labels = new ArrayList<>();
+        for (Map<String, Object> row : ordered) labels.add(row.get("date_value:month"));
+        eq(labels, Arrays.asList("2023-12", "2024-01", "2024-02", "2024-03", "2024-04",
+                "2025-01", null));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> dtWeek = (List<Map<String, Object>>) memOut.get(23);
+        Map<String, Object> dtWeekRow = groupRow(dtWeek, "datetime_value:week", "2024-01-01");
+        eq(dtWeekRow.get("__count"), 2);
+        eq(dtWeekRow.get("__range"),
+                List.of("2023-12-31T23:00:00Z", "2024-01-07T23:00:00Z"));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> dateDayBrussels = (List<Map<String, Object>>) memOut.get(24);
+        eq("date grouping ignores timezone", dateDayBrussels,
+                (List<Map<String, Object>>) memOut.get(0));
+
+        eq(memSearches.get(0), List.of(calcIds.get(1), calcIds.get(2), calcIds.get(7)));
+        eq(memSearches.get(1), List.of(calcIds.get(2)));
+        eq(memSearches.get(2), List.of(calcIds.get(0)));
+
+        List<List<String>> badGroups = List.of(
+                List.of("date_value:decade"),
+                List.of("name:month"),
+                List.of("missing:month"),
+                List.of("date_value.hour_number"),
+                List.of("date_value.bogus"),
+                List.of("date_value:"),
+                List.of(":month"),
+                List.of("ghost"));
+        for (List<String> bad : badGroups)
+            throwsOf(IllegalArgumentException.class,
+                    () -> base.readGroup("parity.calc", Query.of(), bad, List.of()));
+        throwsOf(IllegalArgumentException.class, () -> base.readGroup("parity.calc", Query.of(),
+                List.of("date_value:month"), List.of("amount:median")));
+        throwsOf(IllegalArgumentException.class, () -> base.search("parity.calc",
+                List.of(leaf("date_value.hour_number", "=", 1))));
+        withJdbc("parity-qry002-bad", jdbc -> {
+            for (List<String> bad : badGroups)
+                throwsOf(IllegalArgumentException.class,
+                        () -> jdbc.readGroup("parity.calc", Query.of(), bad, List.of()));
+            throwsOf(IllegalArgumentException.class, () -> jdbc.search("parity.calc",
+                    List.of(leaf("date_value.hour_number", "=", 1))));
+        });
+    }
+
     // ---- invalid declaration fixtures for compile/activation failures ----
 
     public abstract static class DupBase<T extends DupBase<T>> extends Record<T> {

@@ -121,3 +121,8 @@ Feature: Typed Java developer model API Odoo ORM parity
     Given models with stored many2one chains, related fields, proxy fields, one2many relations and self-referential hierarchies
     When domains and orders traverse metadata-valid dotted relation paths beyond three hops and nested any domains at arbitrary depth
     Then metadata-valid paths evaluate identically on Memory and JDBC stores with depth-bounded explicit failures for invalid segments, cycles and excessive depth, while domains valid within the former three-hop limit keep their behavior
+
+  Scenario: JDM-PARITY-QRY-002 read_group date/time granularity, number properties, ranges and timezone agree across stores
+    Given models with date and datetime fields, language week_start records and records on month, quarter, year and timezone edges
+    When read_group and property domains use day, week, month, quarter and year granularities, date number properties, __range bounds and context tz and lang
+    Then group labels, ranges, domains, counts and aggregates are deterministic, identical on Memory and JDBC stores, honor valid IANA timezones and language week_start with UTC fallback for invalid tz, and invalid granularities or fields fail explicitly

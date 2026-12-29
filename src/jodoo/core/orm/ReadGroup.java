@@ -2,13 +2,16 @@ package jodoo.core.orm;
 
 import jodoo.core.expr.Domain;
 import jodoo.core.expr.Principal;
+import jodoo.core.expr.Temporal;
 import jodoo.core.expr.Values;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
 import jodoo.core.meta.Model;
 import jodoo.core.store.Store;
 
+import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -27,6 +30,104 @@ public final class ReadGroup {
         }
     }
 
+    /** One parsed read_group column: plain field, date granularity or date number property. */
+    private record GroupSpec(String key, String field, FieldType type,
+                             String granularity, String property) {}
+
+    private record GroupOptions(ZoneId zone, int weekStart) {}
+
+    /**
+     * Maps read_group expressions to the base model fields whose ACL must be checked:
+     * {@code field:granularity}, {@code field:property} and {@code field.property}.
+     */
+    public static List<String> accessFields(List<String> groupBy) {
+        if (groupBy == null) return List.of();
+        List<String> out = new ArrayList<>();
+        for (String g : groupBy) {
+            if (g == null) { out.add(null); continue; }
+            int cut = g.indexOf(':');
+            if (cut < 0) cut = g.indexOf('.');
+            out.add(cut > 0 ? g.substring(0, cut) : g);
+        }
+        return out;
+    }
+
+    private static GroupSpec parseGroup(Model m, String spec, String model) {
+        if (spec == null || spec.isBlank())
+            throw new IllegalArgumentException("invalid groupby field: " + spec);
+        int colon = spec.indexOf(':');
+        if (colon >= 0) {
+            String field = spec.substring(0, colon);
+            String selector = spec.substring(colon + 1);
+            if (field.isEmpty() || selector.isEmpty())
+                throw new IllegalArgumentException("invalid groupby expression: " + spec);
+            FieldDef f = m == null ? null : m.fields.get(field);
+            if (f == null)
+                throw new IllegalArgumentException("unknown groupby field " + model + "." + field);
+            if (f.type != FieldType.DATE && f.type != FieldType.DATETIME)
+                throw new IllegalArgumentException("groupby granularity requires a DATE or DATETIME field: "
+                        + model + "." + spec);
+            if (Temporal.isGranularity(selector))
+                return new GroupSpec(spec, field, f.type, selector, null);
+            if (Temporal.isProperty(selector)) {
+                if (!Temporal.supports(f.type, selector))
+                    throw new IllegalArgumentException("date property " + selector
+                            + " is not supported for " + f.type + " field " + model + "." + field);
+                return new GroupSpec(spec, field, f.type, null, selector);
+            }
+            throw new IllegalArgumentException("unknown groupby granularity or property: " + spec);
+        }
+        int dot = spec.indexOf('.');
+        if (dot > 0) {
+            String field = spec.substring(0, dot);
+            String selector = spec.substring(dot + 1);
+            FieldDef f = m == null ? null : m.fields.get(field);
+            if (f == null)
+                throw new IllegalArgumentException("unknown groupby field " + model + "." + field);
+            if (f.type == FieldType.DATE || f.type == FieldType.DATETIME) {
+                if (selector.isEmpty() || selector.indexOf('.') >= 0)
+                    throw new IllegalArgumentException("invalid groupby date property: " + spec);
+                if (!Temporal.isProperty(selector))
+                    throw new IllegalArgumentException("unknown date property " + selector
+                            + " in groupby " + model + "." + spec);
+                if (!Temporal.supports(f.type, selector))
+                    throw new IllegalArgumentException("date property " + selector
+                            + " is not supported for " + f.type + " field " + model + "." + field);
+                return new GroupSpec(spec, field, f.type, null, selector);
+            }
+            if (f.type.isRelational()) return new GroupSpec(spec, spec, null, null, null);
+            throw new IllegalArgumentException("invalid groupby expression: " + spec);
+        }
+        if ("id".equals(spec)) return new GroupSpec(spec, spec, FieldType.INTEGER, null, null);
+        FieldDef f = m == null ? null : m.fields.get(spec);
+        if (f == null)
+            throw new IllegalArgumentException("unknown groupby field " + model + "." + spec);
+        return new GroupSpec(spec, spec, f.type, null, null);
+    }
+
+    private static GroupOptions options(Env env) {
+        return new GroupOptions(Temporal.zone(env.context()), weekStart(env));
+    }
+
+    /** Reads the active language's res.lang week_start (1=Monday..7=Sunday), defaulting to Sunday. */
+    private static int weekStart(Env env) {
+        if (env.reg.model("res.lang") == null) return 7;
+        String lang = I18nService.activeLang(env);
+        try {
+            List<Integer> ids = env.search("res.lang", Query.of()
+                    .domain(List.of(List.of("code", "=", lang))).activeTest(false));
+            if (ids.isEmpty())
+                ids = env.search("res.lang", Query.of()
+                        .domain(List.of(List.of("url_code", "=", lang))).activeTest(false));
+            if (ids.isEmpty()) return 7;
+            Object raw = env.read("res.lang", ids.get(0), "week_start");
+            int value = raw == null ? 7 : Integer.parseInt(String.valueOf(raw).trim());
+            return value >= 1 && value <= 7 ? value : 7;
+        } catch (RuntimeException e) {
+            return 7;
+        }
+    }
+
     /**
      * Returns rows containing groupby fields, __count, __domain and each requested
      * aggregate. Exact candidate specifications over stored scalar fields are pushed
@@ -38,6 +139,9 @@ public final class ReadGroup {
                                                     List<String> groupBy, List<String> aggregates,
                                                     Principal principal) {
         List<String> groups = groupBy == null ? List.of() : groupBy;
+        Model m = env.reg.model(model);
+        List<GroupSpec> specs = new ArrayList<>();
+        for (String g : groups) specs.add(parseGroup(m, g, model));
         List<Aggregate> aggs = new ArrayList<>();
         if (aggregates != null)
             for (String spec : aggregates) if (spec != null && !spec.isBlank()) {
@@ -51,9 +155,8 @@ public final class ReadGroup {
             Store.CandidateSpec ruleSpec = Domain.candidateSpec(env, model, rule);
             spec = Domain.andSpecs(spec, ruleSpec);
         }
-        Model m = env.reg.model(model);
         if (spec != null && spec.exact()) {
-            List<String> pushGroups = pushableGroups(m, groups);
+            List<String> pushGroups = pushableGroups(m, specs);
             List<String> pushAggs = pushableAggregates(m, aggs);
             if (pushGroups != null && pushAggs != null) {
                 List<Store.GroupRow> pushed =
@@ -62,6 +165,7 @@ public final class ReadGroup {
             }
         }
 
+        GroupOptions opts = options(env);
         Domain.Compiled compiled = Domain.compile(env, model, effective, principal);
         Domain.Compiled ruleCompiled = rule == null || rule.isEmpty()
                 ? null : Domain.compile(env, model, rule, principal);
@@ -81,30 +185,59 @@ public final class ReadGroup {
         Map<List<Object>, List<Integer>> buckets = new LinkedHashMap<>();
         for (int id : matched) {
             List<Object> key = new ArrayList<>();
-            for (String g : groups) {
-                List<Object> vals = Values.path(env, model, id, g);
-                key.add(vals.isEmpty() ? null : vals.get(0));
-            }
+            for (GroupSpec gs : specs) key.add(groupValue(env, model, id, gs, opts));
             buckets.computeIfAbsent(key, k -> new ArrayList<>()).add(id);
         }
 
+        int rangeIndex = rangeIndex(specs);
         List<Map<String, Object>> rows = new ArrayList<>();
         for (Map.Entry<List<Object>, List<Integer>> e : buckets.entrySet()) {
             Map<String, Object> row = new LinkedHashMap<>();
-            for (int i = 0; i < groups.size(); i++) row.put(groups.get(i), e.getKey().get(i));
+            for (int i = 0; i < specs.size(); i++)
+                row.put(specs.get(i).key(), e.getKey().get(i));
             row.put("__count", e.getValue().size());
-            row.put("__domain", groupDomain(groups, e.getKey()));
+            row.put("__domain", groupDomain(specs, e.getKey(), opts));
+            if (rangeIndex >= 0) {
+                GroupSpec rg = specs.get(rangeIndex);
+                Object label = e.getKey().get(rangeIndex);
+                row.put("__range", label == null ? null : Temporal.range(
+                        rg.type(), String.valueOf(label), rg.granularity(), opts.zone()));
+            }
             for (Aggregate a : aggs) row.put(a.field() + ":" + a.op(), aggregate(env, model, e.getValue(), a));
             rows.add(row);
         }
         return finish(rows, query);
     }
 
+    private static Object groupValue(Env env, String model, int id, GroupSpec gs, GroupOptions opts) {
+        if (gs.granularity() != null) {
+            Object raw = Values.scalar(env, model, id, gs.field());
+            return Temporal.groupLabel(gs.type(), raw, gs.granularity(), opts.zone(), opts.weekStart());
+        }
+        if (gs.property() != null) {
+            Object raw = Values.scalar(env, model, id, gs.field());
+            return Temporal.property(gs.type(), raw, gs.property(), opts.zone());
+        }
+        List<Object> vals = Values.path(env, model, id, gs.key());
+        return vals.isEmpty() ? null : vals.get(0);
+    }
+
+    private static int rangeIndex(List<GroupSpec> specs) {
+        for (int i = 0; i < specs.size(); i++)
+            if (specs.get(i).granularity() != null) return i;
+        return -1;
+    }
+
     /** Stored local scalar group fields the SQL GROUP BY pushdown can reproduce exactly. */
-    private static List<String> pushableGroups(Model m, List<String> groups) {
+    private static List<String> pushableGroups(Model m, List<GroupSpec> specs) {
         if (m == null) return null;
-        for (String g : groups) if (!pushableScalar(m, g)) return null;
-        return List.copyOf(groups);
+        List<String> out = new ArrayList<>();
+        for (GroupSpec g : specs) {
+            if (g.granularity() != null || g.property() != null) return null;
+            if (!pushableScalar(m, g.field())) return null;
+            out.add(g.key());
+        }
+        return out;
     }
 
     /** Numeric stored fields and ops the SQL aggregate pushdown can reproduce exactly. */
@@ -146,6 +279,8 @@ public final class ReadGroup {
                                                         List<Store.GroupRow> pushed) {
         List<Store.GroupRow> sorted = new ArrayList<>(pushed);
         sorted.sort(Comparator.comparingInt(Store.GroupRow::firstId));
+        List<GroupSpec> plain = new ArrayList<>();
+        for (String g : groups) plain.add(new GroupSpec(g, g, null, null, null));
         List<Map<String, Object>> rows = new ArrayList<>();
         for (Store.GroupRow gr : sorted) {
             Map<String, Object> row = new LinkedHashMap<>();
@@ -158,7 +293,7 @@ public final class ReadGroup {
                 row.put(groups.get(i), value);
             }
             row.put("__count", gr.count());
-            row.put("__domain", groupDomain(groups, key));
+            row.put("__domain", groupDomain(plain, key, null));
             for (Aggregate a : aggs) {
                 String k = a.field() + ":" + a.op();
                 row.put(k, normalizeAggregate(m, a, gr.aggregates().get(k)));
@@ -203,12 +338,34 @@ public final class ReadGroup {
         return new ArrayList<>(rows.subList(from, to));
     }
 
-    private static List<Object> groupDomain(List<String> groups, List<Object> key) {
-        List<Object> out = new ArrayList<>();
-        for (int i = 0; i < groups.size(); i++) {
-            if (!out.isEmpty()) out.add("&");
-            out.add(java.util.Arrays.asList(groups.get(i), "=", key.get(i)));
+    private static List<Object> groupDomain(List<GroupSpec> specs, List<Object> key,
+                                            GroupOptions opts) {
+        List<Object> leaves = new ArrayList<>();
+        for (int i = 0; i < specs.size(); i++) {
+            GroupSpec gs = specs.get(i);
+            Object value = key.get(i);
+            if (gs.granularity() != null) {
+                if (value == null) {
+                    leaves.add(Arrays.asList(gs.field(), "=", null));
+                } else {
+                    List<String> range = Temporal.range(gs.type(), String.valueOf(value),
+                            gs.granularity(), opts.zone());
+                    leaves.add(List.of(gs.field(), ">=", range.get(0)));
+                    leaves.add(List.of(gs.field(), "<", range.get(1)));
+                }
+            } else if (gs.property() != null) {
+                String path = gs.field() + "." + gs.property();
+                leaves.add(value == null ? Arrays.asList(path, "=", null)
+                        : List.of(path, "=", value));
+            } else {
+                leaves.add(value == null ? Arrays.asList(gs.key(), "=", null)
+                        : List.of(gs.key(), "=", value));
+            }
         }
+        if (leaves.isEmpty()) return List.of();
+        List<Object> out = new ArrayList<>();
+        for (int i = 0; i < leaves.size() - 1; i++) out.add("&");
+        out.addAll(leaves);
         return out;
     }
 
