@@ -15,6 +15,7 @@ import jodoo.core.meta.ModelIntrospector;
 import jodoo.core.meta.OnDelete;
 import jodoo.core.meta.Registry;
 import jodoo.core.res.CompanyService;
+import jodoo.core.res.GroupService;
 import jodoo.core.res.ResDefs;
 import jodoo.core.store.Cursor;
 import jodoo.core.store.Store;
@@ -2551,4 +2552,294 @@ public final class Env implements Reader, Principal, CallContext {
             }
         }
     }
+    /** Validates pseudo-record values (field names, types, relations) without writing a row. */
+    Map<String, Object> validatePseudoValues(String model, Map<String, Object> values) {
+        Model target = requireConcrete(model);
+        Map<String, Object> input = values == null ? Map.of() : values;
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> e : input.entrySet()) {
+            String key = e.getKey();
+            if (key == null || key.isBlank())
+                throw new IllegalArgumentException("field name is required");
+            if ("id".equals(key))
+                throw new IllegalArgumentException("new record values must not contain id");
+            FieldDef f = target.fields.get(key);
+            if (f == null) throw new IllegalArgumentException("unknown field " + model + "." + key);
+            if (f.readonly && f.isComputed()) continue;
+            out.put(key, validate(model, f, e.getValue(), input, null));
+        }
+        return out;
+    }
+
+    private static void validateAccessMode(String mode) {
+        if (!List.of("read", "write", "create", "unlink").contains(mode))
+            throw new IllegalArgumentException("invalid access mode: " + mode);
+    }
+
+    private static void validateFieldAccessMode(String operation) {
+        if (!List.of("read", "write", "create").contains(operation))
+            throw new IllegalArgumentException("invalid field access operation: " + operation);
+    }
+
+    /** True when the caller's model and record ACL allow every id in the set for {@code mode}. */
+    public boolean hasAccess(String model, Collection<Integer> ids, String mode) {
+        requireConcrete(model);
+        validateAccessMode(mode);
+        if (ids == null) throw new IllegalArgumentException("ids are required");
+        if (enforced()) {
+            try {
+                acl.checkModel(this, model, mode);
+            } catch (AccessError e) {
+                return false;
+            }
+        }
+        for (int id : ids) if (!hasAccess(model, id, mode)) return false;
+        return true;
+    }
+
+    /** Raises {@link AccessError} when the caller's model or record ACL deny {@code mode}. */
+    public void checkAccess(String model, Collection<Integer> ids, String mode) {
+        requireConcrete(model);
+        validateAccessMode(mode);
+        if (ids == null) throw new IllegalArgumentException("ids are required");
+        if (!enforced()) return;
+        acl.checkModel(this, model, mode);
+        if (!ids.isEmpty()) acl.checkRecords(this, model, ids, mode);
+    }
+
+    /** True when the caller's model and field ACL allow {@code operation} on {@code field}. */
+    public boolean hasFieldAccess(String model, String field, String operation) {
+        validateFieldAccess(model, field, operation);
+        if (!enforced()) return true;
+        try {
+            acl.checkModel(this, model, operation);
+            acl.checkFields(this, model, List.of(field), operation);
+            return true;
+        } catch (AccessError e) {
+            return false;
+        }
+    }
+
+    /** Raises {@link AccessError} when the caller's model or field ACL deny {@code operation}. */
+    public void checkFieldAccess(String model, String field, String operation) {
+        validateFieldAccess(model, field, operation);
+        if (!enforced()) return;
+        acl.checkModel(this, model, operation);
+        acl.checkFields(this, model, List.of(field), operation);
+    }
+
+    private void validateFieldAccess(String model, String field, String operation) {
+        Model def = requireModel(model);
+        validateFieldAccessMode(operation);
+        if (field == null || field.isBlank())
+            throw new IllegalArgumentException("field name is required");
+        if (!"id".equals(field) && !"display_name".equals(field)
+                && !def.fields.containsKey(field))
+            throw new IllegalArgumentException("unknown field " + model + "." + field);
+    }
+
+    /**
+     * Marks fields as modified on the given records and queues dependent stored
+     * computes; returns the marked field names. Call {@link #flush()} or
+     * {@link #flushRecordset} to settle the recomputation.
+     */
+    public Set<String> modified(String model, Collection<Integer> ids, Collection<String> fields) {
+        Model def = requireConcrete(model);
+        if (ids == null) throw new IllegalArgumentException("ids are required");
+        if (fields == null) throw new IllegalArgumentException("fields are required");
+        Set<String> marked = new LinkedHashSet<>();
+        for (Object raw : fields) {
+            if (!(raw instanceof String name) || name.isBlank())
+                throw new IllegalArgumentException("field name is required");
+            if (!"id".equals(name) && !"display_name".equals(name)
+                    && !def.fields.containsKey(name))
+                throw new IllegalArgumentException("unknown field " + model + "." + name);
+            marked.add(name);
+        }
+        if (ids.isEmpty() || marked.isEmpty()) return marked;
+        if (enforced()) {
+            acl.checkModel(this, model, "read");
+            acl.checkFields(this, model, marked, "read");
+            acl.checkRecords(this, model, ids, "read");
+        }
+        queueTriggers(model, marked, List.copyOf(ids));
+        return marked;
+    }
+
+    /** Flushes pending computes and constraints for a model (JDM global flush boundary). */
+    public void flushModel(String model) throws Exception {
+        requireModel(model);
+        flush();
+    }
+
+    /** Flushes pending computes and constraints for a recordset (JDM global flush boundary). */
+    public void flushRecordset(String model, Collection<Integer> ids) throws Exception {
+        requireModel(model);
+        if (ids == null) throw new IllegalArgumentException("ids are required");
+        if (ids.isEmpty()) return;
+        flush();
+    }
+
+    /** Drops cached prefetched rows for a model so the next read reloads from the store. */
+    public void invalidateModel(String model) {
+        requireModel(model);
+        state.rows.remove(model);
+        if (model.equals(state.lastModel)) {
+            state.lastModel = null;
+            state.lastTable = null;
+        }
+    }
+
+    /** Drops cached prefetched rows for the given records. */
+    public void invalidateRecordset(String model, Collection<Integer> ids) {
+        requireModel(model);
+        if (ids == null) throw new IllegalArgumentException("ids are required");
+        Map<Integer, Map<String, Object>> table = state.rows.get(model);
+        if (table == null) return;
+        for (int id : ids) table.remove(id);
+    }
+
+    /** Odoo get_metadata: per-record id, audit stamps and xmlid metadata. */
+    public List<Map<String, Object>> getMetadata(String model, Collection<Integer> ids) {
+        Model def = requireConcrete(model);
+        if (ids == null) throw new IllegalArgumentException("ids are required");
+        List<Integer> idList = new ArrayList<>();
+        for (int id : ids) idList.add(id);
+        if (idList.isEmpty()) return List.of();
+        List<String> cols = new ArrayList<>();
+        cols.add("id");
+        for (String audit : List.of("create_date", "create_uid", "write_date", "write_uid"))
+            if (def.fields.containsKey(audit)) cols.add(audit);
+        List<Map<String, Object>> rows = read(model, idList, cols);
+        boolean hasXmlIds = reg.model(XmlIds.MODEL) != null;
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (int i = 0; i < idList.size(); i++) {
+            int id = idList.get(i);
+            Map<String, Object> row = i < rows.size() ? rows.get(i) : Map.of();
+            Map<String, Object> meta = new LinkedHashMap<>();
+            meta.put("id", id);
+            meta.put("create_date", row.get("create_date"));
+            meta.put("create_uid", row.get("create_uid"));
+            meta.put("write_date", row.get("write_date"));
+            meta.put("write_uid", row.get("write_uid"));
+            String xmlid = null;
+            boolean noupdate = false;
+            if (hasXmlIds) {
+                try {
+                    xmlid = XmlIds.externalId(sudo(), model, id);
+                    if (xmlid != null) {
+                        XmlIds.Ref ref = XmlIds.find(sudo(), xmlid);
+                        if (ref != null) noupdate = ref.noupdate();
+                    }
+                } catch (IllegalArgumentException ignored) {
+                    xmlid = null;
+                }
+            }
+            meta.put("xmlid", xmlid);
+            meta.put("noupdate", noupdate);
+            out.add(meta);
+        }
+        return out;
+    }
+
+    /** Odoo env.is_superuser: true for the SUPERUSER_ID environment. */
+    public boolean isSuperuser() { return uid == SUPERUSER_ID; }
+
+    /** Odoo env.is_system: superuser or member of base.group_system. */
+    public boolean isSystem() { return isSuperuser() || hasGroup("base.group_system"); }
+
+    /** Odoo env.is_admin: superuser or member of base.group_erp_manager. */
+    public boolean isAdmin() { return isSuperuser() || hasGroup("base.group_erp_manager"); }
+
+    /** Odoo user.has_group(group): current user membership by xmlid or numeric id. */
+    public boolean hasGroup(String group) {
+        if (group == null || group.isBlank()) return false;
+        if (reg.model(ResDefs.RES_USERS) == null) return false;
+        if (isSuperuser()) return superuserHasGroup(group);
+        try {
+            return GroupService.hasGroup(sudo(), uid, group);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /** Odoo user.has_group(group): membership for an explicit user id by xmlid. */
+    public boolean hasGroup(int userId, String group) {
+        if (group == null || group.isBlank()) return false;
+        if (reg.model(ResDefs.RES_USERS) == null) return false;
+        if (userId == SUPERUSER_ID) return superuserHasGroup(group);
+        try {
+            return GroupService.hasGroup(sudo(), userId, group);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    private boolean superuserHasGroup(String group) {
+        try {
+            XmlIds.Ref ref = ref(group);
+            return ResDefs.RES_GROUPS.equals(ref.model());
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /** Odoo env.lang: context language, then user language, then en_US. */
+    public String lang() {
+        Object fromContext = context.get("lang");
+        if (fromContext != null && !String.valueOf(fromContext).isBlank())
+            return String.valueOf(fromContext);
+        String fromUser = userProperty("lang");
+        return fromUser == null ? "en_US" : fromUser;
+    }
+
+    /** Odoo env.tz: context timezone, then user timezone, then UTC. */
+    public String tz() {
+        Object fromContext = context.get("tz");
+        if (fromContext != null && !String.valueOf(fromContext).isBlank())
+            return String.valueOf(fromContext);
+        String fromUser = userProperty("tz");
+        return fromUser == null ? "UTC" : fromUser;
+    }
+
+    private String userProperty(String field) {
+        Model users = reg.model(ResDefs.RES_USERS);
+        if (users == null || !users.fields.containsKey(field)) return null;
+        if (uid == SUPERUSER_ID && !recordExists(ResDefs.RES_USERS, uid)) return null;
+        if (!recordExists(ResDefs.RES_USERS, uid)) return null;
+        Object raw = sudo().read(ResDefs.RES_USERS, uid, field);
+        if (raw == null) return null;
+        String value = String.valueOf(raw);
+        return value.isBlank() ? null : value;
+    }
+
+    /** Odoo env.company: the first allowed company id (or the default company). */
+    public int company() { return CompanyService.currentCompany(this); }
+
+    /** Odoo env.companies: the allowed company ids in context order. */
+    public List<Integer> companies() {
+        List<Integer> allowed = CompanyService.allowedCompanyIds(this);
+        return allowed.isEmpty() ? List.of(company()) : allowed;
+    }
+
+    /** Odoo env.execute_query: executes one parameterized SQL statement and returns rows. */
+    public List<List<Object>> executeQuery(String sql, Object... params) {
+        Object[] bound = params == null ? new Object[0] : params;
+        Cursor.validate(sql, bound.length);
+        Cursor cursor = cr();
+        if (cursor == null)
+            throw new IllegalStateException("execute_query requires a SQL store cursor");
+        try (Cursor c = cursor) {
+            c.execute(sql, bound);
+            return c.fetchall();
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException("execute_query failed: " + e.getMessage(), e);
+        }
+    }
+
+    /** Odoo env.execute_query with a list of bound parameters. */
+    public List<List<Object>> executeQuery(String sql, List<Object> params) {
+        return executeQuery(sql, params == null ? new Object[0] : params.toArray());
+    }
+
 }

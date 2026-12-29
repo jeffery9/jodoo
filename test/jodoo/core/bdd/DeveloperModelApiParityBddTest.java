@@ -3622,6 +3622,490 @@ public class DeveloperModelApiParityBddTest {
                 "display name search method must return a List");
     }
 
+    @Test("Given stored records, pseudo-records, audit metadata, access controls and environment identities; when grouped, mapped, sorted, newRecord, update, getMetadata, modified, flush and invalidate, access checks, env switches and environment properties including execute_query are called; then helpers preserve ACL, Env identity, pinned generation and existing dispatch behavior while invalid inputs fail explicitly")
+    public void rs007RecordsetAndEnvironmentParityHelpers() throws Exception {
+        modules.install("model_api_parity");
+        Env env = env();
+        int p1 = partner(env, "Alpha", "a@x", "A");
+        int p2 = partner(env, "Beta", "b@x", "B");
+        int p3 = partner(env, "Gamma", "c@x", "C");
+        int tag1 = env.create("parity.tag", map("name", "T1"));
+        int tag2 = env.create("parity.tag", map("name", "T2"));
+        int item = env.create("parity.item", map("name", "I", "tag_ids", List.of(tag2, tag1),
+                "partner_id", p1));
+
+        ParityPartner partners = env.of(ParityPartner.class).browse(List.of(p3, p1, p2));
+        eq(partners.mapped(p -> p.get(ParityPartner.name)), List.of("Gamma", "Alpha", "Beta"));
+        eq(partners.mapped("name"), List.of("Gamma", "Alpha", "Beta"));
+        eq(partners.mapped("id"), List.of(p3, p1, p2));
+        eq(partners.mapped("email"), List.of("c@x", "a@x", "b@x"));
+        eq(partners.mapped(p -> List.of(p.get(ParityPartner.code))), List.of("C", "A", "B"));
+
+        Map<Boolean, ParityPartner> byActive = partners.grouped(ParityPartner.active);
+        eq(byActive.keySet(), Set.of(true));
+        eq(byActive.get(true).ids(), List.of(p3, p1, p2));
+        Map<Object, ParityPartner> byName = partners.grouped("name");
+        eq(new ArrayList<>(byName.keySet()), List.of("Gamma", "Alpha", "Beta"));
+        eq(byName.get("Alpha").ids(), List.of(p1));
+        Map<Object, ParityPartner> byCode = partners.grouped(p -> p.get(ParityPartner.code));
+        eq(new ArrayList<>(byCode.keySet()), List.of("C", "A", "B"));
+        eq(byCode.get("B").ids(), List.of(p2));
+
+        eq(partners.sorted(ParityPartner.name, false).ids(), List.of(p1, p2, p3));
+        eq(partners.sorted(ParityPartner.name, true).ids(), List.of(p3, p2, p1));
+        eq(partners.sorted("name", false).ids(), List.of(p1, p2, p3));
+        eq(partners.sorted("name", true).ids(), List.of(p3, p2, p1));
+        eq(partners.sorted(p -> p.get(ParityPartner.name), true).ids(), List.of(p3, p2, p1));
+        eq(partners.sorted(ParityPartner.email, false).ids(), List.of(p1, p2, p3));
+
+        int p4 = partner(env, "Delta", null, "D");
+        ParityPartner withNull = env.of(ParityPartner.class).browse(List.of(p4, p1));
+        eq(withNull.sorted(ParityPartner.email, false).ids(), List.of(p1, p4));
+
+        ParityItem itemRec = env.of(ParityItem.class).browse(item);
+        eq(itemRec.mapped(ParityItem.tag_ids), List.of(tag2, tag1));
+        eq(itemRec.mapped("tag_ids"), List.of(tag2, tag1));
+        eq(itemRec.mapped("partner_id.name"), List.of("Alpha"));
+        eq(env.of(ParityPartner.class).browse(List.of()).mapped("name"), List.of());
+        eq(env.of(ParityPartner.class).browse(List.of()).grouped("name").size(), 0);
+
+        ModelSet<ParityFacade> facades = env.of(ParityFacade.class);
+        ParityFacade fresh = facades.newRecord(map("name", "New", "tag", "t"));
+        isTrue(fresh.isNew());
+        eq(fresh.ids(), List.of(-1));
+        eq(fresh.id(), -1);
+        eq(fresh.count(), 1);
+        isFalse(fresh.isEmpty());
+        eq(fresh.get(ParityFacade.name), "New");
+        isNull(fresh.get(ParityFacade.qty));
+        eq(fresh.get(ParityFacade.label), "New/t");
+        eq(fresh.mapped(ParityFacade.name), List.of("New"));
+        eq(fresh.mapped("name"), List.of("New"));
+        eq(fresh.mapped("id"), List.of(-1));
+        eq(fresh.grouped(ParityFacade.tag).get("t").ids(), List.of(-1));
+        eq(fresh.grouped("tag").get("t").ids(), List.of(-1));
+        eq(fresh.grouped(r -> r.get(ParityFacade.tag)).get("t").ids(), List.of(-1));
+        eq(fresh.sorted("name asc").ids(), List.of(-1));
+        eq(fresh.sorted(ParityFacade.name, true).ids(), List.of(-1));
+        eq(fresh.sorted("name", true).ids(), List.of(-1));
+        eq(fresh.sorted(r -> r.get(ParityFacade.name), true).ids(), List.of(-1));
+        eq(fresh.exists().ids(), List.of(-1));
+        eq(fresh.filtered(r -> "New".equals(r.get(ParityFacade.name))).ids(), List.of(-1));
+        eq(fresh.filtered(r -> false).ids(), List.of());
+        eq(fresh.filteredDomain(List.of(List.of("name", "=", "New"))).ids(), List.of(-1));
+        eq(fresh.filteredDomain(List.of(List.of("name", "=", "Other"))).ids(), List.of());
+
+        fresh.set(ParityFacade.name, "Changed");
+        eq(fresh.get(ParityFacade.name), "Changed");
+        eq(fresh.get(ParityFacade.label), "Changed/t");
+        fresh.update(map("tag", "u"));
+        eq(fresh.get(ParityFacade.label), "Changed/u");
+        Map<String, Object> freshRow = fresh.read("name", "label").get(0);
+        eq(freshRow.get("id"), -1);
+        eq(freshRow.get("label"), "Changed/u");
+        isNull(fresh.read("missing").get(0).get("missing"));
+        eq(fresh.read().get(0).get("id"), -1);
+        Map<String, Object> freshMeta = fresh.getMetadata().get(0);
+        eq(freshMeta.get("id"), -1);
+        isNull(freshMeta.get("create_date"));
+        isNull(freshMeta.get("xmlid"));
+        eq(freshMeta.get("noupdate"), false);
+        isTrue(fresh.hasAccess("read"));
+        isTrue(fresh.hasAccess("create"));
+        fresh.checkAccess("read");
+
+        Throwable unknownField = throwsOf(IllegalArgumentException.class,
+                () -> facades.newRecord(map("missing", 1)));
+        isTrue(unknownField.getMessage().contains("unknown field parity.facade.missing"),
+                unknownField.getMessage());
+        Throwable idKey = throwsOf(IllegalArgumentException.class,
+                () -> facades.newRecord(map("id", 1)));
+        isTrue(idKey.getMessage().contains("must not contain id"), idKey.getMessage());
+        Throwable badType = throwsOf(IllegalArgumentException.class,
+                () -> facades.newRecord(map("qty", "x")));
+        isTrue(badType.getMessage().contains("bad type for qty"), badType.getMessage());
+        Throwable missingRelation = throwsOf(IllegalArgumentException.class,
+                () -> env.of(ParityItem.class).newRecord(map("name", "I", "partner_id", 99999)));
+        isTrue(missingRelation.getMessage().contains("missing parity.partner record #99999"),
+                missingRelation.getMessage());
+        Throwable updateUnknown = throwsOf(IllegalArgumentException.class,
+                () -> fresh.update(map("missing", 1)));
+        isTrue(updateUnknown.getMessage().contains("unknown field parity.facade.missing"),
+                updateUnknown.getMessage());
+        Throwable updateNull = throwsOf(IllegalArgumentException.class,
+                () -> fresh.update(null));
+        isTrue(updateNull.getMessage().contains("values are required"), updateNull.getMessage());
+
+        Throwable pseudoWrite = throwsOf(IllegalStateException.class,
+                () -> fresh.write(map("name", "x")));
+        isTrue(pseudoWrite.getMessage().contains("use update()"), pseudoWrite.getMessage());
+        Throwable storedUpdate = throwsOf(IllegalStateException.class,
+                () -> env.of(ParityPartner.class).browse(p1).update(map("name", "x")));
+        isTrue(storedUpdate.getMessage().contains("only available on new pseudo-records"),
+                storedUpdate.getMessage());
+        Throwable pseudoUnlink = throwsOf(IllegalStateException.class, fresh::unlink);
+        isTrue(pseudoUnlink.getMessage().contains("new record is not persisted"),
+                pseudoUnlink.getMessage());
+        Throwable pseudoCall = throwsOf(IllegalStateException.class,
+                () -> fresh.call("copy"));
+        isTrue(pseudoCall.getMessage().contains("cannot call model methods"),
+                pseudoCall.getMessage());
+        Throwable pseudoCopy = throwsOf(IllegalStateException.class,
+                () -> fresh.copy(map("name", "x")));
+        isTrue(pseudoCopy.getMessage().contains("cannot be copied"), pseudoCopy.getMessage());
+        Throwable pseudoModified = throwsOf(IllegalStateException.class,
+                () -> fresh.modified("name"));
+        isTrue(pseudoModified.getMessage().contains("only available on stored records"),
+                pseudoModified.getMessage());
+        ParityItem freshItem = env.of(ParityItem.class).newRecord(map("name", "I"));
+        Throwable pseudoCommand = throwsOf(IllegalStateException.class,
+                () -> freshItem.set(ParityItem.tag_ids, Command.link(tag1)));
+        isTrue(pseudoCommand.getMessage().contains("does not support x2many commands"),
+                pseudoCommand.getMessage());
+        fresh.flushRecordset();
+        fresh.invalidateRecordset();
+
+        AccessControl fieldDeny = new AccessControl() {
+            @Override public void checkModel(Env e, String model, String mode) { }
+            @Override public void checkFields(Env e, String model, Collection<String> fields,
+                                              String mode) {
+                if ("parity.facade".equals(model) && fields.contains("secret"))
+                    throw new AccessError(model, mode, e.uid, List.of("base.group_system"));
+            }
+            @Override public Set<String> visibleFields(Env e, String model) {
+                return e.reg.model(model).fields.keySet();
+            }
+            @Override public void checkRecords(Env e, String model, Collection<Integer> ids,
+                                               String mode) { }
+            @Override public void checkCreate(Env e, String model, int newId) { }
+            @Override public List<Object> ruleDomain(Env e, String model, String mode) {
+                return List.of();
+            }
+        };
+        Env fieldUser = new Env(mgr.current(), store, 2).withAcl(fieldDeny);
+        Throwable deniedFieldCreate = throwsOf(AccessError.class,
+                () -> fieldUser.of(ParityFacade.class).newRecord(map("secret", "x")));
+        isTrue(deniedFieldCreate.getMessage().contains("not allowed to create parity.facade"),
+                deniedFieldCreate.getMessage());
+        ParityFacade hiddenField = fieldUser.of(ParityFacade.class).newRecord(map("name", "N"));
+        isFalse(hiddenField.hasFieldAccess("secret", "read"));
+        isTrue(hiddenField.hasFieldAccess("name", "read"));
+        isTrue(hiddenField.hasFieldAccess("id", "read"));
+        isTrue(hiddenField.hasFieldAccess("display_name", "read"));
+        Throwable deniedFieldRead = throwsOf(AccessError.class,
+                () -> hiddenField.get(ParityFacade.secret));
+        isTrue(deniedFieldRead.getMessage().contains("not allowed to read parity.facade"),
+                deniedFieldRead.getMessage());
+        Throwable deniedFieldUpdate = throwsOf(AccessError.class,
+                () -> hiddenField.update(map("secret", "x")));
+        isTrue(deniedFieldUpdate.getMessage().contains("not allowed to create parity.facade"),
+                deniedFieldUpdate.getMessage());
+        Throwable deniedFieldCheck = throwsOf(AccessError.class,
+                () -> hiddenField.checkFieldAccess(ParityFacade.secret, "read"));
+        isTrue(deniedFieldCheck.getMessage().contains("not allowed to read parity.facade"),
+                deniedFieldCheck.getMessage());
+        Throwable badFieldOp = throwsOf(IllegalArgumentException.class,
+                () -> hiddenField.hasFieldAccess("name", "delete"));
+        isTrue(badFieldOp.getMessage().contains("invalid field access operation: delete"),
+                badFieldOp.getMessage());
+        Throwable missingField = throwsOf(IllegalArgumentException.class,
+                () -> hiddenField.hasFieldAccess("missing", "read"));
+        isTrue(missingField.getMessage().contains("unknown field parity.facade.missing"),
+                missingField.getMessage());
+
+        int f1 = env.create("parity.facade", map("name", "Facade", "tag", "x"));
+        ParityFacade storedFacade = env.of(ParityFacade.class).browse(f1);
+        isFalse(storedFacade.isNew());
+        isTrue(storedFacade.hasFieldAccess(ParityFacade.name, "read"));
+        storedFacade.checkFieldAccess(ParityFacade.name, "read");
+        Throwable storedFieldDenied = throwsOf(AccessError.class,
+                () -> fieldUser.of(ParityFacade.class).browse(f1)
+                        .checkFieldAccess(ParityFacade.secret, "read"));
+        isTrue(storedFieldDenied.getMessage().contains("not allowed to read parity.facade"),
+                storedFieldDenied.getMessage());
+        isFalse(fieldUser.of(ParityFacade.class).browse(f1)
+                .hasFieldAccess(ParityFacade.secret, "read"));
+
+        Env createDenied = new Env(mgr.current(), store, 2)
+                .withAcl(aclDeny("parity.facade", "create", null));
+        Throwable deniedNew = throwsOf(AccessError.class,
+                () -> createDenied.of(ParityFacade.class).newRecord(map("name", "X")));
+        isTrue(deniedNew.getMessage().contains("not allowed to create parity.facade"),
+                deniedNew.getMessage());
+        Env readDenied = new Env(mgr.current(), store, 2)
+                .withAcl(aclDeny("parity.facade", "read", null));
+        ParityFacade hiddenFresh = readDenied.of(ParityFacade.class).newRecord();
+        isFalse(hiddenFresh.hasAccess("read"));
+        Throwable deniedFreshRead = throwsOf(AccessError.class,
+                () -> hiddenFresh.get(ParityFacade.name));
+        isTrue(deniedFreshRead.getMessage().contains("not allowed to read parity.facade"),
+                deniedFreshRead.getMessage());
+        Throwable deniedFreshCheck = throwsOf(AccessError.class,
+                () -> hiddenFresh.checkAccess("read"));
+        isTrue(deniedFreshCheck.getMessage().contains("not allowed to read parity.facade"),
+                deniedFreshCheck.getMessage());
+        Throwable deniedFreshMeta = throwsOf(AccessError.class, hiddenFresh::getMetadata);
+        isTrue(deniedFreshMeta.getMessage().contains("not allowed to read parity.facade"),
+                deniedFreshMeta.getMessage());
+
+        ParityPartner live = env.of(ParityPartner.class).browse(p1);
+        isTrue(live.hasAccess("read"));
+        isTrue(live.hasAccess("write"));
+        live.checkAccess("read");
+        Throwable badAccessMode = throwsOf(IllegalArgumentException.class,
+                () -> live.hasAccess("delete"));
+        isTrue(badAccessMode.getMessage().contains("invalid access mode: delete"),
+                badAccessMode.getMessage());
+        Env denyPartnerRead = new Env(mgr.current(), store, 2)
+                .withAcl(aclDeny("parity.partner", "read", null));
+        ParityPartner hiddenPartner = denyPartnerRead.of(ParityPartner.class).browse(p1);
+        isFalse(hiddenPartner.hasAccess("read"));
+        isTrue(hiddenPartner.hasAccess("write"));
+        Throwable deniedCheck = throwsOf(AccessError.class,
+                () -> hiddenPartner.checkAccess("read"));
+        isTrue(deniedCheck.getMessage().contains("not allowed to read parity.partner"),
+                deniedCheck.getMessage());
+        Throwable deniedGet = throwsOf(AccessError.class,
+                () -> hiddenPartner.get(ParityPartner.name));
+        isTrue(deniedGet.getMessage().contains("not allowed to read parity.partner"),
+                deniedGet.getMessage());
+        isTrue(hiddenPartner.sudo().hasAccess("read"));
+        eq(hiddenPartner.sudo().env().uid(), Env.SUPERUSER_ID);
+        eq(hiddenPartner.sudo().ids(), List.of(p1));
+        eq(hiddenPartner.sudo().get(ParityPartner.name), "Alpha");
+        eq(hiddenPartner.env().uid(), 2);
+
+        XmlIds.register(env, "model_api_parity.parity_partner_1", "parity.partner", p1, true);
+        eq(env.ref("model_api_parity.parity_partner_1").resId(), p1);
+        eq(env.refId("model_api_parity.parity_partner_1"), p1);
+        Throwable missingRef = throwsOf(IllegalArgumentException.class,
+                () -> env.ref("model_api_parity.missing_xmlid"));
+        isTrue(missingRef.getMessage().contains("external ID not found"),
+                missingRef.getMessage());
+        List<Map<String, Object>> metadata = live.getMetadata();
+        eq(metadata.size(), 1);
+        eq(metadata.get(0).get("id"), p1);
+        isTrue(metadata.get(0).containsKey("create_date"));
+        isTrue(metadata.get(0).containsKey("create_uid"));
+        isTrue(metadata.get(0).containsKey("write_date"));
+        isTrue(metadata.get(0).containsKey("write_uid"));
+        isNull(metadata.get(0).get("create_date"));
+        eq(metadata.get(0).get("xmlid"), "model_api_parity.parity_partner_1");
+        eq(metadata.get(0).get("noupdate"), true);
+        eq(env.of(ParityPartner.class).browse(List.of()).getMetadata(), List.of());
+        List<Map<String, Object>> bothMeta = env.getMetadata("parity.partner", List.of(p2, p1));
+        eq(bothMeta.size(), 2);
+        eq(bothMeta.get(0).get("id"), p2);
+        isNull(bothMeta.get(0).get("xmlid"));
+        eq(bothMeta.get(0).get("noupdate"), false);
+        eq(bothMeta.get(1).get("xmlid"), "model_api_parity.parity_partner_1");
+        Throwable hiddenMeta = throwsOf(AccessError.class,
+                () -> denyPartnerRead.of(ParityPartner.class).browse(p1).getMetadata());
+        isTrue(hiddenMeta.getMessage().contains("not allowed to read parity.partner"),
+                hiddenMeta.getMessage());
+        Throwable badMetaIds = throwsOf(IllegalArgumentException.class,
+                () -> env.getMetadata("parity.partner", null));
+        isTrue(badMetaIds.getMessage().contains("ids are required"), badMetaIds.getMessage());
+
+        ParityInverse inv = env.of(ParityInverse.class).create(map("name", "a"));
+        int invId = inv.id();
+        eq(inv.get(ParityInverse.note), "note:a");
+        Map<String, Object> invRow = new LinkedHashMap<>(env.store.get("parity.inverse", invId));
+        invRow.put("name", "b");
+        env.store.put("parity.inverse", invId, invRow);
+        eq(inv.get(ParityInverse.note), "note:a");
+        inv.invalidateRecordset();
+        eq(inv.get(ParityInverse.name), "b");
+        eq(inv.modified("name"), Set.of("name"));
+        inv.flushRecordset();
+        eq(inv.get(ParityInverse.note), "note:b");
+        env.prefetch("parity.inverse", List.of(invId));
+
+        Map<String, Object> invRow2 = new LinkedHashMap<>(env.store.get("parity.inverse", invId));
+        invRow2.put("name", "c");
+        env.store.put("parity.inverse", invId, invRow2);
+        eq(inv.get(ParityInverse.name), "b");
+        env.invalidateRecordset("parity.inverse", List.of(invId));
+        eq(inv.get(ParityInverse.name), "c");
+        eq(inv.modified("name"), Set.of("name"));
+        env.flushModel("parity.inverse");
+        eq(env.read("parity.inverse", invId, "note"), "note:c");
+        env.prefetch("parity.inverse", List.of(invId));
+
+        Map<String, Object> invRow3 = new LinkedHashMap<>(env.store.get("parity.inverse", invId));
+        invRow3.put("name", "d");
+        env.store.put("parity.inverse", invId, invRow3);
+        eq(inv.get(ParityInverse.name), "c");
+        env.invalidateModel("parity.inverse");
+        eq(inv.get(ParityInverse.name), "d");
+        eq(env.modified("parity.inverse", List.of(), List.of("name")), Set.of("name"));
+        env.flushRecordset("parity.inverse", List.of());
+        Throwable badModified = throwsOf(IllegalArgumentException.class,
+                () -> env.modified("parity.inverse", List.of(invId), List.of("missing")));
+        isTrue(badModified.getMessage().contains("unknown field parity.inverse.missing"),
+                badModified.getMessage());
+        Throwable badModifiedIds = throwsOf(IllegalArgumentException.class,
+                () -> env.modified("parity.inverse", null, List.of("name")));
+        isTrue(badModifiedIds.getMessage().contains("ids are required"),
+                badModifiedIds.getMessage());
+        Throwable deniedModified = throwsOf(AccessError.class,
+                () -> denyPartnerRead.modified("parity.partner", List.of(p1), List.of("name")));
+        isTrue(deniedModified.getMessage().contains("not allowed to read parity.partner"),
+                deniedModified.getMessage());
+        Throwable badFlush = throwsOf(IllegalArgumentException.class,
+                () -> env.flushModel("parity.missing"));
+        isTrue(badFlush.getMessage().contains("unknown model parity.missing"),
+                badFlush.getMessage());
+
+        int currency = BddSupport.resCurrency(env, "USD", "$");
+        int compA = BddSupport.resCompany(env, "Company A", currency);
+        int compB = BddSupport.resCompany(env, "Company B", currency);
+        int group = BddSupport.resGroup(env, "Internal User", null);
+        int uid = BddSupport.resUser(env, "rs007", "RS007 User", compA, List.of(group));
+        env.write("res.users", List.of(uid), map("company_ids", List.of(compA, compB),
+                "lang", "fr_FR", "tz", "Europe/Paris"));
+        Env userEnv = new Env(mgr.current(), store, uid);
+        eq(userEnv.lang(), "fr_FR");
+        eq(userEnv.tz(), "Europe/Paris");
+        eq(userEnv.withContext(map("lang", "de_DE")).lang(), "de_DE");
+        eq(userEnv.withContext(map("tz", "UTC")).tz(), "UTC");
+        Env anon = new Env(mgr.current(), store, 9999);
+        eq(anon.lang(), "en_US");
+        eq(anon.tz(), "UTC");
+        eq(userEnv.company(), compA);
+        eq(userEnv.companies(), List.of(compA, compB));
+        eq(userEnv.withContext(map("allowed_company_ids", List.of(compB))).company(), compB);
+        eq(userEnv.withContext(map("allowed_company_ids", List.of(compB))).companies(),
+                List.of(compB));
+        eq(anon.company(), 1);
+        eq(anon.companies(), List.of(1));
+        eq(env.withContext(map("allowed_company_ids", List.of(compB))).company(), compB);
+        eq(env.withContext(map("allowed_company_ids", List.of(compB))).companies(),
+                List.of(compB));
+
+        ParityPartner userRec = userEnv.of(ParityPartner.class).browse(p1);
+        ParityPartner ctxRec = userRec.withContext(map("lang", "de_DE"));
+        eq(ctxRec.env().uid(), uid);
+        eq(ctxRec.env().lang(), "de_DE");
+        eq(ctxRec.ids(), List.of(p1));
+        isTrue(ctxRec.env().reg == mgr.current());
+        isTrue(ctxRec.env().store == store);
+        eq(userRec.withUser(3).env().uid(), 3);
+        eq(userRec.withUser(3).ids(), List.of(p1));
+        eq(userRec.withCompany(compB).env().company(), compB);
+        eq(userRec.withCompany(compB).env().companies(), List.of(compB));
+        eq(userRec.withCompany(List.of(compA, compB)).env().companies(), List.of(compA, compB));
+        Throwable badCompanyId = throwsOf(IllegalArgumentException.class,
+                () -> userRec.withCompany(0));
+        isTrue(badCompanyId.getMessage().contains("company id must be positive"),
+                badCompanyId.getMessage());
+        Throwable emptyCompanies = throwsOf(IllegalArgumentException.class,
+                () -> userRec.withCompany(List.of()));
+        isTrue(emptyCompanies.getMessage().contains("company ids are required"),
+                emptyCompanies.getMessage());
+        Throwable dupCompanies = throwsOf(IllegalArgumentException.class,
+                () -> userRec.withCompany(List.of(compA, compA)));
+        isTrue(dupCompanies.getMessage().contains("duplicate company id"),
+                dupCompanies.getMessage());
+        Env sameGen = new Env(mgr.current(), store, 3);
+        ParityPartner switchedEnv = userRec.withEnv(sameGen);
+        eq(switchedEnv.env(), sameGen);
+        eq(switchedEnv.env().uid(), 3);
+        eq(switchedEnv.ids(), List.of(p1));
+        Throwable foreignStore = throwsOf(IllegalArgumentException.class,
+                () -> userRec.withEnv(new Env(mgr.current(), new MemoryStore(), 3)));
+        isTrue(foreignStore.getMessage().contains("withEnv requires the same Registry generation and store"),
+                foreignStore.getMessage());
+        RegistryManager otherMgr = RegistryPresets.withResModels(WorkerDefs.defs());
+        Throwable foreignReg = throwsOf(IllegalArgumentException.class,
+                () -> userRec.withEnv(new Env(otherMgr.current(), store, 3)));
+        isTrue(foreignReg.getMessage().contains("withEnv requires the same Registry generation and store"),
+                foreignReg.getMessage());
+        Throwable nullEnv = throwsOf(IllegalArgumentException.class,
+                () -> userRec.withEnv(null));
+        isTrue(nullEnv.getMessage().contains("env is required"), nullEnv.getMessage());
+        ParityFacade switchedPseudo = fresh.withContext(map("lang", "de_DE"));
+        isTrue(switchedPseudo.isNew());
+        eq(switchedPseudo.get(ParityFacade.name), "Changed");
+        eq(switchedPseudo.withEnv(sameGen).get(ParityFacade.tag), "u");
+        isTrue(switchedPseudo.sudo().isNew());
+        eq(switchedPseudo.sudo().get(ParityFacade.name), "Changed");
+
+        int groupSys = BddSupport.resGroup(env, "System", null);
+        int groupErp = BddSupport.resGroup(env, "ERP Manager", null);
+        XmlIds.register(env, "base.group_system", ResDefs.RES_GROUPS, groupSys, false);
+        XmlIds.register(env, "base.group_erp_manager", ResDefs.RES_GROUPS, groupErp, false);
+        int sysUser = BddSupport.resUser(env, "rs007sys", "Sys", compA, List.of(groupSys));
+        int erpUser = BddSupport.resUser(env, "rs007erp", "Erp", compA, List.of(groupErp));
+        Env sysEnv = new Env(mgr.current(), store, sysUser);
+        Env erpEnv = new Env(mgr.current(), store, erpUser);
+        isTrue(env.isSuperuser());
+        isTrue(env.isSystem());
+        isTrue(env.isAdmin());
+        isTrue(env.hasGroup("base.group_system"));
+        isTrue(env.hasGroup("base.group_erp_manager"));
+        isFalse(env.hasGroup("base.group_missing"));
+        isFalse(env.hasGroup(""));
+        isTrue(sysEnv.isSystem());
+        isFalse(sysEnv.isAdmin());
+        isFalse(sysEnv.isSuperuser());
+        isTrue(sysEnv.hasGroup("base.group_system"));
+        isFalse(sysEnv.hasGroup("base.group_erp_manager"));
+        isTrue(erpEnv.isAdmin());
+        isFalse(erpEnv.isSystem());
+        isTrue(erpEnv.hasGroup("base.group_erp_manager"));
+        isFalse(erpEnv.hasGroup("base.group_system"));
+        isTrue(env.hasGroup(sysUser, "base.group_system"));
+        isFalse(env.hasGroup(sysUser, "base.group_erp_manager"));
+
+        ResUsersModel users = env.of(ResUsersModel.class).browse(sysUser);
+        isTrue(users.hasGroup("base.group_system"));
+        isFalse(users.hasGroup("base.group_erp_manager"));
+        isFalse(users.hasGroup("base.group_missing"));
+        Throwable notUsers = throwsOf(IllegalArgumentException.class,
+                () -> env.of(ParityPartner.class).browse(p1).hasGroup("base.group_system"));
+        isTrue(notUsers.getMessage().contains("hasGroup is only available on res.users records"),
+                notUsers.getMessage());
+        Throwable blankGroup = throwsOf(IllegalArgumentException.class,
+                () -> users.hasGroup(" "));
+        isTrue(blankGroup.getMessage().contains("group xmlid is required"),
+                blankGroup.getMessage());
+        ResUsersModel freshUser = env.of(ResUsersModel.class).newRecord(map("login", "fresh"));
+        Throwable pseudoGroup = throwsOf(IllegalStateException.class,
+                () -> freshUser.hasGroup("base.group_system"));
+        isTrue(pseudoGroup.getMessage().contains("new record has no stored user id"),
+                pseudoGroup.getMessage());
+
+        Throwable noCursor = throwsOf(IllegalStateException.class,
+                () -> env.executeQuery("SELECT 1"));
+        isTrue(noCursor.getMessage().contains("execute_query requires a SQL store cursor"),
+                noCursor.getMessage());
+        Throwable blankSql = throwsOf(IllegalArgumentException.class,
+                () -> env.executeQuery(""));
+        isTrue(blankSql.getMessage().contains("SQL statement is required"),
+                blankSql.getMessage());
+        withJdbc("parity-rs007", jdbc -> {
+            eq(jdbc.executeQuery("SELECT 1"), List.of(List.of("1")));
+            eq(jdbc.executeQuery("SELECT 1", List.of()), List.of(List.of("1")));
+            Throwable stacked = throwsOf(IllegalArgumentException.class,
+                    () -> jdbc.executeQuery("SELECT 1; SELECT 2"));
+            isTrue(stacked.getMessage().contains("only a single plain SQL statement"),
+                    stacked.getMessage());
+            Throwable verb = throwsOf(IllegalArgumentException.class,
+                    () -> jdbc.executeQuery("DROP TABLE x"));
+            isTrue(verb.getMessage().contains("unsupported SQL statement"),
+                    verb.getMessage());
+            Throwable params = throwsOf(IllegalArgumentException.class,
+                    () -> jdbc.executeQuery("SELECT ?"));
+            isTrue(params.getMessage().contains("parameter count mismatch"),
+                    params.getMessage());
+            Throwable failed = throwsOf(IllegalStateException.class,
+                    () -> jdbc.executeQuery("SELECT 2"));
+            isTrue(failed.getMessage().contains("execute_query failed"),
+                    failed.getMessage());
+        });
+    }
+
     private static List<Integer> seedField007(Env env) throws Exception {
         List<Integer> ids = new ArrayList<>();
         ids.add(env.create("parity.searchable", map("name", "Alpha", "amount", 10,
@@ -3636,6 +4120,10 @@ public class DeveloperModelApiParityBddTest {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> asMeta(Object value) {
         return (Map<String, Object>) value;
+    }
+
+    public static class ResUsersModel extends Record<ResUsersModel> {
+        public static final String _name = "res.users";
     }
 
     // ---- invalid declaration fixtures for compile/activation failures ----

@@ -103,6 +103,9 @@ public final class Query {
         return vals.isEmpty() ? null : vals.get(0);
     }
 
+    /** Compares two sort values with nulls last, shared by recordsets and SQL fallbacks. */
+    public static int compareValues(Object a, Object b) { return compare(a, b); }
+
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static int compare(Object a, Object b) {
         if (a == null && b == null) return 0;

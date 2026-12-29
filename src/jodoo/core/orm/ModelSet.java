@@ -49,6 +49,40 @@ public final class ModelSet<T extends Record<T>> {
         return view(List.copyOf(ids));
     }
 
+    /** Creates an unsaved pseudo-record (Odoo {@code Model.new()}) with no values. */
+    public T newRecord() { return newRecord(Map.of()); }
+
+    /**
+     * Creates an unsaved pseudo-record (Odoo {@code Model.new(values)}): values
+     * are validated against the model schema and stored in a single-row overlay;
+     * {@link Record#isNew()} is true and {@link Record#update(Map)} edits it
+     * without touching the store.
+     */
+    public T newRecord(Map<String, Object> values) {
+        Map<String, Object> input = values == null ? Map.of() : values;
+        Map<String, Object> validated = env.validatePseudoValues(modelName, input);
+        env.checkAccess(modelName, List.of(), "create");
+        for (String field : validated.keySet())
+            env.checkFieldAccess(modelName, field, "create");
+        OverlayStore overlay = new OverlayStore(env.store, modelName, OverlayStore.NEW_ID,
+                validated);
+        Map<String, Object> context = new java.util.LinkedHashMap<>(env.context());
+        context.put("skip_automation", true);
+        Env overlayEnv = Env.overlay(env.reg, overlay, env.uid, null, context);
+        try {
+            Record<?> record = RecordAdapters.newRecord(type);
+            record.bindPseudo(env, modelName, overlay, overlayEnv, type);
+            @SuppressWarnings("unchecked")
+            T typed = (T) record;
+            return typed;
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("cannot create typed pseudo-record for "
+                    + modelName, e);
+        }
+    }
+
     /** Creates a record through CRUD override entry points or {@link Env#create}. */
     public T create(Map<String, Object> values) throws Exception {
         Map<String, Object> vals = values == null ? Map.of() : values;

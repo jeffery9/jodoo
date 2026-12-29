@@ -9,12 +9,10 @@ import jodoo.core.store.Json;
 import jodoo.core.store.Store;
 
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -31,7 +29,7 @@ import java.util.Set;
  */
 public final class OnchangeService {
     static final String BASE_CONTEXT_KEY = "onchange_base_value";
-    private static final int SYNTHETIC_ID = -1;
+    private static final int SYNTHETIC_ID = OverlayStore.NEW_ID;
 
     private final Store store;
     private final AccessControl acl;
@@ -75,7 +73,7 @@ public final class OnchangeService {
 
         List<Integer> effectiveIds = effectiveIds(ids, input);
         int rid = effectiveIds.isEmpty() ? SYNTHETIC_ID : effectiveIds.get(0);
-        StagedStore overlay = new StagedStore(store, model, rid, input);
+        OverlayStore overlay = new OverlayStore(store, model, rid, input);
         Env sandbox = Env.overlay(env.reg, overlay, env.uid, null,
                 Map.of("skip_automation", true));
 
@@ -155,7 +153,7 @@ public final class OnchangeService {
         return List.copyOf(out);
     }
 
-    private static Map<String, Object> evaluateStaged(Env sandbox, StagedStore overlay,
+    private static Map<String, Object> evaluateStaged(Env sandbox, OverlayStore overlay,
                                                       String model, Model def, int rid,
                                                       List<String> changed, Set<String> visible)
             throws Exception {
@@ -261,67 +259,4 @@ public final class OnchangeService {
         return out;
     }
 
-    /** Writable in-memory overlay for one model record; other models or rows stay read-only. */
-    private static final class StagedStore implements Store {
-        private final Store base;
-        private final String model;
-        private final int id;
-        private final Map<String, Object> staged = new LinkedHashMap<>();
-        private final Set<String> touched = new LinkedHashSet<>();
-
-        private StagedStore(Store base, String model, int id, Map<String, Object> input) {
-            this.base = base;
-            this.model = model;
-            this.id = id;
-            if (input != null)
-                for (Map.Entry<String, Object> e : input.entrySet())
-                    if (!"id".equals(e.getKey())) staged.put(e.getKey(), e.getValue());
-        }
-
-        @Override
-        public Map<String, Object> get(String m, int rid) {
-            if (!model.equals(m) || rid != id) return base.get(m, rid);
-            Map<String, Object> row = base.get(m, rid);
-            Map<String, Object> merged = new LinkedHashMap<>(row == null ? Map.of() : row);
-            merged.putAll(staged);
-            merged.remove("id");
-            return merged;
-        }
-
-        @Override
-        public void put(String m, int rid, Map<String, Object> data) {
-            if (!model.equals(m) || rid != id)
-                throw new UnsupportedOperationException("onchange is read-only");
-            Map<String, Object> next = new LinkedHashMap<>(data == null ? Map.of() : data);
-            next.remove("id");
-            Map<String, Object> prev = get(model, id);
-            for (Map.Entry<String, Object> e : next.entrySet())
-                if (!Objects.equals(prev.get(e.getKey()), e.getValue()))
-                    touched.add(e.getKey());
-            for (Iterator<String> it = touched.iterator(); it.hasNext();)
-                if (!next.containsKey(it.next())) it.remove();
-            staged.clear();
-            staged.putAll(next);
-        }
-
-        @Override public int nextId(String m) {
-            throw new UnsupportedOperationException("onchange is read-only");
-        }
-
-        @Override public List<Integer> ids(String m) { return base.ids(m); }
-
-        @Override public void delete(String m, int rid) {
-            throw new UnsupportedOperationException("onchange is read-only");
-        }
-
-        private void stageSilent(String field, Object value) { staged.put(field, value); }
-
-        private Set<String> touchedFields() { return touched; }
-
-        private Map<String, Object> touchedValues() {
-            Map<String, Object> out = new LinkedHashMap<>();
-            for (String field : touched) out.put(field, staged.get(field));
-            return out;
-        }
-    }
 }

@@ -141,3 +141,8 @@ Feature: Typed Java developer model API Odoo ORM parity
     Given models with default display_name, custom _compute_display_name and _search_display_name methods, a model without a rec_name field, and invalid display name declarations
     When display_name is read, searched, sorted, grouped, introspected and reached through name_get, name_search and RPC
     Then display_name defaults to _rec_name or id, custom compute and search layers replace the default behavior, name_search uses _rec_names_search and _search_display_name consistently, metadata exposes display_name, and invalid declarations fail compilation
+
+  Scenario: JDM-PARITY-RS-007 recordset and environment parity helpers
+    Given stored records, pseudo-records, audit metadata, access controls and environment identities
+    When grouped, mapped, sorted, newRecord, update, getMetadata, modified, flush and invalidate, access checks, env switches and environment properties including execute_query are called
+    Then helpers preserve ACL, Env identity, pinned generation and existing dispatch behavior while invalid inputs fail explicitly
