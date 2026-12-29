@@ -709,21 +709,42 @@ permanent boundaries are in §9.4 and §9.2:
   variadic/list/record overloads and normalize x2many inputs from commands,
   dicts, recordsets, flat id lists and tuples.
 - **Typed recordsets**: `Record<T>` adds `ensureOne`, `exists`,
-  `filtered(Predicate)`, `filteredDomain`, `mapped`, `sorted`, `union`,
-  `subtract`, `intersect`, `copy()`/`copy(Map)`, `fetch(String...)`,
-  `set(Field, Command)` and `callKw`; `ModelSet<T>` adds list `create`,
-  `create(List<Map>)`, `copy`, `defaultGet`, `nameCreate`, `fieldsGet`,
-  `callKw` and `searchFetch` (List/Query). Operations preserve Env identity,
-  model/class identity, order, ACL and override dispatch; mismatched operands
-  fail explicitly. Odoo 20 recordset/environment parity helpers (`grouped`,
-  `new`, `update`, `get_metadata`, `modified`, `flush_model`/`flush_recordset`/
-  `invalidate_model`/`invalidate_recordset`, `has_access`/`check_access`/
-  `has_field_access`/`check_field_access`, `has_group`, recordset
-  `sudo`/`with_context`/`with_user`/`with_company`/`with_env` and
-  `env.ref`/`is_admin`/`is_system`/`is_superuser`/`lang`/`tz`/`company`/
-  `companies`/`execute_query`) are `JDM-PARITY-RS-007`; Odoo 20 `mapped(func)`
-  accepts callable/string paths and `sorted(key, reverse)`/`grouped(key)`
-  signatures are broader than the JDM `Field`-based forms.
+  `filtered(Predicate)`, `filteredDomain`, `mapped`, `sorted`, `grouped`,
+  `union`, `subtract`, `intersect`, `copy()`/`copy(Map)`, `fetch(String...)`,
+  `set(Field, Command)`, `callKw`, `isNew`, `update(Map)`, `getMetadata`,
+  `modified`, `flushRecordset`, `invalidateRecordset`, `hasAccess`/
+  `checkAccess`, `hasFieldAccess`/`checkFieldAccess`, `hasGroup`, `sudo`,
+  `withContext`, `withUser`, `withCompany` and `withEnv`; `ModelSet<T>` adds
+  list `create`, `create(List<Map>)`, `newRecord([Map])`, `copy`, `defaultGet`,
+  `nameCreate`, `fieldsGet`, `callKw` and `searchFetch` (List/Query).
+  Operations preserve Env identity, model/class identity, order, ACL and
+  override dispatch; mismatched operands fail explicitly. Odoo 20 pseudo-record
+  `new(values)` is spelled `ModelSet.newRecord(values)`; pseudo-records are
+  unsaved single-row overlays (`Record.isNew()` true, synthetic id `-1`) that
+  validate values, relations and create field access, evaluate computed fields
+  on read, preserve context across `withContext`/`sudo`/`withEnv`, and reject
+  `write`/`unlink`/`call`/`copy`/`modified` and x2many commands while stored
+  records reject `update`. `modified(fields)` marks fields and queues dependent
+  stored computes, settled by `Env.flush`, `Record.flushRecordset` and
+  `Env.flushRecordset`/`flushModel` (the JDM global flush boundary);
+  `invalidateModel`/`invalidateRecordset` drop prefetched rows.
+  `getMetadata()` returns per-record `id`, audit stamps (`null` when the model
+  has no audit field), `xmlid` and `noupdate`. `hasAccess`/`checkAccess` and
+  `hasFieldAccess`/`checkFieldAccess` enforce model, field and record ACL and
+  accept `id`/`display_name`; `hasGroup(group)` is available on `res.users`
+  through the `has_group` model layer, while environment `hasGroup` treats the
+  superuser as a member of every existing `res.groups` xmlid. Environment
+  helpers provide `ref`, `isSuperuser`, `isSystem`, `isAdmin`, `lang`/`tz`
+  (context, then user, then `en_US`/`UTC`), `company`/`companies` (allowed
+  company ids with default fallback) and `executeQuery`, which executes one
+  parameterized statement on a SQL store cursor, rejects stacked or unsupported
+  statements, requires a cursor (`IllegalStateException` on memory stores) and
+  wraps SQL errors in `IllegalStateException`. `mapped(Function|String)` accepts
+  callable/string paths with relational flattening; `sorted(Field|String|
+  Function, boolean)` and `grouped(Field|String|Function)` preserve stable
+  order with id tie-break and first-seen group key order. Recordset and
+  environment switches preserve the Registry generation and store identity and
+  fail explicitly when `withEnv` receives a different generation or store.
 - **Copy and batch create**: `Env.copy`/`Record.copy`/`ModelSet.copy` copy
   stored fields per `Field.copy` (`Field.copy` defaults to `true`; o2m, related
   and computed fields default to `false`; `Char` fields named `name`/`x_name`
@@ -1018,16 +1039,24 @@ base API above (requirement mapping in §9.4):
 - `Record<T>`: `ensureOne()` (same singleton rule as `id()`), `exists()`,
   `filtered(Predicate<T>)`, `filteredDomain(List<Object>)`,
   `mapped(Field<F>)` (collects one field value per record; relational fields
-  flatten to ids), `sorted(String order)`, `union`/`subtract`/`intersect`,
+  flatten to ids), `mapped(Function<T,R>)`/`mapped(String path)` (callable or
+  field/dotted path with collection and relation flattening),
+  `sorted(String order)`, `sorted(Field<?>|String|Function<T,?>, boolean reverse)`
+  (stable, nulls last, id tie-break), `grouped(Field<K>|String|Function<T,K>)`
+  (first-seen key and record order), `union`/`subtract`/`intersect`,
   `copy()`/`copy(Map<String,Object>)`, `fetch(String... fields)`,
   `callKw(method, args, kw)`, `set(Field<?>, Command)`, `write(Map)`,
   `unlink()`, `read(String...)`, `displayName()`, `nameGet()` (legacy; prefer `display_name`),
-  `getDate`/`setDate`, `getInstant`/`setInstant`, `getReference`/`setReference`.
-  Odoo 20's broader `mapped(func)`/`sorted(key, reverse)`/`grouped(key)`/
-  `new()`/`update()`/`get_metadata()`/`modified()` and flush/invalidate/access
-  helpers are tracked in `JDM-PARITY-RS-001` and `JDM-PARITY-RS-007`.
+  `getDate`/`setDate`, `getInstant`/`setInstant`, `getReference`/`setReference`,
+  `isNew()`, `update(Map<String,Object>)` (pseudo-records only),
+  `getMetadata()`, `modified(String... fields)`, `flushRecordset()`,
+  `invalidateRecordset()`, `hasAccess(String)`/`checkAccess(String)`,
+  `hasFieldAccess(Field<?>|String, String)`/`checkFieldAccess(Field<?>|String, String)`,
+  `hasGroup(String)` (on `res.users`), `sudo()`, `withContext(Map<String,Object>)`,
+  `withUser(int)`, `withCompany(int|List<Integer>)` and `withEnv(Env)`.
 - `ModelSet<T>`: `create(List<Map<String,Object>>)` (atomic batch),
-  `copy(List<Integer>[, Map])`, `defaultGet([List<String>])`,
+  `newRecord([Map<String,Object>])` (unsaved pseudo-record replacing Odoo
+  `new(values)`), `copy(List<Integer>[, Map])`, `defaultGet([List<String>])`,
   `nameCreate(String)`, `fieldsGet([List<String> attributes])`, `callKw`,
   `onchange(List<Integer> ids, Map<String,Object> changes,
   List<String> fieldNames, Map<String,Object> fieldsSpec)` (Odoo 20
@@ -1349,7 +1378,7 @@ Each row states one normative requirement. Requirements MUST preserve the perman
 | `JDM-PARITY-RS-004` | Batch create (`@api.model_create_multi` / `create(vals_list)`) | JDM MUST provide atomic batch creation: `Env.createMulti(model, List<Map<String,Object>>)`, `ModelSet.create(List<Map<String,Object>>)` returning a recordset of all created ids, RPC `create` accepting either one map (existing) or a list of maps (Odoo 19/20 shape), and a `createMulti`/`create_multi` model override layer with base fallback. Odoo 20 has no `create_multi` method name: `create(vals_list)` is decorated with `@api.model_create_multi` and accepts a dict or list; JDM's `create_multi` layer is an alias for that batch path. A batch MUST execute in one transaction/undo boundary (all created or none on failure), preserve creation order, honor single-record `create` overrides per item when no batch override is declared, support x2many commands, computes, constraints, unique constraints, automation and ACL exactly like single create, and reject non-map items cleanly. |
 | `JDM-PARITY-RS-005` | Recordset singleton and multi-record consistency | New typed operations MUST NOT silently truncate multi-record sets: value-singleton accessors MUST throw `IllegalStateException` naming the record count, while multi-value access MUST use explicit `mapped`/row APIs. `ensureOne()` and `id()` MUST share the singleton rule; `get`/`getRaw`/`set` retain documented compatibility behavior (first-record read; write-all set) with explicit Javadoc, and tests MUST cover empty/single/multi sets for every new accessor. Odoo 20 field access on an empty recordset raises and unset relational fields return an empty recordset; JDM's `null`/first-record behavior is a documented compatibility adaptation. |
 | `JDM-PARITY-RS-006` | `fetch(fields)` / `search_fetch(domain, fields, order)` caching conveniences | JDM SHOULD provide `Record.fetch(String... fields)` (prefetch into the existing read cache/override-safe path without persisting) and `ModelSet.searchFetch(List<Object>/Query, String... fields)` returning a typed recordset. They MUST use existing `Env` prefetch/read paths, preserve ACL/compute/read-override rules, and not introduce a second cache; if either API is omitted, the requirement remains unsatisfied. |
-| `JDM-PARITY-RS-007` | Recordset/environment parity helpers (`grouped`, `new`, `update`, `get_metadata`, `modified`, flush/invalidate, access checks, environment properties) | JDM MUST provide the Odoo 20 recordset/environment helpers used by routine model work: `grouped(key)`, `new(values)`/`update(values)` on pseudo-records, `get_metadata()`, `modified(fields)`, `flush_model`/`flush_recordset`/`invalidate_model`/`invalidate_recordset`, `has_access(operation)`/`check_access(operation)`/`has_field_access(field, operation)`/`check_field_access(field, operation)`, `has_group(group)` on `res.users`, recordset `sudo`/`with_context`/`with_user`/`with_company`/`with_env`, and environment `ref`/`is_admin`/`is_system`/`is_superuser`/`lang`/`tz`/`company`/`companies`/`execute_query`. They MUST preserve ACL, Env identity, pinned generation and existing dispatch behavior. |
+| `JDM-PARITY-RS-007` | Recordset/environment parity helpers (`grouped`, `new`, `update`, `get_metadata`, `modified`, flush/invalidate, access checks, environment properties) | JDM MUST provide the Odoo 20 recordset/environment helpers used by routine model work: `grouped(Field|String|Function)`, `ModelSet.newRecord([Map])`/`Record.update(Map)` on pseudo-records (`isNew()`, synthetic id `-1`, single-row overlay, validation and create ACL/field access, computed reads, context-preserving `withContext`/`sudo`/`withEnv`, rejection of `write`/`unlink`/`call`/`copy`/`modified` and x2many commands; stored records reject `update`), `getMetadata()`, `modified(fields)`, `Env.flushModel`/`flushRecordset`/`invalidateModel`/`invalidateRecordset`, `hasAccess(operation)`/`checkAccess(operation)`/`hasFieldAccess(field, operation)`/`checkFieldAccess(field, operation)` (model/field/record ACL, `id`/`display_name` accepted), `hasGroup(group)` on `res.users` through `has_group` (environment `hasGroup` treats superuser as member of every existing `res.groups` xmlid), recordset `sudo`/`withContext`/`withUser`/`withCompany`/`withEnv`, and environment `ref`/`isSuperuser`/`isSystem`/`isAdmin`/`lang`/`tz`/`company`/`companies`/`executeQuery`. `executeQuery` executes one parameterized statement on a SQL store cursor, rejects stacked or unsupported statements, fails explicitly when the store has no cursor and wraps SQL errors. They MUST preserve ACL, Env identity, pinned generation, existing dispatch behavior and documented Memory/JDBC equivalence. |
 | `JDM-PARITY-METH-001` | Rich method arguments: recordsets, collections, nullable values, keyword/optional arguments | Model methods MUST accept all JSON-compatible values (nullable `String`/wrappers/`List`/`Map`/`Object`, numbers with checked narrowing to Java parameter types, booleans, lists, maps), plus typed `Record<C>`/`ModelSet<C>` parameters bound to the caller's `Env` (accepting a single id, id list, or matching typed record/recordset; rejects wrong model/Env). Java methods MUST express optional/named arguments through a trailing `@Kwargs`-annotated `Map<String,Object>` parameter (validated at compile time, forwarded from RPC `kw`); non-empty `kw` sent to a method without `@Kwargs` MUST fail explicitly rather than be dropped. Typed facades MUST expose `callKw(method, args, kw)`; positional `call`/`Env.invoke` remain. Overloads remain rejected, and Java's lack of overloads/default arguments MUST be documented as the adaptation boundary. |
 | `JDM-PARITY-METH-002` | Model layers for overridable lifecycle/helper methods (`copy`, `default_get`, `name_create`, `fields_get`, `onchange`, batch `create`) | The canonical method-layer chain MUST cover the ten existing CRUD methods plus `copy`, `default_get`, `name_create`, `fields_get`, `onchange`, `_read_group` and batch create (`createMulti`/`create_multi`), with typed facade entry points, `invokeSuper`/base fallback, camelCase aliases, compile-time signature validation, generation-pinned dispatch and ACL entry points. Odoo 20 `read_group` is `@typing.final` and overrides target `_read_group`; `search`/`search_count` are high-level methods documented not to be overridden (override `_search`); `onchange` takes four arguments `(ids, changes, field_names, fields_spec)` (the three-argument form is Odoo ≤16 compatibility only); `name_get` is legacy and `display_name`/`_compute_display_name` is the Odoo 20 path (`JDM-PARITY-DISPLAY-001`). Existing CRUD argument/kw maps and `JDM-FIX-CRUD-001` behavior MUST remain unchanged. |
 | `JDM-PARITY-METH-003` | Odoo 20 method decorators without implicit Java equivalents (`@api.depends_context`, `@api.ondelete`, `@api.private`, `@api.readonly`) | JDM MUST provide equivalents for context-dependent non-stored computes (`@api.depends_context` keys and recomputation when those context keys change), unlink guards (`@api.ondelete(at_uninstall=...)` with the `at_uninstall` flag and `_unlink_if_*`/`_unlink_except_*` convention), non-RPC-callable methods (`@api.private`) and read-only RPC calls (`@api.readonly`). Validation MUST occur before publication, and the mechanisms MUST compose with existing method layers and ACL/transaction boundaries. |
