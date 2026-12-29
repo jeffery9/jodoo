@@ -450,7 +450,7 @@ public final class HandoffPageRuntime {
         return expires != null && expires.isAfter(now);
     }
 
-    private static String sessionToken(AddonController.Request req) {
+    static String sessionToken(AddonController.Request req) {
         String header = req.header(SESSION_HEADER);
         if (header != null && !header.isBlank()) return header.trim();
         return cookieValue(req.header("Cookie"), PAGE_SESSION_COOKIE);
@@ -467,7 +467,7 @@ public final class HandoffPageRuntime {
         return null;
     }
 
-    private static String expectedOrigin(AddonController.Request req) {
+    static String expectedOrigin(AddonController.Request req) {
         String host = req.header("Host");
         if (host == null || host.isBlank()) return null;
         String forwarded = req.header("X-Forwarded-Proto");
@@ -775,7 +775,7 @@ public final class HandoffPageRuntime {
         return problem(404, "Not Found", "not-found", "handoff page is not available", path, null);
     }
 
-    private static Response forbidden(String path) {
+    static Response forbidden(String path) {
         return forbidden(path, "request verification failed");
     }
 

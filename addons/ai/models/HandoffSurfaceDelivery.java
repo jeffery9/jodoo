@@ -14,11 +14,13 @@ import java.util.Map;
  * Interaction Surface delivery paths, HTTP {@code Idempotency-Key} handling and
  * explicit delivery status reporting for Agent Handoff Pages per
  * {@code docs/AGENT-HANDOFF-PAGE-SPEC.md} (JAH-DELIV-001, JAH-DELIV-002,
- * JAH-GEN-002). Every route authenticates the caller from the existing jodoo
- * session cookie, resolves the recipient from the verified interaction
- * environment and rejects recipient override attempts, never returns page
- * tokens, Page Session secrets or exchange codes in descriptors, and maps
- * denials to generic RFC 9457 Problem Details with secret-free audit.
+ * JAH-GEN-002, JAH-CHAN-002). Every route authenticates the caller from either
+ * the existing jodoo session cookie or a channel-agnostic Page Session
+ * presented through the session header or the host cookie, resolves the
+ * recipient from the verified interaction environment and rejects recipient
+ * override attempts, never returns page tokens, Page Session secrets or
+ * exchange codes in descriptors, and maps denials to generic RFC 9457 Problem
+ * Details with secret-free audit.
  */
 public final class HandoffSurfaceDelivery {
     public static final String IDEMPOTENCY_HEADER = "Idempotency-Key";
@@ -43,6 +45,9 @@ public final class HandoffSurfaceDelivery {
         BadRequest(String detail) { super(detail); }
     }
 
+    /** Authenticated Interaction Surface caller: jodoo session or bound Page Session. */
+    private record SurfaceAuth(int actorUid, String sessionChannel) {}
+
     private HandoffSurfaceDelivery() {}
 
     /** Delivers a published page descriptor to the authenticated bound operator. */
@@ -58,7 +63,9 @@ public final class HandoffSurfaceDelivery {
             Env root = env.sudo();
             Map<String, Object> page = loadOrNull(root, pageId);
             if (page == null) return HandoffPageRuntime.notFound(path);
-            int actorUid = req.sessionUid();
+            SurfaceAuth auth = authenticate(root, req, pageId, page, "deliver", true, now);
+            if (auth == null) return HandoffPageRuntime.notFound(path);
+            int actorUid = auth.actorUid();
             if (overrideArg(body) != null) {
                 HandoffPageService.denied(root, pageId, actorUid, "deliver",
                         "recipient override rejected", now);
@@ -74,11 +81,6 @@ public final class HandoffSurfaceDelivery {
             }
             int operatorUid = HandoffPageRuntime.intOf(page.get("operator_user_id"));
             int identityId = HandoffPageRuntime.intOf(page.get("operator_identity_id"));
-            if (actorUid <= 0 || actorUid != operatorUid) {
-                HandoffPageService.denied(root, pageId, actorUid, "deliver",
-                        "operator mismatch", now);
-                return HandoffPageRuntime.notFound(path);
-            }
             try {
                 HandoffPageService.validateOperator(root, operatorUid, identityId);
             } catch (IllegalArgumentException e) {
@@ -92,6 +94,11 @@ public final class HandoffSurfaceDelivery {
                 HandoffPageService.denied(root, pageId, actorUid, "deliver",
                         "delivery channel is required", now);
                 return HandoffPageRuntime.badRequest(path, "delivery channel is required");
+            }
+            if (auth.sessionChannel() != null && !auth.sessionChannel().equals(channel)) {
+                HandoffPageService.denied(root, pageId, actorUid, "deliver",
+                        "delivery channel mismatch", now);
+                return HandoffPageRuntime.notFound(path);
             }
             List<String> modes;
             try {
@@ -116,6 +123,8 @@ public final class HandoffSurfaceDelivery {
             out.put("handoff_page", descriptor);
             out.put("delivery_status", "delivered");
             return HandoffPageRuntime.json(200, out);
+        } catch (HandoffPageSessionService.CsrfException e) {
+            return HandoffPageRuntime.forbidden(path);
         } catch (PayloadTooLarge e) {
             return HandoffPageRuntime.payloadTooLarge(path);
         } catch (BadRequest e) {
@@ -140,7 +149,10 @@ public final class HandoffSurfaceDelivery {
             Env root = env.sudo();
             Map<String, Object> page = loadOrNull(root, pageId);
             if (page == null) return HandoffPageRuntime.notFound(path);
-            int actorUid = req.sessionUid();
+            SurfaceAuth auth = authenticate(root, req, pageId, page, "delivery.redeem",
+                    true, now);
+            if (auth == null) return HandoffPageRuntime.notFound(path);
+            int actorUid = auth.actorUid();
             if (overrideArg(body) != null) {
                 HandoffPageService.denied(root, pageId, actorUid, "delivery.redeem",
                         "recipient override rejected", now);
@@ -148,11 +160,6 @@ public final class HandoffSurfaceDelivery {
             }
             int operatorUid = HandoffPageRuntime.intOf(page.get("operator_user_id"));
             int identityId = HandoffPageRuntime.intOf(page.get("operator_identity_id"));
-            if (actorUid <= 0 || actorUid != operatorUid) {
-                HandoffPageService.denied(root, pageId, actorUid, "delivery.redeem",
-                        "operator mismatch", now);
-                return HandoffPageRuntime.notFound(path);
-            }
             try {
                 HandoffPageService.validateOperator(root, operatorUid, identityId);
             } catch (IllegalArgumentException e) {
@@ -170,6 +177,11 @@ public final class HandoffSurfaceDelivery {
                 HandoffPageService.denied(root, pageId, actorUid, "delivery.redeem",
                         "delivery reference is required", now);
                 return HandoffPageRuntime.badRequest(path, "delivery reference is required");
+            }
+            if (auth.sessionChannel() != null && !auth.sessionChannel().equals(channel)) {
+                HandoffPageService.denied(root, pageId, actorUid, "delivery.redeem",
+                        "delivery channel mismatch", now);
+                return HandoffPageRuntime.notFound(path);
             }
             Env operator = env.withUser(operatorUid);
             HandoffDeliveryService.Redemption redemption;
@@ -194,6 +206,8 @@ public final class HandoffSurfaceDelivery {
                 out.put("embed_url", String.format(EMBED_PATH, pageId));
             }
             return HandoffPageRuntime.json(200, out);
+        } catch (HandoffPageSessionService.CsrfException e) {
+            return HandoffPageRuntime.forbidden(path);
         } catch (PayloadTooLarge e) {
             return HandoffPageRuntime.payloadTooLarge(path);
         } catch (BadRequest e) {
@@ -276,10 +290,16 @@ public final class HandoffSurfaceDelivery {
             int uid = req.sessionUid();
             int operatorUid = HandoffPageRuntime.intOf(page.get("operator_user_id"));
             int creatorUid = HandoffPageRuntime.intOf(page.get("creator_uid"));
-            if (uid <= 0 || (uid != operatorUid && uid != creatorUid)) {
-                HandoffPageService.denied(root, pageId, uid, "delivery.status",
-                        "operator mismatch", now);
-                return HandoffPageRuntime.notFound(path);
+            if (uid > 0) {
+                if (uid != operatorUid && uid != creatorUid) {
+                    HandoffPageService.denied(root, pageId, uid, "delivery.status",
+                            "operator mismatch", now);
+                    return HandoffPageRuntime.notFound(path);
+                }
+            } else {
+                SurfaceAuth auth = authenticate(root, req, pageId, page, "delivery.status",
+                        false, now);
+                if (auth == null) return HandoffPageRuntime.notFound(path);
             }
             try {
                 HandoffPageService.validateOperator(root, operatorUid,
@@ -291,9 +311,55 @@ public final class HandoffSurfaceDelivery {
             }
             return HandoffPageRuntime.json(200,
                     HandoffDeliveryService.deliveryStatus(root, pageId, now));
+        } catch (HandoffPageSessionService.CsrfException e) {
+            return HandoffPageRuntime.forbidden(path);
         } catch (Exception e) {
             return HandoffPageRuntime.internal(path);
         }
+    }
+
+    /**
+     * Authenticates an Interaction Surface caller from the existing jodoo
+     * session cookie or from a channel-agnostic Page Session presented through
+     * the session header or the host cookie. Returns {@code null} after
+     * auditing a denial; CSRF failures propagate so the route returns 403.
+     */
+    private static SurfaceAuth authenticate(Env root, AddonController.Request req, int pageId,
+                                            Map<String, Object> page, String operation,
+                                            boolean stateChanging, Instant now) {
+        int operatorUid = HandoffPageRuntime.intOf(page.get("operator_user_id"));
+        int actorUid = req.sessionUid();
+        if (actorUid > 0) {
+            if (actorUid == operatorUid) return new SurfaceAuth(actorUid, null);
+            HandoffPageService.denied(root, pageId, actorUid, operation,
+                    "operator mismatch", now);
+            return null;
+        }
+        String incoming = HandoffPageRuntime.sessionToken(req);
+        if (incoming == null || incoming.isBlank()) {
+            HandoffPageService.denied(root, pageId, actorUid, operation,
+                    "page session is required", now);
+            return null;
+        }
+        Map<String, Object> validated;
+        try {
+            validated = HandoffPageSessionService.validateSession(root, pageId, incoming,
+                    req.header(HandoffPageRuntime.CSRF_HEADER), stateChanging,
+                    req.header("Origin"), HandoffPageRuntime.expectedOrigin(req),
+                    req.header("Sec-Fetch-Site"), now);
+        } catch (HandoffPageSessionService.CsrfException e) {
+            throw e;
+        } catch (Exception e) {
+            HandoffPageService.denied(root, pageId, actorUid, operation,
+                    "page session denied", now);
+            return null;
+        }
+        if (HandoffPageRuntime.intOf(validated.get("operator_user_id")) != operatorUid) {
+            HandoffPageService.denied(root, pageId, actorUid, operation,
+                    "operator mismatch", now);
+            return null;
+        }
+        return new SurfaceAuth(operatorUid, HandoffPageRuntime.str(validated.get("channel")));
     }
 
     private static String idempotencyKey(AddonController.Request req, Map<String, Object> body) {

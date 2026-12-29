@@ -294,8 +294,12 @@ public final class RpcServer {
                 return destroySession(cookie);
         }
         if (addonRouter.matches(path)) {
+            Map<String, String> effective = headers == null
+                    ? new LinkedHashMap<>() : new LinkedHashMap<>(headers);
+            if (cookie != null && !cookie.isBlank() && !hasHeader(effective, "Cookie"))
+                effective.put("Cookie", cookie);
             AddonRouter.Result result = addonRouter.dispatch(method, path, query, body,
-                    headers == null ? Map.of() : headers, cookieUid(cookie), remoteAddress);
+                    effective, cookieUid(cookie), remoteAddress);
             if (result != null)
                 return new Reply(result.status(), result.body(), result.contentType(), null,
                         result.headers());
@@ -313,6 +317,12 @@ public final class RpcServer {
             return new Reply(404, Json.stringify(Map.of("error", "web application not installed")));
         WebApp.Response r = webApp.handle(method, path, query, body);
         return new Reply(r.status(), r.body(), r.contentType(), r.raw(), r.headers());
+    }
+
+    private static boolean hasHeader(Map<String, String> headers, String name) {
+        for (String key : headers.keySet())
+            if (key != null && key.equalsIgnoreCase(name)) return true;
+        return false;
     }
 
     /** Returns the authenticated uid, or null when authMode is none, or -1 when unauthorized. */
