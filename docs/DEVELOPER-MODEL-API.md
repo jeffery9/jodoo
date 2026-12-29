@@ -691,7 +691,8 @@ permanent boundaries are in §9.4 and §9.2:
 - **Metadata projection**: `ModelIntrospector.models`, `ModelApiSchema` and
   `fields_get` expose `description`, `order`, `parent_store`, `parent_name`, `log_access`,
   `sql_constraints`, `kwargs_methods`, field `help`/`index`/`copy`/`domain`/
-  `context`/`related`/`default_method`/`search_method` and related metadata;
+  `context`/`related`/`default_method`/`search_method`, the automatic
+  `display_name` field metadata, and related metadata;
   `searchable`/`sortable`/`groupable` reflect supported field operations rather than
   storage; `Env.fieldsGet`
   applies field visibility filtering only (no extra model ACL check), whereas
@@ -861,11 +862,29 @@ permanent boundaries are in §9.4 and §9.2:
   aliases) and RPC-dispatchable, apply the same read ACL checks as `read_group`,
   and reject malformed groupby expressions explicitly. `web_search_read` and
   `web_read_group` remain webclient protocol helpers outside this contract.
-- **Odoo 20 display names and decorators**: `display_name`/`_compute_display_name`/
-  `_search_display_name` (`JDM-PARITY-DISPLAY-001`) replace legacy `name_get`;
-  context-dependent computes, unlink guards, RPC privacy and read-only calls
-  (`@api.depends_context`, `@api.ondelete`, `@api.private`, `@api.readonly`) are
-  `JDM-PARITY-METH-003`.
+- **Odoo 20 display names**: every concrete model exposes the automatic
+  non-stored `display_name` field computed by `_compute_display_name`
+  (defaulting to the `_rec_name` field value or `model,id` when the record has
+  no value or no rec_name field) and searchable through `_search_display_name`
+  (defaulting to `_rec_names_search` fields or `_rec_name`, falling back to
+  `id`). Both methods are overridable through method layers: `_compute_display_name`
+  is a public instance method taking no parameters and returning a `String`;
+  `_search_display_name` is a public static model method taking
+  `(Env, String operator, Object value)` and returning a canonical domain
+  `List<Object>`; invalid declarations fail compilation. `display_name` is
+  readable through `read`/`searchRead` rows, typed `Record.displayName()`
+  (singleton record, through the read chain), `fields_get`/introspection/schema
+  metadata (`type: char`, `store: false`, `compute: true`,
+  `compute_method: _compute_display_name`, `search_method: _search_display_name`,
+  searchable/sortable/groupable), and works as a direct or dotted domain leaf,
+  ordering field and grouping field. `name_get`/`nameGet` remain a legacy Odoo
+  ≤16 compatibility alias that returns the same display names, and `name_search`
+  builds its needle domain through `_search_display_name` (honouring
+  `_rec_names_search` by default) so display-name search, `name_search` and
+  relation subdomains agree.
+- **Odoo 20 decorators**: context-dependent computes, unlink guards, RPC privacy
+  and read-only calls (`@api.depends_context`, `@api.ondelete`, `@api.private`,
+  `@api.readonly`) are `JDM-PARITY-METH-003`.
 
 ## 3. Typed Recordset
 
@@ -987,7 +1006,7 @@ base API above (requirement mapping in §9.4):
   flatten to ids), `sorted(String order)`, `union`/`subtract`/`intersect`,
   `copy()`/`copy(Map<String,Object>)`, `fetch(String... fields)`,
   `callKw(method, args, kw)`, `set(Field<?>, Command)`, `write(Map)`,
-  `unlink()`, `read(String...)`, `nameGet()` (legacy; prefer `display_name`),
+  `unlink()`, `read(String...)`, `displayName()`, `nameGet()` (legacy; prefer `display_name`),
   `getDate`/`setDate`, `getInstant`/`setInstant`, `getReference`/`setReference`.
   Odoo 20's broader `mapped(func)`/`sorted(key, reverse)`/`grouped(key)`/
   `new()`/`update()`/`get_metadata()`/`modified()` and flush/invalidate/access
