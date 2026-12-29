@@ -95,7 +95,7 @@ public class AgentHandoffPageDeliveryBddTest {
 
     private static int identity(Fixture f, String subject, Instant t0) throws Exception {
         return f.env().create(AiHandoffDefs.EXTERNAL_IDENTITY, Map.of(
-                "channel", "wechat", "tenant", "app-1", "subject", subject,
+                "channel", "chatbox", "tenant", "app-1", "subject", subject,
                 "operator_user_id", f.operatorUid(), "verification_method", "wechat_oauth",
                 "verified_at", t0.toString(), "active", true));
     }
@@ -159,12 +159,12 @@ public class AgentHandoffPageDeliveryBddTest {
         Instant now = t0.plusSeconds(2);
 
         Map<String, Object> descriptor = HandoffDeliveryService.deliverToBoundOperator(f.env(),
-                pageId, "wechat", List.of("url", "embed"), "idem-key-1", now);
+                pageId, "chatbox", List.of("url", "embed"), "idem-key-1", now);
         String validated = HandoffJsonSchema.validateDescriptor(descriptor);
         Map<String, Object> parsed = Json.object(validated);
         eq(pageId, intOf(parsed.get("page_id")));
         eq(1, intOf(parsed.get("version")));
-        eq("wechat", parsed.get("channel"));
+        eq("chatbox", parsed.get("channel"));
         eq(List.of("url", "embed"), parsed.get("modes"));
         eq(now.plus(HandoffDeliveryService.DELIVERY_TTL).toString(), parsed.get("expires_at"));
         String ref1 = String.valueOf(parsed.get("delivery_ref"));
@@ -193,7 +193,7 @@ public class AgentHandoffPageDeliveryBddTest {
 
         Instant repeatAt = now.plusSeconds(5);
         Map<String, Object> repeat = HandoffDeliveryService.deliverToBoundOperator(f.env(), pageId,
-                "wechat", List.of("url"), "idem-key-1", repeatAt);
+                "chatbox", List.of("url"), "idem-key-1", repeatAt);
         HandoffJsonSchema.validateDescriptor(repeat);
         String ref2 = String.valueOf(repeat.get("delivery_ref"));
         isFalse(ref1.equals(ref2), "idempotent repeat must rotate the reference");
@@ -207,10 +207,10 @@ public class AgentHandoffPageDeliveryBddTest {
 
         Throwable oldRef = throwsOf(IllegalArgumentException.class,
                 () -> HandoffDeliveryService.redeemDelivery(operatorEnv(f), pageId, ref1, "url",
-                        "wechat", repeatAt.plusSeconds(1)));
+                        "chatbox", repeatAt.plusSeconds(1)));
         eq("handoff page is not available", oldRef.getMessage());
         Redemption redeemed = HandoffDeliveryService.redeemDelivery(operatorEnv(f), pageId, ref2,
-                "url", "wechat", repeatAt.plusSeconds(2));
+                "url", "chatbox", repeatAt.plusSeconds(2));
         isTrue(redeemed.pageToken().length() >= 32, "page token entropy");
         isTrue(redeemed.pageLink().startsWith(HandoffDeliveryService.PAGE_LINK_PATH + pageId),
                 redeemed.pageLink());
@@ -242,9 +242,9 @@ public class AgentHandoffPageDeliveryBddTest {
         Instant now = t0.plusSeconds(2);
 
         List<Recipient> recipients = List.of(
-                new Recipient(f.otherUid(), identityId, "wechat"),
-                new Recipient(f.operatorUid(), identityId + 999, "wechat"),
-                new Recipient(f.operatorUid(), 0, "wechat"),
+                new Recipient(f.otherUid(), identityId, "chatbox"),
+                new Recipient(f.operatorUid(), identityId + 999, "chatbox"),
+                new Recipient(f.operatorUid(), 0, "chatbox"),
                 new Recipient(f.operatorUid(), identityId, "email"));
         int index = 0;
         for (Recipient recipient : recipients) {
@@ -258,17 +258,17 @@ public class AgentHandoffPageDeliveryBddTest {
         }
         Throwable missingKey = throwsOf(IllegalArgumentException.class,
                 () -> HandoffDeliveryService.deliver(f.env(), pageId,
-                        new Recipient(f.operatorUid(), identityId, "wechat"), List.of("url"),
+                        new Recipient(f.operatorUid(), identityId, "chatbox"), List.of("url"),
                         "  ", now.plusSeconds(10)));
         eq("handoff page is not available", missingKey.getMessage());
         Throwable badMode = throwsOf(IllegalArgumentException.class,
                 () -> HandoffDeliveryService.deliver(f.env(), pageId,
-                        new Recipient(f.operatorUid(), identityId, "wechat"),
+                        new Recipient(f.operatorUid(), identityId, "chatbox"),
                         List.of("iframe"), "idem-bad-mode", now.plusSeconds(11)));
         eq("handoff page is not available", badMode.getMessage());
         Throwable emptyModes = throwsOf(IllegalArgumentException.class,
                 () -> HandoffDeliveryService.deliver(f.env(), pageId,
-                        new Recipient(f.operatorUid(), identityId, "wechat"), List.of(),
+                        new Recipient(f.operatorUid(), identityId, "chatbox"), List.of(),
                         "idem-empty-modes", now.plusSeconds(12)));
         eq("handoff page is not available", emptyModes.getMessage());
         Throwable nullRecipient = throwsOf(IllegalArgumentException.class,
@@ -288,7 +288,7 @@ public class AgentHandoffPageDeliveryBddTest {
                 "approval", null, 0, doc("DELIVERY-MARKER"), null, GRANT, APPROVAL_CONTRACT,
                 null), HandoffLimits.defaults(), t0);
         Throwable draft = throwsOf(IllegalArgumentException.class,
-                () -> HandoffDeliveryService.deliverToBoundOperator(f.env(), draftId, "wechat",
+                () -> HandoffDeliveryService.deliverToBoundOperator(f.env(), draftId, "chatbox",
                         List.of("url"), "idem-draft", now.plusSeconds(14)));
         eq("handoff page is not available", draft.getMessage());
         eq(0, deliveries(f, draftId).size());
@@ -301,7 +301,7 @@ public class AgentHandoffPageDeliveryBddTest {
                 Map.of("active", false));
         Throwable revoked = throwsOf(IllegalArgumentException.class,
                 () -> HandoffDeliveryService.deliverToBoundOperator(f.env(), revokedPage,
-                        "wechat", List.of("url"), "idem-revoked", now.plusSeconds(15)));
+                        "chatbox", List.of("url"), "idem-revoked", now.plusSeconds(15)));
         eq("handoff page is not available", revoked.getMessage());
         eq(0, deliveries(f, revokedPage).size());
         isTrue(auditCount(f.env(), revokedPage, "access.denied", "denied") >= 1,
@@ -320,7 +320,7 @@ public class AgentHandoffPageDeliveryBddTest {
         Instant now = t0.plusSeconds(2);
 
         Map<String, Object> urlDescriptor = HandoffDeliveryService.deliverToBoundOperator(f.env(),
-                pageId, "wechat", List.of("url"), "idem-redeem-url", now);
+                pageId, "chatbox", List.of("url"), "idem-redeem-url", now);
         String urlRef = String.valueOf(urlDescriptor.get("delivery_ref"));
         int urlDeliveryId = deliveries(f, pageId).get(0);
         Env op = operatorEnv(f);
@@ -328,7 +328,7 @@ public class AgentHandoffPageDeliveryBddTest {
 
         Throwable wrongOperator = throwsOf(IllegalArgumentException.class,
                 () -> HandoffDeliveryService.redeemDelivery(other, pageId, urlRef, "url",
-                        "wechat", now.plusSeconds(1)));
+                        "chatbox", now.plusSeconds(1)));
         eq("handoff page is not available", wrongOperator.getMessage());
         Throwable wrongChannel = throwsOf(IllegalArgumentException.class,
                 () -> HandoffDeliveryService.redeemDelivery(op, pageId, urlRef, "url",
@@ -336,16 +336,16 @@ public class AgentHandoffPageDeliveryBddTest {
         eq("handoff page is not available", wrongChannel.getMessage());
         Throwable wrongMode = throwsOf(IllegalArgumentException.class,
                 () -> HandoffDeliveryService.redeemDelivery(op, pageId, urlRef, "embed",
-                        "wechat", now.plusSeconds(1)));
+                        "chatbox", now.plusSeconds(1)));
         eq("handoff page is not available", wrongMode.getMessage());
         Throwable crossPage = throwsOf(IllegalArgumentException.class,
                 () -> HandoffDeliveryService.redeemDelivery(op, otherPage, urlRef, "url",
-                        "wechat", now.plusSeconds(1)));
+                        "chatbox", now.plusSeconds(1)));
         eq("handoff page is not available", crossPage.getMessage());
         eq("active", f.env().read(AiHandoffDefs.DELIVERY, urlDeliveryId, "state"));
 
         Redemption urlRedeem = HandoffDeliveryService.redeemDelivery(op, pageId, urlRef, "url",
-                "wechat", now.plusSeconds(2));
+                "chatbox", now.plusSeconds(2));
         eq("url", urlRedeem.mode());
         eq(1, urlRedeem.version());
         isTrue(urlRedeem.pageLink() != null && urlRedeem.pageLink().contains("?token="),
@@ -364,14 +364,14 @@ public class AgentHandoffPageDeliveryBddTest {
 
         Throwable replay = throwsOf(IllegalArgumentException.class,
                 () -> HandoffDeliveryService.redeemDelivery(op, pageId, urlRef, "url",
-                        "wechat", now.plusSeconds(3)));
+                        "chatbox", now.plusSeconds(3)));
         eq("handoff page is not available", replay.getMessage());
 
         Map<String, Object> embedDescriptor = HandoffDeliveryService.deliverToBoundOperator(
-                f.env(), pageId, "wechat", List.of("embed"), "idem-redeem-embed",
+                f.env(), pageId, "chatbox", List.of("embed"), "idem-redeem-embed",
                 now.plusSeconds(4));
         Redemption embedRedeem = HandoffDeliveryService.redeemDelivery(op, pageId,
-                String.valueOf(embedDescriptor.get("delivery_ref")), "embed", "wechat",
+                String.valueOf(embedDescriptor.get("delivery_ref")), "embed", "chatbox",
                 now.plusSeconds(5));
         eq("embed", embedRedeem.mode());
         isTrue(embedRedeem.exchangeCode() != null && embedRedeem.exchangeCode().length() >= 32,
@@ -383,12 +383,12 @@ public class AgentHandoffPageDeliveryBddTest {
         Map<String, Object> exchange = f.env().read(AiHandoffDefs.EXCHANGE, exchangeIds,
                 List.of("code_hash", "state", "channel")).get(0);
         eq("active", exchange.get("state"));
-        eq("wechat", exchange.get("channel"));
+        eq("chatbox", exchange.get("channel"));
         isFalse(embedRedeem.exchangeCode().equals(exchange.get("code_hash")),
                 "exchange code must be stored only as a hash");
         Throwable embedReplay = throwsOf(IllegalArgumentException.class,
                 () -> HandoffDeliveryService.redeemDelivery(op, pageId,
-                        String.valueOf(embedDescriptor.get("delivery_ref")), "embed", "wechat",
+                        String.valueOf(embedDescriptor.get("delivery_ref")), "embed", "chatbox",
                         now.plusSeconds(6)));
         eq("handoff page is not available", embedReplay.getMessage());
 
@@ -405,12 +405,12 @@ public class AgentHandoffPageDeliveryBddTest {
 
         int expirePage = publishedPage(f, "Expiring delivery", identityId, t0, null);
         Map<String, Object> expiringDescriptor = HandoffDeliveryService.deliverToBoundOperator(
-                f.env(), expirePage, "wechat", List.of("url"), "idem-expire", now);
+                f.env(), expirePage, "chatbox", List.of("url"), "idem-expire", now);
         String expiringRef = String.valueOf(expiringDescriptor.get("delivery_ref"));
         int expiringId = deliveries(f, expirePage).get(0);
         Throwable expired = throwsOf(IllegalArgumentException.class,
                 () -> HandoffDeliveryService.redeemDelivery(op, expirePage, expiringRef, "url",
-                        "wechat", now.plus(HandoffDeliveryService.DELIVERY_TTL).plusSeconds(1)));
+                        "chatbox", now.plus(HandoffDeliveryService.DELIVERY_TTL).plusSeconds(1)));
         eq("handoff page is not available", expired.getMessage());
         eq("expired", f.env().read(AiHandoffDefs.DELIVERY, expiringId, "state"));
 
@@ -433,9 +433,9 @@ public class AgentHandoffPageDeliveryBddTest {
         Env op = operatorEnv(f);
 
         Map<String, Object> descriptor = HandoffDeliveryService.deliverToBoundOperator(f.env(),
-                pageId, "wechat", List.of("url"), "idem-link", now);
+                pageId, "chatbox", List.of("url"), "idem-link", now);
         Redemption redeem = HandoffDeliveryService.redeemDelivery(op, pageId,
-                String.valueOf(descriptor.get("delivery_ref")), "url", "wechat",
+                String.valueOf(descriptor.get("delivery_ref")), "url", "chatbox",
                 now.plusSeconds(1));
         String token = redeem.pageToken();
         Instant openAt = now.plusSeconds(2);
@@ -509,9 +509,9 @@ public class AgentHandoffPageDeliveryBddTest {
 
         int completePage = publishedPage(f, "Complete link", identityId, t0, null);
         Map<String, Object> completeDescriptor = HandoffDeliveryService.deliverToBoundOperator(
-                f.env(), completePage, "wechat", List.of("url"), "idem-complete", now);
+                f.env(), completePage, "chatbox", List.of("url"), "idem-complete", now);
         Redemption completeRedeem = HandoffDeliveryService.redeemDelivery(op, completePage,
-                String.valueOf(completeDescriptor.get("delivery_ref")), "url", "wechat",
+                String.valueOf(completeDescriptor.get("delivery_ref")), "url", "chatbox",
                 now.plusSeconds(1));
         HandoffPageService.complete(op, completePage, Map.of("decision", "approve",
                 "note", "done"), now.plusSeconds(2));
@@ -529,9 +529,9 @@ public class AgentHandoffPageDeliveryBddTest {
 
         int revokePage = publishedPage(f, "Revoke link", identityId, t0, null);
         Map<String, Object> revokeDescriptor = HandoffDeliveryService.deliverToBoundOperator(
-                f.env(), revokePage, "wechat", List.of("url"), "idem-revoke", now);
+                f.env(), revokePage, "chatbox", List.of("url"), "idem-revoke", now);
         Redemption revokeRedeem = HandoffDeliveryService.redeemDelivery(op, revokePage,
-                String.valueOf(revokeDescriptor.get("delivery_ref")), "url", "wechat",
+                String.valueOf(revokeDescriptor.get("delivery_ref")), "url", "chatbox",
                 now.plusSeconds(1));
         HandoffPageService.revoke(f.env(), revokePage, "withdrawn", now.plusSeconds(2));
         Throwable revokedPageOpen = throwsOf(IllegalArgumentException.class,
@@ -545,9 +545,9 @@ public class AgentHandoffPageDeliveryBddTest {
         int expirePage = publishedPage(f, "Expire link", identityId, t0,
                 t0.plusSeconds(60).toString());
         Map<String, Object> expireDescriptor = HandoffDeliveryService.deliverToBoundOperator(
-                f.env(), expirePage, "wechat", List.of("url"), "idem-expire-link", now);
+                f.env(), expirePage, "chatbox", List.of("url"), "idem-expire-link", now);
         Redemption expireRedeem = HandoffDeliveryService.redeemDelivery(op, expirePage,
-                String.valueOf(expireDescriptor.get("delivery_ref")), "url", "wechat",
+                String.valueOf(expireDescriptor.get("delivery_ref")), "url", "chatbox",
                 now.plusSeconds(1));
         HandoffPageService.expire(f.env(), expirePage, t0.plusSeconds(61));
         Throwable expiredPageOpen = throwsOf(IllegalArgumentException.class,

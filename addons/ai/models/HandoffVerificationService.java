@@ -54,9 +54,9 @@ public final class HandoffVerificationService {
             "handle", "channel", "tenant", "target_kind", "target_model", "target_res_id",
             "target_subject", "target_display_name", "target_identity_id", "operator_user_id",
             "owner_session_id", "owner_run_id", "owner_objective_id", "creator_uid",
-            "creator_role", "state", "presentation_json", "expires_at", "created_at",
-            "updated_at", "verified_at", "denied_at", "cancelled_at", "consumed_at",
-            "verified_identity_id", "verified_operator_user_id");
+            "creator_role", "state", "presentation_json", "adapter_state_json", "expires_at",
+            "created_at", "updated_at", "verified_at", "denied_at", "cancelled_at",
+            "consumed_at", "verified_identity_id", "verified_operator_user_id");
 
     private record ResolvedTarget(String kind, String model, int resId, String subject,
                                   String displayName, int identityId, int operatorUid) {}
@@ -174,6 +174,9 @@ public final class HandoffVerificationService {
         vals.put("creator_role", ctx.sessionRole());
         vals.put("state", state);
         vals.put("presentation_json", Json.stringify(presentation));
+        Object adapterState = started.get("adapter_state");
+        vals.put("adapter_state_json", adapterState == null ? null
+                : Json.stringify(adapterState));
         vals.put("expires_at", expiresAt);
         vals.put("created_at", ts.toString());
         vals.put("updated_at", ts.toString());
@@ -402,6 +405,7 @@ public final class HandoffVerificationService {
         upd.put("state", "cancelled");
         upd.put("cancelled_at", ts.toString());
         upd.put("updated_at", ts.toString());
+        upd.put("adapter_state_json", null);
         root.write(AiHandoffDefs.VERIFICATION_CHALLENGE, List.of(intOf(row.get("id"))), upd);
         row.put("state", "cancelled");
         row.put("cancelled_at", ts.toString());
@@ -467,6 +471,11 @@ public final class HandoffVerificationService {
         request.put("channel", channel);
         request.put("tenant", tenant);
         request.put("now_epoch", ts.getEpochSecond());
+        request.put("handle", handle);
+        if (row.get("target_subject") != null)
+            request.put("target_subject", str(row.get("target_subject")));
+        Object adapterState = parseJsonOrNull(str(row.get("adapter_state_json")));
+        if (adapterState instanceof Map<?, ?>) request.put("adapter_state", adapterState);
         Map<String, Object> verified;
         try {
             verified = HandoffChannels.verifyIdentity(env, channel, request);
@@ -478,11 +487,15 @@ public final class HandoffVerificationService {
         String verifiedTenant = verified.get("tenant") == null ? ""
                 : str(verified.get("tenant"));
         String verifiedSubject = str(verified.get("subject"));
+        String verifiedTarget = str(verified.get("target_subject"));
         String targetSubject = str(row.get("target_subject"));
+        boolean targetMatched = verifiedSubject != null && targetSubject != null
+                && verifiedSubject.equals(targetSubject);
+        if (!targetMatched && verifiedTarget != null && targetSubject != null)
+            targetMatched = verifiedTarget.equals(targetSubject);
         if (verifiedChannel == null || !verifiedChannel.equals(channel)
                 || !tenant.equals(verifiedTenant == null ? "" : verifiedTenant)
-                || verifiedSubject == null || targetSubject == null
-                || !verifiedSubject.equals(targetSubject)) {
+                || verifiedSubject == null || targetSubject == null || !targetMatched) {
             deny(env, root, row, "verification target mismatch", ts);
             throw new IllegalArgumentException(IDENTITY_FAILED);
         }
@@ -540,6 +553,7 @@ public final class HandoffVerificationService {
         upd.put("updated_at", ts.toString());
         upd.put("verified_operator_user_id", verifiedOperatorUid);
         upd.put("verified_identity_id", verifiedIdentityId > 0 ? verifiedIdentityId : null);
+        upd.put("adapter_state_json", null);
         if (displayName != null) upd.put("target_display_name", displayName);
         root.write(AiHandoffDefs.VERIFICATION_CHALLENGE, List.of(intOf(row.get("id"))), upd);
         row.put("state", "verified");
@@ -708,6 +722,7 @@ public final class HandoffVerificationService {
         upd.put("state", "denied");
         upd.put("denied_at", ts.toString());
         upd.put("updated_at", ts.toString());
+        upd.put("adapter_state_json", null);
         root.write(AiHandoffDefs.VERIFICATION_CHALLENGE, List.of(intOf(row.get("id"))), upd);
         row.put("state", "denied");
         row.put("denied_at", ts.toString());
@@ -727,6 +742,7 @@ public final class HandoffVerificationService {
         Map<String, Object> upd = new LinkedHashMap<>();
         upd.put("state", "expired");
         upd.put("updated_at", now.toString());
+        upd.put("adapter_state_json", null);
         root.write(AiHandoffDefs.VERIFICATION_CHALLENGE, List.of(intOf(row.get("id"))), upd);
         row.put("state", "expired");
         row.put("updated_at", now.toString());

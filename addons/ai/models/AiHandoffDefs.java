@@ -354,6 +354,7 @@ public final class AiHandoffDefs {
                                 "cancelled")
                         .required(true).defaultValue("pending").build())
                 .field(FieldDef.of("presentation_json", FieldType.TEXT).build())
+                .field(FieldDef.of("adapter_state_json", FieldType.TEXT).build())
                 .field(FieldDef.of("expires_at", FieldType.DATETIME).required(true).build())
                 .field(FieldDef.of("created_at", FieldType.DATETIME).required(true).build())
                 .field(FieldDef.of("updated_at", FieldType.DATETIME).build())

@@ -233,7 +233,7 @@ public class AgentHandoffPageWorkerLifecycleBddTest {
 
     private static int identity(Db db, String subject, Instant now) throws Exception {
         return db.env().create(AiHandoffDefs.EXTERNAL_IDENTITY, Map.of(
-                "channel", "wechat", "tenant", "app-1", "subject", subject,
+                "channel", "chatbox", "tenant", "app-1", "subject", subject,
                 "operator_user_id", db.operatorUid(), "verification_method", "wechat_oauth",
                 "verified_at", now.toString(), "active", true));
     }
@@ -470,7 +470,7 @@ public class AgentHandoffPageWorkerLifecycleBddTest {
 
         // Cross-database exchange code is denied without consuming the source code.
         String alphaCode = HandoffPageSessionService.issueExchange(alpha.env(),
-                alphaExternalPage, "wechat", alphaIdentity, now);
+                alphaExternalPage, "chatbox", alphaIdentity, now);
         throwsOf(IllegalArgumentException.class, () ->
                 HandoffPageSessionService.redeemExchange(beta.env(), betaExternalPage,
                         alphaCode, now.plusSeconds(3)));
@@ -496,9 +496,9 @@ public class AgentHandoffPageWorkerLifecycleBddTest {
                 .stream().filter(r -> "active".equals(r.get("state"))).count(), 1L);
 
         // Cross-database Page Session is denied generically on the beta runtime.
-        String betaExternalToken = tokenFor(beta, betaExternalPage, "wechat", now);
+        String betaExternalToken = tokenFor(beta, betaExternalPage, "chatbox", now);
         SessionGrant alphaExternalGrant = HandoffPageSessionService.createSession(alpha.env(),
-                alphaExternalPage, "wechat", alphaIdentity, now.plusSeconds(1));
+                alphaExternalPage, "chatbox", alphaIdentity, now.plusSeconds(1));
         RpcServer.Reply crossSession = get(beta.server(),
                 "/web/ai/handoff/" + betaExternalPage + "/" + betaExternalToken + "/describe",
                 null, headers(alphaExternalGrant.sessionToken(), alphaExternalGrant.csrfToken()));

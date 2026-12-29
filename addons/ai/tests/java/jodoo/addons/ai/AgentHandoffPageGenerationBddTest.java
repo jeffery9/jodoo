@@ -120,7 +120,7 @@ public class AgentHandoffPageGenerationBddTest {
     private static int identity(Fixture f, String subject, Instant verifiedAt,
                                 boolean active) throws Exception {
         Map<String, Object> vals = new LinkedHashMap<>();
-        vals.put("channel", "wechat");
+        vals.put("channel", "chatbox");
         vals.put("tenant", "app-1");
         vals.put("subject", subject);
         vals.put("operator_user_id", f.operatorUid());
@@ -297,7 +297,7 @@ public class AgentHandoffPageGenerationBddTest {
         int identityId = identity(f, "wx-operator", T0, true);
         Env system = f.env();
         Map<String, Object> args = createArgs(0, "publish-key-1", "Immediate",
-                doc("IMMEDIATE-MARKER"), true, "wechat", List.of("url"));
+                doc("IMMEDIATE-MARKER"), true, "chatbox", List.of("url"));
         args.put("operator_user_id", f.operatorUid());
         args.put("operator_identity_id", identityId);
         Map<String, Object> r1 = HandoffAgentService.create(system, args, T0);
@@ -330,7 +330,7 @@ public class AgentHandoffPageGenerationBddTest {
                 List.of(List.of("page_id", "=", pageId))).size());
 
         HandoffDeliveryService.Redemption redemption = HandoffDeliveryService.redeemDelivery(
-                userEnv(f, f.operatorUid()), pageId, ref2, "url", "wechat",
+                userEnv(f, f.operatorUid()), pageId, ref2, "url", "chatbox",
                 T0.plusSeconds(2));
         isTrue(redemption.pageLink().startsWith(HandoffDeliveryService.PAGE_LINK_PATH),
                 redemption.pageLink());
@@ -339,7 +339,7 @@ public class AgentHandoffPageGenerationBddTest {
 
         int unverifiedId = identity(f, "wx-unverified", null, true);
         Map<String, Object> unverified = createArgs(0, "unverified-key", "Unverified",
-                doc("UNVERIFIED"), true, "wechat", List.of("url"));
+                doc("UNVERIFIED"), true, "chatbox", List.of("url"));
         unverified.put("operator_user_id", f.operatorUid());
         unverified.put("operator_identity_id", unverifiedId);
         throwsOf(IllegalArgumentException.class,

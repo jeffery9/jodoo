@@ -55,14 +55,14 @@ public final class HandoffChannels {
                         true, true, false, true, List.of("embed", "url")),
                         new BuiltinAdapter("chatbox")),
                 new HandoffChannelSpec(WEB, new HandoffChannelSpec.Capabilities(
-                        true, true, false, true, List.of("embed", "url")),
-                        new BuiltinAdapter("web")),
+                        true, true, true, true, List.of("embed", "url")),
+                        new OidcPkceAdapter()),
                 new HandoffChannelSpec(API, new HandoffChannelSpec.Capabilities(
                         true, true, false, true, List.of("embed", "url")),
                         new BuiltinAdapter("api")),
                 new HandoffChannelSpec(WECHAT, new HandoffChannelSpec.Capabilities(
-                        true, true, false, true, List.of("embed", "url")),
-                        new BuiltinAdapter("wechat")),
+                        true, true, true, true, List.of("embed", "url")),
+                        new WeChatAdapter()),
                 new HandoffChannelSpec(EMAIL, new HandoffChannelSpec.Capabilities(
                         true, true, false, true, List.of("url")),
                         new BuiltinAdapter("email")),
@@ -186,6 +186,8 @@ public final class HandoffChannels {
         String secret = secretFor(channel);
         if (secret != null && jodoo.core.store.Json.stringify(safe).contains(secret))
             throw new IllegalArgumentException("verification presentation contains a secret");
+        if (out.get("adapter_state") != null && !(out.get("adapter_state") instanceof Map<?, ?>))
+            throw new IllegalArgumentException("verification start failed");
         Map<String, Object> result = new LinkedHashMap<>(out);
         result.put("presentation", safe);
         return result;
@@ -388,12 +390,17 @@ public final class HandoffChannels {
         return true;
     }
 
+    /** Resolves a channel configuration property; missing values fail closed. */
+    public static String property(String channel, String key) {
+        if (channel == null || channel.isBlank() || key == null || key.isBlank()) return null;
+        String raw = System.getProperty(PROPERTY_PREFIX + "channel." + channel + "." + key);
+        if (raw == null || raw.isBlank()) return null;
+        return raw.trim();
+    }
+
     /** Resolves a channel's callback secret from configuration; missing secrets fail closed. */
     public static String secretFor(String channel) {
-        if (channel == null || channel.isBlank()) return null;
-        String raw = System.getProperty(PROPERTY_PREFIX + "channel." + channel + ".secret");
-        if (raw == null || raw.isBlank()) return null;
-        return raw;
+        return property(channel, "secret");
     }
 
     private static byte[] hmac(String secret, String canonical) throws Exception {

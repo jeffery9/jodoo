@@ -178,6 +178,14 @@ public final class HandoffDeliveryService {
         recipientInfo.put("operator_user_id", operatorUid);
         recipientInfo.put("identity_id", identityId);
         recipientInfo.put("channel", channel);
+        if (identityId > 0) {
+            Map<String, Object> identity = root.read(AiHandoffDefs.EXTERNAL_IDENTITY,
+                    List.of(identityId), List.of("subject", "display_name")).get(0);
+            if (identity.get("subject") != null)
+                recipientInfo.put("subject", identity.get("subject"));
+            if (identity.get("display_name") != null)
+                recipientInfo.put("display_name", identity.get("display_name"));
+        }
         HandoffChannels.deliver(root, channelSpec, descriptor, recipientInfo);
         HandoffPageService.appendAudit(root, pageId, version, "delivered", "success", env.uid,
                 operatorUid, channel, effectiveModes.get(0), null,

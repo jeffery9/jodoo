@@ -336,7 +336,7 @@ public class AgentHandoffPageVerificationBddTest {
                                     "res.partner", partnerId), T0));
             Throwable noCapability = throwsOf(IllegalArgumentException.class,
                     () -> HandoffVerificationService.start(agentEnv,
-                            startArgs(sessionId, "bad-cap", "web", TENANT, "res.partner",
+                            startArgs(sessionId, "bad-cap", "chatbox", TENANT, "res.partner",
                                     partnerId), T0));
             eq("verification channel is not available", noCapability.getMessage());
             int noEmail = f.env().create("res.partner", Map.of("name", "No Email"));

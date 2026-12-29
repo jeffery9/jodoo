@@ -142,7 +142,7 @@ public class AgentHandoffPageRuntimeBddTest {
 
     private static int identity(Fixture f, String subject, Instant now) throws Exception {
         return f.env().create(AiHandoffDefs.EXTERNAL_IDENTITY, Map.of(
-                "channel", "wechat", "tenant", "app-1", "subject", subject,
+                "channel", "chatbox", "tenant", "app-1", "subject", subject,
                 "operator_user_id", f.operatorUid(), "verification_method", "wechat_oauth",
                 "verified_at", now.toString(), "active", true));
     }
@@ -509,7 +509,7 @@ public class AgentHandoffPageRuntimeBddTest {
                 "wrong token instance must be redacted");
 
         int externalPage = publishedPage(f, "External page", identity(f, "openid-1", now), now);
-        String externalToken = tokenFor(f, externalPage, "wechat", now);
+        String externalToken = tokenFor(f, externalPage, "chatbox", now);
         RpcServer.Reply externalWithoutSession = get(f, pathOf(externalPage, externalToken),
                 operatorCookie, headers(null, null));
         eq(externalWithoutSession.status(), 404);
@@ -517,7 +517,7 @@ public class AgentHandoffPageRuntimeBddTest {
         assertNoPageMetadata(externalWithoutSession.json(), "External page", externalToken);
 
         SessionGrant externalGrant = HandoffPageSessionService.createSession(f.env(), externalPage,
-                "wechat", identityOf(f, externalPage), now);
+                "chatbox", identityOf(f, externalPage), now);
         RpcServer.Reply externalDescribe = get(f, pathOf(externalPage, externalToken) + "/describe",
                 null, headers(externalGrant.sessionToken(), null));
         eq(externalDescribe.status(), 200);
