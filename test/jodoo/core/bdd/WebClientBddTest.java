@@ -3386,6 +3386,26 @@ public class WebClientBddTest {
                 "executable suite must lock mobile_view_mode precedence");
     }
 
+    @Test("Given the webclient source tree and the unified verification script; when I inspect the canonical registry and its runtime compatibility adapter; then duplicate add throws DuplicatedKeyError unless force is set and force preserves the prior sequence, and missing get throws KeyNotFoundError unless a default value is provided")
+    public void clientCanonicalRegistryKeyContracts() throws Exception {
+        String registry = Files.readString(Path.of("addons/web/static/sdk/registry.js"));
+        for (String token : List.of("class DuplicatedKeyError", "class KeyNotFoundError",
+                "throw new DuplicatedKeyError(key, this.category)",
+                "existing ? existing.sequence : 50",
+                "existing ? existing.order : this._order++",
+                "arguments.length < 2) throw new KeyNotFoundError(key, this.category)"))
+            isTrue(registry.contains(token), "missing canonical registry contract: " + token);
+        String adapter = Files.readString(Path.of("addons/web/static/runtime/registry.js"));
+        isTrue(adapter.contains("this.canonical.get(name, null)"),
+                "RuntimeRegistry.find must pass an explicit default to canonical get");
+        String form = Files.readString(Path.of("addons/web/static/runtime/form-view.js"));
+        isTrue(form.contains("registry.get(\"mail.chatter\", null)"),
+                "optional chatter lookup must pass an explicit default");
+        String suite = Files.readString(Path.of("test/js/runtime.test.js"));
+        isTrue(suite.contains("WCR-REGISTRY-001/003/006 canonical registry"),
+                "executable suite must lock canonical registry key semantics");
+    }
+
     private static String url(String raw) {
         try {
             return java.net.URLEncoder.encode(raw, java.nio.charset.StandardCharsets.UTF_8.name());

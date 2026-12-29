@@ -16,7 +16,9 @@
     add(name, item, options) {
       const opts = options || {};
       if (opts.force === false && this.canonical.contains(name)) return this;
-      this.canonical.add(name, item, opts);
+      const effective = this.canonical.contains(name) && opts.force === undefined
+        ? Object.assign({}, opts, { force: true }) : opts;
+      this.canonical.add(name, item, effective);
       return this;
     }
 
@@ -26,7 +28,7 @@
         throw new Error(this.label + " entry not found: " + name);
       return this.canonical.get(name);
     }
-    find(name) { return this.canonical.get(name); }
+    find(name) { return this.canonical.get(name, null); }
     sequenceOf(name) {
       const meta = this.canonical.meta.get(name);
       return meta ? meta.sequence : 50;

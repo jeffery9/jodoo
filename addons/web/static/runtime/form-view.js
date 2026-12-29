@@ -378,7 +378,7 @@
     embeddedChatterComponent() {
       const registry = window.jodooComponents;
       if (!registry || typeof registry.get !== "function") return null;
-      const component = registry.get("mail.chatter");
+      const component = registry.get("mail.chatter", null);
       return component && typeof component.mount === "function" ? component : null;
     }
 

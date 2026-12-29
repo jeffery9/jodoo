@@ -748,3 +748,9 @@ Feature: Web application module and complete webclient protocol
     Given the webclient source tree and the unified verification script
     When I inspect the action dispatcher and action container
     Then mobileViewMode passes small-screen action overrides to openView and deep links or res_id keep precedence
+
+  Scenario: The canonical registry enforces Odoo duplicate and missing key errors
+    Given the webclient source tree and the unified verification script
+    When I inspect the canonical registry and its runtime compatibility adapter
+    Then duplicate add throws DuplicatedKeyError unless force is set and force preserves the prior sequence
+    And missing get throws KeyNotFoundError unless a default value is provided

@@ -3,6 +3,24 @@
   const sdk = window.jodooSDK = window.jodooSDK || {};
   const BLOCKED = new Set(["__proto__", "prototype", "constructor"]);
 
+  class DuplicatedKeyError extends Error {
+    constructor(key, category) {
+      super("duplicated key: " + key + " in " + category);
+      this.name = "DuplicatedKeyError";
+      this.key = key;
+      this.category = category;
+    }
+  }
+
+  class KeyNotFoundError extends Error {
+    constructor(key, category) {
+      super("key not found: " + key + " in " + category);
+      this.name = "KeyNotFoundError";
+      this.key = key;
+      this.category = category;
+    }
+  }
+
   /** Framework-free component registry with safe keys, sequence and UPDATE events. */
   class Registry {
     constructor(category) {
@@ -18,11 +36,15 @@
         throw new Error("invalid registry key: " + key);
       if (value == null) throw new Error("invalid registry value for " + key);
       const opts = options || {};
-      const sequence = typeof opts.sequence === "number" ? opts.sequence : 50;
-      const created = !this.items.has(key);
+      const existing = this.meta.get(key);
+      if (existing && !opts.force) throw new DuplicatedKeyError(key, this.category);
+      const previous = this.items.get(key);
+      const sequence = typeof opts.sequence === "number" ? opts.sequence
+        : (existing ? existing.sequence : 50);
+      const order = existing ? existing.order : this._order++;
       this.items.set(key, value);
-      this.meta.set(key, { sequence: sequence, order: this._order++ });
-      this._emit("UPDATE", { key: key, created: created });
+      this.meta.set(key, { sequence: sequence, order: order });
+      this._emit("UPDATE", { key: key, created: !existing, previous: previous });
       return this;
     }
 
@@ -47,7 +69,11 @@
       }
     }
 
-    get(key) { return this.items.get(key) || null; }
+    get(key, defaultValue) {
+      if (this.items.has(key)) return this.items.get(key);
+      if (arguments.length < 2) throw new KeyNotFoundError(key, this.category);
+      return defaultValue;
+    }
     contains(key) { return this.items.has(key); }
     keys() { return Array.from(this.items.keys()); }
     entries() { return Array.from(this.items.entries()); }
@@ -80,6 +106,8 @@
   };
 
   sdk.Registry = Registry;
+  sdk.DuplicatedKeyError = DuplicatedKeyError;
+  sdk.KeyNotFoundError = KeyNotFoundError;
   sdk.registry = {
     category: Registry.category,
     field: Registry.category("field"),

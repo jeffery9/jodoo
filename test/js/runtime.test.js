@@ -38,6 +38,32 @@ test("Component base supports props, state, delegated actions and subscription c
   assert.equal(typeof off, "function");
 });
 
+test("WCR-REGISTRY-001/003/006 canonical registry rejects duplicate and missing keys and preserves force sequence", () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sdk;
+  const reg = sdk.registry.category("ows.conformance");
+  reg.add("alpha", 1, { sequence: 10 });
+  reg.add("beta", 2, { sequence: 30 });
+  assert.throws(() => reg.add("alpha", 9),
+    (err) => err.name === "DuplicatedKeyError" && err.key === "alpha");
+  assert.equal(reg.get("alpha"), 1);
+  assert.equal(reg.get("alpha", null), 1);
+  assert.throws(() => reg.get("missing"),
+    (err) => err.name === "KeyNotFoundError" && err.key === "missing");
+  assert.equal(reg.get("missing", null), null);
+  assert.equal(reg.add("alpha", 9, { force: true }), reg);
+  assert.equal(reg.get("alpha"), 9);
+  assert.equal(reg.meta.get("alpha").sequence, 10, "force without sequence keeps prior sequence");
+  assert.deepEqual(JSON.parse(JSON.stringify(reg.getEntries().map(([k]) => k))), ["alpha", "beta"],
+    "force preserves insertion order");
+  assert.equal(reg.add("alpha", 7, { force: true, sequence: 40 }).meta.get("alpha").sequence, 40);
+  assert.deepEqual(JSON.parse(JSON.stringify(reg.getEntries().map(([k]) => k))), ["beta", "alpha"]);
+  const adapter = new h.sandbox.jodooRuntime.RuntimeRegistry("adapter");
+  adapter.add("x", 1);
+  adapter.add("x", 2);
+  assert.equal(adapter.get("x"), 2);
+});
+
 test("RuntimeRegistry orders entries by sequence and ViewBuilder constructs registered views", () => {
   const h = createHarness({ deferApp: true });
   const runtime = h.sandbox.jodooRuntime;

@@ -153,7 +153,7 @@
         throw new Error("unknown action type: " + (action && action.type));
       const executor = this.executors[action.type];
       if (executor) return executor(action, opt, requestId);
-      const handler = this.actionHandlersRegistry.get(action.type) || this.handlers.get(action.type);
+      const handler = this.actionHandlersRegistry.get(action.type, null) || this.handlers.get(action.type);
       if (typeof handler !== "function")
         throw new Error("unknown action type: " + action.type);
       const result = handler.length >= 2
