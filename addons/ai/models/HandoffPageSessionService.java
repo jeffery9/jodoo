@@ -26,6 +26,11 @@ public final class HandoffPageSessionService {
                                String sessionToken, String csrfToken,
                                Instant expiresAt, Instant idleExpiresAt) {}
 
+    /** Raised when a state-changing call fails CSRF, Origin or Fetch Metadata validation. */
+    public static final class CsrfException extends IllegalArgumentException {
+        public CsrfException() { super("request verification failed"); }
+    }
+
     private HandoffPageSessionService() {}
 
     /** Issues a short-lived single-use exchange code bound to a verified external identity. */
@@ -105,6 +110,30 @@ public final class HandoffPageSessionService {
             throw generic();
         }
         return grant;
+    }
+
+    /** Creates a browser Page Session for an internal bound operator (channel "web", no external identity). */
+    public static SessionGrant createBrowserSession(Env env, int pageId, Instant now)
+            throws Exception {
+        Instant ts = now == null ? Instant.now() : now;
+        try {
+            return env.inTransaction(() -> {
+                Env root = env.sudo();
+                Map<String, Object> page = publishedPage(root, pageId);
+                if (HandoffPageService.intOf(page.get("operator_identity_id")) > 0)
+                    throw generic();
+                SessionGrant grant = createSessionRow(root, pageId, page, "web", 0, ts, 0);
+                HandoffPageService.appendAudit(root, pageId,
+                        HandoffPageService.intOf(page.get("version")), "session.created",
+                        "success", env.uid, HandoffPageService.intOf(page.get("operator_user_id")),
+                        "web", null, null, Map.of("session_id", grant.sessionId()), ts);
+                return grant;
+            });
+        } catch (Exception e) {
+            HandoffPageService.denied(env.sudo(), pageId, env.uid, "session.create",
+                    "session creation denied", ts);
+            throw generic();
+        }
     }
 
     /** Creates a Page Session for a channel adapter that verified the external identity. */
@@ -191,13 +220,13 @@ public final class HandoffPageSessionService {
                     if (csrfToken == null || csrfToken.isBlank()
                             || !HandoffSecrets.matches(csrfToken,
                                     HandoffPageService.str(session.get("csrf_hash"))))
-                        throw generic();
+                        throw new CsrfException();
                     if (origin == null || origin.isBlank() || expectedOrigin == null
                             || expectedOrigin.isBlank() || !origin.equalsIgnoreCase(expectedOrigin))
-                        throw generic();
+                        throw new CsrfException();
                     if (secFetchSite == null || secFetchSite.isBlank()
                             || !"same-origin".equalsIgnoreCase(secFetchSite))
-                        throw generic();
+                        throw new CsrfException();
                 }
                 Instant nextIdle = ts.plus(IDLE_TIMEOUT);
                 if (nextIdle.isAfter(expires)) nextIdle = expires;
@@ -217,6 +246,10 @@ public final class HandoffPageSessionService {
                 result.put("state", state);
                 return result;
             });
+        } catch (CsrfException e) {
+            HandoffPageService.denied(env.sudo(), pageId, env.uid, "session.validate",
+                    "request verification failed", ts);
+            throw e;
         } catch (Exception e) {
             HandoffPageService.denied(env.sudo(), pageId, env.uid, "session.validate",
                     "session validation denied", ts);

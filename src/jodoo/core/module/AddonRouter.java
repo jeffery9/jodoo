@@ -25,7 +25,16 @@ import java.util.Map;
  * {@code auth='none' | 'public' | 'user'} controller contracts.</p>
  */
 public final class AddonRouter {
-    public record Result(int status, String contentType, String body) {}
+    public record Result(int status, String contentType, String body,
+                         Map<String, String> headers) {
+        public Result(int status, String contentType, String body) {
+            this(status, contentType, body, Map.of());
+        }
+
+        public Result {
+            headers = headers == null ? Map.of() : Map.copyOf(headers);
+        }
+    }
 
     private static final String JSON = "application/json; charset=utf-8";
     private static final String TEXT = "text/html; charset=utf-8";
@@ -50,8 +59,21 @@ public final class AddonRouter {
         return out;
     }
 
+    /** Returns true when any installed addon declares a route matching {@code path}. */
+    public boolean matches(String path) {
+        if (path == null) return false;
+        for (AddonController c : routes()) if (c.match(path) != null) return true;
+        return false;
+    }
+
     /** Returns a null result when no installed addon declares a matching path. */
     public Result dispatch(String method, String path, String query, String body) {
+        return dispatch(method, path, query, body, Map.of(), 0);
+    }
+
+    /** Dispatches with request headers and the authenticated session uid resolved by the HTTP layer. */
+    public Result dispatch(String method, String path, String query, String body,
+                           Map<String, String> headers, int sessionUid) {
         Map<String, Object> matched = null;
         AddonController route = null;
         for (AddonController c : routes()) {
@@ -63,15 +85,23 @@ public final class AddonRouter {
             return json(405, Map.of("error", "method not allowed", "route", route.route));
         try {
             Map<String, String> q = parseQuery(query);
-            Map<String, Object> parsedBody = parseBody(body);
+            Map<String, Object> parsedBody;
+            try {
+                parsedBody = parseBody(body);
+            } catch (IllegalArgumentException malformed) {
+                if (route.handler == null) throw malformed;
+                parsedBody = Map.of("_invalid", true);
+            }
             int uid = callerUid(route, q, parsedBody);
             Env env = "none".equals(route.auth) ? null
                     : Env.bootstrap(manager.current(), store, uid, acl, manager.bootstrapLedger());
             Object value = route.result;
             if (route.handler != null) {
                 AddonController.Request request = new AddonController.Request(
-                        route.addon, route.route, method, matched, q, parsedBody, uid);
+                        route.addon, route.route, method, matched, q, parsedBody, uid,
+                        headers, sessionUid, body, path);
                 value = route.handler.handle(env, request);
+                if (value instanceof Result result) return result;
             } else if (route.method != null) {
                 if (env == null)
                     throw new IllegalArgumentException("controller method requires authentication");

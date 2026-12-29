@@ -231,10 +231,10 @@ public final class RpcServer {
         server.createContext("/longpolling", ex -> respond(ex, handleLongPoll(body(ex), cookie(ex))));
         server.createContext("/web", ex -> respond(ex, handleWeb(
                 ex.getRequestMethod(), ex.getRequestURI().getPath(),
-                ex.getRequestURI().getRawQuery(), body(ex), cookie(ex))));
+                ex.getRequestURI().getRawQuery(), body(ex), cookie(ex), requestHeaders(ex))));
         server.createContext("/", ex -> respond(ex, handleController(
                 ex.getRequestMethod(), ex.getRequestURI().getPath(),
-                ex.getRequestURI().getRawQuery(), body(ex), cookie(ex))));
+                ex.getRequestURI().getRawQuery(), body(ex), cookie(ex), requestHeaders(ex))));
         server.start();
         return server.getAddress().getPort();
     }
@@ -243,6 +243,16 @@ public final class RpcServer {
 
     private static String cookie(HttpExchange ex) {
         return ex.getRequestHeaders().getFirst("Cookie");
+    }
+
+    private static Map<String, String> requestHeaders(HttpExchange ex) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (Map.Entry<String, List<String>> entry : ex.getRequestHeaders().entrySet()) {
+            if (entry.getKey() == null || entry.getValue() == null || entry.getValue().isEmpty())
+                continue;
+            out.put(entry.getKey(), entry.getValue().get(0));
+        }
+        return out;
     }
 
     /** Serves the web application shell, assets and metadata endpoints. */
@@ -257,6 +267,12 @@ public final class RpcServer {
 
     /** Serves web routes with session authentication when authMode is user. */
     public Reply handleWeb(String method, String path, String query, String body, String cookie) {
+        return handleWeb(method, path, query, body, cookie, Map.of());
+    }
+
+    /** Serves web routes with session authentication and request headers for addon controllers. */
+    public Reply handleWeb(String method, String path, String query, String body, String cookie,
+                           Map<String, String> headers) {
         if (sessions != null && path != null) {
             if ("/web/session/authenticate".equals(path))
                 return authenticate(body);
@@ -264,6 +280,13 @@ public final class RpcServer {
                 return sessionInfo(cookie);
             if ("/web/session/destroy".equals(path))
                 return destroySession(cookie);
+        }
+        if (addonRouter.matches(path)) {
+            AddonRouter.Result result = addonRouter.dispatch(method, path, query, body,
+                    headers == null ? Map.of() : headers, cookieUid(cookie));
+            if (result != null)
+                return new Reply(result.status(), result.body(), result.contentType(), null,
+                        result.headers());
         }
         boolean tokenLink = publicContentToken(path, query);
         Integer uid = null;
@@ -285,6 +308,13 @@ public final class RpcServer {
         if (!"user".equals(authMode)) return null;
         SessionStore.Session s = sessions.get(SessionStore.sessionId(cookie));
         return s == null ? -1 : s.uid();
+    }
+
+    /** Returns the cookie-authenticated session uid, or 0 when absent, expired or unknown. */
+    private int cookieUid(String cookie) {
+        if (sessions == null) return 0;
+        SessionStore.Session session = sessions.get(SessionStore.sessionId(cookie));
+        return session == null ? 0 : session.uid();
     }
 
     /** Resolves an R42 bearer token before falling back to session authentication. */
@@ -376,6 +406,7 @@ public final class RpcServer {
     private static boolean publicWebPath(String path) {
         return path.startsWith("/web/sdk/") || path.startsWith("/web/runtime/")
                 || path.startsWith("/web/wasm/") || path.startsWith("/web/addons/")
+                || path.startsWith("/web/ai/handoff/")
                 || "/web".equals(path) || "/web/".equals(path)
                 || "/web/app.css".equals(path) || "/web/app.js".equals(path)
                 || "/web/view".equals(path)
@@ -451,12 +482,20 @@ public final class RpcServer {
 
     /** Dispatches addon controller routes with session authentication when authMode is user. */
     public Reply handleController(String method, String path, String query, String body, String cookie) {
+        return handleController(method, path, query, body, cookie, Map.of());
+    }
+
+    /** Dispatches addon controller routes with request headers and response header propagation. */
+    public Reply handleController(String method, String path, String query, String body,
+                                  String cookie, Map<String, String> headers) {
         Integer uid = authorize("/controller" + (path == null ? "" : path), cookie);
         if (uid != null && uid < 0) return unauthorized();
-        AddonRouter.Result result = addonRouter.dispatch(method, path, query, body);
+        AddonRouter.Result result = addonRouter.dispatch(method, path, query, body,
+                headers == null ? Map.of() : headers, cookieUid(cookie));
         if (result == null)
             return new Reply(404, Json.stringify(Map.of("error", "unknown route")));
-        return new Reply(result.status(), result.body(), result.contentType());
+        return new Reply(result.status(), result.body(), result.contentType(), null,
+                result.headers());
     }
 
     public Reply handleHealth() {

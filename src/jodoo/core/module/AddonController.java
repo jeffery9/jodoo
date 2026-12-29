@@ -21,12 +21,33 @@ import java.util.regex.Pattern;
  */
 public final class AddonController {
     private static final Pattern SEGMENT = Pattern.compile(
-            "^<(?:int:)?([a-z][a-z0-9_]*)>$|^\\{([a-z][a-z0-9_]*)\\}$");
+            "^<(int:)?([a-z][a-z0-9_]*)>$|^\\{([a-z][a-z0-9_]*)\\}$");
 
     /** Per-request context passed to a Java-defined controller handler. */
     public record Request(String addon, String route, String httpMethod,
                           Map<String, Object> path, Map<String, String> query,
-                          Map<String, Object> body, int uid) {}
+                          Map<String, Object> body, int uid,
+                          Map<String, String> headers, int sessionUid, String rawBody,
+                          String uri) {
+        public Request(String addon, String route, String httpMethod,
+                       Map<String, Object> path, Map<String, String> query,
+                       Map<String, Object> body, int uid) {
+            this(addon, route, httpMethod, path, query, body, uid, Map.of(), 0, null, null);
+        }
+
+        public Request {
+            headers = headers == null ? Map.of() : Map.copyOf(headers);
+        }
+
+        /** Returns the first request header matching {@code name} case-insensitively, or null. */
+        public String header(String name) {
+            if (name == null) return null;
+            for (Map.Entry<String, String> entry : headers.entrySet())
+                if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(name))
+                    return entry.getValue();
+            return null;
+        }
+    }
 
     /** Java implementation of one HTTP endpoint contributed by an addon. */
     @FunctionalInterface
@@ -105,7 +126,7 @@ public final class AddonController {
             regex.append('/');
             Matcher m = SEGMENT.matcher(part);
             if (m.matches()) {
-                String name = m.group(1) != null ? m.group(1) : m.group(2);
+                String name = m.group(2) != null ? m.group(2) : m.group(3);
                 boolean asInt = m.group(1) != null;
                 captureNames.add(name);
                 captureIntegers.add(asInt);

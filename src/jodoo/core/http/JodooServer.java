@@ -23,6 +23,7 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.Callable;
@@ -328,6 +329,7 @@ public final class JodooServer implements WorkerRole {
                 String path = ex.getRequestURI().getPath();
                 String cookie = ex.getRequestHeaders().getFirst("Cookie");
                 String authorization = ex.getRequestHeaders().getFirst("Authorization");
+                Map<String, String> requestHeaders = requestHeaders(ex.getRequestHeaders());
                 if (path.startsWith("/webhook/")) {
                     if (!config.webhooksEnabled()) {
                         error(ex, responded, 404, "webhooks not enabled");
@@ -356,7 +358,7 @@ public final class JodooServer implements WorkerRole {
                 }
                 if (path.startsWith("/report/")) {
                     reply(ex, responded, web(ex.getRequestMethod(), path,
-                            ex.getRequestURI().getRawQuery(), null, cookie));
+                            ex.getRequestURI().getRawQuery(), null, cookie, requestHeaders));
                     return;
                 }
                 if (path.startsWith("/web")) {
@@ -365,10 +367,12 @@ public final class JodooServer implements WorkerRole {
                     if (body == null && !responded.get()) {
                         // GET/HEAD or an already-rejected oversized POST body.
                         reply(ex, responded, web(
-                                ex.getRequestMethod(), path, ex.getRequestURI().getRawQuery(), null, cookie));
+                                ex.getRequestMethod(), path, ex.getRequestURI().getRawQuery(), null,
+                                cookie, requestHeaders));
                     } else if (body != null) {
                         reply(ex, responded, web(
-                                ex.getRequestMethod(), path, ex.getRequestURI().getRawQuery(), body, cookie));
+                                ex.getRequestMethod(), path, ex.getRequestURI().getRawQuery(), body,
+                                cookie, requestHeaders));
                     }
                     return;
                 }
@@ -378,7 +382,8 @@ public final class JodooServer implements WorkerRole {
                             ? readBody(ex, responded) : null;
                     if (!responded.get()) {
                         reply(ex, responded, rpc.handleController(
-                                ex.getRequestMethod(), path, ex.getRequestURI().getRawQuery(), body, cookie));
+                                ex.getRequestMethod(), path, ex.getRequestURI().getRawQuery(), body,
+                                cookie, requestHeaders));
                     }
                     return;
                 }
@@ -509,9 +514,24 @@ public final class JodooServer implements WorkerRole {
     }
 
     private RpcServer.Reply web(String method, String path, String query, String body, String cookie) {
-        if (databases == null) return rpc.handleWeb(method, path, query, body, cookie);
+        return web(method, path, query, body, cookie, Map.of());
+    }
+
+    private RpcServer.Reply web(String method, String path, String query, String body, String cookie,
+                                Map<String, String> headers) {
+        if (databases == null) return rpc.handleWeb(method, path, query, body, cookie, headers);
         return databases.dispatch(method, path, query, body, cookie,
-                target -> target.handleWeb(method, path, query, body, cookie));
+                target -> target.handleWeb(method, path, query, body, cookie, headers));
+    }
+
+    private static Map<String, String> requestHeaders(Headers headers) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
+            if (entry.getKey() == null || entry.getValue() == null || entry.getValue().isEmpty())
+                continue;
+            out.put(entry.getKey(), entry.getValue().get(0));
+        }
+        return out;
     }
 
     private RpcServer.Reply jsonRpc(String body, String cookie, String authorization) {

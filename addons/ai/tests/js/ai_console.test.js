@@ -22,7 +22,8 @@ test("ai addon declares views, client actions, assets and its own JavaScript tes
   assert.match(manifest, /data\s*=\s*\["views\/ai_views\.xml"\]/);
   assert.match(manifest, /"static\/src\/css\/ai_console\.css"/);
   assert.match(manifest, /"static\/src\/js\/ai_console\.js"/);
-  assert.match(manifest, /js\s*=\s*\["tests\/js\/ai_console\.test\.js"\]/);
+  assert.match(manifest, /js\s*=\s*\["tests\/js\/ai_console\.test\.js"(?:,\s*"[^"]+")*\]/);
+  assert.match(manifest, /"tests\/js\/handoff_runtime\.test\.js"/);
   assert.match(XML, /<kanban js_class="ai_session_board" default_group_by="state">/);
   assert.match(XML, /<record id="action_ai_console" model="ir\.actions\.client">/);
   assert.match(XML, /<field name="tag">ai\.console<\/field>/);

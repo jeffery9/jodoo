@@ -288,32 +288,32 @@ public class AgentHandoffPageSessionBddTest {
                 () -> HandoffPageSessionService.validateSession(f.env(), pageId,
                         grant.sessionToken(), "bad-csrf", true, "https://handoff.example",
                         "https://handoff.example", "same-origin", now.plusSeconds(10)));
-        eq("handoff page is not available", wrongCsrf.getMessage());
+        eq("request verification failed", wrongCsrf.getMessage());
         Throwable missingCsrf = throwsOf(IllegalArgumentException.class,
                 () -> HandoffPageSessionService.validateSession(f.env(), pageId,
                         grant.sessionToken(), null, true, "https://handoff.example",
                         "https://handoff.example", "same-origin", now.plusSeconds(10)));
-        eq("handoff page is not available", missingCsrf.getMessage());
+        eq("request verification failed", missingCsrf.getMessage());
         Throwable wrongOrigin = throwsOf(IllegalArgumentException.class,
                 () -> HandoffPageSessionService.validateSession(f.env(), pageId,
                         grant.sessionToken(), grant.csrfToken(), true, "https://evil.example",
                         "https://handoff.example", "same-origin", now.plusSeconds(10)));
-        eq("handoff page is not available", wrongOrigin.getMessage());
+        eq("request verification failed", wrongOrigin.getMessage());
         Throwable missingOrigin = throwsOf(IllegalArgumentException.class,
                 () -> HandoffPageSessionService.validateSession(f.env(), pageId,
                         grant.sessionToken(), grant.csrfToken(), true, null,
                         "https://handoff.example", "same-origin", now.plusSeconds(10)));
-        eq("handoff page is not available", missingOrigin.getMessage());
+        eq("request verification failed", missingOrigin.getMessage());
         Throwable crossSite = throwsOf(IllegalArgumentException.class,
                 () -> HandoffPageSessionService.validateSession(f.env(), pageId,
                         grant.sessionToken(), grant.csrfToken(), true, "https://handoff.example",
                         "https://handoff.example", "cross-site", now.plusSeconds(10)));
-        eq("handoff page is not available", crossSite.getMessage());
+        eq("request verification failed", crossSite.getMessage());
         Throwable missingSite = throwsOf(IllegalArgumentException.class,
                 () -> HandoffPageSessionService.validateSession(f.env(), pageId,
                         grant.sessionToken(), grant.csrfToken(), true, "https://handoff.example",
                         "https://handoff.example", null, now.plusSeconds(10)));
-        eq("handoff page is not available", missingSite.getMessage());
+        eq("request verification failed", missingSite.getMessage());
 
         Map<String, Object> readOnly = HandoffPageSessionService.validateSession(f.env(), pageId,
                 grant.sessionToken(), null, false, null, null, null, now.plusSeconds(11));
