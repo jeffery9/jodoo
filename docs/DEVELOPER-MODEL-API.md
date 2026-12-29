@@ -777,7 +777,19 @@ permanent boundaries are in §9.4 and §9.2:
   `jodoo.core.expr.Principal` carries the caller access/rule hooks implemented
   by `Env`; `Env.search`/`searchCount`/`searchRead`/`readGroup` evaluate field
   reads on the internal sudo view while passing the caller principal, and new
-  operators widen JDBC candidate pushdown so Memory and JDBC agree.
+  operators widen JDBC candidate pushdown so Memory and JDBC agree. Dotted
+  paths are validated against composed metadata before evaluation: every
+  intermediate segment must be a relational field with a known comodel (stored,
+  related and proxy fields are traversable through the ORM) and the final
+  segment must name a field or the implicit `id`; unknown, non-relational or
+  malformed segments raise `IllegalArgumentException`. Paths traverse up to
+  `Store.MAX_DOT_HOPS` (16) relation hops, nested `any`/`not any` subdomains
+  share the bounded domain nesting depth, and excessive input fails explicitly
+  (`dotted path exceeds ...`, `domain nesting too deep`). Domains valid within
+  the former three-hop limit keep their behavior; correlated JDBC
+  `EXISTS`/`ORDER BY` pushdown supports the full bounded hop depth, and cases
+  where pushdown cannot be exact (for example non-stored computed or related
+  hops and leaves) widen so Memory and JDBC results always agree.
 - **Odoo 20 display names and decorators**: `display_name`/`_compute_display_name`/
   `_search_display_name` (`JDM-PARITY-DISPLAY-001`) replace legacy `name_get`;
   context-dependent computes, unlink guards, RPC privacy and read-only calls
