@@ -444,7 +444,8 @@ Rules:
 
 A model class may declare public instance methods whose names are in
 `CrudMethods.CANONICAL` (`create`, `write`, `unlink`, `read`, `search`,
-`search_count`, `search_read`, `read_group`, `name_get`, `name_search`, plus
+`search_count`, `search_read`, `read_group`, `formatted_read_group`,
+`formatted_read_grouping_sets`, `name_get`, `name_search`, plus
 parity helpers `copy`, `default_get`, `name_create`, `fields_get`,
 `create_multi`, `onchange`). They receive the canonical
 positional arguments of the existing CRUD chain and use `invokeSuper(args)` to
@@ -492,6 +493,8 @@ Rules:
    `search_count(domain, kw)` (2; Odoo 20 `search_count(domain, limit=None)` is high-level — override `_search`),
    `search_read(domain, fields, kw)` (3; `kw` carries `offset`/`limit`/`order`),
    `read_group(domain, groupby, aggregates, kw)` (4; Odoo 20 marks `read_group` `@typing.final` and overrides target `_read_group`; `kw` carries `having`/`offset`/`limit`/`order`),
+   `formatted_read_group(groupby, aggregates, domain, kw)` (4; Odoo 20 `formatted_read_group` returns `read_group` rows with formatted date/datetime granularity labels; `kw` carries `order`/`offset`/`limit`/`active_test`),
+   `formatted_read_grouping_sets(grouping_sets, aggregates, domain, kw)` (4; `grouping_sets` is a list of groupby lists and the result is one row list per grouping set),
    `_read_group(domain, groupby, aggregates, kw)` (4; Odoo 20 override target),
    `name_get(ids)` (1; Odoo ≤16 legacy — use `display_name`/`_compute_display_name` in Odoo 20),
    `name_search(needle, domain, operator, limit)` (4; Odoo 20 default `operator='ilike'`, `limit=100`, returning `(id, name)` pairs; JDM returns row maps),
@@ -501,10 +504,11 @@ Rules:
    `fields_get(requested[, attributes])` (1 or 2, returns `Map`),
    `create_multi(listOfMaps)` (1, returns `List<Integer>`; JDM alias — Odoo 20 has no `create_multi` method name),
    `onchange(ids, changes, field_names, fields_spec)` (4, returns `Map`; Odoo 20 web client calls `onchange([ids], changes, fieldNames, spec)`; the 3-argument `onchange(values, field_name, field_onchange)` shape is Odoo ≤16 compatibility only).
-   Java methods may use the ORM snake_case names or the camelCase aliases `searchCount`, `searchRead`, `readGroup`, `nameGet`, `nameSearch`, `createMulti`, `copyRecord`, `defaultGet`, `nameCreate` and `fieldsGet`, which `CrudMethods.canonicalName` maps to the ORM layer name. `create` RPC/typed input accepts one map or a list of maps; the list shape enters the `create_multi` layer chain with `create` per-item fallback when no batch override exists (§3.4). Supported Java parameter types are the same as ordinary method layers (§2.4 rule 4), including typed `Record`/`ModelSet` and trailing `@Kwargs`. A four-parameter `name_search` override is canonical; a legacy three-parameter override is accepted for compatibility and `RecordAdapters` supplies `ilike` or drops the trailing operator when call arity differs.
+   Java methods may use the ORM snake_case names or the camelCase aliases `searchCount`, `searchRead`, `readGroup`, `formattedReadGroup`, `formattedReadGroupingSets`, `nameGet`, `nameSearch`, `createMulti`, `copyRecord`, `defaultGet`, `nameCreate` and `fieldsGet`, which `CrudMethods.canonicalName` maps to the ORM layer name. `create` RPC/typed input accepts one map or a list of maps; the list shape enters the `create_multi` layer chain with `create` per-item fallback when no batch override exists (§3.4). Supported Java parameter types are the same as ordinary method layers (§2.4 rule 4), including typed `Record`/`ModelSet` and trailing `@Kwargs`. A four-parameter `name_search` override is canonical; a legacy three-parameter override is accepted for compatibility and `RecordAdapters` supplies `ilike` or drops the trailing operator when call arity differs.
 3. Existing dispatchers (`MethodDispatcher`, `WebClientProtocol`,
    `Env.invoke`, `ModelSet.create`/`search`/`searchCount`/`read`/`write`/
-   `unlink`/`nameGet`/`searchRead`/`readGroup`/`nameSearch`) enter the layer
+   `unlink`/`nameGet`/`searchRead`/`readGroup`/`formattedReadGroup`/
+   `formattedReadGroupingSets`/`nameSearch`) enter the layer
    through `CrudMethods.invoke`; models without a layer keep the direct `Env`
    path. Typed `Record.get`/`read` route through the CRUD `read` chain,
    `Record.set`/`write` through the CRUD `write` chain, `Record.unlink` through
@@ -822,6 +826,25 @@ permanent boundaries are in §9.4 and §9.2:
   ranges, counts, aggregates and domains. Odoo 20
   `field:property` grouping and `field.property` domain leaves are JDM
   adaptations of the same field-expression number properties.
+- **`formatted_read_group` and `formatted_read_grouping_sets`**:
+  `Env.formattedReadGroup` and `ModelSet.formattedReadGroup` return the same
+  rows as `readGroup` except that date/datetime granularity group keys carry
+  deterministic English labels (`Jan 1, 2024` for `day`, `Week 1, 2024` for
+  `week` using the ISO week of the week-start label date, `January 2024` for
+  `month`, `Q1 2024` for `quarter`, `2024` for `year`); null group labels stay
+  null and number-property or plain groups stay unchanged. Ordering, paging,
+  `__range`, `__domain`, `__count` and aggregates are computed from the machine
+  labels before formatting, so formatted rows keep the same ordering and
+  replayable domains as `read_group` and Memory/JDBC results agree.
+  `formattedReadGroupingSets` takes a list of grouping sets (each a list of
+  groupby expressions, including the empty set for the grand total) and returns
+  one formatted row list per set in request order; a missing or empty grouping
+  set list and null sets raise `IllegalArgumentException`. Both methods are
+  typed (`Env`/`ModelSet`), CRUD-callable override layers
+  (`formatted_read_group`, `formatted_read_grouping_sets`, with camelCase
+  aliases) and RPC-dispatchable, apply the same read ACL checks as `read_group`,
+  and reject malformed groupby expressions explicitly. `web_search_read` and
+  `web_read_group` remain webclient protocol helpers outside this contract.
 - **Odoo 20 display names and decorators**: `display_name`/`_compute_display_name`/
   `_search_display_name` (`JDM-PARITY-DISPLAY-001`) replace legacy `name_get`;
   context-dependent computes, unlink guards, RPC privacy and read-only calls
@@ -860,6 +883,10 @@ public final class ModelSet<T extends Record<T>> {
     public List<Map<String, Object>> searchRead(Query query, String... fields) throws Exception;
     public List<Map<String, Object>> readGroup(List<Object> domain, List<String> groupby, List<String> aggregates) throws Exception;
     public List<Map<String, Object>> readGroup(Query query, List<String> groupby, List<String> aggregates) throws Exception;
+    public List<Map<String, Object>> formattedReadGroup(List<Object> domain, List<String> groupby, List<String> aggregates) throws Exception;
+    public List<Map<String, Object>> formattedReadGroup(Query query, List<String> groupby, List<String> aggregates) throws Exception;
+    public List<List<Map<String, Object>>> formattedReadGroupingSets(List<Object> domain, List<List<String>> groupingSets, List<String> aggregates) throws Exception;
+    public List<List<Map<String, Object>>> formattedReadGroupingSets(Query query, List<List<String>> groupingSets, List<String> aggregates) throws Exception;
     public List<Map<String, Object>> nameSearch(String needle, List<Object> domain, String operator, int limit) throws Exception;
     public List<Map<String, Object>> nameSearch(String needle, List<Object> domain, int limit, String operator) throws Exception; // legacy order
 }
@@ -873,7 +900,7 @@ Rules (`JDM-RS-001`):
 4. `create(values)` creates a record using existing ORM validation, defaults, computes, constraints and ACL, returns a single-record `T` bound to the new id. It MUST enter the same CRUD override entry point as existing dispatchers when a model declares a `create` override, and use `Env.create` otherwise (`JDM-RS-002`). Batch creation via `create(List<Map>)` follows Odoo 20 `@api.model_create_multi` semantics (§3.4, `JDM-PARITY-RS-004`).
 5. `search(domain)` and `search(Query)` return a recordset bound to all matching ids in result order; an empty result is a valid empty recordset, not `null`. They MUST honour existing CRUD `search` overrides through the same entry points used by `MethodDispatcher` / `WebClientProtocol`.
 6. Typed operations MUST NOT bypass ACL, field groups, record rules, or pinning; every read and write goes through `Env`.
-7. `searchRead`/`readGroup`/`nameSearch` route through the same CRUD override chains and keyword maps as the RPC dispatchers, with `List<Object> domain` and `Query` overloads; they return copied row maps and raise `IllegalArgumentException` when an override returns a malformed result. `readGroup` uses Odoo 20's `(domain, groupby, aggregates, ...)` order; `nameSearch` follows Odoo 20's `(name, domain, operator, limit)` order with defaults `ilike`/`100` and returns row maps whose `id`/`name` entries correspond to Odoo's `(id, name)` pairs.
+7. `searchRead`/`readGroup`/`formattedReadGroup`/`formattedReadGroupingSets`/`nameSearch` route through the same CRUD override chains and keyword maps as the RPC dispatchers, with `List<Object> domain` and `Query` overloads; they return copied row maps and raise `IllegalArgumentException` when an override returns a malformed result. `readGroup` uses Odoo 20's `(domain, groupby, aggregates, ...)` order; `formattedReadGroup` uses the same order and formats date/datetime granularity labels, while `formattedReadGroupingSets` returns one row list per grouping set; `nameSearch` follows Odoo 20's `(name, domain, operator, limit)` order with defaults `ilike`/`100` and returns row maps whose `id`/`name` entries correspond to Odoo's `(id, name)` pairs.
 
 ### 3.2 Recordset base API
 
