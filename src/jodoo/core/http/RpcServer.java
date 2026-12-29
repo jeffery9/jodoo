@@ -231,7 +231,8 @@ public final class RpcServer {
         server.createContext("/longpolling", ex -> respond(ex, handleLongPoll(body(ex), cookie(ex))));
         server.createContext("/web", ex -> respond(ex, handleWeb(
                 ex.getRequestMethod(), ex.getRequestURI().getPath(),
-                ex.getRequestURI().getRawQuery(), body(ex), cookie(ex), requestHeaders(ex))));
+                ex.getRequestURI().getRawQuery(), body(ex), cookie(ex), requestHeaders(ex),
+                remoteAddress(ex))));
         server.createContext("/", ex -> respond(ex, handleController(
                 ex.getRequestMethod(), ex.getRequestURI().getPath(),
                 ex.getRequestURI().getRawQuery(), body(ex), cookie(ex), requestHeaders(ex))));
@@ -255,6 +256,11 @@ public final class RpcServer {
         return out;
     }
 
+    private static String remoteAddress(HttpExchange ex) {
+        return ex.getRemoteAddress() == null || ex.getRemoteAddress().getAddress() == null
+                ? null : ex.getRemoteAddress().getAddress().getHostAddress();
+    }
+
     /** Serves the web application shell, assets and metadata endpoints. */
     public Reply handleWeb(String method, String path, String query) {
         return handleWeb(method, path, query, null, null);
@@ -273,6 +279,12 @@ public final class RpcServer {
     /** Serves web routes with session authentication and request headers for addon controllers. */
     public Reply handleWeb(String method, String path, String query, String body, String cookie,
                            Map<String, String> headers) {
+        return handleWeb(method, path, query, body, cookie, headers, null);
+    }
+
+    /** Serves web routes with request headers, session authentication and the peer address. */
+    public Reply handleWeb(String method, String path, String query, String body, String cookie,
+                           Map<String, String> headers, String remoteAddress) {
         if (sessions != null && path != null) {
             if ("/web/session/authenticate".equals(path))
                 return authenticate(body);
@@ -283,7 +295,7 @@ public final class RpcServer {
         }
         if (addonRouter.matches(path)) {
             AddonRouter.Result result = addonRouter.dispatch(method, path, query, body,
-                    headers == null ? Map.of() : headers, cookieUid(cookie));
+                    headers == null ? Map.of() : headers, cookieUid(cookie), remoteAddress);
             if (result != null)
                 return new Reply(result.status(), result.body(), result.contentType(), null,
                         result.headers());

@@ -11,7 +11,8 @@ import java.time.Duration;
  */
 public record HandoffLimits(int maxDocumentBytes, int maxScriptBlocks, int maxStyleBlocks,
                             int maxActivePagesPerCreator, int maxActivePagesPerOperator,
-                            int contentRetentionDays, int auditRetentionDays) {
+                            int contentRetentionDays, int auditRetentionDays,
+                            int maxRequestsPerWindow, int rateLimitWindowSeconds) {
     public static final int DEFAULT_MAX_DOCUMENT_BYTES = 512 * 1024;
     public static final int DEFAULT_MAX_SCRIPT_BLOCKS = 64;
     public static final int DEFAULT_MAX_STYLE_BLOCKS = 64;
@@ -19,6 +20,8 @@ public record HandoffLimits(int maxDocumentBytes, int maxScriptBlocks, int maxSt
     public static final int DEFAULT_MAX_ACTIVE_PAGES_PER_OPERATOR = 100;
     public static final int DEFAULT_CONTENT_RETENTION_DAYS = 90;
     public static final int DEFAULT_AUDIT_RETENTION_DAYS = 365;
+    public static final int DEFAULT_MAX_REQUESTS_PER_WINDOW = 120;
+    public static final int DEFAULT_RATE_LIMIT_WINDOW_SECONDS = 60;
     public static final String PROPERTY_PREFIX = "jodoo.ai.handoff.";
 
     public HandoffLimits {
@@ -31,6 +34,17 @@ public record HandoffLimits(int maxDocumentBytes, int maxScriptBlocks, int maxSt
         if (auditRetentionDays < DEFAULT_AUDIT_RETENTION_DAYS)
             throw new IllegalArgumentException(
                     "audit retention must be at least " + DEFAULT_AUDIT_RETENTION_DAYS + " days");
+        requirePositive("maxRequestsPerWindow", maxRequestsPerWindow);
+        requirePositive("rateLimitWindowSeconds", rateLimitWindowSeconds);
+    }
+
+    /** Seven-field constructor kept for callers that predate rate-limit bounds. */
+    public HandoffLimits(int maxDocumentBytes, int maxScriptBlocks, int maxStyleBlocks,
+                         int maxActivePagesPerCreator, int maxActivePagesPerOperator,
+                         int contentRetentionDays, int auditRetentionDays) {
+        this(maxDocumentBytes, maxScriptBlocks, maxStyleBlocks, maxActivePagesPerCreator,
+                maxActivePagesPerOperator, contentRetentionDays, auditRetentionDays,
+                DEFAULT_MAX_REQUESTS_PER_WINDOW, DEFAULT_RATE_LIMIT_WINDOW_SECONDS);
     }
 
     public static HandoffLimits defaults() {
@@ -41,35 +55,48 @@ public record HandoffLimits(int maxDocumentBytes, int maxScriptBlocks, int maxSt
                 intProperty("max_active_pages_per_creator", DEFAULT_MAX_ACTIVE_PAGES_PER_CREATOR),
                 intProperty("max_active_pages_per_operator", DEFAULT_MAX_ACTIVE_PAGES_PER_OPERATOR),
                 intProperty("content_retention_days", DEFAULT_CONTENT_RETENTION_DAYS),
-                intProperty("audit_retention_days", DEFAULT_AUDIT_RETENTION_DAYS));
+                intProperty("audit_retention_days", DEFAULT_AUDIT_RETENTION_DAYS),
+                intProperty("max_requests_per_window", DEFAULT_MAX_REQUESTS_PER_WINDOW),
+                intProperty("rate_limit_window_seconds", DEFAULT_RATE_LIMIT_WINDOW_SECONDS));
     }
 
     public HandoffLimits withMaxDocumentBytes(int value) {
         return new HandoffLimits(value, maxScriptBlocks, maxStyleBlocks,
                 maxActivePagesPerCreator, maxActivePagesPerOperator,
-                contentRetentionDays, auditRetentionDays);
+                contentRetentionDays, auditRetentionDays,
+                maxRequestsPerWindow, rateLimitWindowSeconds);
     }
 
     public HandoffLimits withMaxScriptBlocks(int value) {
         return new HandoffLimits(maxDocumentBytes, value, maxStyleBlocks,
                 maxActivePagesPerCreator, maxActivePagesPerOperator,
-                contentRetentionDays, auditRetentionDays);
+                contentRetentionDays, auditRetentionDays,
+                maxRequestsPerWindow, rateLimitWindowSeconds);
     }
 
     public HandoffLimits withMaxStyleBlocks(int value) {
         return new HandoffLimits(maxDocumentBytes, maxScriptBlocks, value,
                 maxActivePagesPerCreator, maxActivePagesPerOperator,
-                contentRetentionDays, auditRetentionDays);
+                contentRetentionDays, auditRetentionDays,
+                maxRequestsPerWindow, rateLimitWindowSeconds);
     }
 
     public HandoffLimits withActivePageLimits(int perCreator, int perOperator) {
         return new HandoffLimits(maxDocumentBytes, maxScriptBlocks, maxStyleBlocks,
-                perCreator, perOperator, contentRetentionDays, auditRetentionDays);
+                perCreator, perOperator, contentRetentionDays, auditRetentionDays,
+                maxRequestsPerWindow, rateLimitWindowSeconds);
     }
 
     public HandoffLimits withRetentionDays(int contentDays, int auditDays) {
         return new HandoffLimits(maxDocumentBytes, maxScriptBlocks, maxStyleBlocks,
-                maxActivePagesPerCreator, maxActivePagesPerOperator, contentDays, auditDays);
+                maxActivePagesPerCreator, maxActivePagesPerOperator, contentDays, auditDays,
+                maxRequestsPerWindow, rateLimitWindowSeconds);
+    }
+
+    public HandoffLimits withRateLimit(int requestsPerWindow, int windowSeconds) {
+        return new HandoffLimits(maxDocumentBytes, maxScriptBlocks, maxStyleBlocks,
+                maxActivePagesPerCreator, maxActivePagesPerOperator, contentRetentionDays,
+                auditRetentionDays, requestsPerWindow, windowSeconds);
     }
 
     public Duration contentRetention() { return Duration.ofDays(contentRetentionDays); }

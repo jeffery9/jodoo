@@ -330,6 +330,7 @@ public final class JodooServer implements WorkerRole {
                 String cookie = ex.getRequestHeaders().getFirst("Cookie");
                 String authorization = ex.getRequestHeaders().getFirst("Authorization");
                 Map<String, String> requestHeaders = requestHeaders(ex.getRequestHeaders());
+                String remoteAddress = remoteAddress(ex);
                 if (path.startsWith("/webhook/")) {
                     if (!config.webhooksEnabled()) {
                         error(ex, responded, 404, "webhooks not enabled");
@@ -368,11 +369,11 @@ public final class JodooServer implements WorkerRole {
                         // GET/HEAD or an already-rejected oversized POST body.
                         reply(ex, responded, web(
                                 ex.getRequestMethod(), path, ex.getRequestURI().getRawQuery(), null,
-                                cookie, requestHeaders));
+                                cookie, requestHeaders, remoteAddress));
                     } else if (body != null) {
                         reply(ex, responded, web(
                                 ex.getRequestMethod(), path, ex.getRequestURI().getRawQuery(), body,
-                                cookie, requestHeaders));
+                                cookie, requestHeaders, remoteAddress));
                     }
                     return;
                 }
@@ -519,9 +520,16 @@ public final class JodooServer implements WorkerRole {
 
     private RpcServer.Reply web(String method, String path, String query, String body, String cookie,
                                 Map<String, String> headers) {
-        if (databases == null) return rpc.handleWeb(method, path, query, body, cookie, headers);
+        return web(method, path, query, body, cookie, headers, null);
+    }
+
+    private RpcServer.Reply web(String method, String path, String query, String body, String cookie,
+                                Map<String, String> headers, String remoteAddress) {
+        if (databases == null)
+            return rpc.handleWeb(method, path, query, body, cookie, headers, remoteAddress);
         return databases.dispatch(method, path, query, body, cookie,
-                target -> target.handleWeb(method, path, query, body, cookie, headers));
+                target -> target.handleWeb(method, path, query, body, cookie, headers,
+                        remoteAddress));
     }
 
     private static Map<String, String> requestHeaders(Headers headers) {
@@ -532,6 +540,11 @@ public final class JodooServer implements WorkerRole {
             out.put(entry.getKey(), entry.getValue().get(0));
         }
         return out;
+    }
+
+    private static String remoteAddress(HttpExchange ex) {
+        return ex.getRemoteAddress() == null || ex.getRemoteAddress().getAddress() == null
+                ? null : ex.getRemoteAddress().getAddress().getHostAddress();
     }
 
     private RpcServer.Reply jsonRpc(String body, String cookie, String authorization) {

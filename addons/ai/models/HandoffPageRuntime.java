@@ -5,12 +5,15 @@ import jodoo.core.module.AddonPackage;
 import jodoo.core.orm.AccessError;
 import jodoo.core.orm.Env;
 import jodoo.core.store.Json;
+import jodoo.core.store.Store;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.WeakHashMap;
 
 /**
  * Isolated Page Runtime and Page API for Agent Handoff Pages per
@@ -54,12 +57,22 @@ public final class HandoffPageRuntime {
 
     private static final class Denied extends RuntimeException {}
     private static final class PayloadTooLarge extends RuntimeException {}
+    private static final class RateLimited extends RuntimeException {
+        private final int retryAfter;
+        RateLimited(int retryAfter) {
+            this.retryAfter = retryAfter;
+        }
+        int retryAfter() { return retryAfter; }
+    }
     private static final class BadRequest extends RuntimeException {
         BadRequest(String detail) { super(detail); }
     }
     private static final class Forbidden extends RuntimeException {
         Forbidden(String detail) { super(detail); }
     }
+
+    private static final Map<Store, HandoffRateLimiter> LIMITERS =
+            Collections.synchronizedMap(new WeakHashMap<>());
 
     private HandoffPageRuntime() {}
 
@@ -95,11 +108,12 @@ public final class HandoffPageRuntime {
     public static Response shell(Env env, AddonController.Request req) {
         String path = uri(req);
         if (!"GET".equalsIgnoreCase(req.httpMethod())) return methodNotAllowed(path, "GET");
+        Instant now = Instant.now();
+        int pageId = pageId(req);
         try {
             if (env == null) return internal(path);
-            Instant now = Instant.now();
+            rateLimit(env, req, pageId, "page.open", now);
             Env root = env.sudo();
-            int pageId = pageId(req);
             String token = token(req);
             Map<String, Object> page = authorizePage(root, req, pageId, token, now, true,
                     "page.open");
@@ -138,6 +152,8 @@ public final class HandoffPageRuntime {
                             identityId, now)
                     : HandoffPageSessionService.createBrowserSession(operator, pageId, now);
             return new Response(200, HTML, shellHtml(pageId, page, grant), headers(HOST_CSP));
+        } catch (RateLimited e) {
+            return rateLimited(env, req, pageId, "page.open", path, e.retryAfter(), now);
         } catch (HandoffPageSessionService.CsrfException e) {
             return forbidden(path);
         } catch (Denied e) {
@@ -151,11 +167,12 @@ public final class HandoffPageRuntime {
     public static Response document(Env env, AddonController.Request req) {
         String path = uri(req);
         if (!"GET".equalsIgnoreCase(req.httpMethod())) return methodNotAllowed(path, "GET");
+        Instant now = Instant.now();
+        int pageId = pageId(req);
         try {
             if (env == null) return internal(path);
-            Instant now = Instant.now();
+            rateLimit(env, req, pageId, "page.document", now);
             Env root = env.sudo();
-            int pageId = pageId(req);
             String token = token(req);
             Map<String, Object> page = authorizePage(root, req, pageId, token, now, false,
                     "page.document");
@@ -163,6 +180,8 @@ public final class HandoffPageRuntime {
             String document = str(page.get("document"));
             if (document == null) throw new Denied();
             return new Response(200, HTML, document, headers(DOCUMENT_CSP));
+        } catch (RateLimited e) {
+            return rateLimited(env, req, pageId, "page.document", path, e.retryAfter(), now);
         } catch (Denied e) {
             return notFound(path);
         } catch (Exception e) {
@@ -174,16 +193,19 @@ public final class HandoffPageRuntime {
     public static Response describe(Env env, AddonController.Request req) {
         String path = uri(req);
         if (!"GET".equalsIgnoreCase(req.httpMethod())) return methodNotAllowed(path, "GET");
+        Instant now = Instant.now();
+        int pageId = pageId(req);
         try {
             if (env == null) return internal(path);
-            Instant now = Instant.now();
+            rateLimit(env, req, pageId, "page.describe", now);
             Env root = env.sudo();
-            int pageId = pageId(req);
             String token = token(req);
             Map<String, Object> page = authorizePage(root, req, pageId, token, now, false,
                     "page.describe");
             Env operator = operatorEnv(env, req, page, pageId, true, false, now);
             return json(200, HandoffPageOperations.describe(operator, pageId, now));
+        } catch (RateLimited e) {
+            return rateLimited(env, req, pageId, "page.describe", path, e.retryAfter(), now);
         } catch (HandoffPageSessionService.CsrfException e) {
             return forbidden(path);
         } catch (Denied e) {
@@ -203,13 +225,14 @@ public final class HandoffPageRuntime {
     public static Response callKw(Env env, AddonController.Request req) {
         String path = uri(req);
         if (!"POST".equalsIgnoreCase(req.httpMethod())) return methodNotAllowed(path, "POST");
+        Instant now = Instant.now();
+        int pageId = pageId(req);
         try {
             if (env == null) return internal(path);
+            rateLimit(env, req, pageId, "page.call_kw", now);
             checkSize(req);
             Map<String, Object> body = parseObjectBody(req);
-            Instant now = Instant.now();
             Env root = env.sudo();
-            int pageId = pageId(req);
             String token = token(req);
             Map<String, Object> page = authorizePage(root, req, pageId, token, now, false,
                     "page.call_kw");
@@ -219,6 +242,8 @@ public final class HandoffPageRuntime {
             out.put("result", result);
             out.put("generation", operator.reg.generation);
             return json(200, out);
+        } catch (RateLimited e) {
+            return rateLimited(env, req, pageId, "page.call_kw", path, e.retryAfter(), now);
         } catch (HandoffPageSessionService.CsrfException e) {
             return forbidden(path);
         } catch (PayloadTooLarge e) {
@@ -242,18 +267,21 @@ public final class HandoffPageRuntime {
     public static Response complete(Env env, AddonController.Request req) {
         String path = uri(req);
         if (!"POST".equalsIgnoreCase(req.httpMethod())) return methodNotAllowed(path, "POST");
+        Instant now = Instant.now();
+        int pageId = pageId(req);
         try {
             if (env == null) return internal(path);
+            rateLimit(env, req, pageId, "page.complete", now);
             checkSize(req);
             Map<String, Object> body = parseObjectBody(req);
-            Instant now = Instant.now();
             Env root = env.sudo();
-            int pageId = pageId(req);
             String token = token(req);
             Map<String, Object> page = authorizePage(root, req, pageId, token, now, false,
                     "page.complete");
             Env operator = operatorEnv(env, req, page, pageId, true, true, now);
             return json(200, HandoffPageOperations.complete(operator, pageId, body, now));
+        } catch (RateLimited e) {
+            return rateLimited(env, req, pageId, "page.complete", path, e.retryAfter(), now);
         } catch (HandoffPageSessionService.CsrfException e) {
             return forbidden(path);
         } catch (PayloadTooLarge e) {
@@ -275,13 +303,14 @@ public final class HandoffPageRuntime {
     public static Response revoke(Env env, AddonController.Request req) {
         String path = uri(req);
         if (!"POST".equalsIgnoreCase(req.httpMethod())) return methodNotAllowed(path, "POST");
+        Instant now = Instant.now();
+        int pageId = pageId(req);
         try {
             if (env == null) return internal(path);
+            rateLimit(env, req, pageId, "page.revoke", now);
             checkSize(req);
             Map<String, Object> body = parseOptionalObjectBody(req);
-            Instant now = Instant.now();
             Env root = env.sudo();
-            int pageId = pageId(req);
             String token = token(req);
             Map<String, Object> page = authorizePage(root, req, pageId, token, now, false,
                     "page.revoke");
@@ -291,6 +320,8 @@ public final class HandoffPageRuntime {
             out.put("page_id", pageId);
             out.put("state", "revoked");
             return json(200, out);
+        } catch (RateLimited e) {
+            return rateLimited(env, req, pageId, "page.revoke", path, e.retryAfter(), now);
         } catch (HandoffPageSessionService.CsrfException e) {
             return forbidden(path);
         } catch (PayloadTooLarge e) {
@@ -312,16 +343,19 @@ public final class HandoffPageRuntime {
     public static Response receipt(Env env, AddonController.Request req) {
         String path = uri(req);
         if (!"GET".equalsIgnoreCase(req.httpMethod())) return methodNotAllowed(path, "GET");
+        Instant now = Instant.now();
+        int pageId = pageId(req);
         try {
             if (env == null) return internal(path);
-            Instant now = Instant.now();
+            rateLimit(env, req, pageId, "page.receipt", now);
             Env root = env.sudo();
-            int pageId = pageId(req);
             String token = token(req);
             Map<String, Object> page = authorizePage(root, req, pageId, token, now, true,
                     "page.receipt");
             Env operator = operatorEnv(env, req, page, pageId, true, false, now);
             return json(200, HandoffPageService.receipt(operator, pageId, now));
+        } catch (RateLimited e) {
+            return rateLimited(env, req, pageId, "page.receipt", path, e.retryAfter(), now);
         } catch (HandoffPageSessionService.CsrfException e) {
             return forbidden(path);
         } catch (Denied e) {
@@ -364,6 +398,9 @@ public final class HandoffPageRuntime {
                     "operator binding is unavailable", now);
             throw new Denied();
         }
+        int retryAfter = limiter(root).check("identity:" + pageId,
+                "operator:" + operatorUid + ":identity:" + identityId, now);
+        if (retryAfter > 0) throw new RateLimited(retryAfter);
         return page;
     }
 
@@ -438,6 +475,55 @@ public final class HandoffPageRuntime {
         return scheme + "://" + host.trim();
     }
 
+    // ---------- rate limiting ----------
+
+    private static HandoffRateLimiter limiter(Env env) {
+        Store store = env.store;
+        synchronized (LIMITERS) {
+            HandoffRateLimiter limiter = LIMITERS.get(store);
+            if (limiter == null) {
+                HandoffLimits limits = HandoffLimits.defaults();
+                limiter = new HandoffRateLimiter(limits.maxRequestsPerWindow(),
+                        limits.rateLimitWindowSeconds());
+                LIMITERS.put(store, limiter);
+            }
+            return limiter;
+        }
+    }
+
+    private static void rateLimit(Env env, AddonController.Request req, int pageId,
+                                  String operation, Instant now) {
+        if (env == null) return;
+        String token = token(req);
+        String session = sessionToken(req);
+        String cookie = req.header("Cookie");
+        String credential;
+        if (token != null && !token.isBlank()) credential = "token:" + token;
+        else if (session != null && !session.isBlank()) credential = "session:" + session;
+        else if (cookie != null && !cookie.isBlank()) credential = "cookie:" + cookie;
+        else credential = "anonymous";
+        String origin = req.remoteAddress() == null || req.remoteAddress().isBlank()
+                ? "unknown" : req.remoteAddress();
+        Map<String, String> buckets = new LinkedHashMap<>();
+        buckets.put("credential", credential);
+        if (session != null && !session.isBlank()) buckets.put("session", session);
+        buckets.put("origin", origin);
+        if (req.sessionUid() > 0)
+            buckets.put("identity", "uid:" + req.sessionUid() + ":page:" + pageId);
+        int retryAfter = limiter(env).checkAll(buckets, now);
+        if (retryAfter > 0) throw new RateLimited(retryAfter);
+    }
+
+    private static Response rateLimited(Env env, AddonController.Request req, int pageId,
+                                        String operation, String path, int retryAfter,
+                                        Instant now) {
+        if (env != null)
+            HandoffPageService.denied(env.sudo(), pageId, req.sessionUid(), operation,
+                    "rate limit exceeded", now);
+        return problem(429, "Too Many Requests", "rate-limited", "rate limit exceeded", path,
+                Map.of("Retry-After", String.valueOf(Math.max(1, retryAfter))));
+    }
+
     // ---------- Page Operation call_kw ----------
 
     private static Object executeCallKw(Env operator, int pageId, Map<String, Object> req,
@@ -494,8 +580,28 @@ public final class HandoffPageRuntime {
             case "default_get" -> HandoffPageOperations.defaultGet(operator, pageId, model,
                     args.isEmpty() ? List.of() : strings(args.get(0)), now);
             case "onchange" -> onchange(operator, pageId, model, args, now);
-            default -> invokeMethod(operator, pageId, model, method, args, kwargs, now);
+            default -> "ir.actions.server".equals(model) && "run".equals(method)
+                    ? HandoffPageOperations.serverAction(operator, pageId,
+                            serverActionIds(args, kwargs), serverActionContext(args, kwargs), now)
+                    : invokeMethod(operator, pageId, model, method, args, kwargs, now);
         };
+    }
+
+    private static List<Integer> serverActionIds(List<Object> args, Map<String, Object> kwargs) {
+        Object raw = args.isEmpty() ? kwargs.get("ids") : args.get(0);
+        if (raw == null) return List.of();
+        if (raw instanceof Number number) return List.of(number.intValue());
+        if (raw instanceof List<?> list) return ints(list);
+        throw new BadRequest("server action ids must be a list of integers");
+    }
+
+    private static Map<String, Object> serverActionContext(List<Object> args,
+                                                           Map<String, Object> kwargs) {
+        if (args.size() > 1 && args.get(1) instanceof Map<?, ?> map)
+            return Json.object(Json.stringify(map));
+        if (kwargs.get("context") instanceof Map<?, ?> map)
+            return Json.object(Json.stringify(map));
+        return Map.of();
     }
 
     private static Object onchange(Env operator, int pageId, String model, List<Object> args,

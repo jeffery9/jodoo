@@ -87,6 +87,13 @@ public final class HandoffGrant {
         return false;
     }
 
+    /** True when at least one entry names the model and admits the active company. */
+    public boolean coversModel(String model, Integer companyId) {
+        for (Entry entry : entries)
+            if (entry.model().equals(model) && companyAllowed(entry, companyId)) return true;
+        return false;
+    }
+
     /**
      * Evaluates the grant for one model action in the operator's active
      * company. At least one entry must match and every matching entry must

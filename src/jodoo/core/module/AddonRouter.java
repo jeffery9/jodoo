@@ -68,12 +68,18 @@ public final class AddonRouter {
 
     /** Returns a null result when no installed addon declares a matching path. */
     public Result dispatch(String method, String path, String query, String body) {
-        return dispatch(method, path, query, body, Map.of(), 0);
+        return dispatch(method, path, query, body, Map.of(), 0, null);
     }
 
     /** Dispatches with request headers and the authenticated session uid resolved by the HTTP layer. */
     public Result dispatch(String method, String path, String query, String body,
                            Map<String, String> headers, int sessionUid) {
+        return dispatch(method, path, query, body, headers, sessionUid, null);
+    }
+
+    /** Dispatches with request headers, session uid and the peer network address. */
+    public Result dispatch(String method, String path, String query, String body,
+                           Map<String, String> headers, int sessionUid, String remoteAddress) {
         Map<String, Object> matched = null;
         AddonController route = null;
         for (AddonController c : routes()) {
@@ -99,7 +105,7 @@ public final class AddonRouter {
             if (route.handler != null) {
                 AddonController.Request request = new AddonController.Request(
                         route.addon, route.route, method, matched, q, parsedBody, uid,
-                        headers, sessionUid, body, path);
+                        headers, sessionUid, body, path, remoteAddress);
                 value = route.handler.handle(env, request);
                 if (value instanceof Result result) return result;
             } else if (route.method != null) {

@@ -1,5 +1,8 @@
 package jodoo.addons.ai.models;
 
+import jodoo.core.ir.AttachmentService;
+import jodoo.core.ir.IrDefs;
+import jodoo.core.ir.ServerActionService;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
 import jodoo.core.meta.Model;
@@ -40,6 +43,8 @@ public final class HandoffPageOperations {
             "res.users", "res.groups", "res.company");
     private static final Set<String> AGGREGATE_OPS = Set.of(
             "sum", "avg", "min", "max", "count");
+    private static final String ATTACHMENT_MODEL = IrDefs.IR_ATTACHMENT;
+    private static final String SERVER_ACTION_MODEL = IrDefs.IR_ACTIONS_SERVER;
 
     private record Context(Env env, int pageId, Map<String, Object> page,
                            HandoffGrant grant, int operatorUid, int version) {}
@@ -138,7 +143,10 @@ public final class HandoffPageOperations {
         return run(caller, pageId, "create", model, "create", now, ctx -> {
             requireGrant(ctx, model, "create");
             checkWriteFields(ctx, model, "create", vals);
-            int id = ctx.env.create(model, vals == null ? Map.of() : vals);
+            Map<String, Object> input = vals == null ? Map.of() : vals;
+            int id = ATTACHMENT_MODEL.equals(model)
+                    ? AttachmentService.validateAndCreate(ctx.env, input)
+                    : ctx.env.create(model, input);
             checkIdAllowed(ctx, model, "create", id);
             return id;
         });
@@ -152,7 +160,10 @@ public final class HandoffPageOperations {
             if (requested.isEmpty()) return false;
             checkIdsAllowed(ctx, model, "write", requested);
             checkWriteFields(ctx, model, "write", vals);
-            ctx.env.write(model, requested, vals == null ? Map.of() : vals);
+            Map<String, Object> input = vals == null ? Map.of() : vals;
+            if (ATTACHMENT_MODEL.equals(model))
+                AttachmentService.validateAndWrite(ctx.env, requested, input);
+            else ctx.env.write(model, requested, input);
             return true;
         });
     }
@@ -324,6 +335,54 @@ public final class HandoffPageOperations {
         });
     }
 
+    /** Executes explicitly granted server actions in the bound operator environment. */
+    public static Object serverAction(Env caller, int pageId, List<Integer> actionIds,
+                                      Map<String, Object> context, Instant now) throws Exception {
+        return run(caller, pageId, "server_action", SERVER_ACTION_MODEL, "server_action", now,
+                ctx -> {
+            if (actionIds == null || actionIds.isEmpty())
+                throw deny("handoff page operation is not permitted");
+            for (int id : actionIds)
+                if (id <= 0) throw deny("handoff page operation is not permitted");
+            requireServerActionGrant(ctx);
+            checkIdsAllowed(ctx, SERVER_ACTION_MODEL, "server_action", actionIds);
+            Map<String, Object> requested = context == null ? Map.of() : context;
+            for (String key : requested.keySet())
+                if (key == null || FORBIDDEN_KWARGS.contains(key))
+                    throw deny("handoff page operation is not permitted");
+            Object last = null;
+            for (int id : actionIds) {
+                String targetModel = str(ctx.env.read(SERVER_ACTION_MODEL, id, "model_name"));
+                Map<String, Object> effective = new LinkedHashMap<>();
+                if (targetModel != null && !targetModel.isBlank()) {
+                    if (forbiddenModel(targetModel)
+                            || !ctx.grant.coversModel(targetModel, companyId(ctx))
+                            || !ctx.grant.allows(targetModel, grantAction(targetModel, "call"),
+                                    companyId(ctx)))
+                        throw deny("handoff page operation is not permitted");
+                    String activeModel = str(requested.get("active_model"));
+                    if (activeModel != null && !activeModel.isBlank()
+                            && !activeModel.equals(targetModel))
+                        throw deny("handoff page operation is not permitted");
+                    effective.put("active_model", targetModel);
+                    List<Integer> activeIds = serverActionIds(requested);
+                    if (!activeIds.isEmpty()) {
+                        checkIdsAllowed(ctx, targetModel, "call", activeIds);
+                        effective.put("active_ids", activeIds);
+                        effective.put("active_id", activeIds.get(0));
+                    }
+                } else if (requested.containsKey("active_model")
+                        || requested.containsKey("active_ids")
+                        || requested.containsKey("active_id")) {
+                    throw deny("handoff page operation is not permitted");
+                }
+                Object result = ServerActionService.execute(ctx.env, id, effective);
+                if (result != null) last = result;
+            }
+            return last;
+        });
+    }
+
     /** Operator self-revocation of the bound published page. */
     public static boolean revokeSelf(Env caller, int pageId, String reason, Instant now)
             throws Exception {
@@ -406,6 +465,43 @@ public final class HandoffPageOperations {
         return new IllegalArgumentException(message);
     }
 
+    /** Attachment operations require the dedicated {@code attachment} grant action. */
+    private static String grantAction(String model, String action) {
+        return ATTACHMENT_MODEL.equals(model) ? "attachment" : action;
+    }
+
+    private static void requireServerActionGrant(Context ctx) {
+        if (ctx.env.reg.model(SERVER_ACTION_MODEL) == null)
+            throw deny("handoff page operation is not permitted");
+        if (!ctx.grant.allows(SERVER_ACTION_MODEL, "server_action", companyId(ctx)))
+            throw deny("handoff page operation is not permitted");
+    }
+
+    private static List<Integer> serverActionIds(Map<String, Object> context) {
+        List<Integer> out = new ArrayList<>();
+        Object raw = context.get("active_ids");
+        if (raw instanceof List<?> list) {
+            for (Object value : list) {
+                if (!(value instanceof Number n))
+                    throw deny("handoff page operation is not permitted");
+                out.add(n.intValue());
+            }
+        } else if (raw != null) {
+            throw deny("handoff page operation is not permitted");
+        }
+        Object single = context.get("active_id");
+        if (single instanceof Number n) {
+            if (!out.contains(n.intValue())) out.add(n.intValue());
+        } else if (single != null) {
+            throw deny("handoff page operation is not permitted");
+        }
+        return out;
+    }
+
+    private static String str(Object value) {
+        return value == null ? null : String.valueOf(value);
+    }
+
     private static void requireGrant(Context ctx, String model, String action) {
         if (model == null || model.isBlank() || !MODEL_NAME.matcher(model).matches())
             throw deny("handoff page operation is not permitted");
@@ -413,7 +509,7 @@ public final class HandoffPageOperations {
             throw deny("handoff page operation is not permitted");
         if (ctx.env.reg.model(model) == null)
             throw deny("handoff page operation is not permitted");
-        if (!ctx.grant.allows(model, action, companyId(ctx)))
+        if (!ctx.grant.allows(model, grantAction(model, action), companyId(ctx)))
             throw deny("handoff page operation is not permitted");
     }
 
@@ -445,7 +541,8 @@ public final class HandoffPageOperations {
     private static List<Object> grantDomain(Context ctx, String model, String action,
                                             List<Object> callerDomain) {
         Model m = ctx.env.reg.model(model);
-        List<List<Object>> domains = ctx.grant.domains(model, action, hasCompanyField(m));
+        List<List<Object>> domains = ctx.grant.domains(model, grantAction(model, action),
+                hasCompanyField(m));
         List<Object> out = new ArrayList<>();
         if (callerDomain != null) out.addAll(callerDomain);
         if (domains.isEmpty()) return out;
@@ -463,7 +560,8 @@ public final class HandoffPageOperations {
     private static void checkIdsAllowed(Context ctx, String model, String action,
                                         List<Integer> ids) {
         Model m = ctx.env.reg.model(model);
-        List<List<Object>> domains = ctx.grant.domains(model, action, hasCompanyField(m));
+        List<List<Object>> domains = ctx.grant.domains(model, grantAction(model, action),
+                hasCompanyField(m));
         ctx.env.read(model, ids, List.of("id"));
         if (domains.isEmpty()) return;
         Set<Integer> allowed = null;
@@ -483,7 +581,7 @@ public final class HandoffPageOperations {
 
     private static Set<String> allowedReadFields(Context ctx, String model, String action) {
         Model m = ctx.env.reg.model(model);
-        Set<String> restricted = ctx.grant.fields(model, action);
+        Set<String> restricted = ctx.grant.fields(model, grantAction(model, action));
         Set<String> out = new LinkedHashSet<>();
         for (String field : m.fieldOrder()) {
             if (restricted != null && !restricted.contains(field)) continue;
@@ -521,7 +619,7 @@ public final class HandoffPageOperations {
         Model m = ctx.env.reg.model(model);
         if (CONTROL_WRITE_MODELS.contains(model))
             throw deny("handoff page operation is not permitted");
-        Set<String> restricted = ctx.grant.fields(model, action);
+        Set<String> restricted = ctx.grant.fields(model, grantAction(model, action));
         for (String key : vals.keySet()) {
             if (key == null || key.equals("id")) throw deny("handoff page operation is not permitted");
             if (restricted != null && !restricted.contains(key))
@@ -539,14 +637,14 @@ public final class HandoffPageOperations {
     }
 
     private static boolean relationAllowedRead(Context ctx, FieldDef fd) {
-        return ctx.grant.allows(fd.comodel, "read", companyId(ctx));
+        return ctx.grant.allows(fd.comodel, grantAction(fd.comodel, "read"), companyId(ctx));
     }
 
     private static boolean relationAllowedWrite(Context ctx, FieldDef fd, String action) {
         if (fd.type == FieldType.MANY2ONE)
-            return ctx.grant.allows(fd.comodel, "read", companyId(ctx));
-        return ctx.grant.allows(fd.comodel, "write", companyId(ctx))
-                || ctx.grant.allows(fd.comodel, "create", companyId(ctx));
+            return ctx.grant.allows(fd.comodel, grantAction(fd.comodel, "read"), companyId(ctx));
+        return ctx.grant.allows(fd.comodel, grantAction(fd.comodel, "write"), companyId(ctx))
+                || ctx.grant.allows(fd.comodel, grantAction(fd.comodel, "create"), companyId(ctx));
     }
 
     private static String checkOrder(Context ctx, String model, String action, String order) {

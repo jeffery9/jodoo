@@ -28,11 +28,11 @@ public final class AddonController {
                           Map<String, Object> path, Map<String, String> query,
                           Map<String, Object> body, int uid,
                           Map<String, String> headers, int sessionUid, String rawBody,
-                          String uri) {
+                          String uri, String remoteAddress) {
         public Request(String addon, String route, String httpMethod,
                        Map<String, Object> path, Map<String, String> query,
                        Map<String, Object> body, int uid) {
-            this(addon, route, httpMethod, path, query, body, uid, Map.of(), 0, null, null);
+            this(addon, route, httpMethod, path, query, body, uid, Map.of(), 0, null, null, null);
         }
 
         public Request {
