@@ -7,6 +7,7 @@ import jodoo.core.meta.AiToolSpec;
 import jodoo.core.meta.Call;
 import jodoo.core.meta.Constraint;
 import jodoo.core.meta.FieldDef;
+import jodoo.core.meta.HandoffChannelSpec;
 import jodoo.core.meta.Method;
 import jodoo.core.meta.MethodKind;
 import jodoo.core.orm.Record;
@@ -72,6 +73,9 @@ public interface AddonCode extends ModuleHook {
 
     /** Generation-scoped agent skills published with this addon. */
     default List<AiSkillSpec> aiSkills() { return List.of(); }
+
+    /** Generation-scoped handoff channel adapters published with this addon. */
+    default List<HandoffChannelSpec> handoffChannels() { return List.of(); }
 
     /** One Java-defined model contribution: typed fields, optional rec_name, parents and constraints. */
     record ModelSpec(String name, String recName, List<FieldDef> fields,

@@ -3,6 +3,7 @@ package jodoo.addons.ai.models;
 import jodoo.core.agent.AiTool;
 import jodoo.core.meta.AiToolSpec;
 import jodoo.core.meta.Call;
+import jodoo.core.meta.HandoffChannelSpec;
 import jodoo.core.meta.MethodKind;
 import jodoo.core.module.AddonCode;
 import jodoo.core.orm.Env;
@@ -48,6 +49,11 @@ public final class AiHandoffModels implements AddonCode {
                 new MethodSpec(AiHandoffDefs.PAGE, "action_receipt", AiHandoffModels::receiptPage),
                 new MethodSpec(AiHandoffDefs.OUTBOX, HandoffResultOutboxService.CRON_METHOD,
                         AiHandoffModels::processOutbox, MethodKind.MODEL));
+    }
+
+    @Override
+    public List<HandoffChannelSpec> handoffChannels() {
+        return HandoffChannels.builtinChannels();
     }
 
     /** Schedules automatic outbox processing when the worker subsystem is present. */

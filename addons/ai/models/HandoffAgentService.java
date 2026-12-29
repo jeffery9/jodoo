@@ -327,8 +327,11 @@ public final class HandoffAgentService {
         int explicitUid = intArg(args, "operator_user_id");
         int explicitIdentity = intArg(args, "operator_identity_id");
         boolean system = ctx.systemPath() || env.uid == Env.SUPERUSER_ID;
-        if (explicitIdentity > 0 && !system)
+        if (explicitIdentity > 0 && !system) {
+            HandoffIdentityService.auditRejected(env, explicitIdentity, null,
+                    "agent identity selection denied", env.uid, Instant.now());
             throw new IllegalArgumentException(NOT_PERMITTED);
+        }
         if (explicitUid > 0) {
             boolean operatorThemself = env.uid == explicitUid
                     && !isAgentPrincipal(env.sudo(), env.uid);

@@ -625,19 +625,28 @@ public final class AddonPackage {
         return out;
     }
 
+    /** Returns handoff channel adapters contributed by one addon package. */
+    public static List<jodoo.core.meta.HandoffChannelSpec> codeHandoffChannels(String addon) {
+        List<jodoo.core.meta.HandoffChannelSpec> out = new ArrayList<>();
+        for (AddonCode impl : code(addon)) out.addAll(impl.handoffChannels());
+        return out;
+    }
+
     /** Returns the generation-scoped AI SPI table for installed addons in install order. */
     public static AiContributions aiContributions(Collection<String> addons) {
         List<AiToolSpec> tools = new ArrayList<>();
         List<AiProviderSpec> providers = new ArrayList<>();
         List<AiAgentSpec> roles = new ArrayList<>();
         List<AiSkillSpec> skills = new ArrayList<>();
+        List<jodoo.core.meta.HandoffChannelSpec> channels = new ArrayList<>();
         for (String name : addons) {
             tools.addAll(codeAiTools(name));
             providers.addAll(codeAiProviders(name));
             roles.addAll(codeAiRoles(name));
             skills.addAll(codeAiSkills(name));
+            channels.addAll(codeHandoffChannels(name));
         }
-        return new AiContributions(tools, providers, roles, skills);
+        return new AiContributions(tools, providers, roles, skills, channels);
     }
 
     /** Returns HTTP controller routes declared by one addon package, code routes first. */

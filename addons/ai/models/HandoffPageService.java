@@ -791,6 +791,12 @@ public final class HandoffPageService {
         if (login.startsWith("agent."))
             throw new IllegalArgumentException(
                     "bound operator must not be an agent principal");
+        if (login.startsWith(HandoffIdentityService.SHADOW_LOGIN_PREFIX)) {
+            Object password = env.read("res.users", operatorUserId, "password");
+            if (password != null && !String.valueOf(password).isBlank())
+                throw new IllegalArgumentException(
+                        "bound operator principal must not allow interactive login");
+        }
         if (operatorIdentityId > 0) {
             if (env.reg.model(AiHandoffDefs.EXTERNAL_IDENTITY) == null
                     || !env.recordExists(AiHandoffDefs.EXTERNAL_IDENTITY, operatorIdentityId))

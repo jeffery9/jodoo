@@ -109,6 +109,11 @@ public final class HandoffDeliveryService {
             throw denied("recipient does not match the bound identity");
         String channel = HandoffPageService.blankToNull(recipient.channel());
         if (channel == null) throw denied("recipient channel is required");
+        jodoo.core.meta.HandoffChannelSpec channelSpec = HandoffChannels.spec(root, channel);
+        if (channelSpec == null) throw denied("channel is not registered");
+        HandoffChannels.requireCapability(channelSpec, "recipient_resolution");
+        HandoffChannels.requireCapability(channelSpec, "delivery");
+        HandoffChannels.requireModes(channelSpec, effectiveModes);
         if (identityId > 0) HandoffPageSessionService.validateIdentity(root, page, channel,
                 identityId);
         Instant pageExpiry = HandoffPageSessionService.parseInstant(
@@ -169,6 +174,11 @@ public final class HandoffDeliveryService {
         descriptor.put("expires_at", expires.toString());
         descriptor.put("channel", channel);
         HandoffJsonSchema.validateDescriptor(descriptor);
+        Map<String, Object> recipientInfo = new LinkedHashMap<>();
+        recipientInfo.put("operator_user_id", operatorUid);
+        recipientInfo.put("identity_id", identityId);
+        recipientInfo.put("channel", channel);
+        HandoffChannels.deliver(root, channelSpec, descriptor, recipientInfo);
         HandoffPageService.appendAudit(root, pageId, version, "delivered", "success", env.uid,
                 operatorUid, channel, effectiveModes.get(0), null,
                 HandoffPageService.auditExtra(page,
@@ -224,12 +234,17 @@ public final class HandoffDeliveryService {
                 if (channel == null || channel.isBlank()
                         || !channel.trim().equals(deliveryChannel))
                     throw denied("channel mismatch");
+                jodoo.core.meta.HandoffChannelSpec channelSpec =
+                        HandoffChannels.spec(root, deliveryChannel);
+                if (channelSpec == null) throw denied("channel is not registered");
+                HandoffChannels.requireCapability(channelSpec, "delivery_redemption");
                 if (identityId > 0)
                     HandoffPageSessionService.validateIdentity(root, page, deliveryChannel,
                             identityId);
                 List<String> modes = parseModes(HandoffPageService.str(delivery.get("modes")));
                 String requested = mode == null ? null : mode.trim();
-                if (requested == null || !modes.contains(requested))
+                if (requested == null || !modes.contains(requested)
+                        || !HandoffChannels.supportsModes(channelSpec, List.of(requested)))
                     throw denied("delivery mode is not permitted");
                 if ("embed".equals(requested) && identityId <= 0)
                     throw denied("embed mode requires a verified external identity");

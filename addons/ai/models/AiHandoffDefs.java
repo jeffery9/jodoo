@@ -23,6 +23,9 @@ public final class AiHandoffDefs {
     public static final String DELIVERY = "ai.agent.handoff_page.delivery";
     public static final String IDEMPOTENCY = "ai.agent.handoff_page.idempotency";
     public static final String OUTBOX = "ai.agent.handoff_page.outbox";
+    public static final String EXTERNAL_OPERATOR_PROFILE =
+            "ai.agent.external_operator_profile";
+    public static final String IDENTITY_AUDIT = "ai.agent.identity.audit";
 
     public static final List<String> STATES = List.of(
             "draft", "published", "completed", "revoked", "expired");
@@ -37,7 +40,7 @@ public final class AiHandoffDefs {
 
     public static List<ModelDef> defs() {
         return List.of(page(), version(), audit(), externalIdentity(), session(), exchange(),
-                delivery(), idempotency(), outbox());
+                delivery(), idempotency(), outbox(), externalOperatorProfile(), identityAudit());
     }
 
     private static ModelDef page() {
@@ -271,6 +274,49 @@ public final class AiHandoffDefs {
                 .field(FieldDef.of("created_at", FieldType.DATETIME).required(true).build())
                 .field(FieldDef.of("updated_at", FieldType.DATETIME).build())
                 .field(FieldDef.of("delivered_at", FieldType.DATETIME).build())
+                .build();
+    }
+
+    private static ModelDef externalOperatorProfile() {
+        return ModelDef.define("ai", EXTERNAL_OPERATOR_PROFILE)
+                .recName("name")
+                .sqlConstraint("unique_external_operator_profile",
+                        List.of("channel", "tenant"),
+                        "external operator profile already exists")
+                .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("channel", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("tenant", FieldType.CHAR).required(true).defaultValue("").build())
+                .field(FieldDef.of("group_ids", FieldType.MANY2MANY)
+                        .comodel("res.groups").build())
+                .field(FieldDef.of("company_id", FieldType.MANY2ONE)
+                        .comodel("res.company").required(true).ondelete("restrict").build())
+                .field(FieldDef.of("active", FieldType.BOOLEAN).defaultValue(true).build())
+                .build();
+    }
+
+    private static ModelDef identityAudit() {
+        return ModelDef.define("ai", IDENTITY_AUDIT)
+                .recName("event_id")
+                .immutable(true)
+                .sqlConstraint("unique_identity_audit_event",
+                        List.of("event_id"),
+                        "identity audit event already exists")
+                .field(FieldDef.of("event_id", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("identity_id", FieldType.MANY2ONE)
+                        .comodel(EXTERNAL_IDENTITY).ondelete("set_null").build())
+                .field(FieldDef.of("event_type", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("specversion", FieldType.CHAR)
+                        .required(true).defaultValue("1.0").build())
+                .field(FieldDef.of("source", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("type", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("subject", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("event_time", FieldType.DATETIME).required(true).build())
+                .field(FieldDef.of("data_json", FieldType.TEXT).required(true).build())
+                .field(FieldDef.of("actor_uid", FieldType.INTEGER).defaultValue(0).build())
+                .field(FieldDef.of("operator_uid", FieldType.INTEGER).defaultValue(0).build())
+                .field(FieldDef.of("channel", FieldType.CHAR).build())
+                .field(FieldDef.of("outcome", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("reason", FieldType.TEXT).build())
                 .build();
     }
 

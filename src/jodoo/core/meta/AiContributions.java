@@ -4,19 +4,25 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Immutable, generation-scoped set of addon AI tools, provider factories, agent roles and skills. */
+/** Immutable, generation-scoped set of addon AI tools, provider factories, agent roles, skills and handoff channels. */
 public record AiContributions(List<AiToolSpec> tools, List<AiProviderSpec> providers,
-                              List<AiAgentSpec> roles, List<AiSkillSpec> skills) {
+                              List<AiAgentSpec> roles, List<AiSkillSpec> skills,
+                              List<HandoffChannelSpec> channels) {
     public static final AiContributions EMPTY =
-            new AiContributions(List.of(), List.of(), List.of(), List.of());
+            new AiContributions(List.of(), List.of(), List.of(), List.of(), List.of());
 
     public AiContributions(List<AiToolSpec> tools, List<AiProviderSpec> providers) {
-        this(tools, providers, List.of(), List.of());
+        this(tools, providers, List.of(), List.of(), List.of());
     }
 
     public AiContributions(List<AiToolSpec> tools, List<AiProviderSpec> providers,
                            List<AiAgentSpec> roles) {
-        this(tools, providers, roles, List.of());
+        this(tools, providers, roles, List.of(), List.of());
+    }
+
+    public AiContributions(List<AiToolSpec> tools, List<AiProviderSpec> providers,
+                           List<AiAgentSpec> roles, List<AiSkillSpec> skills) {
+        this(tools, providers, roles, skills, List.of());
     }
 
     public AiContributions {
@@ -24,6 +30,7 @@ public record AiContributions(List<AiToolSpec> tools, List<AiProviderSpec> provi
         List<AiProviderSpec> declaredProviders = providers == null ? List.of() : providers;
         List<AiAgentSpec> declaredRoles = roles == null ? List.of() : roles;
         List<AiSkillSpec> declaredSkills = skills == null ? List.of() : skills;
+        List<HandoffChannelSpec> declaredChannels = channels == null ? List.of() : channels;
         Set<String> seenTools = new HashSet<>();
         for (AiToolSpec spec : declaredTools) {
             if (spec == null) throw new IllegalArgumentException("AI tool spec is required");
@@ -48,10 +55,17 @@ public record AiContributions(List<AiToolSpec> tools, List<AiProviderSpec> provi
             if (!seenSkills.add(spec.name()))
                 throw new IllegalArgumentException("duplicate AI skill: " + spec.name());
         }
+        Set<String> seenChannels = new HashSet<>();
+        for (HandoffChannelSpec spec : declaredChannels) {
+            if (spec == null) throw new IllegalArgumentException("handoff channel spec is required");
+            if (!seenChannels.add(spec.code()))
+                throw new IllegalArgumentException("duplicate handoff channel: " + spec.code());
+        }
         tools = List.copyOf(declaredTools);
         providers = List.copyOf(declaredProviders);
         roles = List.copyOf(declaredRoles);
         skills = List.copyOf(declaredSkills);
+        channels = List.copyOf(declaredChannels);
     }
 
     public AiToolSpec tool(String name) {
@@ -71,6 +85,11 @@ public record AiContributions(List<AiToolSpec> tools, List<AiProviderSpec> provi
 
     public AiSkillSpec skill(String name) {
         for (AiSkillSpec spec : skills) if (spec.name().equals(name)) return spec;
+        return null;
+    }
+
+    public HandoffChannelSpec channel(String code) {
+        for (HandoffChannelSpec spec : channels) if (spec.code().equals(code)) return spec;
         return null;
     }
 }

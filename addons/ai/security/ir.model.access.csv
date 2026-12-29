@@ -11,3 +11,5 @@ access_ai_agent_handoff_page_exchange,ai.agent.handoff_page.exchange.access,ai.m
 access_ai_agent_handoff_page_delivery,ai.agent.handoff_page.delivery.access,ai.model_ai_agent_handoff_page_delivery,,1,1,1,1
 access_ai_agent_handoff_page_idempotency,ai.agent.handoff_page.idempotency.access,ai.model_ai_agent_handoff_page_idempotency,,1,1,1,1
 access_ai_agent_handoff_page_outbox,ai.agent.handoff_page.outbox.access,ai.model_ai_agent_handoff_page_outbox,,1,1,1,1
+access_ai_agent_external_operator_profile,ai.agent.external_operator_profile.access,ai.model_ai_agent_external_operator_profile,,1,1,1,1
+access_ai_agent_identity_audit,ai.agent.identity.audit.access,ai.model_ai_agent_identity_audit,,1,1,1,1
