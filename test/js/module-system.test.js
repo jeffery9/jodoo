@@ -51,7 +51,9 @@ test("AMD loader resolves async dependencies with graph diagnostics and per-modu
   assert.deepEqual(order, ["base", "child", "parent"]);
   assert.equal(loader.addonOf("web.sdk.parent"), "web");
   assert.equal(await loader.requireAsync("web.sdk.parent"), result, "ready modules must be cached");
-  assert.throws(() => loader.define("web.sdk.base", [], () => 1), /module already defined: web.sdk.base/);
+  assert.equal(loader.define("web.sdk.base", [], () => 99), loader,
+    "duplicate definitions must be ignored without overwriting the factory");
+  assert.deepEqual(await loader.requireAsync("web.sdk.base"), { value: 1 });
 
   const graph = new Loader();
   graph.define("a", ["b"], () => 1);
@@ -164,4 +166,75 @@ test("Deterministic ES-module bundles bridge legacy AMD modules and restrict dyn
     if (hadWindow) global.window = savedWindow;
     else delete global.window;
   }
+});
+
+test("Odoo module loader keeps one singleton binder, dispatches module-started after storage and classifies errors", async () => {
+  const events = [];
+  const sandbox = {
+    window: {
+      dispatchEvent(event) { events.push(event); }
+    },
+    CustomEvent: class CustomEvent {
+      constructor(type, options) { this.type = type; this.detail = options && options.detail; }
+    }
+  };
+  vm.runInNewContext(fs.readFileSync(LOADER, "utf8"), sandbox);
+  const odoo = sandbox.window.odoo;
+  const loader = odoo.loader;
+
+  vm.runInNewContext(fs.readFileSync(LOADER, "utf8"), sandbox);
+  assert.equal(sandbox.window.odoo, odoo, "loader re-initialization must be ignored");
+  assert.equal(sandbox.window.odoo.define, odoo.define, "odoo.define is a single page-lifetime binder");
+  assert.equal(sandbox.window.odoo.loader, loader);
+
+  loader.define("web.demo", [], () => 41);
+  assert.equal(odoo.define("web.demo", [], () => 99), loader,
+    "duplicate define must be ignored without overwriting the factory");
+  assert.equal(await loader.requireAsync("web.demo"), 41, "duplicate define must not overwrite the factory");
+  assert.equal(events.length, 1);
+  assert.equal(events[0].type, "module-started");
+  assert.equal(events[0].detail.moduleName, "web.demo");
+  assert.equal(events[0].detail.module, 41);
+  assert.equal(loader.modules.get("web.demo").state, "ready",
+    "module-started must fire only after the loaded module map is populated");
+
+  loader.define("web.lazy", [], () => "ok", true);
+  assert.equal(loader.modules.get("web.lazy").lazy, true, "define accepts the optional lazy flag");
+
+  await assert.rejects(() => loader.requireAsync("web.absent"),
+    (err) => err.category === "missing" && err.moduleName === "web.absent");
+  loader.define("web.cycleA", ["web.cycleB"], () => 1);
+  loader.define("web.cycleB", ["web.cycleA"], () => 1);
+  await assert.rejects(() => loader.requireAsync("web.cycleA"),
+    (err) => err.category === "cycle" && err.moduleName === "web.cycleA");
+  loader.define("web.boom", [], () => { throw new Error("kaboom"); });
+  await assert.rejects(() => loader.requireAsync("web.boom"),
+    (err) => err.category === "failed" && err.moduleName === "web.boom");
+  assert.equal(loader.errorCategories.get("web.boom"), "failed");
+
+  const sync = new sandbox.window.jodooSDK.ModuleLoader();
+  sync.define("web.lazy", [], () => "ok", true);
+  sync.define("web.needs", ["web.lazy"], (v) => v);
+  assert.throws(() => sync.require("web.needs"),
+    (err) => err.category === "unloaded" && err.moduleName === "web.needs");
+});
+
+test("Odoo patch keeps class prototypes non-enumerable and replays remaining layers after unpatch", () => {
+  const sdk = freshLoader();
+  class Widget {
+    render(x) { return "base:" + x; }
+  }
+  const revertA = sdk.patch(Widget.prototype, { render(x) { return "a:" + this._super(x); } });
+  sdk.patch(Widget.prototype, { render(x) { return "b:" + this._super(x); } });
+  assert.equal(Object.getOwnPropertyDescriptor(Widget.prototype, "render").enumerable, false,
+    "patched prototype properties must be non-enumerable");
+  assert.equal(new Widget().render("v"), "b:a:base:v");
+
+  revertA();
+  assert.equal(new Widget().render("v"), "b:base:v",
+    "remaining patches must replay against the original descriptor in insertion order");
+  assert.equal(Object.getOwnPropertyDescriptor(Widget.prototype, "render").enumerable, false);
+  assert.equal(sdk.unpatch(Widget.prototype, "render"), true);
+  assert.equal(new Widget().render("v"), "base:v");
+  assert.equal(sdk.unpatch(Widget.prototype, "render"), false);
 });

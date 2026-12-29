@@ -7,8 +7,21 @@ Feature: Odoo-like JavaScript modularization
     Given an Odoo-style AMD module registry with addon-scoped names
     When modules are defined with asynchronous factories and resolved via requireAsync
     Then dependencies resolve in deterministic order with bounded depth
-    And duplicate definitions, unknown dependencies and cycles are reported with module names
+    And duplicate definitions are ignored, while unknown dependencies, unloaded modules and cycles are classified with module names
     And a failing factory is isolated to its module and can be undefined and retried
+
+  Scenario: The module loader keeps one page-lifetime binder and dispatches module-started after storage
+    Given the Odoo-style AMD module loader source
+    When the loader script is evaluated more than once in the same page
+    Then odoo.define and odoo.loader keep one identity and duplicate definitions are ignored
+    And module-started fires with moduleName and module only after the loaded map is stored
+    And load failures are classified as failed, missing, cycle or unloaded
+
+  Scenario: Ordered patches keep prototype properties non-enumerable and replay on unpatch
+    Given layered patches on a class prototype and plain object
+    When an earlier patch layer is reverted
+    Then remaining patches replay against the once-recorded original descriptor
+    And prototype patch properties stay non-enumerable while addon teardown restores the base
 
   Scenario: Module manifest validation and addon patch teardown are deterministic
     Given a validated module manifest derived from the installed addon asset order

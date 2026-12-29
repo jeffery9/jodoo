@@ -67,6 +67,40 @@ public class ModuleSystemBddTest {
         isTrue(response.body().contains("\"modules\""));
     }
 
+    @Test("Given the Odoo-style AMD module loader source; when the loader script is evaluated more than once in the same page; then odoo.define and odoo.loader keep one identity and duplicate definitions are ignored, module-started fires with moduleName and module only after the loaded map is stored, and load failures are classified as failed, missing, cycle or unloaded")
+    public void moduleLoaderSingletonBinderAndClassifiedErrors() throws Exception {
+        String loader = Files.readString(Path.of("addons/web/static/sdk/loader.js"));
+        for (String token : List.of("ModuleLoadError", "SINGLETON = Symbol.for",
+                "ModuleLoader.init", "module-started", "moduleName: name",
+                "this.modules.has(name)) return this", "_fail(\"missing\"",
+                "_fail(\"cycle\"", "_fail(\"unloaded\"", "\"failed\"",
+                "this._dispatchModuleStarted(name, exports)"))
+            isTrue(loader.contains(token), "missing module loader contract: " + token);
+        int stored = loader.indexOf("record.state = \"ready\";");
+        int started = loader.indexOf("this._dispatchModuleStarted(name, exports);");
+        isTrue(stored >= 0 && started > stored,
+                "module-started must be dispatched after the module is stored as ready");
+        String suite = Files.readString(Path.of("test/js/module-system.test.js"));
+        for (String token : List.of("loader re-initialization must be ignored",
+                "odoo.define is a single page-lifetime binder", "module-started",
+                "err.category === \"missing\"", "err.category === \"cycle\"",
+                "err.category === \"failed\"", "err.category === \"unloaded\""))
+            isTrue(suite.contains(token), "executable suite must lock loader semantics: " + token);
+    }
+
+    @Test("Given layered patches on a class prototype and plain object; when an earlier patch layer is reverted; then remaining patches replay against the once-recorded original descriptor, prototype patch properties stay non-enumerable while addon teardown restores the base")
+    public void orderedPatchReplayAndPrototypeDescriptors() throws Exception {
+        String loader = Files.readString(Path.of("addons/web/static/sdk/loader.js"));
+        for (String token : List.of("const originals = new WeakMap()",
+                "function restoreKey(target, key, stack)", "enumerable: !isClassPrototype(target)",
+                "if (!recorded.has(key)) recorded.set(key,", "restoreKey(target, key, stack)"))
+            isTrue(loader.contains(token), "missing patch conformance contract: " + token);
+        String suite = Files.readString(Path.of("test/js/module-system.test.js"));
+        for (String token : List.of("patched prototype properties must be non-enumerable",
+                "remaining patches must replay", "base:v"))
+            isTrue(suite.contains(token), "executable suite must lock patch replay: " + token);
+    }
+
     @Test("Given the pure-JDK asset bundler resolving installed addon dependencies; when it generates named ES-module bundles; then the bundles are byte-for-byte deterministic with native import/export syntax, dynamic imports restricted to declared bundle names, an AMD bridge and strict HTTP routes")
     public void deterministicEsModuleBundlesAndRoutes() throws Exception {
         WebApp web = app();
