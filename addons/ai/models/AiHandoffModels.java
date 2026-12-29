@@ -168,6 +168,12 @@ public final class AiHandoffModels implements AddonCode {
                                 "handle", "string", "reason", "string"),
                         Set.of("session_id", "idempotency_key", "handle", "reason"),
                         (AiTool) (env, args) -> HandoffVerificationService.abort(env, args,
+                                java.time.Instant.now())),
+                tool(HandoffAgentService.TOOL_DELIVERY_STATUS,
+                        "Report the explicit delivery status of a handoff page to the Creator",
+                        properties("session_id", "integer", "page_id", "integer"),
+                        Set.of("session_id", "page_id"),
+                        (AiTool) (env, args) -> HandoffAgentService.deliveryStatus(env, args,
                                 java.time.Instant.now())));
     }
 

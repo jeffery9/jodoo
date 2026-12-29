@@ -11,7 +11,7 @@
   if (!boot || !frame) return;
   var sessionToken = boot.session_token || "";
   var csrfToken = boot.csrf_token || "";
-  var path = window.location.pathname.replace(/\/+$/, "");
+  var path = (boot && boot.base_path) || window.location.pathname.replace(/\/+$/, "");
   var terminal = false;
   var port = null;
 

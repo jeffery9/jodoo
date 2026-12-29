@@ -30,6 +30,7 @@ public final class HandoffAgentService {
     public static final String TOOL_PUBLISH = "handoff_page_publish";
     public static final String TOOL_REVOKE = "handoff_page_revoke";
     public static final String TOOL_DELIVER = "handoff_page_deliver";
+    public static final String TOOL_DELIVERY_STATUS = "handoff_page_delivery_status";
 
     private static final Set<String> TERMINAL_SESSION_STATES = Set.of(
             "done", "error", "timeout", "max_iterations", "rejected");
@@ -58,7 +59,7 @@ public final class HandoffAgentService {
 
     private static Map<String, Object> doCreate(Env env, Map<String, Object> args,
                                                 AgentContext ctx, Instant ts) throws Exception {
-        String idempotencyKey = requireIdempotencyKey(args);
+        String idempotencyKey = requireIdempotencyKey(env, args);
         String keyHash = HandoffSecrets.hash(idempotencyKey);
         String scopeHash = scopeHash(ctx, env);
         IdempotentEntry existing = findIdempotent(env, scopeHash, "create", keyHash);
@@ -143,7 +144,7 @@ public final class HandoffAgentService {
         Map<String, Object> a = args == null ? Map.of() : args;
         Instant ts = now == null ? Instant.now() : now;
         AgentContext ctx = resolveContext(env, a, TOOL_UPDATE);
-        String idempotencyKey = requireIdempotencyKey(a);
+        String idempotencyKey = requireIdempotencyKey(env, a);
         String keyHash = HandoffSecrets.hash(idempotencyKey);
         String scopeHash = scopeHash(ctx, env);
         IdempotentEntry existing = findIdempotent(env, scopeHash, "update", keyHash);
@@ -170,7 +171,7 @@ public final class HandoffAgentService {
         Map<String, Object> a = args == null ? Map.of() : args;
         Instant ts = now == null ? Instant.now() : now;
         AgentContext ctx = resolveContext(env, a, TOOL_PUBLISH);
-        String idempotencyKey = requireIdempotencyKey(a);
+        String idempotencyKey = requireIdempotencyKey(env, a);
         String keyHash = HandoffSecrets.hash(idempotencyKey);
         String scopeHash = scopeHash(ctx, env);
         IdempotentEntry existing = findIdempotent(env, scopeHash, "publish", keyHash);
@@ -194,7 +195,7 @@ public final class HandoffAgentService {
         Map<String, Object> a = args == null ? Map.of() : args;
         Instant ts = now == null ? Instant.now() : now;
         AgentContext ctx = resolveContext(env, a, TOOL_REVOKE);
-        String idempotencyKey = requireIdempotencyKey(a);
+        String idempotencyKey = requireIdempotencyKey(env, a);
         String keyHash = HandoffSecrets.hash(idempotencyKey);
         String scopeHash = scopeHash(ctx, env);
         IdempotentEntry existing = findIdempotent(env, scopeHash, "revoke", keyHash);
@@ -221,7 +222,7 @@ public final class HandoffAgentService {
                 || a.containsKey("operator_identity_id"))
             throw new IllegalArgumentException(NOT_PERMITTED);
         AgentContext ctx = resolveContext(env, a, TOOL_DELIVER);
-        String idempotencyKey = requireIdempotencyKey(a);
+        String idempotencyKey = requireIdempotencyKey(env, a);
         int pageId = requirePageId(a);
         Env root = env.sudo();
         Map<String, Object> page = HandoffPageService.loadPage(root, pageId);
@@ -233,6 +234,26 @@ public final class HandoffAgentService {
         Map<String, Object> after = HandoffPageService.loadPage(root, pageId);
         return responseFor(pageId, str(after.get("state")), intOf(after.get("version")),
                 "delivered", str(descriptor.get("delivery_ref")));
+    }
+
+    /** Reports the explicit delivery status to the Creator, bound operator or system path. */
+    public static Map<String, Object> deliveryStatus(Env env, Map<String, Object> args,
+                                                     Instant now) throws Exception {
+        Objects.requireNonNull(env, "env");
+        Map<String, Object> a = args == null ? Map.of() : args;
+        Instant ts = now == null ? Instant.now() : now;
+        AgentContext ctx = resolveContext(env, a, TOOL_DELIVERY_STATUS);
+        int pageId = requirePageId(a);
+        Env root = env.sudo();
+        Map<String, Object> page = HandoffPageService.loadPage(root, pageId);
+        boolean creator = isCreator(env, ctx, page);
+        boolean operator = env.uid == intOf(page.get("operator_user_id"));
+        if (!ctx.systemPath() && !creator && !operator) {
+            HandoffPageService.denied(env, pageId, env.uid, "delivery.status",
+                    "not authorized", ts);
+            throw new IllegalArgumentException(NOT_PERMITTED);
+        }
+        return HandoffDeliveryService.deliveryStatus(root, pageId, ts);
     }
 
     private static Map<String, Object> publishAndDeliver(Env env, int pageId, String channel,
@@ -491,11 +512,24 @@ public final class HandoffAgentService {
         return out;
     }
 
-    private static String requireIdempotencyKey(Map<String, Object> args) {
-        String key = str(args.get("idempotency_key"));
-        if (key == null || key.isBlank() || key.length() > 256)
+    private static String requireIdempotencyKey(Env env, Map<String, Object> args) {
+        String bodyKey = blankToNull(str(args.get("idempotency_key")));
+        Map<String, Object> context = env == null ? Map.of() : env.context();
+        String headerKey = blankToNull(str(context.get("http_idempotency_key")));
+        if (bodyKey != null && headerKey != null && !bodyKey.equals(headerKey))
             throw new IllegalArgumentException("Idempotency-Key is required");
-        return key.trim();
+        String key = bodyKey != null ? bodyKey : headerKey;
+        if (key == null || key.length() > 256 || hasControl(key))
+            throw new IllegalArgumentException("Idempotency-Key is required");
+        return key;
+    }
+
+    private static boolean hasControl(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c < 0x20 || c == 0x7f) return true;
+        }
+        return false;
     }
 
     private static int requirePageId(Map<String, Object> args) {
@@ -510,7 +544,7 @@ public final class HandoffAgentService {
         return channel.trim();
     }
 
-    private static List<String> modesArg(Map<String, Object> args, boolean required) {
+    static List<String> modesArg(Map<String, Object> args, boolean required) {
         Object raw = args.get("modes");
         List<String> parsed = new ArrayList<>();
         if (raw == null) {

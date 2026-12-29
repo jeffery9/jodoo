@@ -1,6 +1,7 @@
 package jodoo.addons.ai.models;
 
 import jodoo.core.orm.Env;
+import jodoo.core.orm.Query;
 import jodoo.core.store.Json;
 
 import java.time.Duration;
@@ -68,6 +69,101 @@ public final class HandoffDeliveryService {
             throw generic();
         }
         return deliver(env, pageId, recipient, modes, idempotencyKey, ts);
+    }
+
+    /**
+     * Reports the explicit delivery status to the Creator without secrets:
+     * {@code delivered}, {@code pending}, {@code undelivered}, {@code denied} or
+     * {@code expired} (JAH-DELIV-002).
+     */
+    public static Map<String, Object> deliveryStatus(Env env, int pageId, Instant now)
+            throws Exception {
+        Instant ts = now == null ? Instant.now() : now;
+        Env root = env.sudo();
+        Map<String, Object> page = HandoffPageService.loadPage(root, pageId);
+        String state = HandoffPageService.str(page.get("state"));
+        String stored = HandoffPageService.str(page.get("delivery_status"));
+        List<Map<String, Object>> deliveries = root.searchRead(AiHandoffDefs.DELIVERY,
+                Query.of().domain(List.of(List.of("page_id", "=", pageId)))
+                        .order("id desc").limit(1),
+                List.of("state", "channel", "modes", "expires_at", "version"));
+        Map<String, Object> latestDelivery = deliveries.isEmpty() ? null : deliveries.get(0);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("page_id", pageId);
+        out.put("state", state);
+        out.put("version", HandoffPageService.intOf(page.get("version")));
+        out.put("delivery_status",
+                computeDeliveryStatus(root, pageId, page, state, stored, latestDelivery, ts));
+        out.put("delivered_version",
+                HandoffPageService.intOf(page.get("delivered_version")));
+        out.put("delivered_at", page.get("delivered_at"));
+        if (latestDelivery != null) {
+            out.put("channel", latestDelivery.get("channel"));
+            out.put("modes", parseModes(HandoffPageService.str(latestDelivery.get("modes"))));
+            out.put("expires_at", latestDelivery.get("expires_at"));
+        } else {
+            out.put("expires_at", page.get("expires_at"));
+        }
+        return out;
+    }
+
+    private static String computeDeliveryStatus(Env root, int pageId, Map<String, Object> page,
+                                                String state, String stored,
+                                                Map<String, Object> latestDelivery,
+                                                Instant ts) throws Exception {
+        if ("expired".equals(state)) return "expired";
+        Instant pageExpiry = HandoffPageSessionService.parseInstant(
+                HandoffPageService.str(page.get("expires_at")));
+        if ("published".equals(state) && pageExpiry != null && !pageExpiry.isAfter(ts))
+            return "expired";
+        if ("undelivered".equals(stored)) return "undelivered";
+        if ("denied".equals(stored)) return "denied";
+        if ("expired".equals(stored)) return "expired";
+        if ("delivered".equals(stored)) {
+            if (latestDelivery != null) {
+                String deliveryState = HandoffPageService.str(latestDelivery.get("state"));
+                Instant deliveryExpiry = HandoffPageSessionService.parseInstant(
+                        HandoffPageService.str(latestDelivery.get("expires_at")));
+                if ("expired".equals(deliveryState)
+                        || ("active".equals(deliveryState) && deliveryExpiry != null
+                                && !deliveryExpiry.isAfter(ts)))
+                    return "expired";
+            }
+            return "delivered";
+        }
+        String latest = latestDeliveryEvent(root, pageId);
+        return latest == null ? "pending" : latest;
+    }
+
+    private static String latestDeliveryEvent(Env root, int pageId) throws Exception {
+        if (root.reg.model(AiHandoffDefs.AUDIT) == null) return null;
+        List<Integer> ids = root.search(AiHandoffDefs.AUDIT,
+                Query.of().domain(List.of(List.of("page_id", "=", pageId)))
+                        .order("id desc").limit(200));
+        if (ids.isEmpty()) return null;
+        List<Map<String, Object>> rows = root.read(AiHandoffDefs.AUDIT, ids,
+                List.of("id", "event_type", "outcome", "data_json"));
+        rows.sort((a, b) -> Integer.compare(HandoffPageService.intOf(b.get("id")),
+                HandoffPageService.intOf(a.get("id"))));
+        for (Map<String, Object> row : rows) {
+            String type = HandoffPageService.str(row.get("event_type"));
+            String outcome = HandoffPageService.str(row.get("outcome"));
+            if ("delivered".equals(type) && "success".equals(outcome)) return "delivered";
+            if ("delivery.undelivered".equals(type)) return "undelivered";
+            if ("access.denied".equals(type) && "denied".equals(outcome)
+                    && "deliver".equals(auditOperation(row))) return "denied";
+        }
+        return null;
+    }
+
+    private static String auditOperation(Map<String, Object> row) {
+        try {
+            Map<String, Object> data = Json.object(
+                    HandoffPageService.str(row.get("data_json")));
+            return HandoffPageService.str(data.get("operation"));
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /**

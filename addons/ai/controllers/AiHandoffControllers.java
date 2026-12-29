@@ -1,6 +1,7 @@
 package jodoo.addons.ai.controllers;
 
 import jodoo.addons.ai.models.HandoffPageRuntime;
+import jodoo.addons.ai.models.HandoffSurfaceDelivery;
 import jodoo.core.module.AddonCode;
 import jodoo.core.module.AddonController;
 import jodoo.core.module.AddonRouter;
@@ -27,6 +28,14 @@ public final class AiHandoffControllers implements AddonCode {
     @Override
     public List<AddonController> controllers() {
         return List.of(
+                route(HandoffSurfaceDelivery.DELIVER_ROUTE, JSON,
+                        (env, req) -> HandoffSurfaceDelivery.deliver(env, req)),
+                route(HandoffSurfaceDelivery.REDEEM_ROUTE, JSON,
+                        (env, req) -> HandoffSurfaceDelivery.redeem(env, req)),
+                route(HandoffSurfaceDelivery.EMBED_ROUTE, HTML,
+                        (env, req) -> HandoffSurfaceDelivery.embed(env, req)),
+                route(HandoffSurfaceDelivery.STATUS_ROUTE, JSON,
+                        (env, req) -> HandoffSurfaceDelivery.status(env, req)),
                 route(HandoffPageRuntime.RUNTIME_JS_PATH,
                         "application/javascript; charset=utf-8",
                         (env, req) -> HandoffPageRuntime.asset("runtime.js", req)),

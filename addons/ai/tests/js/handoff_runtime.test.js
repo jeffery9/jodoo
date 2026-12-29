@@ -22,7 +22,7 @@ function createRuntime(options) {
   const removedFrames = [];
   let bootRemoved = false;
   const bootEl = {
-    textContent: JSON.stringify({
+    textContent: JSON.stringify(opts.boot || {
       page_id: 7,
       session_token: "s".repeat(32),
       csrf_token: "c".repeat(32)
@@ -206,6 +206,30 @@ test("handoff runtime bridge accepts only describe, call_kw, complete and revoke
   assert.equal(runtime.calls.length, 4, "terminal page must not resume operations");
   assert.equal(runtime.sent[4].ok, false);
   assert.equal(runtime.sent[4].error.status, 404);
+});
+
+test("handoff runtime uses the embed shell base_path for the document and Page API calls", async () => {
+  const runtime = createRuntime({
+    boot: {
+      page_id: 7,
+      session_token: "s".repeat(32),
+      csrf_token: "c".repeat(32),
+      base_path: "/web/ai/handoff/7/embed-token"
+    },
+    responses: {
+      "GET /web/ai/handoff/7/embed-token/describe": {
+        status: 200,
+        body: { page_id: 7, state: "published" }
+      }
+    }
+  });
+  assert.equal(runtime.frame.src, "/web/ai/handoff/7/embed-token/document");
+  runtime.load();
+  runtime.fromFrame({ type: "jodoo.handoff.ready" });
+  runtime.channelState.port1.onmessage({ data: { id: 1, method: "describe", params: {} } });
+  await tick();
+  assert.equal(runtime.calls[0].url, "/web/ai/handoff/7/embed-token/describe");
+  assert.equal(runtime.sent[0].ok, true);
 });
 
 test("handoff runtime turns problem responses and revocation into terminal state and never uses persistent storage", async () => {

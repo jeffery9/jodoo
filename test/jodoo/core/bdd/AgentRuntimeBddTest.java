@@ -271,7 +271,7 @@ public class AgentRuntimeBddTest {
         isTrue(r.mgr.current().ai.tools().isEmpty(), "no contributions before install");
         modules.install("ai");
         Registry installed = r.mgr.current();
-        eq(installed.ai.tools().size(), 11);
+        eq(installed.ai.tools().size(), 12);
         eq(installed.ai.tools().get(0).name(), "partner_count");
         eq(installed.ai.tools().get(1).name(), "handoff_page_create");
         eq(installed.ai.tools().get(5).name(), "handoff_page_deliver");
@@ -285,7 +285,7 @@ public class AgentRuntimeBddTest {
         isTrue(r.mgr.current().ai.tools().isEmpty(), "tool withdrawn on uninstall");
         isTrue(r.mgr.current().ai.providers().isEmpty(), "provider withdrawn on uninstall");
         isTrue(r.mgr.current().ai.skills().isEmpty(), "skills withdrawn on uninstall");
-        eq(installed.ai.tools().size(), 11);
+        eq(installed.ai.tools().size(), 12);
         eq(installed.ai.providers().size(), 1);
         eq(installed.ai.skills().size(), 2);
     }

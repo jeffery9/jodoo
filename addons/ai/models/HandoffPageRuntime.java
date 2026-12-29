@@ -758,7 +758,7 @@ public final class HandoffPageRuntime {
         return badRequest(path, safeDetail(message, "handoff page operation failed"));
     }
 
-    private static String safeDetail(String message, String fallback) {
+    static String safeDetail(String message, String fallback) {
         if (message == null || message.isBlank()) return fallback;
         String cleaned = message.replaceAll("[\\r\\n\\t]+", " ").trim();
         cleaned = cleaned.replaceAll("[A-Za-z0-9_-]{32,}", "<redacted>");
@@ -766,11 +766,11 @@ public final class HandoffPageRuntime {
         return cleaned.isBlank() ? fallback : cleaned;
     }
 
-    private static Response json(int status, Object value) {
+    static Response json(int status, Object value) {
         return new Response(status, JSON, Json.stringify(value), headers(API_CSP));
     }
 
-    private static Response notFound(String path) {
+    static Response notFound(String path) {
         return problem(404, "Not Found", "not-found", "handoff page is not available", path, null);
     }
 
@@ -782,21 +782,21 @@ public final class HandoffPageRuntime {
         return problem(403, "Forbidden", "forbidden", detail, path, null);
     }
 
-    private static Response badRequest(String path, String detail) {
+    static Response badRequest(String path, String detail) {
         return problem(400, "Bad Request", "bad-request", detail, path, null);
     }
 
-    private static Response payloadTooLarge(String path) {
+    static Response payloadTooLarge(String path) {
         return problem(413, "Payload Too Large", "payload-too-large",
                 "request payload is too large", path, null);
     }
 
-    private static Response methodNotAllowed(String path, String allow) {
+    static Response methodNotAllowed(String path, String allow) {
         return problem(405, "Method Not Allowed", "method-not-allowed",
                 "method is not allowed", path, Map.of("Allow", allow));
     }
 
-    private static Response internal(String path) {
+    static Response internal(String path) {
         return problem(500, "Internal Server Error", "internal",
                 "the handoff page request could not be completed", path, null);
     }
@@ -814,7 +814,7 @@ public final class HandoffPageRuntime {
         return new Response(status, PROBLEM, Json.stringify(body), out);
     }
 
-    private static Map<String, String> headers(String csp) {
+    static Map<String, String> headers(String csp) {
         Map<String, String> out = new LinkedHashMap<>();
         out.put("Content-Security-Policy", csp);
         out.put("Referrer-Policy", "no-referrer");
@@ -826,12 +826,18 @@ public final class HandoffPageRuntime {
 
     // ---------- HTML rendering ----------
 
-    private static String shellHtml(int pageId, Map<String, Object> page,
-                                    HandoffPageSessionService.SessionGrant grant) {
+    static String shellHtml(int pageId, Map<String, Object> page,
+                            HandoffPageSessionService.SessionGrant grant) {
+        return shellHtml(pageId, page, grant, null);
+    }
+
+    static String shellHtml(int pageId, Map<String, Object> page,
+                            HandoffPageSessionService.SessionGrant grant, String basePath) {
         Map<String, Object> boot = new LinkedHashMap<>();
         boot.put("page_id", pageId);
         boot.put("session_token", grant.sessionToken());
         boot.put("csrf_token", grant.csrfToken());
+        if (basePath != null) boot.put("base_path", basePath);
         String bootJson = Json.stringify(boot).replace("<", "\\u003c")
                 .replace(">", "\\u003e").replace("&", "\\u0026");
         String name = str(page.get("name"));
@@ -896,13 +902,13 @@ public final class HandoffPageRuntime {
 
     // ---------- request helpers ----------
 
-    private static String uri(AddonController.Request req) {
+    static String uri(AddonController.Request req) {
         String uri = req.uri();
         if (uri != null && !uri.isBlank()) return uri;
         return "/web/ai/handoff/" + pageId(req) + "/" + (token(req) == null ? "" : token(req));
     }
 
-    private static int pageId(AddonController.Request req) {
+    static int pageId(AddonController.Request req) {
         Object raw = req.path() == null ? null : req.path().get("page_id");
         if (raw instanceof Number number) return number.intValue();
         try {
@@ -917,11 +923,11 @@ public final class HandoffPageRuntime {
         return raw == null ? null : String.valueOf(raw);
     }
 
-    private static String str(Object raw) {
+    static String str(Object raw) {
         return raw == null ? null : String.valueOf(raw);
     }
 
-    private static int intOf(Object raw) {
+    static int intOf(Object raw) {
         if (raw instanceof Number number) return number.intValue();
         try {
             return raw == null ? 0 : Integer.parseInt(String.valueOf(raw));
