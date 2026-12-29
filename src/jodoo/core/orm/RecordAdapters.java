@@ -39,13 +39,15 @@ public final class RecordAdapters {
         Class<?>[] params = method.getParameterTypes();
         String label = modelName + "." + method.getName();
         boolean optionalOperator = isNameSearch(method);
+        boolean onchange = isOnchange(method);
         return (call, args) -> {
             Env env = Env.of(call.env);
             Record<?> record = newRecord(type);
             record.bind(env, modelName, call.ids, type);
             record.activeCall(call);
             try {
-                Object[] converted = convert(label, params, infos, args, false, env, optionalOperator);
+                Object[] converted = convert(label, params, infos, args, false, env,
+                        optionalOperator, onchange);
                 return method.invoke(record, converted);
             } catch (InvocationTargetException e) {
                 throw unwrap(e);
@@ -64,10 +66,12 @@ public final class RecordAdapters {
         Class<?>[] params = method.getParameterTypes();
         String label = modelName + "." + method.getName();
         boolean optionalOperator = isNameSearch(method);
+        boolean onchange = isOnchange(method);
         return (call, args) -> {
             Env env = Env.of(call.env);
             try {
-                Object[] converted = convert(label, params, infos, args, true, env, optionalOperator);
+                Object[] converted = convert(label, params, infos, args, true, env,
+                        optionalOperator, onchange);
                 return method.invoke(null, converted);
             } catch (InvocationTargetException e) {
                 throw unwrap(e);
@@ -79,6 +83,10 @@ public final class RecordAdapters {
 
     private static boolean isNameSearch(java.lang.reflect.Method method) {
         return "name_search".equals(method.getName()) || "nameSearch".equals(method.getName());
+    }
+
+    private static boolean isOnchange(java.lang.reflect.Method method) {
+        return "onchange".equals(method.getName());
     }
 
     static Record<?> newRecord(Class<? extends Record<?>> type) {
@@ -205,10 +213,11 @@ public final class RecordAdapters {
 
     private static Object[] convert(String label, Class<?>[] params, ParamInfo[] infos,
                                     Object[] rawArgs, boolean staticKind, Env env,
-                                    boolean optionalOperator) {
+                                    boolean optionalOperator, boolean onchange) {
         Object[] args = rawArgs == null ? new Object[0] : rawArgs;
         int start = staticKind ? 1 : 0;
         int total = params.length - start;
+        if (onchange) args = adaptOnchange(args, total);
         int kwargsIndex = -1;
         for (int i = 0; i < infos.length; i++) if (infos[i].kwargs()) kwargsIndex = i;
         if (kwargsIndex >= 0) {
@@ -239,6 +248,19 @@ public final class RecordAdapters {
         for (int i = start; i < params.length; i++)
             converted[i] = convertArg(label, i - start, infos[i], args[i - start], env);
         return converted;
+    }
+
+    /**
+     * Adapts onchange layer arguments between the canonical four-argument
+     * {@code (ids, changes, field_names, fields_spec)} form and the legacy
+     * three-argument {@code (values, field_name, field_onchange)} form.
+     */
+    private static Object[] adaptOnchange(Object[] args, int total) {
+        if (total == 3 && args.length == 4)
+            return new Object[] { args[1], OnchangeService.joinFieldNames(args[2]), args[3] };
+        if (total == 4 && args.length == 3)
+            return new Object[] { List.of(), args[0], OnchangeService.fieldNames(args[1]), args[2] };
+        return args;
     }
 
     private static Object convertArg(String label, int index, ParamInfo info,

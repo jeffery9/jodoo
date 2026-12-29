@@ -268,10 +268,42 @@ public final class ModelDef {
         public Builder method(String name, Method fn) { return method(name, fn, MethodKind.UNDECLARED); }
         /** Declares a method layer with an explicit model-level or record-level kind. */
         public Builder method(String name, Method fn, MethodKind kind) {
+            return method(name, fn, kind, true);
+        }
+        /**
+         * Declares a Java-compiled method layer whose adapter owns argument
+         * adaptation (for example {@code RecordAdapters} for typed parameters).
+         */
+        public Builder javaMethod(String name, Method fn, MethodKind kind) {
+            return method(name, fn, kind, false);
+        }
+        private Builder method(String name, Method fn, MethodKind kind,
+                               boolean adaptDeclarative) {
             if (kind == null) throw new IllegalArgumentException("method kind is required: " + name);
-            methods.put(name, fn);
+            Method body = adaptDeclarative && "onchange".equals(name)
+                    ? legacyOnchange(fn) : fn;
+            methods.put(name, body);
             methodKinds.put(name, kind);
             return this;
+        }
+        /** Keeps raw declarative onchange lambdas on the legacy three-argument shape. */
+        private static Method legacyOnchange(Method fn) {
+            return (call, args) -> {
+                Object[] next = args;
+                if (args != null && args.length == 4) {
+                    Object rawFields = args[2];
+                    String fieldName;
+                    if (rawFields instanceof List<?> list) {
+                        List<String> names = new ArrayList<>();
+                        for (Object item : list) if (item != null) names.add(String.valueOf(item));
+                        fieldName = String.join(",", names);
+                    } else {
+                        fieldName = rawFields == null ? "" : String.valueOf(rawFields);
+                    }
+                    next = new Object[] { args[1], fieldName, args[3] };
+                }
+                return fn.invoke(call, next);
+            };
         }
         public Builder constraint(List<String> fields, String method) {
             constraints.add(new Constraint(fields, method));

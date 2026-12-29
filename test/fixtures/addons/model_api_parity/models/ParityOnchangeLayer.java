@@ -14,6 +14,7 @@ public class ParityOnchangeLayer extends Record<ParityOnchangeLayer> {
     public static final Field<String> name = fields.Char();
     public static final Field<String> computed = fields.Char();
     public static final Field<String> layered = fields.Char();
+    public static final Field<String> layer_ext = fields.Char();
 
     public static int layerCalls;
 

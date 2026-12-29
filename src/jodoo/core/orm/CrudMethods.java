@@ -29,10 +29,14 @@ import java.util.Set;
  * method layers): {@code create(vals)}, {@code write(ids, vals)},
  * {@code unlink(ids)}, {@code read(ids, fields)}, {@code search(domain, kw)},
  * {@code search_count(domain, kw)}, {@code search_read(domain, fields, kw)},
- * {@code read_group(groupby, aggregates, domain, kw)}, {@code name_get(ids)},
- * {@code name_search(needle, domain, limit)}, {@code copy(defaults)},
- * {@code default_get(fields)}, {@code name_create(name)}, {@code fields_get(fields)},
- * {@code onchange(values, field_name, field_onchange)}, {@code create_multi(vals_list)}.
+ * {@code read_group(groupby, aggregates, domain, kw)},
+ * {@code _read_group(groupby, aggregates, domain, kw)},
+ * {@code name_get(ids)}, {@code name_search(needle, domain, limit, operator)},
+ * {@code copy(ids, defaults)}, {@code default_get(fields)},
+ * {@code name_create(name)}, {@code fields_get(fields)},
+ * {@code onchange(ids, changes, field_names, fields_spec)} (a legacy
+ * three-argument {@code onchange(values, field_name, field_onchange)} layer is
+ * accepted for compatibility), {@code create_multi(vals_list)}.
  * {@code kw} is always a map and carries {@code order}, {@code offset},
  * {@code limit}, {@code active_test}, {@code domain}, {@code fields},
  * {@code groupby} or {@code aggregates}.</p>
@@ -44,13 +48,13 @@ public final class CrudMethods {
     /** Standard ORM methods that have an implicit base layer. */
     public static final Set<String> BASE = Set.of(
             "create", "write", "unlink", "read", "search", "search_count",
-            "search_read", "read_group", "formatted_read_group",
+            "search_read", "read_group", "_read_group", "formatted_read_group",
             "formatted_read_grouping_sets", "name_get", "name_search");
 
     /** All canonical overridable method-layer names (the original ten plus parity helpers). */
     public static final Set<String> CANONICAL = Set.of(
             "create", "write", "unlink", "read", "search", "search_count",
-            "search_read", "read_group", "formatted_read_group",
+            "search_read", "read_group", "_read_group", "formatted_read_group",
             "formatted_read_grouping_sets", "name_get", "name_search",
             "copy", "default_get", "name_create", "fields_get", "onchange",
             "create_multi");
@@ -102,8 +106,14 @@ public final class CrudMethods {
     public static Object invoke(Env env, String model, String method,
                                 List<Integer> ids, Object... args) throws Exception {
         String name = canonicalName(method);
-        return overridden(env.reg.model(model), name)
-                ? env.invoke(model, ids, name, args) : PASSTHROUGH;
+        if (!isCanonical(name)) return PASSTHROUGH;
+        Model def = env.reg.model(model);
+        if (def == null) return PASSTHROUGH;
+        if ("read_group".equals(name) && def.methodLayers(name).isEmpty())
+            return def.methodLayers("_read_group").isEmpty() ? PASSTHROUGH
+                    : env.invoke(model, ids, "_read_group", args);
+        return def.methodLayers(name).isEmpty() ? PASSTHROUGH
+                : env.invoke(model, ids, name, args);
     }
 
     /** Executes the implicit bottom ORM layer reached by {@link Call#invokeSuper}. */
@@ -129,7 +139,15 @@ public final class CrudMethods {
             case "search_count" -> env.searchCount(model, queryOf(args, 0));
             case "search_read" -> env.searchRead(model, queryOf(args, 0),
                     args.length > 1 ? strings(args[1]) : List.of());
-            case "read_group" -> env.readGroup(model, queryOf(args, 2),
+            case "read_group" -> {
+                Model def = env.reg.model(model);
+                if (def != null && !def.methodLayers("_read_group").isEmpty())
+                    yield env.invoke(model, List.of(), "_read_group", args);
+                yield env.readGroup(model, queryOf(args, 2),
+                        strings(args.length > 0 ? args[0] : null),
+                        strings(args.length > 1 ? args[1] : null));
+            }
+            case "_read_group" -> env.readGroup(model, queryOf(args, 2),
                     strings(args.length > 0 ? args[0] : null),
                     strings(args.length > 1 ? args[1] : null));
             case "formatted_read_group" -> env.formattedReadGroup(model, queryOf(args, 2),

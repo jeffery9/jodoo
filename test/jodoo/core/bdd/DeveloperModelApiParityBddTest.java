@@ -13,13 +13,18 @@ import jodoo.addons.model_api_parity.models.ParityItem;
 import jodoo.addons.model_api_parity.models.ParityLead;
 import jodoo.addons.model_api_parity.models.ParityInverse;
 import jodoo.addons.model_api_parity.models.ParityOnchange;
+import jodoo.addons.model_api_parity.models.ParityOnchangeCanonical;
 import jodoo.addons.model_api_parity.models.ParityOnchangeLayer;
 import jodoo.addons.model_api_parity.models.ParityOnchangeTyped;
 import jodoo.addons.model_api_parity.models.ParityPartner;
 import jodoo.addons.model_api_parity.models.ParityPerItem;
+import jodoo.addons.model_api_parity.models.ParityRawGroup;
 import jodoo.addons.model_api_parity.models.ParityTag;
 import jodoo.addons.model_api_parity_ext.models.ParityFacadeExt;
+import jodoo.addons.model_api_parity_ext.models.ParityOnchangeCanonicalExt;
+import jodoo.addons.model_api_parity_ext.models.ParityOnchangeLayerExt;
 import jodoo.addons.model_api_parity_ext.models.ParityOnchangeTypedExt;
+import jodoo.addons.model_api_parity_ext.models.ParityRawGroupExt;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.http.RpcServer;
 import jodoo.core.expr.Domain;
@@ -1781,7 +1786,7 @@ public class DeveloperModelApiParityBddTest {
         assertCompileFails(KwargsNotMapModel.class, "@Kwargs parameter must be a Map");
     }
 
-    @Test("Given model classes overriding copy, default_get, name_create, fields_get, create_multi and onchange aliases; when typed facades and RPC dispatch call them and invalid declarations are compiled; then layers run with invokeSuper base fallback, camelCase aliases canonicalize, and invalid signatures fail compilation")
+    @Test("Given model classes overriding copy, default_get, name_create, fields_get, create_multi, _read_group and four-argument onchange layers; when typed facades and RPC dispatch call them and invalid declarations are compiled; then layers run with invokeSuper base fallback, read_group reaches _read_group, camelCase aliases canonicalize, legacy three-argument onchange layers compose, and invalid signatures fail compilation")
     public void meth002CanonicalHelperMethodLayers() throws Exception {
         modules.install("model_api_parity");
         Env pinned = env();
@@ -1793,6 +1798,8 @@ public class DeveloperModelApiParityBddTest {
         eq(pinned.reg.model("parity.facade").methodKind("fields_get"), MethodKind.UNDECLARED);
         eq(pinned.reg.model("parity.batch").methodKind("create_multi"), MethodKind.UNDECLARED);
         eq(pinned.reg.model("parity.onchange").methodKind("onchange"), MethodKind.UNDECLARED);
+        eq(pinned.reg.model("parity.onchange_canonical").methodKind("onchange"), MethodKind.UNDECLARED);
+        eq(pinned.reg.model("parity.raw_group").methodKind("_read_group"), MethodKind.UNDECLARED);
         jodoo.core.meta.Model facade = pinned.reg.model("parity.facade");
         isTrue(facade.methodNames().contains("copy"));
         isTrue(facade.methodNames().contains("default_get"));
@@ -1800,6 +1807,8 @@ public class DeveloperModelApiParityBddTest {
         isTrue(facade.methodNames().contains("fields_get"));
         isTrue(pinned.reg.model("parity.batch").methodNames().contains("create_multi"));
         isTrue(pinned.reg.model("parity.onchange").methodNames().contains("onchange"));
+        isTrue(pinned.reg.model("parity.onchange_canonical").methodNames().contains("onchange"));
+        isTrue(pinned.reg.model("parity.raw_group").methodNames().contains("_read_group"));
         Map<String, Object> introspected = (Map<String, Object>) ((Map<String, Object>)
                 ModelIntrospector.models(mgr).get("models")).get("parity.facade");
         isTrue(((List<?>) introspected.get("methods")).contains("copy"));
@@ -1809,6 +1818,51 @@ public class DeveloperModelApiParityBddTest {
         eq(pinned.reg.model("parity.facade").methodChain("copy").size(), 1);
         Env current = env();
         eq(current.reg.model("parity.facade").methodChain("copy").size(), 2);
+        eq(current.reg.model("parity.raw_group").methodChain("_read_group").size(), 1);
+        eq(current.reg.model("parity.raw_group").methodChain("read_group").size(), 1);
+
+        ParityRawGroup.rawCalls = 0;
+        ParityRawGroupExt.readGroupCalls = 0;
+        pinned.create("parity.raw_group", map("name", "R1", "group_name", "A", "amount", 5));
+        pinned.create("parity.raw_group", map("name", "R2", "group_name", "A", "amount", 7));
+        pinned.create("parity.raw_group", map("name", "R3", "group_name", "B", "amount", 3));
+        List<Map<String, Object>> pinnedRaw = pinned.of(ParityRawGroup.class)
+                .readGroup(List.of("group_name"), List.of("amount:sum"), List.of());
+        eq(ParityRawGroup.rawCalls, 1);
+        eq(ParityRawGroupExt.readGroupCalls, 0);
+        eq(pinnedRaw.size(), 2);
+        isTrue(pinnedRaw.stream().allMatch(row -> Boolean.TRUE.equals(row.get("__raw_layer"))),
+                "pinned _read_group layer must decorate rows");
+        isTrue(pinnedRaw.stream().noneMatch(row -> row.containsKey("__read_group_layer")),
+                "pinned generation must not observe extension layers");
+        Map<String, Object> rawGroupA = groupRow(pinnedRaw, "group_name", "A");
+        eq(rawGroupA.get("__count"), 2);
+        numEq(rawGroupA.get("amount:sum"), 12.0);
+        eq(groupRow(pinnedRaw, "group_name", "B").get("amount:sum"), 3.0);
+
+        ParityRawGroup.rawCalls = 0;
+        ParityRawGroupExt.readGroupCalls = 0;
+        List<Map<String, Object>> currentRaw = current.of(ParityRawGroup.class)
+                .readGroup(List.of("group_name"), List.of("amount:sum"), List.of());
+        eq(ParityRawGroup.rawCalls, 1);
+        eq(ParityRawGroupExt.readGroupCalls, 1);
+        isTrue(currentRaw.stream().allMatch(row -> Boolean.TRUE.equals(row.get("__raw_layer"))
+                        && Boolean.TRUE.equals(row.get("__read_group_layer"))),
+                "read_group base must reach the _read_group layer");
+        eq(groupRow(currentRaw, "group_name", "A").get("__count"), 2);
+        Object rpcRaw = rpc(1, "parity.raw_group", "read_group",
+                List.of(List.of(), List.of("group_name"), List.of("amount:sum")), Map.of());
+        isTrue(rpcRaw instanceof List<?>);
+        isTrue(((List<?>) rpcRaw).stream().allMatch(o -> o instanceof Map<?, ?> m
+                        && Boolean.TRUE.equals(m.get("__raw_layer"))
+                        && Boolean.TRUE.equals(m.get("__read_group_layer"))),
+                "RPC read_group must route through read_group and _read_group layers");
+        Object rpcRawDirect = rpc(1, "parity.raw_group", "_read_group",
+                List.of(List.of(), List.of("group_name"), List.of("amount:sum")), Map.of());
+        isTrue(rpcRawDirect instanceof List<?>);
+        isTrue(((List<?>) rpcRawDirect).stream().allMatch(o -> o instanceof Map<?, ?> m
+                        && Boolean.TRUE.equals(m.get("__raw_layer"))),
+                "RPC _read_group must enter the _read_group layer");
 
         ParityFacade.copyCalls = 0;
         ParityFacadeExt.copyCalls = 0;
@@ -1924,14 +1978,33 @@ public class DeveloperModelApiParityBddTest {
         isTrue(deniedCopy.getMessage().contains("not allowed to create parity.facade"),
                 deniedCopy.getMessage());
         eq(current.searchCount("parity.facade", Query.of()), before);
+        AccessControl denyRawRead = aclDeny("parity.raw_group", "read", null);
+        Env rawUser = new Env(mgr.current(), store, 2).withAcl(denyRawRead);
+        Throwable deniedRaw = throwsOf(AccessError.class,
+                () -> rawUser.of(ParityRawGroup.class)
+                        .readGroup(List.of("group_name"), List.of("amount:sum"), List.of()));
+        isTrue(deniedRaw.getMessage().contains("not allowed to read parity.raw_group"),
+                deniedRaw.getMessage());
+        Throwable deniedRawRpc = throwsOf(IllegalArgumentException.class,
+                () -> rpcWith(rpcServer(denyRawRead), 2, "parity.raw_group", "read_group",
+                        List.of(List.of(), List.of("group_name"), List.of("amount:sum")),
+                        Map.of()));
+        isTrue(deniedRawRpc.getMessage().contains("Access denied"), deniedRawRpc.getMessage());
 
         assertCompileFails(BadCopyArityModel.class, "invalid parameter count");
         assertCompileFails(BadDefaultGetParamModel.class, "invalid parameter type");
         assertCompileFails(BadNameCreateReturnModel.class, "invalid return type");
         assertCompileFails(BadFieldsGetParamModel.class, "invalid parameter type");
         assertCompileFails(BadOnchangeArityModel.class, "invalid parameter count");
+        assertCompileFails(BadOnchange4ParamModel.class, "invalid parameter type");
+        assertCompileFails(BadOnchange5ArityModel.class, "invalid parameter count");
         assertCompileFails(BadCreateMultiParamModel.class, "invalid parameter type");
         assertCompileFails(StaticCopyModel.class,
+                "CRUD base method must be a public instance method");
+        assertCompileFails(BadRawGroupArityModel.class, "invalid parameter count");
+        assertCompileFails(BadRawGroupParamModel.class, "invalid parameter type");
+        assertCompileFails(BadRawGroupReturnModel.class, "invalid return type");
+        assertCompileFails(StaticRawGroupModel.class,
                 "CRUD base method must be a public instance method");
     }
 
@@ -2023,7 +2096,7 @@ public class DeveloperModelApiParityBddTest {
         eq(env.read("parity.inverse", id, "name"), nameBefore);
     }
 
-    @Test("Given models declaring @Onchange methods, a legacy onchange layer and invalid onchange declarations; when typed ModelSet.onchange and the web onchange service evaluate unsaved values; then staged values compose deterministically without persistence or automation, ACL filters input and output, and declarations fail before publication")
+    @Test("Given models declaring @Onchange methods, four-argument and legacy three-argument onchange layers and invalid onchange declarations; when typed ModelSet.onchange with ids, changes, field names and fields spec and the web onchange service evaluate unsaved values; then staged values compose deterministically without persistence or automation, ACL filters input and output, and declarations fail before publication")
     public void onchange001OrmCoreTypedFacadeAndAnnotation() throws Exception {
         modules.install("model_api_parity");
         Env pinned = env();
@@ -2084,6 +2157,79 @@ public class DeveloperModelApiParityBddTest {
         Map<String, Object> afterFail = typed.onchange(map("name", "Again"), "name");
         eq(Json.object(Json.stringify(afterFail.get("value"))).get("title"), "A:Again");
 
+        ParityOnchangeTyped.calls = 0;
+        Map<String, Object> canonicalFacade = typed.onchange(List.of(), map("name", "Canon"),
+                List.of("name"), map("name", Map.of()));
+        Map<String, Object> canonicalFacadeValue =
+                Json.object(Json.stringify(canonicalFacade.get("value")));
+        eq(canonicalFacadeValue.get("title"), "A:Canon");
+        eq(canonicalFacadeValue.get("note"), "B:A:Canon");
+        eq(canonicalFacadeValue.get("stamp"), "S:Canon");
+        eq(ParityOnchangeTyped.calls, 2);
+        Map<String, Object> optionalShape = typed.onchange(List.of(), map("name", "Opts"),
+                null, null);
+        eq(Json.object(Json.stringify(optionalShape.get("value"))).get("title"), "A:Opts");
+        Map<String, Object> emptyInitial = typed.onchange(List.of(), map(), List.of(), Map.of());
+        isTrue(Json.object(Json.stringify(emptyInitial.get("value"))).isEmpty(),
+                "empty initial onchange must not stage values");
+        int beforeStoredCalls = ParityOnchangeTyped.calls;
+        Map<String, Object> storedFieldNames = typed.onchange(List.of(recId), map(),
+                List.of("name"), Map.of());
+        Map<String, Object> storedValue = Json.object(Json.stringify(storedFieldNames.get("value")));
+        eq(storedValue.get("title"), "A:Stored");
+        eq(storedValue.get("note"), "B:A:Stored");
+        eq(storedValue.get("stamp"), "S:Stored");
+        eq(ParityOnchangeTyped.calls, beforeStoredCalls + 2);
+        eq(pinned.read("parity.onchange_typed", recId, "name"), "Stored");
+        eq(pinned.read("parity.onchange_typed", recId, "title"), "Old");
+        Object canonicalRpc = rpc(1, "parity.onchange_typed", "onchange",
+                List.of(List.of(), map("name", "RpcCanon"), List.of("name"), Map.of()), Map.of());
+        Map<String, Object> canonicalRpcValue = Json.object(Json.stringify(
+                ((Map<String, Object>) canonicalRpc).get("value")));
+        eq(canonicalRpcValue.get("title"), "A:RpcCanon");
+        eq(canonicalRpcValue.get("note"), "B:A:RpcCanon");
+
+        ParityOnchangeCanonical.calls = 0;
+        ModelSet<ParityOnchangeCanonical> canonicalLayer =
+                pinned.of(ParityOnchangeCanonical.class);
+        Map<String, Object> layerNew = canonicalLayer.onchange(List.of(), map("name", "Draft"),
+                List.of("name"), map("marker", true));
+        Map<String, Object> layerNewValue = Json.object(Json.stringify(layerNew.get("value")));
+        eq(layerNewValue.get("note"), "canonical:name");
+        eq(layerNewValue.get("computed"), "A:Draft");
+        eq(ParityOnchangeCanonical.calls, 1);
+        eq(ParityOnchangeCanonical.lastIds, List.of());
+        eq(ParityOnchangeCanonical.lastFieldNames, List.of("name"));
+        eq(ParityOnchangeCanonical.lastSpec, map("marker", true));
+        eq(store.ids("parity.onchange_canonical").size(), 0);
+
+        int canonId = pinned.create("parity.onchange_canonical",
+                map("name", "Stored", "note", "Old"));
+        ParityOnchangeCanonical.calls = 0;
+        Map<String, Object> layerStored = canonicalLayer.onchange(List.of(canonId), map(),
+                List.of("name"), Map.of());
+        Map<String, Object> layerStoredValue = Json.object(Json.stringify(layerStored.get("value")));
+        eq(layerStoredValue.get("computed"), "A:Stored");
+        eq(layerStoredValue.get("note"), "canonical:name");
+        eq(ParityOnchangeCanonical.calls, 1);
+        eq(ParityOnchangeCanonical.lastIds, List.of(canonId));
+        eq(ParityOnchangeCanonical.lastFieldNames, List.of("name"));
+        eq(pinned.read("parity.onchange_canonical", canonId, "name"), "Stored");
+        eq(pinned.read("parity.onchange_canonical", canonId, "note"), "Old");
+
+        ParityOnchangeCanonical.calls = 0;
+        Object canonicalLayerRpc = rpc(1, "parity.onchange_canonical", "onchange",
+                List.of(List.of(canonId), map("name", "Edited"), List.of("name"),
+                        map("marker", 1)), Map.of());
+        Map<String, Object> canonicalLayerRpcValue = Json.object(Json.stringify(
+                ((Map<String, Object>) canonicalLayerRpc).get("value")));
+        eq(canonicalLayerRpcValue.get("note"), "canonical:name");
+        eq(canonicalLayerRpcValue.get("computed"), "A:Edited");
+        eq(ParityOnchangeCanonical.calls, 1);
+        eq(ParityOnchangeCanonical.lastIds, List.of(canonId));
+        eq(ParityOnchangeCanonical.lastSpec, map("marker", 1));
+        eq(pinned.read("parity.onchange_canonical", canonId, "name"), "Stored");
+
         long generation = mgr.generation();
         modules.install("model_api_parity_ext");
         Env current = env();
@@ -2102,15 +2248,48 @@ public class DeveloperModelApiParityBddTest {
                 .onchange(map("name", "Layered"), "name");
         eq(Json.object(Json.stringify(pinnedAgain.get("value"))).get("note"), "B:A:Layered");
 
+        ParityOnchangeCanonical.calls = 0;
+        ParityOnchangeCanonicalExt.legacyCalls = 0;
+        Map<String, Object> mixed = current.of(ParityOnchangeCanonical.class)
+                .onchange(List.of(canonId), map("name", "Mixed"), List.of("name"), Map.of());
+        Map<String, Object> mixedValue = Json.object(Json.stringify(mixed.get("value")));
+        eq(mixedValue.get("note"), "canonical:name:legacy-ext");
+        eq(mixedValue.get("computed"), "A:Mixed");
+        eq(ParityOnchangeCanonicalExt.legacyCalls, 1);
+        eq(ParityOnchangeCanonical.calls, 1);
+        eq(ParityOnchangeCanonical.lastIds, List.of());
+        eq(ParityOnchangeCanonical.lastFieldNames, List.of("name"));
+        ParityOnchangeCanonicalExt.legacyCalls = 0;
+        Map<String, Object> pinnedCanonical = pinned.of(ParityOnchangeCanonical.class)
+                .onchange(List.of(canonId), map("name", "Pinned"), List.of("name"), Map.of());
+        eq(Json.object(Json.stringify(pinnedCanonical.get("value"))).get("note"), "canonical:name");
+        eq(ParityOnchangeCanonicalExt.legacyCalls, 0);
+        eq(ParityOnchangeCanonical.lastIds, List.of(canonId));
+
         ParityOnchangeLayer.layerCalls = 0;
+        ParityOnchangeLayerExt.canonicalCalls = 0;
         Map<String, Object> layered = current.of(ParityOnchangeLayer.class)
                 .onchange(map("name", "Form"), "name");
         Map<String, Object> layeredValue = Json.object(Json.stringify(layered.get("value")));
         eq(layeredValue.get("computed"), "base:Form");
         eq(layeredValue.get("layered"), "layer:name");
+        eq(layeredValue.get("layer_ext"), "4:0:name");
         eq(((Map<?, ?>) layered.get("warning")).get("title"), "Layer");
         isTrue(layered.get("domain") instanceof Map<?, ?>, "domain map must be preserved");
         eq(ParityOnchangeLayer.layerCalls, 1);
+        eq(ParityOnchangeLayerExt.canonicalCalls, 1);
+        ParityOnchangeLayer.layerCalls = 0;
+        ParityOnchangeLayerExt.canonicalCalls = 0;
+        int layeredId = current.create("parity.onchange_layer", map("name", "Base"));
+        Map<String, Object> layeredCanonical = current.of(ParityOnchangeLayer.class)
+                .onchange(List.of(layeredId), map("name", "Form2"), List.of("name"), Map.of());
+        Map<String, Object> layeredCanonicalValue =
+                Json.object(Json.stringify(layeredCanonical.get("value")));
+        eq(layeredCanonicalValue.get("computed"), "base:Form2");
+        eq(layeredCanonicalValue.get("layered"), "layer:name");
+        eq(layeredCanonicalValue.get("layer_ext"), "4:1:name");
+        eq(ParityOnchangeLayer.layerCalls, 1);
+        eq(ParityOnchangeLayerExt.canonicalCalls, 1);
 
         AccessControl restrictedAcl = aclDeny(null, "read", Set.of("name", "title", "note"));
         Env restricted = new Env(mgr.current(), store, 2).withAcl(restrictedAcl);
@@ -2121,6 +2300,25 @@ public class DeveloperModelApiParityBddTest {
         eq(filteredValue.get("note"), "B:A:Acl:ext");
         isTrue(!filteredValue.containsKey("secret"), "hidden input value must not be staged");
         isTrue(!filteredValue.containsKey("stamp"), "hidden computed field must be filtered");
+        Map<String, Object> canonicalFiltered = restricted.of(ParityOnchangeTyped.class)
+                .onchange(List.of(), map("name", "AclCanon", "secret", "Hidden"),
+                        List.of("name"), Map.of());
+        Map<String, Object> canonicalFilteredValue =
+                Json.object(Json.stringify(canonicalFiltered.get("value")));
+        eq(canonicalFilteredValue.get("title"), "A:AclCanon");
+        eq(canonicalFilteredValue.get("note"), "B:A:AclCanon:ext");
+        isTrue(!canonicalFilteredValue.containsKey("secret"),
+                "hidden input must not be staged by canonical onchange");
+        isTrue(!canonicalFilteredValue.containsKey("stamp"),
+                "hidden computed field must be filtered by canonical onchange");
+        AccessControl denyCanonicalRead = aclDeny("parity.onchange_canonical", "read", null);
+        Env deniedCanonical = new Env(mgr.current(), store, 2).withAcl(denyCanonicalRead);
+        Throwable deniedCanonicalReadErr = throwsOf(AccessError.class,
+                () -> deniedCanonical.of(ParityOnchangeCanonical.class)
+                        .onchange(List.of(), map("name", "X"), List.of("name"), Map.of()));
+        isTrue(deniedCanonicalReadErr.getMessage()
+                        .contains("not allowed to read parity.onchange_canonical"),
+                deniedCanonicalReadErr.getMessage());
         AccessControl denyRead = aclDeny("parity.onchange_typed", "read", null);
         Env denied = new Env(mgr.current(), store, 2).withAcl(denyRead);
         Throwable deniedRead = throwsOf(AccessError.class,
@@ -2142,6 +2340,15 @@ public class DeveloperModelApiParityBddTest {
         Map<String, Object> web = new jodoo.core.web.OnchangeService(mgr, store, null)
                 .evaluate(current, "parity.onchange_typed", map("name", "Core"), "name", Map.of());
         eq(Json.stringify(web), Json.stringify(core));
+        Map<String, Object> coreCanonical = new jodoo.core.orm.OnchangeService(store, null)
+                .evaluate(current, "parity.onchange_canonical", List.of(),
+                        map("name", "CoreCanon"), List.of("name"), Map.of());
+        Map<String, Object> webCanonical = new jodoo.core.web.OnchangeService(mgr, store, null)
+                .evaluate(current, "parity.onchange_canonical", List.of(),
+                        map("name", "CoreCanon"), List.of("name"), Map.of());
+        eq(Json.stringify(webCanonical), Json.stringify(coreCanonical));
+        eq(Json.object(Json.stringify(coreCanonical.get("value"))).get("note"),
+                "canonical:name:legacy-ext");
 
         ParityOnchange.onchangeCalls = 0;
         Map<String, Object> legacy = current.of(ParityOnchange.class)
@@ -3614,8 +3821,54 @@ public class DeveloperModelApiParityBddTest {
     }
 
     public static class BadOnchangeArityModel extends Record<BadOnchangeArityModel> {
-    public static final String _name = "parity.bad_onchange_arity";
+        public static final String _name = "parity.bad_onchange_arity";
         public Map<String, Object> onchange(Map<String, Object> values) { return Map.of(); }
+    }
+
+    public static class BadOnchange4ParamModel extends Record<BadOnchange4ParamModel> {
+        public static final String _name = "parity.bad_onchange_param4";
+        public Map<String, Object> onchange(List<Integer> ids, String changes,
+                                            List<String> fieldNames,
+                                            Map<String, Object> spec) { return Map.of(); }
+    }
+
+    public static class BadOnchange5ArityModel extends Record<BadOnchange5ArityModel> {
+        public static final String _name = "parity.bad_onchange_arity5";
+        public Map<String, Object> onchange(List<Integer> ids, Map<String, Object> changes,
+                                            List<String> fieldNames, Map<String, Object> spec,
+                                            Object extra) { return Map.of(); }
+    }
+
+    public static class BadRawGroupArityModel extends Record<BadRawGroupArityModel> {
+        public static final String _name = "parity.bad_raw_group_arity";
+        public List<Map<String, Object>> _read_group(List<String> groupby,
+                                                     List<String> aggregates,
+                                                     Map<String, Object> kw) { return List.of(); }
+    }
+
+    public static class BadRawGroupParamModel extends Record<BadRawGroupParamModel> {
+        public static final String _name = "parity.bad_raw_group_param";
+        public List<Map<String, Object>> _read_group(Map<String, Object> groupby,
+                                                     List<String> aggregates,
+                                                     List<Object> domain,
+                                                     Map<String, Object> kw) { return List.of(); }
+    }
+
+    public static class BadRawGroupReturnModel extends Record<BadRawGroupReturnModel> {
+        public static final String _name = "parity.bad_raw_group_return";
+        public Map<String, Object> _read_group(List<String> groupby, List<String> aggregates,
+                                               List<Object> domain,
+                                               Map<String, Object> kw) { return Map.of(); }
+    }
+
+    public static class StaticRawGroupModel extends Record<StaticRawGroupModel> {
+        public static final String _name = "parity.bad_raw_group_static";
+        public static List<Map<String, Object>> _read_group(List<String> groupby,
+                                                            List<String> aggregates,
+                                                            List<Object> domain,
+                                                            Map<String, Object> kw) {
+            return List.of();
+        }
     }
 
     public static class BadCreateMultiParamModel extends Record<BadCreateMultiParamModel> {

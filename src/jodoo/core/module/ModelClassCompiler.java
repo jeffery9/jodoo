@@ -253,7 +253,7 @@ public final class ModelClassCompiler {
             for (String parent : spec.inherit()) b.inherit(parent);
             for (FieldDef field : spec.fields()) b.field(field);
             for (AddonCode.MethodSpec method : methods)
-                b.method(method.name(), method.body(), method.kind());
+                b.javaMethod(method.name(), method.body(), method.kind());
             for (Constraint constraint : constraints)
                 b.constraint(constraint.fields(), constraint.method());
             for (Map.Entry<String, String> delegate : delegates.entrySet())
@@ -286,7 +286,7 @@ public final class ModelClassCompiler {
         b.annotationSource(annotationLabel, cls.getName(), module);
         for (FieldDef field : spec.fields()) b.field(field);
         for (AddonCode.MethodSpec method : methods)
-            b.method(method.name(), method.body(), method.kind());
+            b.javaMethod(method.name(), method.body(), method.kind());
         for (Constraint constraint : spec.constraints())
             b.constraint(constraint.fields(), constraint.method());
         for (Map.Entry<String, String> delegate : delegates.entrySet())
@@ -784,8 +784,9 @@ public final class ModelClassCompiler {
                     "fields_get", "create_multi" -> count == 1;
             case "write", "read", "search", "search_count" -> count == 2;
             case "search_read" -> count == 3;
-            case "read_group", "formatted_read_group", "formatted_read_grouping_sets" -> count == 4;
-            case "onchange" -> count == 3;
+            case "read_group", "_read_group", "formatted_read_group",
+                    "formatted_read_grouping_sets" -> count == 4;
+            case "onchange" -> count == 3 || count == 4;
             case "name_search" -> count == 3 || count == 4;
             default -> true;
         };
@@ -813,7 +814,8 @@ public final class ModelClassCompiler {
                 requireListParam(name, params, 1, cls);
                 requireMapParam(name, params, 2, cls);
             }
-            case "read_group", "formatted_read_group", "formatted_read_grouping_sets" -> {
+            case "read_group", "_read_group", "formatted_read_group",
+                    "formatted_read_grouping_sets" -> {
                 requireListParam(name, params, 0, cls);
                 requireListParam(name, params, 1, cls);
                 requireListParam(name, params, 2, cls);
@@ -830,9 +832,16 @@ public final class ModelClassCompiler {
             case "name_create" -> requireStringParam(name, params, 0, cls);
             case "fields_get" -> requireListParam(name, params, 0, cls);
             case "onchange" -> {
-                requireMapParam(name, params, 0, cls);
-                requireStringParam(name, params, 1, cls);
-                requireMapParam(name, params, 2, cls);
+                if (count == 4) {
+                    requireListParam(name, params, 0, cls);
+                    requireMapParam(name, params, 1, cls);
+                    requireListParam(name, params, 2, cls);
+                    requireMapParam(name, params, 3, cls);
+                } else {
+                    requireMapParam(name, params, 0, cls);
+                    requireStringParam(name, params, 1, cls);
+                    requireMapParam(name, params, 2, cls);
+                }
             }
             default -> { }
         }
@@ -845,9 +854,10 @@ public final class ModelClassCompiler {
             case "create", "search_count" -> ret == int.class || ret == Integer.class
                     || ret == long.class || ret == Long.class || ret == Number.class;
             case "write", "unlink" -> ret == boolean.class || ret == Boolean.class;
-            case "read", "search", "search_read", "read_group", "formatted_read_group",
-                    "formatted_read_grouping_sets", "name_get", "name_search",
-                    "name_create", "create_multi" -> List.class.isAssignableFrom(ret);
+            case "read", "search", "search_read", "read_group", "_read_group",
+                    "formatted_read_group", "formatted_read_grouping_sets",
+                    "name_get", "name_search", "name_create", "create_multi" ->
+                    List.class.isAssignableFrom(ret);
             case "copy" -> List.class.isAssignableFrom(ret) || ret == int.class
                     || ret == Integer.class || ret == long.class || ret == Long.class
                     || ret == Number.class;

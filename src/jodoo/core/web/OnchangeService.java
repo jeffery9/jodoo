@@ -29,4 +29,13 @@ public final class OnchangeService {
         return new jodoo.core.orm.OnchangeService(store, acl)
                 .evaluate(env, model, values, fieldName, fieldOnchange);
     }
+
+    /** Evaluates the Odoo 20 canonical {@code onchange(ids, changes, fieldNames, fieldsSpec)}. */
+    public Map<String, Object> evaluate(Env env, String model, java.util.List<Integer> ids,
+                                        Map<String, Object> changes,
+                                        java.util.List<String> fieldNames,
+                                        Map<String, Object> fieldsSpec) throws Exception {
+        return new jodoo.core.orm.OnchangeService(store, acl)
+                .evaluate(env, model, ids, changes, fieldNames, fieldsSpec);
+    }
 }

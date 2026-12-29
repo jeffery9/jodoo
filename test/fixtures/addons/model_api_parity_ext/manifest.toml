@@ -14,5 +14,8 @@ depends = ["model_api_parity"]
 model_classes = [
   "jodoo.addons.model_api_parity_ext.models.ParityExtendableExt",
   "jodoo.addons.model_api_parity_ext.models.ParityFacadeExt",
-  "jodoo.addons.model_api_parity_ext.models.ParityOnchangeTypedExt"
+  "jodoo.addons.model_api_parity_ext.models.ParityOnchangeTypedExt",
+  "jodoo.addons.model_api_parity_ext.models.ParityOnchangeCanonicalExt",
+  "jodoo.addons.model_api_parity_ext.models.ParityOnchangeLayerExt",
+  "jodoo.addons.model_api_parity_ext.models.ParityRawGroupExt"
 ]

@@ -22,9 +22,12 @@ import java.util.Set;
  *
  * <p>Staged input and {@code @Onchange} method writes live in an in-memory
  * overlay and never persist. Triggered {@code @Onchange} methods run first on
- * that overlay, then dependent computed fields are refreshed, and finally a
- * legacy three-parameter {@code onchange} method layer (if declared) runs on
- * top with the staged result as its {@code invokeSuper} base.</p>
+ * that overlay, then dependent computed fields are refreshed, and finally an
+ * {@code onchange} method layer (if declared) runs on top with the staged
+ * result as its {@code invokeSuper} base. The canonical layer signature is the
+ * Odoo 20 four-argument {@code onchange(ids, changes, field_names, fields_spec)};
+ * a legacy three-argument {@code onchange(values, field_name, field_onchange)}
+ * layer is adapted through {@link RecordAdapters}.</p>
  */
 public final class OnchangeService {
     static final String BASE_CONTEXT_KEY = "onchange_base_value";
@@ -43,6 +46,18 @@ public final class OnchangeService {
     public Map<String, Object> evaluate(Env env, String model, Map<String, Object> values,
                                         String fieldName, Map<String, Object> fieldOnchange)
             throws Exception {
+        return evaluate(env, model, List.of(), values, splitFieldNames(fieldName), fieldOnchange);
+    }
+
+    /**
+     * Evaluates an Odoo 20 canonical onchange request:
+     * {@code onchange(ids, changes, fieldNames, fieldsSpec)}. {@code ids} may be
+     * empty for a new record; {@code fieldNames} and {@code fieldsSpec} are
+     * optional.
+     */
+    public Map<String, Object> evaluate(Env env, String model, List<Integer> ids,
+                                        Map<String, Object> changes, List<String> fieldNames,
+                                        Map<String, Object> fieldsSpec) throws Exception {
         if (env == null) throw new IllegalArgumentException("env is required");
         if (model == null || model.isBlank())
             throw new IllegalArgumentException("model is required");
@@ -54,11 +69,12 @@ public final class OnchangeService {
         Set<String> visible = restricted
                 ? acl.visibleFields(env, model)
                 : ModelIntrospector.fieldsGet(env.reg, model).keySet();
-        Map<String, Object> input = cleanValues(values, visible);
-        List<String> changed = changedFields(fieldName, input);
+        Map<String, Object> input = cleanValues(changes, visible);
+        List<String> names = normalizeFieldNames(fieldNames);
+        List<String> changed = changedFields(names, input);
 
-        Integer id = input.get("id") instanceof Number n ? n.intValue() : null;
-        int rid = id == null || id <= 0 ? SYNTHETIC_ID : id;
+        List<Integer> effectiveIds = effectiveIds(ids, input);
+        int rid = effectiveIds.isEmpty() ? SYNTHETIC_ID : effectiveIds.get(0);
         StagedStore overlay = new StagedStore(store, model, rid, input);
         Env sandbox = Env.overlay(env.reg, overlay, env.uid, null,
                 Map.of("skip_automation", true));
@@ -67,9 +83,8 @@ public final class OnchangeService {
         Map<String, Object> raw;
         if (def.methodNames().contains("onchange")) {
             Env layered = sandbox.withContext(Map.of(BASE_CONTEXT_KEY, base));
-            Object invoked = layered.invoke(model, List.of(rid), "onchange", input,
-                    fieldName == null ? "" : fieldName,
-                    fieldOnchange == null ? Map.of() : fieldOnchange);
+            Object invoked = layered.invoke(model, List.of(rid), "onchange",
+                    effectiveIds, input, names, fieldsSpec == null ? Map.of() : fieldsSpec);
             if (!(invoked instanceof Map<?, ?> m))
                 throw new IllegalArgumentException("onchange method must return a dictionary");
             raw = Json.object(Json.stringify(m));
@@ -87,6 +102,57 @@ public final class OnchangeService {
         if (raw.get("domain") instanceof Map<?, ?> d)
             out.put("domain", filterDomains(Json.object(Json.stringify(d)), visible));
         return out;
+    }
+
+    /** Splits a comma-separated legacy {@code field_name} into ordered unique names. */
+    public static List<String> splitFieldNames(String fieldName) {
+        if (fieldName == null || fieldName.isBlank()) return List.of();
+        List<String> out = new ArrayList<>();
+        for (String part : fieldName.split(",")) {
+            String name = part.trim();
+            if (!name.isEmpty() && !out.contains(name)) out.add(name);
+        }
+        return out;
+    }
+
+    /** Normalizes a field-name list or legacy comma-separated string into ordered unique names. */
+    public static List<String> fieldNames(Object raw) {
+        if (raw instanceof List<?> list) {
+            List<String> out = new ArrayList<>();
+            for (Object item : list) {
+                if (item == null) continue;
+                String name = String.valueOf(item).trim();
+                if (!name.isEmpty() && !out.contains(name)) out.add(name);
+            }
+            return out;
+        }
+        return splitFieldNames(raw == null ? null : String.valueOf(raw));
+    }
+
+    /** Joins field names into the legacy comma-separated {@code field_name} string. */
+    public static String joinFieldNames(Object raw) {
+        if (raw instanceof List<?> list) {
+            List<String> names = new ArrayList<>();
+            for (Object item : list) if (item != null) names.add(String.valueOf(item));
+            return String.join(",", names);
+        }
+        return raw == null ? "" : String.valueOf(raw);
+    }
+
+    private static List<String> normalizeFieldNames(List<String> fieldNames) {
+        return fieldNames == null ? List.of() : fieldNames(fieldNames);
+    }
+
+    private static List<Integer> effectiveIds(List<Integer> ids, Map<String, Object> input) {
+        List<Integer> out = new ArrayList<>();
+        if (ids != null) {
+            for (Integer id : ids) {
+                if (id != null && id > 0 && !out.contains(id)) out.add(id);
+            }
+        }
+        if (out.isEmpty() && input.get("id") instanceof Number n && n.intValue() > 0)
+            out.add(n.intValue());
+        return List.copyOf(out);
     }
 
     private static Map<String, Object> evaluateStaged(Env sandbox, StagedStore overlay,
@@ -181,10 +247,9 @@ public final class OnchangeService {
         return out;
     }
 
-    private static List<String> changedFields(String fieldName, Map<String, Object> values) {
+    private static List<String> changedFields(List<String> fieldNames, Map<String, Object> values) {
         Set<String> out = new LinkedHashSet<>();
-        if (fieldName != null && !fieldName.isBlank())
-            for (String part : fieldName.split(",")) if (!part.isBlank()) out.add(part.trim());
+        for (String name : fieldNames) if (!name.isBlank()) out.add(name.trim());
         for (String key : values.keySet()) if (!"id".equals(key)) out.add(key);
         return new ArrayList<>(out);
     }

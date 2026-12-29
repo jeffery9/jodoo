@@ -169,14 +169,28 @@ public final class ModelSet<T extends Record<T>> {
     }
 
     /**
+     * Evaluates an Odoo 20 canonical onchange request
+     * ({@code onchange(ids, changes, fieldNames, fieldsSpec)}) through the ORM
+     * onchange core: triggered {@code @Onchange} methods and dependent computes
+     * run on a non-persistent overlay and the result is filtered by field ACL.
+     * {@code ids} may be empty for a new record; {@code fieldNames} and
+     * {@code fieldsSpec} are optional.
+     */
+    public Map<String, Object> onchange(List<Integer> ids, Map<String, Object> changes,
+                                        List<String> fieldNames, Map<String, Object> fieldsSpec)
+            throws Exception {
+        return new OnchangeService(env.store, env.acl)
+                .evaluate(env, modelName, ids, changes, fieldNames, fieldsSpec);
+    }
+
+    /**
      * Evaluates unsaved onchange values through the ORM onchange core:
      * triggered {@code @Onchange} methods and dependent computes run on a
      * non-persistent overlay and the result is filtered by field ACL.
      */
     public Map<String, Object> onchange(Map<String, Object> values, String fieldName)
             throws Exception {
-        return new OnchangeService(env.store, env.acl)
-                .evaluate(env, modelName, values, fieldName, Map.of());
+        return onchange(List.of(), values, OnchangeService.splitFieldNames(fieldName), Map.of());
     }
 
     /** Invokes a model method with positional arguments and named kwargs. */

@@ -84,7 +84,7 @@ public final class MethodDispatcher {
                 Object over = CrudMethods.invoke(env, model, method, List.of(), q.domain, kw);
                 yield over == CrudMethods.PASSTHROUGH ? env.searchCount(model, q) : over;
             }
-            case "read_group" -> {
+            case "read_group", "_read_group" -> {
                 Query q = queryOf(kw, args);
                 List<String> groupBy = kw.containsKey("groupby") ? strings(kw.get("groupby"))
                         : (args.size() > 1 ? strings(args.get(1)) : List.of());
@@ -171,25 +171,42 @@ public final class MethodDispatcher {
                 yield PrecisionService.getPrecision(env, name == null ? null : str(name));
             }
             case "onchange" -> {
-                Object rawValues = args.isEmpty() ? Map.of() : args.get(0);
-                Object rawFields = args.size() > 1 ? args.get(1) : null;
-                String fieldName = rawFields instanceof List<?> l
-                        ? String.join(",", strings(l))
-                        : str(rawFields);
-                Map<String, Object> spec = args.size() > 2 ? asMap(args.get(2)) : Map.of();
-                yield onchange.evaluate(env, model, asMap(rawValues), fieldName, spec);
+                List<Integer> ids = List.of();
+                Map<String, Object> changes;
+                Object rawFields;
+                Map<String, Object> spec;
+                boolean canonical = args.size() >= 4
+                        || (args.size() >= 2 && idList(args.get(0))
+                                && args.get(1) instanceof Map<?, ?>);
+                if (canonical) {
+                    ids = args.isEmpty() || args.get(0) == null ? List.of() : ints(args.get(0));
+                    changes = args.size() > 1 ? asMap(args.get(1)) : Map.of();
+                    rawFields = args.size() > 2 ? args.get(2) : null;
+                    spec = args.size() > 3 ? asMap(args.get(3)) : Map.of();
+                } else {
+                    changes = args.isEmpty() ? Map.of() : asMap(args.get(0));
+                    rawFields = args.size() > 1 ? args.get(1) : null;
+                    spec = args.size() > 2 ? asMap(args.get(2)) : Map.of();
+                }
+                List<String> fieldNames = rawFields instanceof List<?> l
+                        ? strings(l) : jodoo.core.orm.OnchangeService.fieldNames(rawFields);
+                yield onchange.evaluate(env, model, ids, changes, fieldNames, spec);
             }
             case "onchange_batch" -> {
                 List<?> rawRecords = args.isEmpty() ? List.of()
                         : (args.get(0) instanceof List<?> l ? l : List.of(args.get(0)));
                 List<String> fieldNames = args.size() > 1 && args.get(1) instanceof List<?> l
                         ? strings(l)
-                        : (args.size() > 1 && args.get(1) != null ? List.of(str(args.get(1))) : List.of());
-                String fieldName = String.join(",", fieldNames);
+                        : (args.size() > 1 && args.get(1) != null
+                                ? jodoo.core.orm.OnchangeService.fieldNames(args.get(1)) : List.of());
                 Map<String, Object> spec = args.size() > 2 ? asMap(args.get(2)) : Map.of();
                 List<Map<String, Object>> results = new ArrayList<>();
-                for (Object record : rawRecords)
-                    results.add(onchange.evaluate(env, model, asMap(record), fieldName, spec));
+                for (Object record : rawRecords) {
+                    Map<String, Object> row = asMap(record);
+                    List<Integer> ids = row.get("id") instanceof Number n && n.intValue() > 0
+                            ? List.of(n.intValue()) : List.of();
+                    results.add(onchange.evaluate(env, model, ids, row, fieldNames, spec));
+                }
                 yield results;
             }
             case "web_read" -> {
@@ -595,6 +612,12 @@ public final class MethodDispatcher {
         List<Integer> out = new ArrayList<>();
         for (Object x : l) out.add(((Number) x).intValue());
         return out;
+    }
+
+    private static boolean idList(Object o) {
+        if (!(o instanceof List<?> l)) return false;
+        for (Object item : l) if (!(item instanceof Number)) return false;
+        return true;
     }
 
     private static int intArg(List<?> args, Map<String, Object> kw, int index,

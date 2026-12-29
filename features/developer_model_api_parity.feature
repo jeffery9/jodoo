@@ -98,9 +98,9 @@ Feature: Typed Java developer model API Odoo ORM parity
     Then numeric narrowing is checked, records bind to the caller Env or fail, kwargs forward to @Kwargs and non-empty kwargs without it fail explicitly
 
   Scenario: JDM-PARITY-METH-002 canonical method layers cover helper lifecycle methods
-    Given model classes overriding copy, default_get, name_create, fields_get, create_multi and onchange aliases
+    Given model classes overriding copy, default_get, name_create, fields_get, create_multi, _read_group and four-argument onchange layers
     When typed facades and RPC dispatch call them and invalid declarations are compiled
-    Then layers run with invokeSuper base fallback, camelCase aliases canonicalize, and invalid signatures fail compilation
+    Then layers run with invokeSuper base fallback, read_group reaches _read_group, camelCase aliases canonicalize, legacy three-argument onchange layers compose, and invalid signatures fail compilation
 
   Scenario: JDM-PARITY-FIELD-006 inverseMethod writes computed fields back with validation and rollback
     Given computed fields declaring inverseMethod and invalid inverse declarations
@@ -108,8 +108,8 @@ Feature: Typed Java developer model API Odoo ORM parity
     Then the inverse method receives the assigned value inside the Env transaction, re-entry fails explicitly, failures roll back all writes, and metadata exposes the inverse method name
 
   Scenario: JDM-PARITY-ONCHANGE-001 ORM onchange core, typed facade and @Onchange staged overlay compose
-    Given models declaring @Onchange methods, a legacy onchange layer and invalid onchange declarations
-    When typed ModelSet.onchange and the web onchange service evaluate unsaved values
+    Given models declaring @Onchange methods, four-argument and legacy three-argument onchange layers and invalid onchange declarations
+    When typed ModelSet.onchange with ids, changes, field names and fields spec and the web onchange service evaluate unsaved values
     Then staged values compose deterministically without persistence or automation, ACL filters input and output, and declarations fail before publication
 
   Scenario: JDM-PARITY-QRY-001 full Odoo 20 domain operator matrix agrees on Memory and JDBC

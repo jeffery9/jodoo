@@ -23,6 +23,7 @@ model_classes = [
   "jodoo.addons.model_api_parity.models.ParityLead",
   "jodoo.addons.model_api_parity.models.ParityCalc",
   "jodoo.addons.model_api_parity.models.ParityGrouped",
+  "jodoo.addons.model_api_parity.models.ParityRawGroup",
   "jodoo.addons.model_api_parity.models.ParitySearchable",
   "jodoo.addons.model_api_parity.models.ParitySearchLink",
   "jodoo.addons.model_api_parity.models.ParityDisplay",
@@ -33,6 +34,7 @@ model_classes = [
   "jodoo.addons.model_api_parity.models.ParityOnchange",
   "jodoo.addons.model_api_parity.models.ParityOnchangeTyped",
   "jodoo.addons.model_api_parity.models.ParityOnchangeLayer",
+  "jodoo.addons.model_api_parity.models.ParityOnchangeCanonical",
   "jodoo.addons.model_api_parity.models.ParityInverse",
   "jodoo.addons.model_api_parity.models.ParityExtendable"
 ]
