@@ -9,17 +9,20 @@
 
     constructor(props, env) {
       super(props, env);
-      this.query = "";
+      this._appsState = this.useState({ query: "" });
+      this._queryKey = this.useComputed(() =>
+        String(this._appsState.query || "").trim().toLowerCase());
       this.delegate("input", 'input[data-action="app-search"]', (event, input) => {
-        this.query = String(input.value || "");
-        this.render();
+        this._appsState.query = String(input.value || "");
       });
     }
+
+    get query() { return this._appsState.query; }
 
     filteredApps() {
       const apps = (this.props.store && this.props.store.get("apps")) || [];
       const indexed = apps.map((app, i) => ({ app: app, i: i }));
-      const q = this.query.trim().toLowerCase();
+      const q = this._queryKey ? this._queryKey.value : String(this.query || "").trim().toLowerCase();
       if (!q) return indexed;
       return indexed.filter(({ app }) => [app.name, app.shortDesc, app.summary, app.category]
         .some((v) => String(v || "").toLowerCase().includes(q)));

@@ -228,7 +228,7 @@ test("MenuNav opens dropdowns on click and ViewSwitcher renders Odoo icon button
   assert.deepEqual(switches, ["form"]);
 });
 
-test("Odoo shell navigation marks active menu, renders nested submenus, closes on Escape and filters app drawer", () => {
+test("Odoo shell navigation marks active menu, renders nested submenus, closes on Escape and filters app drawer", async () => {
   const h = createHarness({ deferApp: true });
   const runtime = h.sandbox.jodooRuntime;
   const store = new runtime.Store({
@@ -282,6 +282,7 @@ test("Odoo shell navigation marks active menu, renders nested submenus, closes o
   assert.ok(input, "Odoo app drawer exposes a search input");
   input.value = "warehouse";
   input.fireInput();
+  await h.settle();
   const cards = h.byId("apps").querySelectorAll(".o_app_card");
   assert.equal(cards.length, 1);
   assert.match(cards[0].textContent, /Inventory/);
@@ -1739,4 +1740,34 @@ test("Cog uses useState reactive state for effect-driven re-renders", async () =
   cog.closeDropdown(null);
   assert.equal(cog.open, false);
   cog.unmount();
+});
+
+test("AppsGrid filters through useState and useComputed without manual render", async () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, "../../addons/web/static/runtime/chrome.js"), "utf8");
+  const section = source.slice(source.indexOf("class AppsGrid extends"),
+    source.indexOf("class MenuNav extends"));
+  assert.ok(section.includes("this.useState("), "AppsGrid must adopt useState");
+  assert.ok(section.includes("this.useComputed("), "AppsGrid must adopt useComputed");
+  assert.equal(/this\.render\(\)/.test(section), false,
+    "AppsGrid must not call render() manually");
+
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const store = new runtime.Store({
+    apps: [{ name: "Todo", shortDesc: "Todo", summary: "Tasks" },
+      { name: "Inventory", shortDesc: "Inventory", summary: "Warehouse" }],
+    menus: {}, activeApp: null
+  });
+  const apps = new runtime.AppsGrid({ store: store, onSelectApp: () => {} }, {});
+  apps.mountInto(h.byId("apps"));
+  const input = h.byId("apps").querySelector('input.o_app_drawer_search');
+  input.value = "warehouse";
+  input.fireInput();
+  await h.settle();
+  assert.equal(apps.query, "warehouse", "query must live in reactive state");
+  assert.equal(apps._queryKey.value, "warehouse", "computed query key must derive from state");
+  assert.equal(h.byId("apps").querySelectorAll(".o_app_card").length, 1);
+  assert.match(h.byId("apps").querySelector(".o_app_card").textContent, /Inventory/);
+  apps.unmount();
 });
