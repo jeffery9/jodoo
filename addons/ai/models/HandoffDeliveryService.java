@@ -425,16 +425,17 @@ public final class HandoffDeliveryService {
                         HandoffPageService.str(page.get("token_expires_at")));
                 if (tokenExpires == null || !tokenExpires.isAfter(ts))
                     throw denied("page token is expired");
-                int version = HandoffPageService.intOf(page.get("delivered_version"));
-                if (version <= 0) version = HandoffPageService.intOf(page.get("version"));
+                Map<String, Object> resolved = HandoffPageService.resolveVersion(root, page,
+                        pageId);
+                int version = HandoffPageService.intOf(resolved.get("version"));
                 Map<String, Object> out = new LinkedHashMap<>();
                 out.put("page_id", pageId);
                 out.put("name", page.get("name"));
                 out.put("state", state);
                 out.put("version", version);
-                out.put("document", page.get("document"));
-                out.put("document_format", page.get("document_format"));
-                out.put("content_hash", page.get("content_hash"));
+                out.put("document", resolved.get("document"));
+                out.put("document_format", resolved.get("document_format"));
+                out.put("content_hash", resolved.get("content_hash"));
                 out.put("operator_user_id", operatorUid);
                 out.put("operator_identity_id", page.get("operator_identity_id"));
                 out.put("checkpoint_kind", page.get("checkpoint_kind"));
@@ -570,7 +571,7 @@ public final class HandoffDeliveryService {
         return List.copyOf(out);
     }
 
-    private static List<String> parseModes(String raw) {
+    static List<String> parseModes(String raw) {
         if (raw == null || raw.isBlank()) return List.of();
         try {
             Object parsed = Json.parse(raw);

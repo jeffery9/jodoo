@@ -2,6 +2,7 @@ package jodoo.addons.ai.models;
 
 import jodoo.core.meta.Model;
 import jodoo.core.orm.Env;
+import jodoo.core.orm.Query;
 import jodoo.core.store.Json;
 
 import java.time.DateTimeException;
@@ -28,7 +29,8 @@ public final class HandoffPageService {
             "name", "state", "operator_user_id", "operator_identity_id", "creator_kind",
             "creator_uid", "creator_role", "creator_session_id", "creator_run_id",
             "owning_session_id", "owning_run_id", "owning_objective_id", "checkpoint_kind",
-            "target_model", "target_res_id", "document", "document_format", "document_bytes",
+            "target_model", "target_res_id", "replaces_page_id", "document",
+            "document_format", "document_bytes",
             "version", "content_hash", "grant_json", "result_contract_json", "token_hash",
             "token_expires_at", "delivery_ref_hash", "delivery_status", "delivered_at", "delivered_version",
             "generation", "artifact_epoch", "expires_at", "created_at", "updated_at",
@@ -212,6 +214,137 @@ public final class HandoffPageService {
         return nextVersion;
     }
 
+    /**
+     * Replaces a delivered page with a new page instance (JAH-PAGE-001): the
+     * replacement copies the previous page's bindings and contracts, is
+     * published and re-delivered through
+     * {@link HandoffDeliveryService#deliverToBoundOperator}, and the previous
+     * page is revoked as replaced with its delivery references, page token,
+     * exchange codes and Page Sessions invalidated. A failed re-delivery rolls
+     * the whole replacement back so the previous page stays intact.
+     */
+    public static Map<String, Object> replace(Env env, int pageId, UpdateInput input,
+                                              String channel, List<String> modes,
+                                              String idempotencyKey, Instant now)
+            throws Exception {
+        Objects.requireNonNull(env, "env");
+        final UpdateInput effectiveInput = input == null
+                ? new UpdateInput(null, null, null, null, null) : input;
+        Instant ts = now == null ? Instant.now() : now;
+        try {
+            return env.inTransaction(() -> doReplace(env, pageId, effectiveInput, channel,
+                    modes, idempotencyKey, ts));
+        } catch (Exception e) {
+            denied(env, pageId, env.uid, "replace", e.getMessage(), ts);
+            throw e;
+        }
+    }
+
+    private static Map<String, Object> doReplace(Env env, int pageId, UpdateInput input,
+                                                 String channel, List<String> modes,
+                                                 String idempotencyKey, Instant ts)
+            throws Exception {
+        Env root = env.sudo();
+        root.lockRows(AiHandoffDefs.PAGE, List.of(pageId));
+        Map<String, Object> row = loadPage(root, pageId);
+        String state = str(row.get("state"));
+        if (!"published".equals(state))
+            throw new IllegalArgumentException("handoff page is " + state
+                    + " and cannot be replaced");
+        if (!isDelivered(row))
+            throw new IllegalArgumentException(
+                    "handoff page is not delivered and cannot be replaced");
+        int creatorUid = intOf(row.get("creator_uid"));
+        if (env.uid != Env.SUPERUSER_ID && (creatorUid <= 0 || env.uid != creatorUid))
+            throw new IllegalArgumentException("not authorized to replace this handoff page");
+        if (idempotencyKey == null || idempotencyKey.isBlank()
+                || idempotencyKey.length() > 256)
+            throw new IllegalArgumentException("idempotency key is required");
+        String expiry = blankToNull(str(row.get("expires_at")));
+        if (expiry != null) {
+            Instant due;
+            try {
+                due = Instant.parse(expiry);
+            } catch (DateTimeException e) {
+                throw new IllegalArgumentException("handoff page expiry timestamp is invalid");
+            }
+            if (!due.isAfter(ts))
+                throw new IllegalArgumentException("handoff page is expired");
+        }
+        Map<String, Object> resolved = resolveVersion(root, row, pageId);
+        String effectiveChannel = blankToNull(channel);
+        List<String> effectiveModes = modes == null
+                ? new ArrayList<>() : new ArrayList<>(modes);
+        if (effectiveChannel == null || effectiveModes.isEmpty()) {
+            Map<String, Object> latest = latestDelivery(root, pageId);
+            if (latest != null) {
+                if (effectiveChannel == null)
+                    effectiveChannel = blankToNull(str(latest.get("channel")));
+                if (effectiveModes.isEmpty())
+                    effectiveModes = new ArrayList<>(
+                            HandoffDeliveryService.parseModes(str(latest.get("modes"))));
+            }
+        }
+        if (effectiveChannel == null)
+            throw new IllegalArgumentException("delivery channel is required");
+        if (effectiveModes.isEmpty()) effectiveModes.add("url");
+        int operatorUid = intOf(row.get("operator_user_id"));
+        int identityId = intOf(row.get("operator_identity_id"));
+        PageInput pageInput = new PageInput(
+                input.name() != null ? input.name() : str(row.get("name")),
+                operatorUid, identityId,
+                str(row.get("creator_kind")), creatorUid, str(row.get("creator_role")),
+                intOf(row.get("creator_session_id")), intOf(row.get("creator_run_id")),
+                intOf(row.get("owning_session_id")), intOf(row.get("owning_run_id")),
+                intOf(row.get("owning_objective_id")), str(row.get("checkpoint_kind")),
+                str(row.get("target_model")), intOf(row.get("target_res_id")),
+                input.document() != null ? input.document() : str(resolved.get("document")),
+                input.documentFormat() != null ? input.documentFormat()
+                        : str(resolved.get("document_format")),
+                input.grantJson() != null ? input.grantJson()
+                        : str(resolved.get("grant_json")),
+                input.resultContractJson() != null ? input.resultContractJson()
+                        : str(resolved.get("result_contract_json")),
+                expiry);
+        int newId = createDraft(env, pageInput, HandoffLimits.defaults(), ts);
+        root.write(AiHandoffDefs.PAGE, List.of(newId), Map.of("replaces_page_id", pageId));
+        int prevVersion = resolveVersionNumber(row);
+        revoke(env, pageId, "replaced", ts);
+        root.write(AiHandoffDefs.PAGE, List.of(pageId), Map.of("delivery_status", "expired"));
+        appendAudit(root, pageId, prevVersion, "replaced", "success", env.uid, operatorUid,
+                effectiveChannel, effectiveModes.get(0), "replaced by page " + newId,
+                auditExtra(row, Map.of("replacement_page_id", newId)), ts);
+        appendAudit(root, newId, 1, "replaced", "success", env.uid, operatorUid,
+                effectiveChannel, effectiveModes.get(0), "replaces page " + pageId,
+                Map.of("replaces_page_id", pageId), ts);
+        publish(env, newId, HandoffLimits.defaults(), ts);
+        Map<String, Object> descriptor;
+        try {
+            descriptor = HandoffDeliveryService.deliverToBoundOperator(env, newId,
+                    effectiveChannel, effectiveModes, idempotencyKey, ts);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("replacement delivery failed");
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("page_id", newId);
+        out.put("state", "published");
+        out.put("version", 1);
+        out.put("delivery_status", "delivered");
+        out.put("delivery_ref", descriptor.get("delivery_ref"));
+        out.put("replaces_page_id", pageId);
+        out.put("previous_state", "revoked");
+        return out;
+    }
+
+    private static Map<String, Object> latestDelivery(Env root, int pageId) throws Exception {
+        if (root.reg.model(AiHandoffDefs.DELIVERY) == null) return null;
+        List<Map<String, Object>> rows = root.searchRead(AiHandoffDefs.DELIVERY,
+                Query.of().domain(List.of(List.of("page_id", "=", pageId)))
+                        .order("id desc").limit(1),
+                List.of("channel", "modes"));
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
     /** Publishes a draft page after revalidating operator binding, document and contracts. */
     public static void publish(Env env, int pageId) throws Exception {
         publish(env, pageId, HandoffLimits.defaults(), Instant.now());
@@ -327,8 +460,10 @@ public final class HandoffPageService {
                     throw new IllegalArgumentException("handoff page is not published");
                 if (payload == null)
                     throw new IllegalArgumentException("completion payload is required");
-                HandoffJsonSchema.validateCompletion(str(row.get("result_contract_json")),
-                        payload);
+                Map<String, Object> resolved = resolveVersion(env, row, pageId);
+                int resolvedVersion = intOf(resolved.get("version"));
+                HandoffJsonSchema.validateCompletion(
+                        str(resolved.get("result_contract_json")), payload);
                 String decision = validateDecision(str(row.get("checkpoint_kind")), payload);
                 Map<String, Object> upd = new LinkedHashMap<>();
                 upd.put("state", "completed");
@@ -342,15 +477,17 @@ public final class HandoffPageService {
                 env.write(AiHandoffDefs.PAGE, List.of(pageId), upd);
                 HandoffPageSessionService.revokeExchangesForPage(env, pageId, ts);
                 HandoffDeliveryService.revokeDeliveriesForPage(env, pageId, ts);
-                HandoffResultOutboxService.enqueueResult(env, row, payload, decision, ts);
+                Map<String, Object> outboxRow = new LinkedHashMap<>(row);
+                outboxRow.put("version", resolvedVersion);
+                HandoffResultOutboxService.enqueueResult(env, outboxRow, payload, decision, ts);
                 Map<String, Object> extra = new LinkedHashMap<>();
                 if (decision != null) extra.put("decision", decision);
-                appendAudit(env, pageId, intOf(row.get("version")), "completed", "success",
+                appendAudit(env, pageId, resolvedVersion, "completed", "success",
                         env.uid, operatorUid, null, null, null, extra, ts);
                 Map<String, Object> out = new LinkedHashMap<>();
                 out.put("page_id", pageId);
                 out.put("state", "completed");
-                out.put("version", intOf(row.get("version")));
+                out.put("version", resolvedVersion);
                 out.put("decision", decision);
                 out.put("completed_at", ts.toString());
                 return out;
@@ -398,14 +535,16 @@ public final class HandoffPageService {
                     ts);
             throw new IllegalArgumentException("handoff page receipt is no longer available");
         }
+        Map<String, Object> resolved = resolveVersion(env, row, pageId);
+        int resolvedVersion = intOf(resolved.get("version"));
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("page_id", pageId);
         out.put("name", row.get("name"));
         out.put("state", "completed");
-        out.put("version", intOf(row.get("version")));
-        out.put("document", row.get("document"));
-        out.put("document_format", row.get("document_format"));
-        out.put("content_hash", row.get("content_hash"));
+        out.put("version", resolvedVersion);
+        out.put("document", resolved.get("document"));
+        out.put("document_format", resolved.get("document_format"));
+        out.put("content_hash", resolved.get("content_hash"));
         out.put("result", parseJsonOrNull(str(row.get("result_json"))));
         out.put("result_decision", row.get("result_decision"));
         out.put("operator_user_id", operatorUid);
@@ -416,7 +555,7 @@ public final class HandoffPageService {
         out.put("checkpoint_kind", row.get("checkpoint_kind"));
         out.put("target_model", row.get("target_model"));
         out.put("target_res_id", intOf(row.get("target_res_id")));
-        appendAudit(env, pageId, intOf(row.get("version")), "receipt.opened", "success",
+        appendAudit(env, pageId, resolvedVersion, "receipt.opened", "success",
                 env.uid, operatorUid, null, null, null, Map.of(), ts);
         return out;
     }
@@ -876,6 +1015,44 @@ public final class HandoffPageService {
         if (env.search(AiHandoffDefs.PAGE, operatorDomain).size()
                 >= limits.maxActivePagesPerOperator())
             throw new IllegalArgumentException("active handoff page limit reached for operator");
+    }
+
+    /** Resolves the Page Version a Page Link addresses: the delivered version, or the latest published version before delivery. */
+    static int resolveVersionNumber(Map<String, Object> page) {
+        int delivered = intOf(page.get("delivered_version"));
+        return delivered > 0 ? delivered : intOf(page.get("version"));
+    }
+
+    /**
+     * Returns a page view whose document, format, content hash, grant and result
+     * contract come from the immutable version row for the resolved version
+     * (JAH-PAGE-001); falls back to the page row when the version row is absent.
+     */
+    static Map<String, Object> resolveVersion(Env env, Map<String, Object> page, int pageId) {
+        Map<String, Object> merged = new LinkedHashMap<>(page);
+        int version = resolveVersionNumber(page);
+        merged.put("version", version);
+        try {
+            Env root = env == null ? null : env.sudo();
+            if (root != null && root.reg.model(AiHandoffDefs.VERSION) != null) {
+                List<Integer> ids = root.search(AiHandoffDefs.VERSION, List.of(
+                        List.of("page_id", "=", pageId),
+                        List.of("version", "=", version)));
+                if (!ids.isEmpty()) {
+                    Map<String, Object> row = root.read(AiHandoffDefs.VERSION,
+                            List.of(ids.get(0)), List.of("version", "document",
+                                    "document_format", "document_bytes", "content_hash",
+                                    "grant_json", "result_contract_json")).get(0);
+                    for (String key : List.of("document", "document_format",
+                            "document_bytes", "content_hash", "grant_json",
+                            "result_contract_json"))
+                        if (row.get(key) != null) merged.put(key, row.get(key));
+                }
+            }
+        } catch (Exception ignored) {
+            // Resolution falls back to the page row when the immutable version is unavailable.
+        }
+        return merged;
     }
 
     static Map<String, Object> loadPage(Env env, int pageId) {

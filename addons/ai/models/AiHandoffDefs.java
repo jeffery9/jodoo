@@ -71,6 +71,8 @@ public final class AiHandoffDefs {
                         .required(true).build())
                 .field(FieldDef.of("target_model", FieldType.CHAR).build())
                 .field(FieldDef.of("target_res_id", FieldType.INTEGER).defaultValue(0).build())
+                .field(FieldDef.of("replaces_page_id", FieldType.MANY2ONE)
+                        .comodel(PAGE).ondelete("set_null").build())
                 .field(FieldDef.of("document", FieldType.TEXT).build())
                 .field(FieldDef.of("document_format", FieldType.CHAR)
                         .defaultValue(HandoffDocument.HTML_FORMAT).build())

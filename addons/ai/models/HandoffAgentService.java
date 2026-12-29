@@ -30,6 +30,7 @@ public final class HandoffAgentService {
     public static final String TOOL_PUBLISH = "handoff_page_publish";
     public static final String TOOL_REVOKE = "handoff_page_revoke";
     public static final String TOOL_DELIVER = "handoff_page_deliver";
+    public static final String TOOL_REPLACE = "handoff_page_replace";
     public static final String TOOL_DELIVERY_STATUS = "handoff_page_delivery_status";
 
     private static final Set<String> TERMINAL_SESSION_STATES = Set.of(
@@ -234,6 +235,34 @@ public final class HandoffAgentService {
         Map<String, Object> after = HandoffPageService.loadPage(root, pageId);
         return responseFor(pageId, str(after.get("state")), intOf(after.get("version")),
                 "delivered", str(descriptor.get("delivery_ref")));
+    }
+
+    /** Replaces a delivered page with a new page instance and re-delivers it to the bound operator. */
+    public static Map<String, Object> replace(Env env, Map<String, Object> args, Instant now)
+            throws Exception {
+        Objects.requireNonNull(env, "env");
+        Map<String, Object> a = args == null ? Map.of() : args;
+        Instant ts = now == null ? Instant.now() : now;
+        AgentContext ctx = resolveContext(env, a, TOOL_REPLACE);
+        String idempotencyKey = requireIdempotencyKey(env, a);
+        String keyHash = HandoffSecrets.hash(idempotencyKey);
+        String scopeHash = scopeHash(ctx, env);
+        IdempotentEntry existing = findIdempotent(env, scopeHash, "replace", keyHash);
+        if (existing != null) return new LinkedHashMap<>(existing.response());
+        int pageId = requirePageId(a);
+        Env root = env.sudo();
+        Map<String, Object> page = HandoffPageService.loadPage(root, pageId);
+        authorizeCreator(env, ctx, page, pageId, "replace", ts);
+        HandoffPageService.UpdateInput input = new HandoffPageService.UpdateInput(
+                str(a.get("name")), str(a.get("document")), str(a.get("document_format")),
+                jsonText(a.get("grant_json")), jsonText(a.get("result_contract_json")));
+        String channel = blankToNull(str(a.get("channel")));
+        List<String> modes = modesArg(a, false);
+        Map<String, Object> result = HandoffPageService.replace(env, pageId, input, channel,
+                modes.isEmpty() ? null : modes, idempotencyKey, ts);
+        storeIdempotency(env, scopeHash, "replace", keyHash, intOf(result.get("page_id")),
+                result, ts);
+        return result;
     }
 
     /** Reports the explicit delivery status to the Creator, bound operator or system path. */

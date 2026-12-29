@@ -177,7 +177,8 @@ public final class HandoffPageRuntime {
             Map<String, Object> page = authorizePage(root, req, pageId, token, now, false,
                     "page.document");
             operatorEnv(env, req, page, pageId, false, false, now);
-            String document = str(page.get("document"));
+            Map<String, Object> resolved = HandoffPageService.resolveVersion(root, page, pageId);
+            String document = str(resolved.get("document"));
             if (document == null) throw new Denied();
             return new Response(200, HTML, document, headers(DOCUMENT_CSP));
         } catch (RateLimited e) {

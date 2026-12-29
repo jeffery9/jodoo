@@ -426,16 +426,18 @@ public final class HandoffPageOperations {
                     "page is not published", now);
             throw new IllegalArgumentException("handoff page is not available");
         }
+        Map<String, Object> resolved = HandoffPageService.resolveVersion(caller.sudo(), row,
+                pageId);
         HandoffGrant grant;
         try {
-            grant = HandoffGrant.parse(HandoffPageService.str(row.get("grant_json")));
+            grant = HandoffGrant.parse(HandoffPageService.str(resolved.get("grant_json")));
         } catch (IllegalArgumentException e) {
             HandoffPageService.denied(caller, pageId, caller.uid, operation,
                     "page grant is unavailable", now);
             throw new IllegalArgumentException("handoff page is not available");
         }
-        return new Context(caller.withUser(operatorUid), pageId, row, grant, operatorUid,
-                HandoffPageService.intOf(row.get("version")));
+        return new Context(caller.withUser(operatorUid), pageId, resolved, grant, operatorUid,
+                HandoffPageService.intOf(resolved.get("version")));
     }
 
     private static <T> T run(Env caller, int pageId, String operation, String model,
