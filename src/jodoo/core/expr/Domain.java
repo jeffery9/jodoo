@@ -418,11 +418,16 @@ public final class Domain {
         Set<Integer> known = new HashSet<>(all);
         Set<Integer> out = new HashSet<>();
         Model def = env.model(model);
-        boolean parentStore = def != null && def.fields.containsKey("parent_path")
+        String parentField = def == null || def.parentName == null || def.parentName.isBlank()
+                ? "parent_id" : def.parentName;
+        boolean parentStore = def != null
+                && field.equals(parentField)
+                && def.fields.containsKey("parent_path")
                 && def.fields.get("parent_path").type == FieldType.CHAR
-                && def.fields.containsKey("parent_id")
-                && def.fields.get("parent_id").type == FieldType.MANY2ONE
-                && model.equals(def.fields.get("parent_id").comodel);
+                && def.fields.containsKey(parentField)
+                && def.fields.get(parentField).type == FieldType.MANY2ONE
+                && model.equals(def.fields.get(parentField).comodel)
+                && (def.parentStore || "parent_id".equals(parentField));
         if (parentStore) {
             List<String> anchors = new ArrayList<>();
             int liveRoots = 0;
@@ -737,7 +742,7 @@ public final class Domain {
             throw new IllegalArgumentException("invalid domain term: " + head);
         Object[] arr = leaf.toArray();
         List<List<Store.Leaf>> hierarchy = hierarchyCandidate(env, model,
-                String.valueOf(arr[1]), arr[2]);
+                String.valueOf(arr[0]), String.valueOf(arr[1]), arr[2]);
         if (hierarchy != null) return new SpecRes(hierarchy, false, pos + 1);
         Store.Leaf converted = candidateLeaf(env, model,
                 String.valueOf(arr[0]), String.valueOf(arr[1]), arr[2]);
@@ -758,16 +763,21 @@ public final class Domain {
      * enforces ACL.
      */
     private static List<List<Store.Leaf>> hierarchyCandidate(Reader env, String model,
-                                                             String op, Object expected) {
+                                                             String field, String op,
+                                                             Object expected) {
         if (!"child_of".equals(op) && !"parent_of".equals(op)) return null;
         Model m = env.model(model);
         if (m == null) return null;
+        String parentField = m.parentName == null || m.parentName.isBlank()
+                ? "parent_id" : m.parentName;
+        if (!field.equals(parentField)) return null;
         FieldDef path = m.fields.get("parent_path");
-        FieldDef parent = m.fields.get("parent_id");
+        FieldDef parent = m.fields.get(parentField);
         if (path == null || path.type != FieldType.CHAR || m.proxyOf("parent_path") != null
                 || (path.compute != null && !path.store)) return null;
         if (parent == null || parent.type != FieldType.MANY2ONE
                 || !model.equals(parent.comodel)) return null;
+        if (!m.parentStore && !"parent_id".equals(parentField)) return null;
         List<Integer> roots = new ArrayList<>();
         for (Object v : asList(expected)) {
             if (v == null) continue;

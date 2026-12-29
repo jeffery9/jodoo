@@ -31,6 +31,7 @@ public final class ModelIntrospector {
             entry.put("description", m.description);
             entry.put("order", m.order);
             entry.put("parent_store", m.parentStore);
+            entry.put("parent_name", m.parentName);
             entry.put("log_access", m.logAccess);
             entry.put("sql_constraints", sqlConstraints(m));
             entry.put("kwargs_methods", List.copyOf(m.kwargsMethods));

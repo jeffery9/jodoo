@@ -46,6 +46,10 @@ public final class ModelDef {
     public final String order;
     /** Odoo _parent_store flag: parent_path is maintained for parent_id hierarchies. */
     public final boolean parentStore;
+    /** Odoo _parent_name field name (defaults to parent_id). */
+    public final String parentName;
+    /** True when _parent_name was declared explicitly rather than defaulted. */
+    public final boolean parentNameDeclared;
     /** Odoo _log_access flag metadata (stamping is opt-in in a later phase). */
     public final boolean logAccess;
     /** Declarative model-level unique constraints. */
@@ -89,6 +93,8 @@ public final class ModelDef {
         this.description = b.description;
         this.order = b.order;
         this.parentStore = b.parentStore;
+        this.parentName = b.parentName;
+        this.parentNameDeclared = b.parentNameDeclared;
         this.logAccess = b.logAccess;
         this.sqlConstraints = List.copyOf(b.sqlConstraints);
         this.kwargsMethods = List.copyOf(b.kwargsMethods);
@@ -154,6 +160,8 @@ public final class ModelDef {
         b.description = description;
         b.order = order;
         b.parentStore = parentStore;
+        b.parentName = parentName;
+        b.parentNameDeclared = parentNameDeclared;
         b.logAccess = logAccess;
         b.sqlConstraints.addAll(sqlConstraints);
         b.kwargsMethods.addAll(kwargsMethods);
@@ -184,6 +192,8 @@ public final class ModelDef {
         b.description = description;
         b.order = order;
         b.parentStore = parentStore;
+        b.parentName = parentName;
+        b.parentNameDeclared = parentNameDeclared;
         b.logAccess = logAccess;
         b.sqlConstraints.addAll(sqlConstraints);
         b.kwargsMethods.addAll(kwargsMethods);
@@ -214,6 +224,8 @@ public final class ModelDef {
         private String description;
         private String order;
         private boolean parentStore;
+        private String parentName = "parent_id";
+        private boolean parentNameDeclared;
         private boolean logAccess;
         private final List<SqlConstraintDef> sqlConstraints = new ArrayList<>();
         private final List<String> kwargsMethods = new ArrayList<>();
@@ -293,6 +305,14 @@ public final class ModelDef {
         public Builder parentStore(boolean v) { parentStore = v; return this; }
         /** Odoo _parent_store spelling alias. */
         public Builder parentStore() { return parentStore(true); }
+        /** Odoo _parent_name field name; defaults to parent_id. */
+        public Builder parentName(String v) {
+            if (v == null || !v.matches("[a-z_][a-z0-9_]*"))
+                throw new IllegalArgumentException("invalid parent_name: " + v);
+            parentName = v;
+            parentNameDeclared = true;
+            return this;
+        }
         public Builder logAccess(boolean v) { logAccess = v; return this; }
         public Builder sqlConstraint(String name, List<String> fields, String message) {
             sqlConstraints.add(new SqlConstraintDef(name, fields, message));
@@ -359,7 +379,8 @@ public final class ModelDef {
                     && recName == null && recNamesSearch.isEmpty() && !abstractModel
                     && !transientModel && !immutable && transientMaxHours == 0 && transientMaxCount == 0
                     && annotations.isEmpty() && annotationSources.isEmpty()
-                    && description == null && order == null && !parentStore && !logAccess
+                    && description == null && order == null && !parentStore && !parentNameDeclared
+                    && !logAccess
                     && sqlConstraints.isEmpty() && kwargsMethods.isEmpty()
                     && onchangeMethods.isEmpty() && computeDepends.isEmpty();
         }

@@ -533,11 +533,18 @@ public final class Env implements Reader, Principal, CallContext {
     private boolean parentStore(Model m) {
         if (m == null) return false;
         if (m.parentStore) return true;
-        return m.fields.containsKey("parent_path")
+        String parentField = parentField(m);
+        return "parent_id".equals(parentField)
+                && m.fields.containsKey("parent_path")
                 && m.fields.get("parent_path").type == FieldType.CHAR
-                && m.fields.containsKey("parent_id")
-                && m.fields.get("parent_id").type == FieldType.MANY2ONE
-                && m.name.equals(m.fields.get("parent_id").comodel);
+                && m.fields.containsKey(parentField)
+                && m.fields.get(parentField).type == FieldType.MANY2ONE
+                && m.name.equals(m.fields.get(parentField).comodel);
+    }
+
+    private static String parentField(Model m) {
+        return m == null || m.parentName == null || m.parentName.isBlank()
+                ? "parent_id" : m.parentName;
     }
 
     private String parentPathBase(String model, Object parentRef) {
@@ -984,7 +991,7 @@ public final class Env implements Reader, Principal, CallContext {
             index.update(model, id, row);
             state.forget(model, id);
             if (parentStore(target))
-                recomputeParentSubtree(model, id, parentPathBase(model, row.get("parent_id")));
+                recomputeParentSubtree(model, id, parentPathBase(model, row.get(parentField(target))));
             for (FieldDef f : reg.model(model).fields.values())
                 if (f.type == FieldType.MANY2MANY)
                     syncMany2ManyInverse(model, id, f, List.of(), Values.idsOf(row.get(f.name)));
@@ -1097,14 +1104,15 @@ public final class Env implements Reader, Principal, CallContext {
                 for (Map.Entry<Integer, Map<String, Object>> e : pending.entrySet())
                     index.update(model, e.getKey(), e.getValue());
             }
-            if (parentStore(modelDef) && changed.contains("parent_id")) {
+            String parentField = parentField(modelDef);
+            if (parentStore(modelDef) && changed.contains(parentField)) {
                 for (Map.Entry<Integer, Map<String, Object>> e : pending.entrySet()) {
                     Map<String, Object> old = oldSnapshots.get(e.getKey());
-                    if (old == null || java.util.Objects.equals(old.get("parent_id"),
-                            e.getValue().get("parent_id"))) continue;
+                    if (old == null || java.util.Objects.equals(old.get(parentField),
+                            e.getValue().get(parentField))) continue;
                     String oldPath = old.get("parent_path") == null ? ""
                             : String.valueOf(old.get("parent_path"));
-                    String base = parentPathBase(model, e.getValue().get("parent_id"));
+                    String base = parentPathBase(model, e.getValue().get(parentField));
                     if (!oldPath.isEmpty() && base.startsWith(oldPath))
                         throw new IllegalArgumentException("cyclic parent hierarchy: "
                                 + model + "#" + e.getKey());
@@ -1286,7 +1294,7 @@ public final class Env implements Reader, Principal, CallContext {
                         Map<String, Object> updated = new LinkedHashMap<>(row);
                         updated.put(f.inverse, next);
                         put(f.comodel, cid, updated);
-                        if (parentStore(childModel) && "parent_id".equals(f.inverse))
+                        if (parentStore(childModel) && parentField(childModel).equals(f.inverse))
                             recomputeParentSubtree(f.comodel, cid,
                                     parentPathBase(f.comodel, next));
                         queueTriggers(f.comodel, Set.of(f.inverse), List.of(cid));
@@ -1320,7 +1328,7 @@ public final class Env implements Reader, Principal, CallContext {
                         Map<String, Object> updated = new LinkedHashMap<>(row);
                         updated.put(f.name, f.type == FieldType.MANY2ONE ? null : remaining);
                         put(owner, oid, updated);
-                        if (parentStore(reg.model(owner)) && "parent_id".equals(f.name))
+                        if (parentStore(reg.model(owner)) && parentField(reg.model(owner)).equals(f.name))
                             recomputeParentSubtree(owner, oid, "");
                         queueTriggers(owner, Set.of(f.name), List.of(oid));
                     }
@@ -1341,7 +1349,7 @@ public final class Env implements Reader, Principal, CallContext {
                         Map<String, Object> updated = new LinkedHashMap<>(row);
                         updated.put(f.name, next);
                         put(owner, oid, updated);
-                        if (parentStore(reg.model(owner)) && "parent_id".equals(f.name))
+                        if (parentStore(reg.model(owner)) && parentField(reg.model(owner)).equals(f.name))
                             recomputeParentSubtree(owner, oid,
                                     parentPathBase(owner, next));
                         queueTriggers(owner, Set.of(f.name), List.of(oid));

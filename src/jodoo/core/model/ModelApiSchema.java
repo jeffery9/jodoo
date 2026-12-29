@@ -66,6 +66,7 @@ public final class ModelApiSchema {
         out.put("description", m.description);
         out.put("order", m.order);
         out.put("parent_store", m.parentStore);
+        out.put("parent_name", m.parentName);
         out.put("log_access", m.logAccess);
         out.put("sql_constraints",
                 jodoo.core.meta.ModelIntrospector.sqlConstraints(m));

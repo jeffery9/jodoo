@@ -98,6 +98,15 @@ public final class ModelClassCompiler {
         String description = stringAttribute(cls, "_description", "");
         String order = stringAttribute(cls, "_order", "");
         boolean parentStore = booleanAttribute(cls, "_parent_store", false);
+        String parentName = stringAttribute(cls, "_parent_name", null);
+        if (parentName != null) {
+            if (parentName.isEmpty() || !parentName.matches("[a-z_][a-z0-9_]*"))
+                throw new IllegalArgumentException("invalid _parent_name: " + parentName
+                        + " on " + cls.getName());
+            if (extension)
+                throw new IllegalArgumentException("extension must not declare or change _parent_name: "
+                        + cls.getName());
+        }
         boolean logAccess = booleanAttribute(cls, "_log_access", false);
         SqlConstraint[] sqlConstraints = sqlConstraintsAttribute(cls);
         validateModelFlags(cls, target, transientMaxHours, transientMaxCount, immutableFlag,
@@ -226,6 +235,7 @@ public final class ModelClassCompiler {
             if (!description.isBlank()) b.description(description);
             if (!order.isBlank()) b.order(order);
             if (parentStore) b.parentStore(true);
+            if (parentName != null) b.parentName(parentName);
             if (logAccess) b.logAccess(true);
             for (SqlConstraintDef sc : compileSqlConstraints(cls, sqlConstraints))
                 b.sqlConstraint(sc.name(), sc.fields(), sc.message());

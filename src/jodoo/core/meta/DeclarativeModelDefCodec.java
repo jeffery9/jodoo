@@ -65,6 +65,7 @@ public final class DeclarativeModelDefCodec {
         out.put("description", def.description);
         out.put("order", def.order);
         out.put("parentStore", def.parentStore);
+        if (def.parentNameDeclared) out.put("parentName", def.parentName);
         out.put("logAccess", def.logAccess);
         List<Object> sqlConstraints = new ArrayList<>();
         for (SqlConstraintDef c : def.sqlConstraints) {
@@ -155,6 +156,7 @@ public final class DeclarativeModelDefCodec {
         if (map.get("order") != null && !str(map.get("order")).isBlank())
             b.order(str(map.get("order")));
         if (Boolean.TRUE.equals(map.get("parentStore"))) b.parentStore(true);
+        if (map.get("parentName") != null) b.parentName(str(map.get("parentName")));
         if (Boolean.TRUE.equals(map.get("logAccess"))) b.logAccess(true);
         if (map.get("sqlConstraints") instanceof List<?> sqls) {
             for (Object item : sqls) {

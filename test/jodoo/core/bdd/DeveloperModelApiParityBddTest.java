@@ -335,16 +335,39 @@ public class DeveloperModelApiParityBddTest {
         });
     }
 
-    @Test("Given a model declaring parentStore with a self-referential parent_id and invalid parentStore declarations; when records are created, moved and unlinked; then parent_path is added and maintained, hierarchy domains agree, and invalid declarations fail before publication")
+    @Test("Given a model declaring parentStore with a self-referential parent_id, a model declaring parentStore with an explicit _parent_name field, and invalid or extension-changing parentStore and _parent_name declarations; when records are created, moved and unlinked on Memory and JDBC stores; then parent_name defaults to parent_id or uses the declared field, parent_path is added and maintained for that hierarchy, hierarchy domains agree across stores, and invalid or extension-changing declarations fail before publication")
     public void decl006ParentStoreMaintainsParentPath() throws Exception {
         modules.install("model_api_parity");
         jodoo.core.meta.Model node = mgr.current().model("parity.node");
         isTrue(node.parentStore);
+        eq(node.parentName, "parent_id");
         FieldDef path = node.fields.get("parent_path");
         notNull(path);
         eq(path.type, FieldType.CHAR);
         isTrue(path.readonly);
         isFalse(path.copy);
+
+        jodoo.core.meta.Model tree = mgr.current().model("parity.tree");
+        isTrue(tree.parentStore);
+        eq(tree.parentName, "parent_node_id");
+        FieldDef treePath = tree.fields.get("parent_path");
+        notNull(treePath);
+        eq(treePath.type, FieldType.CHAR);
+        isTrue(treePath.readonly);
+        isFalse(treePath.copy);
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> models = (Map<String, Object>) ModelIntrospector.models(mgr).get("models");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> treeEntry = (Map<String, Object>) models.get("parity.tree");
+        eq(treeEntry.get("parent_store"), true);
+        eq(treeEntry.get("parent_name"), "parent_node_id");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> nodeEntry = (Map<String, Object>) models.get("parity.node");
+        eq(nodeEntry.get("parent_store"), true);
+        eq(nodeEntry.get("parent_name"), "parent_id");
+        eq(ModelApiSchema.schema(mgr.current(), "parity.tree").get("parent_name"), "parent_node_id");
+        eq(ModelApiSchema.schema(mgr.current(), "parity.node").get("parent_name"), "parent_id");
 
         Env env = env();
         int root = env.create("parity.node", map("name", "root"));
@@ -383,17 +406,96 @@ public class DeveloperModelApiParityBddTest {
         eq(env.read("parity.node", g2, "parent_path"), g2 + "/");
         eq(env.read("parity.node", r2, "parent_path"), r2 + "/");
 
+        int tRoot = env.create("parity.tree", map("name", "tRoot"));
+        int tChild = env.create("parity.tree", map("name", "tChild", "parent_node_id", tRoot));
+        int tGrand = env.create("parity.tree", map("name", "tGrand", "parent_node_id", tChild));
+        eq(env.read("parity.tree", tRoot, "parent_path"), tRoot + "/");
+        eq(env.read("parity.tree", tChild, "parent_path"), tRoot + "/" + tChild + "/");
+        eq(env.read("parity.tree", tGrand, "parent_path"),
+                tRoot + "/" + tChild + "/" + tGrand + "/");
+        eq(env.search("parity.tree", List.of(List.of("parent_node_id", "child_of", tRoot))),
+                List.of(tRoot, tChild, tGrand));
+        eq(env.search("parity.tree", List.of(List.of("parent_node_id", "parent_of", tGrand))),
+                List.of(tRoot, tChild, tGrand));
+        env.write("parity.tree", List.of(tChild), map("parent_node_id", null));
+        eq(env.read("parity.tree", tChild, "parent_path"), tChild + "/");
+        eq(env.read("parity.tree", tGrand, "parent_path"), tChild + "/" + tGrand + "/");
+        Throwable treeCycle = throwsOf(IllegalArgumentException.class,
+                () -> env.write("parity.tree", List.of(tChild), map("parent_node_id", tGrand)));
+        isTrue(String.valueOf(treeCycle.getMessage()).contains("cyclic parent hierarchy"),
+                treeCycle.getMessage());
+        eq(env.read("parity.tree", tGrand, "parent_path"), tChild + "/" + tGrand + "/");
+        env.unlink("parity.tree", List.of(tChild));
+        isNull(env.read("parity.tree", tGrand, "parent_node_id"));
+        eq(env.read("parity.tree", tGrand, "parent_path"), tGrand + "/");
+
+        withJdbc("parity-decl006", jdbc -> {
+            int jr = jdbc.create("parity.tree", map("name", "jr"));
+            int jc = jdbc.create("parity.tree", map("name", "jc", "parent_node_id", jr));
+            int jg = jdbc.create("parity.tree", map("name", "jg", "parent_node_id", jc));
+            eq(jdbc.read("parity.tree", jr, "parent_path"), jr + "/");
+            eq(jdbc.read("parity.tree", jg, "parent_path"), jr + "/" + jc + "/" + jg + "/");
+            eq(jdbc.search("parity.tree", List.of(List.of("parent_node_id", "child_of", jr))),
+                    List.of(jr, jc, jg));
+            eq(jdbc.search("parity.tree", List.of(List.of("parent_node_id", "parent_of", jg))),
+                    List.of(jr, jc, jg));
+            jdbc.write("parity.tree", List.of(jc), map("parent_node_id", null));
+            eq(jdbc.read("parity.tree", jc, "parent_path"), jc + "/");
+            eq(jdbc.read("parity.tree", jg, "parent_path"), jc + "/" + jg + "/");
+            jdbc.unlink("parity.tree", List.of(jc));
+            isNull(jdbc.read("parity.tree", jg, "parent_node_id"));
+            eq(jdbc.read("parity.tree", jg, "parent_path"), jg + "/");
+        });
+
         assertActivationFails(
                 ModelClassCompiler.compile("model_api_check", List.of(MissingParentIdModel.class)).get(0),
                 "parentStore requires a stored self-referential parent_id many2one");
         assertActivationFails(
                 ModelClassCompiler.compile("model_api_check", List.of(BadParentPathModel.class)).get(0),
                 "parentStore requires a stored char parent_path");
+        assertActivationFails(
+                ModelClassCompiler.compile("model_api_check",
+                        List.of(MissingCustomParentFieldModel.class)).get(0),
+                "parentStore requires a stored self-referential parent_missing many2one");
+        assertCompileFails(InvalidParentNameModel.class, "invalid _parent_name");
+        assertCompileFails(ExtensionParentNameModel.class,
+                "extension must not declare or change _parent_name");
+
+        ModelDef baseCustom = ModelDef.define("decl", "parity.decl_parent")
+                .parentStore(true).parentName("parent_node_id")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .field(FieldDef.of("parent_node_id", FieldType.MANY2ONE)
+                        .comodel("parity.decl_parent").build())
+                .build();
+        ModelDef extChanged = ModelDef.extendFor("decl2", "parity.decl_parent")
+                .parentName("parent_id").build();
+        Throwable conflict = throwsOf(IllegalArgumentException.class,
+                () -> new RegistryManager(List.of(baseCustom, extChanged)));
+        isTrue(String.valueOf(conflict.getMessage()).contains("conflicting parent_name"),
+                conflict.getMessage());
+
+        ModelDef customDef = ModelDef.define("check", "parity.codec_parent")
+                .parentStore(true).parentName("parent_node_id")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .build();
+        ModelDef decoded = DeclarativeModelDefCodec.decode(
+                DeclarativeModelDefCodec.encode(List.of(customDef))).get(0);
+        eq(decoded.parentName, "parent_node_id");
+        isTrue(decoded.parentNameDeclared);
+        isTrue(decoded.parentStore);
+        ModelDef defaultDef = ModelDef.define("check", "parity.codec_default")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .build();
+        ModelDef decodedDefault = DeclarativeModelDefCodec.decode(
+                DeclarativeModelDefCodec.encode(List.of(defaultDef))).get(0);
+        eq(decodedDefault.parentName, "parent_id");
+        isFalse(decodedDefault.parentNameDeclared);
 
         ModelDef legacyDef = ModelClassCompiler.compile("model_api_check",
                 List.of(LegacyParentModel.class)).get(0);
         RegistryManager legacyMgr = RegistryPresets.withResModels(List.of(legacyDef));
         isFalse(legacyMgr.current().model("parity.legacy_parent").parentStore);
+        eq(legacyMgr.current().model("parity.legacy_parent").parentName, "parent_id");
         Env legacyEnv = Env.bootstrap(legacyMgr.current(), new MemoryStore());
         int lr = legacyEnv.create("parity.legacy_parent", map("name", "lr"));
         int lc = legacyEnv.create("parity.legacy_parent", map("name", "lc", "parent_id", lr));
@@ -2794,6 +2896,24 @@ public class DeveloperModelApiParityBddTest {
         public static final Field<String> name = fields.Char();
         public static final Field<Integer> parent_id = fields.Many2one(BadParentPathModel.class);
         public static final Field<Integer> parent_path = fields.Integer();
+    }
+
+    public static class MissingCustomParentFieldModel extends Record<MissingCustomParentFieldModel> {
+    public static final String _name = "parity.bad_parent_custom";
+    public static final boolean _parent_store = true;
+    public static final String _parent_name = "parent_missing";
+        public static final Field<String> name = fields.Char();
+    }
+
+    public static class InvalidParentNameModel extends Record<InvalidParentNameModel> {
+    public static final String _name = "parity.bad_parent_name";
+    public static final String _parent_name = "Bad-Name";
+        public static final Field<String> name = fields.Char();
+    }
+
+    public static class ExtensionParentNameModel extends Record<ExtensionParentNameModel> {
+    public static final String _inherit = "parity.node";
+    public static final String _parent_name = "parent_id";
     }
 
     public static class LegacyParentModel extends Record<LegacyParentModel> {

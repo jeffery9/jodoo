@@ -26,6 +26,7 @@ public final class Model {
     public String description;                                        // Odoo _description
     public String order;                                              // Odoo _order default ordering
     public boolean parentStore;                                       // Odoo _parent_store
+    public String parentName = "parent_id";                           // Odoo _parent_name
     public boolean logAccess;                                         // Odoo _log_access metadata
     public final List<SqlConstraintDef> sqlConstraints = new ArrayList<>();
     public final List<String> kwargsMethods = new ArrayList<>();

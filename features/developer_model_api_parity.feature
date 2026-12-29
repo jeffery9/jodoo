@@ -23,9 +23,9 @@ Feature: Typed Java developer model API Odoo ORM parity
     Then default order applies with deterministic id tie-breaks, explicit order overrides it, and invalid order fails activation
 
   Scenario: JDM-PARITY-DECL-006 parentStore validates and maintains parent_path
-    Given a model declaring parentStore with a self-referential parent_id and invalid parentStore declarations
-    When records are created, moved and unlinked
-    Then parent_path is added and maintained, hierarchy domains agree, and invalid declarations fail before publication
+    Given a model declaring parentStore with a self-referential parent_id, a model declaring parentStore with an explicit _parent_name field, and invalid or extension-changing parentStore and _parent_name declarations
+    When records are created, moved and unlinked on Memory and JDBC stores
+    Then parent_name defaults to parent_id or uses the declared field, parent_path is added and maintained for that hierarchy, hierarchy domains agree across stores, and invalid or extension-changing declarations fail before publication
 
   Scenario: JDM-PARITY-DECL-007 description is exposed as model metadata
     Given a model declaring a description

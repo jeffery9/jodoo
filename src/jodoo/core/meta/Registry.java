@@ -93,6 +93,7 @@ public final class Registry {
         String description;
         String order;
         boolean parentStore;
+        String parentName;
         boolean logAccess;
         final List<SqlConstraintDef> sqlConstraints = new ArrayList<>();
         final List<String> kwargsMethods = new ArrayList<>();
@@ -239,11 +240,14 @@ public final class Registry {
         Map<String, String> recNames = new HashMap<>();
         Map<String, String> orders = new HashMap<>();
         Map<String, String> descriptions = new HashMap<>();
+        Map<String, String> parentNames = new HashMap<>();
         for (ModelDef d : defs) {
             String target = d.target();
             mergeDeclared(target, "recName", recNames, d.recName);
             mergeDeclared(target, "order", orders, d.order);
             mergeDeclared(target, "description", descriptions, d.description);
+            if (d.parentNameDeclared)
+                mergeDeclared(target, "parent_name", parentNames, d.parentName);
         }
     }
 
@@ -296,6 +300,7 @@ public final class Registry {
         e.description = d.description;
         e.order = d.order;
         e.parentStore |= d.parentStore;
+        if (d.parentNameDeclared) e.parentName = d.parentName;
         e.logAccess |= d.logAccess;
         e.sqlConstraints.addAll(d.sqlConstraints);
         e.kwargsMethods.addAll(d.kwargsMethods);
@@ -409,7 +414,13 @@ public final class Registry {
         acc.transientMaxCount = Math.max(acc.transientMaxCount, part.transientMaxCount);
         if (part.description != null) acc.description = part.description;
         if (part.order != null) acc.order = part.order;
-        acc.parentStore |= part.parentStore;
+        if (part.parentStore) acc.parentStore = true;
+        if (part.parentName != null) {
+            if (acc.parentName == null) acc.parentName = part.parentName;
+            else if (!acc.parentName.equals(part.parentName))
+                throw new IllegalArgumentException("conflicting parent_name on " + acc.target
+                        + ": " + acc.parentName + " vs " + part.parentName);
+        }
         acc.logAccess |= part.logAccess;
         for (SqlConstraintDef c : part.sqlConstraints) {
             SqlConstraintDef prev = acc.sqlConstraints.stream()
@@ -433,6 +444,7 @@ public final class Registry {
         checkSingleton(target, "recName", acc.recName, part.recName);
         checkSingleton(target, "order", acc.order, part.order);
         checkSingleton(target, "description", acc.description, part.description);
+        checkSingleton(target, "parent_name", acc.parentName, part.parentName);
     }
 
     private static void checkSingleton(String target, String attr, String existing, String incoming) {
@@ -457,6 +469,7 @@ public final class Registry {
         if (e.description != null) m.description = e.description;
         if (e.order != null) m.order = e.order;
         m.parentStore |= e.parentStore;
+        if (e.parentName != null) m.parentName = e.parentName;
         m.logAccess |= e.logAccess;
         for (SqlConstraintDef c : e.sqlConstraints) {
             SqlConstraintDef prev = m.sqlConstraints.stream()
@@ -565,11 +578,14 @@ public final class Registry {
         for (Model m : models.values()) {
             if (affected != null && !affected.contains(m.name)) continue;
             if (!m.parentStore || m.abstractModel) continue;
-            FieldDef parentId = m.fields.get("parent_id");
+            if (m.parentName == null || !m.parentName.matches("[a-z_][a-z0-9_]*"))
+                throw new IllegalArgumentException("invalid parent_name on " + m.name
+                        + ": " + m.parentName);
+            FieldDef parentId = m.fields.get(m.parentName);
             if (parentId == null || parentId.type != FieldType.MANY2ONE
                     || !m.name.equals(parentId.comodel) || !parentId.store)
                 throw new IllegalArgumentException("parentStore requires a stored self-referential "
-                        + "parent_id many2one on " + m.name);
+                        + m.parentName + " many2one on " + m.name);
             FieldDef path = m.fields.get("parent_path");
             if (path == null) {
                 m.fields.put("parent_path", FieldDef.of("parent_path", FieldType.CHAR)

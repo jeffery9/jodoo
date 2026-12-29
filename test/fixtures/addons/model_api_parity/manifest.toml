@@ -17,6 +17,7 @@ model_classes = [
   "jodoo.addons.model_api_parity.models.ParityLine",
   "jodoo.addons.model_api_parity.models.ParityItem",
   "jodoo.addons.model_api_parity.models.ParityNode",
+  "jodoo.addons.model_api_parity.models.ParityCustomParent",
   "jodoo.addons.model_api_parity.models.ParityCategory",
   "jodoo.addons.model_api_parity.models.ParityHolder",
   "jodoo.addons.model_api_parity.models.ParityLead",
