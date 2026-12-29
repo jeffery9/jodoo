@@ -37,6 +37,13 @@ public final class HandoffAgentService {
             "done", "error", "timeout", "max_iterations", "rejected");
     static final String NOT_PERMITTED = "handoff page operation is not permitted";
     private static final String UNDELIVERED = "handoff page delivery failed: undelivered";
+    private static final String RECIPIENT_OVERRIDE_BLOCKED =
+            "agent recipient override is not permitted";
+    private static final List<String> FORBIDDEN_RECIPIENT_FIELDS = List.of(
+            "recipient", "recipients", "operator_user_id", "operator_identity_id",
+            "user_id", "partner_id", "email", "phone", "address", "to",
+            "conversation", "conversation_id", "openid", "external_address",
+            "target_address", "subject");
 
     record AgentContext(int sessionId, int sessionUid, int sessionRunId,
                         int sessionObjectiveId, String sessionRole, int verifiedHumanUid,
@@ -219,9 +226,13 @@ public final class HandoffAgentService {
         Objects.requireNonNull(env, "env");
         Map<String, Object> a = args == null ? Map.of() : args;
         Instant ts = now == null ? Instant.now() : now;
-        if (a.containsKey("recipient") || a.containsKey("operator_user_id")
-                || a.containsKey("operator_identity_id"))
+        List<String> blockedFields = new ArrayList<>();
+        for (String field : FORBIDDEN_RECIPIENT_FIELDS)
+            if (a.containsKey(field)) blockedFields.add(field);
+        if (!blockedFields.isEmpty()) {
+            auditBlockedRecipient(env, intArg(a, "page_id"), blockedFields, ts);
             throw new IllegalArgumentException(NOT_PERMITTED);
+        }
         AgentContext ctx = resolveContext(env, a, TOOL_DELIVER);
         String idempotencyKey = requireIdempotencyKey(env, a);
         int pageId = requirePageId(a);
@@ -235,6 +246,33 @@ public final class HandoffAgentService {
         Map<String, Object> after = HandoffPageService.loadPage(root, pageId);
         return responseFor(pageId, str(after.get("state")), intOf(after.get("version")),
                 "delivered", str(descriptor.get("delivery_ref")));
+    }
+
+    /**
+     * Audits an agent attempt to select or override a delivery recipient,
+     * operator, conversation or external address (JAH-DELIV-001). Only the
+     * blocked field keys are recorded, never their values.
+     */
+    private static void auditBlockedRecipient(Env env, int pageId, List<String> fields,
+                                              Instant now) {
+        if (pageId <= 0) return;
+        try {
+            Env root = env.sudo();
+            if (root.reg.model(AiHandoffDefs.PAGE) == null
+                    || root.reg.model(AiHandoffDefs.AUDIT) == null
+                    || !root.recordExists(AiHandoffDefs.PAGE, pageId)) return;
+            Map<String, Object> row = HandoffPageService.loadPage(root, pageId);
+            List<String> sorted = new ArrayList<>(fields);
+            sorted.sort(String::compareTo);
+            Map<String, Object> extra = HandoffPageService.auditExtra(row, Map.of(
+                    "operation", "deliver", "blocked_fields", List.copyOf(sorted)));
+            HandoffPageService.appendAudit(root, pageId,
+                    HandoffPageService.intOf(row.get("version")), "delivery.blocked",
+                    "denied", env.uid, HandoffPageService.intOf(row.get("operator_user_id")),
+                    null, null, RECIPIENT_OVERRIDE_BLOCKED, extra, now);
+        } catch (Exception ignored) {
+            // Blocked-delivery auditing must not mask the refusal.
+        }
     }
 
     /** Replaces a delivered page with a new page instance and re-delivers it to the bound operator. */
