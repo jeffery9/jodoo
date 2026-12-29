@@ -1,5 +1,9 @@
 # jodoo
 
+> **Write and run Odoo-style models in pure Java — faster, agent-ready.**
+
+The performance clause refers to the measured one-off microbenchmark and fair-DB Odoo 19 comparison under their disclosed conditions ([docs/CONCURRENCY-AND-SCALING.md](./docs/CONCURRENCY-AND-SCALING.md), [docs/BENCHMARK.md](./docs/BENCHMARK.md)); `agent-ready` refers to the opt-in built-in agent runtime (`ai.enabled=false` by default) and the first-class agent user direction in [docs/ROADMAP.md](./docs/ROADMAP.md) §0, not default-on autonomous agents.
+
 **A pure JDK 17, zero-dependency dynamic Odoo core prototype**: no generated model Java classes, no Python execution. It runs Odoo-style core semantics on the JVM using "metadata + ordered function-layer chains + generation-immutable `Registry`".
 
 Fundamental difference from Odoo: Odoo synthesizes a Python `class` via `MetaModel.type()` during registry loading (method resolution relies on MRO and `super()`); jodoo composes each module's declarative contribution `ModelDef` into an immutable `Model` metadata object, stores records in a generic `(model, id) → Map<String, Object>` map in `Store`, and organizes methods as `Method` first-class function layers with `Call.invokeSuper`. See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md).

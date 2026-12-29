@@ -1,6 +1,6 @@
 # jodoo Marketing Material Plan
 
-**Scope**: planning only. Primary reader of the materials is an enterprise architect / CTO. This document also serves as the shared foundation for Forward Deployed Engineer (FDE) work in customer PoCs and technical evaluations: §7 defines what an FDE inherits, the on-site run path, and the gaps to close before deployment. It defines the message house, the material inventory, the evidence ledger, the release sequence, and the gates. It contains no marketing copy.
+**Scope**: planning only. Primary reader of the materials is an enterprise architect / CTO. This document also serves as the shared foundation for Forward Deployed Engineer (FDE) work in customer PoCs and technical evaluations: §7 defines what an FDE inherits, the on-site run path, and the gaps to close before deployment. It defines the message house, the material inventory, the evidence ledger, the release sequence, and the gates. Its message house is organized around the approved slogan in §3, and contains no marketing asset copy beyond that slogan and its approved alternate.
 
 **Authority**: `AGENTS.md` (positioning, invariants, boundaries), `docs/README.md` §5 (authoring conventions), and the source tree are the only authorities for technical claims. Paths below are relative to the repository root `jodoo/`. Terminology follows the glossary in `AGENTS.md` and `docs/ARCHITECTURE.md` §0 (`ModelDef`, `Model`, `Registry`, `Env`, `Layer`, `Method`, `Call`, `Store`). An item in `docs/ROADMAP.md` marked Open or Partially addressed is a recommendation, never a capability.
 
@@ -8,10 +8,10 @@
 
 ## 1. SCQA framing
 
-- **Situation**: business platforms are moving toward agent-driven callers, but the dominant ERP core synthesizes model classes through a Python metaclass and interprets expressions at runtime. jodoo runs Odoo-style semantics on a pure JDK 17 runtime with zero third-party dependencies, composing declarative `ModelDef` contributions into generation-immutable `Registry` objects (`README.md` §1, `AGENTS.md` §1, `docs/ROADMAP.md` §0 line 17).
-- **Complication**: an architect cannot evaluate this from a feature list alone. The differentiator is structural — a machine-readable schema, ordered function layers, `Env`-owned transactions, identity-scoped ACL — while the product is a prototype with explicitly documented semantic boundaries and opt-in subsystems (`AGENTS.md` §5). Overstating maturity destroys credibility with this audience faster than understating features.
+- **Situation**: business platforms are moving toward agent-driven callers, while the dominant ERP core synthesizes model classes through a Python metaclass and interprets expressions at runtime. The approved positioning line — `Write and run Odoo-style models in pure Java — faster, agent-ready.` — states the alternative in three testable clauses: pure-Java Odoo-style model execution, measured speed, and readiness for agent callers. jodoo composes declarative `ModelDef` contributions into generation-immutable `Registry` objects on a pure JDK 17 runtime with zero third-party dependencies (`README.md` §1, `AGENTS.md` §1, `docs/ROADMAP.md` §0 line 17).
+- **Complication**: an architect cannot evaluate this from a feature list alone. The differentiator is structural — a machine-readable schema, ordered function layers, `Env`-owned transactions, identity-scoped ACL — while the product is a prototype with explicitly documented semantic boundaries and opt-in subsystems (`AGENTS.md` §5). Each slogan clause carries a condition: `pure Java` is not a Python translator, `faster` holds only under disclosed benchmark conditions, and `agent-ready` is an opt-in runtime plus a roadmap direction. Overstating maturity destroys credibility with this audience faster than understating features.
 - **Question**: which verifiable facts answer "can I depend on this, where does it stop, and what does it cost to adopt?"
-- **Answer**: lead with the business outcome the customer can name and the product's seat on the client business value stream, then weigh it against the first-priority evidence quartet — parallel and concurrent execution, the built-in agent runtime, horizontal cross-node scale, and extreme performance as the AI-era argument — each backed by its evidence chain and its boundary in the same breath. Publish benchmark fairness conditions next to every multiple, and keep the AI-era *vision* labelled as direction while the agent and concurrency *mechanisms* are presented as implemented, opt-in code (`docs/ROADMAP.md` §0 lines 21–28, `AGENTS.md` §5 line 181).
+- **Answer**: lead with the business outcome the customer can name and the product's seat on the client business value stream, then resolve each slogan clause against the first-priority evidence quartet — parallel and concurrent execution, the built-in agent runtime, horizontal cross-node scale, and extreme performance as the AI-era argument — each backed by its evidence chain and its boundary in the same breath. Publish benchmark fairness conditions next to every multiple, and keep the AI-era *vision* labelled as direction while the agent and concurrency *mechanisms* are presented as implemented, opt-in code (`docs/ROADMAP.md` §0 lines 21–28, `AGENTS.md` §5 line 181).
 
 **Narrative spine**: the client's business value stream is the headline — business change -> rule and model -> run and integrate -> verified outcome -> feedback. jodoo's value proposition is its seat on that stream: compress the distance, risk and cost between a changing business rule and a verified operational outcome, with **human users and first-class agent users** inside one identity, permission, durable session and transaction boundary; outside agents participate only by sending messages that jodoo routes to the appropriate internal agent user, never by directly operating jodoo tools. The product capability supply chain (capability definition -> generation publish -> callers -> business return) is the verifiable evidence layer behind that proposition, not the headline. P1 remains the priority order for assembling that evidence, not the order in which the story is told. Mechanisms are checkable detail behind an outcome, never the opening gesture.
 
@@ -31,7 +31,8 @@
 | Density | High on architecture and evidence, low on superlatives; BLUF executive summary then layered detail |
 | Emotional saturation | 5% for technical briefs, 40% for the pitch/positioning note |
 | Visual language | Component hierarchies, layered architecture and deployment topology in plain ASCII (no Mermaid) |
-| Forbidden | Roadmap items as shipped features, unqualified performance multiples, "production-ready", "drop-in Odoo replacement", "AI-native" without the roadmap qualifier, "distributed transactions", "agent enabled by default", mechanism names as headlines, technology-showcase openings, the buyer evaluation journey presented as the value stream, the internal technical pipeline presented as the headline |
+| Slogan contract | `Write and run Odoo-style models in pure Java — faster, agent-ready.` organizes §3–§4; each of its three clauses must travel with its evidence row and its boundary qualifier |
+| Forbidden | Roadmap items as shipped features, unqualified performance multiples, "production-ready", "drop-in Odoo replacement", "AI-native" without the roadmap qualifier, "distributed transactions", "agent enabled by default", mechanism names as headlines, technology-showcase openings, the buyer evaluation journey presented as the value stream, the internal technical pipeline presented as the headline, any slogan clause without its §3 qualifier |
 
 **Terminology**: follows `docs/LAYER-MODEL-MEMO.md`, the single layer contract. One host Node (physical) runs many VMs; one VM runs many JVM processes; one JVM runs many database ENVs. ENV — the `DatabaseManager.Holder` per database — is the basic unit of distribution and horizontal scaling; `jodoo.core.orm.Env` is the transaction/request context inside it. `registry.nodeId` identifies a JVM-level sync node, not a host Node. "Cross-node" therefore means across ENVs/nodes, whether on virtual machines or physical hosts, including several JVMs on one host (`docs/REGISTRY-SYNC.md:98-109`). Convergence is `RegistrySync` over one shared `Store` with optional `pg_notify`; `RegistryJournal.publish` is serialized per JVM and cross-process atomicity is bounded by the `Store` backend (`AGENTS.md` §5 line 175).
 
@@ -41,7 +42,17 @@ Feature-to-benefit mapping is mandatory for every asset: each technical claim mu
 
 ## 3. Message house
 
-**Core statement (headline)**: shorten the path from a changing business rule to a verified operational outcome — a pure JDK 17 substrate whose schema stays readable at runtime, whose human and first-class agent users share one `Env`, ACL and durable session boundary, and whose claims can be re-run rather than taken on trust (`README.md` §1, `docs/ROADMAP.md` §0 lines 21–28).
+**Primary slogan (organizing line)**: `Write and run Odoo-style models in pure Java — faster, agent-ready.`
+
+| Slogan clause | What it asserts | Evidence | Boundary to state with it |
+| :--- | :--- | :--- | :--- |
+| Write and run Odoo-style models in pure Java | Declarative `ModelDef` contributions compose into generation-immutable `Registry` objects; no generated model classes, no Python interpreter, no per-model DDL | `README.md` §1, `docs/ARCHITECTURE.md` §1–§2, `src/jodoo/core/meta/Registry.java` | Odoo-style semantic compatibility, not a Python translator and not Odoo itself on the JVM; `ModelDef` / `Env` / layer terminology per §2 |
+| faster | One-off microbenchmark and fair-DB Odoo 19 comparison | §4 benchmark rows, `docs/BENCHMARK.md`, `docs/CONCURRENCY-AND-SCALING.md` §4/§6 | Never quote a multiple without `synchronous_commit` settings, environment and the 2.28–3.67x equal-durable-commit range; HTTP transport ceiling; not a production commitment |
+| agent-ready | Built-in opt-in agent runtime inside the same `Env`/ACL boundary, plus first-class agent user direction | §4 agent rows, `src/jodoo/core/agent/`, `features/agent_runtime.feature`, `docs/ROADMAP.md` §0 | `ai.enabled=false` by default; R46–R49 are Open roadmap direction, never default-on autonomous agents |
+
+**Alternate approved positioning line**: `Odoo-style core, pure Java — measurably faster, agent-ready.` — `core` matches `README.md` §1 ("dynamic Odoo core") and avoids narrowing scope to ERP; use where the audience is architectural rather than developer-facing. Both replace `'write run odoo in java, faster and ai first'` without changing its three claims, and resolve their wording through the table above.
+
+**Core statement (business headline)**: shorten the path from a changing business rule to a verified operational outcome — a pure JDK 17 substrate whose schema stays readable at runtime, whose human and first-class agent users share one `Env`, ACL and durable session boundary, and whose claims can be re-run rather than taken on trust (`README.md` §1, `docs/ROADMAP.md` §0 lines 21–28). The slogan is the technical expression of that outcome; the client business value stream stays the headline (§1).
 
 The table below is the **evidence layer** of the product capability supply chain that backs the value proposition at each business value stream station, not the headline. P1 marks which evidence is assembled first; the six AI-era *pillars* remain a positioning direction, not a shipped guarantee, while the concurrency, agent and cross-node *mechanisms* are implemented and opt-in (`AGENTS.md` §5 line 181).
 
@@ -63,6 +74,8 @@ The table below is the **evidence layer** of the product capability supply chain
 ## 4. Fact ledger and provenance
 
 Every published number or capability claim resolves to a row here. If the row is unresolved, the claim does not ship.
+
+**Slogan resolution**: `Write and run Odoo-style models in pure Java` resolves to the pure-JDK 17 / no-generated-classes and runtime-determinism rows; `faster` resolves to the fair-DB benchmark and one-off microbenchmark rows; `agent-ready` resolves to the opt-in agent runtime and AI-era pillar rows. No slogan clause introduces a claim absent from this table.
 
 | Claim | Source | Status |
 | :--- | :--- | :--- |
@@ -94,7 +107,8 @@ The material groups support one client business value stream; each asset must na
 ```
 CLIENT VALUE STREAM   business change -> rule & model -> run & integrate -> verified outcome -> feedback
                                         [ jodoo's seat: compress distance, risk, cost ]
-CAPABILITY SUPPLY     definition -> generation publish -> callers (human / program / agent) -> business return
+CAPABILITY SUPPLY     write & run Odoo-style models (pure Java) -> generation publish
+                      -> faster execution -> agent-ready callers -> business return
                       [ P1 evidence: performance, agent, cross-node, benchmark ]
 ```
 
@@ -222,6 +236,8 @@ Step 2 is where the customer is won: name the outcome first, then show observabl
 
 ## 8. Red-team objections
 
+The first three technical objections map one-to-one to the slogan clauses: "Is it Odoo-compatible?" to `pure Java`, "10x is a benchmark trick." to `faster`, and "AI-agent support is vapour." to `agent-ready`.
+
 | Objection | Required response in the materials |
 | :--- | :--- |
 | "This is a prototype, not a platform." | State the prototype framing from `README.md` §1, then show the verification scale (51 specifications, baseline PASS, 14 mechanism documents). Do not argue production readiness. |
@@ -249,6 +265,7 @@ An asset ships only if all checks pass:
 8. **FDE readiness**: the assets an FDE needs for §7.2 steps 0–4 exist, opt-in flags are shown, and the §7.3 gaps are closed or explicitly accepted before an on-site evaluation.
 9. **P1 coverage**: every P1 theme (parallel/concurrent execution, built-in agent, cross-node scale, extreme performance / AI-era) has a verified mechanism, at least one evidence path, and its boundary in the asset; P1 assets are complete before P2 assets in the same phase.
 10. **Value stream primacy**: the asset states its station on the client business value stream, the product's value proposition at that station and one customer-nameable outcome before any mechanism; capability supply chain and P1 facts appear only as checkable evidence behind that outcome; the buyer evaluation journey and the internal technical pipeline are never presented as the value stream; layer claims follow `docs/LAYER-MODEL-MEMO.md`.
+11. **Slogan integrity**: every use of `Write and run Odoo-style models in pure Java — faster, agent-ready.` (or its alternate line) carries the §3 clause qualifiers: pure Java is not a Python translator, `faster` ships with benchmark conditions, and `agent-ready` is opt-in plus roadmap direction.
 
 ---
 
