@@ -447,9 +447,22 @@ public final class AgentSessionService {
      */
     public Map<String, Object> handoff(Env env, int sessionId, String decision, String content)
             throws Exception {
+        return handoffWith(env, sessionId, decision, content, system(env));
+    }
+
+    /**
+     * Same as {@link #handoff} but writes through the caller's shared transaction view so the
+     * decision and its transcript entry commit or roll back with the caller's work.
+     */
+    public Map<String, Object> handoffInTransaction(Env env, int sessionId, String decision,
+                                                    String content) throws Exception {
+        return handoffWith(env, sessionId, decision, content, env.sudo());
+    }
+
+    private Map<String, Object> handoffWith(Env env, int sessionId, String decision,
+                                            String content, Env sys) throws Exception {
         if (decision == null || !Set.of("approve", "revise", "reject", "migrate").contains(decision))
             throw new IllegalArgumentException("unknown handoff decision: " + decision);
-        Env sys = system(env);
         Session s = get(sys, sessionId);
         if (s == null) throw new IllegalArgumentException("unknown agent session #" + sessionId);
         if (env.uid != Env.SUPERUSER_ID && env.uid != s.uid())
@@ -505,6 +518,33 @@ public final class AgentSessionService {
         sys.write(AgentDefs.SESSION, List.of(sessionId), vals);
         syncRun(sys, sessionId, "running", s.output(), null);
         return inspect(env, sessionId);
+    }
+
+    /** Appends a human transcript message inside the caller's shared transaction view. */
+    public int appendHumanMessage(Env env, int sessionId, String content) throws Exception {
+        Env sys = env.sudo();
+        Session s = get(sys, sessionId);
+        if (s == null) throw new IllegalArgumentException("unknown agent session #" + sessionId);
+        int seq = nextSequence(sys, sessionId);
+        append(sys, sessionId, s.runId(), "human", content, null, null, seq);
+        return seq;
+    }
+
+    /** Resumes a checkpoint-paused session after a recorded non-approval handoff result. */
+    public void resumeFromHandoff(Env env, int sessionId, String reason) throws Exception {
+        Env sys = env.sudo();
+        Session s = get(sys, sessionId);
+        if (s == null) throw new IllegalArgumentException("unknown agent session #" + sessionId);
+        if (TERMINAL.contains(s.state()))
+            throw new IllegalArgumentException("agent session is terminated");
+        Map<String, Object> vals = new LinkedHashMap<>();
+        vals.put("state", "running");
+        vals.put("error", null);
+        vals.put("resume_count", s.resumeCount() + 1);
+        vals.put("lease_owner", null);
+        vals.put("lease_until", 0);
+        sys.write(AgentDefs.SESSION, List.of(sessionId), vals);
+        syncRun(sys, sessionId, "running", s.output(), null);
     }
 
     /** Reads a session and its append-only transcript through the caller's Env. */

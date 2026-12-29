@@ -173,6 +173,7 @@ public final class HandoffDeliveryService {
                 operatorUid, channel, effectiveModes.get(0), null,
                 HandoffPageService.auditExtra(page,
                         Map.of("delivery_id", deliveryId, "modes", effectiveModes)), ts);
+        HandoffResultOutboxService.pauseOwningExecution(root, page, pageId, ts);
         return descriptor;
     }
 

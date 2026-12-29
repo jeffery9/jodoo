@@ -22,6 +22,7 @@ public final class AiHandoffDefs {
     public static final String EXCHANGE = "ai.agent.handoff_page.exchange";
     public static final String DELIVERY = "ai.agent.handoff_page.delivery";
     public static final String IDEMPOTENCY = "ai.agent.handoff_page.idempotency";
+    public static final String OUTBOX = "ai.agent.handoff_page.outbox";
 
     public static final List<String> STATES = List.of(
             "draft", "published", "completed", "revoked", "expired");
@@ -36,7 +37,7 @@ public final class AiHandoffDefs {
 
     public static List<ModelDef> defs() {
         return List.of(page(), version(), audit(), externalIdentity(), session(), exchange(),
-                delivery(), idempotency());
+                delivery(), idempotency(), outbox());
     }
 
     private static ModelDef page() {
@@ -239,6 +240,37 @@ public final class AiHandoffDefs {
                 .field(FieldDef.of("expires_at", FieldType.DATETIME).required(true).build())
                 .field(FieldDef.of("consumed_at", FieldType.DATETIME).build())
                 .field(FieldDef.of("created_at", FieldType.DATETIME).required(true).build())
+                .build();
+    }
+
+    private static ModelDef outbox() {
+        return ModelDef.define("ai", OUTBOX)
+                .recName("event_key")
+                .sqlConstraint("unique_handoff_outbox_event",
+                        List.of("event_key"),
+                        "handoff page outbox event already exists")
+                .field(FieldDef.of("event_key", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("page_id", FieldType.MANY2ONE)
+                        .comodel(PAGE).required(true).ondelete("cascade").build())
+                .field(FieldDef.of("page_version", FieldType.INTEGER).defaultValue(0).build())
+                .field(FieldDef.of("kind", FieldType.SELECTION)
+                        .selection("result", "termination")
+                        .required(true).defaultValue("result").build())
+                .field(FieldDef.of("state", FieldType.SELECTION)
+                        .selection("pending", "delivered", "dead_letter")
+                        .required(true).defaultValue("pending").build())
+                .field(FieldDef.of("payload_json", FieldType.TEXT).required(true).build())
+                .field(FieldDef.of("owning_session_id", FieldType.INTEGER).defaultValue(0).build())
+                .field(FieldDef.of("owning_run_id", FieldType.INTEGER).defaultValue(0).build())
+                .field(FieldDef.of("owning_objective_id", FieldType.INTEGER).defaultValue(0).build())
+                .field(FieldDef.of("generation", FieldType.INTEGER).defaultValue(0).build())
+                .field(FieldDef.of("attempts", FieldType.INTEGER).defaultValue(0).build())
+                .field(FieldDef.of("max_attempts", FieldType.INTEGER).defaultValue(5).build())
+                .field(FieldDef.of("next_attempt_at", FieldType.DATETIME).build())
+                .field(FieldDef.of("last_error", FieldType.TEXT).build())
+                .field(FieldDef.of("created_at", FieldType.DATETIME).required(true).build())
+                .field(FieldDef.of("updated_at", FieldType.DATETIME).build())
+                .field(FieldDef.of("delivered_at", FieldType.DATETIME).build())
                 .build();
     }
 
