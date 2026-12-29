@@ -101,6 +101,8 @@ public final class Env implements Reader, Principal, CallContext {
         final Map<String, Integer> readOverrideDepth = new HashMap<>();
         /** Computed fields currently running an inverse method (recursive write guard). */
         final Set<String> inverseActive = new HashSet<>();
+        /** Active create/write/unlink effect recorder, or null when recording is off. */
+        WriteRecorder writeRecorder;
 
         State(AccessControl ownerAcl) { this.ownerAcl = ownerAcl; }
 
@@ -302,10 +304,10 @@ public final class Env implements Reader, Principal, CallContext {
         vals.sort(Integer::compareTo);
         Map<String, Object> updated = new LinkedHashMap<>(row);
         updated.put(field, vals);
+        recordWrite(model, "write", List.of(id), Set.of(field));
         put(model, id, updated);
         queueTriggers(model, Set.of(field), List.of(id));
     }
-
     private Map<String, Object> undoSnapshot(Map<String, Object> old) {
         if (old == null || store.immutableRows()) return old;
         return new LinkedHashMap<>(old);
@@ -511,6 +513,52 @@ public final class Env implements Reader, Principal, CallContext {
     public void beginTransaction() { begin(); }
     public void commitTransaction() throws Exception { commit(); }
     public void rollbackTransaction() { rollback(); }
+    /** Validates one create, write or unlink effect before the ORM applies it. */
+    @FunctionalInterface
+    public interface WriteGuard {
+        void check(String model, String operation, Collection<Integer> ids, Set<String> fields);
+    }
+
+    /**
+     * Installs a write guard on the shared transaction state until closed;
+     * closing restores any enclosing guard. Used by callers that must validate
+     * the side effects of invoked business code.
+     */
+    public static final class WriteRecorder implements AutoCloseable {
+        private final State state;
+        private final WriteRecorder previous;
+        private final WriteGuard guard;
+        private boolean closed;
+
+        private WriteRecorder(State state, WriteRecorder previous, WriteGuard guard) {
+            this.state = state;
+            this.previous = previous;
+            this.guard = guard;
+        }
+
+        @Override public void close() {
+            if (closed) return;
+            closed = true;
+            if (state.writeRecorder == this) state.writeRecorder = previous;
+        }
+    }
+
+    /** Starts validating create, write and unlink effects on this transaction state. */
+    public WriteRecorder recordWrites(WriteGuard guard) {
+        if (guard == null) throw new IllegalArgumentException("write guard is required");
+        WriteRecorder recorder = new WriteRecorder(state, state.writeRecorder, guard);
+        state.writeRecorder = recorder;
+        return recorder;
+    }
+
+    private void recordWrite(String model, String operation, Collection<Integer> ids,
+                             Set<String> fields) {
+        WriteRecorder recorder = state.writeRecorder;
+        if (recorder == null || recorder.closed) return;
+        recorder.guard.check(model, operation, ids == null ? List.of() : ids,
+                fields == null ? Set.of() : fields);
+    }
+
     /** True when this Env has an open undo-log transaction that a rollback could discard. */
     public boolean transactionActive() { return state.txDepth > 0; }
 
@@ -961,12 +1009,14 @@ public final class Env implements Reader, Principal, CallContext {
 
     public int create(String model, Map<String, Object> vals) throws Exception {
         checkWritable("create records");
+        Set<String> declared = vals == null ? Set.of() : new LinkedHashSet<>(vals.keySet());
         Model target = requireConcrete(model);
         Map<String, Object> input = withDefaultContext(target, vals);
         checkModel(model, "create");
         checkAuditWritable(model, target, input);
         checkFields(model, localFieldNames(target, input.keySet()), "create");
         if (enforced()) CompanyService.checkCompany(this, model, input, null);
+        recordWrite(model, "create", List.of(), declared);
         begin();
         try {
             Split split = splitDelegated(model, input);
@@ -1047,6 +1097,7 @@ public final class Env implements Reader, Principal, CallContext {
             for (Map.Entry<String, Object> e : localized.entrySet())
                 I18nService.writeField(this, model, id, e.getKey(), e.getValue());
             checkUniqueConstraints(model, target, List.of(id));
+            recordWrite(model, "create", List.of(id), declared);
             commit();
             return id;
         } catch (Exception e) { abort(); throw e; }
@@ -1054,6 +1105,7 @@ public final class Env implements Reader, Principal, CallContext {
 
     public void write(String model, Collection<Integer> ids, Map<String, Object> vals) throws Exception {
         checkWritable("write records");
+        Set<String> declared = vals == null ? Set.of() : new LinkedHashSet<>(vals.keySet());
         Model modelDef = requireConcrete(model);
         if (modelDef.immutable) throw new IllegalArgumentException("records are immutable: " + model);
         checkModel(model, "write");
@@ -1063,6 +1115,7 @@ public final class Env implements Reader, Principal, CallContext {
         begin();
         try {
             List<Integer> target = List.copyOf(ids);
+            recordWrite(model, "write", target, declared);
             Split split = splitDelegated(model, vals);
             Map<String, Object> local = new LinkedHashMap<>(split.local);
             Map<String, Object> localized = new LinkedHashMap<>();
@@ -1085,6 +1138,7 @@ public final class Env implements Reader, Principal, CallContext {
             if (enforced()) for (int id : target)
                 CompanyService.checkCompany(this, model, split.local, id);
             Set<String> changed = new LinkedHashSet<>(localized.keySet());
+            Set<String> mutated = new LinkedHashSet<>(localized.keySet());
             Map<Integer, Map<String, Object>> pending = new LinkedHashMap<>();
             Map<Integer, Map<String, Object>> oldSnapshots = new LinkedHashMap<>();
             state.beginBatch();
@@ -1116,6 +1170,7 @@ public final class Env implements Reader, Principal, CallContext {
                                         Values.idsOf(row.get(f.name)),
                                         Values.idsOf(updated.get(f.name)));
                             changed.add(f.name);
+                            mutated.add(f.name);
                         }
                     }
                 }
@@ -1172,6 +1227,7 @@ public final class Env implements Reader, Principal, CallContext {
                         updated.put(m2o, create(delegate, de.getValue()));
                         put(model, id, updated);
                         changed.add(m2o);
+                        mutated.add(m2o);
                     } else if (pids.size() == 1) {
                         write(delegate, pids, de.getValue());
                     } else {
@@ -1186,8 +1242,10 @@ public final class Env implements Reader, Principal, CallContext {
                     applyCommandField(model, id, cf, ce.getValue());
                 }
                 changed.add(cf.name);
+                mutated.add(cf.name);
             }
             changed.addAll(split.proxyFields);
+            mutated.addAll(split.proxyFields);
             if (changed.isEmpty()) { commit(); return; }
             state.beginBatch();
             try {
@@ -1202,6 +1260,9 @@ public final class Env implements Reader, Principal, CallContext {
             fireBusWrite(model, target, changed);
             flush();
             checkUniqueConstraints(model, modelDef, target);
+            Set<String> recorded = new LinkedHashSet<>(mutated);
+            recorded.retainAll(declared);
+            if (!recorded.isEmpty()) recordWrite(model, "write", target, recorded);
             commit();
         } catch (Exception e) { abort(); throw e; }
     }
@@ -1341,6 +1402,7 @@ public final class Env implements Reader, Principal, CallContext {
         for (int id : ids) if (visited.add(model + "#" + id)) batch.add(id);
         if (batch.isEmpty()) return;
         Model m = requireConcrete(model);
+        recordWrite(model, "unlink", batch, Set.of());
         runUnlinkGuards(model, batch, uninstall);
         Set<Integer> batchSet = new LinkedHashSet<>(batch);
         Map<String, List<Integer>> cascades = new LinkedHashMap<>();
@@ -1371,6 +1433,7 @@ public final class Env implements Reader, Principal, CallContext {
                     case SET_NULL -> {
                         Map<String, Object> updated = new LinkedHashMap<>(row);
                         updated.put(f.inverse, null);
+                        recordWrite(f.comodel, "write", List.of(cid), Set.of(f.inverse));
                         put(f.comodel, cid, updated);
                         queueTriggers(f.comodel, Set.of(f.inverse), List.of(cid));
                     }
@@ -1379,6 +1442,7 @@ public final class Env implements Reader, Principal, CallContext {
                         Object next = inverse == null ? null : defaultForOnDelete(f.comodel, inverse);
                         Map<String, Object> updated = new LinkedHashMap<>(row);
                         updated.put(f.inverse, next);
+                        recordWrite(f.comodel, "write", List.of(cid), Set.of(f.inverse));
                         put(f.comodel, cid, updated);
                         if (parentStore(childModel) && parentField(childModel).equals(f.inverse))
                             recomputeParentSubtree(f.comodel, cid,
@@ -1413,6 +1477,7 @@ public final class Env implements Reader, Principal, CallContext {
                         remaining.removeAll(batchSet);
                         Map<String, Object> updated = new LinkedHashMap<>(row);
                         updated.put(f.name, f.type == FieldType.MANY2ONE ? null : remaining);
+                        recordWrite(owner, "write", List.of(oid), Set.of(f.name));
                         put(owner, oid, updated);
                         if (parentStore(reg.model(owner)) && parentField(reg.model(owner)).equals(f.name))
                             recomputeParentSubtree(owner, oid, "");
@@ -1434,6 +1499,7 @@ public final class Env implements Reader, Principal, CallContext {
                         }
                         Map<String, Object> updated = new LinkedHashMap<>(row);
                         updated.put(f.name, next);
+                        recordWrite(owner, "write", List.of(oid), Set.of(f.name));
                         put(owner, oid, updated);
                         if (parentStore(reg.model(owner)) && parentField(reg.model(owner)).equals(f.name))
                             recomputeParentSubtree(owner, oid,

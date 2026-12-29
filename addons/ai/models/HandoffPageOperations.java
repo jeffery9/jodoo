@@ -12,6 +12,7 @@ import jodoo.core.orm.Query;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -330,8 +331,12 @@ public final class HandoffPageOperations {
             for (String key : named.keySet())
                 if (FORBIDDEN_KWARGS.contains(key))
                     throw deny("handoff page operation is not permitted");
-            return ctx.env.invokeKw(model, requested, method,
-                    args == null ? List.of() : args, named);
+            try (Env.WriteRecorder ignored = ctx.env.recordWrites(
+                    (effectModel, operation, effectIds, fields) ->
+                            checkEffect(ctx, effectModel, operation, effectIds, fields))) {
+                return ctx.env.invokeKw(model, requested, method,
+                        args == null ? List.of() : args, named);
+            }
         });
     }
 
@@ -351,35 +356,39 @@ public final class HandoffPageOperations {
                 if (key == null || FORBIDDEN_KWARGS.contains(key))
                     throw deny("handoff page operation is not permitted");
             Object last = null;
-            for (int id : actionIds) {
-                String targetModel = str(ctx.env.read(SERVER_ACTION_MODEL, id, "model_name"));
-                Map<String, Object> effective = new LinkedHashMap<>();
-                if (targetModel != null && !targetModel.isBlank()) {
-                    if (forbiddenModel(targetModel)
-                            || !ctx.grant.coversModel(targetModel, companyId(ctx))
-                            || !ctx.grant.allows(targetModel, grantAction(targetModel, "call"),
-                                    companyId(ctx)))
+            try (Env.WriteRecorder ignored = ctx.env.recordWrites(
+                    (effectModel, operation, effectIds, fields) ->
+                            checkEffect(ctx, effectModel, operation, effectIds, fields))) {
+                for (int id : actionIds) {
+                    String targetModel = str(ctx.env.read(SERVER_ACTION_MODEL, id, "model_name"));
+                    Map<String, Object> effective = new LinkedHashMap<>();
+                    if (targetModel != null && !targetModel.isBlank()) {
+                        if (forbiddenModel(targetModel)
+                                || !ctx.grant.coversModel(targetModel, companyId(ctx))
+                                || !ctx.grant.allows(targetModel, grantAction(targetModel, "call"),
+                                        companyId(ctx)))
+                            throw deny("handoff page operation is not permitted");
+                        String activeModel = str(requested.get("active_model"));
+                        if (activeModel != null && !activeModel.isBlank()
+                                && !activeModel.equals(targetModel))
+                            throw deny("handoff page operation is not permitted");
+                        effective.put("active_model", targetModel);
+                        List<Integer> activeIds = serverActionIds(requested);
+                        if (!activeIds.isEmpty()) {
+                            checkIdsAllowed(ctx, targetModel, "call", activeIds);
+                            effective.put("active_ids", activeIds);
+                            effective.put("active_id", activeIds.get(0));
+                        }
+                    } else if (requested.containsKey("active_model")
+                            || requested.containsKey("active_ids")
+                            || requested.containsKey("active_id")) {
                         throw deny("handoff page operation is not permitted");
-                    String activeModel = str(requested.get("active_model"));
-                    if (activeModel != null && !activeModel.isBlank()
-                            && !activeModel.equals(targetModel))
-                        throw deny("handoff page operation is not permitted");
-                    effective.put("active_model", targetModel);
-                    List<Integer> activeIds = serverActionIds(requested);
-                    if (!activeIds.isEmpty()) {
-                        checkIdsAllowed(ctx, targetModel, "call", activeIds);
-                        effective.put("active_ids", activeIds);
-                        effective.put("active_id", activeIds.get(0));
                     }
-                } else if (requested.containsKey("active_model")
-                        || requested.containsKey("active_ids")
-                        || requested.containsKey("active_id")) {
-                    throw deny("handoff page operation is not permitted");
+                    Object result = ServerActionService.execute(ctx.env, id, effective);
+                    if (result != null) last = result;
                 }
-                Object result = ServerActionService.execute(ctx.env, id, effective);
-                if (result != null) last = result;
+                return last;
             }
-            return last;
         });
     }
 
@@ -465,6 +474,41 @@ public final class HandoffPageOperations {
 
     private static IllegalArgumentException deny(String message) {
         return new IllegalArgumentException(message);
+    }
+
+    /**
+     * Validates one create, write or unlink performed by invoked business code
+     * against the page grant: the target model, action, fields, related models
+     * and record domain must all be granted, and control or forbidden models
+     * are always rejected.
+     */
+    private static void checkEffect(Context ctx, String model, String action,
+                                    Collection<Integer> ids, Set<String> fields) {
+        if (model == null || model.isBlank() || action == null
+                || (!"create".equals(action) && !"write".equals(action)
+                    && !"unlink".equals(action))
+                || forbiddenModel(model) || CONTROL_WRITE_MODELS.contains(model)
+                || ctx.env.reg.model(model) == null)
+            throw deny("handoff page operation is not permitted");
+        String grantedAction = grantAction(model, action);
+        if (!ctx.grant.coversModel(model, companyId(ctx))
+                || !ctx.grant.allows(model, grantedAction, companyId(ctx)))
+            throw deny("handoff page operation is not permitted");
+        Set<String> restricted = ctx.grant.fields(model, grantedAction);
+        Model m = ctx.env.reg.model(model);
+        for (String field : fields == null ? Set.<String>of() : fields) {
+            if (restricted != null && !restricted.contains(field))
+                throw deny("handoff page operation is not permitted");
+            FieldDef fd = m.fields.get(field);
+            if (fd != null && relational(fd) && !relationAllowedWrite(ctx, fd, action))
+                throw deny("handoff page operation is not permitted");
+        }
+        if (ids == null || ids.isEmpty()) return;
+        try {
+            checkIdsAllowed(ctx, model, action, new ArrayList<>(ids));
+        } catch (RuntimeException e) {
+            throw deny("handoff page operation is not permitted");
+        }
     }
 
     /** Attachment operations require the dedicated {@code attachment} grant action. */

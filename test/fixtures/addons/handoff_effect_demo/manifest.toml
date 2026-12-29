@@ -1,0 +1,14 @@
+name = "handoff_effect_demo"
+version = "1.0"
+summary = "Handoff Page method-side effect fixture"
+short_desc = "Handoff effect fixture"
+description = "Fixture addon contributing model methods with side effects for handoff page grant tests"
+author = "jodoo"
+license = "AGPL-3"
+category = "Examples"
+application = false
+installable = true
+sequence = 650
+auto_install = false
+depends = []
+code = ["jodoo.addons.handoff_effect_demo.models.HandoffEffectCode"]
