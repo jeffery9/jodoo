@@ -9,3 +9,4 @@ access_ai_agent_external_identity,ai.agent.external_identity.access,ai.model_ai_
 access_ai_agent_handoff_page_session,ai.agent.handoff_page.session.access,ai.model_ai_agent_handoff_page_session,,1,1,1,1
 access_ai_agent_handoff_page_exchange,ai.agent.handoff_page.exchange.access,ai.model_ai_agent_handoff_page_exchange,,1,1,1,1
 access_ai_agent_handoff_page_delivery,ai.agent.handoff_page.delivery.access,ai.model_ai_agent_handoff_page_delivery,,1,1,1,1
+access_ai_agent_handoff_page_idempotency,ai.agent.handoff_page.idempotency.access,ai.model_ai_agent_handoff_page_idempotency,,1,1,1,1

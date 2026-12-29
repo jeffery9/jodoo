@@ -297,6 +297,7 @@ public final class AgentSessionService {
         if (provider == null)
             return failStep(sys, sessionId, s, new IllegalStateException("provider unavailable"), nextSequence(sys, sessionId));
         ToolRegistry tools = toolsFor(env.reg);
+        Env toolEnv = toolContext(env, s, sessionId);
         int seq = nextSequence(sys, sessionId);
         int iterations = s.iterationCount();
         int context = s.contextBudgetUsed();
@@ -315,7 +316,7 @@ public final class AgentSessionService {
                 } else {
                     toolCalls++;
                     String name = str(pending.get("name"));
-                    String result = executeTool(env, tools, name, str(pending.get("arguments_json")), steps);
+                    String result = executeTool(toolEnv, tools, name, str(pending.get("arguments_json")), steps);
                     append(sys, sessionId, s.runId(), "tool", result, name,
                             str(pending.get("tool_call_id")), seq++);
                     recordReasoning(sys, sessionId, s.runId(), name, result);
@@ -375,7 +376,7 @@ public final class AgentSessionService {
                                 break;
                             }
                             toolCalls++;
-                            String result = executeTool(env, tools, call.name(),
+                            String result = executeTool(toolEnv, tools, call.name(),
                                     call.argumentsJson(), steps);
                             append(sys, sessionId, s.runId(), "tool", result, call.name(),
                                     call.id(), seq++);
@@ -560,6 +561,21 @@ public final class AgentSessionService {
         if (output != null) vals.put("output", bounded(output));
         vals.put("error", error == null ? null : bounded(String.valueOf(error)));
         sys.write(AgentDefs.RUN, List.of(s.runId()), vals);
+    }
+
+    /** Carries owning session identity to tools without changing their payload contract. */
+    private static Env toolContext(Env env, Session s, int sessionId) {
+        Map<String, Object> ctx = new LinkedHashMap<>();
+        ctx.put("agent_session_id", sessionId);
+        if (s.runId() > 0) ctx.put("agent_run_id", s.runId());
+        if (s.uid() > 0) ctx.put("agent_uid", s.uid());
+        Object onBehalf = s.row().get("on_behalf_of_uid");
+        if (onBehalf instanceof Number n && n.intValue() > 0)
+            ctx.put("agent_on_behalf_of_uid", n.intValue());
+        Object role = s.row().get("role");
+        if (role != null && !String.valueOf(role).isBlank())
+            ctx.put("agent_role", String.valueOf(role));
+        return env.withContext(ctx);
     }
 
     private static String executeTool(Env env, ToolRegistry tools, String name, String args,

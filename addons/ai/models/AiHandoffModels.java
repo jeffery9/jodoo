@@ -1,12 +1,16 @@
 package jodoo.addons.ai.models;
 
+import jodoo.core.agent.AiTool;
+import jodoo.core.meta.AiToolSpec;
 import jodoo.core.meta.Call;
 import jodoo.core.module.AddonCode;
 import jodoo.core.orm.Env;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Java implementation of the {@code ai} addon Agent Handoff Page models and
@@ -41,6 +45,78 @@ public final class AiHandoffModels implements AddonCode {
                 new MethodSpec(AiHandoffDefs.PAGE, "action_complete", AiHandoffModels::completePage),
                 new MethodSpec(AiHandoffDefs.PAGE, "action_revoke", AiHandoffModels::revokePage),
                 new MethodSpec(AiHandoffDefs.PAGE, "action_receipt", AiHandoffModels::receiptPage));
+    }
+
+    @Override
+    public List<AiToolSpec> aiTools() {
+        return List.of(
+                tool(HandoffAgentService.TOOL_CREATE,
+                        "Create a one-time handoff page for the bound operator",
+                        properties("session_id", "integer", "idempotency_key", "string",
+                                "name", "string", "document", "string",
+                                "document_format", "string", "checkpoint_kind", "string",
+                                "grant_json", "object", "result_contract_json", "object",
+                                "target_model", "string", "target_res_id", "integer",
+                                "expires_at", "string", "publish", "boolean",
+                                "channel", "string", "modes", "array",
+                                "operator_user_id", "integer", "operator_identity_id", "integer",
+                                "owning_session_id", "integer", "owning_run_id", "integer",
+                                "owning_objective_id", "integer"),
+                        Set.of("session_id", "idempotency_key", "name", "document",
+                                "document_format", "checkpoint_kind", "grant_json",
+                                "result_contract_json", "target_model", "target_res_id",
+                                "expires_at", "publish", "channel", "modes", "operator_user_id",
+                                "operator_identity_id", "owning_session_id", "owning_run_id",
+                                "owning_objective_id"),
+                        (AiTool) (env, args) -> HandoffAgentService.create(env, args,
+                                java.time.Instant.now())),
+                tool(HandoffAgentService.TOOL_UPDATE,
+                        "Update a handoff page as its Creator session or run",
+                        properties("session_id", "integer", "idempotency_key", "string",
+                                "page_id", "integer", "name", "string", "document", "string",
+                                "document_format", "string", "grant_json", "object",
+                                "result_contract_json", "object"),
+                        Set.of("session_id", "idempotency_key", "page_id", "name", "document",
+                                "document_format", "grant_json", "result_contract_json"),
+                        (AiTool) (env, args) -> HandoffAgentService.update(env, args,
+                                java.time.Instant.now())),
+                tool(HandoffAgentService.TOOL_PUBLISH,
+                        "Publish a draft handoff page as its Creator session or run",
+                        properties("session_id", "integer", "idempotency_key", "string",
+                                "page_id", "integer"),
+                        Set.of("session_id", "idempotency_key", "page_id"),
+                        (AiTool) (env, args) -> HandoffAgentService.publish(env, args,
+                                java.time.Instant.now())),
+                tool(HandoffAgentService.TOOL_REVOKE,
+                        "Revoke a handoff page as its Creator, bound Operator or system",
+                        properties("session_id", "integer", "idempotency_key", "string",
+                                "page_id", "integer", "reason", "string"),
+                        Set.of("session_id", "idempotency_key", "page_id", "reason"),
+                        (AiTool) (env, args) -> HandoffAgentService.revoke(env, args,
+                                java.time.Instant.now())),
+                tool(HandoffAgentService.TOOL_DELIVER,
+                        "Deliver a published handoff page descriptor to the bound operator",
+                        properties("session_id", "integer", "idempotency_key", "string",
+                                "page_id", "integer", "channel", "string", "modes", "array"),
+                        Set.of("session_id", "idempotency_key", "page_id", "channel", "modes"),
+                        (AiTool) (env, args) -> HandoffAgentService.deliver(env, args,
+                                java.time.Instant.now())));
+    }
+
+    private static AiToolSpec tool(String name, String description,
+                                   Map<String, Object> properties, Set<String> allowedArgs,
+                                   AiTool handler) {
+        Map<String, Object> schema = new LinkedHashMap<>();
+        schema.put("type", "object");
+        schema.put("properties", properties);
+        return new AiToolSpec(name, description, schema, allowedArgs, handler);
+    }
+
+    private static Map<String, Object> properties(String... pairs) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (int i = 0; i < pairs.length; i += 2)
+            out.put(pairs[i], Map.of("type", pairs[i + 1]));
+        return out;
     }
 
     private static Object createPage(Call call, Object... args) throws Exception {

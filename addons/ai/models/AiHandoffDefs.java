@@ -21,6 +21,7 @@ public final class AiHandoffDefs {
     public static final String SESSION = "ai.agent.handoff_page.session";
     public static final String EXCHANGE = "ai.agent.handoff_page.exchange";
     public static final String DELIVERY = "ai.agent.handoff_page.delivery";
+    public static final String IDEMPOTENCY = "ai.agent.handoff_page.idempotency";
 
     public static final List<String> STATES = List.of(
             "draft", "published", "completed", "revoked", "expired");
@@ -35,7 +36,7 @@ public final class AiHandoffDefs {
 
     public static List<ModelDef> defs() {
         return List.of(page(), version(), audit(), externalIdentity(), session(), exchange(),
-                delivery());
+                delivery(), idempotency());
     }
 
     private static ModelDef page() {
@@ -237,6 +238,22 @@ public final class AiHandoffDefs {
                 .field(FieldDef.of("version", FieldType.INTEGER).required(true).build())
                 .field(FieldDef.of("expires_at", FieldType.DATETIME).required(true).build())
                 .field(FieldDef.of("consumed_at", FieldType.DATETIME).build())
+                .field(FieldDef.of("created_at", FieldType.DATETIME).required(true).build())
+                .build();
+    }
+
+    private static ModelDef idempotency() {
+        return ModelDef.define("ai", IDEMPOTENCY)
+                .recName("operation")
+                .sqlConstraint("unique_handoff_idempotency",
+                        List.of("scope_hash", "operation", "idempotency_key_hash"),
+                        "handoff page idempotency key already exists")
+                .field(FieldDef.of("scope_hash", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("operation", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("idempotency_key_hash", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("page_id", FieldType.MANY2ONE)
+                        .comodel(PAGE).required(true).ondelete("cascade").build())
+                .field(FieldDef.of("response_json", FieldType.TEXT).required(true).build())
                 .field(FieldDef.of("created_at", FieldType.DATETIME).required(true).build())
                 .build();
     }

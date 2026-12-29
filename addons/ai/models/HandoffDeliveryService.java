@@ -42,26 +42,32 @@ public final class HandoffDeliveryService {
                                                              List<String> modes,
                                                              String idempotencyKey, Instant now)
             throws Exception {
+        Instant ts = now == null ? Instant.now() : now;
         Env root = env.sudo();
-        Map<String, Object> page = HandoffPageService.loadPage(root, pageId);
-        int operatorUid = HandoffPageService.intOf(page.get("operator_user_id"));
-        int identityId = HandoffPageService.intOf(page.get("operator_identity_id"));
-        if (identityId > 0) {
-            if (root.reg.model(AiHandoffDefs.EXTERNAL_IDENTITY) == null
-                    || !root.recordExists(AiHandoffDefs.EXTERNAL_IDENTITY, identityId))
-                throw generic();
-            Map<String, Object> identity = root.read(AiHandoffDefs.EXTERNAL_IDENTITY,
-                    List.of(identityId), List.of("channel")).get(0);
-            String identityChannel = HandoffPageService.str(identity.get("channel"));
-            if (channel != null && !channel.isBlank()
-                    && !channel.trim().equals(identityChannel))
-                throw generic();
-            return deliver(env, pageId,
-                    new Recipient(operatorUid, identityId, identityChannel), modes,
-                    idempotencyKey, now);
+        Recipient recipient;
+        try {
+            Map<String, Object> page = HandoffPageService.loadPage(root, pageId);
+            int operatorUid = HandoffPageService.intOf(page.get("operator_user_id"));
+            int identityId = HandoffPageService.intOf(page.get("operator_identity_id"));
+            if (identityId > 0) {
+                if (root.reg.model(AiHandoffDefs.EXTERNAL_IDENTITY) == null
+                        || !root.recordExists(AiHandoffDefs.EXTERNAL_IDENTITY, identityId))
+                    throw generic();
+                Map<String, Object> identity = root.read(AiHandoffDefs.EXTERNAL_IDENTITY,
+                        List.of(identityId), List.of("channel")).get(0);
+                String identityChannel = HandoffPageService.str(identity.get("channel"));
+                if (channel != null && !channel.isBlank()
+                        && !channel.trim().equals(identityChannel))
+                    throw generic();
+                recipient = new Recipient(operatorUid, identityId, identityChannel);
+            } else {
+                recipient = new Recipient(operatorUid, 0, channel);
+            }
+        } catch (Exception e) {
+            auditDenied(env, pageId, env.uid, "deliver", safeReason(e), ts);
+            throw generic();
         }
-        return deliver(env, pageId, new Recipient(operatorUid, 0, channel), modes,
-                idempotencyKey, now);
+        return deliver(env, pageId, recipient, modes, idempotencyKey, ts);
     }
 
     /**
@@ -165,7 +171,8 @@ public final class HandoffDeliveryService {
         HandoffJsonSchema.validateDescriptor(descriptor);
         HandoffPageService.appendAudit(root, pageId, version, "delivered", "success", env.uid,
                 operatorUid, channel, effectiveModes.get(0), null,
-                Map.of("delivery_id", deliveryId, "modes", effectiveModes), ts);
+                HandoffPageService.auditExtra(page,
+                        Map.of("delivery_id", deliveryId, "modes", effectiveModes)), ts);
         return descriptor;
     }
 

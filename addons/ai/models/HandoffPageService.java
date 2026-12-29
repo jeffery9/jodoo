@@ -146,7 +146,8 @@ public final class HandoffPageService {
         createVersion(env, pageId, 1, doc, input.document(), grant, contract, ts);
         appendAudit(env, pageId, 1, "created", "success", env.uid,
                 input.operatorUserId(), null, null, null,
-                Map.of("checkpoint_kind", checkpoint, "content_hash", doc.hash()), ts);
+                auditExtra(vals, Map.of("checkpoint_kind", checkpoint,
+                        "content_hash", doc.hash())), ts);
         return pageId;
     }
 
@@ -175,6 +176,9 @@ public final class HandoffPageService {
         String state = str(row.get("state"));
         if (!"draft".equals(state) && !"published".equals(state))
             throw new IllegalArgumentException("handoff page is " + state + " and cannot be updated");
+        int creatorUid = intOf(row.get("creator_uid"));
+        if (env.uid != Env.SUPERUSER_ID && (creatorUid <= 0 || env.uid != creatorUid))
+            throw new IllegalArgumentException("not authorized to update this handoff page");
         if (isDelivered(row))
             throw new IllegalArgumentException("handoff page content is frozen after delivery");
         String name = input.name() != null
@@ -204,7 +208,7 @@ public final class HandoffPageService {
         env.write(AiHandoffDefs.PAGE, List.of(pageId), upd);
         appendAudit(env, pageId, nextVersion, "updated", "success", env.uid,
                 intOf(row.get("operator_user_id")), null, null, null,
-                Map.of("content_hash", doc.hash()), ts);
+                auditExtra(row, Map.of("content_hash", doc.hash())), ts);
         return nextVersion;
     }
 
@@ -226,6 +230,10 @@ public final class HandoffPageService {
                 if (!"draft".equals(state))
                     throw new IllegalArgumentException("handoff page is " + state
                             + " and cannot be published");
+                int creatorUid = intOf(row.get("creator_uid"));
+                if (env.uid != Env.SUPERUSER_ID && (creatorUid <= 0 || env.uid != creatorUid))
+                    throw new IllegalArgumentException(
+                            "not authorized to publish this handoff page");
                 validateOperator(env, intOf(row.get("operator_user_id")),
                         intOf(row.get("operator_identity_id")));
                 HandoffJsonSchema.validateGrant(str(row.get("grant_json")));
@@ -239,7 +247,7 @@ public final class HandoffPageService {
                 env.write(AiHandoffDefs.PAGE, List.of(pageId), upd);
                 appendAudit(env, pageId, intOf(row.get("version")), "published", "success",
                         env.uid, intOf(row.get("operator_user_id")), null, null, null,
-                        Map.of(), ts);
+                        auditExtra(row, Map.of()), ts);
                 return null;
             });
         } catch (Exception e) {
@@ -450,7 +458,8 @@ public final class HandoffPageService {
                 HandoffPageSessionService.revokeExchangesForPage(env, pageId, ts);
                 HandoffDeliveryService.revokeDeliveriesForPage(env, pageId, ts);
                 appendAudit(env, pageId, intOf(row.get("version")), "revoked", "success",
-                        env.uid, operatorUid, null, null, reason, Map.of(), ts);
+                        env.uid, operatorUid, null, null, reason,
+                        auditExtra(row, Map.of()), ts);
                 return null;
             });
         } catch (Exception e) {
@@ -744,6 +753,28 @@ public final class HandoffPageService {
         return out;
     }
 
+    static Map<String, Object> creatorAudit(Map<String, Object> row) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        String kind = blankToNull(str(row.get("creator_kind")));
+        if (kind != null) out.put("creator_kind", kind);
+        int uid = intOf(row.get("creator_uid"));
+        if (uid > 0) out.put("creator_uid", uid);
+        String role = blankToNull(str(row.get("creator_role")));
+        if (role != null) out.put("creator_role", role);
+        int sessionId = intOf(row.get("creator_session_id"));
+        if (sessionId > 0) out.put("creator_session_id", sessionId);
+        int runId = intOf(row.get("creator_run_id"));
+        if (runId > 0) out.put("creator_run_id", runId);
+        return out;
+    }
+
+    static Map<String, Object> auditExtra(Map<String, Object> creatorSource,
+                                          Map<String, Object> extra) {
+        Map<String, Object> out = new LinkedHashMap<>(creatorAudit(creatorSource));
+        if (extra != null) out.putAll(extra);
+        return out;
+    }
+
     static void validateOperator(Env env, int operatorUserId, int operatorIdentityId) {
         if (operatorUserId <= 0)
             throw new IllegalArgumentException("bound operator is required");
@@ -883,7 +914,7 @@ public final class HandoffPageService {
             Map<String, Object> row = loadPage(env, pageId);
             appendAudit(env, pageId, intOf(row.get("version")), "access.denied", "denied",
                     actorUid, intOf(row.get("operator_user_id")), null, null, reason,
-                    Map.of("operation", operation), now);
+                    auditExtra(row, Map.of("operation", operation)), now);
         } catch (Exception ignored) {
             // Denied auditing must not mask the original failure.
         }
