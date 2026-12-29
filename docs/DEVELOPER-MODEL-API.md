@@ -601,9 +601,11 @@ Rules:
 2. `_immutable = true` together with `_transient = true` or nonzero transient
    limits is rejected (`immutable model cannot be transient`).
 3. Flags are merged from declaring and inheriting definitions through Registry composition; extension classes support additive contributions of `_rec_name`, `_description`, `_order`, `_log_access`, `_rec_names_search`, `_transient_max_hours`, `_transient_max_count` (only on an already-transient target), `_immutable`, `_parent_store` and `_sql_constraints` (not `_abstract`, `_transient`, `_table` or `_parent_name`). Conflicting singleton attributes (`_rec_name`, `_order`, `_description`) on the same target fail before publication; `_immutable` + `_transient`/limits and negative transient limits fail compilation. `_sql_constraints` constraints are validated at composition and enforced on create/write (rule 6).
-4. `ModelIntrospector.models` exposes `transient`, `immutable`,
-   `rec_names_search` and `annotations`; `ModelApiSchema` exposes the same plus
-   transient limits.
+4. `ModelIntrospector.models` and `ModelApiSchema` expose the same model
+   metadata, including `transient`, `immutable`, `transient_max_hours`,
+   `transient_max_count`, `rec_names_search`, `constraints`, `sql_constraints`
+   and `annotations`; field metadata uses one shared capability projection so
+   introspection, schema and `fields_get` report identical field keys (§2.13).
 5. `_log_access = true` on a concrete (non-abstract) model composes four
    readonly stored audit fields when they are not already declared:
    `create_uid`/`write_uid` (`INTEGER`, labels `Created by`/`Last Updated by`)
@@ -664,10 +666,10 @@ readonly, compute, compute_expression, compute_method, compute_void, depends,
 store, searchability flags, comodel/relation/inverse, selection, default,
 ondelete, digits, precision, currency_field, groups, company_dependent,
 translate, mask, reveal_groups, protect, key_id, srid, geometry_type, track,
-proxy, related), `json_schema`, `methods` (`kind`, layer `layers`, `modules`)
-and `constraints` (`fields`, `method`). The whole-registry document wraps models
-in a name-keyed `models` map plus `generation`. Unknown models raise
-`IllegalArgumentException`.
+proxy, related), `json_schema`, `methods` (`kind`, layer `layers`, `modules`),
+`constraints` (`fields`, `method`) and `sql_constraints` (`name`, `fields`,
+`message`). The whole-registry document wraps models in a name-keyed `models`
+map plus `generation`. Unknown models raise `IllegalArgumentException`.
 
 `json_schema` is a standard JSON Schema object describing a record payload:
 `type: "object"`, `properties` mapped by field type (strings/scalars,
@@ -686,7 +688,7 @@ and `ModelApiSchema` expose `annotations` and `annotation_sources`, and
 `DeclarativeModelDefCodec` round-trips `annotation_sources` while still omitting
 method bodies.
 
-`ModelApiSchema`, `jdm_model_schema`, `annotations`, `annotation_sources`, `kind` and `json_schema_dialect` are JDM-internal metadata contracts, not Odoo 20 API; the Odoo 20 counterparts are `fields_get`, `get_views`, `ir.model` and `ir.model.fields`. Odoo 20 `fields_get(allfields=None, attributes=None)` filters fields by field access (`has_field_access(field, 'read'/'write')`) and adjusts `readonly`; `Env.fieldsGet` in JDM applies field visibility filtering only and is documented as an adaptation (§2.13).
+`ModelApiSchema`, `jdm_model_schema`, `annotations`, `annotation_sources`, `kind` and `json_schema_dialect` are JDM-internal metadata contracts, not Odoo 20 API; the Odoo 20 counterparts are `fields_get`, `get_views`, `ir.model` and `ir.model.fields`. Odoo 20 `fields_get(allfields=None, attributes=None)` filters fields by field access (`has_field_access(field, 'read'/'write')`), adjusts `readonly` and filters metadata keys by `attributes`; `Env.fieldsGet` implements the same behavior (§2.13).
 
 The RPC/webclient method `jdm_model_schema` returns
 `ModelApiSchema.schema(env.reg, model)` for the addressed model. There is no
@@ -739,17 +741,23 @@ permanent boundaries are in §9.4 and §9.2:
   `IllegalStateException` naming the count for empty and multi-record sets;
   legacy `get`/`getRaw`/`set` keep first-record/empty-null/write-all behavior.
 - **Metadata projection**: `ModelIntrospector.models`, `ModelApiSchema` and
-  `fields_get` expose `description`, `order`, `parent_store`, `parent_name`, `log_access`,
+  `fields_get` expose `description`, `order`, `parent_store`, `parent_name`,
+  `log_access`, `transient_max_hours`, `transient_max_count`, `constraints`,
   `sql_constraints`, `kwargs_methods`, field `help`/`index`/`copy`/`domain`/
-  `context`/`related`/`default_method`/`search_method`, the automatic
-  `display_name` field metadata, and related metadata; synthesized `_log_access`
-  audit fields (`create_uid`/`write_uid`/`create_date`/`write_date`) appear as
-  readonly stored fields;
-  `searchable`/`sortable`/`groupable` reflect supported field operations rather than
-  storage; `Env.fieldsGet`
-  applies field visibility filtering only (no extra model ACL check), whereas
-  Odoo 20 `fields_get` also filters by field read/write access and adjusts
-  `readonly` (`JDM-PARITY-SCHEMA-001`).
+  `context`/`related`/`default_method`/`inverse_method`/`search_method`/
+  `company_dependent`/`mask`/`reveal_groups`/`protect`/`key_id`/`srid`/
+  `geometry_type`/`track`, the automatic `display_name` field metadata, and
+  related metadata; synthesized `_log_access` audit fields
+  (`create_uid`/`write_uid`/`create_date`/`write_date`) appear as readonly
+  stored fields; `searchable`/`sortable`/`groupable` reflect supported field
+  operations rather than storage. `Env.fieldsGet(model, requested, attributes)`
+  follows Odoo 20 field access filtering: fields the caller cannot read are
+  omitted, fields the caller cannot write report `readonly: true` through
+  `AccessControl.writableFields` (default: the visible set; `AclService`: empty
+  without model `write` permission), and a non-empty `attributes` list keeps
+  only those metadata keys per field; the `fields_get(requested[, attributes])`
+  method layer accepts one or two `List` parameters and delegates to
+  `Env.fieldsGet` (`JDM-PARITY-SCHEMA-001`).
 - **Commands**: `jodoo.core.orm.Command` provides `CREATE`, `UPDATE`, `DELETE`,
   `UNLINK`, `LINK`, `CLEAR`, `SET` factories and tuple parsing; `Env` executes
   commands in order for x2many writes/creates with inverse sync, existence
