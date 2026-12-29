@@ -70,11 +70,15 @@
   class MapView extends runtime.ViewComponent {
     static get viewType() { return "map"; }
     static get template() { return "web.MapView"; }
+    constructor(props, env) {
+      super(props, env);
+      this._mapState = this.useState({ recordsRevision: 0 });
+    }
     onMounted() { this.load(); }
     load() {
       const token = this.renderToken;
       this.refreshRecords(token).then(() => {
-        if (token === this.renderToken) this.render();
+        if (token === this.renderToken) this._mapState.recordsRevision += 1;
       }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
     }
     mapOptions() {
@@ -108,8 +112,9 @@
     }
 
     mapShapes() {
+      const revision = this._mapState.recordsRevision;
       const opt = this.mapOptions();
-      const records = (this.props.state && this.props.state.records) || [];
+      const records = (revision >= 0 && this.props.state && this.props.state.records) || [];
       const items = [];
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       for (const record of records) {

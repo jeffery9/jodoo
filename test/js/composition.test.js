@@ -1943,3 +1943,61 @@ test("ListView renders grouped and expanded state from reactive useState", async
 
   list.unmount();
 });
+
+test("KanbanView and MapView refresh from reactive useState state", async () => {
+  const kanbanSource = fs.readFileSync(
+    path.join(__dirname, "../../addons/web/static/runtime/kanban-view.js"), "utf8");
+  const mapSource = fs.readFileSync(
+    path.join(__dirname, "../../addons/web/static/runtime/map-view.js"), "utf8");
+  assert.ok(kanbanSource.includes("this.useState("), "KanbanView must adopt useState");
+  assert.equal(/this\.render\(\)/.test(kanbanSource), false,
+    "KanbanView must not call render() manually");
+  assert.ok(mapSource.includes("this.useState("), "MapView must adopt useState");
+  assert.equal(/this\.render\(\)/.test(mapSource), false,
+    "MapView must not call render() manually");
+
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const search = new h.sdk.SearchManager(null, { uid: 1, storage: h.sandbox.localStorage });
+  search.setModel("todo.task");
+  const env = { bus: new h.sdk.EventBus() };
+  let kanbanRows = [{ id: 1, name: "Card A", stage: "todo" }];
+  const kanbanState = { records: [], total: 0, expandedGroups: new Set(), calendarMonth: null };
+  const kanban = new runtime.KanbanView({
+    model: "todo.task",
+    fields: { name: { type: "char" }, stage: { type: "selection", selection: [["todo", "Todo"]] } },
+    ir: { attrs: { default_group_by: "stage" } },
+    search: search, domain: [], state: kanbanState,
+    names: new h.sdk.DisplayNames(null),
+    dataset: { searchRead: () => Promise.resolve({ records: kanbanRows, total: kanbanRows.length }) },
+    openForm: () => {}
+  }, env);
+  kanban.mount(h.byId("content"));
+  await h.settle();
+  assert.equal(h.byId("content").querySelectorAll(".o_kanban_card").length, 1);
+  kanbanRows = kanbanRows.concat([{ id: 2, name: "Card B", stage: "todo" }]);
+  kanban.load();
+  await h.settle();
+  assert.equal(h.byId("content").querySelectorAll(".o_kanban_card").length, 2);
+  kanban.unmount();
+
+  let mapRecords = [{ id: 1, name: "HQ", location: "POINT(1 2)" }];
+  const mapState = { records: [], total: 0, expandedGroups: new Set(), calendarMonth: null };
+  const map = new runtime.MapView({
+    model: "todo.task",
+    fields: { name: { type: "char" }, location: { type: "geometry" } },
+    ir: { arch: '<map geo_field="location" name_field="name"/>' },
+    search: search, domain: [], state: mapState,
+    names: new h.sdk.DisplayNames(null),
+    dataset: { searchRead: () => Promise.resolve({ records: mapRecords, total: mapRecords.length }) }
+  }, env);
+  map.mount(h.byId("content"));
+  await h.settle();
+  assert.equal(h.byId("content").querySelectorAll(".map-view title").length, 1);
+  assert.equal(h.byId("content").querySelector(".map-view title").textContent, "HQ");
+  mapRecords = mapRecords.concat([{ id: 2, name: "Depot", location: "POINT(3 4)" }]);
+  map.load();
+  await h.settle();
+  assert.equal(h.byId("content").querySelectorAll(".map-view title").length, 2);
+  map.unmount();
+});

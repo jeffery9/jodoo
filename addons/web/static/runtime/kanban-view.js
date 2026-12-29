@@ -8,13 +8,18 @@
     static get viewType() { return "kanban"; }
     static get template() { return "web.KanbanView"; }
 
+    constructor(props, env) {
+      super(props, env);
+      this._kanbanState = this.useState({ recordsRevision: 0 });
+    }
+
     onMounted() { this.load(); }
 
     load() {
       const token = this.renderToken;
       this.refreshRecords(token).then((data) => {
         if (!data) return;
-        this.render();
+        this._kanbanState.recordsRevision += 1;
       }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
     }
 
@@ -111,8 +116,9 @@
     }
 
     columns() {
+      const revision = this._kanbanState.recordsRevision;
       const group = this.kanbanGroups();
-      return this.kanbanColumns(group, this.props.state.records || []);
+      return this.kanbanColumns(group, revision >= 0 ? (this.props.state.records || []) : []);
     }
 
     onAction(action, event, target) {
