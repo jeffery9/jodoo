@@ -658,13 +658,19 @@ permanent boundaries are in §9.4 and §9.2:
   `_order`, `_parent_store`, `_parent_name`, `_log_access`, `_sql_constraints`, `_rec_names_search`;
   non-model superclass static `Field` inheritance with duplicate rejection;
   default ordering validated against stored/relational paths and applied by
-  `Env` selection when `Query.order` is unset; `parentStore` validates a stored
-  self-referential `parent_id` Many2one, auto-adds stored `CHAR parent_path`
-  and maintains subtree paths on create/write/unlink. `_sql_constraints` is the
+  `Env` selection when `Query.order` is unset; `_parent_name` defaults to
+  `parent_id`; `parentStore` validates a stored self-referential Many2one named
+  by `_parent_name` (or `parent_id`), auto-adds stored `CHAR parent_path`
+  and maintains subtree paths on create/write/unlink for the declared parent
+  field; when `_parent_store` is unspecified, a model declaring `parent_path`
+  plus a self-referential `parent_id` Many2one keeps the legacy inference;
+  invalid or conflicting `_parent_name` declarations fail before publication.
+  `_sql_constraints` is the
   JDM declarative unique-constraint form (Odoo ≤18 spelling); Odoo 20 replaces it
   with `models.Constraint`/`models.UniqueIndex` class attributes, whose arbitrary
   SQL/CHECK/FK/callable-message semantics are outside this contract (§9.2).
-  Extension classes cannot change `_abstract`, `_transient` or `_table`.
+  Extension classes cannot change `_abstract`, `_transient`, `_table` or
+  `_parent_name`.
 - **Field descriptors**: `help`, `index`/`index(String kind)`, `copy`, `domain`/`domain(List)`,
   `context`, `related(path)`, `defaultMethod(name)`, `OnDelete.SET_DEFAULT`
   (resolved through `defaultValue` / `defaultMethod`), `delegate()`,
@@ -678,7 +684,7 @@ permanent boundaries are in §9.4 and §9.2:
   `IllegalStateException` naming the count for empty and multi-record sets;
   legacy `get`/`getRaw`/`set` keep first-record/empty-null/write-all behavior.
 - **Metadata projection**: `ModelIntrospector.models`, `ModelApiSchema` and
-  `fields_get` expose `description`, `order`, `parent_store`, `log_access`,
+  `fields_get` expose `description`, `order`, `parent_store`, `parent_name`, `log_access`,
   `sql_constraints`, `kwargs_methods`, field `help`/`index`/`copy`/`domain`/
   `context`/`related`/`default_method` and related metadata; `Env.fieldsGet`
   applies field visibility filtering only (no extra model ACL check), whereas
