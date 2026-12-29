@@ -6,6 +6,7 @@ import jodoo.core.meta.Constraint;
 import jodoo.core.orm.CrudMethods;
 import jodoo.core.expr.Domain;
 import jodoo.core.expr.Expr;
+import jodoo.core.expr.Principal;
 import jodoo.core.expr.Reader;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
@@ -40,7 +41,7 @@ import java.util.Set;
  * Runtime environment pinned to one Registry generation. All writes queue
  * dependency triggers and constraints; flush() settles computes in rank order.
  */
-public final class Env implements Reader, CallContext {
+public final class Env implements Reader, Principal, CallContext {
     /** Odoo SUPERUSER_ID: bypasses all model, field and record access controls. */
     public static final int SUPERUSER_ID = CallContext.SUPERUSER_ID;
 
@@ -591,8 +592,27 @@ public final class Env implements Reader, CallContext {
     private void checkDomainFields(String model, List<Object> domain) {
         if (enforced()) acl.checkDomainFields(this, model, domain);
     }
-    private List<Object> ruleDomain(String model, String mode) {
+    @Override public List<Object> ruleDomain(String model, String mode) {
         return enforced() ? acl.ruleDomain(this, model, mode) : List.of();
+    }
+
+    /**
+     * Odoo has_access: true when the record exists and the caller's model ACL and
+     * record rules for {@code mode} allow it; superuser views only require existence.
+     */
+    @Override
+    public boolean hasAccess(String model, int id, String mode) {
+        if (!List.of("read", "write", "create", "unlink").contains(mode))
+            throw new IllegalArgumentException("invalid access mode: " + mode);
+        if (!recordExists(model, id)) return false;
+        if (!enforced()) return true;
+        try {
+            acl.checkModel(this, model, mode);
+            acl.checkRecords(this, model, List.of(id), mode);
+            return true;
+        } catch (AccessError e) {
+            return false;
+        }
     }
 
     /**
@@ -1832,8 +1852,8 @@ public final class Env implements Reader, CallContext {
         try {
             List<Object> eff = q.effectiveDomain(model, reg);
             CandidateResult cr = candidateRows(model, eff, rule, q, true);
-            Domain.Compiled compiled = Domain.compile(evalEnv, model, eff);
-            Domain.Compiled ruleCompiled = rule.isEmpty() ? null : Domain.compile(evalEnv, model, rule);
+            Domain.Compiled compiled = Domain.compile(evalEnv, model, eff, this);
+            Domain.Compiled ruleCompiled = rule.isEmpty() ? null : Domain.compile(evalEnv, model, rule, this);
             List<Integer> matched = new ArrayList<>();
             for (int id : cr.ids)
                 if (compiled.match(evalEnv, id, state.cached(model, id))
@@ -1869,8 +1889,8 @@ public final class Env implements Reader, CallContext {
             if (pushed != null) return pushed;
         }
         CandidateResult cr = candidateRows(model, eff, rule, q, false);
-            Domain.Compiled compiled = Domain.compile(evalEnv, model, eff);
-            Domain.Compiled ruleCompiled = rule.isEmpty() ? null : Domain.compile(evalEnv, model, rule);
+            Domain.Compiled compiled = Domain.compile(evalEnv, model, eff, this);
+            Domain.Compiled ruleCompiled = rule.isEmpty() ? null : Domain.compile(evalEnv, model, rule, this);
             int count = 0;
             for (int id : cr.ids)
                 if (compiled.match(evalEnv, id, state.cached(model, id))
@@ -2001,8 +2021,8 @@ public final class Env implements Reader, CallContext {
         try {
             List<Object> eff = q.effectiveDomain(model, reg);
             CandidateResult cr = candidateRows(model, eff, rule, q, true);
-            Domain.Compiled compiled = Domain.compile(evalEnv, model, eff);
-            Domain.Compiled ruleCompiled = rule.isEmpty() ? null : Domain.compile(evalEnv, model, rule);
+            Domain.Compiled compiled = Domain.compile(evalEnv, model, eff, this);
+            Domain.Compiled ruleCompiled = rule.isEmpty() ? null : Domain.compile(evalEnv, model, rule, this);
             List<Integer> matched = new ArrayList<>();
             for (int id : cr.ids)
                 if (compiled.match(evalEnv, id, state.cached(model, id))
@@ -2047,7 +2067,7 @@ public final class Env implements Reader, CallContext {
         state.beginBatch();
         try {
             List<Map<String, Object>> rows =
-                    ReadGroup.execute(sudo(), model, q, eff, rule, groupBy, aggregates);
+                    ReadGroup.execute(sudo(), model, q, eff, rule, groupBy, aggregates, this);
             List<Map<String, Object>> out = new ArrayList<>(rows.size());
             for (Map<String, Object> row : rows)
                 out.add(jodoo.core.security.MaskingService.maskRow(this, model, row));
@@ -2090,11 +2110,10 @@ public final class Env implements Reader, CallContext {
         List<String> searchFields = m.recNamesSearch.isEmpty()
                 ? List.of(m.recName) : m.recNamesSearch;
         List<Object> base = domain == null ? new ArrayList<>() : new ArrayList<>(domain);
-        String leafOp = "=ilike".equals(op) ? "ilike" : op;
         if (needle != null && !needle.isBlank()) {
             List<List<Object>> leaves = new ArrayList<>();
             for (String f : searchFields)
-                if (m.fields.containsKey(f)) leaves.add(List.of(f, leafOp, needle));
+                if (m.fields.containsKey(f)) leaves.add(List.of(f, op, needle));
             if (!leaves.isEmpty()) {
                 List<Object> any = new ArrayList<>();
                 for (int i = 1; i < leaves.size(); i++) any.add("|");
@@ -2111,13 +2130,7 @@ public final class Env implements Reader, CallContext {
         }
         Query q = Query.of().domain(base);
         if (limit > 0) q = q.limit(limit);
-        List<Map<String, Object>> rows = nameGet(model, search(model, q));
-        // Odoo's =ilike is case-insensitive exact match, unlike Domain's =?/=?=ilike BOOL_OR_EQ.
-        if ("=ilike".equals(op) && needle != null)
-            rows = rows.stream()
-                    .filter(r -> needle.equalsIgnoreCase(String.valueOf(r.get("name"))))
-                    .toList();
-        return rows;
+        return nameGet(model, search(model, q));
     }
 
     /** Odoo env.ref("module.xmlid"): resolves an external ID to its target record. */

@@ -22,8 +22,12 @@ public final class Domain {
     private static final int ANY_EQ = 0, NONE_EQ = 1, GT = 2, GE = 3, LT = 4, LE = 5,
             ANY_IN = 6, NONE_IN = 7, ANY_LIKE = 8, NONE_LIKE = 9,
             ANY_ILIKE = 10, NONE_ILIKE = 11, BOOL_OR_EQ = 12,
-            CHILD_OF = 13, PARENT_OF = 14, SPATIAL = 15, UNSUPPORTED = -1;
+            CHILD_OF = 13, PARENT_OF = 14, SPATIAL = 15,
+            ANY_EQ_LIKE = 16, NONE_EQ_LIKE = 17,
+            ANY_EQ_ILIKE = 18, NONE_EQ_ILIKE = 19,
+            ANY_SUB = 20, NOT_ANY_SUB = 21, ACCESS = 22, UNSUPPORTED = -1;
 
+    private static final Set<String> ACCESS_MODES = Set.of("read", "write", "create", "unlink");
     private static final int MAX_TERM_DEPTH = 128;
 
     private Domain() {}
@@ -35,8 +39,22 @@ public final class Domain {
 
     /** Compiles a prefix domain once for repeated evaluation over many record ids. */
     public static Compiled compile(Reader env, String model, List<Object> tokens) {
+        return compile(env, model, tokens, principalOf(env));
+    }
+
+    /**
+     * Compiles a prefix domain evaluated against {@code env} for field reads while
+     * {@code principal} decides access checks and comodel record rules.
+     */
+    public static Compiled compile(Reader env, String model, List<Object> tokens,
+                                   Principal principal) {
+        Principal p = principal == null ? Principal.UNRESTRICTED : principal;
         return new Compiled(tokens == null || tokens.isEmpty()
-                ? null : parseDomain(env, model, tokens, 0).node());
+                ? null : parseDomain(env, model, tokens, 0, p).node());
+    }
+
+    private static Principal principalOf(Reader env) {
+        return env instanceof Principal p ? p : Principal.UNRESTRICTED;
     }
 
     public static final class Compiled {
@@ -82,34 +100,36 @@ public final class Domain {
      * {@code [A, B, C]} is {@code ['&', '&', A, B, C]} and {@code ['|', A, B, C]}
      * is {@code ['&', '|', A, B, C]}; implicit AND binds outermost.
      */
-    private static ResNode parseDomain(Reader env, String model, List<Object> t, int pos) {
-        ResNode first = parseTerm(env, model, t, pos, 0);
+    private static ResNode parseDomain(Reader env, String model, List<Object> t, int pos,
+                                       Principal principal) {
+        ResNode first = parseTerm(env, model, t, pos, 0, principal);
         Node node = first.node();
         int next = first.next();
         while (next < t.size()) {
-            ResNode more = parseTerm(env, model, t, next, 0);
+            ResNode more = parseTerm(env, model, t, next, 0, principal);
             node = new And(node, more.node());
             next = more.next();
         }
         return new ResNode(node, next);
     }
 
-    private static ResNode parseTerm(Reader env, String model, List<Object> t, int pos, int depth) {
+    private static ResNode parseTerm(Reader env, String model, List<Object> t, int pos, int depth,
+                                     Principal principal) {
         if (pos >= t.size()) throw new IllegalArgumentException("unexpected end of domain");
         if (depth > MAX_TERM_DEPTH) throw new IllegalArgumentException("domain nesting too deep");
         Object head = t.get(pos);
         if ("&".equals(head)) {
-            ResNode a = parseTerm(env, model, t, pos + 1, depth + 1);
-            ResNode b = parseTerm(env, model, t, a.next, depth + 1);
+            ResNode a = parseTerm(env, model, t, pos + 1, depth + 1, principal);
+            ResNode b = parseTerm(env, model, t, a.next, depth + 1, principal);
             return new ResNode(new And(a.node(), b.node()), b.next());
         }
         if ("|".equals(head)) {
-            ResNode a = parseTerm(env, model, t, pos + 1, depth + 1);
-            ResNode b = parseTerm(env, model, t, a.next, depth + 1);
+            ResNode a = parseTerm(env, model, t, pos + 1, depth + 1, principal);
+            ResNode b = parseTerm(env, model, t, a.next, depth + 1, principal);
             return new ResNode(new Or(a.node(), b.node()), b.next());
         }
         if ("!".equals(head)) {
-            ResNode a = parseTerm(env, model, t, pos + 1, depth + 1);
+            ResNode a = parseTerm(env, model, t, pos + 1, depth + 1, principal);
             return new ResNode(new Not(a.node()), a.next());
         }
         if (!(head instanceof Collection<?> leaf) || leaf.size() != 3)
@@ -117,6 +137,10 @@ public final class Domain {
         Object[] arr = leaf.toArray();
         String field = String.valueOf(arr[0]);
         String op = String.valueOf(arr[1]);
+        Object expected = arr[2];
+        int kind = opKind(op);
+        if (kind == UNSUPPORTED)
+            throw new IllegalArgumentException("unsupported domain operator: " + op);
         Model m = env.model(model);
         FieldDef f = m == null || field.indexOf('.') >= 0 ? null : m.fields.get(field);
         if ("child_of".equals(op) || "parent_of".equals(op)) {
@@ -124,8 +148,38 @@ public final class Domain {
                 throw new IllegalArgumentException(
                         op + " requires a self-referential many2one field: " + model + "." + field);
         }
-        Object expected = arr[2];
-        int kind = opKind(op);
+        if (kind == ANY_SUB || kind == NOT_ANY_SUB) {
+            String comodel = relationComodel(env, model, field, op);
+            if (!(expected instanceof List<?> subList))
+                throw new IllegalArgumentException(
+                        "operator '" + op + "' requires a domain list: " + model + "." + field);
+            boolean bypass = op.endsWith("!");
+            Principal subPrincipal = bypass ? Principal.UNRESTRICTED : principal;
+            Compiled sub = compile(env, comodel, new ArrayList<>(subList), subPrincipal);
+            Compiled rule = null;
+            if (!bypass) {
+                List<Object> ruleDomain = subPrincipal.ruleDomain(comodel, "read");
+                if (!ruleDomain.isEmpty()) rule = compile(env, comodel, ruleDomain, subPrincipal);
+            }
+            return new ResNode(new AnyNode(model, field, comodel, kind == NOT_ANY_SUB, sub, rule),
+                    pos + 1);
+        }
+        if (kind == ACCESS) {
+            if (!(expected instanceof String mode) || !ACCESS_MODES.contains(mode))
+                throw new IllegalArgumentException(
+                        "operator 'access' requires one of read/write/create/unlink: " + expected);
+            String comodel;
+            if ("id".equals(field)) {
+                comodel = model;
+            } else {
+                FieldDef af = m == null ? null : m.fields.get(field);
+                if (af == null || af.type != FieldType.MANY2ONE || af.comodel == null)
+                    throw new IllegalArgumentException(
+                            "operator 'access' requires a many2one field or id: " + model + "." + field);
+                comodel = af.comodel;
+            }
+            return new ResNode(new AccessNode(model, field, comodel, mode, principal), pos + 1);
+        }
         if (kind == SPATIAL) {
             if (f == null || f.type != FieldType.GEOMETRY)
                 throw new IllegalArgumentException(op + " requires a GEOMETRY field: " + model + "." + field);
@@ -134,6 +188,100 @@ public final class Domain {
         boolean simpleLocal = f != null && !f.type.isRelational()
                 && (m.proxyOf(field) == null) && (f.compute == null || f.store);
         return new ResNode(new Leaf(model, field, kind, op, expected, simpleLocal), pos + 1);
+    }
+
+    /** Resolves a relational field path to its final comodel or fails explicitly. */
+    private static String relationComodel(Reader env, String model, String field, String op) {
+        if (field == null || field.isBlank())
+            throw new IllegalArgumentException(
+                    "operator '" + op + "' requires a relational field path: " + model + "." + field);
+        String current = model;
+        for (String part : field.split("\\.", -1)) {
+            Model m = env.model(current);
+            FieldDef f = part.isEmpty() || m == null ? null : m.fields.get(part);
+            if (f == null || !f.type.isRelational() || f.comodel == null)
+                throw new IllegalArgumentException(
+                        "operator '" + op + "' requires a relational field path: " + model + "." + field);
+            current = f.comodel;
+        }
+        return current;
+    }
+
+    /**
+     * Nested {@code any}/{@code not any}/{@code any!}/{@code not any!} leaf: evaluates
+     * the subdomain on the comodel records reached through the relation path, applying
+     * comodel record rules unless the {@code !} variant bypasses them.
+     */
+    private static final class AnyNode implements Node {
+        private final String model, field, comodel;
+        private final boolean negated;
+        private final Compiled subdomain, rule;
+        private Set<Integer> known;
+
+        AnyNode(String model, String field, String comodel, boolean negated,
+                Compiled subdomain, Compiled rule) {
+            this.model = model;
+            this.field = field;
+            this.comodel = comodel;
+            this.negated = negated;
+            this.subdomain = subdomain;
+            this.rule = rule;
+        }
+
+        @Override public boolean eval(Reader env, int id) {
+            List<Object> targets = Values.path(env, model, id, field);
+            boolean matched = false;
+            if (!targets.isEmpty()) {
+                Set<Integer> existing = knownIds(env);
+                for (Object target : targets) {
+                    if (!(target instanceof Integer tid) || !existing.contains(tid)) continue;
+                    if (subdomain.match(env, tid) && (rule == null || rule.match(env, tid))) {
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+            return negated != matched;
+        }
+
+        @Override public boolean evalRow(Reader env, int id, Map<String, Object> row) {
+            return eval(env, id);
+        }
+
+        private Set<Integer> knownIds(Reader env) {
+            if (known == null) known = new HashSet<>(env.ids(comodel));
+            return known;
+        }
+    }
+
+    /** {@code [field, 'access', mode]} leaf: checks caller access on the referenced record. */
+    private static final class AccessNode implements Node {
+        private final String model, field, comodel, mode;
+        private final Principal principal;
+
+        AccessNode(String model, String field, String comodel, String mode, Principal principal) {
+            this.model = model;
+            this.field = field;
+            this.comodel = comodel;
+            this.mode = mode;
+            this.principal = principal;
+        }
+
+        @Override public boolean eval(Reader env, int id) {
+            int target;
+            if ("id".equals(field)) {
+                target = id;
+            } else {
+                List<Integer> refs = Values.idsOf(env.read(model, id, field));
+                if (refs.isEmpty()) return false;
+                target = refs.get(0);
+            }
+            return principal.hasAccess(comodel, target, mode);
+        }
+
+        @Override public boolean evalRow(Reader env, int id, Map<String, Object> row) {
+            return eval(env, id);
+        }
     }
 
     private record Leaf(String model, String field, int kind, String op,
@@ -224,7 +372,8 @@ public final class Domain {
 
     private static boolean matchList(int kind, String op, List<Object> vals, Object expected) {
         boolean negated = kind == NONE_EQ || kind == NONE_IN
-                || kind == NONE_LIKE || kind == NONE_ILIKE;
+                || kind == NONE_LIKE || kind == NONE_ILIKE
+                || kind == NONE_EQ_LIKE || kind == NONE_EQ_ILIKE;
         for (Object v : vals) {
             if (matchOne(kind, op, v, vals, expected) != negated) return !negated;
         }
@@ -234,18 +383,22 @@ public final class Domain {
     /** With {@code vals == null} evaluates a single possibly-null local value. */
     private static boolean matchOne(int kind, String op, Object v, List<Object> vals, Object expected) {
         return switch (kind) {
-            case ANY_EQ -> v != null && eq(v, expected);
-            case NONE_EQ -> v == null || !eq(v, expected);
+            case ANY_EQ -> v == null ? expected == null : eq(v, expected);
+            case NONE_EQ -> v == null ? expected != null : !eq(v, expected);
             case GT -> v != null && cmp(v, expected) > 0;
             case GE -> v != null && cmp(v, expected) >= 0;
             case LT -> v != null && cmp(v, expected) < 0;
             case LE -> v != null && cmp(v, expected) <= 0;
-            case ANY_IN -> v != null && contains(asList(expected), v);
-            case NONE_IN -> v == null || !contains(asList(expected), v);
+            case ANY_IN -> contains(asList(expected), v);
+            case NONE_IN -> !contains(asList(expected), v);
             case ANY_LIKE -> v != null && like(v, expected, false, false);
             case NONE_LIKE -> v == null || !like(v, expected, false, false);
             case ANY_ILIKE -> v != null && like(v, expected, true, false);
             case NONE_ILIKE -> v == null || !like(v, expected, true, false);
+            case ANY_EQ_LIKE -> v != null && exactLike(v, expected, false);
+            case NONE_EQ_LIKE -> v == null || !exactLike(v, expected, false);
+            case ANY_EQ_ILIKE -> v != null && exactLike(v, expected, true);
+            case NONE_EQ_ILIKE -> v == null || !exactLike(v, expected, true);
             case BOOL_OR_EQ -> !Values.bool(expected)
                     || (vals == null ? v != null && eq(v, expected)
                         : matchList(ANY_EQ, op, vals, expected));
@@ -279,7 +432,8 @@ public final class Domain {
     }
 
     private static Collection<?> asList(Object v) {
-        return v instanceof Collection<?> c ? c : List.of(v);
+        if (v instanceof Collection<?> c) return c;
+        return java.util.Collections.singletonList(v);
     }
 
     private static int opKind(String op) {
@@ -296,7 +450,14 @@ public final class Domain {
             case "not like" -> NONE_LIKE;
             case "ilike" -> ANY_ILIKE;
             case "not ilike" -> NONE_ILIKE;
-            case "=?", "=ilike" -> BOOL_OR_EQ;
+            case "=like" -> ANY_EQ_LIKE;
+            case "not =like" -> NONE_EQ_LIKE;
+            case "=ilike" -> ANY_EQ_ILIKE;
+            case "not =ilike" -> NONE_EQ_ILIKE;
+            case "=?" -> BOOL_OR_EQ;
+            case "any", "any!" -> ANY_SUB;
+            case "not any", "not any!" -> NOT_ANY_SUB;
+            case "access" -> ACCESS;
             case "child_of" -> CHILD_OF;
             case "parent_of" -> PARENT_OF;
             case "geo_intersects", "geo_within", "geo_contains",
@@ -312,20 +473,28 @@ public final class Domain {
         String text = insensitive ? value.toString().toLowerCase(Locale.ROOT) : value.toString();
         String pat = String.valueOf(expected);
         if (insensitive) pat = pat.toLowerCase(Locale.ROOT);
-        boolean matched;
-        if (pat.contains("%") || pat.contains("_")) {
-            StringBuilder rx = new StringBuilder("^");
-            for (char c : pat.toCharArray()) {
-                if (c == '%') rx.append(".*");
-                else if (c == '_') rx.append('.');
-                else rx.append(Pattern.quote(String.valueOf(c)));
-            }
-            rx.append('$');
-            matched = Pattern.compile(rx.toString(), Pattern.DOTALL).matcher(text).matches();
-        } else {
-            matched = text.contains(pat);
-        }
+        boolean matched = pat.contains("%") || pat.contains("_")
+                ? wildcardMatch(text, pat) : text.contains(pat);
         return negated != matched;
+    }
+
+    /** Odoo =like/=ilike: whole-value pattern match without implicit substring wrapping. */
+    private static boolean exactLike(Object value, Object expected, boolean insensitive) {
+        String text = insensitive ? value.toString().toLowerCase(Locale.ROOT) : value.toString();
+        String pat = String.valueOf(expected);
+        if (insensitive) pat = pat.toLowerCase(Locale.ROOT);
+        return wildcardMatch(text, pat);
+    }
+
+    private static boolean wildcardMatch(String text, String pat) {
+        StringBuilder rx = new StringBuilder("^");
+        for (char c : pat.toCharArray()) {
+            if (c == '%') rx.append(".*");
+            else if (c == '_') rx.append('.');
+            else rx.append(Pattern.quote(String.valueOf(c)));
+        }
+        rx.append('$');
+        return Pattern.compile(rx.toString(), Pattern.DOTALL).matcher(text).matches();
     }
 
     private static boolean eq(Object a, Object b) {

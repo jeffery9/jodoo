@@ -18,6 +18,7 @@ import jodoo.addons.model_api_parity_ext.models.ParityFacadeExt;
 import jodoo.addons.model_api_parity_ext.models.ParityOnchangeTypedExt;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.http.RpcServer;
+import jodoo.core.expr.Domain;
 import jodoo.core.meta.DeclarativeModelDefCodec;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
@@ -89,6 +90,11 @@ public class DeveloperModelApiParityBddTest {
         Map<String, Object> out = new LinkedHashMap<>();
         for (int i = 0; i + 1 < kv.length; i += 2) out.put((String) kv[i], kv[i + 1]);
         return out;
+    }
+
+    /** Domain leaf allowing null expected values, unlike List.of. */
+    private static List<Object> leaf(Object... parts) {
+        return Arrays.asList(parts);
     }
 
     private static List<Integer> ints(Object raw) {
@@ -2038,6 +2044,204 @@ public class DeveloperModelApiParityBddTest {
         eq(legacyValue.get("note"), "onchange:name");
         eq(ParityOnchange.onchangeCalls, 1);
         eq(store.ids("parity.onchange").size(), 0);
+    }
+
+    private static List<Integer> seedDomainMatrix(Env env) throws Exception {
+        int acme = env.create("parity.partner", map("name", "Acme", "email", "a@x", "code", "A"));
+        int acmeTools = env.create("parity.partner", map("name", "ACME Tools", "email", "b@x"));
+        int beta = env.create("parity.partner", map("name", "Beta"));
+        int red = env.create("parity.tag", map("name", "Red"));
+        int blue = env.create("parity.tag", map("name", "Blue"));
+        int item1 = env.create("parity.item", map("name", "Alpha", "rank", 1,
+                "partner_id", acme, "tag_ids", List.of(red, blue),
+                "line_ids", List.of(Command.create(map("name", "Line A")))));
+        int item2 = env.create("parity.item", map("name", "alpha two", "rank", 2,
+                "partner_id", acmeTools, "tag_ids", List.of(blue),
+                "line_ids", List.of(Command.create(map("name", "Line B")))));
+        int item3 = env.create("parity.item", map("name", "Gamma", "rank", 3, "secret", "Hidden"));
+        int item4 = env.create("parity.item", map("name", "A_B", "rank", 4));
+        int item5 = env.create("parity.item", map("name", "A%B", "rank", 5));
+        int root = env.create("parity.node", map("name", "Root"));
+        int child = env.create("parity.node", map("name", "Child", "parent_id", root));
+        int grand = env.create("parity.node", map("name", "Grand", "parent_id", child));
+        return List.of(acme, acmeTools, beta, red, blue, item1, item2, item3, item4, item5,
+                root, child, grand);
+    }
+
+    @Test("Given models with scalar, relational and x2many fields and comodel record rules; when domains using every Odoo 20 operator including =like, not =like, =ilike, not =ilike, =?, any, not any, any!, not any! and access are evaluated on Memory and JDBC stores; then results agree on both stores with null and case-folding semantics, any! bypasses comodel record rules, and invalid operators or operand arity fail explicitly")
+    public void qry001DomainOperatorMatrixAgreesOnMemoryAndJdbc() throws Exception {
+        modules.install("model_api_parity");
+        Env mem = env();
+        List<Integer> ids = seedDomainMatrix(mem);
+        int acme = ids.get(0), red = ids.get(3), blue = ids.get(4);
+        int item1 = ids.get(5), item2 = ids.get(6), item3 = ids.get(7), item4 = ids.get(8), item5 = ids.get(9);
+        int root = ids.get(10), child = ids.get(11), grand = ids.get(12);
+        List<Integer> allItems = List.of(item1, item2, item3, item4, item5);
+        List<Integer> allNodes = List.of(root, child, grand);
+
+        record Case(String label, String model, List<Object> domain, List<Integer> expected) {}
+        List<Case> cases = List.of(
+                new Case("eq", "parity.item", List.of(leaf("name", "=", "Alpha")), List.of(item1)),
+                new Case("ne", "parity.item", List.of(leaf("name", "!=", "Alpha")),
+                        List.of(item2, item3, item4, item5)),
+                new Case("gt", "parity.item", List.of(leaf("rank", ">", 3)), List.of(item4, item5)),
+                new Case("ge", "parity.item", List.of(leaf("rank", ">=", 3)), List.of(item3, item4, item5)),
+                new Case("lt", "parity.item", List.of(leaf("rank", "<", 3)), List.of(item1, item2)),
+                new Case("le", "parity.item", List.of(leaf("rank", "<=", 3)), List.of(item1, item2, item3)),
+                new Case("in", "parity.item", List.of(leaf("rank", "in", List.of(1, 3))), List.of(item1, item3)),
+                new Case("not in", "parity.item", List.of(leaf("rank", "not in", List.of(1, 3))),
+                        List.of(item2, item4, item5)),
+                new Case("like", "parity.item", List.of(leaf("name", "like", "alpha")), List.of(item2)),
+                new Case("ilike", "parity.item", List.of(leaf("name", "ilike", "alpha")), List.of(item1, item2)),
+                new Case("not like", "parity.item", List.of(leaf("name", "not like", "alpha")),
+                        List.of(item1, item3, item4, item5)),
+                new Case("not ilike", "parity.item", List.of(leaf("name", "not ilike", "alpha")),
+                        List.of(item3, item4, item5)),
+                new Case("like wildcard", "parity.item", List.of(leaf("name", "like", "A_B")),
+                        List.of(item4, item5)),
+                new Case("=like exact", "parity.item", List.of(leaf("name", "=like", "Alpha")), List.of(item1)),
+                new Case("=like pattern", "parity.item", List.of(leaf("name", "=like", "A%")),
+                        List.of(item1, item4, item5)),
+                new Case("not =like", "parity.item", List.of(leaf("name", "not =like", "A%")),
+                        List.of(item2, item3)),
+                new Case("=ilike exact", "parity.item", List.of(leaf("name", "=ilike", "alpha")), List.of(item1)),
+                new Case("=ilike pattern", "parity.item", List.of(leaf("name", "=ilike", "a%")),
+                        List.of(item1, item2, item4, item5)),
+                new Case("not =ilike", "parity.item", List.of(leaf("name", "not =ilike", "a%")), List.of(item3)),
+                new Case("null eq", "parity.item", List.of(leaf("secret", "=", null)),
+                        List.of(item1, item2, item4, item5)),
+                new Case("null ne", "parity.item", List.of(leaf("secret", "!=", null)), List.of(item3)),
+                new Case("null like", "parity.item", List.of(leaf("secret", "like", "Hid")), List.of(item3)),
+                new Case("null not like", "parity.item", List.of(leaf("secret", "not like", "Hid")),
+                        List.of(item1, item2, item4, item5)),
+                new Case("null =like", "parity.item", List.of(leaf("secret", "=like", "Hidden")), List.of(item3)),
+                new Case("null not =like", "parity.item", List.of(leaf("secret", "not =like", "Hidden")),
+                        List.of(item1, item2, item4, item5)),
+                new Case("null =like any", "parity.item", List.of(leaf("secret", "=like", "%")), List.of(item3)),
+                new Case("? false", "parity.item", List.of(leaf("name", "=?", false)), allItems),
+                new Case("? null", "parity.item", List.of(leaf("name", "=?", null)), allItems),
+                new Case("? value", "parity.item", List.of(leaf("name", "=?", "Gamma")), List.of(item3)),
+                new Case("? number", "parity.item", List.of(leaf("rank", "=?", 2)), List.of(item2)),
+                new Case("? true", "parity.item", List.of(leaf("name", "=?", true)), List.of()),
+                new Case("m2o eq", "parity.item", List.of(leaf("partner_id", "=", acme)), List.of(item1)),
+                new Case("m2o ne", "parity.item", List.of(leaf("partner_id", "!=", acme)),
+                        List.of(item2, item3, item4, item5)),
+                new Case("any m2m", "parity.item",
+                        List.of(leaf("tag_ids", "any", List.of(leaf("name", "=", "Red")))), List.of(item1)),
+                new Case("not any m2m", "parity.item",
+                        List.of(leaf("tag_ids", "not any", List.of(leaf("name", "=", "Red")))),
+                        List.of(item2, item3, item4, item5)),
+                new Case("any o2m", "parity.item",
+                        List.of(leaf("line_ids", "any", List.of(leaf("name", "ilike", "line b")))),
+                        List.of(item2)),
+                new Case("not any o2m", "parity.item",
+                        List.of(leaf("line_ids", "not any", List.of(leaf("name", "ilike", "line b")))),
+                        List.of(item1, item3, item4, item5)),
+                new Case("any m2o", "parity.item",
+                        List.of(leaf("partner_id", "any", List.of(leaf("name", "=like", "Acme")))),
+                        List.of(item1)),
+                new Case("not any m2o", "parity.item",
+                        List.of(leaf("partner_id", "not any", List.of(leaf("name", "=like", "Acme")))),
+                        List.of(item2, item3, item4, item5)),
+                new Case("nested any", "parity.item",
+                        List.of(leaf("line_ids", "any",
+                                List.of(leaf("item_id", "any", List.of(leaf("name", "=like", "Alpha")))))),
+                        List.of(item1)),
+                new Case("dotted any", "parity.item",
+                        List.of(leaf("line_ids.item_id", "any", List.of(leaf("name", "=like", "Alpha")))),
+                        List.of(item1)),
+                new Case("child_of", "parity.node", List.of(leaf("parent_id", "child_of", root)), allNodes),
+                new Case("parent_of", "parity.node", List.of(leaf("parent_id", "parent_of", grand)), allNodes),
+                new Case("parent_of mid", "parity.node", List.of(leaf("parent_id", "parent_of", child)),
+                        List.of(root, child)),
+                new Case("access m2o", "parity.item", List.of(leaf("partner_id", "access", "read")),
+                        List.of(item1, item2)),
+                new Case("access id", "parity.item", List.of(leaf("id", "access", "read")), allItems));
+
+        List<Object> memoryOut = new ArrayList<>();
+        for (Case c : cases) {
+            eq("memory " + c.label(), c.expected(), mem.search(c.model(), c.domain()));
+            eq("memory count " + c.label(), c.expected().size(),
+                    mem.searchCount(c.model(), Query.of().domain(c.domain())));
+            memoryOut.add(mem.search(c.model(), c.domain()));
+            memoryOut.add(mem.searchCount(c.model(), Query.of().domain(c.domain())));
+        }
+        List<Object> jdbcOut = new ArrayList<>();
+        withJdbc("parity-qry001", jdbc -> {
+            List<Integer> jdbcIds = seedDomainMatrix(jdbc);
+            eq("deterministic seeded ids", jdbcIds, ids);
+            for (Case c : cases) {
+                eq("jdbc " + c.label(), c.expected(), jdbc.search(c.model(), c.domain()));
+                jdbcOut.add(jdbc.search(c.model(), c.domain()));
+                jdbcOut.add(jdbc.searchCount(c.model(), Query.of().domain(c.domain())));
+            }
+        });
+        eq("memory and jdbc agree on every operator", jdbcOut, memoryOut);
+
+        AccessControl rules = new AccessControl() {
+            @Override public void checkModel(Env e, String model, String mode) {
+                if (("parity.partner".equals(model) || "parity.item".equals(model))
+                        && "write".equals(mode))
+                    throw new AccessError(model, mode, e.uid, List.of());
+            }
+            @Override public void checkFields(Env e, String model, Collection<String> fields,
+                                              String mode) { }
+            @Override public Set<String> visibleFields(Env e, String model) {
+                return e.reg.model(model).fields.keySet();
+            }
+            @Override public void checkRecords(Env e, String model, Collection<Integer> recIds,
+                                               String mode) {
+                List<Object> rule = ruleDomain(e, model, mode);
+                if (rule.isEmpty()) return;
+                Env internal = new Env(e.reg, e.store);
+                for (int rid : recIds)
+                    if (!Domain.match(internal, model, rid, rule))
+                        throw new AccessError(model, mode, e.uid, List.of());
+            }
+            @Override public void checkCreate(Env e, String model, int newId) { }
+            @Override public List<Object> ruleDomain(Env e, String model, String mode) {
+                if ("parity.tag".equals(model)) return List.of(leaf("name", "=", "Red"));
+                if ("parity.partner".equals(model)) return List.of(leaf("name", "=", "Acme"));
+                return List.of();
+            }
+        };
+        Env user = new Env(mgr.current(), store, 2).withAcl(rules);
+        List<Object> anyBlue = List.of(leaf("tag_ids", "any", List.of(leaf("name", "=", "Blue"))));
+        List<Object> anyBlueBang = List.of(leaf("tag_ids", "any!", List.of(leaf("name", "=", "Blue"))));
+        List<Object> notAnyBlue = List.of(leaf("tag_ids", "not any", List.of(leaf("name", "=", "Blue"))));
+        List<Object> notAnyBlueBang = List.of(leaf("tag_ids", "not any!", List.of(leaf("name", "=", "Blue"))));
+        eq("comodel rule filters any", user.search("parity.item", anyBlue), List.of());
+        eq("any! bypasses comodel rule", user.search("parity.item", anyBlueBang), List.of(item1, item2));
+        eq("comodel rule filters not any", user.search("parity.item", notAnyBlue), allItems);
+        eq("not any! bypasses comodel rule", user.search("parity.item", notAnyBlueBang),
+                List.of(item3, item4, item5));
+        eq("comodel rule filters count", user.searchCount("parity.item", Query.of().domain(anyBlue)), 0);
+        eq("any! bypasses comodel rule in count",
+                user.searchCount("parity.item", Query.of().domain(anyBlueBang)), 2);
+        eq("access many2one read with record rule",
+                user.search("parity.item", List.of(leaf("partner_id", "access", "read"))), List.of(item1));
+        eq("access many2one write denied",
+                user.search("parity.item", List.of(leaf("partner_id", "access", "write"))), List.of());
+        eq("access id read", user.search("parity.item", List.of(leaf("id", "access", "read"))), allItems);
+        eq("access id create", user.search("parity.item", List.of(leaf("id", "access", "create"))), allItems);
+        eq("access id unlink", user.search("parity.item", List.of(leaf("id", "access", "unlink"))), allItems);
+        eq("access id write denied",
+                user.search("parity.item", List.of(leaf("id", "access", "write"))), List.of());
+
+        List<List<Object>> badDomains = List.of(
+                List.of(leaf("name", "startswith", "A")),
+                List.of(leaf("name", "=")),
+                List.of(leaf("name", "=", "A", "extra")),
+                List.of(leaf("name", "any", List.of(leaf("name", "=", "A")))),
+                List.of(leaf("tag_ids", "any", "not-a-domain")),
+                List.of(leaf("tag_ids", "any", List.of(leaf("name", "bogus", "x")))),
+                List.of(leaf("partner_id", "access", "sudo")),
+                List.of(leaf("name", "access", "read")),
+                List.of(leaf("partner_id.name", "access", "read")),
+                List.of(leaf("id", "any", List.of(leaf("id", "=", 1)))));
+        for (List<Object> bad : badDomains) {
+            throwsOf(IllegalArgumentException.class, () -> mem.search("parity.item", bad));
+        }
     }
 
     // ---- invalid declaration fixtures for compile/activation failures ----

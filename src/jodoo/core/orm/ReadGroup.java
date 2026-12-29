@@ -1,6 +1,7 @@
 package jodoo.core.orm;
 
 import jodoo.core.expr.Domain;
+import jodoo.core.expr.Principal;
 import jodoo.core.expr.Values;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
@@ -34,7 +35,8 @@ public final class ReadGroup {
      */
     public static List<Map<String, Object>> execute(Env env, String model, Query query,
                                                     List<Object> effective, List<Object> rule,
-                                                    List<String> groupBy, List<String> aggregates) {
+                                                    List<String> groupBy, List<String> aggregates,
+                                                    Principal principal) {
         List<String> groups = groupBy == null ? List.of() : groupBy;
         List<Aggregate> aggs = new ArrayList<>();
         if (aggregates != null)
@@ -60,9 +62,9 @@ public final class ReadGroup {
             }
         }
 
-        Domain.Compiled compiled = Domain.compile(env, model, effective);
+        Domain.Compiled compiled = Domain.compile(env, model, effective, principal);
         Domain.Compiled ruleCompiled = rule == null || rule.isEmpty()
-                ? null : Domain.compile(env, model, rule);
+                ? null : Domain.compile(env, model, rule, principal);
         List<Integer> ids = new ArrayList<>();
         List<Integer> pushedIds = spec == null ? null
                 : env.store.candidateIds(model, spec, List.of(), null, null);

@@ -1,4 +1,4 @@
-# JDM Odoo ORM parity specification (Phase 1, Phase 2 and implemented Phase 4 scenarios).
+# JDM Odoo ORM parity specification (Phase 1, Phase 2, Phase 3 and implemented Phase 4 scenarios).
 # Requirement ids JDM-PARITY-* map 1:1 to docs/DEVELOPER-MODEL-API.md §9.4
 # and to scenarios below. Later phases add their scenarios in this file when implemented.
 
@@ -111,3 +111,8 @@ Feature: Typed Java developer model API Odoo ORM parity
     Given models declaring @Onchange methods, a legacy onchange layer and invalid onchange declarations
     When typed ModelSet.onchange and the web onchange service evaluate unsaved values
     Then staged values compose deterministically without persistence or automation, ACL filters input and output, and declarations fail before publication
+
+  Scenario: JDM-PARITY-QRY-001 full Odoo 20 domain operator matrix agrees on Memory and JDBC
+    Given models with scalar, relational and x2many fields and comodel record rules
+    When domains using every Odoo 20 operator including =like, not =like, =ilike, not =ilike, =?, any, not any, any!, not any! and access are evaluated on Memory and JDBC stores
+    Then results agree on both stores with null and case-folding semantics, any! bypasses comodel record rules, and invalid operators or operand arity fail explicitly
