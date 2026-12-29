@@ -406,11 +406,11 @@ class Card extends runtime.Component {
 ```
 
 Current migration debt: views, field components and widgets, `AppsGrid`,
-`MenuNav`, `TabBar`, `ViewSwitcher`, `UserMenu`, `Cog` and `MailActivities`
-(`addons/mail/static/src/xml/mail_views.xml`) render from template files;
-`runtime/action-container.js` (`ActionContainer`), `runtime/shell.js`
+`MenuNav`, `TabBar`, `ViewSwitcher`, `UserMenu`, `Cog`, `MailActivities` and
+`MailDiscuss` (`addons/mail/static/src/xml/mail_views.xml`) render from template
+files; `runtime/action-container.js` (`ActionContainer`), `runtime/shell.js`
 (`ShellOutlet`) and `addons/mail/static/src/js/mail_components.js`
-(`MailChatter`, `MailDiscuss`) still produce markup inside JS `html()` methods
+(`MailChatter`) still produce markup inside JS `html()` methods
 and MUST be migrated to template files and child-component composition when
 touched.
 
