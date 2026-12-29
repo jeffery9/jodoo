@@ -99,6 +99,10 @@ public final class Registry {
         final List<String> kwargsMethods = new ArrayList<>();
         final Map<String, List<String>> onchangeMethods = new LinkedHashMap<>();
         final Map<String, List<String>> computeDepends = new LinkedHashMap<>();
+        final Map<String, List<String>> contextDepends = new LinkedHashMap<>();
+        final List<String> privateMethods = new ArrayList<>();
+        final List<String> readonlyMethods = new ArrayList<>();
+        final Map<String, Boolean> ondeleteMethods = new LinkedHashMap<>();
         final Map<String, String> annotations = new LinkedHashMap<>();
         final List<ModelDef.AnnotationSource> annotationSources = new ArrayList<>();
 
@@ -230,6 +234,7 @@ public final class Registry {
         ensureParentStore(affected);
         expandDelegation(affected);
         resolveComputeDepends(affected);
+        resolveContextDepends(affected);
         validate(affected);
         buildTriggersAndRank();
         buildWriteTimeTables();
@@ -308,6 +313,11 @@ public final class Registry {
             e.onchangeMethods.put(oc.getKey(), oc.getValue());
         for (Map.Entry<String, List<String>> cd : d.computeDepends.entrySet())
             e.computeDepends.put(cd.getKey(), cd.getValue());
+        for (Map.Entry<String, List<String>> cd : d.contextDepends.entrySet())
+            e.contextDepends.put(cd.getKey(), cd.getValue());
+        e.privateMethods.addAll(d.privateMethods);
+        e.readonlyMethods.addAll(d.readonlyMethods);
+        e.ondeleteMethods.putAll(d.ondeleteMethods);
         e.annotations.putAll(d.annotations);
         e.annotationSources.addAll(d.annotationSources);
         if (!d.isExtension()) e.inherit.addAll(d.inherit);
@@ -438,6 +448,33 @@ public final class Registry {
                     cd.getKey(), k -> new ArrayList<>());
             for (String dep : cd.getValue()) if (!merged.contains(dep)) merged.add(dep);
         }
+        for (Map.Entry<String, List<String>> cd : part.contextDepends.entrySet()) {
+            List<String> merged = acc.contextDepends.computeIfAbsent(
+                    cd.getKey(), k -> new ArrayList<>());
+            for (String key : cd.getValue()) if (!merged.contains(key)) merged.add(key);
+        }
+        Set<String> partLayers = new HashSet<>();
+        for (LayerContribution lc : part.methods) {
+            partLayers.add(lc.name);
+            if (part.privateMethods.contains(lc.name)) {
+                if (!acc.privateMethods.contains(lc.name)) acc.privateMethods.add(lc.name);
+            } else acc.privateMethods.remove(lc.name);
+            if (part.readonlyMethods.contains(lc.name)) {
+                if (!acc.readonlyMethods.contains(lc.name)) acc.readonlyMethods.add(lc.name);
+            } else acc.readonlyMethods.remove(lc.name);
+            if (part.ondeleteMethods.containsKey(lc.name))
+                acc.ondeleteMethods.put(lc.name, part.ondeleteMethods.get(lc.name));
+            else acc.ondeleteMethods.remove(lc.name);
+        }
+        for (String method : part.privateMethods)
+            if (!partLayers.contains(method) && !acc.privateMethods.contains(method))
+                acc.privateMethods.add(method);
+        for (String method : part.readonlyMethods)
+            if (!partLayers.contains(method) && !acc.readonlyMethods.contains(method))
+                acc.readonlyMethods.add(method);
+        for (Map.Entry<String, Boolean> guard : part.ondeleteMethods.entrySet())
+            if (!partLayers.contains(guard.getKey()))
+                acc.ondeleteMethods.put(guard.getKey(), guard.getValue());
     }
 
     private static void checkConflict(Effective acc, Effective part, String target) {
@@ -486,6 +523,11 @@ public final class Registry {
                     cd.getKey(), k -> new ArrayList<>());
             for (String dep : cd.getValue()) if (!merged.contains(dep)) merged.add(dep);
         }
+        for (Map.Entry<String, List<String>> cd : e.contextDepends.entrySet()) {
+            List<String> merged = m.contextDepends.computeIfAbsent(
+                    cd.getKey(), k -> new ArrayList<>());
+            for (String key : cd.getValue()) if (!merged.contains(key)) merged.add(key);
+        }
         for (Map.Entry<String, String> en : e.annotations.entrySet())
             m.annotations.putIfAbsent(en.getKey(), en.getValue());
         for (ModelDef.AnnotationSource src : e.annotationSources)
@@ -498,9 +540,30 @@ public final class Registry {
                 throw new IllegalArgumentException("conflicting type for " + e.target + "." + f.name);
             m.fields.put(f.name, prev == null ? f : mergeField(prev, f));
         }
-        for (LayerContribution lc : e.methods)
+        Set<String> layerNames = new HashSet<>();
+        for (LayerContribution lc : e.methods) {
+            layerNames.add(lc.name);
             m.methods.computeIfAbsent(lc.name, k -> new ArrayList<>())
                     .add(new Model.Layer(lc.module, lc.fn, lc.kind));
+            if (e.privateMethods.contains(lc.name)) {
+                if (!m.privateMethods.contains(lc.name)) m.privateMethods.add(lc.name);
+            } else m.privateMethods.remove(lc.name);
+            if (e.readonlyMethods.contains(lc.name)) {
+                if (!m.readonlyMethods.contains(lc.name)) m.readonlyMethods.add(lc.name);
+            } else m.readonlyMethods.remove(lc.name);
+            if (e.ondeleteMethods.containsKey(lc.name))
+                m.ondeleteMethods.put(lc.name, e.ondeleteMethods.get(lc.name));
+            else m.ondeleteMethods.remove(lc.name);
+        }
+        for (String method : e.privateMethods)
+            if (!layerNames.contains(method) && !m.privateMethods.contains(method))
+                m.privateMethods.add(method);
+        for (String method : e.readonlyMethods)
+            if (!layerNames.contains(method) && !m.readonlyMethods.contains(method))
+                m.readonlyMethods.add(method);
+        for (Map.Entry<String, Boolean> guard : e.ondeleteMethods.entrySet())
+            if (!layerNames.contains(guard.getKey()))
+                m.ondeleteMethods.put(guard.getKey(), guard.getValue());
         m.constraints.addAll(e.constraints);
         m.inherits.putAll(e.delegates);
     }
@@ -615,6 +678,37 @@ public final class Registry {
                 if (!used)
                     throw new IllegalArgumentException("depends method is not a compute method: "
                             + e.getKey() + " on " + m.name);
+            }
+        }
+    }
+
+    /** Applies @depends_context keys to their non-stored compute methods. */
+    private void resolveContextDepends(Set<String> affected) {
+        for (Model m : models.values()) {
+            if (affected != null && !affected.contains(m.name)) continue;
+            for (Map.Entry<String, List<String>> e : m.contextDepends.entrySet()) {
+                String method = e.getKey();
+                if (!m.methods.containsKey(method))
+                    throw new IllegalArgumentException("depends_context method not found: "
+                            + method + " on " + m.name);
+                if (m.methodKind(method) == MethodKind.MODEL)
+                    throw new IllegalArgumentException(
+                            "depends_context method must be a public instance method: "
+                                    + method + " on " + m.name);
+                boolean used = false;
+                for (Map.Entry<String, FieldDef> fe : m.fields.entrySet()) {
+                    FieldDef f = fe.getValue();
+                    if (f.computeMethod == null || !f.computeMethod.equals(method)) continue;
+                    used = true;
+                    if (f.store)
+                        throw new IllegalArgumentException(
+                                "depends_context requires a non-stored compute: "
+                                        + m.name + "." + fe.getKey());
+                }
+                if (!used)
+                    throw new IllegalArgumentException(
+                            "depends_context method is not a compute method: "
+                                    + method + " on " + m.name);
             }
         }
     }
@@ -836,6 +930,29 @@ public final class Registry {
                     if (!m.fields.containsKey(field))
                         throw new IllegalArgumentException("unknown onchange field " + field
                                 + " for " + m.name + "." + oc.getKey());
+            }
+            for (String method : m.privateMethods)
+                if (!m.methods.containsKey(method))
+                    throw new IllegalArgumentException("private method not found: " + method
+                            + " on " + m.name);
+            for (String method : m.readonlyMethods) {
+                if (!m.methods.containsKey(method))
+                    throw new IllegalArgumentException("readonly method not found: " + method
+                            + " on " + m.name);
+                if (java.util.Set.of("create", "write", "unlink", "create_multi", "copy")
+                        .contains(method))
+                    throw new IllegalArgumentException(
+                            "readonly method cannot override a write operation: " + method
+                                    + " on " + m.name);
+            }
+            for (Map.Entry<String, Boolean> guard : m.ondeleteMethods.entrySet()) {
+                if (!m.methods.containsKey(guard.getKey()))
+                    throw new IllegalArgumentException("ondelete method not found: "
+                            + guard.getKey() + " on " + m.name);
+                if (m.methodKind(guard.getKey()) == MethodKind.MODEL)
+                    throw new IllegalArgumentException(
+                            "ondelete guard must be a public instance method: "
+                                    + guard.getKey() + " on " + m.name);
             }
             validateOrder(m);
             validateSqlConstraints(m);

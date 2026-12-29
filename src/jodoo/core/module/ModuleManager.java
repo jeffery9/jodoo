@@ -240,7 +240,7 @@ public final class ModuleManager {
                 for (String model : ownedModels(name)) {
                     if (previous.model(model) == null) continue;
                     List<Integer> ids = store.ids(model);
-                    if (!ids.isEmpty()) cleanup.unlink(model, ids);
+                    if (!ids.isEmpty()) cleanup.unlink(model, ids, true);
                 }
                 List<DataRef> refs = installedData.get(name);
                 if (refs != null)
@@ -248,7 +248,7 @@ public final class ModuleManager {
                         DataRef ref = refs.get(i);
                         if (previous.model(ref.model()) == null) continue;
                         if (store.get(ref.model(), ref.id()) != null)
-                            cleanup.unlink(ref.model(), List.of(ref.id()));
+                            cleanup.unlink(ref.model(), List.of(ref.id()), true);
                     }
                 return manager.setModuleDefs(defsFor(nextOrder), handlersFor(nextOrder), aiFor(nextOrder));
             });

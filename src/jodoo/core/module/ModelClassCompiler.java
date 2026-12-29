@@ -7,7 +7,11 @@ import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.SqlConstraintDef;
 import jodoo.core.model.Field;
 import jodoo.core.model.Onchange;
+import jodoo.core.model.Private;
+import jodoo.core.model.Readonly;
 import jodoo.core.model.SqlConstraint;
+import jodoo.core.model.depends_context;
+import jodoo.core.model.ondelete;
 import jodoo.core.orm.CrudMethods;
 import jodoo.core.orm.Record;
 import jodoo.core.orm.RecordAdapters;
@@ -58,6 +62,9 @@ public final class ModelClassCompiler {
     }
 
     private static final Object ABSENT = new Object();
+    private static final Set<String> WRITE_CRUD =
+            Set.of("create", "write", "unlink", "create_multi", "copy");
+    private static final String ONDELETE_GUARD_PATTERN = "_unlink_(if|except)_[a-z0-9_]+";
 
     private static ModelDef compileOne(String module, Class<? extends Record<?>> cls) {
         validateClass(cls);
@@ -123,6 +130,10 @@ public final class ModelClassCompiler {
         Map<String, java.lang.reflect.Method> declaredMethods = new HashMap<>();
         Map<String, List<String>> onchangeMethods = new TreeMap<>();
         Map<String, List<String>> computeDepends = new TreeMap<>();
+        Map<String, List<String>> contextDepends = new TreeMap<>();
+        List<String> privateMethods = new ArrayList<>();
+        List<String> readonlyMethods = new ArrayList<>();
+        Map<String, Boolean> ondeleteMethods = new LinkedHashMap<>();
         for (Class<?> owner : inheritanceChain(cls)) {
             boolean declared = owner == cls;
             for (java.lang.reflect.Method method : owner.getDeclaredMethods()) {
@@ -155,6 +166,47 @@ public final class ModelClassCompiler {
                                 "depends method must take no parameters: "
                                         + method.getName() + " on " + cls.getName());
                 }
+                depends_context contextAnn = method.getAnnotation(depends_context.class);
+                if (contextAnn != null) {
+                    if (!Modifier.isPublic(method.getModifiers()))
+                        throw new IllegalArgumentException("depends_context method must be public: "
+                                + method.getName() + " on " + cls.getName());
+                    if (Modifier.isStatic(method.getModifiers()))
+                        throw new IllegalArgumentException(
+                                "depends_context method must be a public instance method: "
+                                        + method.getName() + " on " + cls.getName());
+                    if (method.getParameterCount() != 0)
+                        throw new IllegalArgumentException(
+                                "depends_context method must take no parameters: "
+                                        + method.getName() + " on " + cls.getName());
+                }
+                ondelete ondeleteAnn = method.getAnnotation(ondelete.class);
+                if (ondeleteAnn != null) {
+                    if (!Modifier.isPublic(method.getModifiers()))
+                        throw new IllegalArgumentException("ondelete method must be public: "
+                                + method.getName() + " on " + cls.getName());
+                    if (Modifier.isStatic(method.getModifiers()))
+                        throw new IllegalArgumentException(
+                                "ondelete method must be a public instance method: "
+                                        + method.getName() + " on " + cls.getName());
+                    if (method.getParameterCount() != 0)
+                        throw new IllegalArgumentException(
+                                "ondelete method must take no parameters: "
+                                        + method.getName() + " on " + cls.getName());
+                    if (!method.getName().matches(ONDELETE_GUARD_PATTERN))
+                        throw new IllegalArgumentException(
+                                "invalid ondelete guard method: " + method.getName()
+                                        + " on " + cls.getName()
+                                        + " (expected _unlink_if_* or _unlink_except_*)");
+                }
+                Private privateAnn = method.getAnnotation(Private.class);
+                if (privateAnn != null && !Modifier.isPublic(method.getModifiers()))
+                    throw new IllegalArgumentException("private method must be public: "
+                            + method.getName() + " on " + cls.getName());
+                Readonly readonlyAnn = method.getAnnotation(Readonly.class);
+                if (readonlyAnn != null && !Modifier.isPublic(method.getModifiers()))
+                    throw new IllegalArgumentException("readonly method must be public: "
+                            + method.getName() + " on " + cls.getName());
                 jodoo.core.model.Constraint constraintAnn =
                         method.getAnnotation(jodoo.core.model.Constraint.class);
                 boolean isPublic = Modifier.isPublic(method.getModifiers());
@@ -171,10 +223,15 @@ public final class ModelClassCompiler {
                 if (isObjectMethod(javaName)) continue;
                 String name = CrudMethods.canonicalName(javaName);
                 boolean isBase = CrudMethods.isCanonical(name);
-                if ((onchangeAnn != null || dependsAnn != null) && isBase)
+                if ((onchangeAnn != null || dependsAnn != null || contextAnn != null) && isBase)
                     throw new IllegalArgumentException(
-                            (onchangeAnn != null ? "onchange" : "depends")
+                            (onchangeAnn != null ? "onchange"
+                                    : dependsAnn != null ? "depends" : "depends_context")
                                     + " method must not override a CRUD method: "
+                                    + javaName + " on " + cls.getName());
+                if (readonlyAnn != null && WRITE_CRUD.contains(name))
+                    throw new IllegalArgumentException(
+                            "readonly method cannot override a write operation: "
                                     + javaName + " on " + cls.getName());
                 if (!isBase && !AddonCode.METHOD.matcher(javaName).matches()) {
                     if (declared)
@@ -203,6 +260,13 @@ public final class ModelClassCompiler {
                     onchangeMethods.put(name, compileOnchangeFields(cls, name, onchangeAnn.value()));
                 if (dependsAnn != null)
                     computeDepends.put(name, compileDependsFields(cls, name, dependsAnn.value()));
+                if (contextAnn != null)
+                    contextDepends.put(name,
+                            compileDependsContextKeys(cls, name, contextAnn.value()));
+                if (privateAnn != null) privateMethods.add(name);
+                if (readonlyAnn != null) readonlyMethods.add(name);
+                if (ondeleteAnn != null)
+                    ondeleteMethods.put(name, ondeleteAnn.at_uninstall());
                 if (hasKwargs(method)) kwargsMethods.add(name);
                 MethodKind kind = isBase || "onchange".equals(name) ? MethodKind.UNDECLARED
                         : (isStatic ? MethodKind.MODEL : MethodKind.RECORD);
@@ -247,6 +311,12 @@ public final class ModelClassCompiler {
                 b.onchangeMethod(oc.getKey(), oc.getValue().toArray(String[]::new));
             for (Map.Entry<String, List<String>> cd : computeDepends.entrySet())
                 b.computeDepends(cd.getKey(), cd.getValue().toArray(String[]::new));
+            for (Map.Entry<String, List<String>> cd : contextDepends.entrySet())
+                b.contextDepends(cd.getKey(), cd.getValue().toArray(String[]::new));
+            for (String method : privateMethods) b.privateMethod(method);
+            for (String method : readonlyMethods) b.readonlyMethod(method);
+            for (Map.Entry<String, Boolean> guard : ondeleteMethods.entrySet())
+                b.ondeleteMethod(guard.getKey(), guard.getValue());
             b.annotation("annotation", annotationLabel);
             b.annotation("java_class", cls.getName());
             b.annotationSource(annotationLabel, cls.getName(), module);
@@ -281,6 +351,12 @@ public final class ModelClassCompiler {
             b.onchangeMethod(oc.getKey(), oc.getValue().toArray(String[]::new));
         for (Map.Entry<String, List<String>> cd : computeDepends.entrySet())
             b.computeDepends(cd.getKey(), cd.getValue().toArray(String[]::new));
+        for (Map.Entry<String, List<String>> cd : contextDepends.entrySet())
+            b.contextDepends(cd.getKey(), cd.getValue().toArray(String[]::new));
+        for (String method : privateMethods) b.privateMethod(method);
+        for (String method : readonlyMethods) b.readonlyMethod(method);
+        for (Map.Entry<String, Boolean> guard : ondeleteMethods.entrySet())
+            b.ondeleteMethod(guard.getKey(), guard.getValue());
         b.annotation("annotation", annotationLabel);
         b.annotation("java_class", cls.getName());
         b.annotationSource(annotationLabel, cls.getName(), module);
@@ -673,6 +749,26 @@ public final class ModelClassCompiler {
                 throw new IllegalArgumentException("duplicate depends field: " + field
                         + " on " + cls.getName() + "." + method);
             names.add(field);
+        }
+        return List.copyOf(names);
+    }
+
+    private static List<String> compileDependsContextKeys(Class<? extends Record<?>> cls,
+                                                          String method, String[] keys) {
+        if (keys == null || keys.length == 0)
+            throw new IllegalArgumentException(
+                    "depends_context must list at least one key: " + method
+                            + " on " + cls.getName());
+        List<String> names = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (String key : keys) {
+            if (key == null || !key.matches("[A-Za-z_][A-Za-z0-9_]*"))
+                throw new IllegalArgumentException("invalid depends_context key: " + key
+                        + " on " + cls.getName() + "." + method);
+            if (!seen.add(key))
+                throw new IllegalArgumentException("duplicate depends_context key: " + key
+                        + " on " + cls.getName() + "." + method);
+            names.add(key);
         }
         return List.copyOf(names);
     }

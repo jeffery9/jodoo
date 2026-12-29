@@ -72,6 +72,10 @@ public final class ModelApiSchema {
                 jodoo.core.meta.ModelIntrospector.sqlConstraints(m));
         out.put("kwargs_methods", List.copyOf(m.kwargsMethods));
         out.put("onchange_methods", jodoo.core.meta.ModelIntrospector.onchangeMethods(m));
+        out.put("depends_context_methods", jodoo.core.meta.ModelIntrospector.contextDepends(m));
+        out.put("private_methods", List.copyOf(m.privateMethods));
+        out.put("readonly_methods", List.copyOf(m.readonlyMethods));
+        out.put("ondelete_methods", new LinkedHashMap<>(m.ondeleteMethods));
         out.put("inherit", m.inheritChain());
         out.put("mixins", m.mixins());
         out.put("inherits", m.delegates());
@@ -88,6 +92,10 @@ public final class ModelApiSchema {
             mm.put("kind", m.methodKind(method).name());
             mm.put("layers", m.methodChain(method).size());
             mm.put("modules", m.methodChain(method));
+            if (m.isPrivate(method)) mm.put("private", true);
+            if (m.isReadonly(method)) mm.put("readonly", true);
+            Boolean atUninstall = m.ondeleteMethods.get(method);
+            if (atUninstall != null) mm.put("at_uninstall", atUninstall);
             methods.put(method, mm);
         }
         out.put("methods", methods);
@@ -168,6 +176,10 @@ public final class ModelApiSchema {
         if (f.computeMethod != null) meta.put("compute_method", f.computeMethod);
         if (f.computeVoid) meta.put("compute_void", true);
         if (!f.depends.isEmpty()) meta.put("depends", f.depends);
+        List<String> contextDepends = f.computeMethod == null ? null
+                : m.contextDepends.get(f.computeMethod);
+        if (contextDepends != null && !contextDepends.isEmpty())
+            meta.put("depends_context", List.copyOf(contextDepends));
         meta.put("store", f.store);
         meta.put("searchable", true);
         meta.put("sortable", true);

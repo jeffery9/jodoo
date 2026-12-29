@@ -63,8 +63,24 @@ public final class MethodDispatcher {
 
     public void setAiConfig(ServerConfig config) { if (config != null) aiConfig = config; }
 
+    /**
+     * Applies @Private and @Readonly method metadata at the RPC boundary:
+     * private methods are rejected and readonly methods run in a read-only
+     * environment view sharing the caller's transaction state.
+     */
+    public static Env rpcEnvironment(Env env, String model, String method) {
+        Model target = env.reg.model(model);
+        if (target == null) return env;
+        String name = CrudMethods.canonicalName(method);
+        if (target.isPrivate(name))
+            throw new IllegalArgumentException(model + "." + name
+                    + " is private and cannot be called via RPC");
+        return target.isReadonly(name) ? env.readOnly() : env;
+    }
+
     public Object dispatch(Env env, String model, String method, List<?> args,
                            Map<String, Object> kw) throws Exception {
+        env = rpcEnvironment(env, model, method);
         method = CrudMethods.canonicalName(method);
         return switch (method) {
             case "search_read" -> {

@@ -81,6 +81,13 @@ public final class DeclarativeModelDefCodec {
         for (Map.Entry<String, List<String>> e : def.onchangeMethods.entrySet())
             onchange.put(e.getKey(), List.copyOf(e.getValue()));
         out.put("onchangeMethods", onchange);
+        Map<String, Object> contextDepends = new LinkedHashMap<>();
+        for (Map.Entry<String, List<String>> e : def.contextDepends.entrySet())
+            contextDepends.put(e.getKey(), List.copyOf(e.getValue()));
+        out.put("contextDepends", contextDepends);
+        out.put("privateMethods", List.copyOf(def.privateMethods));
+        out.put("readonlyMethods", List.copyOf(def.readonlyMethods));
+        out.put("ondeleteMethods", new LinkedHashMap<>(def.ondeleteMethods));
         out.put("annotations", def.annotations);
         List<Object> annotationSources = new ArrayList<>();
         for (ModelDef.AnnotationSource src : def.annotationSources)
@@ -175,6 +182,16 @@ public final class DeclarativeModelDefCodec {
         if (map.get("onchangeMethods") instanceof Map<?, ?> om)
             for (Map.Entry<?, ?> e : om.entrySet())
                 b.onchangeMethod(String.valueOf(e.getKey()), strs(e.getValue()).toArray(String[]::new));
+        if (map.get("contextDepends") instanceof Map<?, ?> cd)
+            for (Map.Entry<?, ?> e : cd.entrySet())
+                b.contextDepends(String.valueOf(e.getKey()), strs(e.getValue()).toArray(String[]::new));
+        if (map.get("privateMethods") instanceof List<?> pm)
+            for (String method : strs(pm)) b.privateMethod(method);
+        if (map.get("readonlyMethods") instanceof List<?> rm)
+            for (String method : strs(rm)) b.readonlyMethod(method);
+        if (map.get("ondeleteMethods") instanceof Map<?, ?> om)
+            for (Map.Entry<?, ?> e : om.entrySet())
+                b.ondeleteMethod(String.valueOf(e.getKey()), Boolean.TRUE.equals(e.getValue()));
         if (map.get("delegates") instanceof Map<?, ?> dm) {
             for (Map.Entry<?, ?> e : dm.entrySet())
                 b.delegate(String.valueOf(e.getKey()), String.valueOf(e.getValue()));

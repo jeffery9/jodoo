@@ -34,6 +34,14 @@ public final class Model {
     public final Map<String, List<String>> onchangeMethods = new LinkedHashMap<>();
     /** Compute method name to ordered dependency paths declared with @depends. */
     public final Map<String, List<String>> computeDepends = new LinkedHashMap<>();
+    /** Compute method name to ordered context keys declared with @depends_context. */
+    public final Map<String, List<String>> contextDepends = new LinkedHashMap<>();
+    /** Methods marked with @Private (rejected at the RPC boundary). */
+    public final List<String> privateMethods = new ArrayList<>();
+    /** Methods marked with @Readonly (RPC calls run in a read-only environment). */
+    public final List<String> readonlyMethods = new ArrayList<>();
+    /** Unlink guard methods declared with @ondelete, mapped to their at_uninstall flag. */
+    public final Map<String, Boolean> ondeleteMethods = new LinkedHashMap<>();
     final List<String> mixins = new ArrayList<>();                   // abstract parents in inherit chain
     final Map<String, List<Layer>> methods = new LinkedHashMap<>();
     final List<Constraint> constraints = new ArrayList<>();
@@ -57,6 +65,17 @@ public final class Model {
     public List<SqlConstraintDef> sqlConstraints() { return List.copyOf(sqlConstraints); }
     /** True when the method declares a trailing @Kwargs map parameter. */
     public boolean hasKwargs(String method) { return kwargsMethods.contains(method); }
+    /** True when the method is marked @Private and rejected at the RPC boundary. */
+    public boolean isPrivate(String method) { return privateMethods.contains(method); }
+    /** True when RPC calls to the method run in a read-only environment. */
+    public boolean isReadonly(String method) { return readonlyMethods.contains(method); }
+    /** Ordered context keys declared for a compute method via @depends_context. */
+    public List<String> contextDepends(String method) {
+        List<String> keys = contextDepends.get(method);
+        return keys == null ? List.of() : List.copyOf(keys);
+    }
+    /** Unlink guard methods and their at_uninstall flags in composition order. */
+    public Map<String, Boolean> ondeleteMethods() { return Map.copyOf(ondeleteMethods); }
     public List<String> methodNames() { return List.copyOf(methods.keySet()); }
     /** Ordered method layers for {@code method}, from base to top; empty when absent. */
     public List<Method> methodLayers(String method) {

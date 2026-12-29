@@ -1,0 +1,16 @@
+name = "model_api_meth_demo"
+version = "1.0"
+summary = "JDM method decorator unlink guard fixture addon"
+short_desc = "JDM method decorator fixture"
+description = "Fixture addon covering @ondelete guards and module uninstall"
+author = "jodoo"
+license = "AGPL-3"
+category = "Examples"
+application = false
+installable = true
+sequence = 650
+auto_install = false
+depends = []
+model_classes = [
+  "jodoo.addons.model_api_meth_demo.models.ParityMeth"
+]

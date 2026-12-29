@@ -6,6 +6,9 @@ import jodoo.addons.model_api_parity.models.ParityDisplay;
 import jodoo.addons.model_api_parity.models.ParityNoName;
 import jodoo.addons.model_api_parity.models.ParitySearchable;
 import jodoo.addons.model_api_parity.models.ParityCalc;
+import jodoo.addons.model_api_parity.models.ParityContext;
+import jodoo.addons.model_api_parity.models.ParityMethod;
+import jodoo.addons.model_api_meth_demo.models.ParityMeth;
 import jodoo.addons.model_api_parity.models.ParityFacade;
 import jodoo.addons.model_api_parity.models.ParityGrouped;
 import jodoo.addons.model_api_parity.models.ParityHolder;
@@ -41,6 +44,10 @@ import jodoo.core.orm.Command;
 import jodoo.core.model.Field;
 import jodoo.core.model.Kwargs;
 import jodoo.core.model.Onchange;
+import jodoo.core.model.Private;
+import jodoo.core.model.Readonly;
+import jodoo.core.model.depends_context;
+import jodoo.core.model.ondelete;
 import jodoo.core.model.ModelApiSchema;
 import jodoo.core.model.ReferenceValue;
 import jodoo.core.model.SqlConstraint;
@@ -4106,6 +4113,315 @@ public class DeveloperModelApiParityBddTest {
         });
     }
 
+    @Test("Given models declaring @depends_context computes, @ondelete guards with at_uninstall flags, @Private and @Readonly methods and invalid decorator declarations; when computes are read under changing contexts, unlink guards run on unlink and module uninstall, and private or readonly methods are called through Java and RPC; then context-key changes recompute non-stored values, guards block unlink and honor at_uninstall, private methods reject RPC, readonly RPC writes fail, and invalid declarations fail before publication")
+    public void meth003MethodDecorators() throws Exception {
+        modules.install("model_api_parity");
+        Env base = env();
+
+        int cid = base.create("parity.context", map("name", "Ctx"));
+        eq(base.read("parity.context", cid, "greeting"), "greet:default@default");
+        eq(base.of(ParityContext.class).browse(cid).get(ParityContext.greeting),
+                "greet:default@default");
+        eq(base.withContext(map("lang", "fr_FR")).read("parity.context", cid, "greeting"),
+                "greet:fr_FR@default");
+        Env paris = base.withContext(map("lang", "fr_FR")).withContext(map("tz", "Europe/Paris"));
+        eq(paris.read("parity.context", cid, "greeting"), "greet:fr_FR@Europe/Paris");
+        eq(paris.of(ParityContext.class).browse(cid).get(ParityContext.greeting),
+                "greet:fr_FR@Europe/Paris");
+        eq(base.withContext(map("tz", "UTC")).read("parity.context", cid, "greeting"),
+                "greet:default@UTC");
+        eq(base.read("parity.context", cid, "greeting"), "greet:default@default");
+
+        Map<String, Object> ctxSchema = ModelApiSchema.schema(mgr.current(), "parity.context");
+        eq(ctxSchema.get("depends_context_methods"),
+                map("_compute_greeting", List.of("lang", "tz")));
+        eq(asMeta(asMeta(ctxSchema.get("fields")).get("greeting")).get("depends_context"),
+                List.of("lang", "tz"));
+        Map<String, Object> ctxIntro = asMeta(asMeta(
+                ModelIntrospector.models(mgr).get("models")).get("parity.context"));
+        eq(ctxIntro.get("depends_context_methods"),
+                map("_compute_greeting", List.of("lang", "tz")));
+        eq(asMeta(ModelIntrospector.fieldsGet(mgr.current(), "parity.context")
+                .get("greeting")).get("depends_context"), List.of("lang", "tz"));
+
+        int mid = base.create("parity.method", map("name", "Alpha"));
+        ParityMethod rec = base.of(ParityMethod.class).browse(mid);
+        eq(rec.call("secret_note"), "secret:Alpha");
+        eq(rec.call("public_note"), "public:secret:Alpha");
+        eq(base.invoke("parity.method", List.of(mid), "secret_note"), "secret:Alpha");
+        eq(base.invoke("parity.method", List.of(), "secret_model"),
+                "model-secret:" + base.uid());
+        eq(base.invoke("parity.method", List.of(mid), "safe_note"), "safe:Alpha");
+
+        Map<String, Object> methodSchema = ModelApiSchema.schema(mgr.current(), "parity.method");
+        eq(new java.util.HashSet<>((List<?>) methodSchema.get("private_methods")),
+                Set.of("secret_note", "secret_model"));
+        eq(new java.util.HashSet<>((List<?>) methodSchema.get("readonly_methods")),
+                Set.of("safe_note", "write_note", "readonly_model"));
+        Map<String, Object> methodsMeta = asMeta(methodSchema.get("methods"));
+        eq(asMeta(methodsMeta.get("secret_note")).get("private"), true);
+        eq(asMeta(methodsMeta.get("secret_model")).get("private"), true);
+        eq(asMeta(methodsMeta.get("safe_note")).get("readonly"), true);
+        eq(asMeta(methodsMeta.get("write_note")).get("readonly"), true);
+        eq(asMeta(methodsMeta.get("readonly_model")).get("readonly"), true);
+        isNull(asMeta(methodsMeta.get("public_note")).get("private"));
+        Map<String, Object> methodIntro = asMeta(asMeta(
+                ModelIntrospector.models(mgr).get("models")).get("parity.method"));
+        eq(new java.util.HashSet<>((List<?>) methodIntro.get("private_methods")),
+                Set.of("secret_note", "secret_model"));
+        eq(new java.util.HashSet<>((List<?>) methodIntro.get("readonly_methods")),
+                Set.of("safe_note", "write_note", "readonly_model"));
+
+        Throwable privateRpc = throwsOf(IllegalArgumentException.class,
+                () -> rpc(1, "parity.method", "secret_note", List.of(List.of(mid)), Map.of()));
+        isTrue(privateRpc.getMessage().contains(
+                "parity.method.secret_note is private and cannot be called via RPC"),
+                privateRpc.getMessage());
+        Throwable privateModelRpc = throwsOf(IllegalArgumentException.class,
+                () -> rpc(1, "parity.method", "secret_model", List.of(), Map.of()));
+        isTrue(privateModelRpc.getMessage().contains(
+                "parity.method.secret_model is private and cannot be called via RPC"),
+                privateModelRpc.getMessage());
+        eq(rpc(1, "parity.method", "public_note", List.of(List.of(mid)), Map.of()),
+                "public:secret:Alpha");
+        eq(rpc(1, "parity.method", "safe_note", List.of(List.of(mid)), Map.of()), "safe:Alpha");
+        Throwable readonlyWrite = throwsOf(IllegalArgumentException.class,
+                () -> rpc(1, "parity.method", "write_note",
+                        List.of(List.of(mid), "Changed"), Map.of()));
+        isTrue(readonlyWrite.getMessage().contains("read-only call cannot write records"),
+                readonlyWrite.getMessage());
+        eq(base.read("parity.method", mid, "name"), "Alpha");
+        Throwable readonlyCreate = throwsOf(IllegalArgumentException.class,
+                () -> rpc(1, "parity.method", "readonly_model", List.of(), Map.of()));
+        isTrue(readonlyCreate.getMessage().contains("read-only call cannot create records"),
+                readonlyCreate.getMessage());
+
+        Env ro = base.readOnly();
+        isTrue(ro.isReadOnly());
+        isFalse(base.isReadOnly());
+        eq(ro.read("parity.method", mid, "name"), "Alpha");
+        isTrue(ro.sudo().isReadOnly());
+        isTrue(ro.withContext(map("lang", "fr_FR")).isReadOnly());
+        isTrue(ro.withUser(2).isReadOnly());
+        Throwable roCreate = throwsOf(IllegalStateException.class,
+                () -> ro.create("parity.method", map("name", "Ro")));
+        isTrue(roCreate.getMessage().contains("read-only call cannot create records"),
+                roCreate.getMessage());
+        Throwable roWrite = throwsOf(IllegalStateException.class,
+                () -> ro.write("parity.method", List.of(mid), map("name", "Ro")));
+        isTrue(roWrite.getMessage().contains("read-only call cannot write records"),
+                roWrite.getMessage());
+        Throwable roUnlink = throwsOf(IllegalStateException.class,
+                () -> ro.unlink("parity.method", List.of(mid)));
+        isTrue(roUnlink.getMessage().contains("read-only call cannot unlink records"),
+                roUnlink.getMessage());
+        Throwable roCopy = throwsOf(IllegalStateException.class,
+                () -> ro.copy("parity.method", List.of(mid), Map.of()));
+        isTrue(roCopy.getMessage().contains("read-only call cannot copy records"),
+                roCopy.getMessage());
+        Throwable roMulti = throwsOf(IllegalStateException.class,
+                () -> ro.createMulti("parity.method", List.of(map("name", "Ro"))));
+        isTrue(roMulti.getMessage().contains("read-only call cannot create records"),
+                roMulti.getMessage());
+        Throwable roSudo = throwsOf(IllegalStateException.class,
+                () -> ro.sudo().write("parity.method", List.of(mid), map("name", "Ro")));
+        isTrue(roSudo.getMessage().contains("read-only call cannot write records"),
+                roSudo.getMessage());
+
+        withJdbc("parity-meth003", jdbc -> {
+            eq(jdbc.readOnly().executeQuery("SELECT 1"), List.of(List.of("1")));
+            Throwable sql = throwsOf(IllegalStateException.class,
+                    () -> jdbc.readOnly().executeQuery("UPDATE parity_meth SET name = 'x'"));
+            isTrue(sql.getMessage().contains(
+                    "read-only call cannot execute non-read SQL statement"), sql.getMessage());
+            eq(jdbc.executeQuery("SELECT 1"), List.of(List.of("1")));
+        });
+
+        modules.install("model_api_meth_demo");
+        ParityMeth.guardCalls = 0;
+        ParityMeth.uninstallGuardCalls = 0;
+        Env demo = env();
+        int lockedId = demo.create("parity.meth", map("name", "locked"));
+        int blockingId = demo.create("parity.meth", map("name", "blocking"));
+        int plainId = demo.create("parity.meth", map("name", "plain"));
+
+        Throwable locked = throwsOf(IllegalArgumentException.class,
+                () -> demo.unlink("parity.meth", List.of(lockedId)));
+        isTrue(locked.getMessage().contains("cannot unlink locked " + lockedId),
+                locked.getMessage());
+        isTrue(ParityMeth.guardCalls >= 1);
+        eq(demo.search("parity.meth", List.of(leaf("name", "=", "locked"))),
+                List.of(lockedId));
+        Throwable blocking = throwsOf(IllegalArgumentException.class,
+                () -> demo.unlink("parity.meth", List.of(blockingId)));
+        isTrue(blocking.getMessage().contains("cannot unlink blocking " + blockingId),
+                blocking.getMessage());
+        eq(demo.search("parity.meth", List.of(leaf("name", "=", "blocking"))),
+                List.of(blockingId));
+        int callsBefore = ParityMeth.guardCalls;
+        int uninstallBefore = ParityMeth.uninstallGuardCalls;
+        demo.unlink("parity.meth", List.of(plainId));
+        isTrue(ParityMeth.guardCalls > callsBefore);
+        isTrue(ParityMeth.uninstallGuardCalls > uninstallBefore);
+        eq(demo.search("parity.meth", List.of(leaf("name", "=", "plain"))), List.of());
+
+        Map<String, Object> methSchema = ModelApiSchema.schema(mgr.current(), "parity.meth");
+        eq(methSchema.get("ondelete_methods"),
+                map("_unlink_except_locked", false, "_unlink_if_blocking", true));
+        Map<String, Object> methMethods = asMeta(methSchema.get("methods"));
+        eq(asMeta(methMethods.get("_unlink_except_locked")).get("at_uninstall"), false);
+        eq(asMeta(methMethods.get("_unlink_if_blocking")).get("at_uninstall"), true);
+
+        int guardBeforeUninstall = ParityMeth.guardCalls;
+        int uninstallGuardBefore = ParityMeth.uninstallGuardCalls;
+        Throwable uninstallBlocked = throwsOf(IllegalStateException.class,
+                () -> modules.uninstall("model_api_meth_demo"));
+        isTrue(uninstallBlocked.getMessage().contains("cannot unlink blocking " + blockingId),
+                uninstallBlocked.getMessage());
+        isTrue(modules.installed().contains("model_api_meth_demo"));
+        eq(ParityMeth.guardCalls, guardBeforeUninstall);
+        isTrue(ParityMeth.uninstallGuardCalls > uninstallGuardBefore);
+
+        demo.write("parity.meth", List.of(blockingId), map("name", "safe"));
+        int callsBeforeSuccess = ParityMeth.guardCalls;
+        int uninstallCallsBeforeSuccess = ParityMeth.uninstallGuardCalls;
+        modules.uninstall("model_api_meth_demo");
+        isFalse(modules.installed().contains("model_api_meth_demo"));
+        isNull(mgr.current().model("parity.meth"));
+        eq(store.ids("parity.meth"), List.of());
+        eq(ParityMeth.guardCalls, callsBeforeSuccess);
+        isTrue(ParityMeth.uninstallGuardCalls > uninstallCallsBeforeSuccess);
+
+        assertCompileFails(PrivateDependsContextModel.class,
+                "depends_context method must be public");
+        assertCompileFails(StaticDependsContextModel.class,
+                "depends_context method must be a public instance method");
+        assertCompileFails(ArgsDependsContextModel.class,
+                "depends_context method must take no parameters");
+        assertCompileFails(EmptyDependsContextKeysModel.class,
+                "depends_context must list at least one key");
+        assertCompileFails(BadDependsContextKeyModel.class, "invalid depends_context key");
+        assertCompileFails(DuplicateDependsContextKeyModel.class,
+                "duplicate depends_context key");
+        assertCompileFails(CrudDependsContextModel.class,
+                "depends_context method must not override a CRUD method");
+        assertCompileFails(PrivateOndeleteModel.class, "ondelete method must be public");
+        assertCompileFails(StaticOndeleteModel.class,
+                "ondelete method must be a public instance method");
+        assertCompileFails(ArgsOndeleteModel.class, "ondelete method must take no parameters");
+        assertCompileFails(BadOndeleteNameModel.class, "invalid ondelete guard method");
+        assertCompileFails(NonPublicPrivateModel.class, "private method must be public");
+        assertCompileFails(NonPublicReadonlyModel.class, "readonly method must be public");
+        assertCompileFails(ReadonlyWriteCrudModel.class,
+                "readonly method cannot override a write operation");
+
+        Throwable badCtxName = throwsOf(IllegalArgumentException.class,
+                () -> ModelDef.define("model_api_check", "parity.bad_ctx_name")
+                        .contextDepends("Bad", "lang"));
+        isTrue(badCtxName.getMessage().contains("invalid depends_context method name"),
+                badCtxName.getMessage());
+        Throwable emptyCtxKeys = throwsOf(IllegalArgumentException.class,
+                () -> ModelDef.define("model_api_check", "parity.bad_ctx_empty")
+                        .contextDepends("_comp"));
+        isTrue(emptyCtxKeys.getMessage().contains(
+                "depends_context must list at least one key"), emptyCtxKeys.getMessage());
+        Throwable badCtxKey = throwsOf(IllegalArgumentException.class,
+                () -> ModelDef.define("model_api_check", "parity.bad_ctx_key")
+                        .contextDepends("_comp", "bad-key"));
+        isTrue(badCtxKey.getMessage().contains("invalid depends_context key"),
+                badCtxKey.getMessage());
+        Throwable dupCtxKey = throwsOf(IllegalArgumentException.class,
+                () -> ModelDef.define("model_api_check", "parity.bad_ctx_dup")
+                        .contextDepends("_comp", "lang", "lang"));
+        isTrue(dupCtxKey.getMessage().contains("duplicate depends_context key"),
+                dupCtxKey.getMessage());
+        Throwable badPrivateName = throwsOf(IllegalArgumentException.class,
+                () -> ModelDef.define("model_api_check", "parity.bad_private_name")
+                        .privateMethod("Bad"));
+        isTrue(badPrivateName.getMessage().contains("invalid private method name"),
+                badPrivateName.getMessage());
+        Throwable badReadonlyName = throwsOf(IllegalArgumentException.class,
+                () -> ModelDef.define("model_api_check", "parity.bad_readonly_name")
+                        .readonlyMethod("Bad"));
+        isTrue(badReadonlyName.getMessage().contains("invalid readonly method name"),
+                badReadonlyName.getMessage());
+        Throwable badGuardName = throwsOf(IllegalArgumentException.class,
+                () -> ModelDef.define("model_api_check", "parity.bad_guard_name")
+                        .ondeleteMethod("not_a_guard", true));
+        isTrue(badGuardName.getMessage().contains("invalid ondelete guard method"),
+                badGuardName.getMessage());
+        Throwable guardConflict = throwsOf(IllegalArgumentException.class,
+                () -> ModelDef.define("model_api_check", "parity.bad_guard_conflict")
+                        .ondeleteMethod("_unlink_if_x", true)
+                        .ondeleteMethod("_unlink_if_x", false));
+        isTrue(guardConflict.getMessage().contains("conflicting at_uninstall"),
+                guardConflict.getMessage());
+
+        assertActivationFails(ModelDef.define("model_api_check", "parity.bad_ctx_missing")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .contextDepends("_missing", "lang").build(),
+                "depends_context method not found");
+        assertActivationFails(ModelDef.define("model_api_check", "parity.bad_ctx_notcompute")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .method("_plain", (c, a) -> null, MethodKind.RECORD)
+                .contextDepends("_plain", "lang").build(),
+                "depends_context method is not a compute method");
+        assertActivationFails(ModelDef.define("model_api_check", "parity.bad_ctx_stored")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .field(FieldDef.of("label", FieldType.CHAR).computeMethod("_comp").build())
+                .method("_comp", (c, a) -> "x", MethodKind.RECORD)
+                .contextDepends("_comp", "lang").build(),
+                "depends_context requires a non-stored compute");
+        assertActivationFails(ModelDef.define("model_api_check", "parity.bad_ctx_model")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .field(FieldDef.of("label", FieldType.CHAR)
+                        .computeMethod("_comp").store(false).build())
+                .method("_comp", (c, a) -> "x", MethodKind.MODEL)
+                .contextDepends("_comp", "lang").build(),
+                "depends_context method must be a public instance method");
+        assertActivationFails(ModelDef.define("model_api_check", "parity.bad_private_missing")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .privateMethod("_missing").build(), "private method not found");
+        assertActivationFails(ModelDef.define("model_api_check", "parity.bad_readonly_missing")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .readonlyMethod("_missing").build(), "readonly method not found");
+        assertActivationFails(ModelDef.define("model_api_check", "parity.bad_readonly_write")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .method("write", (c, a) -> null, MethodKind.RECORD)
+                .readonlyMethod("write").build(),
+                "readonly method cannot override a write operation");
+        assertActivationFails(ModelDef.define("model_api_check", "parity.bad_guard_missing")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .ondeleteMethod("_unlink_if_missing", true).build(),
+                "ondelete method not found");
+        assertActivationFails(ModelDef.define("model_api_check", "parity.bad_guard_model")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .method("_unlink_if_x", (c, a) -> null, MethodKind.MODEL)
+                .ondeleteMethod("_unlink_if_x", true).build(),
+                "ondelete guard must be a public instance method");
+
+        ModelDef decorDef = ModelDef.define("model_api_check", "parity.codec_decor")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .field(FieldDef.of("label", FieldType.CHAR)
+                        .computeMethod("_comp").store(false).build())
+                .method("_comp", (c, a) -> "x", MethodKind.RECORD)
+                .method("_unlink_if_guard", (c, a) -> null, MethodKind.RECORD)
+                .method("secret", (c, a) -> null, MethodKind.RECORD)
+                .method("safe", (c, a) -> null, MethodKind.RECORD)
+                .contextDepends("_comp", "lang", "tz")
+                .ondeleteMethod("_unlink_if_guard", true)
+                .privateMethod("secret")
+                .readonlyMethod("safe")
+                .build();
+        new RegistryManager(List.of(decorDef));
+        ModelDef decoded = DeclarativeModelDefCodec.decode(
+                DeclarativeModelDefCodec.encode(List.of(decorDef))).get(0);
+        eq(decoded.contextDepends.get("_comp"), List.of("lang", "tz"));
+        eq(decoded.ondeleteMethods, map("_unlink_if_guard", true));
+        eq(decoded.privateMethods, List.of("secret"));
+        eq(decoded.readonlyMethods, List.of("safe"));
+    }
+
     private static List<Integer> seedField007(Env env) throws Exception {
         List<Integer> ids = new ArrayList<>();
         ids.add(env.create("parity.searchable", map("name", "Alpha", "amount", 10,
@@ -4546,5 +4862,89 @@ public class DeveloperModelApiParityBddTest {
         public static String _search_display_name(Env env, String operator, Object value) {
             return "not-a-list";
         }
+    }
+
+    public static class PrivateDependsContextModel extends Record<PrivateDependsContextModel> {
+        public static final String _name = "parity.bad_ctx_private";
+        public static final Field<String> name = fields.Char();
+        @depends_context({"lang"}) private void _compute_x() { }
+    }
+
+    public static class StaticDependsContextModel extends Record<StaticDependsContextModel> {
+        public static final String _name = "parity.bad_ctx_static";
+        public static final Field<String> name = fields.Char();
+        @depends_context({"lang"}) public static void _compute_x(Env env) { }
+    }
+
+    public static class ArgsDependsContextModel extends Record<ArgsDependsContextModel> {
+        public static final String _name = "parity.bad_ctx_args";
+        public static final Field<String> name = fields.Char();
+        @depends_context({"lang"}) public void _compute_x(String value) { }
+    }
+
+    public static class EmptyDependsContextKeysModel extends Record<EmptyDependsContextKeysModel> {
+        public static final String _name = "parity.bad_ctx_empty";
+        public static final Field<String> name = fields.Char();
+        @depends_context({}) public void _compute_x() { }
+    }
+
+    public static class BadDependsContextKeyModel extends Record<BadDependsContextKeyModel> {
+        public static final String _name = "parity.bad_ctx_key";
+        public static final Field<String> name = fields.Char();
+        @depends_context({"bad-key"}) public void _compute_x() { }
+    }
+
+    public static class DuplicateDependsContextKeyModel extends Record<DuplicateDependsContextKeyModel> {
+        public static final String _name = "parity.bad_ctx_dup";
+        public static final Field<String> name = fields.Char();
+        @depends_context({"lang", "lang"}) public void _compute_x() { }
+    }
+
+    public static class CrudDependsContextModel extends Record<CrudDependsContextModel> {
+        public static final String _name = "parity.bad_ctx_crud";
+        public static final Field<String> name = fields.Char();
+        @depends_context({"lang"}) public void write() { }
+    }
+
+    public static class PrivateOndeleteModel extends Record<PrivateOndeleteModel> {
+        public static final String _name = "parity.bad_ondelete_private";
+        public static final Field<String> name = fields.Char();
+        @ondelete(at_uninstall = false) private void _unlink_except_x() { }
+    }
+
+    public static class StaticOndeleteModel extends Record<StaticOndeleteModel> {
+        public static final String _name = "parity.bad_ondelete_static";
+        public static final Field<String> name = fields.Char();
+        @ondelete(at_uninstall = false) public static void _unlink_except_x(Env env) { }
+    }
+
+    public static class ArgsOndeleteModel extends Record<ArgsOndeleteModel> {
+        public static final String _name = "parity.bad_ondelete_args";
+        public static final Field<String> name = fields.Char();
+        @ondelete(at_uninstall = false) public void _unlink_except_x(String value) { }
+    }
+
+    public static class BadOndeleteNameModel extends Record<BadOndeleteNameModel> {
+        public static final String _name = "parity.bad_ondelete_name";
+        public static final Field<String> name = fields.Char();
+        @ondelete(at_uninstall = false) public void _bad_guard() { }
+    }
+
+    public static class NonPublicPrivateModel extends Record<NonPublicPrivateModel> {
+        public static final String _name = "parity.bad_private_visibility";
+        public static final Field<String> name = fields.Char();
+        @Private private void _hidden() { }
+    }
+
+    public static class NonPublicReadonlyModel extends Record<NonPublicReadonlyModel> {
+        public static final String _name = "parity.bad_readonly_visibility";
+        public static final Field<String> name = fields.Char();
+        @Readonly private void _hidden() { }
+    }
+
+    public static class ReadonlyWriteCrudModel extends Record<ReadonlyWriteCrudModel> {
+        public static final String _name = "parity.bad_readonly_write";
+        public static final Field<String> name = fields.Char();
+        @Readonly public void write() { }
     }
 }

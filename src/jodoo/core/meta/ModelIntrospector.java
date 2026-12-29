@@ -36,6 +36,10 @@ public final class ModelIntrospector {
             entry.put("sql_constraints", sqlConstraints(m));
             entry.put("kwargs_methods", List.copyOf(m.kwargsMethods));
             entry.put("onchange_methods", onchangeMethods(m));
+            entry.put("depends_context_methods", contextDepends(m));
+            entry.put("private_methods", List.copyOf(m.privateMethods));
+            entry.put("readonly_methods", List.copyOf(m.readonlyMethods));
+            entry.put("ondelete_methods", new LinkedHashMap<>(m.ondeleteMethods));
             entry.put("annotations", m.annotations);
             entry.put("annotation_sources", annotationSources(m));
             entry.put("inherit", m.inheritChain());
@@ -53,6 +57,14 @@ public final class ModelIntrospector {
     public static Map<String, Object> onchangeMethods(Model m) {
         Map<String, Object> out = new LinkedHashMap<>();
         for (Map.Entry<String, List<String>> e : m.onchangeMethods.entrySet())
+            out.put(e.getKey(), List.copyOf(e.getValue()));
+        return out;
+    }
+
+    /** Context dependency metadata projected as compute method name to context keys. */
+    public static Map<String, Object> contextDepends(Model m) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<String, List<String>> e : m.contextDepends.entrySet())
             out.put(e.getKey(), List.copyOf(e.getValue()));
         return out;
     }
@@ -173,6 +185,10 @@ public final class ModelIntrospector {
         meta.put("falsy_value_label", null);
         meta.put("group_expand", null);
         if (!f.depends.isEmpty()) meta.put("depends", f.depends);
+        List<String> contextDepends = f.computeMethod == null ? null
+                : m.contextDepends.get(f.computeMethod);
+        if (contextDepends != null && !contextDepends.isEmpty())
+            meta.put("depends_context", List.copyOf(contextDepends));
         meta.put("ondelete", f.ondelete == null ? null : f.ondelete.name());
         meta.put("proxy", m.isProxyField(f.name));
         meta.put("help", f.help);

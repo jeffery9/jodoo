@@ -36,5 +36,7 @@ model_classes = [
   "jodoo.addons.model_api_parity.models.ParityOnchangeLayer",
   "jodoo.addons.model_api_parity.models.ParityOnchangeCanonical",
   "jodoo.addons.model_api_parity.models.ParityInverse",
-  "jodoo.addons.model_api_parity.models.ParityExtendable"
+  "jodoo.addons.model_api_parity.models.ParityExtendable",
+  "jodoo.addons.model_api_parity.models.ParityContext",
+  "jodoo.addons.model_api_parity.models.ParityMethod"
 ]

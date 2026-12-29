@@ -53,6 +53,8 @@ public final class Env implements Reader, Principal, CallContext {
     public final AccessControl acl;
     /** Immutable Odoo-style execution context shared across views. */
     private final Map<String, Object> context;
+    /** Read-only view flag: writes, creates, unlinks and non-read SQL fail explicitly. */
+    private final boolean readOnly;
 
     private static final class ComputeFrame {
         final String model;
@@ -432,12 +434,17 @@ public final class Env implements Reader, Principal, CallContext {
     }
     private Env(Registry reg, Store store, int uid, AccessControl acl, State state,
                 Map<String, Object> context) {
+        this(reg, store, uid, acl, state, context, false);
+    }
+    private Env(Registry reg, Store store, int uid, AccessControl acl, State state,
+                Map<String, Object> context, boolean readOnly) {
         this.reg = reg;
         this.store = store;
         this.uid = uid;
         this.acl = acl;
         this.state = state;
         this.context = context;
+        this.readOnly = readOnly;
     }
 
     /** Internal detached Env over an overlay store (used by onchange evaluation). */
@@ -454,20 +461,29 @@ public final class Env implements Reader, Principal, CallContext {
      */
     public Env withUser(int uid) {
         AccessControl effective = uid != SUPERUSER_ID && acl == null ? state.ownerAcl : acl;
-        return new Env(reg, store, uid, effective, state, context);
+        return new Env(reg, store, uid, effective, state, context, readOnly);
     }
     /** Returns a view of this environment with access control attached or replaced. */
     public Env withAcl(AccessControl acl) {
         if (acl != null && state.ownerAcl == null) state.ownerAcl = acl;
-        return new Env(reg, store, uid, acl, state, context);
+        return new Env(reg, store, uid, acl, state, context, readOnly);
     }
     /** Returns a superuser view bypassing all ACLs while sharing the transaction state (Odoo sudo()). */
-    public Env sudo() { return new Env(reg, store, SUPERUSER_ID, null, state, context); }
+    public Env sudo() { return new Env(reg, store, SUPERUSER_ID, null, state, context, readOnly); }
+    /** Returns a read-only view sharing transaction state; mutations fail explicitly. */
+    public Env readOnly() {
+        return readOnly ? this : new Env(reg, store, uid, acl, state, context, true);
+    }
+    /** True when this environment rejects record writes, creates, unlinks and non-read SQL. */
+    public boolean isReadOnly() { return readOnly; }
+    private void checkWritable(String operation) {
+        if (readOnly) throw new IllegalStateException("read-only call cannot " + operation);
+    }
     /** Returns a view with an Odoo-style context (active_test, default_*, ...), sharing state. */
     public Env withContext(Map<String, Object> values) {
         Map<String, Object> merged = new LinkedHashMap<>(context);
         if (values != null) merged.putAll(values);
-        Env view = new Env(reg, store, uid, acl, state, Map.copyOf(merged));
+        Env view = new Env(reg, store, uid, acl, state, Map.copyOf(merged), readOnly);
         if (view.context.containsKey("allowed_company_ids") && reg.model(ResDefs.RES_USERS) != null)
             CompanyService.allowedCompanyIds(view);
         return view;
@@ -928,6 +944,7 @@ public final class Env implements Reader, Principal, CallContext {
     }
 
     public int create(String model, Map<String, Object> vals) throws Exception {
+        checkWritable("create records");
         Model target = requireConcrete(model);
         Map<String, Object> input = withDefaultContext(target, vals);
         checkModel(model, "create");
@@ -1017,6 +1034,7 @@ public final class Env implements Reader, Principal, CallContext {
     }
 
     public void write(String model, Collection<Integer> ids, Map<String, Object> vals) throws Exception {
+        checkWritable("write records");
         Model modelDef = requireConcrete(model);
         if (modelDef.immutable) throw new IllegalArgumentException("records are immutable: " + model);
         checkModel(model, "write");
@@ -1205,6 +1223,15 @@ public final class Env implements Reader, Principal, CallContext {
 
     /** Unlinks records with Odoo ondelete propagation: cascade / set null / restrict. */
     public void unlink(String model, Collection<Integer> ids) {
+        unlink(model, ids, false);
+    }
+
+    /**
+     * Unlinks records; {@code uninstall} marks module-uninstall cleanup so
+     * {@code @ondelete(at_uninstall = false)} guards are skipped.
+     */
+    public void unlink(String model, Collection<Integer> ids, boolean uninstall) {
+        checkWritable("unlink records");
         requireConcrete(model);
         if (requireModel(model).immutable)
             throw new IllegalArgumentException("records are immutable: " + model);
@@ -1217,7 +1244,7 @@ public final class Env implements Reader, Principal, CallContext {
             state.beginBatch();
             try {
                 Set<String> visited = new HashSet<>();
-                unlinkCascade(model, ids, visited, tx);
+                unlinkCascade(model, ids, visited, tx, uninstall);
             } finally {
                 state.endBatch();
             }
@@ -1253,11 +1280,13 @@ public final class Env implements Reader, Principal, CallContext {
         return false;
     }
 
-    private void unlinkCascade(String model, Collection<Integer> ids, Set<String> visited, boolean tx) {
+    private void unlinkCascade(String model, Collection<Integer> ids, Set<String> visited,
+                               boolean tx, boolean uninstall) {
         List<Integer> batch = new ArrayList<>();
         for (int id : ids) if (visited.add(model + "#" + id)) batch.add(id);
         if (batch.isEmpty()) return;
         Model m = requireConcrete(model);
+        runUnlinkGuards(model, batch, uninstall);
         Set<Integer> batchSet = new LinkedHashSet<>(batch);
         Map<String, List<Integer>> cascades = new LinkedHashMap<>();
         List<Object> keys = new ArrayList<>(batch.size());
@@ -1360,7 +1389,7 @@ public final class Env implements Reader, Principal, CallContext {
             }
         }
         for (Map.Entry<String, List<Integer>> e : cascades.entrySet())
-            unlinkCascade(e.getKey(), e.getValue(), visited, tx);
+            unlinkCascade(e.getKey(), e.getValue(), visited, tx, uninstall);
         SpatialIndex index = SpatialIndex.of(store, reg);
         if (tx) {
             Map<Integer, Map<String, Object>> removed = store.deleteAll(model, batch);
@@ -1376,6 +1405,22 @@ public final class Env implements Reader, Principal, CallContext {
             for (int id : batch) index.remove(model, id, null);
         }
         for (int id : batch) state.forget(model, id);
+    }
+
+    /** Runs declared @ondelete guard layers before deleting the batch. */
+    private void runUnlinkGuards(String model, List<Integer> batch, boolean uninstall) {
+        Model m = reg.model(model);
+        if (m == null || m.ondeleteMethods.isEmpty()) return;
+        for (Map.Entry<String, Boolean> guard : m.ondeleteMethods.entrySet()) {
+            if (uninstall && !Boolean.TRUE.equals(guard.getValue())) continue;
+            try {
+                sudo().invoke(model, List.copyOf(batch), guard.getKey());
+            } catch (RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalStateException(model + "." + guard.getKey() + " failed", e);
+            }
+        }
     }
 
     public List<Integer> search(String model, List<Object> domain) {
@@ -1452,6 +1497,7 @@ public final class Env implements Reader, Principal, CallContext {
      */
     public List<Integer> copy(String model, Collection<Integer> ids,
                               Map<String, Object> defaults) throws Exception {
+        checkWritable("copy records");
         requireConcrete(model);
         checkModel(model, "read");
         List<Integer> source = ids == null ? List.of() : List.copyOf(ids);
@@ -1544,6 +1590,7 @@ public final class Env implements Reader, Principal, CallContext {
     /** Atomic batch create: each item runs through a declared create override or base create. */
     public List<Integer> createMulti(String model, List<Map<String, Object>> valuesList)
             throws Exception {
+        checkWritable("create records");
         requireConcrete(model);
         if (valuesList == null)
             throw new IllegalArgumentException("create_multi requires a list of value maps");
@@ -2825,7 +2872,9 @@ public final class Env implements Reader, Principal, CallContext {
     /** Odoo env.execute_query: executes one parameterized SQL statement and returns rows. */
     public List<List<Object>> executeQuery(String sql, Object... params) {
         Object[] bound = params == null ? new Object[0] : params;
-        Cursor.validate(sql, bound.length);
+        String statement = Cursor.validate(sql, bound.length);
+        if (readOnly && !isReadStatement(statement))
+            throw new IllegalStateException("read-only call cannot execute non-read SQL statement");
         Cursor cursor = cr();
         if (cursor == null)
             throw new IllegalStateException("execute_query requires a SQL store cursor");
@@ -2840,6 +2889,14 @@ public final class Env implements Reader, Principal, CallContext {
     /** Odoo env.execute_query with a list of bound parameters. */
     public List<List<Object>> executeQuery(String sql, List<Object> params) {
         return executeQuery(sql, params == null ? new Object[0] : params.toArray());
+    }
+
+    private static boolean isReadStatement(String statement) {
+        String s = statement == null ? "" : statement.stripLeading();
+        int i = 0;
+        while (i < s.length() && Character.isLetterOrDigit(s.charAt(i))) i++;
+        String verb = s.substring(0, i).toUpperCase(java.util.Locale.ROOT);
+        return "SELECT".equals(verb) || "WITH".equals(verb);
     }
 
 }

@@ -60,6 +60,14 @@ public final class ModelDef {
     public final Map<String, List<String>> onchangeMethods;
     /** Compute method name to ordered dependency paths declared with @depends. */
     public final Map<String, List<String>> computeDepends;
+    /** Compute method name to ordered context keys declared with @depends_context. */
+    public final Map<String, List<String>> contextDepends;
+    /** Methods marked with @Private (rejected at the RPC boundary). */
+    public final List<String> privateMethods;
+    /** Methods marked with @Readonly (RPC calls run in a read-only environment). */
+    public final List<String> readonlyMethods;
+    /** Unlink guard methods declared with @ondelete, mapped to their at_uninstall flag. */
+    public final Map<String, Boolean> ondeleteMethods;
 
     /** One Java/declarative declaration source: annotation origin, class and module. */
     public record AnnotationSource(String annotation, String javaClass, String module) {
@@ -106,6 +114,14 @@ public final class ModelDef {
         for (Map.Entry<String, List<String>> e : b.computeDepends.entrySet())
             dependsMap.put(e.getKey(), List.copyOf(e.getValue()));
         this.computeDepends = java.util.Collections.unmodifiableMap(dependsMap);
+        Map<String, List<String>> contextMap = new LinkedHashMap<>();
+        for (Map.Entry<String, List<String>> e : b.contextDepends.entrySet())
+            contextMap.put(e.getKey(), List.copyOf(e.getValue()));
+        this.contextDepends = java.util.Collections.unmodifiableMap(contextMap);
+        this.privateMethods = List.copyOf(b.privateMethods);
+        this.readonlyMethods = List.copyOf(b.readonlyMethods);
+        this.ondeleteMethods = java.util.Collections.unmodifiableMap(
+                new LinkedHashMap<>(b.ondeleteMethods));
     }
 
     public static Builder define(String name) { return new Builder("base", name); }
@@ -168,6 +184,11 @@ public final class ModelDef {
         b.onchangeMethods.putAll(onchangeMethods);
         for (Map.Entry<String, List<String>> cd : computeDepends.entrySet())
             b.computeDepends.put(cd.getKey(), cd.getValue());
+        for (Map.Entry<String, List<String>> cd : contextDepends.entrySet())
+            b.contextDepends.put(cd.getKey(), cd.getValue());
+        b.privateMethods.addAll(privateMethods);
+        b.readonlyMethods.addAll(readonlyMethods);
+        b.ondeleteMethods.putAll(ondeleteMethods);
         return b;
     }
 
@@ -200,6 +221,11 @@ public final class ModelDef {
         b.onchangeMethods.putAll(onchangeMethods);
         for (Map.Entry<String, List<String>> cd : computeDepends.entrySet())
             b.computeDepends.put(cd.getKey(), cd.getValue());
+        for (Map.Entry<String, List<String>> cd : contextDepends.entrySet())
+            b.contextDepends.put(cd.getKey(), cd.getValue());
+        b.privateMethods.addAll(privateMethods);
+        b.readonlyMethods.addAll(readonlyMethods);
+        b.ondeleteMethods.putAll(ondeleteMethods);
         return b.build();
     }
 
@@ -231,6 +257,10 @@ public final class ModelDef {
         private final List<String> kwargsMethods = new ArrayList<>();
         private final Map<String, List<String>> onchangeMethods = new LinkedHashMap<>();
         private final Map<String, List<String>> computeDepends = new LinkedHashMap<>();
+        private final Map<String, List<String>> contextDepends = new LinkedHashMap<>();
+        private final List<String> privateMethods = new ArrayList<>();
+        private final List<String> readonlyMethods = new ArrayList<>();
+        private final Map<String, Boolean> ondeleteMethods = new LinkedHashMap<>();
 
         private Builder(String module, String name) {
             this.module = module;
@@ -399,6 +429,52 @@ public final class ModelDef {
             computeDepends.put(method, List.copyOf(list));
             return this;
         }
+        /** Declares @depends_context context keys for a non-stored compute method. */
+        public Builder contextDepends(String method, String... keys) {
+            if (method == null || !method.matches("[a-z_][a-z0-9_]*"))
+                throw new IllegalArgumentException("invalid depends_context method name: " + method);
+            if (keys == null || keys.length == 0)
+                throw new IllegalArgumentException(
+                        "depends_context must list at least one key: " + method);
+            List<String> list = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            for (String key : keys) {
+                if (key == null || !key.matches("[A-Za-z_][A-Za-z0-9_]*"))
+                    throw new IllegalArgumentException("invalid depends_context key: " + key
+                            + " on " + method);
+                if (!seen.add(key))
+                    throw new IllegalArgumentException("duplicate depends_context key: " + key
+                            + " on " + method);
+                list.add(key);
+            }
+            contextDepends.put(method, List.copyOf(list));
+            return this;
+        }
+        /** Marks a model method as @Private (not callable through RPC). */
+        public Builder privateMethod(String method) {
+            if (method == null || !method.matches("[a-z_][a-z0-9_]*"))
+                throw new IllegalArgumentException("invalid private method name: " + method);
+            if (!privateMethods.contains(method)) privateMethods.add(method);
+            return this;
+        }
+        /** Marks a model method as @Readonly (RPC calls run in a read-only environment). */
+        public Builder readonlyMethod(String method) {
+            if (method == null || !method.matches("[a-z_][a-z0-9_]*"))
+                throw new IllegalArgumentException("invalid readonly method name: " + method);
+            if (!readonlyMethods.contains(method)) readonlyMethods.add(method);
+            return this;
+        }
+        /** Declares an @ondelete guard method and its at_uninstall flag. */
+        public Builder ondeleteMethod(String method, boolean atUninstall) {
+            if (method == null || !method.matches("_unlink_(if|except)_[a-z0-9_]+"))
+                throw new IllegalArgumentException("invalid ondelete guard method: " + method
+                        + " (expected _unlink_if_* or _unlink_except_*)");
+            Boolean previous = ondeleteMethods.put(method, atUninstall);
+            if (previous != null && previous != atUninstall)
+                throw new IllegalArgumentException("conflicting at_uninstall for ondelete guard: "
+                        + method);
+            return this;
+        }
         public Builder clearFields() { fields.clear(); return this; }
         public Builder clearConstraints() { constraints.clear(); return this; }
         public Builder clearInherit() { inherit.clear(); return this; }
@@ -414,7 +490,9 @@ public final class ModelDef {
                     && description == null && order == null && !parentStore && !parentNameDeclared
                     && !logAccess
                     && sqlConstraints.isEmpty() && kwargsMethods.isEmpty()
-                    && onchangeMethods.isEmpty() && computeDepends.isEmpty();
+                    && onchangeMethods.isEmpty() && computeDepends.isEmpty()
+                    && contextDepends.isEmpty() && privateMethods.isEmpty()
+                    && readonlyMethods.isEmpty() && ondeleteMethods.isEmpty();
         }
 
         public ModelDef build() {
