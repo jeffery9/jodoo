@@ -762,6 +762,22 @@ permanent boundaries are in §9.4 and §9.2:
   `onchange([ids], changes, fieldNames, spec)`. ACL filters visible input and
   output value/domain leaves, and failures propagate without persisting or
   polluting later calls.
+- **Domain operators**: `jodoo.core.expr.Domain` evaluates the Odoo 20 operator
+  matrix over `List<Object>`/`Query` domains: equality/inequality (`=`, `!=`,
+  where `null` matches unset values), ordering (`<`, `>`, `<=`, `>=`),
+  `in`/`not in`, `like`/`not like`, `ilike`/`not ilike`, `=like`/`not =like`,
+  `=ilike`/`not =ilike` (whole-value pattern match with `%`/`_`, no implicit
+  substring wrapping), `=?` (`not b or a = b`), `child_of`/`parent_of`, and
+  `access` (many2one or `id` field with `read`/`write`/`create`/`unlink`,
+  checking the caller's model ACL and record rules). Nested
+  `any`/`not any`/`any!`/`not any!` leaves evaluate a subdomain over relational
+  paths (`x2many`/`many2one`, including dotted paths); the `!` variants bypass
+  comodel record rules. Unknown operators, malformed leaves and invalid
+  `any`/`access` operands raise `IllegalArgumentException` before evaluation.
+  `jodoo.core.expr.Principal` carries the caller access/rule hooks implemented
+  by `Env`; `Env.search`/`searchCount`/`searchRead`/`readGroup` evaluate field
+  reads on the internal sudo view while passing the caller principal, and new
+  operators widen JDBC candidate pushdown so Memory and JDBC agree.
 - **Odoo 20 display names and decorators**: `display_name`/`_compute_display_name`/
   `_search_display_name` (`JDM-PARITY-DISPLAY-001`) replace legacy `name_get`;
   context-dependent computes, unlink guards, RPC privacy and read-only calls
