@@ -33,12 +33,12 @@ public final class HandoffAgentService {
 
     private static final Set<String> TERMINAL_SESSION_STATES = Set.of(
             "done", "error", "timeout", "max_iterations", "rejected");
-    private static final String NOT_PERMITTED = "handoff page operation is not permitted";
+    static final String NOT_PERMITTED = "handoff page operation is not permitted";
     private static final String UNDELIVERED = "handoff page delivery failed: undelivered";
 
-    private record AgentContext(int sessionId, int sessionUid, int sessionRunId,
-                                int sessionObjectiveId, String sessionRole, int verifiedHumanUid,
-                                boolean systemPath, String toolName) {}
+    record AgentContext(int sessionId, int sessionUid, int sessionRunId,
+                        int sessionObjectiveId, String sessionRole, int verifiedHumanUid,
+                        boolean systemPath, String toolName) {}
 
     private record OperatorBinding(int operatorUid, int identityId) {}
 
@@ -275,8 +275,8 @@ public final class HandoffAgentService {
                 HandoffPageService.creatorAudit(row), ts);
     }
 
-    private static AgentContext resolveContext(Env env, Map<String, Object> args,
-                                               String toolName) throws Exception {
+    static AgentContext resolveContext(Env env, Map<String, Object> args,
+                                       String toolName) throws Exception {
         Map<String, Object> context = env.context();
         int contextSessionId = intOf(context.get("agent_session_id"));
         int argSessionId = intArg(args, "session_id");
@@ -421,7 +421,7 @@ public final class HandoffAgentService {
         }
     }
 
-    private static boolean isAgentPrincipal(Env root, int uid) {
+    static boolean isAgentPrincipal(Env root, int uid) {
         if (uid <= 0 || root.reg.model("res.users") == null
                 || !root.recordExists("res.users", uid))
             return false;

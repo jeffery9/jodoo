@@ -13,3 +13,4 @@ access_ai_agent_handoff_page_idempotency,ai.agent.handoff_page.idempotency.acces
 access_ai_agent_handoff_page_outbox,ai.agent.handoff_page.outbox.access,ai.model_ai_agent_handoff_page_outbox,,1,1,1,1
 access_ai_agent_external_operator_profile,ai.agent.external_operator_profile.access,ai.model_ai_agent_external_operator_profile,,1,1,1,1
 access_ai_agent_identity_audit,ai.agent.identity.audit.access,ai.model_ai_agent_identity_audit,,1,1,1,1
+access_ai_agent_verification_challenge,ai.agent.verification_challenge.access,ai.model_ai_agent_verification_challenge,,1,1,1,1

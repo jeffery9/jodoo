@@ -50,6 +50,10 @@ public record HandoffChannelSpec(String code, Capabilities capabilities, Adapter
             throw new UnsupportedOperationException("verification is not supported");
         }
 
+        default Object verificationStatus(Object env, Object request) throws Exception {
+            throw new UnsupportedOperationException("verification status is not supported");
+        }
+
         default Object deliver(Object env, Object request) throws Exception {
             throw new UnsupportedOperationException("delivery is not supported");
         }

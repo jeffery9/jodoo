@@ -69,6 +69,28 @@ public final class HandoffIdentityService {
         }
     }
 
+    /**
+     * Resolves or provisions an identity from an assertion already verified by
+     * the channel adapter (JAH-BIND-002 challenge verification).
+     */
+    public static Map<String, Object> resolveVerified(Env env, String channel, String tenant,
+                                                      Map<String, Object> verified, Instant now)
+            throws Exception {
+        if (env == null) throw new IllegalArgumentException(GENERIC_DENIAL);
+        Instant ts = now == null ? Instant.now() : now;
+        String ch = trim(channel);
+        String ten = tenant == null ? "" : tenant.trim();
+        if (ch == null) throw new IllegalArgumentException(GENERIC_DENIAL);
+        Map<String, Object> v = verified == null ? Map.of() : new LinkedHashMap<>(verified);
+        validateVerified(v, ch, ten);
+        try {
+            return env.inTransaction(() -> doResolve(env, ch, ten, v, ts));
+        } catch (Exception e) {
+            auditRejected(env, 0, ch, safeReason(e), env.uid, ts);
+            throw new IllegalArgumentException(GENERIC_DENIAL);
+        }
+    }
+
     private static Map<String, Object> doResolve(Env env, String channel, String tenant,
                                                  Map<String, Object> verified, Instant ts)
             throws Exception {
@@ -103,7 +125,6 @@ public final class HandoffIdentityService {
             upd.put("verified_at", ts.toString());
             root.write(AiHandoffDefs.EXTERNAL_IDENTITY, List.of(identityId), upd);
             Map<String, Object> extra = new LinkedHashMap<>();
-            extra.put("subject", subject);
             extra.put("tenant", tenant);
             extra.put("verification_method", method);
             extra.put("operator_principal", uid);
@@ -160,7 +181,6 @@ public final class HandoffIdentityService {
         vals.put("active", true);
         int identityId = root.create(AiHandoffDefs.EXTERNAL_IDENTITY, vals);
         Map<String, Object> extra = new LinkedHashMap<>();
-        extra.put("subject", subject);
         extra.put("tenant", tenant);
         extra.put("verification_method", method);
         extra.put("profile_id", profileId);
@@ -214,7 +234,7 @@ public final class HandoffIdentityService {
                 upd.put("revoked_at", ts.toString());
                 root.write(AiHandoffDefs.EXTERNAL_IDENTITY, List.of(identityId), upd);
                 appendAudit(root, identityId, "identity.revoked", "success", env.uid, uid,
-                        channel, "identity revoked", Map.of("subject", str(row.get("subject"))), ts);
+                        channel, "identity revoked", Map.of(), ts);
                 if (root.reg.model(AiHandoffDefs.SESSION) != null) {
                     List<Integer> sessions = root.search(AiHandoffDefs.SESSION, List.of(
                             List.of("operator_identity_id", "=", identityId),

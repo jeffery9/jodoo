@@ -30,6 +30,13 @@ public final class HandoffChannels {
     public static final String API = "api";
     public static final String WECHAT = "wechat";
     public static final String EMAIL = "email";
+    public static final List<String> VERIFICATION_STATES = List.of(
+            "pending", "redirected", "verified", "denied", "expired", "cancelled");
+    private static final List<String> FORBIDDEN_PRESENTATION_KEYS = List.of(
+            "secret", "client_secret", "token", "access_token", "refresh_token", "id_token",
+            "assertion", "signature", "nonce", "password", "credential", "credentials",
+            "verifier", "code", "authorization_code", "auth_code", "access_code",
+            "exchange_code", "csrf");
 
     private static final int MAX_REPLAY_ENTRIES = 4096;
     private static final Map<String, Long> SEEN_NONCES = new LinkedHashMap<>(64, 0.75f, true) {
@@ -144,6 +151,59 @@ public final class HandoffChannels {
         requireCapability(spec, "external_identity_verification");
         return asMap(spec.adapter().verifyIdentity(env, assertion == null ? Map.of() : assertion),
                 "identity verification failed");
+    }
+
+    /**
+     * Starts a channel verification challenge for a system-resolved target and
+     * validates that the presentation contains only non-secret fields.
+     */
+    public static Map<String, Object> startVerification(Env env, String channel,
+                                                        Map<String, Object> request)
+            throws Exception {
+        HandoffChannelSpec spec = require(env, channel);
+        requireCapability(spec, "external_identity_verification");
+        Map<String, Object> out = asMap(
+                spec.adapter().startVerification(env, request == null ? Map.of() : request),
+                "verification start failed");
+        Object state = out.get("state");
+        if (!(state instanceof String s) || !VERIFICATION_STATES.contains(s)
+                || !("pending".equals(s) || "redirected".equals(s)))
+            throw new IllegalArgumentException("verification start failed");
+        Object presentation = out.get("presentation");
+        if (!(presentation instanceof Map<?, ?> map))
+            throw new IllegalArgumentException("verification start failed");
+        Map<String, Object> safe = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : map.entrySet()) {
+            if (entry.getKey() == null) continue;
+            String key = String.valueOf(entry.getKey()).trim().toLowerCase();
+            if (key.isEmpty() || FORBIDDEN_PRESENTATION_KEYS.contains(key))
+                throw new IllegalArgumentException("verification presentation contains a secret");
+            Object value = entry.getValue();
+            if (value instanceof String text && text.length() > 2048)
+                throw new IllegalArgumentException("verification presentation is too large");
+            safe.put(String.valueOf(entry.getKey()), value);
+        }
+        String secret = secretFor(channel);
+        if (secret != null && jodoo.core.store.Json.stringify(safe).contains(secret))
+            throw new IllegalArgumentException("verification presentation contains a secret");
+        Map<String, Object> result = new LinkedHashMap<>(out);
+        result.put("presentation", safe);
+        return result;
+    }
+
+    /** Reports non-secret verification status through the registered channel adapter. */
+    public static Map<String, Object> verificationStatus(Env env, String channel,
+                                                         Map<String, Object> request)
+            throws Exception {
+        HandoffChannelSpec spec = require(env, channel);
+        requireCapability(spec, "external_identity_verification");
+        Map<String, Object> out = asMap(
+                spec.adapter().verificationStatus(env, request == null ? Map.of() : request),
+                "verification status failed");
+        Object state = out.get("state");
+        if (!(state instanceof String s) || !VERIFICATION_STATES.contains(s))
+            throw new IllegalArgumentException("verification status failed");
+        return out;
     }
 
     /** Invokes the channel adapter's delivery of a descriptor to the verified recipient. */
@@ -262,6 +322,41 @@ public final class HandoffChannels {
             out.put("subject", subject);
             out.put("display_name", displayName);
             out.put("method", "signed_callback");
+            return out;
+        }
+
+        @Override
+        public Object verificationStatus(Object env, Object request) {
+            Map<?, ?> map = request instanceof Map<?, ?> m ? m : Map.of();
+            String state = str(map.get("state"));
+            if (state == null || !VERIFICATION_STATES.contains(state))
+                throw new IllegalArgumentException("verification status failed");
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("channel", SIGNED_CALLBACK);
+            out.put("state", state);
+            return out;
+        }
+
+        @Override
+        public Object startVerification(Object env, Object request) {
+            Map<?, ?> map = request instanceof Map<?, ?> m ? m : Map.of();
+            String channel = str(map.get("channel"));
+            String tenant = str(map.get("tenant"));
+            String subject = str(map.get("subject"));
+            String expiresAt = str(map.get("expires_at"));
+            if (channel == null || !SIGNED_CALLBACK.equals(channel)
+                    || tenant == null || subject == null || subject.isBlank()
+                    || subject.length() > 256 || secretFor(SIGNED_CALLBACK) == null)
+                throw new IllegalArgumentException("verification start failed");
+            Map<String, Object> presentation = new LinkedHashMap<>();
+            presentation.put("method", "signed_callback");
+            presentation.put("prompt", "Sign the verification challenge for the bound target");
+            presentation.put("channel", SIGNED_CALLBACK);
+            presentation.put("tenant", tenant);
+            if (expiresAt != null) presentation.put("expires_at", expiresAt);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("state", "pending");
+            out.put("presentation", presentation);
             return out;
         }
 

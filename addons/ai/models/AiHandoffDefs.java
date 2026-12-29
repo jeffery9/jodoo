@@ -26,6 +26,7 @@ public final class AiHandoffDefs {
     public static final String EXTERNAL_OPERATOR_PROFILE =
             "ai.agent.external_operator_profile";
     public static final String IDENTITY_AUDIT = "ai.agent.identity.audit";
+    public static final String VERIFICATION_CHALLENGE = "ai.agent.verification_challenge";
 
     public static final List<String> STATES = List.of(
             "draft", "published", "completed", "revoked", "expired");
@@ -40,7 +41,8 @@ public final class AiHandoffDefs {
 
     public static List<ModelDef> defs() {
         return List.of(page(), version(), audit(), externalIdentity(), session(), exchange(),
-                delivery(), idempotency(), outbox(), externalOperatorProfile(), identityAudit());
+                delivery(), idempotency(), outbox(), externalOperatorProfile(), identityAudit(),
+                verificationChallenge());
     }
 
     private static ModelDef page() {
@@ -317,6 +319,55 @@ public final class AiHandoffDefs {
                 .field(FieldDef.of("channel", FieldType.CHAR).build())
                 .field(FieldDef.of("outcome", FieldType.CHAR).required(true).build())
                 .field(FieldDef.of("reason", FieldType.TEXT).build())
+                .build();
+    }
+
+    private static ModelDef verificationChallenge() {
+        return ModelDef.define("ai", VERIFICATION_CHALLENGE)
+                .recName("handle")
+                .sqlConstraint("unique_verification_handle", List.of("handle"),
+                        "verification challenge handle already exists")
+                .sqlConstraint("unique_verification_idempotency",
+                        List.of("scope_hash", "operation", "idempotency_key_hash"),
+                        "verification challenge idempotency key already exists")
+                .field(FieldDef.of("handle", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("channel", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("tenant", FieldType.CHAR).required(true).defaultValue("").build())
+                .field(FieldDef.of("target_kind", FieldType.SELECTION)
+                        .selection("interaction", "record", "system")
+                        .required(true).build())
+                .field(FieldDef.of("target_model", FieldType.CHAR).build())
+                .field(FieldDef.of("target_res_id", FieldType.INTEGER).defaultValue(0).build())
+                .field(FieldDef.of("target_subject", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("target_display_name", FieldType.CHAR).build())
+                .field(FieldDef.of("target_identity_id", FieldType.MANY2ONE)
+                        .comodel(EXTERNAL_IDENTITY).ondelete("set_null").build())
+                .field(FieldDef.of("operator_user_id", FieldType.MANY2ONE)
+                        .comodel("res.users").ondelete("set_null").build())
+                .field(FieldDef.of("owner_session_id", FieldType.INTEGER).defaultValue(0).build())
+                .field(FieldDef.of("owner_run_id", FieldType.INTEGER).defaultValue(0).build())
+                .field(FieldDef.of("owner_objective_id", FieldType.INTEGER).defaultValue(0).build())
+                .field(FieldDef.of("creator_uid", FieldType.INTEGER).defaultValue(0).build())
+                .field(FieldDef.of("creator_role", FieldType.CHAR).build())
+                .field(FieldDef.of("state", FieldType.SELECTION)
+                        .selection("pending", "redirected", "verified", "denied", "expired",
+                                "cancelled")
+                        .required(true).defaultValue("pending").build())
+                .field(FieldDef.of("presentation_json", FieldType.TEXT).build())
+                .field(FieldDef.of("expires_at", FieldType.DATETIME).required(true).build())
+                .field(FieldDef.of("created_at", FieldType.DATETIME).required(true).build())
+                .field(FieldDef.of("updated_at", FieldType.DATETIME).build())
+                .field(FieldDef.of("verified_at", FieldType.DATETIME).build())
+                .field(FieldDef.of("denied_at", FieldType.DATETIME).build())
+                .field(FieldDef.of("cancelled_at", FieldType.DATETIME).build())
+                .field(FieldDef.of("consumed_at", FieldType.DATETIME).build())
+                .field(FieldDef.of("verified_identity_id", FieldType.MANY2ONE)
+                        .comodel(EXTERNAL_IDENTITY).ondelete("set_null").build())
+                .field(FieldDef.of("verified_operator_user_id", FieldType.MANY2ONE)
+                        .comodel("res.users").ondelete("set_null").build())
+                .field(FieldDef.of("scope_hash", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("operation", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("idempotency_key_hash", FieldType.CHAR).required(true).build())
                 .build();
     }
 

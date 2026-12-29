@@ -74,10 +74,12 @@ public class AgentSkillBddTest {
         isTrue(installedOrder.contains("ai"), "install must include ai");
         isTrue(installedOrder.contains("web"), "install must include the web dependency");
         Registry installed = r.mgr.current();
-        eq(installed.ai.tools().size(), 6);
+        eq(installed.ai.tools().size(), 11);
         eq(installed.ai.tools().get(0).name(), "partner_count");
         eq(installed.ai.tools().get(1).name(), "handoff_page_create");
         eq(installed.ai.tools().get(5).name(), "handoff_page_deliver");
+        eq(installed.ai.tools().get(6).name(), "handoff_identity_verification_start");
+        eq(installed.ai.tools().get(10).name(), "handoff_identity_verification_abort");
         eq(installed.ai.providers().size(), 1);
         eq(installed.ai.providers().get(0).name(), "scripted");
         eq(installed.ai.skills().size(), 2);
@@ -92,7 +94,7 @@ public class AgentSkillBddTest {
         isTrue(r.mgr.current().ai.tools().isEmpty(), "tool withdrawn on uninstall");
         isTrue(r.mgr.current().ai.providers().isEmpty(), "provider withdrawn on uninstall");
         isTrue(r.mgr.current().ai.skills().isEmpty(), "skills withdrawn on uninstall");
-        eq(installed.ai.tools().size(), 6);
+        eq(installed.ai.tools().size(), 11);
         eq(installed.ai.providers().size(), 1);
         eq(installed.ai.skills().size(), 2);
     }
