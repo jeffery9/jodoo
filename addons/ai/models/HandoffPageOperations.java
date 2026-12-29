@@ -4,6 +4,7 @@ import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
 import jodoo.core.meta.Model;
 import jodoo.core.orm.Env;
+import jodoo.core.orm.OnchangeService;
 import jodoo.core.orm.Query;
 
 import java.time.Instant;
@@ -37,6 +38,8 @@ public final class HandoffPageOperations {
             "sudo", "uid", "withUser", "withContext", "withCompany", "withEnv", "withAcl");
     private static final Set<String> CONTROL_WRITE_MODELS = Set.of(
             "res.users", "res.groups", "res.company");
+    private static final Set<String> AGGREGATE_OPS = Set.of(
+            "sum", "avg", "min", "max", "count");
 
     private record Context(Env env, int pageId, Map<String, Object> page,
                            HandoffGrant grant, int operatorUid, int version) {}
@@ -180,6 +183,123 @@ public final class HandoffPageOperations {
                         && !requested.contains(entry.getKey())) continue;
                 out.put(entry.getKey(), entry.getValue());
             }
+            return out;
+        });
+    }
+
+    public static List<Map<String, Object>> readGroup(Env caller, int pageId, String model,
+                                                      List<Object> domain, List<String> groupBy,
+                                                      List<String> aggregates, String order,
+                                                      Integer limit, Integer offset, Instant now)
+            throws Exception {
+        return run(caller, pageId, "read_group", model, "read_group", now, ctx -> {
+            requireGrant(ctx, model, "read_group");
+            Set<String> allowed = allowedReadFields(ctx, model, "read_group");
+            List<String> groups = groupBy == null ? List.of() : groupBy;
+            for (String spec : groups) {
+                String field = groupBaseField(spec);
+                if (field == null || !allowed.contains(field))
+                    throw deny("handoff page operation is not permitted");
+            }
+            List<String> checkedAggregates = new ArrayList<>();
+            if (aggregates != null) {
+                for (String spec : aggregates) {
+                    if (spec == null || spec.isBlank()) continue;
+                    String field = spec;
+                    String op = "sum";
+                    int colon = spec.lastIndexOf(':');
+                    if (colon >= 0) {
+                        field = spec.substring(0, colon);
+                        op = spec.substring(colon + 1).toLowerCase();
+                    }
+                    if (!"__count".equals(field) && !allowed.contains(field))
+                        throw deny("handoff page operation is not permitted");
+                    if (!AGGREGATE_OPS.contains(op))
+                        throw deny("handoff page operation is not permitted");
+                    checkedAggregates.add(spec);
+                }
+            }
+            List<Object> effective = grantDomain(ctx, model, "read_group", domain);
+            String checkedOrder = checkOrder(ctx, model, "read_group", order);
+            Query query = new Query(effective, checkedOrder,
+                    offset == null ? 0 : offset, limit, null);
+            return ctx.env.readGroup(model, query, groups, checkedAggregates);
+        });
+    }
+
+    public static List<Map<String, Object>> nameSearch(Env caller, int pageId, String model,
+                                                       String needle, List<Object> domain,
+                                                       Integer limit, String operator,
+                                                       Instant now) throws Exception {
+        return run(caller, pageId, "name_search", model, "name_search", now, ctx -> {
+            requireGrant(ctx, model, "name_search");
+            Model m = ctx.env.reg.model(model);
+            Set<String> allowed = allowedReadFields(ctx, model, "name_search");
+            if (m.recName == null || m.recName.isBlank()
+                    || (!"display_name".equals(m.recName) && !allowed.contains(m.recName)))
+                throw deny("handoff page operation is not permitted");
+            List<Object> effective = grantDomain(ctx, model, "name_search", domain);
+            int effectiveLimit = limit == null ? 0 : limit;
+            if (effectiveLimit < 0) throw deny("handoff page operation is not permitted");
+            return ctx.env.nameSearch(model, needle, effective, effectiveLimit, operator);
+        });
+    }
+
+    public static List<Object> nameCreate(Env caller, int pageId, String model, String name,
+                                          Instant now) throws Exception {
+        return run(caller, pageId, "name_create", model, "name_create", now, ctx -> {
+            requireGrant(ctx, model, "name_create");
+            Model m = ctx.env.reg.model(model);
+            if (m.recName == null || m.recName.isBlank())
+                throw deny("handoff page operation is not permitted");
+            checkWriteFields(ctx, model, "name_create",
+                    Map.of(m.recName, name == null ? "" : name));
+            List<Object> created = ctx.env.nameCreate(model, name);
+            int id = created.isEmpty() ? 0 : HandoffPageService.intOf(created.get(0));
+            if (id > 0) checkIdAllowed(ctx, model, "name_create", id);
+            return created;
+        });
+    }
+
+    public static Map<String, Object> defaultGet(Env caller, int pageId, String model,
+                                                 List<String> fields, Instant now)
+            throws Exception {
+        return run(caller, pageId, "default_get", model, "default_get", now, ctx -> {
+            requireGrant(ctx, model, "default_get");
+            Set<String> allowed = allowedReadFields(ctx, model, "default_get");
+            Map<String, Object> all = ctx.env.defaultGet(model, fields);
+            Map<String, Object> out = new LinkedHashMap<>();
+            for (Map.Entry<String, Object> entry : all.entrySet())
+                if (allowed.contains(entry.getKey())) out.put(entry.getKey(), entry.getValue());
+            return out;
+        });
+    }
+
+    public static Map<String, Object> onchange(Env caller, int pageId, String model,
+                                               List<Integer> ids, Map<String, Object> changes,
+                                               List<String> fieldNames,
+                                               Map<String, Object> fieldsSpec, Instant now)
+            throws Exception {
+        return run(caller, pageId, "onchange", model, "onchange", now, ctx -> {
+            requireGrant(ctx, model, "onchange");
+            List<Integer> requested = ids == null ? List.of() : ids;
+            if (!requested.isEmpty()) checkIdsAllowed(ctx, model, "onchange", requested);
+            Set<String> allowed = allowedReadFields(ctx, model, "onchange");
+            Map<String, Object> input = changes == null ? Map.of() : changes;
+            for (String key : input.keySet())
+                if (key == null || !allowed.contains(key))
+                    throw deny("handoff page operation is not permitted");
+            Map<String, Object> result = new OnchangeService(ctx.env.store, ctx.env.acl)
+                    .evaluate(ctx.env, model, requested, input, fieldNames, fieldsSpec);
+            Map<String, Object> out = new LinkedHashMap<>();
+            if (result.get("value") instanceof Map<?, ?> value)
+                out.put("value", filterKeys(value, allowed));
+            else
+                out.put("value", Map.of());
+            if (result.get("warning") instanceof Map<?, ?> warning)
+                out.put("warning", warning);
+            if (result.get("domain") instanceof Map<?, ?> domain)
+                out.put("domain", filterKeys(domain, allowed));
             return out;
         });
     }
@@ -451,5 +571,22 @@ public final class HandoffPageOperations {
         if (method == null || !METHOD_NAME.matcher(method).matches()
                 || method.startsWith("_") || FORBIDDEN_METHODS.contains(method))
             throw deny("handoff page operation is not permitted");
+    }
+
+    private static String groupBaseField(String spec) {
+        if (spec == null || spec.isBlank()) return null;
+        int cut = spec.indexOf(':');
+        if (cut < 0) cut = spec.indexOf('.');
+        String field = cut > 0 ? spec.substring(0, cut) : spec;
+        return field.isBlank() ? null : field;
+    }
+
+    private static Map<String, Object> filterKeys(Map<?, ?> source, Set<String> allowed) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<?, ?> entry : source.entrySet()) {
+            String key = String.valueOf(entry.getKey());
+            if (allowed.contains(key)) out.put(key, entry.getValue());
+        }
+        return out;
     }
 }
