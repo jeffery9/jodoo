@@ -99,14 +99,7 @@ public final class ModelApiSchema {
             methods.put(method, mm);
         }
         out.put("methods", methods);
-        List<Object> constraints = new ArrayList<>();
-        for (jodoo.core.meta.Constraint c : m.constraints()) {
-            Map<String, Object> cm = new LinkedHashMap<>();
-            cm.put("fields", c.fields());
-            cm.put("method", c.method());
-            constraints.add(cm);
-        }
-        out.put("constraints", constraints);
+        out.put("constraints", jodoo.core.meta.ModelIntrospector.constraints(m));
         return out;
     }
 
@@ -181,9 +174,7 @@ public final class ModelApiSchema {
         if (contextDepends != null && !contextDepends.isEmpty())
             meta.put("depends_context", List.copyOf(contextDepends));
         meta.put("store", f.store);
-        meta.put("searchable", true);
-        meta.put("sortable", true);
-        meta.put("groupable", true);
+        jodoo.core.meta.ModelIntrospector.putCapabilities(meta);
         if (f.comodel != null) meta.put("comodel", f.comodel);
         if (f.type.isRelational() && f.comodel != null) meta.put("relation", f.comodel);
         if (f.inverse != null) meta.put("inverse", f.inverse);

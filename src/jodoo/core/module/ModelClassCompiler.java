@@ -877,7 +877,8 @@ public final class ModelClassCompiler {
         int count = method.getParameterCount();
         boolean ok = switch (name) {
             case "create", "unlink", "name_get", "copy", "default_get", "name_create",
-                    "fields_get", "create_multi" -> count == 1;
+                    "create_multi" -> count == 1;
+            case "fields_get" -> count == 1 || count == 2;
             case "write", "read", "search", "search_count" -> count == 2;
             case "search_read" -> count == 3;
             case "read_group", "_read_group", "formatted_read_group",
@@ -926,7 +927,10 @@ public final class ModelClassCompiler {
             case "copy" -> requireMapParam(name, params, 0, cls);
             case "default_get", "create_multi" -> requireListParam(name, params, 0, cls);
             case "name_create" -> requireStringParam(name, params, 0, cls);
-            case "fields_get" -> requireListParam(name, params, 0, cls);
+            case "fields_get" -> {
+                requireListParam(name, params, 0, cls);
+                if (count == 2) requireListParam(name, params, 1, cls);
+            }
             case "onchange" -> {
                 if (count == 4) {
                     requireListParam(name, params, 0, cls);

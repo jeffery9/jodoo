@@ -24,6 +24,11 @@ public interface AccessControl {
     /** Returns the field names visible for read on the given model. */
     Set<String> visibleFields(Env env, String model);
 
+    /** Returns the field names writable by the caller on the given model. */
+    default Set<String> writableFields(Env env, String model) {
+        return visibleFields(env, model);
+    }
+
     /** Enforces record-level ir.rule domains on all target record ids. */
     void checkRecords(Env env, String model, Collection<Integer> ids, String mode);
 

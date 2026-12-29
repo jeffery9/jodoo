@@ -5,6 +5,7 @@ import jodoo.addons.model_api_parity.models.ParityBatch;
 import jodoo.addons.model_api_parity.models.ParityDisplay;
 import jodoo.addons.model_api_parity.models.ParityNoName;
 import jodoo.addons.model_api_parity.models.ParitySearchable;
+import jodoo.addons.model_api_parity.models.ParitySchema;
 import jodoo.addons.model_api_parity.models.ParityCalc;
 import jodoo.addons.model_api_parity.models.ParityContext;
 import jodoo.addons.model_api_parity.models.ParityMethod;
@@ -30,10 +31,13 @@ import jodoo.addons.model_api_parity_ext.models.ParityOnchangeTypedExt;
 import jodoo.addons.model_api_parity_ext.models.ParityRawGroupExt;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.http.RpcServer;
+import jodoo.core.ir.AclDefs;
+import jodoo.core.ir.AclService;
 import jodoo.core.expr.Domain;
 import jodoo.core.meta.DeclarativeModelDefCodec;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
+import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.MethodKind;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.ModelIntrospector;
@@ -58,6 +62,7 @@ import jodoo.core.module.ModuleManager;
 import jodoo.core.orm.AccessControl;
 import jodoo.core.orm.AccessError;
 import jodoo.core.orm.Env;
+import jodoo.core.orm.EnvRecordOps;
 import jodoo.core.orm.ModelSet;
 import jodoo.core.orm.Query;
 import jodoo.core.orm.Record;
@@ -4838,6 +4843,225 @@ public class DeveloperModelApiParityBddTest {
         }
     }
 
+    @Test("Given models with readable and group-restricted fields, read-only and read-write ACLs, custom AccessControl writability and full parity metadata; when fields_get is called through Env, typed ModelSet, CRUD overrides and RPC with allfields, attributes and caller identities, and ModelIntrospector and ModelApiSchema are inspected; then unreadable fields are omitted, fields the caller cannot write report readonly true, attributes restrict each field's metadata, all model, field, constraint and capability metadata is exposed consistently, and schema shapes stay compatible")
+    public void schema001FieldsGetAccessFilteringAttributesAndMetadataClosure() throws Exception {
+        modules.install("model_api_parity");
+        modules.install("model_api_demo");
+        new MetaAdmin(mgr, store, EnvRecordOps.factory(mgr, store));
+        Env base = env();
+        AclService acl = new AclService();
+
+        Map<String, Object> introModels = asMeta(ModelIntrospector.models(mgr).get("models"));
+        List<String> modelKeys = List.of("modules", "abstract", "transient", "immutable",
+                "transient_max_hours", "transient_max_count", "rec_name", "rec_names_search",
+                "description", "order", "parent_store", "parent_name", "log_access",
+                "sql_constraints", "constraints", "kwargs_methods", "onchange_methods",
+                "depends_context_methods", "private_methods", "readonly_methods",
+                "ondelete_methods", "annotations", "annotation_sources", "inherit", "mixins",
+                "inherits");
+        List<String> fieldKeys = List.of("name", "type", "required", "readonly", "compute",
+                "store", "searchable", "sortable", "groupable");
+        List<String> optionalFieldKeys = List.of("compute_method", "comodel", "relation",
+                "inverse", "default", "ondelete", "precision", "currency_field", "related",
+                "default_method", "inverse_method", "search_method");
+        for (jodoo.core.meta.Model model : mgr.current().models.values()) {
+            Map<String, Object> intro = asMeta(introModels.get(model.name));
+            Map<String, Object> schema = ModelApiSchema.schema(mgr.current(), model.name);
+            notNull(intro);
+            for (String key : modelKeys) {
+                isTrue(intro.containsKey(key), model.name + " introspector missing " + key);
+                isTrue(schema.containsKey(key), model.name + " schema missing " + key);
+                eq(model.name + "." + key, Json.stringify(schema.get(key)),
+                        Json.stringify(intro.get(key)));
+            }
+            Map<String, Object> introFields = asMeta(intro.get("fields"));
+            Map<String, Object> schemaFields = asMeta(schema.get("fields"));
+            eq(model.name + " field set", schemaFields.keySet(), introFields.keySet());
+            for (String fname : introFields.keySet()) {
+                Map<String, Object> im = asMeta(introFields.get(fname));
+                Map<String, Object> sm = asMeta(schemaFields.get(fname));
+                for (String key : fieldKeys) {
+                    isTrue(im.containsKey(key),
+                            model.name + "." + fname + " fields_get missing " + key);
+                    isTrue(sm.containsKey(key),
+                            model.name + "." + fname + " schema missing " + key);
+                    eq(model.name + "." + fname + "." + key, sm.get(key), im.get(key));
+                }
+                for (String key : optionalFieldKeys)
+                    eq(model.name + "." + fname + "." + key, sm.get(key), im.get(key));
+            }
+        }
+
+        Map<String, Object> demoFields = base.fieldsGet("demo.order", List.of());
+        Map<String, Object> demoSecret = asMeta(demoFields.get("secret"));
+        eq(demoSecret.get("mask"), "full");
+        eq(demoSecret.get("reveal_groups"), List.of("base.group_system"));
+        eq(demoSecret.get("protect"), "encrypt");
+        eq(demoSecret.get("key_id"), "demo-key");
+        eq(demoSecret.get("track"), true);
+        eq(asMeta(demoFields.get("payload")).get("company_dependent"), true);
+        Map<String, Object> demoLocation = asMeta(demoFields.get("location"));
+        eq(demoLocation.get("srid"), 3857);
+        eq(demoLocation.get("geometry_type"), "POINT");
+        Map<String, Object> demoOrderIntro = asMeta(introModels.get("demo.order"));
+        isTrue(((List<?>) demoOrderIntro.get("constraints")).stream()
+                .anyMatch(c -> asMeta(c).get("method").equals("_check_amounts")
+                        && asMeta(c).get("fields").equals(List.of("qty", "amount"))),
+                String.valueOf(demoOrderIntro.get("constraints")));
+
+        Map<String, Object> searchableFields = base.fieldsGet("parity.searchable", List.of());
+        Map<String, Object> searchableIntro =
+                ModelIntrospector.fieldsGet(mgr.current(), "parity.searchable");
+        Map<String, Object> searchableSchemaFields =
+                asMeta(ModelApiSchema.schema(mgr.current(), "parity.searchable").get("fields"));
+        for (String fname : List.of("name", "code", "doubled", "label", "related_tag")) {
+            for (Map<String, Object> meta : List.of(asMeta(searchableFields.get(fname)),
+                    asMeta(searchableIntro.get(fname)),
+                    asMeta(searchableSchemaFields.get(fname)))) {
+                eq(fname + " searchable", meta.get("searchable"), true);
+                eq(fname + " sortable", meta.get("sortable"), true);
+                eq(fname + " groupable", meta.get("groupable"), true);
+            }
+        }
+
+        int company = BddSupport.resCompany(base, "Schema Co",
+                BddSupport.resCurrency(base, "USD", "$"));
+        int systemGroup = BddSupport.resGroup(base, "Schema System", null);
+        XmlIds.register(base, "base.group_system", ResDefs.RES_GROUPS, systemGroup, false);
+        int readerGroup = BddSupport.resGroup(base, "Schema Reader", null);
+        int writerGroup = BddSupport.resGroup(base, "Schema Writer", null);
+        BddSupport.resUser(base, "schema_admin", "Admin", company, List.of());
+        int reader = BddSupport.resUser(base, "schema_reader", "Reader", company,
+                List.of(readerGroup));
+        int writer = BddSupport.resUser(base, "schema_writer", "Writer", company,
+                List.of(writerGroup));
+        int sysWriter = BddSupport.resUser(base, "schema_sys", "Sys", company,
+                List.of(writerGroup, systemGroup));
+        int facadeModelId = BddSupport.modelId(base, "parity.facade");
+        base.create(AclDefs.IR_MODEL_ACCESS, map("name", "schema reader read",
+                "model_id", facadeModelId, "group_id", readerGroup,
+                "perm_read", true, "perm_write", false, "active", true));
+        base.create(AclDefs.IR_MODEL_ACCESS, map("name", "schema writer read write",
+                "model_id", facadeModelId, "group_id", writerGroup,
+                "perm_read", true, "perm_write", true, "active", true));
+
+        Env readerEnv = new Env(mgr.current(), store, reader, acl);
+        Map<String, Object> readerFields = readerEnv.fieldsGet("parity.facade", List.of());
+        eq(readerFields.keySet(), Set.of("name", "tag", "qty", "label", "display_name"));
+        for (String fname : readerFields.keySet())
+            eq("reader " + fname + " readonly",
+                    asMeta(readerFields.get(fname)).get("readonly"), true);
+        Object readerRpc = rpcWith(rpcServer(null), reader, "parity.facade", "fields_get",
+                List.of(), Map.of());
+        eq(asMeta(readerRpc).keySet(), Set.of("name", "tag", "qty", "label", "display_name"));
+        eq(asMeta(asMeta(readerRpc).get("name")).get("readonly"), true);
+        Map<String, Object> readerTyped = readerEnv.of(ParityFacade.class).fieldsGet();
+        eq(readerTyped.keySet(), Set.of("name", "tag", "qty", "label", "display_name"));
+        eq(asMeta(readerTyped.get("qty")).get("readonly"), true);
+
+        Env writerEnv = new Env(mgr.current(), store, writer, acl);
+        Map<String, Object> writerFields = writerEnv.fieldsGet("parity.facade", List.of());
+        eq(writerFields.keySet(), Set.of("name", "tag", "qty", "label", "display_name"));
+        isFalse(writerFields.containsKey("secret"));
+        for (String fname : List.of("name", "tag", "qty"))
+            eq("writer " + fname + " writable",
+                    asMeta(writerFields.get(fname)).get("readonly"), false);
+        eq(asMeta(writerFields.get("label")).get("readonly"), true);
+        Object writerRpc = rpcWith(rpcServer(null), writer, "parity.facade", "fields_get",
+                List.of(List.of("name", "secret", "qty")), Map.of());
+        eq(asMeta(writerRpc).keySet(), Set.of("name", "qty"));
+        eq(asMeta(asMeta(writerRpc).get("name")).get("readonly"), false);
+
+        Env sysEnv = new Env(mgr.current(), store, sysWriter, acl);
+        Map<String, Object> sysFields = sysEnv.fieldsGet("parity.facade", List.of());
+        isTrue(sysFields.containsKey("secret"));
+        eq(asMeta(sysFields.get("secret")).get("readonly"), false);
+        eq(asMeta(sysFields.get("name")).get("readonly"), false);
+        eq(asMeta(base.fieldsGet("parity.facade", List.of("name", "secret"))
+                .get("secret")).get("readonly"), false);
+
+        AccessControl fieldReadOnly = new AccessControl() {
+            @Override public void checkModel(Env e, String model, String mode) { }
+            @Override public void checkFields(Env e, String model, Collection<String> fields,
+                                              String mode) { }
+            @Override public Set<String> visibleFields(Env e, String model) {
+                return e.reg.model(model).fields.keySet();
+            }
+            @Override public Set<String> writableFields(Env e, String model) {
+                Set<String> out = new java.util.LinkedHashSet<>(visibleFields(e, model));
+                out.remove("name");
+                return out;
+            }
+            @Override public void checkRecords(Env e, String model, Collection<Integer> ids,
+                                               String mode) { }
+            @Override public void checkCreate(Env e, String model, int id) { }
+            @Override public List<Object> ruleDomain(Env e, String model, String mode) {
+                return List.of();
+            }
+        };
+        Env customEnv = new Env(mgr.current(), store, 2, fieldReadOnly);
+        Map<String, Object> customFields =
+                customEnv.fieldsGet("parity.facade", List.of("name", "tag"));
+        eq(asMeta(customFields.get("name")).get("readonly"), true);
+        eq(asMeta(customFields.get("tag")).get("readonly"), false);
+
+        Map<String, Object> narrowed = base.fieldsGet("parity.schema",
+                List.of("name", "code"), List.of("string", "type", "required"));
+        eq(narrowed.keySet(), Set.of("name", "code"));
+        eq(asMeta(narrowed.get("name")).keySet(), Set.of("string", "type", "required"));
+        eq(asMeta(narrowed.get("name")).get("type"), "char");
+        Map<String, Object> unfiltered = base.fieldsGet("parity.schema", List.of("name"), List.of());
+        isTrue(asMeta(unfiltered.get("name")).keySet().containsAll(
+                Set.of("name", "type", "string", "readonly", "searchable", "sortable",
+                        "groupable")));
+        eq(base.fieldsGet("parity.schema", List.of("missing"), List.of()).keySet(), Set.of());
+
+        ParitySchema.fieldsGetCalls = 0;
+        ParitySchema.lastAttributes = null;
+        Map<String, Object> typed = base.of(ParitySchema.class).fieldsGet(List.of("type"));
+        eq(ParitySchema.fieldsGetCalls, 1);
+        eq(ParitySchema.lastRequested, List.of());
+        eq(ParitySchema.lastAttributes, List.of("type"));
+        eq(asMeta(typed.get("name")).keySet(), Set.of("type"));
+        Map<String, Object> typedAll = base.of(ParitySchema.class).fieldsGet();
+        eq(ParitySchema.fieldsGetCalls, 2);
+        isNull(ParitySchema.lastAttributes);
+        isTrue(asMeta(typedAll.get("name")).keySet().contains("readonly"));
+
+        ParityFacade.fieldsGetCalls = 0;
+        Map<String, Object> legacy = base.of(ParityFacade.class).fieldsGet(List.of("type"));
+        eq(ParityFacade.fieldsGetCalls, 1);
+        isTrue(asMeta(legacy.get("name")).keySet().contains("string"));
+
+        RpcServer srv = rpcServer(null);
+        ParitySchema.fieldsGetCalls = 0;
+        Object rpcFiltered = rpcWith(srv, 1, "parity.schema", "fields_get",
+                List.of(List.of("name"), List.of("string", "type")), Map.of());
+        eq(asMeta(rpcFiltered).keySet(), Set.of("name"));
+        eq(asMeta(asMeta(rpcFiltered).get("name")).keySet(), Set.of("string", "type"));
+        eq(ParitySchema.lastRequested, List.of("name"));
+        eq(ParitySchema.lastAttributes, List.of("string", "type"));
+        Object rpcKw = rpcWith(srv, 1, "parity.schema", "fields_get", List.of(),
+                Map.of("allfields", List.of("code"), "attributes", List.of("type")));
+        eq(asMeta(rpcKw).keySet(), Set.of("code"));
+        eq(asMeta(asMeta(rpcKw).get("code")).keySet(), Set.of("type"));
+        eq(ParitySchema.fieldsGetCalls, 2);
+
+        Object schemaRpc = rpcWith(srv, 1, "parity.schema", "jdm_model_schema", List.of(), Map.of());
+        Map<String, Object> schemaDoc = asMeta(schemaRpc);
+        eq(schemaDoc.get("kind"), "model_api");
+        eq(schemaDoc.get("json_schema_dialect"), ModelApiSchema.JSON_SCHEMA_DIALECT);
+        isTrue(schemaDoc.get("json_schema") instanceof Map<?, ?>);
+        isFalse(schemaDoc.containsKey("$schema"));
+        Throwable unknownSchema = throwsOf(IllegalArgumentException.class,
+                () -> rpcWith(srv, 1, "missing.schema", "jdm_model_schema", List.of(), Map.of()));
+        isTrue(unknownSchema.getMessage().contains("unknown model"),
+                unknownSchema.getMessage());
+
+        assertCompileFails(BadFieldsGetArityModel.class, "invalid parameter count");
+        assertCompileFails(BadFieldsGetAttrParamModel.class, "invalid parameter type");
+    }
+
     private static List<Integer> seedField007(Env env) throws Exception {
         List<Integer> ids = new ArrayList<>();
         ids.add(env.create("parity.searchable", map("name", "Alpha", "amount", 10,
@@ -5038,6 +5262,20 @@ public class DeveloperModelApiParityBddTest {
     public static class BadFieldsGetParamModel extends Record<BadFieldsGetParamModel> {
     public static final String _name = "parity.bad_fields_get_param";
         public Map<String, Object> fields_get(Map<String, Object> m) { return Map.of(); }
+    }
+
+    public static class BadFieldsGetArityModel extends Record<BadFieldsGetArityModel> {
+        public static final String _name = "parity.bad_fields_get_arity";
+        public Map<String, Object> fields_get(List<String> requested, List<String> attributes,
+                                              Object extra) { return Map.of(); }
+    }
+
+    public static class BadFieldsGetAttrParamModel extends Record<BadFieldsGetAttrParamModel> {
+        public static final String _name = "parity.bad_fields_get_attr";
+        public Map<String, Object> fields_get(List<String> requested,
+                                              Map<String, Object> attributes) {
+            return Map.of();
+        }
     }
 
     public static class BadOnchangeArityModel extends Record<BadOnchangeArityModel> {

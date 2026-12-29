@@ -377,10 +377,12 @@ public final class MethodDispatcher {
             }
             case "jdm_model_schema" -> ModelApiSchema.schema(env.reg, model);
             case "fields_get" -> {
-                List<String> requested = args.size() > 0 && args.get(0) instanceof List<?> l
-                        ? strings(l) : List.of();
-                Object over = CrudMethods.invoke(env, model, method, List.of(), requested);
-                yield over == CrudMethods.PASSTHROUGH ? env.fieldsGet(model, requested)
+                Object rawAll = args.size() > 0 ? args.get(0) : kw.get("allfields");
+                Object rawAttrs = args.size() > 1 ? args.get(1) : kw.get("attributes");
+                List<String> requested = rawAll instanceof List<?> l ? strings(l) : List.of();
+                List<String> attributes = rawAttrs instanceof List<?> l ? strings(l) : null;
+                Object over = CrudMethods.invoke(env, model, method, List.of(), requested, attributes);
+                yield over == CrudMethods.PASSTHROUGH ? env.fieldsGet(model, requested, attributes)
                         : CrudMethods.mapOf("fields_get", over);
             }
             case "load_menus" -> MenuService.loadMenus(env);

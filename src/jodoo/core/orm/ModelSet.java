@@ -190,15 +190,24 @@ public final class ModelSet<T extends Record<T>> {
 
     /** Odoo fields_get metadata through the fields_get layer chain (ACL/i18n aware). */
     public Map<String, Object> fieldsGet() {
+        return fieldsGet(null);
+    }
+
+    /**
+     * Odoo fields_get restricted to the given metadata attributes (all when
+     * null or empty), routed through the fields_get layer chain.
+     */
+    public Map<String, Object> fieldsGet(List<String> attributes) {
+        List<String> attrs = attributes == null ? null : List.copyOf(attributes);
         Object result;
         try {
-            result = CrudMethods.invoke(env, modelName, "fields_get", List.of(), List.of());
+            result = CrudMethods.invoke(env, modelName, "fields_get", List.of(), List.of(), attrs);
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {
             throw new IllegalStateException(modelName + ".fields_get failed", e);
         }
-        if (result == CrudMethods.PASSTHROUGH) return env.fieldsGet(modelName, List.of());
+        if (result == CrudMethods.PASSTHROUGH) return env.fieldsGet(modelName, List.of(), attrs);
         return CrudMethods.mapOf("fields_get", result);
     }
 

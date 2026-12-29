@@ -274,6 +274,25 @@ public final class AclService implements AccessControl {
     }
 
     @Override
+    public Set<String> writableFields(Env env, String model) {
+        Model m = env.reg.model(model);
+        if (m == null) return new LinkedHashSet<>();
+        if (env.uid == Env.SUPERUSER_ID) return visibleFields(env, model);
+        if (!modelAllowed(env, model, "write")) return new LinkedHashSet<>();
+        return visibleFields(env, model);
+    }
+
+    /** True when the caller's model ACL allows {@code mode}; never throws. */
+    private boolean modelAllowed(Env env, String model, String mode) {
+        try {
+            checkModel(env, model, mode);
+            return true;
+        } catch (AccessError e) {
+            return false;
+        }
+    }
+
+    @Override
     public List<Object> ruleDomain(Env env, String model, String mode) {
         if (env.uid == Env.SUPERUSER_ID) return List.of();
         // Odoo skips ir.rule for TransientModel while model/field ACL remain enforced.

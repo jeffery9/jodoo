@@ -1518,6 +1518,17 @@ public final class Env implements Reader, Principal, CallContext {
 
     /** Odoo fields_get projection: ACL-visible, localized metadata for one model. */
     public Map<String, Object> fieldsGet(String model, List<String> requested) {
+        return fieldsGet(model, requested, null);
+    }
+
+    /**
+     * Odoo 20 fields_get projection: omits fields the caller cannot read, marks
+     * fields the caller cannot write {@code readonly}, localizes labels and
+     * selections, and keeps only the requested metadata {@code attributes}
+     * (all attributes when null or empty).
+     */
+    public Map<String, Object> fieldsGet(String model, List<String> requested,
+                                         List<String> attributes) {
         requireModel(model);
         Map<String, Object> all = ModelIntrospector.fieldsGet(reg, model, (scope, src) -> {
             if (scope.startsWith("label:")) return I18nService.gettext(this, src);
@@ -1526,17 +1537,27 @@ public final class Env implements Reader, Principal, CallContext {
             return dot > 0 ? I18nService.selectionLabel(this, ref.substring(0, dot),
                     ref.substring(dot + 1), src) : src;
         });
-        Set<String> only = null;
-        if (requested != null && !requested.isEmpty()) {
-            for (String r : requested)
-                if (all.containsKey(r)) { only = new LinkedHashSet<>(requested); break; }
-        }
+        Set<String> only = requested == null || requested.isEmpty()
+                ? null : new LinkedHashSet<>(requested);
         Set<String> visible = enforced() ? acl.visibleFields(this, model) : null;
+        Set<String> writable = enforced() ? acl.writableFields(this, model) : null;
+        Set<String> keep = attributes == null || attributes.isEmpty()
+                ? null : new LinkedHashSet<>(attributes);
         Map<String, Object> out = new LinkedHashMap<>();
         for (Map.Entry<String, Object> e : all.entrySet()) {
             if (only != null && !only.contains(e.getKey())) continue;
             if (visible != null && !visible.contains(e.getKey())) continue;
-            out.put(e.getKey(), e.getValue());
+            @SuppressWarnings("unchecked")
+            Map<String, Object> meta = (Map<String, Object>) e.getValue();
+            if (writable != null && !writable.contains(e.getKey())) meta.put("readonly", true);
+            if (keep != null) {
+                Map<String, Object> filtered = new LinkedHashMap<>();
+                for (Map.Entry<String, Object> a : meta.entrySet())
+                    if (keep.contains(a.getKey())) filtered.put(a.getKey(), a.getValue());
+                out.put(e.getKey(), filtered);
+            } else {
+                out.put(e.getKey(), meta);
+            }
         }
         return out;
     }

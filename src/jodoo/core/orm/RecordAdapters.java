@@ -40,6 +40,7 @@ public final class RecordAdapters {
         String label = modelName + "." + method.getName();
         boolean optionalOperator = isNameSearch(method);
         boolean onchange = isOnchange(method);
+        boolean optionalAttributes = isFieldsGet(method);
         return (call, args) -> {
             Env env = Env.of(call.env);
             Record<?> record = newRecord(type);
@@ -47,7 +48,7 @@ public final class RecordAdapters {
             record.activeCall(call);
             try {
                 Object[] converted = convert(label, params, infos, args, false, env,
-                        optionalOperator, onchange);
+                        optionalOperator, onchange, optionalAttributes);
                 return method.invoke(record, converted);
             } catch (InvocationTargetException e) {
                 throw unwrap(e);
@@ -67,11 +68,12 @@ public final class RecordAdapters {
         String label = modelName + "." + method.getName();
         boolean optionalOperator = isNameSearch(method);
         boolean onchange = isOnchange(method);
+        boolean optionalAttributes = isFieldsGet(method);
         return (call, args) -> {
             Env env = Env.of(call.env);
             try {
                 Object[] converted = convert(label, params, infos, args, true, env,
-                        optionalOperator, onchange);
+                        optionalOperator, onchange, optionalAttributes);
                 return method.invoke(null, converted);
             } catch (InvocationTargetException e) {
                 throw unwrap(e);
@@ -87,6 +89,10 @@ public final class RecordAdapters {
 
     private static boolean isOnchange(java.lang.reflect.Method method) {
         return "onchange".equals(method.getName());
+    }
+
+    private static boolean isFieldsGet(java.lang.reflect.Method method) {
+        return "fields_get".equals(method.getName()) || "fieldsGet".equals(method.getName());
     }
 
     static Record<?> newRecord(Class<? extends Record<?>> type) {
@@ -213,11 +219,16 @@ public final class RecordAdapters {
 
     private static Object[] convert(String label, Class<?>[] params, ParamInfo[] infos,
                                     Object[] rawArgs, boolean staticKind, Env env,
-                                    boolean optionalOperator, boolean onchange) {
+                                    boolean optionalOperator, boolean onchange,
+                                    boolean optionalAttributes) {
         Object[] args = rawArgs == null ? new Object[0] : rawArgs;
         int start = staticKind ? 1 : 0;
         int total = params.length - start;
         if (onchange) args = adaptOnchange(args, total);
+        if (optionalAttributes) {
+            if (total == 1 && args.length == 2) args = new Object[] { args[0] };
+            else if (total == 2 && args.length == 1) args = new Object[] { args[0], null };
+        }
         int kwargsIndex = -1;
         for (int i = 0; i < infos.length; i++) if (infos[i].kwargs()) kwargsIndex = i;
         if (kwargsIndex >= 0) {

@@ -33,7 +33,7 @@ import java.util.Set;
  * {@code _read_group(groupby, aggregates, domain, kw)},
  * {@code name_get(ids)}, {@code name_search(needle, domain, limit, operator)},
  * {@code copy(ids, defaults)}, {@code default_get(fields)},
- * {@code name_create(name)}, {@code fields_get(fields)},
+ * {@code name_create(name)}, {@code fields_get(requested, attributes)},
  * {@code onchange(ids, changes, field_names, fields_spec)} (a legacy
  * three-argument {@code onchange(values, field_name, field_onchange)} layer is
  * accepted for compatibility), {@code create_multi(vals_list)}.
@@ -167,7 +167,9 @@ public final class CrudMethods {
             case "default_get" -> env.defaultGet(model, strings(args.length > 0 ? args[0] : null));
             case "name_create" -> env.nameCreate(model,
                     args.length > 0 && args[0] != null ? String.valueOf(args[0]) : null);
-            case "fields_get" -> env.fieldsGet(model, strings(args.length > 0 ? args[0] : null));
+            case "fields_get" -> env.fieldsGet(model,
+                    strings(args.length > 0 ? args[0] : null),
+                    args.length > 1 ? strings(args[1]) : null);
             case "onchange" -> Map.of("value", OnchangeService.baseValue(env));
             case "create_multi" -> env.createMulti(model, maps(args, 0));
             default -> throw new IllegalStateException(model + " has no base CRUD method " + method);

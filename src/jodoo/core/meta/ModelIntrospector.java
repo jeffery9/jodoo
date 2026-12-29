@@ -26,6 +26,8 @@ public final class ModelIntrospector {
             entry.put("abstract", m.abstractModel);
             entry.put("transient", m.transientModel);
             entry.put("immutable", m.immutable);
+            entry.put("transient_max_hours", m.transientMaxHours);
+            entry.put("transient_max_count", m.transientMaxCount);
             entry.put("rec_name", m.recName);
             entry.put("rec_names_search", m.recNamesSearch);
             entry.put("description", m.description);
@@ -34,6 +36,7 @@ public final class ModelIntrospector {
             entry.put("parent_name", m.parentName);
             entry.put("log_access", m.logAccess);
             entry.put("sql_constraints", sqlConstraints(m));
+            entry.put("constraints", constraints(m));
             entry.put("kwargs_methods", List.copyOf(m.kwargsMethods));
             entry.put("onchange_methods", onchangeMethods(m));
             entry.put("depends_context_methods", contextDepends(m));
@@ -80,6 +83,25 @@ public final class ModelIntrospector {
             out.add(cm);
         }
         return out;
+    }
+
+    /** Field constraint metadata projected as fields/method maps. */
+    public static List<Object> constraints(Model m) {
+        List<Object> out = new ArrayList<>();
+        for (Constraint c : m.constraints()) {
+            Map<String, Object> cm = new LinkedHashMap<>();
+            cm.put("fields", c.fields());
+            cm.put("method", c.method());
+            out.add(cm);
+        }
+        return out;
+    }
+
+    /** Odoo fields_get capability flags: JDM supports search, sort and grouping on every field kind. */
+    public static void putCapabilities(Map<String, Object> meta) {
+        meta.put("searchable", true);
+        meta.put("sortable", true);
+        meta.put("groupable", true);
     }
 
     /** Declaration sources (annotation kind, Java class, module) in composition order. */
@@ -162,9 +184,7 @@ public final class ModelIntrospector {
         if (f.computeMethod != null) meta.put("compute_method", f.computeMethod);
         if (f.computeVoid) meta.put("compute_void", true);
         meta.put("store", f.store);
-        meta.put("searchable", true);
-        meta.put("sortable", true);
-        meta.put("groupable", true);
+        putCapabilities(meta);
         if (f.comodel != null) {
             meta.put("comodel", f.comodel);
             if (f.type.isRelational()) meta.put("relation", f.comodel);
@@ -196,6 +216,16 @@ public final class ModelIntrospector {
         meta.put("copy", f.copy);
         meta.put("domain", f.domain);
         meta.put("context", f.context);
+        meta.put("company_dependent", f.companyDependent);
+        if (f.maskPolicy != null) meta.put("mask", f.maskPolicy);
+        if (!f.revealGroups.isEmpty()) meta.put("reveal_groups", f.revealGroups);
+        if (f.protectMode != null) meta.put("protect", f.protectMode);
+        if (f.keyId != null) meta.put("key_id", f.keyId);
+        if (f.type == FieldType.GEOMETRY) {
+            meta.put("srid", f.srid);
+            if (f.geometryType != null) meta.put("geometry_type", f.geometryType);
+        }
+        meta.put("track", f.track);
         if (m.proxyOf(f.name) != null)
             meta.put("related", m.proxyOf(f.name)[1] + "." + m.proxyOf(f.name)[2]);
         else if (f.related != null)

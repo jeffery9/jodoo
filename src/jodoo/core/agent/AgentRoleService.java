@@ -170,6 +170,11 @@ public final class AgentRoleService {
                 out.retainAll(humanAcl.visibleFields(env, model));
                 return Set.copyOf(out);
             }
+            @Override public Set<String> writableFields(Env env, String model) {
+                Set<String> out = new java.util.LinkedHashSet<>(agentAcl.writableFields(env, model));
+                out.retainAll(humanAcl.writableFields(env, model));
+                return Set.copyOf(out);
+            }
             @Override public void checkRecords(Env env, String model,
                                                Collection<Integer> ids, String mode) {
                 agentAcl.checkRecords(env, model, ids, mode);
@@ -222,6 +227,9 @@ public final class AgentRoleService {
             }
             @Override public Set<String> visibleFields(Env caller, String model) {
                 return delegate.visibleFields(asUid(caller), model);
+            }
+            @Override public Set<String> writableFields(Env caller, String model) {
+                return delegate.writableFields(asUid(caller), model);
             }
             @Override public void checkRecords(Env caller, String model,
                                                Collection<Integer> ids, String mode) {

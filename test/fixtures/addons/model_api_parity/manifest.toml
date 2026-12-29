@@ -40,5 +40,6 @@ model_classes = [
   "jodoo.addons.model_api_parity.models.ParityContext",
   "jodoo.addons.model_api_parity.models.ParityMethod",
   "jodoo.addons.model_api_parity.models.ParityAudit",
-  "jodoo.addons.model_api_parity.models.ParityUnique"
+  "jodoo.addons.model_api_parity.models.ParityUnique",
+  "jodoo.addons.model_api_parity.models.ParitySchema"
 ]

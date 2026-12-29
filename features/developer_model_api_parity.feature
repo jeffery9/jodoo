@@ -161,3 +161,8 @@ Feature: Typed Java developer model API Odoo ORM parity
     Given models declaring single-field, composite, computed-field and extension-level _sql_constraints plus nullable fields
     When records are created, written, copied and batch-created through Java, RPC and JDBC including concurrent writers
     Then duplicate keys are rejected with the declared message and full rollback, null components allow duplicates, self-writes succeed, and metadata exposes the constraints
+
+  Scenario: JDM-PARITY-SCHEMA-001 fields_get access filtering, attributes filter and metadata closure
+    Given models with readable and group-restricted fields, read-only and read-write ACLs, custom AccessControl writability and full parity metadata
+    When fields_get is called through Env, typed ModelSet, CRUD overrides and RPC with allfields, attributes and caller identities, and ModelIntrospector and ModelApiSchema are inspected
+    Then unreadable fields are omitted, fields the caller cannot write report readonly true, attributes restrict each field's metadata, all model, field, constraint and capability metadata is exposed consistently, and schema shapes stay compatible
