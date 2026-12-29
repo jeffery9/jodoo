@@ -184,9 +184,10 @@ public class DemoOrder extends Record<DemoOrder> {
 - The Java static field identifier is the ORM field name. `partner_id`, `line_ids` and `name` are declared and used with their exact ORM spelling; the name pattern is enforced by `FieldDef.Builder`. There is no `.name(...)` modifier and no field-name annotation.
 - The compiler scans static `Field` declarations across the class and its non-model Java superclasses base-first (`ModelClassCompiler.compileFields`): each static `Field` is compiled with its own identifier as name; non-static fields and non-`Field` fields are ignored; the same field name declared on both a superclass and subclass fails compilation (`duplicate model field ...`); an inherited static field is not re-registered on an extension subclass.
 - Field order is base-first declaration order of non-model superclasses followed by the declaring class; it is presentation-only in jodoo (views and `ir.ui.view` define visible order). Models MUST NOT rely on cross-JVM field declaration order.
-- Every modifier maps 1:1 to an existing `FieldDef.Builder` method: `label`, `required()`, `readonly()`, `defaultValue(T)`, `selectionLabel(String key, String label)`, `compute(String expression, String... dependsOn)`, `computeMethod(String method, String... dependsOn)`, `store(boolean)`, `inverse(String)`, `related(String path)`, `defaultMethod(String method)`, `help(String)`, `index(boolean)`/`index(String kind)` (`btree`, `btree_not_null`, `trigram`), `copy(boolean)`, `domain(String)`/`domain(List<?>)`, `context(String)`, `digits(int decimalPlaces)`, `precision(String name)`, `currencyField(String field)`, `groups(String...)`, `companyDependent()`, `translate()`, `delegate()`, `mask(String policy, String... revealGroups)`, `protect(String mode, String keyId)`, `track()`, `ondelete(OnDelete)` (including `SET_DEFAULT`), `srid(int)`, `geometryType(String)`.
+- Every modifier maps 1:1 to an existing `FieldDef.Builder` method: `label`, `required()`, `readonly()`, `defaultValue(T)`, `selectionLabel(String key, String label)`, `compute(String expression, String... dependsOn)`, `computeMethod(String method, String... dependsOn)`, `store(boolean)`, `inverse(String)`, `related(String path)`, `defaultMethod(String method)`, `searchMethod(String method)`, `help(String)`, `index(boolean)`/`index(String kind)` (`btree`, `btree_not_null`, `trigram`), `copy(boolean)`, `domain(String)`/`domain(List<?>)`, `context(String)`, `digits(int decimalPlaces)`, `precision(String name)`, `currencyField(String field)`, `groups(String...)`, `companyDependent()`, `translate()`, `delegate()`, `mask(String policy, String... revealGroups)`, `protect(String mode, String keyId)`, `track()`, `ondelete(OnDelete)` (including `SET_DEFAULT`), `srid(int)`, `geometryType(String)`.
 - `related(path)` declares a related field: `FieldDef.related` implies `depends = List.of(path)`, defaults to readonly unless `.readonly(false)`, rejects blank/malformed paths and compute/related conflicts at descriptor build time, and is validated against composed metadata at activation; stored related values recompute through the existing trigger/rank/flush machinery and non-stored related values evaluate on read through `Values.path` (§2.13).
 - `defaultMethod(name)` registers a callable default method: the referenced public static method must take `Env` as its only parameter and return a field-compatible value; `defaultValue` and `defaultMethod` are mutually exclusive. Defaults resolve in order `default_*` context override, `defaultValue`, `defaultMethod`.
+- `searchMethod(name)` registers a custom field search method: the referenced public static method MUST take `(Env, String operator, Object value)` and return a `List<Object>` canonical domain; the name pattern is `[a-z_][a-z0-9_]*` and invalid names fail descriptor build, while invalid signatures or return types fail compilation and a missing method fails activation. Domain leaves on the field invoke the method with the operator and value and evaluate the returned domain instead of a stored-column comparison; this applies to `search`, `searchCount`, `searchRead`, `readGroup`, `nameSearch` and relation subdomain checks. Dotted leaves whose final field declares `searchMethod` fail explicitly. Non-stored computed and related fields evaluate exactly in domains, ordering and grouping on both Memory and JDBC paths, and `fields_get`/introspection `searchable`/`sortable`/`groupable` flags report the supported operations (§2.13).
 - `help`, `index`, `copy`, `domain` and `context` are additive field attributes: blank `help`/`domain`/`context` fail validation; `domain`/`context` lists are stored as JSON strings; all five project through `ModelIntrospector`, `ModelApiSchema` and `fields_get` (§2.13). Odoo 20 `index` also accepts the string kinds `btree`, `btree_not_null` and `trigram`; the JDM boolean form only records index presence unless a kind string is supplied.
 - `compute(...)` stores the existing `Expr` expression string and its `depends` list.
 - `computeMethod(method, dependsOn...)` stores a Java compute method name (`FieldDef.computeMethod`, `FieldDef.Builder.computeMethod`) evaluated through method layers (§2.8).
@@ -676,7 +677,7 @@ permanent boundaries are in §9.4 and §9.2:
   Extension classes cannot change `_abstract`, `_transient`, `_table` or
   `_parent_name`.
 - **Field descriptors**: `help`, `index`/`index(String kind)`, `copy`, `domain`/`domain(List)`,
-  `context`, `related(path)`, `defaultMethod(name)`, `OnDelete.SET_DEFAULT`
+  `context`, `related(path)`, `defaultMethod(name)`, `searchMethod(name)`, `OnDelete.SET_DEFAULT`
   (resolved through `defaultValue` / `defaultMethod`), `delegate()`,
   `fields.Priority()` (jodoo convenience factory, not an Odoo 20 field class),
   `fields.Properties()` (JSON-backed JDM adaptation of Odoo 20 `Properties`,
@@ -690,7 +691,9 @@ permanent boundaries are in §9.4 and §9.2:
 - **Metadata projection**: `ModelIntrospector.models`, `ModelApiSchema` and
   `fields_get` expose `description`, `order`, `parent_store`, `parent_name`, `log_access`,
   `sql_constraints`, `kwargs_methods`, field `help`/`index`/`copy`/`domain`/
-  `context`/`related`/`default_method` and related metadata; `Env.fieldsGet`
+  `context`/`related`/`default_method`/`search_method` and related metadata;
+  `searchable`/`sortable`/`groupable` reflect supported field operations rather than
+  storage; `Env.fieldsGet`
   applies field visibility filtering only (no extra model ACL check), whereas
   Odoo 20 `fields_get` also filters by field read/write access and adjusts
   `readonly` (`JDM-PARITY-SCHEMA-001`).
@@ -737,6 +740,19 @@ permanent boundaries are in §9.4 and §9.2:
   `Map` parameter, `callKw` forwards named arguments, and `MethodDispatcher`/
   `RpcServer` reject kwargs on methods without `@Kwargs` rather than dropping
   them.
+- **Field search methods and non-stored fields**: `Field.searchMethod(name)` /
+  `FieldDef.searchMethod` (metadata `search_method` in introspection,
+  `fields_get`, `ModelApiSchema` and `DeclarativeModelDefCodec`) references a
+  public static method `(Env, String operator, Object value)` returning a
+  `List<Object>` canonical domain. Invalid names fail at descriptor build,
+  invalid signatures/returns fail at compilation and a missing method fails at
+  activation. A direct domain leaf on the field evaluates the returned domain
+  with the leaf operator/value (including `any`/`not any` subdomains over a
+  relation), while dotted leaves whose final field declares `searchMethod`
+  fail explicitly. Non-stored computed and related fields are evaluated exactly
+  in domains, ordering and grouping on both Memory and JDBC paths, and SQL
+  pushdown widens to exact evaluation whenever a search method or non-stored
+  field is involved so results and counts agree across stores.
 - **Related fields**: `Field.related(path)` stores `related` and derives
   `depends`; non-stored related reads evaluate `Values.path` on demand; stored
   related uses the expression-compute path (`isComputed()` includes related)
