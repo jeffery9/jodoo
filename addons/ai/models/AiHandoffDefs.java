@@ -18,6 +18,8 @@ public final class AiHandoffDefs {
     public static final String VERSION = "ai.agent.handoff_page.version";
     public static final String AUDIT = "ai.agent.handoff_page.audit";
     public static final String EXTERNAL_IDENTITY = "ai.agent.external_identity";
+    public static final String SESSION = "ai.agent.handoff_page.session";
+    public static final String EXCHANGE = "ai.agent.handoff_page.exchange";
 
     public static final List<String> STATES = List.of(
             "draft", "published", "completed", "revoked", "expired");
@@ -31,7 +33,7 @@ public final class AiHandoffDefs {
     private AiHandoffDefs() {}
 
     public static List<ModelDef> defs() {
-        return List.of(page(), version(), audit(), externalIdentity());
+        return List.of(page(), version(), audit(), externalIdentity(), session(), exchange());
     }
 
     private static ModelDef page() {
@@ -159,6 +161,55 @@ public final class AiHandoffDefs {
                 .field(FieldDef.of("verified_at", FieldType.DATETIME).build())
                 .field(FieldDef.of("active", FieldType.BOOLEAN).defaultValue(true).build())
                 .field(FieldDef.of("revoked_at", FieldType.DATETIME).build())
+                .build();
+    }
+
+    private static ModelDef session() {
+        return ModelDef.define("ai", SESSION)
+                .recName("channel")
+                .sqlConstraint("unique_handoff_session", List.of("session_hash"),
+                        "handoff page session already exists")
+                .field(FieldDef.of("page_id", FieldType.MANY2ONE)
+                        .comodel(PAGE).required(true).ondelete("cascade").build())
+                .field(FieldDef.of("operator_user_id", FieldType.MANY2ONE)
+                        .comodel("res.users").required(true).ondelete("restrict").build())
+                .field(FieldDef.of("operator_identity_id", FieldType.MANY2ONE)
+                        .comodel(EXTERNAL_IDENTITY).ondelete("set_null").build())
+                .field(FieldDef.of("channel", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("session_hash", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("csrf_hash", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("state", FieldType.SELECTION)
+                        .selection("active", "revoked", "expired")
+                        .required(true).defaultValue("active").build())
+                .field(FieldDef.of("expires_at", FieldType.DATETIME).required(true).build())
+                .field(FieldDef.of("idle_expires_at", FieldType.DATETIME).required(true).build())
+                .field(FieldDef.of("last_seen_at", FieldType.DATETIME).build())
+                .field(FieldDef.of("created_at", FieldType.DATETIME).required(true).build())
+                .field(FieldDef.of("revoked_at", FieldType.DATETIME).build())
+                .field(FieldDef.of("revoke_reason", FieldType.TEXT).build())
+                .field(FieldDef.of("rotated_from_id", FieldType.INTEGER).defaultValue(0).build())
+                .build();
+    }
+
+    private static ModelDef exchange() {
+        return ModelDef.define("ai", EXCHANGE)
+                .recName("channel")
+                .sqlConstraint("unique_handoff_exchange", List.of("code_hash"),
+                        "handoff page exchange code already exists")
+                .field(FieldDef.of("page_id", FieldType.MANY2ONE)
+                        .comodel(PAGE).required(true).ondelete("cascade").build())
+                .field(FieldDef.of("operator_user_id", FieldType.MANY2ONE)
+                        .comodel("res.users").required(true).ondelete("restrict").build())
+                .field(FieldDef.of("operator_identity_id", FieldType.MANY2ONE)
+                        .comodel(EXTERNAL_IDENTITY).ondelete("set_null").build())
+                .field(FieldDef.of("channel", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("code_hash", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("state", FieldType.SELECTION)
+                        .selection("active", "consumed", "expired", "revoked")
+                        .required(true).defaultValue("active").build())
+                .field(FieldDef.of("expires_at", FieldType.DATETIME).required(true).build())
+                .field(FieldDef.of("consumed_at", FieldType.DATETIME).build())
+                .field(FieldDef.of("created_at", FieldType.DATETIME).required(true).build())
                 .build();
     }
 }

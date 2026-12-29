@@ -332,6 +332,7 @@ public final class HandoffPageService {
                 upd.put("delivery_ref_hash", null);
                 upd.put("artifact_epoch", intOf(row.get("artifact_epoch")) + 1);
                 env.write(AiHandoffDefs.PAGE, List.of(pageId), upd);
+                HandoffPageSessionService.revokeExchangesForPage(env, pageId, ts);
                 Map<String, Object> extra = new LinkedHashMap<>();
                 if (decision != null) extra.put("decision", decision);
                 appendAudit(env, pageId, intOf(row.get("version")), "completed", "success",
@@ -443,6 +444,8 @@ public final class HandoffPageService {
                 upd.put("delivery_ref_hash", null);
                 upd.put("artifact_epoch", intOf(row.get("artifact_epoch")) + 1);
                 env.write(AiHandoffDefs.PAGE, List.of(pageId), upd);
+                HandoffPageSessionService.revokeSessionsForPage(env, pageId, "revoked", ts);
+                HandoffPageSessionService.revokeExchangesForPage(env, pageId, ts);
                 appendAudit(env, pageId, intOf(row.get("version")), "revoked", "success",
                         env.uid, operatorUid, null, null, reason, Map.of(), ts);
                 return null;
@@ -488,6 +491,8 @@ public final class HandoffPageService {
                 upd.put("delivery_ref_hash", null);
                 upd.put("artifact_epoch", intOf(row.get("artifact_epoch")) + 1);
                 env.write(AiHandoffDefs.PAGE, List.of(pageId), upd);
+                HandoffPageSessionService.revokeSessionsForPage(env, pageId, "expired", ts);
+                HandoffPageSessionService.revokeExchangesForPage(env, pageId, ts);
                 appendAudit(env, pageId, intOf(row.get("version")), "expired", "success",
                         env.uid, intOf(row.get("operator_user_id")), null, null,
                         "expiry timestamp reached", Map.of(), ts);
