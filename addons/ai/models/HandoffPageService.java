@@ -306,6 +306,12 @@ public final class HandoffPageService {
                 int operatorUid = intOf(row.get("operator_user_id"));
                 if (env.uid != operatorUid)
                     throw new IllegalArgumentException("handoff page is not available");
+                try {
+                    validateOperator(env.sudo(), operatorUid,
+                            intOf(row.get("operator_identity_id")));
+                } catch (IllegalArgumentException e) {
+                    throw new IllegalArgumentException("handoff page is not available");
+                }
                 String state = str(row.get("state"));
                 if ("completed".equals(state))
                     throw new IllegalArgumentException("handoff page is already completed");
@@ -362,6 +368,13 @@ public final class HandoffPageService {
         int operatorUid = intOf(row.get("operator_user_id"));
         if (env.uid != operatorUid && env.uid != Env.SUPERUSER_ID) {
             denied(env, pageId, env.uid, "receipt", "operator mismatch", ts);
+            throw new IllegalArgumentException("handoff page is not available");
+        }
+        try {
+            validateOperator(env.sudo(), operatorUid,
+                    intOf(row.get("operator_identity_id")));
+        } catch (IllegalArgumentException e) {
+            denied(env, pageId, env.uid, "receipt", "operator binding is unavailable", ts);
             throw new IllegalArgumentException("handoff page is not available");
         }
         if (!"completed".equals(str(row.get("state")))) {
@@ -720,7 +733,7 @@ public final class HandoffPageService {
         return out;
     }
 
-    private static void validateOperator(Env env, int operatorUserId, int operatorIdentityId) {
+    static void validateOperator(Env env, int operatorUserId, int operatorIdentityId) {
         if (operatorUserId <= 0)
             throw new IllegalArgumentException("bound operator is required");
         if (!env.recordExists("res.users", operatorUserId))
@@ -813,7 +826,7 @@ public final class HandoffPageService {
             throw new IllegalArgumentException("active handoff page limit reached for operator");
     }
 
-    private static Map<String, Object> loadPage(Env env, int pageId) {
+    static Map<String, Object> loadPage(Env env, int pageId) {
         if (pageId <= 0 || env.reg.model(AiHandoffDefs.PAGE) == null
                 || !env.recordExists(AiHandoffDefs.PAGE, pageId))
             throw new IllegalArgumentException("handoff page is not available");
@@ -851,7 +864,7 @@ public final class HandoffPageService {
         return decision;
     }
 
-    private static void denied(Env env, int pageId, int actorUid, String operation,
+    static void denied(Env env, int pageId, int actorUid, String operation,
                                String reason, Instant now) {
         try {
             if (pageId <= 0 || env.reg.model(AiHandoffDefs.PAGE) == null
@@ -898,17 +911,17 @@ public final class HandoffPageService {
         return value;
     }
 
-    private static String blankToNull(String value) {
+    static String blankToNull(String value) {
         if (value == null) return null;
         String trimmed = value.trim();
         return trimmed.isEmpty() ? null : trimmed;
     }
 
-    private static String str(Object raw) {
+    static String str(Object raw) {
         return raw == null ? null : String.valueOf(raw);
     }
 
-    private static int intOf(Object raw) {
+    static int intOf(Object raw) {
         if (raw instanceof Number n) return n.intValue();
         if (raw instanceof List<?> list)
             for (Object item : list)
