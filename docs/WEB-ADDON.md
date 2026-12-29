@@ -405,12 +405,14 @@ class Card extends runtime.Component {
 }
 ```
 
-Current migration debt: views, field components and widgets already render from
-template files; `runtime/shell.js` (`ShellOutlet`), `runtime/chrome.js`
-(`AppsGrid`, `MenuNav`, `TabBar`, `ViewSwitcher`), `runtime/cog.js` and
-`addons/mail/static/src/js/mail_components.js` (`MailChatter`, `MailActivities`,
-`MailDiscuss`) still produce markup inside JS `html()` methods and MUST be
-migrated to template files and child-component composition when touched.
+Current migration debt: views, field components and widgets, `AppsGrid`,
+`MenuNav`, `TabBar`, `ViewSwitcher`, `UserMenu`, `Cog` and `MailActivities`
+(`addons/mail/static/src/xml/mail_views.xml`) render from template files;
+`runtime/action-container.js` (`ActionContainer`), `runtime/shell.js`
+(`ShellOutlet`) and `addons/mail/static/src/js/mail_components.js`
+(`MailChatter`, `MailDiscuss`) still produce markup inside JS `html()` methods
+and MUST be migrated to template files and child-component composition when
+touched.
 
 ### Field component and widget development convention
 
