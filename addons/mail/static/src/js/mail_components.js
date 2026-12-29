@@ -759,6 +759,7 @@
    * mail.thread activity_schedule method.
    */
   class MailActivities extends MailComponent {
+    static get template() { return "mail.Activities"; }
     static get viewType() { return "mail-activities"; }
 
     constructor(props, env) {
@@ -884,115 +885,69 @@
         });
     }
 
-    filtersHtml() {
+    stateFilters() {
       const current = this.state.stateFilter || "";
-      const chips = ACTIVITY_STATES.map((value) => {
+      return ACTIVITY_STATES.map((value) => {
         const label = value === "" ? "All"
           : (this.formatValue(ACTIVITY, "state", value) || value);
-        return '<button type="button" class="o_mail_filter'
-          + (current === value ? " active" : "") + '" data-action="filter-state" data-state="'
-          + escapeHtml(value) + '">' + escapeHtml(label) + "</button>";
-      }).join("");
-      return '<div class="o_mail_filters" role="group" aria-label="Activity state filter">'
-        + chips + "</div>";
+        return {
+          value: value,
+          label: label,
+          cls: "o_mail_filter" + (current === value ? " active" : "")
+        };
+      });
     }
 
-    scheduleFormHtml() {
-      if (!this.state.showSchedule) return "";
-      const options = (this.state.types || []).map((type) => {
+    scheduleTypes() {
+      const out = [];
+      for (const type of (this.state.types || [])) {
         const id = positiveId(type && type.id);
-        if (!id) return "";
+        if (!id) continue;
         const name = type && type.name != null && type.name !== ""
           ? String(type.name) : "#" + id;
-        return '<option value="' + escapeHtml(String(id)) + '">'
-          + escapeHtml(name) + "</option>";
-      }).join("");
-      return '<section class="o_mail_activity_schedule">'
-        + "<h3>Schedule an activity</h3>"
-        + '<div class="o_mail_schedule_grid">'
-        + '<label>Target model<input name="target_model" type="text" value="mail.channel"/></label>'
-        + '<label>Record ID<input name="target_id" type="number" min="1"/></label>'
-        + '<label>Activity type<select name="activity_type_id">'
-        + (options || '<option value="">No types</option>') + "</select></label>"
-        + '<label>Summary<input name="summary" type="text"/></label>'
-        + '<label>Deadline<input name="date_deadline" type="date"/></label>'
-        + '<label>User ID<input name="user_id" type="number" min="1"/></label>'
-        + "</div>"
-        + '<div class="o_mail_composer_actions">'
-        + '<button type="button" class="btn-primary" data-action="schedule"'
-        + (this.state.scheduling ? " disabled" : "") + ">Schedule</button>"
-        + '<button type="button" data-action="cancel-schedule">Cancel</button></div>'
-        + (this.state.formError
-          ? '<div class="o_mail_error" role="alert">' + escapeHtml(this.state.formError)
-            + "</div>" : "")
-        + "</section>";
+        out.push({ id: String(id), name: name });
+      }
+      return out;
     }
 
-    activityCard(activity) {
-      const id = positiveId(activity && activity.id);
-      const state = activity && activity.state != null ? String(activity.state) : "planned";
-      const stateLabel = this.formatValue(ACTIVITY, "state", state) || state;
-      const typeLabel = this.formatValue(ACTIVITY, "activity_type_id",
-        activity && activity.activity_type_id);
-      const summary = activity && activity.summary != null && activity.summary !== ""
-        ? String(activity.summary) : "(no summary)";
-      const deadline = activity && activity.date_deadline != null
-        ? String(activity.date_deadline) : "";
-      const user = this.formatValue(ACTIVITY, "user_id", activity && activity.user_id);
-      const resModel = safeModelName(activity && activity.res_model);
-      const resId = positiveId(activity && activity.res_id);
-      const recordButton = resModel && resId
-        ? '<button type="button" data-action="open-record" data-model="'
-          + escapeHtml(resModel) + '" data-res-id="' + escapeHtml(String(resId))
-          + '">' + escapeHtml(resModel) + " #" + escapeHtml(String(resId)) + "</button>"
-        : "";
-      return '<article class="o_mail_activity_card o_mail_activity_' + escapeHtml(state) + '">'
-        + '<div class="o_mail_activity_card_head">'
-        + '<span class="o_mail_activity_state">' + escapeHtml(stateLabel) + "</span>"
-        + '<span class="o_mail_activity_type">'
-        + escapeHtml(typeLabel || "Activity") + "</span></div>"
-        + '<strong class="o_mail_activity_summary">' + escapeHtml(summary) + "</strong>"
-        + '<div class="o_mail_activity_meta">'
-        + (deadline ? "<span>" + escapeHtml(deadline) + "</span>" : "")
-        + (user ? "<span>" + escapeHtml(user) + "</span>" : "")
-        + "</div>"
-        + '<div class="o_mail_activity_card_actions">' + recordButton
-        + (state === "planned"
-          ? '<button type="button" class="btn-primary" data-action="activity-done" data-id="'
-            + escapeHtml(String(id)) + '">Done</button>'
-            + '<button type="button" data-action="activity-cancel" data-id="'
-            + escapeHtml(String(id)) + '">Cancel</button>'
-          : "")
-        + "</div></article>";
+    activityCount() {
+      return (this.state.activities || []).length;
     }
 
-    activitiesHtml() {
+    listMode() {
       const activities = this.state.activities || [];
-      if (this.state.loading && !activities.length)
-        return '<div class="o_mail_loading">Loading activities...</div>';
-      if (!activities.length)
-        return '<div class="o_mail_empty">No activities match this filter.</div>';
-      return '<div class="o_mail_activity_grid">'
-        + activities.map((activity) => this.activityCard(activity)).join("") + "</div>";
+      if (this.state.loading && !activities.length) return "loading";
+      return activities.length ? "list" : "empty";
     }
 
-    html() {
-      const count = (this.state.activities || []).length;
-      return '<div class="o_mail_activities">'
-        + '<header class="o_mail_activities_header"><div><h2>Activities</h2>'
-        + "<p>Planned, done and cancelled activities across records.</p></div>"
-        + '<div class="o_mail_activities_actions">'
-        + '<button type="button" data-action="toggle-schedule">Schedule activity</button>'
-        + '<button type="button" data-action="refresh">Refresh</button></div></header>'
-        + this.filtersHtml()
-        + (this.state.error
-          ? '<div class="o_mail_error" role="alert">' + escapeHtml(this.state.error)
-            + "</div>" : "")
-        + this.scheduleFormHtml()
-        + '<section class="o_mail_activities_list" aria-label="Activities">'
-        + '<div class="o_mail_section_head"><h3>Scheduled activities</h3>'
-        + '<span class="o_mail_count">' + escapeHtml(String(count)) + " shown</span></div>"
-        + this.activitiesHtml() + "</section></div>";
+    activityCards() {
+      return (this.state.activities || []).map((activity) => {
+        const id = positiveId(activity && activity.id);
+        const state = activity && activity.state != null ? String(activity.state) : "planned";
+        const stateLabel = this.formatValue(ACTIVITY, "state", state) || state;
+        const typeLabel = this.formatValue(ACTIVITY, "activity_type_id",
+          activity && activity.activity_type_id);
+        const summary = activity && activity.summary != null && activity.summary !== ""
+          ? String(activity.summary) : "(no summary)";
+        const deadline = activity && activity.date_deadline != null
+          ? String(activity.date_deadline) : "";
+        const user = this.formatValue(ACTIVITY, "user_id", activity && activity.user_id);
+        const resModel = safeModelName(activity && activity.res_model);
+        const resId = positiveId(activity && activity.res_id);
+        return {
+          id: String(id),
+          state: state,
+          stateLabel: stateLabel,
+          typeLabel: typeLabel || "Activity",
+          summary: summary,
+          deadline: deadline,
+          user: user,
+          recordModel: resModel && resId ? resModel : "",
+          recordId: resModel && resId ? String(resId) : "",
+          recordLabel: resModel && resId ? resModel + " #" + resId : "",
+          planned: state === "planned"
+        };
+      });
     }
 
     onAction(action, event, target) {

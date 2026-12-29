@@ -17,6 +17,7 @@ code = ["jodoo.addons.mail.models.MailModels"]
 "web.assets_backend" = [
     "static/src/css/mail_components.css",
     "static/src/js/mail_components.js",
+    "static/src/xml/mail_views.xml",
 ]
 [tests]
 java = ["tests/java/jodoo/addons/mail/InboundMessagesBddTest.java", "tests/java/jodoo/addons/mail/MailComponentsBddTest.java", "tests/java/jodoo/addons/mail/MailThreadBddTest.java"]

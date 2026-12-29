@@ -1,0 +1,87 @@
+<templates>
+  <t t-name="mail.Activities">
+    <div class="o_mail_activities">
+      <header class="o_mail_activities_header">
+        <div>
+          <h2>Activities</h2>
+          <p>Planned, done and cancelled activities across records.</p>
+        </div>
+        <div class="o_mail_activities_actions">
+          <button type="button" data-action="toggle-schedule">Schedule activity</button>
+          <button type="button" data-action="refresh">Refresh</button>
+        </div>
+      </header>
+      <div class="o_mail_filters" role="group" aria-label="Activity state filter">
+        <t t-foreach="stateFilters()" t-as="chip">
+          <button type="button" t-att-class="chip.cls" data-action="filter-state" t-att-data-state="chip.value" t-esc="chip.label"></button>
+        </t>
+      </div>
+      <div t-if="state.error" class="o_mail_error" role="alert" t-esc="state.error"></div>
+      <t t-if="state.showSchedule" t-call="mail.ActivityScheduleForm"></t>
+      <section class="o_mail_activities_list" aria-label="Activities">
+        <div class="o_mail_section_head">
+          <h3>Scheduled activities</h3>
+          <span class="o_mail_count"><t t-esc="activityCount()"></t> shown</span>
+        </div>
+        <t t-call="mail.ActivityList"></t>
+      </section>
+    </div>
+  </t>
+
+  <t t-name="mail.ActivityScheduleForm">
+    <section class="o_mail_activity_schedule">
+      <h3>Schedule an activity</h3>
+      <div class="o_mail_schedule_grid">
+        <label>Target model<input name="target_model" type="text" value="mail.channel"/></label>
+        <label>Record ID<input name="target_id" type="number" min="1"/></label>
+        <label>Activity type<select name="activity_type_id">
+          <t t-foreach="scheduleTypes()" t-as="type">
+            <option t-att-value="type.id" t-esc="type.name"></option>
+          </t>
+          <t t-if="scheduleTypes().length == 0"><option value="">No types</option></t>
+        </select></label>
+        <label>Summary<input name="summary" type="text"/></label>
+        <label>Deadline<input name="date_deadline" type="date"/></label>
+        <label>User ID<input name="user_id" type="number" min="1"/></label>
+      </div>
+      <div class="o_mail_composer_actions">
+        <button type="button" class="btn-primary" data-action="schedule" t-att-disabled="'disabled' if state.scheduling else None">Schedule</button>
+        <button type="button" data-action="cancel-schedule">Cancel</button>
+      </div>
+      <div t-if="state.formError" class="o_mail_error" role="alert" t-esc="state.formError"></div>
+    </section>
+  </t>
+
+  <t t-name="mail.ActivityList">
+    <div t-if="listMode() == 'loading'" class="o_mail_loading">Loading activities...</div>
+    <div t-elif="listMode() == 'empty'" class="o_mail_empty">No activities match this filter.</div>
+    <div t-else="" class="o_mail_activity_grid">
+      <t t-foreach="activityCards()" t-as="card">
+        <t t-call="mail.ActivityCard">
+          <t t-set="card" t-value="card"/>
+        </t>
+      </t>
+    </div>
+  </t>
+
+  <t t-name="mail.ActivityCard">
+    <article t-att-class="'o_mail_activity_card o_mail_activity_' + card.state">
+      <div class="o_mail_activity_card_head">
+        <span class="o_mail_activity_state" t-esc="card.stateLabel"></span>
+        <span class="o_mail_activity_type" t-esc="card.typeLabel"></span>
+      </div>
+      <strong class="o_mail_activity_summary" t-esc="card.summary"></strong>
+      <div class="o_mail_activity_meta">
+        <span t-if="card.deadline" t-esc="card.deadline"></span>
+        <span t-if="card.user" t-esc="card.user"></span>
+      </div>
+      <div class="o_mail_activity_card_actions">
+        <button t-if="card.recordModel" type="button" data-action="open-record" t-att-data-model="card.recordModel" t-att-data-res-id="card.recordId" t-esc="card.recordLabel"></button>
+        <t t-if="card.planned">
+          <button type="button" class="btn-primary" data-action="activity-done" t-att-data-id="card.id">Done</button>
+          <button type="button" data-action="activity-cancel" t-att-data-id="card.id">Cancel</button>
+        </t>
+      </div>
+    </article>
+  </t>
+</templates>

@@ -13,6 +13,8 @@ const CSS = fs.readFileSync(
   path.join(ADDON, "static/src/css/mail_components.css"), "utf8");
 const XML = fs.readFileSync(
   path.join(ADDON, "views/mail_views.xml"), "utf8");
+const TEMPLATES = fs.readFileSync(
+  path.join(ADDON, "static/src/xml/mail_views.xml"), "utf8");
 
 function tick(ms) { return new Promise((resolve) => setTimeout(resolve, ms || 20)); }
 
@@ -27,6 +29,7 @@ function registerMock(h) {
     },
     get(tag) { return registered[tag] || null; }
   };
+  h.sandbox.jodooRuntime.registerTemplates(TEMPLATES);
   vm.runInContext(SOURCE, h.sandbox, { filename: "mail_components.js" });
   return registered;
 }
@@ -120,6 +123,7 @@ test("mail addon declares chatter, activity and discuss views, client actions, m
   assert.match(manifest, /data\s*=\s*\["data\/mail_models\.xml", "views\/mail_views\.xml"\]/);
   assert.match(manifest, /"static\/src\/css\/mail_components\.css"/);
   assert.match(manifest, /"static\/src\/js\/mail_components\.js"/);
+  assert.match(manifest, /"static\/src\/xml\/mail_views\.xml"/);
   assert.match(manifest, /js\s*=\s*\["tests\/js\/mail_components\.test\.js"\]/);
   assert.match(XML, /<kanban js_class="mail_activity_board" default_group_by="state">/);
   for (const tag of ["mail.chatter", "mail.activity", "mail.discuss"]) {

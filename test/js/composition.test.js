@@ -1,6 +1,8 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { createHarness } = require("./dom-harness");
 const { mockBackend } = require("./mocks");
 
@@ -1498,4 +1500,23 @@ test("Component routes effect and event failures to onError", async () => {
   } finally {
     h.sandbox.console = originalConsole;
   }
+});
+
+test("MailActivities renders from its QWeb template without JS-built structural markup", () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, "../../addons/mail/static/src/js/mail_components.js"), "utf8");
+  const start = source.indexOf("class MailActivities extends MailComponent");
+  const end = source.indexOf("class MailDiscuss extends MailComponent");
+  assert.ok(start > 0 && end > start, "MailActivities section must exist");
+  const section = source.slice(start, end);
+  assert.match(section, /static get template\(\) \{ return "mail\.Activities"; \}/);
+  assert.equal(/html\(\)\s*\{/.test(section), false,
+    "MailActivities must not override html()");
+  assert.equal(/escapeHtml\(/.test(section), false,
+    "MailActivities must not build structural markup or escaping in JavaScript");
+  const xml = fs.readFileSync(
+    path.join(__dirname, "../../addons/mail/static/src/xml/mail_views.xml"), "utf8");
+  for (const name of ["mail.Activities", "mail.ActivityScheduleForm",
+    "mail.ActivityList", "mail.ActivityCard"])
+    assert.ok(xml.includes('t-name="' + name + '"'), "missing template " + name);
 });
