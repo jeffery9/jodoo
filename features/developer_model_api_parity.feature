@@ -156,3 +156,8 @@ Feature: Typed Java developer model API Odoo ORM parity
     Given models declaring _log_access true and false, including an additive extension enabling it, plus required, computed and audit-field declarations
     When records are created, written, copied and read through Java and RPC by regular and superuser environments
     Then enabled models expose readonly create_uid, write_uid, create_date and write_date fields, stamp acting uid and time on create and write, reject caller audit writes unless sudo or system, expose audit metadata, and leave disabled models and existing required, computed and constraint behavior unchanged
+
+  Scenario: JDM-PARITY-DECL-005 declarative unique constraints
+    Given models declaring single-field, composite, computed-field and extension-level _sql_constraints plus nullable fields
+    When records are created, written, copied and batch-created through Java, RPC and JDBC including concurrent writers
+    Then duplicate keys are rejected with the declared message and full rollback, null components allow duplicates, self-writes succeed, and metadata exposes the constraints

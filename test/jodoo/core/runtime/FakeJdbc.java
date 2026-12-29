@@ -70,6 +70,7 @@ public final class FakeJdbc {
         final Map<String, AtomicLong> namedSeq = new ConcurrentHashMap<>();
         final List<SqlCall> calls = new CopyOnWriteArrayList<>();
         final Map<String, RowLock> locks = new ConcurrentHashMap<>();
+        final Map<Long, Object> advisoryLocks = new ConcurrentHashMap<>();
         final AtomicInteger created = new AtomicInteger();
         final AtomicInteger closed = new AtomicInteger();
         final AtomicInteger active = new AtomicInteger();
@@ -89,6 +90,7 @@ public final class FakeJdbc {
             seq.clear();
             namedSeq.clear();
             locks.clear();
+            advisoryLocks.clear();
             calls.clear();
             created.set(0);
             closed.set(0);
@@ -124,6 +126,7 @@ public final class FakeJdbc {
         final Map<String, Long> revs = new java.util.HashMap<>();
         final Map<String, Integer> seq = new java.util.HashMap<>();
         final Set<String> locks = new HashSet<>();
+        final Set<Long> advisoryLocks = new HashSet<>();
         final List<Snapshot> savepoints = new ArrayList<>();
     }
 
@@ -195,6 +198,7 @@ public final class FakeJdbc {
                     ensure(db, isClosed);
                     if (tx[0] != null) db.rollbacks.incrementAndGet();
                     releaseRowLocks(db, tx[0]);
+                    releaseAdvisoryLocks(db, tx[0]);
                     tx[0] = null;
                     return null;
                 case "prepareStatement":
@@ -284,9 +288,16 @@ public final class FakeJdbc {
         invalidValidation(db, sql);
         if (sql.startsWith("WITH seq AS (INSERT INTO jodoo_seq")) {
             String model = str(params[0]);
-            int next = tx == null ? allocateSeq(db, model)
-                    : Math.max(1, visibleSeq(db, tx, model) + 1);
-            if (tx != null) writeSeq(db, tx, model, next);
+            int next;
+            if (tx == null) {
+                next = allocateSeq(db, model);
+            } else {
+                // Match PostgreSQL row-lock semantics on the sequence upsert row:
+                // concurrent transactions wait for the owner to commit or roll back.
+                acquireAdvisoryLock(db, tx, advisoryKey("seq\0" + model));
+                next = Math.max(1, visibleSeq(db, tx, model) + 1);
+                writeSeq(db, tx, model, next);
+            }
             Map<String, Object> data = new java.util.LinkedHashMap<>(
                     jodoo.core.store.Json.object(str(params[2])));
             data.put("id", next);
@@ -432,6 +443,10 @@ public final class FakeJdbc {
             return out;
         }
         if (sql.equals("SELECT 1")) return List.of(List.of("1"));
+        if (sql.equals("SELECT pg_advisory_xact_lock(?)")) {
+            acquireAdvisoryLock(db, tx, ((Number) params[0]).longValue());
+            return List.of();
+        }
         throw new SQLException("unsupported query: " + sql);
     }
 
@@ -1246,6 +1261,51 @@ public final class FakeJdbc {
         tx.locks.clear();
     }
 
+    /** Stable 64-bit FNV-1a key mirroring {@code JdbcStore.advisoryKey}. */
+    private static long advisoryKey(String text) {
+        long hash = 0xcbf29ce484222325L;
+        for (int i = 0; i < text.length(); i++) {
+            hash ^= text.charAt(i);
+            hash *= 0x100000001b3L;
+        }
+        return hash;
+    }
+
+    /** Blocks like PostgreSQL {@code pg_advisory_xact_lock} until the owning tx commits or rolls back. */
+    private static void acquireAdvisoryLock(Database db, TxState tx, long key) throws SQLException {        if (tx == null) return;
+        Object monitor = db.advisoryLocks;
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        synchronized (monitor) {
+            while (true) {
+                Object owner = db.advisoryLocks.get(key);
+                if (owner == null || owner == tx) {
+                    db.advisoryLocks.put(key, tx);
+                    tx.advisoryLocks.add(key);
+                    return;
+                }
+                long remaining = deadline - System.nanoTime();
+                if (remaining <= 0) throw new SQLException("advisory lock timeout on " + key, "55P03");
+                try {
+                    monitor.wait(Math.min(remaining / 1_000_000L, 100));
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw new SQLException("advisory lock wait interrupted on " + key, "55P03", ie);
+                }
+            }
+        }
+    }
+
+    private static void releaseAdvisoryLocks(Database db, TxState tx) {
+        if (tx == null || tx.advisoryLocks.isEmpty()) return;
+        Object monitor = db.advisoryLocks;
+        synchronized (monitor) {
+            for (Long key : tx.advisoryLocks)
+                if (db.advisoryLocks.get(key) == tx) db.advisoryLocks.remove(key);
+            tx.advisoryLocks.clear();
+            monitor.notifyAll();
+        }
+    }
+
     private static void commit(Database db, TxState tx) {
         if (tx == null) return;
         releaseRowLocks(db, tx);
@@ -1267,6 +1327,7 @@ public final class FakeJdbc {
         tx.records.clear();
         tx.revs.clear();
         tx.seq.clear();
+        releaseAdvisoryLocks(db, tx);
     }
 
     private static String str(Object o) { return o == null ? null : String.valueOf(o); }

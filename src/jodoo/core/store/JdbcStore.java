@@ -1095,6 +1095,50 @@ public final class JdbcStore implements Store {
     public boolean optimisticWrites() { return true; }
 
     @Override
+    public synchronized boolean uniqueConflict(String model, Map<String, Object> key, int excludeId) {
+        Map<Integer, Map<String, Object>> rows =
+                queryRows("SELECT id, data FROM jodoo_record WHERE model=? ORDER BY id",
+                        List.of(model));
+        for (Map.Entry<Integer, Map<String, Object>> e : rows.entrySet()) {
+            if (e.getKey() == excludeId) continue;
+            Map<String, Object> row = e.getValue();
+            boolean match = true;
+            for (Map.Entry<String, Object> k : key.entrySet()) {
+                if (!Store.sameUniqueValue(row.get(k.getKey()), k.getValue())) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) return true;
+        }
+        return false;
+    }
+
+    @Override
+    public UniqueLock lockUnique(String model, String constraint) {
+        long key = advisoryKey(model, constraint);
+        try (Connection c = borrow();
+             PreparedStatement ps = c.prepareStatement("SELECT pg_advisory_xact_lock(?)")) {
+            ps.setLong(1, key);
+            ps.executeQuery().close();
+            return () -> {};
+        } catch (SQLException e) {
+            throw new IllegalStateException("lockUnique " + model + "." + constraint, e);
+        }
+    }
+
+    /** Stable 64-bit FNV-1a key for PostgreSQL transaction-scoped advisory locks. */
+    private static long advisoryKey(String model, String constraint) {
+        String text = model + "\0" + constraint;
+        long hash = 0xcbf29ce484222325L;
+        for (int i = 0; i < text.length(); i++) {
+            hash ^= text.charAt(i);
+            hash *= 0x100000001b3L;
+        }
+        return hash;
+    }
+
+    @Override
     public boolean transactionSnapshots() { return true; }
 
     /** Batch revision lookup using the active transaction connection when one is pinned. */

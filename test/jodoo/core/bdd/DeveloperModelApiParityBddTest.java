@@ -83,6 +83,11 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static jodoo.core.test.Assert.*;
 
@@ -4615,6 +4620,222 @@ public class DeveloperModelApiParityBddTest {
         isFalse(reverted.logAccess);
         isFalse(reverted.fields.containsKey("create_uid"));
         isFalse(reverted.fields.containsKey("write_date"));
+    }
+
+    @Test("Given models declaring single-field, composite, computed-field and extension-level _sql_constraints plus nullable fields; when records are created, written, copied and batch-created through Java, RPC and JDBC including concurrent writers; then duplicate keys are rejected with the declared message and full rollback, null components allow duplicates, self-writes succeed, and metadata exposes the constraints")
+    public void decl005SqlUniqueConstraints() throws Exception {
+        modules.install("model_api_parity");
+        Env env = env();
+
+        jodoo.core.meta.Model unique = mgr.current().model("parity.unique");
+        eq(unique.sqlConstraints.size(), 3);
+        eq(unique.sqlConstraints.get(0).name(), "parity_unique_code_uniq");
+        eq(unique.sqlConstraints.get(0).fields(), List.of("code"));
+        eq(unique.sqlConstraints.get(0).message(), "Code must be unique");
+        Map<String, Object> introspected = asMeta(asMeta(
+                ModelIntrospector.models(mgr).get("models")).get("parity.unique"));
+        List<?> introConstraints = (List<?>) introspected.get("sql_constraints");
+        eq(introConstraints.size(), 3);
+        eq(asMeta(introConstraints.get(0)).get("name"), "parity_unique_code_uniq");
+        eq(asMeta(introConstraints.get(1)).get("fields"), List.of("scope", "slot"));
+        Map<String, Object> schema = ModelApiSchema.schema(mgr.current(), "parity.unique");
+        eq(((List<?>) schema.get("sql_constraints")).size(), 3);
+
+        int a = env.create("parity.unique", map("name", "Alpha", "code", "U1",
+                "scope", "S", "slot", 1));
+        Throwable dup = throwsOf(IllegalArgumentException.class,
+                () -> env.create("parity.unique", map("name", "Beta", "code", "U1",
+                        "scope", "S2", "slot", 2)));
+        eq(dup.getMessage(), "Code must be unique");
+        eq(env.searchCount("parity.unique", Query.of()), 1);
+        env.write("parity.unique", List.of(a), map("name", "Alpha2"));
+        eq(env.read("parity.unique", a, "key"), "alpha2");
+
+        int b = env.create("parity.unique", map("name", "Beta", "code", "U2",
+                "scope", "S", "slot", 2));
+        Throwable writeDup = throwsOf(IllegalArgumentException.class,
+                () -> env.write("parity.unique", List.of(b), map("code", "U1", "slot", 99)));
+        eq(writeDup.getMessage(), "Code must be unique");
+        eq(env.read("parity.unique", b, "code"), "U2");
+        eq(env.read("parity.unique", b, "slot"), 2);
+
+        Throwable compDup = throwsOf(IllegalArgumentException.class,
+                () -> env.create("parity.unique", map("name", "Gamma", "code", "U3",
+                        "scope", "S", "slot", 1)));
+        eq(compDup.getMessage(), "Scope and slot must be unique");
+        int c = env.create("parity.unique", map("name", "Gamma", "code", "U3",
+                "scope", "S", "slot", 3));
+        int n1 = env.create("parity.unique", map("name", "N1", "code", "U4"));
+        int n2 = env.create("parity.unique", map("name", "N2", "code", "U5"));
+        isNull(env.read("parity.unique", n1, "scope"));
+        isNull(env.read("parity.unique", n2, "slot"));
+
+        Throwable keyDup = throwsOf(IllegalArgumentException.class,
+                () -> env.create("parity.unique", map("name", "Gamma", "code", "U6")));
+        eq(keyDup.getMessage(), "Key must be unique");
+        Throwable writeKeyDup = throwsOf(IllegalArgumentException.class,
+                () -> env.write("parity.unique", List.of(b), map("name", "Gamma")));
+        eq(writeKeyDup.getMessage(), "Key must be unique");
+        eq(env.read("parity.unique", b, "name"), "Beta");
+        env.write("parity.unique", List.of(b), map("name", "Beta2"));
+        eq(env.read("parity.unique", b, "key"), "beta2");
+
+        Throwable copyDup = throwsOf(IllegalArgumentException.class,
+                () -> env.copy("parity.unique", List.of(a), Map.of()));
+        eq(copyDup.getMessage(), "Code must be unique");
+        List<Integer> copied = env.copy("parity.unique", List.of(a),
+                map("code", "U7", "name", "AlphaCopy", "scope", "S2", "slot", 9));
+        eq(copied.size(), 1);
+
+        env.unlink("parity.unique", List.of(c));
+        int again = env.create("parity.unique", map("name", "Gamma", "code", "U3",
+                "scope", "S", "slot", 3));
+        isTrue(again != c);
+
+        int before = env.searchCount("parity.unique", Query.of());
+        Throwable batchDup = throwsOf(IllegalArgumentException.class,
+                () -> env.createMulti("parity.unique", List.of(
+                        map("name", "B1", "code", "U8"),
+                        map("name", "B2", "code", "U8"))));
+        eq(batchDup.getMessage(), "Code must be unique");
+        eq(env.searchCount("parity.unique", Query.of()), before);
+        List<Integer> batch = env.createMulti("parity.unique", List.of(
+                map("name", "B1", "code", "U8"),
+                map("name", "B2", "code", "U9")));
+        eq(batch.size(), 2);
+
+        Throwable rpcDup = throwsOf(IllegalArgumentException.class,
+                () -> rpc(1, "parity.unique", "create",
+                        List.of(map("name", "Rpc", "code", "U1")), Map.of()));
+        isTrue(rpcDup.getMessage().contains("Code must be unique"), rpcDup.getMessage());
+
+        ModelDef dynDef = ModelDef.define("model_api_check", "parity.unique_dyn")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .field(FieldDef.of("code", FieldType.CHAR).build())
+                .sqlConstraint("dyn_code_uniq", List.of("code"), "Dynamic code must be unique")
+                .build();
+        Env dynEnv = new Env(new RegistryManager(List.of(dynDef)).current(), new MemoryStore());
+        dynEnv.create("parity.unique_dyn", map("name", "A", "code", "D1"));
+        Throwable dynDup = throwsOf(IllegalArgumentException.class,
+                () -> dynEnv.create("parity.unique_dyn", map("name", "B", "code", "D1")));
+        eq(dynDup.getMessage(), "Dynamic code must be unique");
+        ModelDef decodedDyn = DeclarativeModelDefCodec.decode(
+                DeclarativeModelDefCodec.encode(List.of(dynDef))).get(0);
+        eq(decodedDyn.sqlConstraints.get(0).name(), "dyn_code_uniq");
+        Env decodedEnv = new Env(new RegistryManager(List.of(decodedDyn)).current(),
+                new MemoryStore());
+        decodedEnv.create("parity.unique_dyn", map("name", "A", "code", "D1"));
+        Throwable decodedDup = throwsOf(IllegalArgumentException.class,
+                () -> decodedEnv.create("parity.unique_dyn", map("name", "B", "code", "D1")));
+        eq(decodedDup.getMessage(), "Dynamic code must be unique");
+
+        ModelDef fallbackDef = ModelDef.define("model_api_check", "parity.unique_fallback")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .field(FieldDef.of("code", FieldType.CHAR).build())
+                .sqlConstraint("fallback_uniq", List.of("code"), "")
+                .build();
+        Env fallbackEnv = new Env(new RegistryManager(List.of(fallbackDef)).current(),
+                new MemoryStore());
+        fallbackEnv.create("parity.unique_fallback", map("name", "A", "code", "F1"));
+        Throwable fallbackDup = throwsOf(IllegalArgumentException.class,
+                () -> fallbackEnv.create("parity.unique_fallback", map("name", "B", "code", "F1")));
+        eq(fallbackDup.getMessage(),
+                "unique constraint fallback_uniq violated on parity.unique_fallback");
+
+        ModelDef badDupFields = ModelDef.define("model_api_check", "parity.unique_bad_fields")
+                .field(FieldDef.of("code", FieldType.CHAR).build())
+                .sqlConstraint("dup_fields", List.of("code", "code"), "m")
+                .build();
+        assertActivationFails(badDupFields,
+                "duplicate sql constraint field code on parity.unique_bad_fields.dup_fields");
+        ModelDef badUnknown = ModelDef.define("model_api_check", "parity.unique_bad_unknown")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .sqlConstraint("unknown_uniq", List.of("missing"), "m")
+                .build();
+        assertActivationFails(badUnknown,
+                "unknown sql constraint field missing on parity.unique_bad_unknown");
+        ModelDef badNonScalar = ModelDef.define("model_api_check", "parity.unique_bad_scalar")
+                .field(FieldDef.of("data", FieldType.BINARY).build())
+                .sqlConstraint("scalar_uniq", List.of("data"), "m")
+                .build();
+        assertActivationFails(badNonScalar,
+                "sql constraint field must be a stored scalar: parity.unique_bad_scalar.data");
+
+        eq(modules.install("model_api_parity_ext"), List.of("model_api_parity_ext"));
+        Env extEnv = env();
+        extEnv.create("parity.extendable", map("name", "E1", "code", "EC1"));
+        Throwable extDup = throwsOf(IllegalArgumentException.class,
+                () -> extEnv.create("parity.extendable", map("name", "E2", "code", "EC1")));
+        eq(extDup.getMessage(), "Code must be unique");
+        modules.uninstall("model_api_parity_ext");
+        Env reverted = env();
+        reverted.create("parity.extendable", map("name", "E3", "code", "EC1"));
+        eq(reverted.searchCount("parity.extendable", Query.of()), 2);
+
+        withJdbc("parity-decl005-jdbc", jdbc -> {
+            jdbc.create("parity.unique", map("name", "J1", "code", "J1",
+                    "scope", "JS", "slot", 1));
+            Throwable jdbcDup = throwsOf(IllegalArgumentException.class,
+                    () -> jdbc.create("parity.unique", map("name", "J2", "code", "J1")));
+            eq(jdbcDup.getMessage(), "Code must be unique");
+            eq(jdbc.searchCount("parity.unique", Query.of()), 1);
+            int j2 = jdbc.create("parity.unique", map("name", "J2", "code", "J2",
+                    "scope", "JS", "slot", 2));
+            Throwable jdbcWrite = throwsOf(IllegalArgumentException.class,
+                    () -> jdbc.write("parity.unique", List.of(j2),
+                            map("code", "J1", "name", "Changed")));
+            eq(jdbcWrite.getMessage(), "Code must be unique");
+            eq(jdbc.read("parity.unique", j2, "name"), "J2");
+            Throwable jdbcKey = throwsOf(IllegalArgumentException.class,
+                    () -> jdbc.create("parity.unique", map("name", "J2", "code", "J3")));
+            eq(jdbcKey.getMessage(), "Key must be unique");
+            Throwable jdbcBatch = throwsOf(IllegalArgumentException.class,
+                    () -> jdbc.createMulti("parity.unique", List.of(
+                            map("name", "JB1", "code", "J4"),
+                            map("name", "JB2", "code", "J4"))));
+            eq(jdbcBatch.getMessage(), "Code must be unique");
+            eq(jdbc.searchCount("parity.unique", Query.of()), 2);
+        });
+
+        String url = FakeJdbc.url("parity-decl005-concurrent");
+        FakeJdbc.Database db = FakeJdbc.db(url);
+        try (ConnectionPool pool = new ConnectionPool(url, "", "",
+                PoolConfig.builder().minIdle(1).maxSize(2).evictionPeriodMs(0).build())) {
+            JdbcStore[] stores = {new JdbcStore(pool), new JdbcStore(pool)};
+            CountDownLatch start = new CountDownLatch(1);
+            ExecutorService threads = Executors.newFixedThreadPool(2);
+            List<Future<String>> futures = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                final int idx = i;
+                futures.add(threads.submit(() -> {
+                    Env threadEnv = new Env(mgr.current(), stores[idx]);
+                    start.await();
+                    try {
+                        threadEnv.create("parity.unique",
+                                map("name", "C" + idx, "code", "RACE"));
+                        return "ok";
+                    } catch (IllegalArgumentException e) {
+                        return e.getMessage();
+                    }
+                }));
+            }
+            start.countDown();
+            int ok = 0;
+            int rejected = 0;
+            for (Future<String> future : futures) {
+                String result = future.get(10, TimeUnit.SECONDS);
+                if ("ok".equals(result)) ok++;
+                else if ("Code must be unique".equals(result)) rejected++;
+            }
+            threads.shutdownNow();
+            eq(ok, 1);
+            eq(rejected, 1);
+            Env check = new Env(mgr.current(), stores[0]);
+            eq(check.searchCount("parity.unique", Query.of()), 1);
+            isTrue(db.calls().stream()
+                            .anyMatch(call -> call.sql().equals("SELECT pg_advisory_xact_lock(?)")),
+                    "expected transaction advisory lock query");
+        }
     }
 
     private static List<Integer> seedField007(Env env) throws Exception {

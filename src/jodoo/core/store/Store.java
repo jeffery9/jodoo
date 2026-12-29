@@ -122,6 +122,48 @@ public interface Store {
         return 0;
     }
 
+    /**
+     * Returns true when another row of {@code model} already stores the exact
+     * non-null scalar values of {@code key} (all fields must match). The default
+     * scans the model rows; SQL stores may query the active transaction directly.
+     */
+    default boolean uniqueConflict(String model, Map<String, Object> key, int excludeId) {
+        for (int id : ids(model)) {
+            if (id == excludeId) continue;
+            Map<String, Object> row = get(model, id);
+            if (row == null) continue;
+            boolean match = true;
+            for (Map.Entry<String, Object> e : key.entrySet()) {
+                if (!sameUniqueValue(row.get(e.getKey()), e.getValue())) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) return true;
+        }
+        return false;
+    }
+
+    /** Exact scalar equality for unique keys (numbers compare numerically). */
+    static boolean sameUniqueValue(Object a, Object b) {
+        if (a == b) return true;
+        if (a == null || b == null) return false;
+        if (a instanceof Number na && b instanceof Number nb)
+            return Double.compare(na.doubleValue(), nb.doubleValue()) == 0;
+        return a.equals(b);
+    }
+
+    /** A store-held serialization lock for one unique constraint, released by {@link #close()}. */
+    interface UniqueLock extends AutoCloseable {
+        @Override void close();
+    }
+
+    /**
+     * Serializes concurrent writers on one model unique constraint until the
+     * returned lock is closed or, for SQL stores, the active transaction ends.
+     */
+    default UniqueLock lockUnique(String model, String constraint) { return () -> {}; }
+
     /** Declares a local stored field eligible for equality indexing; stores may ignore it. */
     default void indexField(String model, String field) {}
 

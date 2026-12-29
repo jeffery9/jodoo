@@ -14,6 +14,7 @@ import jodoo.core.meta.Model;
 import jodoo.core.meta.ModelIntrospector;
 import jodoo.core.meta.OnDelete;
 import jodoo.core.meta.Registry;
+import jodoo.core.meta.SqlConstraintDef;
 import jodoo.core.res.CompanyService;
 import jodoo.core.res.GroupService;
 import jodoo.core.res.ResDefs;
@@ -91,6 +92,9 @@ public final class Env implements Reader, Principal, CallContext {
         final Map<String, Map<Integer, Long>> expected = new HashMap<>();
         /** Row keys already pinned by FOR UPDATE inside this transaction. */
         final Set<String> locked = new HashSet<>();
+        /** Unique-constraint locks held until the outermost transaction ends. */
+        final List<Store.UniqueLock> uniqueLocks = new ArrayList<>();
+        final Set<String> lockedUnique = new HashSet<>();
         /** Stack of active Java compute evaluations (top of stack receives self-assignments). */
         final Deque<ComputeFrame> computeFrames = new ArrayDeque<>();
         /** Depth of active CRUD read override chains per model (re-entrancy guard). */
@@ -386,6 +390,9 @@ public final class Env implements Reader, Principal, CallContext {
             if (tx != null) {
                 try { tx.commit(); }
                 catch (Exception e) { throw new IllegalStateException("commit store transaction", e); }
+                finally { releaseUniqueLocks(); }
+            } else {
+                releaseUniqueLocks();
             }
         } else if (!state.undoMarks.isEmpty()) {
             state.undoMarks.remove(state.undoMarks.size() - 1);
@@ -420,8 +427,17 @@ public final class Env implements Reader, Principal, CallContext {
         state.todo.clear();
         state.checks.clear();
         state.rows.clear();
+        releaseUniqueLocks();
         if (closeFailure != null)
             throw new IllegalStateException("rollback store transaction", closeFailure);
+    }
+
+    private void releaseUniqueLocks() {
+        for (int i = state.uniqueLocks.size() - 1; i >= 0; i--) {
+            try { state.uniqueLocks.get(i).close(); } catch (Exception ignored) { }
+        }
+        state.uniqueLocks.clear();
+        state.lockedUnique.clear();
     }
 
     public Env(Registry reg, Store store) { this(reg, store, SUPERUSER_ID, null); }
@@ -1030,6 +1046,7 @@ public final class Env implements Reader, Principal, CallContext {
             flush();
             for (Map.Entry<String, Object> e : localized.entrySet())
                 I18nService.writeField(this, model, id, e.getKey(), e.getValue());
+            checkUniqueConstraints(model, target, List.of(id));
             commit();
             return id;
         } catch (Exception e) { abort(); throw e; }
@@ -1184,8 +1201,41 @@ public final class Env implements Reader, Principal, CallContext {
             fireTrack(model, oldSnapshots, pending, changed);
             fireBusWrite(model, target, changed);
             flush();
+            checkUniqueConstraints(model, modelDef, target);
             commit();
         } catch (Exception e) { abort(); throw e; }
+    }
+
+    /**
+     * Enforces declarative unique constraints after computes settle, serializing
+     * concurrent writers per constraint and rolling back on conflict.
+     */
+    private void checkUniqueConstraints(String model, Model def, Collection<Integer> ids) {
+        if (def.sqlConstraints.isEmpty() || ids.isEmpty()) return;
+        List<SqlConstraintDef> constraints = new ArrayList<>(def.sqlConstraints);
+        constraints.sort((a, b) -> a.name().compareTo(b.name()));
+        for (SqlConstraintDef c : constraints) {
+            if (state.lockedUnique.add(model + "\0" + c.name()))
+                state.uniqueLocks.add(store.lockUnique(model, c.name()));
+            for (int id : ids) {
+                Map<String, Object> row = store.get(model, id);
+                if (row == null) continue;
+                Map<String, Object> key = new LinkedHashMap<>();
+                boolean complete = true;
+                for (String field : c.fields()) {
+                    Object value = row.get(field);
+                    if (value == null) { complete = false; break; }
+                    key.put(field, value);
+                }
+                if (!complete) continue;
+                if (store.uniqueConflict(model, key, id)) {
+                    String message = c.message() == null || c.message().isEmpty()
+                            ? "unique constraint " + c.name() + " violated on " + model
+                            : c.message();
+                    throw new IllegalArgumentException(message);
+                }
+            }
+        }
     }
 
     /** Runs a computed field's inverse method inside the current write transaction. */

@@ -1066,7 +1066,11 @@ public final class Registry {
             if (!names.add(c.name()))
                 throw new IllegalArgumentException("duplicate sql constraint " + c.name()
                         + " on " + m.name);
+            java.util.Set<String> fields = new java.util.HashSet<>();
             for (String field : c.fields()) {
+                if (!fields.add(field))
+                    throw new IllegalArgumentException("duplicate sql constraint field " + field
+                            + " on " + m.name + "." + c.name());
                 FieldDef f = m.fields.get(field);
                 if (f == null)
                     throw new IllegalArgumentException("unknown sql constraint field " + field

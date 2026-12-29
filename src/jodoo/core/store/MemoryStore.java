@@ -30,6 +30,17 @@ public final class MemoryStore implements Store {
     private final ConcurrentHashMap<String, Set<String>> indexedFields = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<FieldKey, ConcurrentHashMap<Object, Set<Integer>>> indexes =
             new ConcurrentHashMap<>();
+    /** Per-constraint writer locks held until the owning Env transaction ends. */
+    private final ConcurrentHashMap<String, java.util.concurrent.locks.ReentrantLock> uniqueLocks =
+            new ConcurrentHashMap<>();
+
+    @Override
+    public UniqueLock lockUnique(String model, String constraint) {
+        java.util.concurrent.locks.ReentrantLock lock = uniqueLocks.computeIfAbsent(
+                model + "\0" + constraint, k -> new java.util.concurrent.locks.ReentrantLock());
+        lock.lock();
+        return lock::unlock;
+    }
 
     private record FieldKey(String model, String field) {}
 
