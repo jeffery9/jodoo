@@ -1888,3 +1888,58 @@ test("Chart, pivot, calendar and dashboard views render from reactive useState u
   assert.equal(h.byId("content").querySelectorAll(".apps .card").length, 4);
   dashboard.unmount();
 });
+
+test("ListView renders grouped and expanded state from reactive useState", async () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, "../../addons/web/static/runtime/list-view.js"), "utf8");
+  assert.ok(source.includes("this.useState("), "ListView must adopt useState");
+  assert.ok(source.includes("afterRender()"), "ListView must sync the toolbar from afterRender");
+  assert.equal(/this\.render\(\)/.test(source), false,
+    "ListView must not call render() manually");
+
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const search = new h.sdk.SearchManager(null, { uid: 1, storage: h.sandbox.localStorage });
+  search.setModel("todo.task");
+  search.setSearchIR(h.sdk.ArchCompiler.compile(
+    '<search><groupby name="stage" string="Stage"/></search>', null));
+  search.setGroupBy("stage");
+  const env = { bus: new h.sdk.EventBus() };
+  const state = {
+    records: [{ id: 1, name: "A", stage: "todo" }],
+    total: 1, expandedGroups: new Set(), calendarMonth: null
+  };
+  const props = {
+    model: "todo.task", fields: { name: { type: "char" }, stage: { type: "selection" } },
+    ir: { fields: [] }, search: search, domain: [], state: state,
+    names: new h.sdk.DisplayNames(null),
+    dataset: {
+      readGroup: () => Promise.resolve({ groups: [{ stage: "todo", __count: 1, __domain: [["stage", "=", "todo"]] }] }),
+      searchRead: () => Promise.resolve({
+        records: [{ id: 7, name: "Expanded", stage: "todo" }], total: 1
+      })
+    },
+    openForm: () => {}
+  };
+  const list = new runtime.ListView(props, env);
+  list.mount(h.byId("content"));
+  await h.settle();
+  const groups = () => h.byId("content").querySelectorAll("tr.o_group_row");
+  const expandedRows = () => h.byId("content").querySelectorAll("tr.group-items");
+  assert.equal(groups().length, 1, "grouped rows render after async readGroup");
+  assert.equal(expandedRows().length, 0, "collapsed group has no expanded row");
+
+  const toggle = () => groups()[0].querySelector(".o_group_toggle");
+  list.onAction("expand", {}, toggle());
+  await h.settle();
+  assert.equal(state.expandedGroups.size, 1, "expansion stays in shared view state");
+  assert.equal(expandedRows().length, 1, "expanded group renders its items row");
+  assert.match(h.byId("content").querySelector(".inner-table").textContent, /Expanded/);
+
+  list.onAction("expand", {}, toggle());
+  await h.settle();
+  assert.equal(state.expandedGroups.size, 0, "collapse clears shared view state");
+  assert.equal(h.byId("content").querySelector(".inner-table"), null);
+
+  list.unmount();
+});

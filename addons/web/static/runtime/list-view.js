@@ -9,16 +9,20 @@
 
     constructor(props, env) {
       super(props, env);
+      this.state = this.useState({ mode: "records", groups: [], groupFields: [] });
+      this._listState = this.useState({ expandedRevision: 0 });
+      this.useEffect(() => {
+        if (this._listState.expandedRevision > 0) this.loadGroupItems();
+      }, () => [this._listState.expandedRevision]);
       this.delegate("change", "input", (event, input) => {
         if (input.dataset.id !== undefined || input.dataset.action === "select-all")
           this.syncToolbar();
       });
     }
 
-    render() {
-      super.render();
+    /** Keeps row highlight, select-all and the shell selection in sync after every render. */
+    afterRender() {
       this.syncToolbar();
-      return this;
     }
 
     /** Select -> Act: highlight selected rows and publish the selection to the shell. */
@@ -49,7 +53,6 @@
         if (!data || !runtime.viewRegistry.find("list")) return;
         this.state.mode = "records";
         this.state.groups = [];
-        this.render();
       });
     }
 
@@ -60,7 +63,6 @@
           this.state.mode = "groups";
           this.state.groups = d.groups || [];
           this.state.groupFields = groups;
-          this.render();
         }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
     }
 
@@ -84,8 +86,9 @@
     }
 
     isGroupExpanded(key) {
+      const revision = this._listState.expandedRevision;
       const expanded = this.props.state.expandedGroups;
-      return Boolean(expanded && expanded.has(key));
+      return revision >= 0 && Boolean(expanded && expanded.has(key));
     }
 
     groupDomain(row) {
@@ -119,8 +122,7 @@
           const key = target.dataset.key;
           if (state.expandedGroups.has(key)) state.expandedGroups.delete(key);
           else state.expandedGroups.add(key);
-          this.render();
-          this.loadGroupItems();
+          this._listState.expandedRevision += 1;
           break;
         }
         case "object-button":
