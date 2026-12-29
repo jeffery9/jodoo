@@ -743,3 +743,8 @@ Feature: Web application module and complete webclient protocol
     Given the webclient source tree and the unified verification script
     When I inspect the viewport observer, responsive stylesheet and application boot
     Then MEDIAS_BREAKPOINTS, isSmall, mobile_view_mode mapping, o_touch_device body class and small-viewport form reflow are implemented
+
+  Scenario: Action dispatch honours mobile_view_mode on small viewports
+    Given the webclient source tree and the unified verification script
+    When I inspect the action dispatcher and action container
+    Then mobileViewMode passes small-screen action overrides to openView and deep links or res_id keep precedence

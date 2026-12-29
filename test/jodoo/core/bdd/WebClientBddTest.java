@@ -3370,6 +3370,22 @@ public class WebClientBddTest {
             isTrue(suite.contains(token), "executable suite must lock breakpoint and touch semantics: " + token);
     }
 
+    @Test("Given the webclient source tree and the unified verification script; when I inspect the action dispatcher and action container; then mobileViewMode passes small-screen action overrides to openView and deep links or res_id keep precedence")
+    public void clientMobileViewModeActionDispatch() throws Exception {
+        String app = WebBackend.js();
+        isTrue(app.contains("runtime.mobileViewMode(act, shellStore.get(\"viewportSize\")"),
+                "act_window dispatch must map mobile_view_mode through isSmall");
+        isTrue(app.contains("mobileViewMode: mobileViewMode"),
+                "act_window dispatch must pass mobileViewMode into openView options");
+        String container = Files.readString(Path.of("addons/web/static/runtime/action-container.js"));
+        for (String token : List.of("opt.mobileViewMode", "keys.includes(opt.mobileViewMode)",
+                "opt.hash && opt.hash.view", "opt.resId ? \"form\""))
+            isTrue(container.contains(token), "openView must honour small-screen view with deep-link precedence: " + token);
+        String suite = Files.readString(Path.of("test/js/composition.test.js"));
+        isTrue(suite.contains("ActionContainer honours mobile_view_mode when selecting the initial view"),
+                "executable suite must lock mobile_view_mode precedence");
+    }
+
     private static String url(String raw) {
         try {
             return java.net.URLEncoder.encode(raw, java.nio.charset.StandardCharsets.UTF_8.name());

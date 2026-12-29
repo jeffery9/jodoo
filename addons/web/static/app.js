@@ -658,14 +658,17 @@
   actions.setDispatcher((act, index, ctx) => {
     if (!act) { closeTab(state.tabs.length - 1); return; }
     switch (act.type) {
-      case "ir.actions.act_window":
+      case "ir.actions.act_window": {
         state.action = act.xmlid || (act.id ? String(act.id) : null);
         state.actionName = act.name || act.res_model;
+        const mobileViewMode = runtime.mobileViewMode
+          ? runtime.mobileViewMode(act, shellStore.get("viewportSize") || 1280) : null;
         openTab(act.name || act.res_model,
           () => ui.openView(act.res_model, act.view_mode || "list,form,search",
             typeof act.domain === "string" ? sdk.Domain.parseString(act.domain) : (act.domain || []),
-            { resId: act.res_id }), act.icon);
+            { resId: act.res_id, mobileViewMode: mobileViewMode }), act.icon);
         break;
+      }
       case "ir.actions.act_url":
         notify("URL action: " + (act.url || ""), "info");
         break;

@@ -2001,3 +2001,38 @@ test("KanbanView and MapView refresh from reactive useState state", async () => 
   assert.equal(h.byId("content").querySelectorAll(".map-view title").length, 2);
   map.unmount();
 });
+
+test("ActionContainer honours mobile_view_mode when selecting the initial view", async () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const env = { bus: new h.sdk.EventBus() };
+  const store = new runtime.Store({});
+  const search = new h.sdk.SearchManager(null, { uid: 1, storage: h.sandbox.localStorage });
+  search.setModel("todo.task");
+  const dataset = {
+    loadViews: () => Promise.resolve({
+      fields: { name: { type: "char" } },
+      views: {
+        list: { arch: '<list><field name="name"/></list>' },
+        form: { arch: '<form><group><field name="name"/></group></form>' },
+        kanban: { arch: '<kanban><field name="name"/></kanban>' }
+      }
+    })
+  };
+  const container = new runtime.ActionContainer({
+    store: store, viewBuilder: { current: () => null, destroy() {} },
+    viewStore: new runtime.ViewStore(), gate: new runtime.AsyncGate(),
+    search: search, dataset: dataset, sdk: h.sdk,
+    resolveViewSurface: () => null, viewSurfaceId: (type) => type,
+    fallback: () => {}
+  }, env);
+  await container.openView("todo.task", "list,form,kanban", [],
+    { mobileViewMode: runtime.mobileViewMode({ mobile_view_mode: "kanban" }, 360) });
+  assert.equal(store.get("viewType"), "kanban", "small screens prefer mobile_view_mode");
+  await container.openView("todo.task", "list,form,kanban", [],
+    { mobileViewMode: "kanban", hash: { view: "list" } });
+  assert.equal(store.get("viewType"), "list", "deep-link view wins over mobile_view_mode");
+  await container.openView("todo.task", "list,form,kanban", [],
+    { mobileViewMode: "kanban", resId: 7 });
+  assert.equal(store.get("viewType"), "form", "res_id form wins over mobile_view_mode");
+});
