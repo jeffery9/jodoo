@@ -38,6 +38,7 @@ public final class WorkerSupervisor implements AutoCloseable {
     private final WorkerControl cron;
     private final RegistrySync registrySync;
     private final List<WorkerRole> roles = new ArrayList<>();
+    private final Map<String, WorkerControl> databaseWorkers = new LinkedHashMap<>();
 
     public WorkerSupervisor(JodooConfig config, RegistryManager manager, Store store) {
         this(config, manager, store, new RpcServer(manager, store), null);
@@ -84,6 +85,29 @@ public final class WorkerSupervisor implements AutoCloseable {
                                     env, objective, config.server());
             AgentObjectiveService.handleJobs(cron, factory);
         }
+        if (cron != null && databases != null) {
+            try {
+                for (String name : databases.list()) {
+                    DatabaseManager.Holder holder = databases.resolve(name);
+                    if (holder.store() == store) continue;
+                    WorkerPool pool = new WorkerPool(holder.manager(), holder.store(),
+                            config.worker());
+                    if (config.server().aiEnabled()
+                            && holder.manager().current().model(AgentDefs.OBJECTIVE) != null
+                            && holder.manager().current().model(AgentDefs.SESSION) != null) {
+                        BiFunction<Env, Map<String, Object>, AgentSessionService> factory =
+                                objectiveSessions != null ? objectiveSessions
+                                        : (env, objective) -> AgentService.objectiveSessionService(
+                                                env, objective, config.server());
+                        AgentObjectiveService.handleJobs(pool, factory);
+                    }
+                    databaseWorkers.put(name, pool);
+                }
+            } catch (Exception e) {
+                throw new IllegalStateException(
+                        "cannot compose per-database cron workers", e);
+            }
+        }
         if (http != null) roles.add(http);
         if (cron != null) roles.add(cron);
     }
@@ -91,6 +115,10 @@ public final class WorkerSupervisor implements AutoCloseable {
     public JodooServer http() { return http; }
     public WorkerControl cron() { return cron; }
     public RegistrySync registrySync() { return registrySync; }
+    /** Per-database cron pools for databases other than the primary store. */
+    public Map<String, WorkerControl> databaseWorkers() {
+        return java.util.Collections.unmodifiableMap(databaseWorkers);
+    }
     public List<WorkerRole> roles() { return List.copyOf(roles); }
     public boolean hasRole(String kind) {
         return roles.stream().anyMatch(r -> r.kind().equals(kind));
@@ -101,10 +129,12 @@ public final class WorkerSupervisor implements AutoCloseable {
         if (registrySync != null) registrySync.start();
         if (http != null) http.start();
         if (cron != null && http == null) cron.start();
+        for (WorkerControl pool : databaseWorkers.values()) pool.start();
     }
 
-    /** Drains HTTP first, then the cron role when not owned by HTTP, then stops sync polling. */
+    /** Drains HTTP first, then the cron roles, then stops sync polling. */
     public void stop() {
+        for (WorkerControl pool : databaseWorkers.values()) pool.stop();
         if (http != null) http.stop();
         if (cron != null && http == null) cron.stop();
         if (registrySync != null) registrySync.stop();
@@ -119,6 +149,12 @@ public final class WorkerSupervisor implements AutoCloseable {
         }
         out.put("roles", kinds);
         if (registrySync != null) out.put("registrySync", registrySync.stats());
+        if (!databaseWorkers.isEmpty()) {
+            Map<String, Object> dbs = new LinkedHashMap<>();
+            for (Map.Entry<String, WorkerControl> e : databaseWorkers.entrySet())
+                dbs.put(e.getKey(), e.getValue().stats());
+            out.put("databases", dbs);
+        }
         return out;
     }
 

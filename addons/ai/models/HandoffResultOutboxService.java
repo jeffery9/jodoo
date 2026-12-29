@@ -8,6 +8,7 @@ import jodoo.core.ir.AgentDefs;
 import jodoo.core.meta.AiAgentSpec;
 import jodoo.core.orm.Env;
 import jodoo.core.store.Json;
+import jodoo.core.worker.WorkerDefs;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -34,6 +35,9 @@ public final class HandoffResultOutboxService {
     public static final int DEFAULT_MAX_ATTEMPTS = 5;
     public static final long BASE_BACKOFF_SECONDS = 1L;
     public static final long MAX_BACKOFF_SECONDS = 60L;
+    public static final String CRON_METHOD = "action_process_due";
+    public static final String CRON_NAME = "Agent Handoff Page result outbox delivery";
+    private static final int CRON_INTERVAL_MINUTES = 1;
 
     private static final Set<String> TERMINAL_SESSION_STATES = Set.of(
             "done", "error", "timeout", "max_iterations", "rejected");
@@ -137,6 +141,50 @@ public final class HandoffResultOutboxService {
             runUpd.put("error", "awaiting handoff page #" + pageId);
             root.write(AgentDefs.RUN, List.of(runId), runUpd);
         }
+    }
+
+    /**
+     * Ensures one active {@code ir.cron} row invokes {@link #CRON_METHOD} when the worker
+     * models are present, so the host cron pool processes due outbox events automatically.
+     * Returns the cron id, or 0 when the worker subsystem or outbox model is unavailable.
+     */
+    public static int ensureCron(Env env, Instant now) throws Exception {
+        if (env == null) return 0;
+        Env root = env.sudo();
+        if (root.reg.model(AiHandoffDefs.OUTBOX) == null
+                || root.reg.model(WorkerDefs.IR_CRON) == null) return 0;
+        List<Integer> existing = root.search(WorkerDefs.IR_CRON,
+                List.of(List.of("model", "=", AiHandoffDefs.OUTBOX),
+                        List.of("method", "=", CRON_METHOD)));
+        if (!existing.isEmpty()) return existing.get(0);
+        Instant ts = now == null ? Instant.now() : now;
+        Map<String, Object> vals = new LinkedHashMap<>();
+        vals.put("name", CRON_NAME);
+        vals.put("model", AiHandoffDefs.OUTBOX);
+        vals.put("method", CRON_METHOD);
+        vals.put("args", "[]");
+        vals.put("interval_type", "minutes");
+        vals.put("interval_number", CRON_INTERVAL_MINUTES);
+        vals.put("numbercall", -1);
+        vals.put("doall", false);
+        vals.put("nextcall", ts.toString());
+        vals.put("active", true);
+        vals.put("state", "function");
+        vals.put("uid", Env.SUPERUSER_ID);
+        return root.create(WorkerDefs.IR_CRON, vals);
+    }
+
+    /** Removes the handoff outbox cron rows before the addon's models are withdrawn. */
+    public static int removeCron(Env env) throws Exception {
+        if (env == null) return 0;
+        Env root = env.sudo();
+        if (root.reg.model(WorkerDefs.IR_CRON) == null) return 0;
+        List<Integer> ids = root.search(WorkerDefs.IR_CRON,
+                List.of(List.of("model", "=", AiHandoffDefs.OUTBOX),
+                        List.of("method", "=", CRON_METHOD)));
+        if (ids.isEmpty()) return 0;
+        root.unlink(WorkerDefs.IR_CRON, ids);
+        return ids.size();
     }
 
     /**

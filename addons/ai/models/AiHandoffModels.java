@@ -3,6 +3,7 @@ package jodoo.addons.ai.models;
 import jodoo.core.agent.AiTool;
 import jodoo.core.meta.AiToolSpec;
 import jodoo.core.meta.Call;
+import jodoo.core.meta.MethodKind;
 import jodoo.core.module.AddonCode;
 import jodoo.core.orm.Env;
 
@@ -44,7 +45,31 @@ public final class AiHandoffModels implements AddonCode {
                 new MethodSpec(AiHandoffDefs.PAGE, "action_publish", AiHandoffModels::publishPage),
                 new MethodSpec(AiHandoffDefs.PAGE, "action_complete", AiHandoffModels::completePage),
                 new MethodSpec(AiHandoffDefs.PAGE, "action_revoke", AiHandoffModels::revokePage),
-                new MethodSpec(AiHandoffDefs.PAGE, "action_receipt", AiHandoffModels::receiptPage));
+                new MethodSpec(AiHandoffDefs.PAGE, "action_receipt", AiHandoffModels::receiptPage),
+                new MethodSpec(AiHandoffDefs.OUTBOX, HandoffResultOutboxService.CRON_METHOD,
+                        AiHandoffModels::processOutbox, MethodKind.MODEL));
+    }
+
+    /** Schedules automatic outbox processing when the worker subsystem is present. */
+    @Override
+    public void postInit(Env env) {
+        try {
+            HandoffResultOutboxService.ensureCron(env, java.time.Instant.now());
+        } catch (Exception e) {
+            throw new IllegalStateException(
+                    "cannot schedule handoff outbox processing: " + e.getMessage(), e);
+        }
+    }
+
+    /** Withdraws the outbox schedule before the addon models and rows are removed. */
+    @Override
+    public void uninstall(Env env) {
+        try {
+            HandoffResultOutboxService.removeCron(env);
+        } catch (Exception e) {
+            throw new IllegalStateException(
+                    "cannot withdraw handoff outbox schedule: " + e.getMessage(), e);
+        }
     }
 
     @Override
@@ -164,6 +189,11 @@ public final class AiHandoffModels implements AddonCode {
 
     private static Object receiptPage(Call call, Object... args) throws Exception {
         return HandoffPageService.receipt(Env.of(call.env), firstId(call));
+    }
+
+    private static Object processOutbox(Call call, Object... args) throws Exception {
+        return HandoffResultOutboxService.processDue(Env.of(call.env),
+                java.time.Instant.now());
     }
 
     private static int firstId(Call call) {
