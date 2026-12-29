@@ -790,6 +790,32 @@ permanent boundaries are in §9.4 and §9.2:
   `EXISTS`/`ORDER BY` pushdown supports the full bounded hop depth, and cases
   where pushdown cannot be exact (for example non-stored computed or related
   hops and leaves) widen so Memory and JDBC results always agree.
+- **`read_group` temporal grouping**: group specifications support plain
+  fields, Odoo 20 date/datetime granularities (`field:day`, `field:week`,
+  `field:month`, `field:quarter`, `field:year`) and field-expression number
+  properties written either as `field:property` or `field.property`
+  (`year_number`, `quarter_number`, `month_number`, `iso_week_number`,
+  `day_of_week`, `day_of_month`, `day_of_year`, and `hour_number`,
+  `minute_number`, `second_number` for datetime fields). Granularity labels
+  are deterministic (`YYYY-MM-DD`, week-start date, `YYYY-MM`, `YYYY Qn`,
+  `YYYY`) and each granularity row carries a half-open `__range` pair (ISO
+  dates for `DATE`, UTC instants for `DATETIME`); null group values keep a
+  null `__range`. `DATETIME` values are interpreted in the context `tz`
+  (valid IANA identifier honored, any invalid or missing value falls back to
+  UTC) while `DATE` values ignore timezone; `week` starts on the active
+  language's `res.lang.week_start` (default Sunday). `__domain` remains
+  replayable through `search`/`search_count`: granularity groups use
+  half-open range leaves, property groups use the corresponding
+  `field.property` leaf, and null groups use `field = null`. Date/datetime
+  number properties are also valid numeric domain leaves (for example
+  `date_value.month_number = 1` or `datetime_value.hour_number = 13`),
+  evaluated in the context timezone; unknown granularities/properties,
+  non-date fields with temporal selectors and type-incompatible properties
+  (for example `hour_number` on a `DATE` field) raise
+  `IllegalArgumentException`. Memory and JDBC paths produce identical rows,
+  ranges, counts, aggregates and domains. Odoo 20
+  `field:property` grouping and `field.property` domain leaves are JDM
+  adaptations of the same field-expression number properties.
 - **Odoo 20 display names and decorators**: `display_name`/`_compute_display_name`/
   `_search_display_name` (`JDM-PARITY-DISPLAY-001`) replace legacy `name_get`;
   context-dependent computes, unlink guards, RPC privacy and read-only calls
