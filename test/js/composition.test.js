@@ -1816,3 +1816,75 @@ test("ControlPanel and Cog follow selection changes through reactive state", asy
 
   panel.unmount();
 });
+
+test("Chart, pivot, calendar and dashboard views render from reactive useState updates", async () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, "../../addons/web/static/runtime/chart-view.js"), "utf8");
+  assert.equal((source.match(/this\.useState\(/g) || []).length, 4,
+    "each chart component must adopt useState");
+  assert.equal(/this\.render\(\)/.test(source), false,
+    "chart components must not call render() manually");
+
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const env = { bus: new h.sdk.EventBus() };
+  const search = new h.sdk.SearchManager(null, { uid: 1, storage: h.sandbox.localStorage });
+  search.setModel("todo.task");
+  let groups = [{ name: "A", __count: 2 }, { name: "B", __count: 5 }];
+  let records = [{ id: 1, name: "One", due_date: "2026-01-05" }];
+  const base = {
+    model: "todo.task",
+    fields: { name: { type: "char" }, amount: { type: "integer" }, due_date: { type: "date" } },
+    ir: { fields: [] }, search: search, domain: [],
+    names: new h.sdk.DisplayNames(null), state: {},
+    dataset: {
+      readGroup: () => Promise.resolve({ groups: groups }),
+      searchRead: () => Promise.resolve({ total: records.length, records: records })
+    }
+  };
+
+  const graph = new runtime.GraphView(base, env);
+  graph.mount(h.byId("content"));
+  await h.settle();
+  assert.equal(h.byId("content").querySelectorAll(".o_graph_bar").length, 2);
+  groups = groups.concat([{ name: "C", __count: 1 }]);
+  graph.load();
+  await h.settle();
+  assert.equal(h.byId("content").querySelectorAll(".o_graph_bar").length, 3);
+  graph.unmount();
+
+  const pivot = new runtime.PivotView(base, env);
+  pivot.mount(h.byId("content"));
+  await h.settle();
+  assert.equal(h.byId("content").querySelector("tbody").children.length, 3);
+  groups = groups.slice(0, 2);
+  pivot.load();
+  await h.settle();
+  assert.equal(h.byId("content").querySelector("tbody").children.length, 2);
+  pivot.unmount();
+
+  const calendar = new runtime.CalendarView(Object.assign({}, base, {
+    state: { calendarMonth: new Date(2026, 0, 1) }
+  }), env);
+  calendar.mount(h.byId("content"));
+  await h.settle();
+  const day0 = () => Array.from(h.byId("content").querySelectorAll(".calendar .day"))
+    .find((d) => d.querySelector("span").textContent === "5");
+  assert.equal(day0() && day0().querySelectorAll("p").length, 1);
+  records = [{ id: 1, name: "One", due_date: "2026-01-12" },
+    { id: 2, name: "Two", due_date: "2026-01-12" }];
+  calendar.load();
+  await h.settle();
+  assert.equal(day0() && day0().querySelectorAll("p").length, 0);
+  calendar.unmount();
+
+  const dashboard = new runtime.DashboardView(base, env);
+  dashboard.mount(h.byId("content"));
+  await h.settle();
+  assert.equal(h.byId("content").querySelectorAll(".apps .card").length, 3);
+  records = records.concat([{ id: 3, name: "Three", due_date: "2026-01-12" }]);
+  dashboard.load();
+  await h.settle();
+  assert.equal(h.byId("content").querySelectorAll(".apps .card").length, 4);
+  dashboard.unmount();
+});

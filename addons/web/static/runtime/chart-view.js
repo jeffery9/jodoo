@@ -12,6 +12,10 @@
   class GraphView extends runtime.ViewComponent {
     static get viewType() { return "graph"; }
     static get template() { return "web.GraphView"; }
+    constructor(props, env) {
+      super(props, env);
+      this._chartState = this.useState({ groups: [], groupFields: null });
+    }
     onMounted() { this.load(); }
     load() {
       const token = this.renderToken;
@@ -19,13 +23,12 @@
       this.dataset.readGroup(this.model, groups, this.activeDomain(), this.aggregateSpec())
         .then((d) => {
           if (token !== this.renderToken) return;
-          this.state.groups = d.groups || [];
-          this.state.groupFields = groups;
-          this.render();
+          this._chartState.groups = d.groups || [];
+          this._chartState.groupFields = groups;
         }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
     }
     graphFields() {
-      return this.state.groupFields || chartGroups(this);
+      return this._chartState.groupFields || chartGroups(this);
     }
     groupLabelsText() {
       return this.graphFields().map((g) => this.fieldLabel(g)).join(" / ");
@@ -35,7 +38,7 @@
     }
     bars() {
       const groups = this.graphFields();
-      const rows = this.state.groups || [];
+      const rows = this._chartState.groups || [];
       const max = Math.max(1, ...rows.map((r) => Number(this.aggregateValue(r)) || 0));
       const width = rows.length ? Math.floor(560 / rows.length) : 560;
       return rows.map((r, i) => {
@@ -56,19 +59,22 @@
   class PivotView extends runtime.ViewComponent {
     static get viewType() { return "pivot"; }
     static get template() { return "web.PivotView"; }
+    constructor(props, env) {
+      super(props, env);
+      this._pivotState = this.useState({ groups: [], groupFields: null });
+    }
     onMounted() { this.load(); }
     load() {
       const token = this.renderToken;
       this.dataset.readGroup(this.model, chartGroups(this), this.activeDomain(), this.aggregateSpec())
         .then((d) => {
           if (token !== this.renderToken) return;
-          this.state.groups = d.groups || [];
-          this.state.groupFields = chartGroups(this);
-          this.render();
+          this._pivotState.groups = d.groups || [];
+          this._pivotState.groupFields = chartGroups(this);
         }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
     }
     pivotFields() {
-      return this.state.groupFields || chartGroups(this);
+      return this._pivotState.groupFields || chartGroups(this);
     }
     groupLabelsText() {
       return this.pivotFields().map((g) => this.fieldLabel(g)).join(" / ");
@@ -77,7 +83,7 @@
       return this.search.aggregate === "__count" ? "Count" : this.search.aggregate;
     }
     pivotRows() {
-      return this.state.groups || [];
+      return this._pivotState.groups || [];
     }
     cellValue(field, row) {
       return row[field] == null || row[field] === "" ? "None" : this.formatValue(field, row[field]);
@@ -88,6 +94,10 @@
   class CalendarView extends runtime.ViewComponent {
     static get viewType() { return "calendar"; }
     static get template() { return "web.CalendarView"; }
+    constructor(props, env) {
+      super(props, env);
+      this._calendarState = this.useState({ dateField: null, records: [] });
+    }
     onMounted() { this.load(); }
     dateField() {
       return Object.keys(this.fields).find((c) => {
@@ -100,12 +110,12 @@
       const token = this.renderToken;
       this.refreshRecords(token).then((data) => {
         if (!data) return;
-        this.state.dateField = field;
-        this.render();
+        this._calendarState.dateField = field;
+        this._calendarState.records = data.records || [];
       }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
     }
     calendarField() {
-      return this.state.dateField || this.dateField();
+      return this._calendarState.dateField || this.dateField();
     }
     monthInfo() {
       const month = this.props.state.calendarMonth || new Date();
@@ -121,7 +131,7 @@
       const month = this.monthInfo();
       const pad = (n) => (n < 10 ? "0" : "") + n;
       const byDay = new Map();
-      for (const r of this.props.state.records || []) {
+      for (const r of this._calendarState.records || []) {
         const day = String(r[field] || "").slice(0, 10);
         if (!day) continue;
         if (!byDay.has(day)) byDay.set(day, []);
@@ -148,21 +158,24 @@
   class DashboardView extends runtime.ViewComponent {
     static get viewType() { return "dashboard"; }
     static get template() { return "web.DashboardView"; }
+    constructor(props, env) {
+      super(props, env);
+      this._dashboardState = this.useState({ data: null });
+    }
     onMounted() { this.load(); }
     load() {
       const token = this.renderToken;
       this.dataset.searchRead(this.model, this.activeDomain(), this.visibleFieldNames().slice(0, 4), "", 5, 0)
         .then((d) => {
           if (token !== this.renderToken) return;
-          this.state.data = d;
-          this.render();
+          this._dashboardState.data = d;
         }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
     }
     dashTotal() {
-      return (this.state.data || { total: 0 }).total;
+      return (this._dashboardState.data || { total: 0 }).total;
     }
     dashRecords() {
-      return (this.state.data || { records: [] }).records || [];
+      return (this._dashboardState.data || { records: [] }).records || [];
     }
     recordLabel(r) {
       return r.name || "#" + r.id;
