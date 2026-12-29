@@ -1085,7 +1085,7 @@ public final class Registry {
     private static boolean scalarComparable(FieldType type) {
         return switch (type) {
             case CHAR, TEXT, HTML, INTEGER, FLOAT, MONETARY, BOOLEAN, DATE, DATETIME,
-                    SELECTION, REFERENCE -> true;
+                    SELECTION, REFERENCE, MANY2ONE -> true;
             default -> false;
         };
     }

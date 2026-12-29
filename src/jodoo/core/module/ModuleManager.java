@@ -445,6 +445,9 @@ public final class ModuleManager {
                 if (spec.recName() != null) b.recName(spec.recName());
                 for (String parent : spec.inherit()) b.inherit(parent);
                 for (FieldDef f : spec.fields()) b.field(f);
+                for (jodoo.core.meta.SqlConstraintDef sc : spec.sqlConstraints())
+                    b.sqlConstraint(sc.name(), sc.fields(), sc.message());
+                if (spec.immutable()) b.immutable(true);
                 out.add(b.build());
             }
             for (AddonCode.ExtensionSpec spec : AddonPackage.codeExtensions(name)) {

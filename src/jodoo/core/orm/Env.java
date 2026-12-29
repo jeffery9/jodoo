@@ -1281,13 +1281,14 @@ public final class Env implements Reader, Principal, CallContext {
     }
 
     /**
-     * Unlinks records; {@code uninstall} marks module-uninstall cleanup so
-     * {@code @ondelete(at_uninstall = false)} guards are skipped.
+     * Unlinks records; {@code uninstall} marks module-uninstall and retention
+     * cleanup so {@code @ondelete(at_uninstall = false)} guards are skipped and
+     * append-only immutable records owned by the module can be removed.
      */
     public void unlink(String model, Collection<Integer> ids, boolean uninstall) {
         checkWritable("unlink records");
         requireConcrete(model);
-        if (requireModel(model).immutable)
+        if (requireModel(model).immutable && !uninstall)
             throw new IllegalArgumentException("records are immutable: " + model);
         checkModel(model, "unlink");
         checkRecords(model, ids, "unlink");

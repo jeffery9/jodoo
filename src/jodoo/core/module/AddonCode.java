@@ -73,15 +73,20 @@ public interface AddonCode extends ModuleHook {
     /** Generation-scoped agent skills published with this addon. */
     default List<AiSkillSpec> aiSkills() { return List.of(); }
 
-    /** One Java-defined model contribution: typed fields, optional rec_name and parents. */
+    /** One Java-defined model contribution: typed fields, optional rec_name, parents and constraints. */
     record ModelSpec(String name, String recName, List<FieldDef> fields,
-                     boolean abstractModel, List<String> inherit) {
+                     boolean abstractModel, List<String> inherit,
+                     List<jodoo.core.meta.SqlConstraintDef> sqlConstraints, boolean immutable) {
         public ModelSpec(String name, String recName, List<FieldDef> fields) {
-            this(name, recName, fields, false, List.of());
+            this(name, recName, fields, false, List.of(), List.of(), false);
         }
         public ModelSpec(String name, String recName, List<FieldDef> fields,
                          boolean abstractModel) {
-            this(name, recName, fields, abstractModel, List.of());
+            this(name, recName, fields, abstractModel, List.of(), List.of(), false);
+        }
+        public ModelSpec(String name, String recName, List<FieldDef> fields,
+                         boolean abstractModel, List<String> inherit) {
+            this(name, recName, fields, abstractModel, inherit, List.of(), false);
         }
         public ModelSpec {
             if (name == null || !MODEL.matcher(name).matches())
@@ -90,6 +95,7 @@ public interface AddonCode extends ModuleHook {
                 throw new IllegalArgumentException("invalid rec_name: " + recName);
             fields = fields == null ? List.of() : List.copyOf(fields);
             inherit = inherit == null ? List.of() : List.copyOf(inherit);
+            sqlConstraints = sqlConstraints == null ? List.of() : List.copyOf(sqlConstraints);
             for (FieldDef f : fields)
                 if (f == null || !METHOD.matcher(f.name).matches())
                     throw new IllegalArgumentException("invalid field in model: " + name);
