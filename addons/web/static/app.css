@@ -450,6 +450,10 @@ html,body{max-width:100%;overflow-x:clip}
 @container (min-width:1024px){
   .o_form_view .field{grid-template-columns:minmax(120px,180px) minmax(0,1fr)}
 }
+@media (max-width:767px){
+  .o_form_view .field{grid-template-columns:minmax(0,1fr);gap:3px}
+  .o_form_view .field label{text-align:left}
+}
 @media (max-width:599px){
   .topbar.o_main_navbar{flex-wrap:wrap;height:auto;min-height:var(--topbar-h);padding:0 4px;gap:2px}
   .brand,.command-trigger,.theme-toggle{min-width:44px;min-height:44px}
@@ -506,6 +510,7 @@ html,body{max-width:100%;overflow-x:clip}
 }
 @media (hover:none),(pointer:coarse){
   .o_list_record_actions{opacity:1}
+  .o_touch_device .o_list_record_actions{opacity:1}
   .o_data_row .o_list_record_actions,.o_data_row:hover .o_list_record_actions,
   .o_data_row:focus-within .o_list_record_actions{opacity:1}
   .o_list_record_actions button{min-width:44px;min-height:44px}

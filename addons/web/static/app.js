@@ -863,6 +863,8 @@
     if (typeof runtime.observeViewport === "function") {
       runtime.observeViewport(document, (viewport) => {
         shellStore.set("viewportMode", viewport.mode);
+        shellStore.set("viewportSize", viewport.size);
+        shellStore.set("isSmall", viewport.small);
         shellStore.set("coarsePointer", viewport.coarse);
       }, window);
     }

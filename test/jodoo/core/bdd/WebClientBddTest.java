@@ -3350,6 +3350,26 @@ public class WebClientBddTest {
                 "executable suite must lock template-driven view rendering");
     }
 
+    @Test("Given the webclient source tree and the unified verification script; when I inspect the viewport observer, responsive stylesheet and application boot; then MEDIAS_BREAKPOINTS, isSmall, mobile_view_mode mapping, o_touch_device body class and small-viewport form reflow are implemented")
+    public void clientOdooBreakpointsSmallViewAndTouchModality() throws Exception {
+        String index = Files.readString(Path.of("addons/web/static/runtime/index.js"));
+        for (String token : List.of("MEDIAS_BREAKPOINTS", "XS: 575", "SM: 767", "MD: 991",
+                "LG: 1199", "XL: 1399", "XXL: Infinity", "viewportSize", "runtime.isSmall",
+                "mobileViewMode", "mobile_view_mode", "o_touch_device"))
+            isTrue(index.contains(token), "missing responsive breakpoint or touch capability: " + token);
+        String app = WebBackend.js();
+        isTrue(app.contains("viewport.size") && app.contains("viewport.small"),
+                "application boot must publish Odoo viewport size and isSmall state");
+        String css = get("/web/app.css", null).body();
+        for (String token : List.of("@media (max-width:767px)",
+                ".o_touch_device .o_list_record_actions{opacity:1}"))
+            isTrue(css.contains(token), "missing small-viewport or touch modality rule: " + token);
+        String suite = Files.readString(Path.of("test/js/runtime.test.js"));
+        for (String token : List.of("MEDIAS_BREAKPOINTS", "isSmall(767)", "mobileViewMode",
+                "o_touch_device", "@media (max-width:767px)"))
+            isTrue(suite.contains(token), "executable suite must lock breakpoint and touch semantics: " + token);
+    }
+
     private static String url(String raw) {
         try {
             return java.net.URLEncoder.encode(raw, java.nio.charset.StandardCharsets.UTF_8.name());

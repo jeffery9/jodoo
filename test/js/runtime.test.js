@@ -1280,6 +1280,18 @@ test("JWC-LAYOUT-004 viewport modes, coarse pointer detection and observeViewpor
   }), true);
   assert.equal(runtime.isCoarsePointer({ matchMedia: () => ({ matches: false }) }), false);
   assert.equal(runtime.isCoarsePointer({}), false);
+  assert.deepEqual(JSON.parse(JSON.stringify(runtime.MEDIAS_BREAKPOINTS)),
+    { XS: 575, SM: 767, MD: 991, LG: 1199, XL: 1399, XXL: null });
+  for (const [width, size] of [[360, "XS"], [575, "XS"], [576, "SM"], [767, "SM"],
+    [768, "MD"], [991, "MD"], [992, "LG"], [1199, "LG"], [1200, "XL"],
+    [1399, "XL"], [1400, "XXL"]])
+    assert.equal(runtime.viewportSize(width), size, "Odoo breakpoint for " + width);
+  assert.equal(runtime.isSmall(360), true);
+  assert.equal(runtime.isSmall(767), true);
+  assert.equal(runtime.isSmall(768), false);
+  assert.equal(runtime.mobileViewMode({ mobile_view_mode: "form" }, 360), "form");
+  assert.equal(runtime.mobileViewMode({}, 767), "kanban");
+  assert.equal(runtime.mobileViewMode({ mobile_view_mode: "form" }, 768), null);
 
   const listeners = Object.create(null);
   let queryListener = null;
@@ -1301,12 +1313,15 @@ test("JWC-LAYOUT-004 viewport modes, coarse pointer detection and observeViewpor
   const states = [];
   const dispose = runtime.observeViewport(h.document, (state) => states.push(state), win);
   assert.deepEqual(JSON.parse(JSON.stringify(states[0])),
-    { width: 360, height: 640, mode: "compact", coarse: true });
+    { width: 360, height: 640, mode: "compact", size: "XS", small: true, coarse: true });
   assert.equal(h.document.documentElement.getAttribute("data-viewport"), "compact");
   assert.equal(h.document.documentElement.getAttribute("data-pointer"), "coarse");
+  assert.equal(h.document.body.classList.contains("o_touch_device"), true);
   win.innerWidth = 768;
   for (const fn of listeners.resize.slice()) fn();
   assert.equal(states[states.length - 1].mode, "medium");
+  assert.equal(states[states.length - 1].size, "MD");
+  assert.equal(states[states.length - 1].small, false);
   assert.equal(h.document.documentElement.getAttribute("data-viewport"), "medium");
   win.innerWidth = 1280;
   win.coarse = false;
@@ -1315,6 +1330,7 @@ test("JWC-LAYOUT-004 viewport modes, coarse pointer detection and observeViewpor
   assert.equal(states[states.length - 1].coarse, false);
   assert.equal(h.document.documentElement.getAttribute("data-viewport"), "wide");
   assert.equal(h.document.documentElement.getAttribute("data-pointer"), null);
+  assert.equal(h.document.body.classList.contains("o_touch_device"), false);
   dispose();
   const before = states.length;
   for (const fn of (listeners.resize || []).slice()) fn();
@@ -1326,9 +1342,10 @@ test("JWC-LAYOUT-004 viewport modes, coarse pointer detection and observeViewpor
   for (const token of [
     "@media (max-width:599px)", "@media (min-width:600px) and (max-width:1023px)",
     "@media (min-width:1024px)", "@container (max-width:599px)",
-    "@media (hover:none),(pointer:coarse)", "grid-template-columns:minmax(0,1fr)",
+    "@media (hover:none),(pointer:coarse)", "@media (max-width:767px)",
+    "grid-template-columns:minmax(0,1fr)",
     "min-width:44px", "min-height:44px", "calc(100vw - 16px)",
-    ".o_list_record_actions{opacity:1}"
+    ".o_list_record_actions{opacity:1}", ".o_touch_device .o_list_record_actions{opacity:1}"
   ]) assert.ok(css.includes(token), "responsive stylesheet must define " + token);
 });
 

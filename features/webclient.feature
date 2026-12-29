@@ -738,3 +738,8 @@ Feature: Web application module and complete webclient protocol
     Given the webclient source tree and the unified verification script
     When I inspect the search, list, kanban, graph, map and menu view templates and runtime
     Then facets, list rows, kanban cards, graph bars, map shapes and recursive menu entries render from QWeb templates with descriptor buttons and DOM patching
+
+  Scenario: The client implements Odoo responsive breakpoints, small-screen view decisions and touch modality
+    Given the webclient source tree and the unified verification script
+    When I inspect the viewport observer, responsive stylesheet and application boot
+    Then MEDIAS_BREAKPOINTS, isSmall, mobile_view_mode mapping, o_touch_device body class and small-viewport form reflow are implemented

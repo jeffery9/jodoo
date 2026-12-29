@@ -42,6 +42,34 @@
 
   /** JWC-LAYOUT-004 viewport breakpoints: compact < 600, medium 600-1023, wide >= 1024. */
   runtime.VIEWPORT_BREAKPOINTS = Object.freeze({ compact: 600, medium: 1024 });
+  /** Odoo 20 MEDIAS_BREAKPOINTS: inclusive upper bounds in CSS px. */
+  runtime.MEDIAS_BREAKPOINTS = Object.freeze({
+    XS: 575, SM: 767, MD: 991, LG: 1199, XL: 1399, XXL: Infinity
+  });
+  runtime.viewportSize = function viewportSize(width) {
+    const value = Number(width);
+    const w = Number.isFinite(value) && value > 0 ? value : 1280;
+    if (w <= runtime.MEDIAS_BREAKPOINTS.XS) return "XS";
+    if (w <= runtime.MEDIAS_BREAKPOINTS.SM) return "SM";
+    if (w <= runtime.MEDIAS_BREAKPOINTS.MD) return "MD";
+    if (w <= runtime.MEDIAS_BREAKPOINTS.LG) return "LG";
+    if (w <= runtime.MEDIAS_BREAKPOINTS.XL) return "XL";
+    return "XXL";
+  };
+  /** Odoo isSmall(): true for XS and SM (below 768 CSS px). */
+  runtime.isSmall = function isSmall(value) {
+    const w = value && typeof value === "object"
+      ? (value.size !== undefined ? value.size : value.width) : value;
+    if (w === "XS" || w === "SM") return true;
+    if (w === "MD" || w === "LG" || w === "XL" || w === "XXL") return false;
+    return runtime.viewportSize(w) === "XS" || runtime.viewportSize(w) === "SM";
+  };
+  /** Small-screen override from action.mobile_view_mode (default kanban). */
+  runtime.mobileViewMode = function mobileViewMode(action, viewport) {
+    if (!runtime.isSmall(viewport)) return null;
+    const mobile = action && typeof action === "object" ? action.mobile_view_mode : null;
+    return typeof mobile === "string" && mobile ? mobile : "kanban";
+  };
   runtime.viewportMode = function viewportMode(width) {
     const value = Number(width);
     if (!Number.isFinite(value) || value <= 0) return "wide";
@@ -80,6 +108,7 @@
       const width = explicitWidth || rootWidth || 1280;
       const height = (host && typeof host.innerHeight === "number" ? host.innerHeight : 800);
       return { width: width, height: height, mode: runtime.viewportMode(width),
+        size: runtime.viewportSize(width), small: runtime.isSmall(width),
         coarse: runtime.isCoarsePointer(host) };
     };
     const emit = () => {
@@ -89,6 +118,11 @@
         root.setAttribute("data-viewport", state.mode);
         if (state.coarse) root.setAttribute("data-pointer", "coarse");
         else if (typeof root.removeAttribute === "function") root.removeAttribute("data-pointer");
+      }
+      const body = doc && doc.body;
+      if (body && body.classList) {
+        if (state.coarse) body.classList.add("o_touch_device");
+        else body.classList.remove("o_touch_device");
       }
       if (typeof onChange === "function") onChange(state);
       return state;
