@@ -1706,3 +1706,37 @@ test("FormView renders statusbar, buttons, groups, attachments and chatter from 
   assert.match(chatter, /Hello &amp; welcome/);
   assert.match(chatter, /data-action="chatter-post"/);
 });
+
+test("Cog uses useState reactive state for effect-driven re-renders", async () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, "../../addons/web/static/runtime/cog.js"), "utf8");
+  assert.ok(source.includes("this.useState("), "Cog must adopt useState");
+  assert.equal(/this\.render\(\)/.test(source), false,
+    "Cog must not call render() manually");
+
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const env = { bus: { emit: () => {}, on: () => () => {} } };
+  const requests = [];
+  const cog = new runtime.Cog({
+    store: new runtime.Store({ total: 1, model: "todo.task" }),
+    search: { offset: 0, limit: 20 },
+    getSelectedIds: () => [1],
+    client: { request: (url, params) => {
+      requests.push([url, params]);
+      return Promise.resolve({ actions: [{ id: 42, name: "Custom Action",
+        type: "ir.actions.server", model_name: "todo.task" }] });
+    } }
+  }, env);
+  cog.mount(h.byId("content"));
+  assert.match(h.html("content"), /data-item="duplicate"/);
+  assert.equal(h.html("content").includes('data-item="bound:ir.actions.server:42"'), false);
+  await cog.setModel("todo.task");
+  await h.settle();
+  assert.equal(requests.length, 2, "setModel must load bound actions and reports");
+  assert.match(h.html("content"), /data-item="bound:ir.actions.server:42"/,
+    "reactive state update must re-render the template without manual render()");
+  cog.closeDropdown(null);
+  assert.equal(cog.open, false);
+  cog.unmount();
+});

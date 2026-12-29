@@ -27,11 +27,22 @@
 
     constructor(props, env) {
       super(props, env);
-      this.open = false;
-      this.model = props && props.model ? String(props.model) : "";
-      this.boundActions = props && Array.isArray(props.boundActions) ? props.boundActions : [];
-      this.boundReports = props && Array.isArray(props.boundReports) ? props.boundReports : [];
+      this._cogState = this.useState({
+        open: false,
+        model: props && props.model ? String(props.model) : "",
+        boundActions: props && Array.isArray(props.boundActions) ? props.boundActions : [],
+        boundReports: props && Array.isArray(props.boundReports) ? props.boundReports : []
+      });
     }
+
+    get open() { return this._cogState.open; }
+    set open(value) { this._cogState.open = !!value; }
+    get model() { return this._cogState.model; }
+    set model(value) { this._cogState.model = String(value || ""); }
+    get boundActions() { return this._cogState.boundActions; }
+    set boundActions(value) { this._cogState.boundActions = value; }
+    get boundReports() { return this._cogState.boundReports; }
+    set boundReports(value) { this._cogState.boundReports = value; }
 
     context() {
       const store = this.props.store;
@@ -77,9 +88,7 @@
         client.request("/web/action/bindings", { model: next, binding_type: "report" })
           .then((data) => { this.boundReports = (data && data.actions) || []; })
           .catch(() => { this.boundReports = []; })
-      ]).then(() => {
-        if (this.model === next) this.render();
-      });
+      ]);
     }
 
     /** Built-in Odoo cog items split into Print and Actions groups. */
