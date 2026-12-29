@@ -1538,3 +1538,68 @@ test("Mail activities, discuss and chatter render from QWeb templates without JS
       assert.ok(xml.includes('t-name="' + name + '"'), "missing template " + name);
   }
 });
+
+test("ActionContainer renders from a QWeb template and mounts children through data-slot hosts", () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, "../../addons/web/static/runtime/action-container.js"), "utf8");
+  assert.ok(source.includes('static get template() { return "web.ActionContainer"; }'),
+    "ActionContainer must declare its QWeb template");
+  assert.equal(/html\(\)\s*\{/.test(source), false,
+    "ActionContainer must not override html()");
+  assert.equal(/escapeHtml\(/.test(source), false,
+    "ActionContainer must not build structural markup or escaping in JavaScript");
+  assert.equal(/innerHTML/.test(source), false,
+    "ActionContainer must not write raw innerHTML");
+  const xml = fs.readFileSync(
+    path.join(__dirname, "../../addons/web/static/src/xml/web_views.xml"), "utf8");
+  const start = xml.indexOf('<t t-name="web.ActionContainer">');
+  const end = xml.indexOf('<t t-name="web.WithSearch">');
+  assert.ok(start > 0 && end > start, "web.ActionContainer template must exist");
+  const template = xml.slice(start, end);
+  for (const token of ['data-slot="controlPanel"', 'data-slot="content"',
+    'id="search-bar"', 'id="content"', 'data-shell-surface="chrome.control_panel"',
+    'data-shell-surface="chrome.workspace"'])
+    assert.ok(template.includes(token), "web.ActionContainer missing " + token);
+  const shell = fs.readFileSync(
+    path.join(__dirname, "../../addons/web/static/index.html"), "utf8");
+  assert.ok(shell.includes('class="o_action_container"'),
+    "shell must provide the action container region");
+  const hosts = shell.slice(shell.indexOf('class="o_action_container"'),
+    shell.indexOf('id="modal"'));
+  assert.ok(hosts.includes('data-slot="controlPanel"') && hosts.includes('data-slot="content"'),
+    "shell action container must declare its [data-slot] hosts");
+
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const root = h.byId("action-container");
+  assert.ok(root, "shell must expose the action container root");
+  const env = { bus: { emit: () => {}, on: () => () => {} } };
+  const panel = new runtime.ControlPanel({
+    store: new runtime.Store({ total: 2 }),
+    search: { offset: 0, limit: 20 }, title: "Tasks"
+  }, env);
+  const container = new runtime.ActionContainer({
+    store: new runtime.Store({}), viewBuilder: { current: () => null, destroy() {} },
+    controlPanel: panel
+  }, env);
+  container.mount(root);
+  const controlHost = root.querySelector('[data-slot="controlPanel"]');
+  const contentHost = root.querySelector('[data-slot="content"]');
+  assert.equal(container.el, root, "ActionContainer must own the template root");
+  assert.equal(container.hosts.controlPanel, controlHost, "controlPanel host must come from data-slot");
+  assert.equal(container.hosts.content, contentHost, "content host must come from data-slot");
+  assert.ok(controlHost.querySelector(".o_control_panel_breadcrumb"),
+    "ControlPanel must be composed into its [data-slot] host");
+  assert.ok(container.children.some((entry) => entry.slot === "controlPanel" && entry.child === panel),
+    "ControlPanel must be registered as a named child");
+  container.render();
+  assert.equal(root.querySelector('[data-slot="controlPanel"]'), controlHost,
+    "re-render must preserve live slot hosts");
+  assert.ok(controlHost.querySelector(".o_control_panel_breadcrumb"),
+    "re-render must preserve mounted children");
+  assert.equal(container.html(), runtime.renderTemplate("web.ActionContainer", container.templateScope()),
+    "ActionContainer must render its template");
+  container.unmount();
+  assert.equal(h.byId("action-container"), root, "unmount must keep the shell root in the DOM");
+  assert.equal(panel.mounted, false, "unmount must unmount composed children");
+});

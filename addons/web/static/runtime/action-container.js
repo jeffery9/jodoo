@@ -5,11 +5,12 @@
   /** Odoo ActionContainer: owns the active action, control panel and view lifecycle. */
   class ActionContainer extends runtime.Component {
     static get viewType() { return "action-container"; }
+    static get template() { return "web.ActionContainer"; }
 
     constructor(props, env) {
       super(props, env);
       this.controlPanel = props.controlPanel || null;
-      if (this.controlPanel) this.add(this.controlPanel);
+      if (this.controlPanel) this.add(this.controlPanel, "controlPanel");
       this.hosts = {};
       this.action = null;
       this.inlineForm = false;
@@ -17,12 +18,22 @@
       this.token = 0;
     }
 
-    mount(hosts) {
+    /** Resolves the live [data-slot] hosts after each template patch. */
+    syncChildren() {
+      if (this.el && typeof this.el.querySelectorAll === "function") {
+        const slots = Object.create(null);
+        for (const el of this.el.querySelectorAll("[data-slot]"))
+          slots[el.getAttribute("data-slot")] = el;
+        this.hosts = slots;
+      }
+      return super.syncChildren();
+    }
+
+    mount(container) {
       if (this.mounted) return this;
-      this.hosts = hosts || {};
-      this.mounted = true;
-      if (this.controlPanel && this.hosts.controlPanel)
-        this.controlPanel.mountInto(this.hosts.controlPanel);
+      if (!container || typeof container.querySelectorAll !== "function")
+        throw new Error("mount container is required");
+      this.mountInto(container);
       const viewStore = this.props.viewStore;
       if (viewStore && typeof viewStore.subscribe === "function") {
         this._storeUnsub = viewStore.subscribe((patch) => {
@@ -34,7 +45,6 @@
         this._selectionListener = () => this.refreshCog();
         this.hosts.content.addEventListener("change", this._selectionListener);
       }
-      this.onMounted();
       return this;
     }
 
@@ -46,7 +56,9 @@
       if (this._selectionListener && this.hosts.content)
         this.hosts.content.removeEventListener("change", this._selectionListener);
       this._selectionListener = null;
-      if (this.controlPanel) this.controlPanel.unmount();
+      // The shell root is owned by index.html, not by this component.
+      this.el = null;
+      super.unmount();
       this.mounted = false;
       return this;
     }
@@ -283,8 +295,6 @@
     current() {
       return this.props.viewBuilder ? this.props.viewBuilder.current() : null;
     }
-
-    html() { return ""; }
   }
 
   runtime.ActionContainer = ActionContainer;

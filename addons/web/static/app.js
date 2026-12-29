@@ -387,9 +387,7 @@
     notify: (m, l) => notify(m, l),
     fail: (e) => fail(e)
   }, env);
-  actionContainer.mount({
-    controlPanel: $("search-bar"), content: $("content"), viewSwitcher: $("view-switcher")
-  });
+  actionContainer.mount($("action-container"));
   uiConfig.actionContainer = actionContainer;
 
   /** SDK contracts for addon components and browser shell. */
