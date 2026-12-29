@@ -31,8 +31,9 @@ public final class Values {
             if (m == null) return List.of();
             FieldDef found = m.fields.get(seg);
             boolean pseudoId = found == null && "id".equals(seg);
-            FieldDef f = pseudoId ? null : found;
-            if (f == null && !pseudoId) return List.of();
+            boolean pseudoDisplay = found == null && "display_name".equals(seg);
+            FieldDef f = pseudoId || pseudoDisplay ? null : found;
+            if (f == null && !pseudoId && !pseudoDisplay) return List.of();
             List<Object> next = new ArrayList<>();
             for (Object o : current) {
                 if (!(o instanceof Integer rid)) continue;

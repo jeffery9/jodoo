@@ -202,6 +202,9 @@ public final class Domain {
                 throw new IllegalArgumentException("search method is only supported for direct field leaves: "
                         + model + "." + field);
         }
+        if ("display_name".equals(field))
+            return new ResNode(searchLeaf(env, model, field, "_search_display_name", op, expected,
+                    principal, depth), pos + 1);
         boolean simpleLocal = f != null && !f.type.isRelational()
                 && (m.proxyOf(field) == null) && (!f.isComputed() || f.store);
         return new ResNode(new Leaf(model, field, kind, op, expected, simpleLocal), pos + 1);
@@ -278,7 +281,7 @@ public final class Domain {
             boolean leaf = i == parts.length - 1;
             FieldDef f = current.fields.get(seg);
             if (leaf) {
-                if (f == null && !"id".equals(seg))
+                if (f == null && !"id".equals(seg) && !"display_name".equals(seg))
                     throw new IllegalArgumentException("unknown field " + seg
                             + " in domain path " + model + "." + field);
                 return f;
@@ -324,6 +327,7 @@ public final class Domain {
             if (!(token instanceof Collection<?> leaf) || leaf.size() != 3) continue;
             Object field = leaf.iterator().next();
             if (!(field instanceof String name) || name.indexOf('.') >= 0) continue;
+            if ("display_name".equals(name)) return true;
             FieldDef f = m.fields.get(name);
             if (f != null && f.searchMethod != null) return true;
         }

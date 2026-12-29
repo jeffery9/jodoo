@@ -77,12 +77,29 @@ public final class ModelIntrospector {
         return out;
     }
 
+    /** Synthetic metadata for the automatic Odoo 20 display_name field. */
+    public static FieldDef displayNameField() {
+        return FieldDef.of("display_name", FieldType.CHAR)
+                .label("Display Name")
+                .computeMethod("_compute_display_name")
+                .store(false)
+                .readonly(true)
+                .searchMethod("_search_display_name")
+                .copy(false)
+                .build();
+    }
+
     public static Map<String, Object> fieldMeta(Model m) {
         Map<String, Object> out = new LinkedHashMap<>();
         for (FieldDef f : m.fields.values()) {
             Map<String, Object> meta = new LinkedHashMap<>();
             populate(meta, m, f);
             out.put(f.name, meta);
+        }
+        if (!m.abstractModel) {
+            Map<String, Object> meta = new LinkedHashMap<>();
+            populate(meta, m, displayNameField());
+            out.put("display_name", meta);
         }
         return out;
     }
@@ -106,6 +123,11 @@ public final class ModelIntrospector {
             Map<String, Object> meta = new LinkedHashMap<>();
             populate(meta, m, f, translate);
             out.put(f.name, meta);
+        }
+        if (!m.abstractModel) {
+            Map<String, Object> meta = new LinkedHashMap<>();
+            populate(meta, m, displayNameField(), translate);
+            out.put("display_name", meta);
         }
         return out;
     }

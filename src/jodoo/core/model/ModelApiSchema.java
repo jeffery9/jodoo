@@ -77,6 +77,9 @@ public final class ModelApiSchema {
         out.put("inherits", m.delegates());
         Map<String, Object> fields = new LinkedHashMap<>();
         for (FieldDef f : m.fields.values()) fields.put(f.name, fieldSchema(m, f));
+        if (!m.abstractModel)
+            fields.put("display_name",
+                    fieldSchema(m, jodoo.core.meta.ModelIntrospector.displayNameField()));
         out.put("fields", fields);
         out.put("json_schema", recordJsonSchema(m));
         Map<String, Object> methods = new LinkedHashMap<>();

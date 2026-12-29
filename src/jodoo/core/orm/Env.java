@@ -863,6 +863,7 @@ public final class Env implements Reader, Principal, CallContext {
             checkFields(model, List.of(field), "read");
             checkRecords(model, List.of(id), "read");
         }
+        if ("display_name".equals(field)) return computeDisplayName(model, id);
         String[] proxy = m.proxyOf(field);
         if (proxy != null) {
             Object link = readRaw(model, id, proxy[1]);
@@ -2134,21 +2135,41 @@ public final class Env implements Reader, Principal, CallContext {
         }
     }
 
-    /** Odoo name_get: [{id, name}] using the model's _rec_name. */
+    /** Odoo name_get legacy alias: [{id, name}] using the automatic display_name. */
     public List<Map<String, Object>> nameGet(String model, Collection<Integer> ids) {
-        Model m = requireConcrete(model);
+        requireConcrete(model);
         checkModel(model, "read");
         checkRecords(model, ids, "read");
         List<Map<String, Object>> out = new ArrayList<>();
         for (int id : ids) {
-            String rec = m.recName;
-            Object value = m.fields.containsKey(rec) ? read(model, id, rec) : null;
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", id);
-            row.put("name", value == null ? model + "," + id : value.toString());
+            row.put("name", computeDisplayName(model, id));
             out.add(row);
         }
         return out;
+    }
+
+    /** Automatic Odoo 20 display_name: _compute_display_name layer or _rec_name/id fallback. */
+    private String computeDisplayName(String model, int id) {
+        Model m = requireModel(model);
+        if (!m.methodLayers("_compute_display_name").isEmpty()) {
+            Object raw;
+            try {
+                raw = sudo().invoke(model, List.of(id), "_compute_display_name");
+            } catch (RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalStateException(model + "._compute_display_name failed", e);
+            }
+            if (raw != null) return String.valueOf(raw);
+        }
+        String rec = m.recName;
+        if (rec != null && !"display_name".equals(rec) && m.fields.containsKey(rec)) {
+            Object value = read(model, id, rec);
+            if (value != null) return value.toString();
+        }
+        return model + "," + id;
     }
 
     /** Odoo name_search: ilike on _rec_names_search / _rec_name, constrained by an optional domain. */
@@ -2163,31 +2184,41 @@ public final class Env implements Reader, Principal, CallContext {
         String op = operator == null || operator.isBlank() ? "ilike" : operator;
         if (!List.of("ilike", "like", "=", "=ilike").contains(op))
             throw new IllegalArgumentException("unsupported name_search operator: " + op);
-        Model m = requireConcrete(model);
-        List<String> searchFields = m.recNamesSearch.isEmpty()
-                ? List.of(m.recName) : m.recNamesSearch;
+        requireConcrete(model);
         List<Object> base = domain == null ? new ArrayList<>() : new ArrayList<>(domain);
         if (needle != null && !needle.isBlank()) {
-            List<List<Object>> leaves = new ArrayList<>();
-            for (String f : searchFields)
-                if (m.fields.containsKey(f)) leaves.add(List.of(f, op, needle));
-            if (!leaves.isEmpty()) {
-                List<Object> any = new ArrayList<>();
-                for (int i = 1; i < leaves.size(); i++) any.add("|");
-                for (List<Object> leaf : leaves) any.add(leaf);
-                if (base.isEmpty()) base = any;
-                else {
-                    List<Object> combined = new ArrayList<>();
+            List<Object> needleDomain = searchDomain(model, "_search_display_name", op, needle);
+            if (!needleDomain.isEmpty()) {
+                List<Object> combined = new ArrayList<>();
+                if (!base.isEmpty()) {
                     combined.add("&");
                     combined.addAll(base);
-                    combined.add(any.size() == 1 ? any.get(0) : any);
-                    base = combined;
                 }
+                combined.addAll(needleDomain);
+                base = combined;
             }
         }
         Query q = Query.of().domain(base);
         if (limit > 0) q = q.limit(limit);
         return nameGet(model, search(model, q));
+    }
+
+    /** Default _search_display_name: _rec_names_search or _rec_name, falling back to id. */
+    private List<Object> defaultDisplayNameDomain(Model m, String operator, Object value) {
+        List<String> fields = m.recNamesSearch.isEmpty()
+                ? List.of(m.recName) : m.recNamesSearch;
+        List<List<Object>> leaves = new ArrayList<>();
+        for (String f : fields)
+            if (f != null && m.fields.containsKey(f)) leaves.add(List.of(f, operator, value));
+        if (leaves.isEmpty()) {
+            String fallback = m.fields.containsKey(m.recName) ? m.recName : "id";
+            leaves.add(List.of(fallback, operator, value));
+        }
+        if (leaves.size() == 1) return new ArrayList<>(List.of(leaves.get(0)));
+        List<Object> any = new ArrayList<>();
+        for (int i = 1; i < leaves.size(); i++) any.add("|");
+        for (List<Object> leaf : leaves) any.add(leaf);
+        return any;
     }
 
     /** Odoo env.ref("module.xmlid"): resolves an external ID to its target record. */
@@ -2291,6 +2322,9 @@ public final class Env implements Reader, Principal, CallContext {
 
     @Override
     public List<Object> searchDomain(String model, String method, String operator, Object value) {
+        Model m = requireConcrete(model);
+        if ("_search_display_name".equals(method) && m.methodLayers(method).isEmpty())
+            return defaultDisplayNameDomain(m, operator, value);
         Object result;
         try {
             result = invoke(model, List.of(), method, operator, value);

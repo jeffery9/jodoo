@@ -260,6 +260,7 @@ public final class AclService implements AccessControl {
         if (m == null) return out;
         if (env.uid == Env.SUPERUSER_ID) {
             out.addAll(m.fields.keySet());
+            if (!m.abstractModel) out.add("display_name");
             return out;
         }
         Env root = root(env);
@@ -268,6 +269,7 @@ public final class AclService implements AccessControl {
         Map<String, List<Integer>> m2m = fieldM2mGroups(root, model);
         for (FieldDef f : m.fields.values())
             if (fieldAllowed(f, xmlIds, groups, m2m.get(f.name))) out.add(f.name);
+        if (!m.abstractModel) out.add("display_name");
         return out;
     }
 

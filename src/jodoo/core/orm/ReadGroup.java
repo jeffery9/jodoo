@@ -99,6 +99,7 @@ public final class ReadGroup {
             throw new IllegalArgumentException("invalid groupby expression: " + spec);
         }
         if ("id".equals(spec)) return new GroupSpec(spec, spec, FieldType.INTEGER, null, null);
+        if ("display_name".equals(spec)) return new GroupSpec(spec, spec, FieldType.CHAR, null, null);
         FieldDef f = m == null ? null : m.fields.get(spec);
         if (f == null)
             throw new IllegalArgumentException("unknown groupby field " + model + "." + spec);

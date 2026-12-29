@@ -136,3 +136,8 @@ Feature: Typed Java developer model API Odoo ORM parity
     Given models with stored, non-stored computed, non-stored related and stored related fields and fields declaring searchMethod, plus invalid search declarations
     When search, searchCount, searchRead, readGroup, nameSearch, ordering, grouping and any relation subdomains evaluate those fields on Memory and JDBC
     Then search methods replace the field predicate, non-stored fields evaluate exactly with matching Memory and JDBC results, fields_get capability flags reflect supported operations, and invalid names, signatures, returns or dotted search-method leaves fail explicitly
+
+  Scenario: JDM-PARITY-DISPLAY-001 automatic display_name, overridable compute and search methods and legacy name_get alias
+    Given models with default display_name, custom _compute_display_name and _search_display_name methods, a model without a rec_name field, and invalid display name declarations
+    When display_name is read, searched, sorted, grouped, introspected and reached through name_get, name_search and RPC
+    Then display_name defaults to _rec_name or id, custom compute and search layers replace the default behavior, name_search uses _rec_names_search and _search_display_name consistently, metadata exposes display_name, and invalid declarations fail compilation

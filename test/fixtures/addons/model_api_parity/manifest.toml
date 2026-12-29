@@ -25,6 +25,8 @@ model_classes = [
   "jodoo.addons.model_api_parity.models.ParityGrouped",
   "jodoo.addons.model_api_parity.models.ParitySearchable",
   "jodoo.addons.model_api_parity.models.ParitySearchLink",
+  "jodoo.addons.model_api_parity.models.ParityDisplay",
+  "jodoo.addons.model_api_parity.models.ParityNoName",
   "jodoo.addons.model_api_parity.models.ParityFacade",
   "jodoo.addons.model_api_parity.models.ParityBatch",
   "jodoo.addons.model_api_parity.models.ParityPerItem",

@@ -2,6 +2,9 @@ package jodoo.core.bdd;
 
 import java.util.Map;
 import jodoo.addons.model_api_parity.models.ParityBatch;
+import jodoo.addons.model_api_parity.models.ParityDisplay;
+import jodoo.addons.model_api_parity.models.ParityNoName;
+import jodoo.addons.model_api_parity.models.ParitySearchable;
 import jodoo.addons.model_api_parity.models.ParityCalc;
 import jodoo.addons.model_api_parity.models.ParityFacade;
 import jodoo.addons.model_api_parity.models.ParityGrouped;
@@ -3255,6 +3258,163 @@ public class DeveloperModelApiParityBddTest {
                 dotted.getMessage());
     }
 
+    @Test("Given models with default display_name, custom _compute_display_name and _search_display_name methods, a model without a rec_name field, and invalid display name declarations; when display_name is read, searched, sorted, grouped, introspected and reached through name_get, name_search and RPC; then display_name defaults to _rec_name or id, custom compute and search layers replace the default behavior, name_search uses _rec_names_search and _search_display_name consistently, metadata exposes display_name, and invalid declarations fail compilation")
+    public void display001AutomaticDisplayNameAndOverridableMethodsAgree() throws Exception {
+        modules.install("model_api_parity");
+        Env base = env();
+        int d1 = base.create("parity.display", map("name", "Alpha", "code", "A-1"));
+        int d2 = base.create("parity.display", map("name", "Beta", "code", "B-2"));
+        int d3 = base.create("parity.display", map("name", "Gamma", "code", "A-9"));
+
+        eq("custom display_name read", base.read("parity.display", d1, "display_name"), "A-1:Alpha");
+        eq("custom display_name second", base.read("parity.display", d2, "display_name"), "B-2:Beta");
+        eq("custom display_name third", base.read("parity.display", d3, "display_name"), "A-9:Gamma");
+        eq("typed Record.displayName", base.of(ParityDisplay.class).browse(d1).displayName(), "A-1:Alpha");
+        throwsOf(IllegalStateException.class,
+                () -> base.of(ParityDisplay.class).browse(List.of()).displayName());
+        throwsOf(IllegalStateException.class,
+                () -> base.of(ParityDisplay.class).browse(List.of(d1, d2)).displayName());
+        List<Map<String, Object>> nameGetRows = base.of(ParityDisplay.class).browse(d1).nameGet();
+        eq("legacy name_get returns display_name", nameGetRows.get(0).get("name"), "A-1:Alpha");
+        eq("legacy Env.nameGet returns display_name",
+                base.nameGet("parity.display", List.of(d2)).get(0).get("name"), "B-2:Beta");
+
+        List<Integer> sids = seedField007(base);
+        int r1 = sids.get(0), r2 = sids.get(1), r3 = sids.get(2);
+        eq("default display_name uses _rec_name", base.read("parity.searchable", r1, "display_name"), "Alpha");
+        eq("default typed displayName", base.of(ParitySearchable.class).browse(r2).displayName(), "Beta");
+
+        int n1 = base.create("parity.noname", map("code", "N1"));
+        String noName = "parity.noname," + n1;
+        eq("display_name falls back to model,id", base.read("parity.noname", n1, "display_name"), noName);
+        eq("typed fallback displayName", base.of(ParityNoName.class).browse(n1).displayName(), noName);
+        eq("name_get fallback", base.nameGet("parity.noname", List.of(n1)).get(0).get("name"), noName);
+
+        eq("custom _search_display_name ilike code",
+                base.search("parity.display", List.of(leaf("display_name", "ilike", "A-1"))),
+                List.of(d1));
+        eq("custom _search_display_name equals name",
+                base.search("parity.display", List.of(leaf("display_name", "=", "Alpha"))),
+                List.of(d1));
+        eq("custom _search_display_name in code",
+                base.search("parity.display", List.of(leaf("display_name", "in", List.of("B-2", "A-9")))),
+                List.of(d2, d3));
+        eq("custom _search_display_name count",
+                base.searchCount("parity.display",
+                        Query.of().domain(List.of(leaf("display_name", "ilike", "A-")))),
+                2);
+        List<String> customNames = new ArrayList<>();
+        for (Map<String, Object> row : base.nameSearch("parity.display", "A-1", List.of(), 10, "ilike"))
+            customNames.add(String.valueOf(row.get("name")));
+        eq("name_search uses custom _search_display_name", customNames, List.of("A-1:Alpha"));
+        List<String> equalNames = new ArrayList<>();
+        for (Map<String, Object> row : base.nameSearch("parity.display", "Alpha", List.of(), 10, "="))
+            equalNames.add(String.valueOf(row.get("name")));
+        eq("name_search custom operator", equalNames, List.of("A-1:Alpha"));
+
+        eq("default _search_display_name uses _rec_names_search",
+                base.search("parity.searchable", List.of(leaf("display_name", "ilike", "red"))),
+                List.of(r1, r3));
+        eq("default _search_display_name equals name",
+                base.search("parity.searchable", List.of(leaf("display_name", "=", "Alpha"))),
+                List.of(r1));
+        List<String> defaultNames = new ArrayList<>();
+        for (Map<String, Object> row : base.nameSearch("parity.searchable", "red", List.of(), 10, "ilike"))
+            defaultNames.add(String.valueOf(row.get("name")));
+        eq("name_search uses _rec_names_search consistently", defaultNames, List.of("Alpha", "Gamma"));
+
+        int link = base.create("parity.search_link", map("name", "L1", "searchable_id", r1));
+        eq("dotted display_name leaf",
+                base.search("parity.search_link",
+                        List.of(leaf("searchable_id.display_name", "=", "Alpha"))),
+                List.of(link));
+
+        eq("sort by custom display_name asc",
+                base.search("parity.display", Query.of().order("display_name asc")),
+                List.of(d1, d3, d2));
+        eq("sort by custom display_name desc",
+                base.search("parity.display", Query.of().order("display_name desc")),
+                List.of(d2, d3, d1));
+        List<Map<String, Object>> displayGroups = base.readGroup("parity.display",
+                Query.of(), List.of("display_name"), List.of());
+        eq("group by custom display_name", displayGroups.size(), 3);
+        eq(groupRow(displayGroups, "display_name", "A-1:Alpha").get("__count"), 1);
+
+        eq("sort by default display_name",
+                base.search("parity.searchable", Query.of().order("display_name asc")),
+                List.of(r1, r2, r3));
+        List<Map<String, Object>> defaultGroups = base.readGroup("parity.searchable",
+                Query.of(), List.of("display_name"), List.of("amount:sum"));
+        eq("group by default display_name", defaultGroups.size(), 3);
+        eq(groupRow(defaultGroups, "display_name", "Beta").get("__count"), 1);
+        assertGroupDomainsReplay(base, "parity.searchable", defaultGroups);
+
+        Map<String, Object> fg = ModelIntrospector.fieldsGet(mgr.current(), "parity.display");
+        Map<String, Object> displayMeta = asMeta(fg.get("display_name"));
+        eq(displayMeta.get("type"), "char");
+        eq(displayMeta.get("store"), false);
+        eq(displayMeta.get("compute"), true);
+        eq(displayMeta.get("compute_method"), "_compute_display_name");
+        eq(displayMeta.get("search_method"), "_search_display_name");
+        eq(displayMeta.get("searchable"), true);
+        eq(displayMeta.get("sortable"), true);
+        eq(displayMeta.get("groupable"), true);
+        eq(displayMeta.get("readonly"), true);
+        eq(displayMeta.get("copy"), false);
+        isTrue(ModelIntrospector.fieldsGet(mgr.current(), "parity.noname").containsKey("display_name"));
+        Map<String, Object> envFields = base.fieldsGet("parity.display", List.of("display_name"));
+        eq(envFields.keySet(), Set.of("display_name"));
+        Map<String, Object> schemaFields = asMeta(
+                ModelApiSchema.schema(mgr.current(), "parity.display").get("fields"));
+        eq(asMeta(schemaFields.get("display_name")).get("compute_method"), "_compute_display_name");
+        isTrue(Json.stringify(ModelIntrospector.models(mgr)).contains("\"display_name\""));
+        Object rpcFields = rpc(1, "parity.display", "fields_get",
+                List.of(List.of("display_name")), Map.of());
+        isTrue(((Map<?, ?>) rpcFields).containsKey("display_name"));
+
+        List<Object> memOut = new ArrayList<>();
+        memOut.add(base.read("parity.display", d1, "display_name"));
+        memOut.add(base.search("parity.display", Query.of().order("display_name asc")));
+        memOut.add(base.search("parity.display", List.of(leaf("display_name", "ilike", "A-"))));
+        memOut.add(base.readGroup("parity.display", Query.of(), List.of("display_name"), List.of()));
+        List<String> memNames = new ArrayList<>();
+        for (Map<String, Object> row : base.nameSearch("parity.display", "A-1", List.of(), 10, "ilike"))
+            memNames.add(String.valueOf(row.get("name")));
+        memOut.add(memNames);
+        List<Object> jdbcOut = new ArrayList<>();
+        withJdbc("parity-display", jdbc -> {
+            int jd1 = jdbc.create("parity.display", map("name", "Alpha", "code", "A-1"));
+            int jd2 = jdbc.create("parity.display", map("name", "Beta", "code", "B-2"));
+            int jd3 = jdbc.create("parity.display", map("name", "Gamma", "code", "A-9"));
+            eq("deterministic display ids", List.of(jd1, jd2, jd3), List.of(d1, d2, d3));
+            jdbcOut.add(jdbc.read("parity.display", jd1, "display_name"));
+            jdbcOut.add(jdbc.search("parity.display", Query.of().order("display_name asc")));
+            jdbcOut.add(jdbc.search("parity.display", List.of(leaf("display_name", "ilike", "A-"))));
+            jdbcOut.add(jdbc.readGroup("parity.display", Query.of(), List.of("display_name"), List.of()));
+            List<String> jdbcNames = new ArrayList<>();
+            for (Map<String, Object> row : jdbc.nameSearch("parity.display", "A-1", List.of(), 10, "ilike"))
+                jdbcNames.add(String.valueOf(row.get("name")));
+            jdbcOut.add(jdbcNames);
+        });
+        eq("memory and jdbc agree on display_name", jdbcOut, memOut);
+
+        List<Object> created = base.of(ParityDisplay.class).nameCreate("Delta");
+        eq("name_create returns custom display_name", created.get(1), ":Delta");
+        eq("name_create stored record", base.read("parity.display",
+                ((Number) created.get(0)).intValue(), "display_name"), ":Delta");
+
+        assertCompileFails(StaticDisplayComputeModel.class,
+                "display name compute method must be a public instance method");
+        assertCompileFails(BadDisplayComputeReturnModel.class,
+                "display name compute method must take no parameters and return a String");
+        assertCompileFails(InstanceDisplaySearchModel.class,
+                "display name search method must be a public static method");
+        assertCompileFails(ArityDisplaySearchModel.class,
+                "display name search method must take (Env, String, Object)");
+        assertCompileFails(ReturnDisplaySearchModel.class,
+                "display name search method must return a List");
+    }
+
     private static List<Integer> seedField007(Env env) throws Exception {
         List<Integer> ids = new ArrayList<>();
         ids.add(env.create("parity.searchable", map("name", "Alpha", "amount", 10,
@@ -3607,6 +3767,42 @@ public class DeveloperModelApiParityBddTest {
         public static final String _name = "parity.bad_search_return";
         public static final Field<String> x = fields.Char().searchMethod("_search_x");
         public static String _search_x(Env env, String operator, Object value) {
+            return "not-a-list";
+        }
+    }
+
+    public static class StaticDisplayComputeModel extends Record<StaticDisplayComputeModel> {
+        public static final String _name = "parity.bad_display_static";
+        public static final Field<String> name = fields.Char();
+        public static String _compute_display_name() { return "x"; }
+    }
+
+    public static class BadDisplayComputeReturnModel extends Record<BadDisplayComputeReturnModel> {
+        public static final String _name = "parity.bad_display_return";
+        public static final Field<String> name = fields.Char();
+        public Integer _compute_display_name() { return 1; }
+    }
+
+    public static class InstanceDisplaySearchModel extends Record<InstanceDisplaySearchModel> {
+        public static final String _name = "parity.bad_display_search_instance";
+        public static final Field<String> name = fields.Char();
+        public List<Object> _search_display_name(Env env, String operator, Object value) {
+            return List.of();
+        }
+    }
+
+    public static class ArityDisplaySearchModel extends Record<ArityDisplaySearchModel> {
+        public static final String _name = "parity.bad_display_search_arity";
+        public static final Field<String> name = fields.Char();
+        public static List<Object> _search_display_name(Env env, String operator) {
+            return List.of();
+        }
+    }
+
+    public static class ReturnDisplaySearchModel extends Record<ReturnDisplaySearchModel> {
+        public static final String _name = "parity.bad_display_search_return";
+        public static final Field<String> name = fields.Char();
+        public static String _search_display_name(Env env, String operator, Object value) {
             return "not-a-list";
         }
     }

@@ -504,13 +504,10 @@ public final class MethodDispatcher {
     }
 
     private static String displayName(Env env, String model, int id) {
-        Model m = env.reg.model(model);
-        if (m != null && m.recName != null && m.fields.containsKey(m.recName)) {
-            try {
-                Object value = env.read(model, id, m.recName);
-                if (value != null && !String.valueOf(value).isEmpty()) return String.valueOf(value);
-            } catch (Exception restricted) { /* fall through to the model,id fallback */ }
-        }
+        try {
+            Object value = env.read(model, id, "display_name");
+            if (value != null) return String.valueOf(value);
+        } catch (RuntimeException restricted) { /* fall through to the model,id fallback */ }
         return model + "," + id;
     }
 

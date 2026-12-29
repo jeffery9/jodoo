@@ -395,6 +395,14 @@ public abstract class Record<T extends Record<T>> implements Iterable<T> {
         return CrudMethods.rowsOf("read", over);
     }
 
+    /** Automatic Odoo 20 display name of the singleton record through the read chain. */
+    public final String displayName() throws Exception {
+        requireSingletonValue("display_name");
+        List<Map<String, Object>> rows = read("display_name");
+        Object raw = rows.isEmpty() ? null : rows.get(0).get("display_name");
+        return raw == null ? null : String.valueOf(raw);
+    }
+
     /** Displays record names through the CRUD name_get chain. */
     public final List<Map<String, Object>> nameGet() throws Exception {
         Env env = requireBound();

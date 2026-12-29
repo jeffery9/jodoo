@@ -198,6 +198,7 @@ public final class ModelClassCompiler {
                 if (isBase) validateCrudSignature(name, method, cls);
                 declaredMethods.put(name, method);
                 validateDeclaredSearchMethods(cls, fields, javaName, name, method);
+                validateDisplayNameMethod(cls, javaName, method);
                 if (onchangeAnn != null)
                     onchangeMethods.put(name, compileOnchangeFields(cls, name, onchangeAnn.value()));
                 if (dependsAnn != null)
@@ -554,6 +555,37 @@ public final class ModelClassCompiler {
             if (field.searchMethod == null) continue;
             if (!field.searchMethod.equals(javaName) && !field.searchMethod.equals(canonical)) continue;
             validateSearchMethodSignature(cls, field.searchMethod, method);
+        }
+    }
+
+    private static void validateDisplayNameMethod(Class<? extends Record<?>> cls, String javaName,
+                                                  java.lang.reflect.Method method) {
+        if ("_compute_display_name".equals(javaName)) {
+            if (Modifier.isStatic(method.getModifiers()))
+                throw new IllegalArgumentException(
+                        "display name compute method must be a public instance method: "
+                                + "_compute_display_name on " + cls.getName());
+            if (method.getParameterCount() != 0 || method.getReturnType() != String.class)
+                throw new IllegalArgumentException(
+                        "display name compute method must take no parameters and return a String: "
+                                + "_compute_display_name on " + cls.getName());
+        }
+        if ("_search_display_name".equals(javaName)) {
+            if (!Modifier.isStatic(method.getModifiers()))
+                throw new IllegalArgumentException(
+                        "display name search method must be a public static method: "
+                                + "_search_display_name on " + cls.getName());
+            if (method.getParameterCount() != 3
+                    || method.getParameterTypes()[0] != jodoo.core.orm.Env.class
+                    || method.getParameterTypes()[1] != String.class
+                    || method.getParameterTypes()[2] != Object.class)
+                throw new IllegalArgumentException(
+                        "display name search method must take (Env, String, Object): "
+                                + "_search_display_name on " + cls.getName());
+            if (!List.class.isAssignableFrom(method.getReturnType()))
+                throw new IllegalArgumentException(
+                        "display name search method must return a List: "
+                                + "_search_display_name on " + cls.getName());
         }
     }
 
