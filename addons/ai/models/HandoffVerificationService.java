@@ -882,6 +882,22 @@ public final class HandoffVerificationService {
             if (identityId <= 0 && row != null) identityId = intOf(row.get("target_identity_id"));
             HandoffIdentityService.appendAudit(env, identityId, eventType, outcome, actorUid,
                     operatorUid, channel, reason, data, now);
+            if ("verification.verified".equals(eventType)
+                    || "verification.rejected".equals(eventType)
+                    || "verification.mismatch".equals(eventType)) {
+                boolean verified = "verification.verified".equals(eventType);
+                int pageOperator = operatorUid > 0 ? operatorUid
+                        : (row == null ? 0 : intOf(row.get("operator_user_id")));
+                int pageIdentity = identityId > 0 ? identityId
+                        : (row == null ? 0 : intOf(row.get("target_identity_id")));
+                Map<String, Object> pageExtra = new LinkedHashMap<>();
+                int challengeId = row == null ? 0 : intOf(row.get("id"));
+                if (challengeId > 0) pageExtra.put("challenge_id", challengeId);
+                if (data.get("verification_method") != null)
+                    pageExtra.put("verification_method", data.get("verification_method"));
+                HandoffPageService.auditIdentityOutcome(env, pageIdentity, pageOperator, verified,
+                        channel, actorUid, verified ? null : reason, pageExtra, now);
+            }
         } catch (Exception ignored) {
             // Audit failures must not mask the verification decision.
         }

@@ -31,6 +31,32 @@ public final class HandoffPageSessionService {
         public CsrfException() { super("request verification failed"); }
     }
 
+    /**
+     * Carries the non-secret identity rejection reason out of a rolled-back
+     * transaction so the caller can audit it after the rollback.
+     */
+    static final class IdentityRejectedException extends IllegalArgumentException {
+        private final String reason;
+
+        IdentityRejectedException(String reason) {
+            super("handoff page is not available");
+            this.reason = reason;
+        }
+
+        String reason() {
+            return reason;
+        }
+    }
+
+    private static void recordDenied(Env env, int pageId, String operation, String reason,
+                                     Exception e, Instant ts) {
+        Env root = env.sudo();
+        HandoffPageService.denied(root, pageId, env.uid, operation, reason, ts);
+        if (e instanceof IdentityRejectedException rejected)
+            HandoffPageService.auditIdentityRejection(root, pageId, env.uid, operation, null,
+                    rejected.reason(), ts);
+    }
+
     private HandoffPageSessionService() {}
 
     /** Issues a short-lived single-use exchange code bound to a verified external identity. */
@@ -40,12 +66,12 @@ public final class HandoffPageSessionService {
         try {
             return env.inTransaction(() -> {
                 Env root = env.sudo();
-                Map<String, Object> page = publishedPage(root, pageId);
+                Map<String, Object> page = publishedPage(root, pageId, env.uid,
+                        "exchange.issue", ts);
                 return createExchange(root, env.uid, pageId, page, channel, identityId, ts);
             });
         } catch (Exception e) {
-            HandoffPageService.denied(env.sudo(), pageId, env.uid, "exchange.issue",
-                    "exchange issuance denied", ts);
+            recordDenied(env, pageId, "exchange.issue", "exchange issuance denied", e, ts);
             throw generic();
         }
     }
@@ -59,7 +85,8 @@ public final class HandoffPageSessionService {
             grant = env.inTransaction(() -> {
                 Env root = env.sudo();
                 root.lockRows(AiHandoffDefs.PAGE, List.of(pageId));
-                Map<String, Object> page = publishedPage(root, pageId);
+                Map<String, Object> page = publishedPage(root, pageId, env.uid,
+                        "exchange.redeem", ts);
                 if (code == null || code.isBlank()) throw generic();
                 String hash = HandoffSecrets.hash(code);
                 List<Integer> ids = root.search(AiHandoffDefs.EXCHANGE,
@@ -84,7 +111,7 @@ public final class HandoffPageSessionService {
                 }
                 int identityId = HandoffPageService.intOf(exchange.get("operator_identity_id"));
                 String channel = HandoffPageService.str(exchange.get("channel"));
-                validateIdentity(root, page, channel, identityId);
+                validateIdentity(root, pageId, page, channel, identityId, env.uid, ts);
                 root.write(AiHandoffDefs.EXCHANGE, List.of(exchangeId),
                         Map.of("state", "consumed", "consumed_at", ts.toString()));
                 SessionGrant created = createSessionRow(root, pageId, page, channel, identityId,
@@ -100,8 +127,7 @@ public final class HandoffPageSessionService {
                 return created;
             });
         } catch (Exception e) {
-            HandoffPageService.denied(env.sudo(), pageId, env.uid, "exchange.redeem",
-                    "exchange redemption denied", ts);
+            recordDenied(env, pageId, "exchange.redeem", "exchange redemption denied", e, ts);
             throw generic();
         }
         if (grant == null) {
@@ -119,7 +145,8 @@ public final class HandoffPageSessionService {
         try {
             return env.inTransaction(() -> {
                 Env root = env.sudo();
-                Map<String, Object> page = publishedPage(root, pageId);
+                Map<String, Object> page = publishedPage(root, pageId, env.uid,
+                        "session.create", ts);
                 if (HandoffPageService.intOf(page.get("operator_identity_id")) > 0)
                     throw generic();
                 SessionGrant grant = createSessionRow(root, pageId, page, "web", 0, ts, 0);
@@ -130,8 +157,7 @@ public final class HandoffPageSessionService {
                 return grant;
             });
         } catch (Exception e) {
-            HandoffPageService.denied(env.sudo(), pageId, env.uid, "session.create",
-                    "session creation denied", ts);
+            recordDenied(env, pageId, "session.create", "session creation denied", e, ts);
             throw generic();
         }
     }
@@ -143,8 +169,9 @@ public final class HandoffPageSessionService {
         try {
             return env.inTransaction(() -> {
                 Env root = env.sudo();
-                Map<String, Object> page = publishedPage(root, pageId);
-                validateIdentity(root, page, channel, identityId);
+                Map<String, Object> page = publishedPage(root, pageId, env.uid,
+                        "session.create", ts);
+                validateIdentity(root, pageId, page, channel, identityId, env.uid, ts);
                 SessionGrant grant = createSessionRow(root, pageId, page, channel, identityId,
                         ts, 0);
                 HandoffPageService.appendAudit(root, pageId,
@@ -154,8 +181,7 @@ public final class HandoffPageSessionService {
                 return grant;
             });
         } catch (Exception e) {
-            HandoffPageService.denied(env.sudo(), pageId, env.uid, "session.create",
-                    "session creation denied", ts);
+            recordDenied(env, pageId, "session.create", "session creation denied", e, ts);
             throw generic();
         }
     }
@@ -182,9 +208,13 @@ public final class HandoffPageSessionService {
                 } else if (!"published".equals(state) && !"completed".equals(state)) {
                     throw generic();
                 }
-                HandoffPageService.validateOperator(root, HandoffPageService.intOf(
-                        page.get("operator_user_id")), HandoffPageService.intOf(
-                        page.get("operator_identity_id")));
+                try {
+                    HandoffPageService.validateOperator(root, HandoffPageService.intOf(
+                            page.get("operator_user_id")), HandoffPageService.intOf(
+                            page.get("operator_identity_id")));
+                } catch (IllegalArgumentException e) {
+                    throw new IdentityRejectedException(e.getMessage());
+                }
                 if (sessionToken == null || sessionToken.isBlank()) throw generic();
                 List<Integer> ids = root.search(AiHandoffDefs.SESSION,
                         List.of(List.of("session_hash", "=", HandoffSecrets.hash(sessionToken)),
@@ -215,7 +245,8 @@ public final class HandoffPageSessionService {
                         session.get("operator_identity_id")) != identityId)
                     throw generic();
                 String channel = HandoffPageService.str(session.get("channel"));
-                if (identityId > 0) validateIdentity(root, page, channel, identityId);
+                if (identityId > 0)
+                    validateIdentity(root, pageId, page, channel, identityId, env.uid, ts);
                 if (stateChanging) {
                     if (csrfToken == null || csrfToken.isBlank()
                             || !HandoffSecrets.matches(csrfToken,
@@ -251,8 +282,7 @@ public final class HandoffPageSessionService {
                     "request verification failed", ts);
             throw e;
         } catch (Exception e) {
-            HandoffPageService.denied(env.sudo(), pageId, env.uid, "session.validate",
-                    "session validation denied", ts);
+            recordDenied(env, pageId, "session.validate", "session validation denied", e, ts);
             throw generic();
         }
         if (out == null) {
@@ -274,7 +304,8 @@ public final class HandoffPageSessionService {
         try {
             return env.inTransaction(() -> {
                 Env root = env.sudo();
-                Map<String, Object> page = publishedPage(root, pageId);
+                Map<String, Object> page = publishedPage(root, pageId, env.uid,
+                        "session.rotate", ts);
                 List<Integer> ids = root.search(AiHandoffDefs.SESSION,
                         List.of(List.of("session_hash", "=", HandoffSecrets.hash(sessionToken)),
                                 List.of("page_id", "=", pageId)));
@@ -298,8 +329,7 @@ public final class HandoffPageSessionService {
                 return grant;
             });
         } catch (Exception e) {
-            HandoffPageService.denied(env.sudo(), pageId, env.uid, "session.rotate",
-                    "session rotation denied", ts);
+            recordDenied(env, pageId, "session.rotate", "session rotation denied", e, ts);
             throw generic();
         }
     }
@@ -380,12 +410,17 @@ public final class HandoffPageSessionService {
         }
     }
 
-    private static Map<String, Object> publishedPage(Env root, int pageId) {
+    private static Map<String, Object> publishedPage(Env root, int pageId, int actorUid,
+                                                     String operation, Instant now) {
         Map<String, Object> page = HandoffPageService.loadPage(root, pageId);
         if (!"published".equals(HandoffPageService.str(page.get("state")))) throw generic();
-        HandoffPageService.validateOperator(root, HandoffPageService.intOf(
-                page.get("operator_user_id")), HandoffPageService.intOf(
-                page.get("operator_identity_id")));
+        try {
+            HandoffPageService.validateOperator(root, HandoffPageService.intOf(
+                    page.get("operator_user_id")), HandoffPageService.intOf(
+                    page.get("operator_identity_id")));
+        } catch (IllegalArgumentException e) {
+            throw new IdentityRejectedException(e.getMessage());
+        }
         return page;
     }
 
@@ -394,7 +429,7 @@ public final class HandoffPageSessionService {
                                  int identityId, Instant now) throws Exception {
         String ch = channel == null || channel.isBlank() ? null : channel.trim();
         if (ch == null) throw generic();
-        validateIdentity(root, page, ch, identityId);
+        validateIdentity(root, pageId, page, ch, identityId, actorUid, now);
         Instant expiry = pageExpiry(page);
         if (expiry != null && !expiry.isAfter(now)) throw generic();
         Instant max = now.plus(MAX_EXCHANGE_TTL);
@@ -446,25 +481,41 @@ public final class HandoffPageSessionService {
                 expires, idle);
     }
 
-    static void validateIdentity(Env root, Map<String, Object> page, String channel,
-                                 int identityId) {
-        if (channel == null || channel.isBlank() || identityId <= 0) throw generic();
+    static void validateIdentity(Env root, int pageId, Map<String, Object> page, String channel,
+                                 int identityId, int actorUid, Instant now) {
+        if (channel == null || channel.isBlank() || identityId <= 0)
+            throw identityRejected(root, pageId, channel, identityId, actorUid, now,
+                    "bound external identity is unavailable");
         if (HandoffPageService.intOf(page.get("operator_identity_id")) != identityId)
-            throw generic();
+            throw identityRejected(root, pageId, channel, identityId, actorUid, now,
+                    "bound external identity does not match the page");
         if (root.reg.model(AiHandoffDefs.EXTERNAL_IDENTITY) == null
                 || !root.recordExists(AiHandoffDefs.EXTERNAL_IDENTITY, identityId))
-            throw generic();
+            throw identityRejected(root, pageId, channel, identityId, actorUid, now,
+                    "bound external identity is missing or unverified");
         Map<String, Object> identity = root.read(AiHandoffDefs.EXTERNAL_IDENTITY,
                 List.of(identityId), List.of("channel", "active", "verified_at",
                         "operator_user_id")).get(0);
         if (!channel.equals(HandoffPageService.str(identity.get("channel"))))
-            throw generic();
-        if (Boolean.FALSE.equals(identity.get("active"))) throw generic();
+            throw identityRejected(root, pageId, channel, identityId, actorUid, now,
+                    "bound external identity does not match the channel");
+        if (Boolean.FALSE.equals(identity.get("active")))
+            throw identityRejected(root, pageId, channel, identityId, actorUid, now,
+                    "bound external identity is inactive or revoked");
         Object verified = identity.get("verified_at");
-        if (verified == null || String.valueOf(verified).isBlank()) throw generic();
+        if (verified == null || String.valueOf(verified).isBlank())
+            throw identityRejected(root, pageId, channel, identityId, actorUid, now,
+                    "bound external identity is not verified");
         if (HandoffPageService.intOf(identity.get("operator_user_id"))
                 != HandoffPageService.intOf(page.get("operator_user_id")))
-            throw generic();
+            throw identityRejected(root, pageId, channel, identityId, actorUid, now,
+                    "bound external identity does not map to the bound operator");
+    }
+
+    private static IllegalArgumentException identityRejected(Env root, int pageId, String channel,
+                                                             int identityId, int actorUid,
+                                                             Instant now, String reason) {
+        return new IdentityRejectedException(reason);
     }
 
     private static Instant pageExpiry(Map<String, Object> page) {

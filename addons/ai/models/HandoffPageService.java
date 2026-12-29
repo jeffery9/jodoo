@@ -150,6 +150,15 @@ public final class HandoffPageService {
                 input.operatorUserId(), null, null, null,
                 auditExtra(vals, Map.of("checkpoint_kind", checkpoint,
                         "content_hash", doc.hash())), ts);
+        if (input.operatorIdentityId() > 0) {
+            Map<String, Object> identity = env.sudo().read(AiHandoffDefs.EXTERNAL_IDENTITY,
+                    List.of(input.operatorIdentityId()),
+                    List.of("channel", "verification_method")).get(0);
+            Map<String, Object> identityExtra = new LinkedHashMap<>();
+            identityExtra.put("verification_method", identity.get("verification_method"));
+            auditIdentityVerified(env, pageId, env.uid, "create",
+                    str(identity.get("channel")), identityExtra, ts);
+        }
         return pageId;
     }
 
@@ -783,6 +792,90 @@ public final class HandoffPageService {
      * carries only safe metadata; callers never pass tokens, session secrets,
      * bearer tokens, exchange codes or protected field values.
      */
+    /** Records an identity verification event on a page audit trail without secrets. */
+    static void auditIdentityVerified(Env env, int pageId, int actorUid, String operation,
+                                      String channel, Map<String, Object> extra, Instant now) {
+        appendIdentityAudit(env, pageId, true, actorUid, operation, channel, null, extra, now);
+    }
+
+    /** Records an identity rejection event on a page audit trail without secrets. */
+    static void auditIdentityRejection(Env env, int pageId, int actorUid, String operation,
+                                       String channel, String reason, Instant now) {
+        appendIdentityAudit(env, pageId, false, actorUid, operation, channel, reason, null, now);
+    }
+
+    /**
+     * Fans an identity verification or rejection outcome out to every page
+     * bound to the affected external identity, or to the operator when no
+     * identity is known.
+     */
+    static void auditIdentityOutcome(Env env, int identityId, int operatorUid, boolean verified,
+                                     String channel, int actorUid, String reason,
+                                     Map<String, Object> extra, Instant now) {
+        try {
+            Env root = env == null ? null : env.sudo();
+            if (root == null || root.reg.model(AiHandoffDefs.PAGE) == null
+                    || root.reg.model(AiHandoffDefs.AUDIT) == null) return;
+            List<Integer> pages;
+            if (identityId > 0)
+                pages = root.search(AiHandoffDefs.PAGE,
+                        List.of(List.of("operator_identity_id", "=", identityId)));
+            else if (operatorUid > 0)
+                pages = root.search(AiHandoffDefs.PAGE,
+                        List.of(List.of("operator_user_id", "=", operatorUid)));
+            else return;
+            for (int pageId : pages) {
+                if (verified)
+                    appendIdentityAudit(env, pageId, true, actorUid, null, channel, null,
+                            extra, now);
+                else
+                    appendIdentityAudit(env, pageId, false, actorUid, null, channel, reason,
+                            extra, now);
+            }
+        } catch (Exception ignored) {
+            // Identity audit must not mask the verification decision.
+        }
+    }
+
+    private static void appendIdentityAudit(Env env, int pageId, boolean verified, int actorUid,
+                                            String operation, String channel, String reason,
+                                            Map<String, Object> extra, Instant now) {
+        try {
+            Env root = env == null ? null : env.sudo();
+            if (root == null || pageId <= 0 || root.reg.model(AiHandoffDefs.PAGE) == null
+                    || root.reg.model(AiHandoffDefs.AUDIT) == null
+                    || !root.recordExists(AiHandoffDefs.PAGE, pageId)) return;
+            Map<String, Object> page = loadPage(root, pageId);
+            int identityId = intOf(page.get("operator_identity_id"));
+            if (identityId <= 0) return;
+            String ch = channel;
+            if ((ch == null || ch.isBlank())
+                    && root.reg.model(AiHandoffDefs.EXTERNAL_IDENTITY) != null
+                    && root.recordExists(AiHandoffDefs.EXTERNAL_IDENTITY, identityId)) {
+                ch = str(root.read(AiHandoffDefs.EXTERNAL_IDENTITY, List.of(identityId),
+                        List.of("channel")).get(0).get("channel"));
+            }
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("identity_id", identityId);
+            if (operation != null) data.put("operation", operation);
+            if (extra != null)
+                for (Map.Entry<String, Object> entry : extra.entrySet())
+                    if (entry.getKey() != null && entry.getValue() != null
+                            && !"identity_id".equals(entry.getKey()))
+                        data.put(entry.getKey(), entry.getValue());
+            String eventType = verified ? "identity.verified" : "identity.rejected";
+            String outcome = verified ? "success" : "denied";
+            appendAudit(root, pageId, intOf(page.get("version")), eventType, outcome, actorUid,
+                    intOf(page.get("operator_user_id")), ch, null,
+                    verified || reason == null ? null
+                            : HandoffPageRuntime.safeDetail(reason,
+                                    "identity verification denied"),
+                    data, now);
+        } catch (Exception ignored) {
+            // Identity audit must not mask the original decision.
+        }
+    }
+
     public static int appendAudit(Env env, int pageId, int pageVersion, String eventType,
                                   String outcome, int actorUid, int operatorUid,
                                   String channel, String deliveryMode, String reason,

@@ -130,6 +130,10 @@ public final class HandoffIdentityService {
             extra.put("operator_principal", uid);
             appendAudit(root, identityId, "identity.matched", "success", env.uid, uid,
                     channel, null, extra, ts);
+            Map<String, Object> pageExtra = new LinkedHashMap<>();
+            pageExtra.put("verification_method", method);
+            HandoffPageService.auditIdentityOutcome(root, identityId, uid, true, channel,
+                    env.uid, null, pageExtra, ts);
             return resolved(identityId, uid, channel, tenant, subject,
                     displayName != null ? displayName : str(row.get("display_name")), method,
                     false, 0);
@@ -188,6 +192,10 @@ public final class HandoffIdentityService {
         extra.put("principal_created", createdPrincipal);
         appendAudit(root, identityId, "identity.provisioned", "success", env.uid, uid,
                 channel, null, extra, ts);
+        Map<String, Object> pageExtra = new LinkedHashMap<>();
+        pageExtra.put("verification_method", method);
+        HandoffPageService.auditIdentityOutcome(root, identityId, uid, true, channel,
+                env.uid, null, pageExtra, ts);
         return resolved(identityId, uid, channel, tenant, subject,
                 displayName == null ? subject : displayName, method, true, profileId);
     }
@@ -335,6 +343,9 @@ public final class HandoffIdentityService {
         try {
             appendAudit(env, identityId, "identity.rejected", "denied", actorUid, 0,
                     channel, reason, Map.of(), now);
+            if (identityId > 0)
+                HandoffPageService.auditIdentityOutcome(env, identityId, 0, false, channel,
+                        actorUid, reason, Map.of(), now);
         } catch (Exception ignored) {
             // Rejection auditing must never mask the original failure.
         }

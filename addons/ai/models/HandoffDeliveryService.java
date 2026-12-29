@@ -210,8 +210,12 @@ public final class HandoffDeliveryService {
         HandoffChannels.requireCapability(channelSpec, "recipient_resolution");
         HandoffChannels.requireCapability(channelSpec, "delivery");
         HandoffChannels.requireModes(channelSpec, effectiveModes);
-        if (identityId > 0) HandoffPageSessionService.validateIdentity(root, page, channel,
-                identityId);
+        if (identityId > 0) {
+            HandoffPageSessionService.validateIdentity(root, pageId, page, channel, identityId,
+                    env.uid, ts);
+            HandoffPageService.auditIdentityVerified(root, pageId, env.uid, "deliver", channel,
+                    Map.of(), ts);
+        }
         Instant pageExpiry = HandoffPageSessionService.parseInstant(
                 HandoffPageService.str(page.get("expires_at")));
         if (pageExpiry != null && !pageExpiry.isAfter(ts))
@@ -343,8 +347,8 @@ public final class HandoffDeliveryService {
                 if (channelSpec == null) throw denied("channel is not registered");
                 HandoffChannels.requireCapability(channelSpec, "delivery_redemption");
                 if (identityId > 0)
-                    HandoffPageSessionService.validateIdentity(root, page, deliveryChannel,
-                            identityId);
+                    HandoffPageSessionService.validateIdentity(root, pageId, page,
+                            deliveryChannel, identityId, env.uid, ts);
                 List<String> modes = parseModes(HandoffPageService.str(delivery.get("modes")));
                 String requested = mode == null ? null : mode.trim();
                 if (requested == null || !modes.contains(requested)
@@ -605,12 +609,16 @@ public final class HandoffDeliveryService {
                     HandoffPageService.intOf(page.get("version")), "access.denied", "denied",
                     actorUid, HandoffPageService.intOf(page.get("operator_user_id")), null,
                     null, reason, Map.of("operation", operation), now);
+            HandoffPageService.auditIdentityRejection(root, pageId, actorUid, operation, null,
+                    reason, now);
         } catch (Exception ignored) {
             // Denied auditing must not mask the original failure.
         }
     }
 
     private static String safeReason(Exception e) {
+        if (e instanceof HandoffPageSessionService.IdentityRejectedException rejected)
+            return rejected.reason();
         String msg = e.getMessage();
         if (msg == null || msg.isBlank()) return "delivery denied";
         return msg.length() > 200 ? msg.substring(0, 200) : msg;
