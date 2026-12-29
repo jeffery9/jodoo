@@ -13,13 +13,15 @@
 
     constructor(props, env) {
       super(props, env);
+      this._panelState = this.useState({ selection: 0, selectedIds: [] });
       this.cog = props.cog || new runtime.Cog(props, env);
       this.add(this.cog, "cog");
       if (props.searchView) this.add(props.searchView, "search");
-      // Select -> Act: refresh Edit and cog visibility as soon as the selection changes.
-      this.on("selection-change", () => {
-        this.render();
-        this.cog.render();
+      // Select -> Act: reactive selection state drives Edit and cog templates.
+      this.on("selection-change", (payload) => {
+        this._panelState.selectedIds = payload && Array.isArray(payload.ids)
+          ? payload.ids.map(Number) : [];
+        this._panelState.selection += 1;
       });
     }
 
@@ -38,6 +40,8 @@
     }
 
     selectedIds() {
+      if (this._panelState && this._panelState.selection > 0)
+        return (this._panelState.selectedIds || []).map(Number);
       return typeof this.props.getSelectedIds === "function"
         ? (this.props.getSelectedIds() || []).map(Number) : [];
     }

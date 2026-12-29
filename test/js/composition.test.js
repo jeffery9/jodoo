@@ -1771,3 +1771,48 @@ test("AppsGrid filters through useState and useComputed without manual render", 
   assert.match(h.byId("apps").querySelector(".o_app_card").textContent, /Inventory/);
   apps.unmount();
 });
+
+test("ControlPanel and Cog follow selection changes through reactive state", async () => {
+  const panelSource = fs.readFileSync(
+    path.join(__dirname, "../../addons/web/static/runtime/control-panel.js"), "utf8");
+  const cogSource = fs.readFileSync(
+    path.join(__dirname, "../../addons/web/static/runtime/cog.js"), "utf8");
+  assert.ok(panelSource.includes("this.useState("), "ControlPanel must adopt useState");
+  assert.equal(/this\.render\(\)/.test(panelSource), false,
+    "ControlPanel must not call render() manually on selection changes");
+  assert.equal(/this\.cog\.render\(\)/.test(panelSource), false,
+    "ControlPanel must not push renders into Cog manually");
+  assert.ok(cogSource.includes("this.useState("), "Cog must keep reactive state");
+
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const bus = new h.sdk.EventBus();
+  const env = { bus: bus };
+  const getSelectedIds = () => [];
+  const cog = new runtime.Cog({ model: "todo.task", getSelectedIds: getSelectedIds }, env);
+  const panel = new runtime.ControlPanel({
+    model: "todo.task", title: "Tasks", getSelectedIds: getSelectedIds, cog: cog
+  }, env);
+  panel.mount(h.byId("search-bar"));
+  const editButton = () => h.byId("search-bar").querySelector('[data-action="cp-edit"]');
+  const countBadge = () => h.byId("search-bar").querySelector(".o_cog_selection_count");
+  assert.equal(editButton().disabled, true);
+  assert.equal(countBadge(), null);
+
+  bus.emit("selection-change", { ids: [1, 2] });
+  await h.settle();
+  assert.equal(editButton().disabled, true, "multi-selection keeps Edit disabled");
+  assert.equal(countBadge() && countBadge().textContent, "2");
+
+  bus.emit("selection-change", { ids: [7] });
+  await h.settle();
+  assert.equal(editButton().disabled, false, "single selection enables Edit");
+  assert.equal(countBadge(), null, "single selection hides the cog count badge");
+
+  bus.emit("selection-change", { ids: [] });
+  await h.settle();
+  assert.equal(editButton().disabled, true);
+  assert.equal(countBadge(), null);
+
+  panel.unmount();
+});

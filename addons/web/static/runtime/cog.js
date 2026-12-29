@@ -31,7 +31,14 @@
         open: false,
         model: props && props.model ? String(props.model) : "",
         boundActions: props && Array.isArray(props.boundActions) ? props.boundActions : [],
-        boundReports: props && Array.isArray(props.boundReports) ? props.boundReports : []
+        boundReports: props && Array.isArray(props.boundReports) ? props.boundReports : [],
+        selection: 0,
+        selectedIds: []
+      });
+      this.on("selection-change", (payload) => {
+        this._cogState.selectedIds = payload && Array.isArray(payload.ids)
+          ? payload.ids.map(Number) : [];
+        this._cogState.selection += 1;
       });
     }
 
@@ -48,8 +55,10 @@
       const store = this.props.store;
       const search = this.props.search;
       const getIds = this.props.getSelectedIds;
-      const ids = typeof getIds === "function"
-        ? (getIds() || []).map(Number).filter((id) => Number.isSafeInteger(id)) : [];
+      const ids = this._cogState && this._cogState.selection > 0
+        ? (this._cogState.selectedIds || []).map(Number)
+        : (typeof getIds === "function"
+          ? (getIds() || []).map(Number).filter((id) => Number.isSafeInteger(id)) : []);
       const records = store && typeof store.get === "function"
         ? (store.get("records") || []) : [];
       const selected = records.filter((r) => r && ids.includes(Number(r.id)));
