@@ -291,6 +291,7 @@
    * and res_id), or recent messages across records when unscoped.
    */
   class MailChatter extends MailComponent {
+    static get template() { return "mail.Chatter"; }
     static get viewType() { return "mail-chatter"; }
 
     constructor(props, env) {
@@ -548,183 +549,106 @@
         });
     }
 
-    scheduleFormHtml() {
-      if (!this.target || !this.state.showSchedule) return "";
-      const options = (this.state.types || []).map((type) => {
-        const id = positiveId(type && type.id);
-        if (!id) return "";
-        const name = type && type.name != null && type.name !== ""
-          ? String(type.name) : "#" + id;
-        return '<option value="' + escapeHtml(String(id)) + '">'
-          + escapeHtml(name) + "</option>";
-      }).join("");
-      const currentUser = positiveId(this.jodoo && this.jodoo.session
-        && this.jodoo.session.uid);
-      return '<div class="o_mail_chatter_schedule">'
-        + "<h4>Schedule an activity</h4>"
-        + '<div class="o_mail_schedule_grid">'
-        + '<label>Activity type<select name="activity_type_id">'
-        + (options || '<option value="">No types</option>') + "</select></label>"
-        + '<label>Summary<input name="summary" type="text"/></label>'
-        + '<label>Deadline<input name="date_deadline" type="date"/></label>'
-        + '<label>User ID<input name="user_id" type="number" min="1"'
-        + (currentUser ? ' value="' + escapeHtml(String(currentUser)) + '"' : "")
-        + "/></label></div>"
-        + '<div class="o_mail_composer_actions">'
-        + '<button type="button" class="btn-primary" data-action="schedule"'
-        + (this.state.scheduling ? " disabled" : "") + ">"
-        + (this.state.scheduling ? "Scheduling..." : "Schedule") + "</button>"
-        + '<button type="button" data-action="cancel-schedule">Cancel</button></div>'
-        + (this.state.scheduleError
-          ? '<div class="o_mail_error" role="alert">'
-            + escapeHtml(this.state.scheduleError) + "</div>" : "")
-        + "</div>";
+    chatterClass() {
+      return "o_mail_chatter" + (this.embedded ? " o_mail_chatter_embedded" : "");
     }
 
-    messageHtml(message) {
-      const type = message && message.message_type != null
-        ? String(message.message_type) : "comment";
-      const kind = type === "notification" ? "notification"
-        : (type === "email" ? "email" : "comment");
-      const typeLabel = this.formatValue(MESSAGE, "message_type", type) || type;
-      const subject = message && message.subject != null && message.subject !== ""
-        ? String(message.subject) : "";
-      const body = message && message.body != null ? String(message.body) : "";
-      const bodyHtml = sanitizeHtml(body);
-      const author = this.formatValue(MESSAGE, "author_id", message && message.author_id);
-      let tracked = "";
-      if (message && message.tracked_field != null && message.tracked_field !== "") {
-        tracked = '<span class="o_mail_chatter_tracked">'
-          + escapeHtml(String(message.tracked_field)) + ": "
-          + escapeHtml(String(message.old_value == null ? "" : message.old_value))
-          + " \u2192 "
-          + escapeHtml(String(message.new_value == null ? "" : message.new_value))
-          + "</span>";
-      }
-      return '<article class="o_mail_chatter_message o_mail_chatter_' + kind + '">'
-        + '<header class="o_mail_chatter_message_head">'
-        + '<span class="o_mail_chatter_type">' + escapeHtml(typeLabel) + "</span>"
-        + (author ? '<span class="o_mail_chatter_author">' + escapeHtml(author) + "</span>" : "")
-        + "</header>"
-        + (subject ? '<strong class="o_mail_chatter_subject">' + escapeHtml(subject) + "</strong>" : "")
-        + (bodyHtml ? '<div class="o_mail_chatter_body">' + bodyHtml + "</div>" : "")
-        + tracked + "</article>";
+    chatterScope() {
+      const target = this.target;
+      return target ? target.model + " #" + target.id
+        : "Recent messages across records";
     }
 
-    messagesHtml() {
+    messageCount() {
+      return (this.state.messages || []).length;
+    }
+
+    messageMode() {
       const messages = this.state.messages || [];
-      if (this.state.loading && !messages.length)
-        return '<div class="o_mail_loading">Loading messages...</div>';
-      if (!messages.length)
-        return '<div class="o_mail_empty">No messages yet.</div>';
-      return '<div class="o_mail_chatter_messages o_mail_chatter_timeline">'
-        + messages.map((message) => this.messageHtml(message)).join("") + "</div>";
+      if (this.state.loading && !messages.length) return "loading";
+      return messages.length ? "list" : "empty";
     }
 
-    composerHtml() {
-      if (!this.target)
-        return '<div class="o_mail_hint">Open chatter from a record to post messages, '
-          + "manage followers and schedule activities.</div>";
-      return '<div class="o_mail_chatter_composer">'
-        + '<textarea data-action="chatter-body" rows="2" placeholder="Log a note..."></textarea>'
-        + '<div class="o_mail_composer_actions">'
-        + '<button type="button" class="btn-primary" data-action="post"'
-        + (this.state.posting ? " disabled" : "") + ">"
-        + (this.state.posting ? "Posting..." : "Post") + "</button></div>"
-        + (this.state.composerError
-          ? '<div class="o_mail_error" role="alert">'
-            + escapeHtml(this.state.composerError) + "</div>" : "")
-        + "</div>";
+    messageCards() {
+      return (this.state.messages || []).map((message) => {
+        const type = message && message.message_type != null
+          ? String(message.message_type) : "comment";
+        const kind = type === "notification" ? "notification"
+          : (type === "email" ? "email" : "comment");
+        const body = message && message.body != null ? String(message.body) : "";
+        const bodyHtml = sanitizeHtml(body);
+        const trackedField = message && message.tracked_field != null
+          && message.tracked_field !== "" ? String(message.tracked_field) : "";
+        return {
+          kind: kind,
+          typeLabel: this.formatValue(MESSAGE, "message_type", type) || type,
+          author: this.formatValue(MESSAGE, "author_id", message && message.author_id) || "",
+          subject: message && message.subject != null && message.subject !== ""
+            ? String(message.subject) : "",
+          bodyHtml: bodyHtml ? runtime.markSafe(bodyHtml) : null,
+          trackedLabel: trackedField ? trackedField + ": "
+            + String(message.old_value == null ? "" : message.old_value)
+            + " \u2192 "
+            + String(message.new_value == null ? "" : message.new_value) : ""
+        };
+      });
     }
 
-    followersHtml() {
-      if (!this.target) return "";
-      const followers = this.state.followers || [];
-      const partners = this.state.partners || [];
-      const options = partners.map((partner) => {
+    partnerOptions() {
+      return (this.state.partners || []).map((partner) => {
         const id = positiveId(partner && partner.id);
-        if (!id) return "";
+        if (!id) return null;
         const name = partner && partner.name != null && partner.name !== ""
           ? String(partner.name) : "#" + id;
-        return '<option value="' + escapeHtml(String(id)) + '">'
-          + escapeHtml(name) + "</option>";
-      }).join("");
-      const items = followers.map((follower) => {
-        const partnerId = positiveId(follower && follower.partner_id);
-        const name = this.formatValue(FOLLOWERS, "partner_id", follower && follower.partner_id)
-          || ("#" + partnerId);
-        return '<li class="o_mail_follower">'
-          + '<span class="o_mail_follower_name">' + escapeHtml(name) + "</span>"
-          + '<button type="button" data-action="unsubscribe" data-partner-id="'
-          + escapeHtml(String(partnerId)) + '">Unsubscribe</button></li>';
-      }).join("");
-      return '<section class="o_mail_chatter_section o_mail_chatter_followers">'
-        + "<h3>Followers</h3>"
-        + (items ? '<ul class="o_mail_follower_list">' + items + "</ul>"
-          : '<div class="o_mail_empty">No followers yet.</div>')
-        + '<div class="o_mail_follower_subscribe">'
-        + '<select data-action="follower-partner" aria-label="Partner">'
-        + (options || '<option value="">No partners</option>') + "</select>"
-        + '<button type="button" data-action="subscribe">Subscribe</button></div></section>';
+        return { id: String(id), name: name };
+      }).filter(Boolean);
     }
 
-    activitiesHtml() {
-      if (!this.target) return "";
-      const activities = this.state.activities || [];
-      const items = activities.map((activity) => {
+    followerCards() {
+      return (this.state.followers || []).map((follower) => {
+        const partnerId = positiveId(follower && follower.partner_id);
+        return {
+          name: this.formatValue(FOLLOWERS, "partner_id", follower && follower.partner_id)
+            || ("#" + partnerId),
+          partnerId: String(partnerId)
+        };
+      });
+    }
+
+    activityCards() {
+      return (this.state.activities || []).map((activity) => {
         const id = positiveId(activity && activity.id);
         const typeLabel = this.formatValue(ACTIVITY, "activity_type_id",
           activity && activity.activity_type_id);
         const summary = activity && activity.summary != null ? String(activity.summary) : "";
         const deadline = activity && activity.date_deadline != null
           ? String(activity.date_deadline) : "";
-        return '<li class="o_mail_chatter_activity">'
-          + '<span class="o_mail_chatter_activity_type">'
-          + escapeHtml(typeLabel || "Activity") + "</span>"
-          + '<span class="o_mail_chatter_activity_summary">'
-          + escapeHtml(summary || "(no summary)") + "</span>"
-          + (deadline ? '<span class="o_mail_chatter_activity_deadline">'
-            + escapeHtml(deadline) + "</span>" : "")
-          + '<div class="o_mail_chatter_activity_actions">'
-          + '<button type="button" data-action="activity-done" data-id="'
-          + escapeHtml(String(id)) + '">Done</button>'
-          + '<button type="button" data-action="activity-cancel" data-id="'
-          + escapeHtml(String(id)) + '">Cancel</button></div></li>';
-      }).join("");
-      return '<section class="o_mail_chatter_section o_mail_chatter_activities">'
-        + '<div class="o_mail_section_head"><h3>Planned activities</h3>'
-        + '<button type="button" data-action="toggle-schedule">'
-        + (this.state.showSchedule ? "Close" : "Schedule activity") + "</button></div>"
-        + (items ? '<ul class="o_mail_chatter_activity_list">' + items + "</ul>"
-          : '<div class="o_mail_empty">No planned activities.</div>')
-        + this.scheduleFormHtml()
-        + "</section>";
+        return {
+          id: String(id),
+          typeLabel: typeLabel || "Activity",
+          summary: summary || "(no summary)",
+          deadline: deadline
+        };
+      });
     }
 
-    html() {
-      const target = this.target;
-      const scope = target ? target.model + " #" + target.id
-        : "Recent messages across records";
-      return '<div class="o_mail_chatter'
-        + (this.embedded ? " o_mail_chatter_embedded" : "") + '">'
-        + '<header class="o_mail_chatter_header"><div><h2>Chatter</h2>'
-        + "<p>" + escapeHtml(scope) + "</p></div>"
-        + '<div class="o_mail_chatter_actions">'
-        + (target && !this.embedded
-          ? '<button type="button" data-action="open-target">Open record</button>' : "")
-        + '<button type="button" data-action="refresh">Refresh</button></div></header>'
-        + (this.state.error
-          ? '<div class="o_mail_error" role="alert">' + escapeHtml(this.state.error)
-            + "</div>" : "")
-        + '<div class="o_mail_chatter_layout">'
-        + '<section class="o_mail_chatter_stream" aria-label="Messages">'
-        + '<div class="o_mail_section_head"><h3>Messages</h3>'
-        + '<span class="o_mail_count">'
-        + escapeHtml(String((this.state.messages || []).length)) + " shown</span></div>"
-        + this.messagesHtml() + this.composerHtml() + "</section>"
-        + '<aside class="o_mail_chatter_side">'
-        + this.followersHtml() + this.activitiesHtml() + "</aside>"
-        + "</div></div>";
+    scheduleOptions() {
+      return (this.state.types || []).map((type) => {
+        const id = positiveId(type && type.id);
+        if (!id) return null;
+        const name = type && type.name != null && type.name !== ""
+          ? String(type.name) : "#" + id;
+        return { id: String(id), name: name };
+      }).filter(Boolean);
+    }
+
+    currentUserId() {
+      return positiveId(this.jodoo && this.jodoo.session
+        && this.jodoo.session.uid);
+    }
+
+    showScheduleForm() {
+      return Boolean(this.target && this.state.showSchedule);
     }
 
     onAction(action, event, target) {

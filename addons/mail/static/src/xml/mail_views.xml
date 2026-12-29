@@ -195,4 +195,139 @@
       <div t-if="state.composerError" class="o_mail_error" role="alert" t-esc="state.composerError"></div>
     </div>
   </t>
+
+  <t t-name="mail.Chatter">
+    <div t-att-class="chatterClass()">
+      <header class="o_mail_chatter_header">
+        <div>
+          <h2>Chatter</h2>
+          <p t-esc="chatterScope()"></p>
+        </div>
+        <div class="o_mail_chatter_actions">
+          <button t-if="target and not embedded" type="button" data-action="open-target">Open record</button>
+          <button type="button" data-action="refresh">Refresh</button>
+        </div>
+      </header>
+      <div t-if="state.error" class="o_mail_error" role="alert" t-esc="state.error"></div>
+      <div class="o_mail_chatter_layout">
+        <section class="o_mail_chatter_stream" aria-label="Messages">
+          <div class="o_mail_section_head">
+            <h3>Messages</h3>
+            <span class="o_mail_count"><t t-esc="messageCount()"></t> shown</span>
+          </div>
+          <t t-call="mail.ChatterMessages"></t>
+          <t t-call="mail.ChatterComposer"></t>
+        </section>
+        <aside class="o_mail_chatter_side">
+          <t t-call="mail.ChatterFollowers"></t>
+          <t t-call="mail.ChatterActivities"></t>
+        </aside>
+      </div>
+    </div>
+  </t>
+
+  <t t-name="mail.ChatterMessages">
+    <div t-if="messageMode() == 'loading'" class="o_mail_loading">Loading messages...</div>
+    <div t-elif="messageMode() == 'empty'" class="o_mail_empty">No messages yet.</div>
+    <div t-else="" class="o_mail_chatter_messages o_mail_chatter_timeline">
+      <t t-foreach="messageCards()" t-as="message">
+        <t t-call="mail.ChatterMessage">
+          <t t-set="message" t-value="message"/>
+        </t>
+      </t>
+    </div>
+  </t>
+
+  <t t-name="mail.ChatterMessage">
+    <article t-att-class="'o_mail_chatter_message o_mail_chatter_' + message.kind">
+      <header class="o_mail_chatter_message_head">
+        <span class="o_mail_chatter_type" t-esc="message.typeLabel"></span>
+        <span t-if="message.author" class="o_mail_chatter_author" t-esc="message.author"></span>
+      </header>
+      <strong t-if="message.subject" class="o_mail_chatter_subject" t-esc="message.subject"></strong>
+      <div t-if="message.bodyHtml" class="o_mail_chatter_body" t-out="message.bodyHtml"></div>
+      <span t-if="message.trackedLabel" class="o_mail_chatter_tracked" t-esc="message.trackedLabel"></span>
+    </article>
+  </t>
+
+  <t t-name="mail.ChatterComposer">
+    <div t-if="target" class="o_mail_chatter_composer">
+      <textarea data-action="chatter-body" rows="2" placeholder="Log a note..."></textarea>
+      <div class="o_mail_composer_actions">
+        <button type="button" class="btn-primary" data-action="post" t-att-disabled="'disabled' if state.posting else None" t-esc="'Posting...' if state.posting else 'Post'"></button>
+      </div>
+      <div t-if="state.composerError" class="o_mail_error" role="alert" t-esc="state.composerError"></div>
+    </div>
+    <div t-else="" class="o_mail_hint">Open chatter from a record to post messages, manage followers and schedule activities.</div>
+  </t>
+
+  <t t-name="mail.ChatterFollowers">
+    <section t-if="target" class="o_mail_chatter_section o_mail_chatter_followers">
+      <h3>Followers</h3>
+      <ul t-if="followerCards().length" class="o_mail_follower_list">
+        <t t-foreach="followerCards()" t-as="follower">
+          <li class="o_mail_follower">
+            <span class="o_mail_follower_name" t-esc="follower.name"></span>
+            <button type="button" data-action="unsubscribe" t-att-data-partner-id="follower.partnerId">Unsubscribe</button>
+          </li>
+        </t>
+      </ul>
+      <div t-else="" class="o_mail_empty">No followers yet.</div>
+      <div class="o_mail_follower_subscribe">
+        <select data-action="follower-partner" aria-label="Partner">
+          <t t-foreach="partnerOptions()" t-as="partner">
+            <option t-att-value="partner.id" t-esc="partner.name"></option>
+          </t>
+          <t t-if="partnerOptions().length == 0"><option value="">No partners</option></t>
+        </select>
+        <button type="button" data-action="subscribe">Subscribe</button>
+      </div>
+    </section>
+  </t>
+
+  <t t-name="mail.ChatterActivities">
+    <section t-if="target" class="o_mail_chatter_section o_mail_chatter_activities">
+      <div class="o_mail_section_head">
+        <h3>Planned activities</h3>
+        <button type="button" data-action="toggle-schedule" t-esc="'Close' if state.showSchedule else 'Schedule activity'"></button>
+      </div>
+      <ul t-if="activityCards().length" class="o_mail_chatter_activity_list">
+        <t t-foreach="activityCards()" t-as="activity">
+          <li class="o_mail_chatter_activity">
+            <span class="o_mail_chatter_activity_type" t-esc="activity.typeLabel"></span>
+            <span class="o_mail_chatter_activity_summary" t-esc="activity.summary"></span>
+            <span t-if="activity.deadline" class="o_mail_chatter_activity_deadline" t-esc="activity.deadline"></span>
+            <div class="o_mail_chatter_activity_actions">
+              <button type="button" data-action="activity-done" t-att-data-id="activity.id">Done</button>
+              <button type="button" data-action="activity-cancel" t-att-data-id="activity.id">Cancel</button>
+            </div>
+          </li>
+        </t>
+      </ul>
+      <div t-else="" class="o_mail_empty">No planned activities.</div>
+      <t t-if="showScheduleForm()" t-call="mail.ChatterScheduleForm"></t>
+    </section>
+  </t>
+
+  <t t-name="mail.ChatterScheduleForm">
+    <div class="o_mail_chatter_schedule">
+      <h4>Schedule an activity</h4>
+      <div class="o_mail_schedule_grid">
+        <label>Activity type<select name="activity_type_id">
+          <t t-foreach="scheduleOptions()" t-as="option">
+            <option t-att-value="option.id" t-esc="option.name"></option>
+          </t>
+          <t t-if="scheduleOptions().length == 0"><option value="">No types</option></t>
+        </select></label>
+        <label>Summary<input name="summary" type="text"/></label>
+        <label>Deadline<input name="date_deadline" type="date"/></label>
+        <label>User ID<input name="user_id" type="number" min="1" t-att-value="currentUserId() or None"/></label>
+      </div>
+      <div class="o_mail_composer_actions">
+        <button type="button" class="btn-primary" data-action="schedule" t-att-disabled="'disabled' if state.scheduling else None" t-esc="'Scheduling...' if state.scheduling else 'Schedule'"></button>
+        <button type="button" data-action="cancel-schedule">Cancel</button>
+      </div>
+      <div t-if="state.scheduleError" class="o_mail_error" role="alert" t-esc="state.scheduleError"></div>
+    </div>
+  </t>
 </templates>

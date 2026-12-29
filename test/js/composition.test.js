@@ -1502,7 +1502,7 @@ test("Component routes effect and event failures to onError", async () => {
   }
 });
 
-test("MailActivities and MailDiscuss render from QWeb templates without JS-built structural markup", () => {
+test("Mail activities, discuss and chatter render from QWeb templates without JS-built structural markup", () => {
   const source = fs.readFileSync(
     path.join(__dirname, "../../addons/mail/static/src/js/mail_components.js"), "utf8");
   const sections = [
@@ -1514,7 +1514,12 @@ test("MailActivities and MailDiscuss render from QWeb templates without JS-built
       "class MailActivityBoard extends runtime.KanbanView", "mail.Discuss",
       ["mail.Discuss", "mail.DiscussCreateForm", "mail.DiscussChannels",
         "mail.DiscussChannel", "mail.DiscussMessages", "mail.DiscussMessage",
-        "mail.DiscussComposer"]]
+        "mail.DiscussComposer"]],
+    ["MailChatter", "class MailChatter extends MailComponent",
+      "class MailActivities extends MailComponent", "mail.Chatter",
+      ["mail.Chatter", "mail.ChatterMessages", "mail.ChatterMessage",
+        "mail.ChatterComposer", "mail.ChatterFollowers", "mail.ChatterActivities",
+        "mail.ChatterScheduleForm"]]
   ];
   const xml = fs.readFileSync(
     path.join(__dirname, "../../addons/mail/static/src/xml/mail_views.xml"), "utf8");
