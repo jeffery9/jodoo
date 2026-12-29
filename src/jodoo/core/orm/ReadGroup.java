@@ -293,7 +293,7 @@ public final class ReadGroup {
     private static boolean pushableScalar(Model m, String name) {
         FieldDef f = m.fields.get(name);
         if (f == null || m.proxyOf(name) != null) return false;
-        if (f.compute != null && !f.store) return false;
+        if (f.isComputed() && !f.store) return false;
         if (!unmasked(f) || I18nService.isTranslatable(f)) return false;
         return switch (f.type) {
             case INTEGER, FLOAT, MONETARY, BOOLEAN, CHAR, TEXT, SELECTION, DATE, DATETIME -> true;

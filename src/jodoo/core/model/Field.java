@@ -60,6 +60,7 @@ public final class Field<T> {
     private String related;
     private String defaultMethod;
     private String inverseMethod;
+    private String searchMethod;
     private boolean explicitReadonly;
 
     private Field(FieldType type) {
@@ -107,6 +108,7 @@ public final class Field<T> {
         f.related = related;
         f.defaultMethod = defaultMethod;
         f.inverseMethod = inverseMethod;
+        f.searchMethod = searchMethod;
         f.explicitReadonly = explicitReadonly;
         return f;
     }
@@ -442,6 +444,15 @@ public final class Field<T> {
         return f;
     }
 
+    /** Declares a public static model method replacing this field's domain predicate. */
+    public Field<T> searchMethod(String method) {
+        if (method == null || !method.matches("[a-z_][a-z0-9_]*"))
+            throw new IllegalArgumentException("invalid search method name: " + method);
+        Field<T> f = dup();
+        f.searchMethod = method;
+        return f;
+    }
+
     /** Compiles this descriptor into the existing metadata IR under the given ORM name. */
     public FieldDef toDef(String name) {
         FieldDef.Builder b = FieldDef.of(name, type);
@@ -480,6 +491,7 @@ public final class Field<T> {
         }
         if (defaultMethod != null) b.defaultMethod(defaultMethod);
         if (inverseMethod != null) b.inverseMethod(inverseMethod);
+        if (searchMethod != null) b.searchMethod(searchMethod);
         return b.build();
     }
 }

@@ -148,6 +148,9 @@ public final class Domain {
             throw new IllegalArgumentException("unsupported domain operator: " + op);
         Model m = env.model(model);
         FieldDef f = m == null || field.indexOf('.') >= 0 ? null : m.fields.get(field);
+        if (f != null && f.searchMethod != null)
+            return new ResNode(searchLeaf(env, model, field, f.searchMethod, op, expected,
+                    principal, depth), pos + 1);
         if ("child_of".equals(op) || "parent_of".equals(op)) {
             if (f == null || f.type != FieldType.MANY2ONE || !model.equals(f.comodel))
                 throw new IllegalArgumentException(
@@ -194,7 +197,10 @@ public final class Domain {
         if (field.indexOf('.') >= 0) {
             PropertyLeaf property = dateProperty(env, model, field, kind, op, expected);
             if (property != null) return new ResNode(property, pos + 1);
-            validateDottedPath(env, model, field);
+            FieldDef leafField = validateDottedPath(env, model, field);
+            if (leafField != null && leafField.searchMethod != null)
+                throw new IllegalArgumentException("search method is only supported for direct field leaves: "
+                        + model + "." + field);
         }
         boolean simpleLocal = f != null && !f.type.isRelational()
                 && (m.proxyOf(field) == null) && (!f.isComputed() || f.store);
@@ -256,7 +262,7 @@ public final class Domain {
      * model. Paths longer than {@link Store#MAX_DOT_HOPS} relation hops fail
      * explicitly, bounding correlated subquery depth and recursive traversal.
      */
-    private static void validateDottedPath(Reader env, String model, String field) {
+    private static FieldDef validateDottedPath(Reader env, String model, String field) {
         String[] parts = field.split("\\.", -1);
         int hops = parts.length - 1;
         if (hops > Store.MAX_DOT_HOPS)
@@ -266,7 +272,7 @@ public final class Domain {
             if (part == null || part.isBlank())
                 throw new IllegalArgumentException("invalid dotted path: " + model + "." + field);
         Model current = env.model(model);
-        if (current == null) return;
+        if (current == null) return null;
         for (int i = 0; i < parts.length; i++) {
             String seg = parts[i];
             boolean leaf = i == parts.length - 1;
@@ -275,7 +281,7 @@ public final class Domain {
                 if (f == null && !"id".equals(seg))
                     throw new IllegalArgumentException("unknown field " + seg
                             + " in domain path " + model + "." + field);
-                return;
+                return f;
             }
             if (f == null)
                 throw new IllegalArgumentException("unknown field " + seg
@@ -289,6 +295,39 @@ public final class Domain {
                         + current.name + "." + seg + " in domain path " + model + "." + field);
             current = next;
         }
+        return null;
+    }
+
+    /** Compiles a field {@code searchMethod} result into a predicate on the same model. */
+    private static Node searchLeaf(Reader env, String model, String field, String method,
+                                   String op, Object expected, Principal principal, int depth) {
+        List<Object> domain = env.searchDomain(model, method, op, expected);
+        if (domain == null)
+            throw new IllegalArgumentException("search method " + model + "." + method
+                    + " must return a domain list");
+        Compiled compiled = compile(env, model, domain, principal, depth + 1);
+        return new SearchLeaf(model, field, method, compiled);
+    }
+
+    /** Predicate returned by a field search method; evaluates its returned domain exactly. */
+    private record SearchLeaf(String model, String field, String method, Compiled sub) implements Node {
+        @Override public boolean eval(Reader env, int id) { return sub.match(env, id); }
+        @Override public boolean evalRow(Reader env, int id, Map<String, Object> row) {
+            return sub.match(env, id);
+        }
+    }
+
+    /** True when any direct leaf names a field whose search method replaces its predicate. */
+    public static boolean usesSearchMethod(Model m, List<Object> tokens) {
+        if (m == null || tokens == null) return false;
+        for (Object token : tokens) {
+            if (!(token instanceof Collection<?> leaf) || leaf.size() != 3) continue;
+            Object field = leaf.iterator().next();
+            if (!(field instanceof String name) || name.indexOf('.') >= 0) continue;
+            FieldDef f = m.fields.get(name);
+            if (f != null && f.searchMethod != null) return true;
+        }
+        return false;
     }
 
     /**
@@ -774,7 +813,7 @@ public final class Domain {
         FieldDef path = m.fields.get("parent_path");
         FieldDef parent = m.fields.get(parentField);
         if (path == null || path.type != FieldType.CHAR || m.proxyOf("parent_path") != null
-                || (path.compute != null && !path.store)) return null;
+                || (path.isComputed() && !path.store)) return null;
         if (parent == null || parent.type != FieldType.MANY2ONE
                 || !model.equals(parent.comodel)) return null;
         if (!m.parentStore && !"parent_id".equals(parentField)) return null;
@@ -821,6 +860,7 @@ public final class Domain {
             return dotPathCandidate(env, model, field, op, expected);
         Model m = env.model(model);
         FieldDef f = m == null ? null : m.fields.get(field);
+        if (f != null && f.searchMethod != null) return null;
         boolean simpleLocal = f != null && !f.type.isRelational()
                 && (m.proxyOf(field) == null) && (!f.isComputed() || f.store);
         if (!simpleLocal) return null;
@@ -891,6 +931,7 @@ public final class Domain {
         String leafField = parts[parts.length - 1];
         FieldDef f = current.fields.get(leafField);
         if (f == null || f.type.isRelational() || "id".equals(leafField)
+                || f.searchMethod != null
                 || (f.isComputed() && !f.store) || current.proxyOf(leafField) != null)
             return null;
         Store.Leaf scalar = scalarLeaf(leafField, op, expected);

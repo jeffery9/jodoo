@@ -131,3 +131,8 @@ Feature: Typed Java developer model API Odoo ORM parity
     Given models with date and datetime records and a model overriding the formatted read group CRUD layers
     When formatted_read_group and formatted_read_grouping_sets run through the typed facade, the CRUD override chain and RPC dispatch
     Then date and datetime granularity labels are formatted while __range, __domain, __count and aggregates match read_group on Memory and JDBC, grouping sets return one result per set, and malformed declarations or inputs fail explicitly
+
+  Scenario: JDM-PARITY-FIELD-007 custom field search methods and exact domains over non-stored fields
+    Given models with stored, non-stored computed, non-stored related and stored related fields and fields declaring searchMethod, plus invalid search declarations
+    When search, searchCount, searchRead, readGroup, nameSearch, ordering, grouping and any relation subdomains evaluate those fields on Memory and JDBC
+    Then search methods replace the field predicate, non-stored fields evaluate exactly with matching Memory and JDBC results, fields_get capability flags reflect supported operations, and invalid names, signatures, returns or dotted search-method leaves fail explicitly

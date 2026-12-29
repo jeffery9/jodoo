@@ -547,6 +547,8 @@ public final class Registry {
         else if (prev.defaultMethod != null) b.defaultMethod(prev.defaultMethod);
         if (next.inverseMethod != null) b.inverseMethod(next.inverseMethod);
         else if (prev.inverseMethod != null) b.inverseMethod(prev.inverseMethod);
+        if (next.searchMethod != null) b.searchMethod(next.searchMethod);
+        else if (prev.searchMethod != null) b.searchMethod(prev.searchMethod);
         if (next.digits >= 0) b.digits(next.digits);
         else if (next.precision != null) b.precision(next.precision);
         else {
@@ -817,6 +819,9 @@ public final class Registry {
                             + " for field " + m.name + "." + f.name);
                 if (f.inverseMethod != null && !m.methods.containsKey(f.inverseMethod))
                     throw new IllegalArgumentException("inverse method not found: " + f.inverseMethod
+                            + " for field " + m.name + "." + f.name);
+                if (f.searchMethod != null && !m.methods.containsKey(f.searchMethod))
+                    throw new IllegalArgumentException("search method not found: " + f.searchMethod
                             + " for field " + m.name + "." + f.name);
             }
             for (Map.Entry<String, List<String>> oc : m.onchangeMethods.entrySet()) {

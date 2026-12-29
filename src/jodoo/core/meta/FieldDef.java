@@ -68,6 +68,8 @@ public final class FieldDef {
     public final String defaultMethod;
     /** Public instance model method name writing this computed field back on write. */
     public final String inverseMethod;
+    /** Public static model method name replacing this field's domain predicate. */
+    public final String searchMethod;
 
     private FieldDef(Builder b) {
         if ((b.digits >= 0 || b.precision != null)
@@ -113,6 +115,8 @@ public final class FieldDef {
             if (b.compute == null && b.computeMethod == null && b.related == null)
                 throw new IllegalArgumentException("inverse_method requires a computed field: " + b.name);
         }
+        if (b.searchMethod != null && !b.searchMethod.matches("[a-z_][a-z0-9_]*"))
+            throw new IllegalArgumentException("invalid search method name: " + b.searchMethod);
         if (b.ondelete == OnDelete.SET_DEFAULT && !b.type.isRelational())
             throw new IllegalArgumentException("ondelete set_default requires a relation field: " + b.name);
         if (b.help != null && b.help.isBlank())
@@ -162,6 +166,7 @@ public final class FieldDef {
         this.related = b.related;
         this.defaultMethod = b.defaultMethod;
         this.inverseMethod = b.inverseMethod;
+        this.searchMethod = b.searchMethod;
     }
 
     private FieldDef(FieldDef src, boolean computeVoid) {
@@ -206,6 +211,7 @@ public final class FieldDef {
         this.related = src.related;
         this.defaultMethod = src.defaultMethod;
         this.inverseMethod = src.inverseMethod;
+        this.searchMethod = src.searchMethod;
     }
 
     /** Returns a copy of this field marked as computed by a void Java compute method. */
@@ -334,6 +340,7 @@ public final class FieldDef {
         }
         if (f.containsKey("default_method")) b.defaultMethod(str(f.get("default_method")));
         if (f.containsKey("inverse_method")) b.inverseMethod(str(f.get("inverse_method")));
+        if (f.containsKey("search_method")) b.searchMethod(str(f.get("search_method")));
         return b.build();
     }
 
@@ -402,6 +409,7 @@ public final class FieldDef {
         private String related;
         private String defaultMethod;
         private String inverseMethod;
+        private String searchMethod;
 
         private Builder(String name, FieldType type) {
             if (name == null || !name.matches("[a-z][a-z0-9_]*"))
@@ -543,6 +551,12 @@ public final class FieldDef {
             if (v == null || !v.matches("[a-z_][a-z0-9_]*"))
                 throw new IllegalArgumentException("invalid inverse method name: " + v);
             inverseMethod = v;
+            return this;
+        }
+        public Builder searchMethod(String v) {
+            if (v == null || !v.matches("[a-z_][a-z0-9_]*"))
+                throw new IllegalArgumentException("invalid search method name: " + v);
+            searchMethod = v;
             return this;
         }
         public FieldDef build() { return new FieldDef(this); }

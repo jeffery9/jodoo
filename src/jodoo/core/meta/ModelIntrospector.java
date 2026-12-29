@@ -128,9 +128,9 @@ public final class ModelIntrospector {
         if (f.computeMethod != null) meta.put("compute_method", f.computeMethod);
         if (f.computeVoid) meta.put("compute_void", true);
         meta.put("store", f.store);
-        meta.put("searchable", f.store);
-        meta.put("sortable", f.store);
-        meta.put("groupable", f.store);
+        meta.put("searchable", true);
+        meta.put("sortable", true);
+        meta.put("groupable", true);
         if (f.comodel != null) {
             meta.put("comodel", f.comodel);
             if (f.type.isRelational()) meta.put("relation", f.comodel);
@@ -166,6 +166,7 @@ public final class ModelIntrospector {
             meta.put("related", null);
         if (f.defaultMethod != null) meta.put("default_method", f.defaultMethod);
         if (f.inverseMethod != null) meta.put("inverse_method", f.inverseMethod);
+        if (f.searchMethod != null) meta.put("search_method", f.searchMethod);
         if (f.defaultValue != null) meta.put("default", f.defaultValue);
         meta.put("digits", f.digits >= 0 ? f.digits : null);
         if (f.precision != null) meta.put("precision", f.precision);

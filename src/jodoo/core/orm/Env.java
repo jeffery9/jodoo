@@ -1911,7 +1911,8 @@ public final class Env implements Reader, Principal, CallContext {
     }
 
     /** Indexed equality candidates are a superset of domain matches; fall back to all ids. */
-    private static Collection<Integer> candidateIds(Store store, String model, List<Object> domain) {
+    private Collection<Integer> candidateIds(Store store, String model, List<Object> domain) {
+        if (Domain.usesSearchMethod(reg.model(model), domain)) return store.ids(model);
         Set<Integer> candidates = Domain.candidates(store, model, domain);
         return candidates == null ? store.ids(model) : candidates;
     }
@@ -2286,6 +2287,24 @@ public final class Env implements Reader, Principal, CallContext {
     public List<Map<String, Object>> readGroup(String model, Object query,
                                                List<String> groupBy, List<String> aggregates) {
         return readGroup(model, query instanceof Query q ? q : Query.of(), groupBy, aggregates);
+    }
+
+    @Override
+    public List<Object> searchDomain(String model, String method, String operator, Object value) {
+        Object result;
+        try {
+            result = invoke(model, List.of(), method, operator, value);
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(model + "." + method + " failed", e);
+        }
+        if (!(result instanceof List<?> list))
+            throw new IllegalArgumentException("search method " + model + "." + method
+                    + " must return a domain list");
+        List<Object> out = new ArrayList<>(list.size());
+        for (Object item : list) out.add(item);
+        return out;
     }
 
     @Override

@@ -166,9 +166,9 @@ public final class ModelApiSchema {
         if (f.computeVoid) meta.put("compute_void", true);
         if (!f.depends.isEmpty()) meta.put("depends", f.depends);
         meta.put("store", f.store);
-        meta.put("searchable", f.store);
-        meta.put("sortable", f.store);
-        meta.put("groupable", f.store);
+        meta.put("searchable", true);
+        meta.put("sortable", true);
+        meta.put("groupable", true);
         if (f.comodel != null) meta.put("comodel", f.comodel);
         if (f.type.isRelational() && f.comodel != null) meta.put("relation", f.comodel);
         if (f.inverse != null) meta.put("inverse", f.inverse);
@@ -208,6 +208,7 @@ public final class ModelApiSchema {
             meta.put("related", f.related);
         if (f.defaultMethod != null) meta.put("default_method", f.defaultMethod);
         if (f.inverseMethod != null) meta.put("inverse_method", f.inverseMethod);
+        if (f.searchMethod != null) meta.put("search_method", f.searchMethod);
         return meta;
     }
 }

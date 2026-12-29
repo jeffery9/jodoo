@@ -112,6 +112,7 @@ public final class DeclarativeModelDefCodec {
             fm.put("related", f.related);
             fm.put("default_method", f.defaultMethod);
             fm.put("inverse_method", f.inverseMethod);
+            fm.put("search_method", f.searchMethod);
             fields.add(fm);
         }
         out.put("fields", fields);
@@ -232,6 +233,7 @@ public final class DeclarativeModelDefCodec {
         }
         if (fm.get("default_method") != null) b.defaultMethod(str(fm.get("default_method")));
         if (fm.get("inverse_method") != null) b.inverseMethod(str(fm.get("inverse_method")));
+        if (fm.get("search_method") != null) b.searchMethod(str(fm.get("search_method")));
         return b.build();
     }
 

@@ -197,6 +197,7 @@ public final class ModelClassCompiler {
                             + javaName + " on " + cls.getName());
                 if (isBase) validateCrudSignature(name, method, cls);
                 declaredMethods.put(name, method);
+                validateDeclaredSearchMethods(cls, fields, javaName, name, method);
                 if (onchangeAnn != null)
                     onchangeMethods.put(name, compileOnchangeFields(cls, name, onchangeAnn.value()));
                 if (dependsAnn != null)
@@ -215,6 +216,7 @@ public final class ModelClassCompiler {
         validateComputeMethods(cls, fields, declaredMethods);
         validateDefaultMethods(cls, fields, declaredMethods);
         validateInverseMethods(cls, fields, declaredMethods);
+        validateSearchMethods(cls, fields, declaredMethods);
         validateRelatedFirstHop(cls, fields);
         fields = markVoidComputes(fields, declaredMethods);
         fields = applyDependsAnnotations(fields, computeDepends);
@@ -542,6 +544,42 @@ public final class ModelClassCompiler {
             if (method.getReturnType() != void.class)
                 throw new IllegalArgumentException("inverse method must return void: "
                         + field.inverseMethod + " on " + cls.getName());
+        }
+    }
+
+    private static void validateDeclaredSearchMethods(Class<? extends Record<?>> cls, List<FieldDef> fields,
+                                                      String javaName, String canonical,
+                                                      java.lang.reflect.Method method) {
+        for (FieldDef field : fields) {
+            if (field.searchMethod == null) continue;
+            if (!field.searchMethod.equals(javaName) && !field.searchMethod.equals(canonical)) continue;
+            validateSearchMethodSignature(cls, field.searchMethod, method);
+        }
+    }
+
+    private static void validateSearchMethodSignature(Class<? extends Record<?>> cls, String name,
+                                                      java.lang.reflect.Method method) {
+        if (!Modifier.isStatic(method.getModifiers()))
+            throw new IllegalArgumentException("search method must be a public static method: "
+                    + name + " on " + cls.getName());
+        if (method.getParameterCount() != 3
+                || method.getParameterTypes()[0] != jodoo.core.orm.Env.class
+                || method.getParameterTypes()[1] != String.class
+                || method.getParameterTypes()[2] != Object.class)
+            throw new IllegalArgumentException("search method must take (Env, String, Object): "
+                    + name + " on " + cls.getName());
+        if (!List.class.isAssignableFrom(method.getReturnType()))
+            throw new IllegalArgumentException("search method must return a List: "
+                    + name + " on " + cls.getName());
+    }
+
+    private static void validateSearchMethods(Class<? extends Record<?>> cls, List<FieldDef> fields,
+                                              Map<String, java.lang.reflect.Method> declared) {
+        for (FieldDef field : fields) {
+            if (field.searchMethod == null) continue;
+            java.lang.reflect.Method method = declared.get(field.searchMethod);
+            if (method == null) continue;
+            validateSearchMethodSignature(cls, field.searchMethod, method);
         }
     }
 

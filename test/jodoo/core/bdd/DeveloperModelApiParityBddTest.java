@@ -3032,6 +3032,245 @@ public class DeveloperModelApiParityBddTest {
         assertCompileFails(BadFormattedReturnModel.class, "invalid return type");
     }
 
+    @Test("Given models with stored, non-stored computed, non-stored related and stored related fields and fields declaring searchMethod, plus invalid search declarations; when search, searchCount, searchRead, readGroup, nameSearch, ordering, grouping and any relation subdomains evaluate those fields on Memory and JDBC; then search methods replace the field predicate, non-stored fields evaluate exactly with matching Memory and JDBC results, fields_get capability flags reflect supported operations, and invalid names, signatures, returns or dotted search-method leaves fail explicitly")
+    public void field007SearchMethodsAndNonStoredDomainsAgree() throws Exception {
+        modules.install("model_api_parity");
+        Env base = env();
+        List<Integer> ids = seedField007(base);
+        int r1 = ids.get(0), r2 = ids.get(1), r3 = ids.get(2);
+
+        record DomainCase(String label, List<Object> domain, List<Integer> expected) {}
+        List<DomainCase> cases = List.of(
+                new DomainCase("code = red uses tag", List.of(leaf("code", "=", "red")),
+                        List.of(r1, r3)),
+                new DomainCase("code ilike lu", List.of(leaf("code", "ilike", "lu")),
+                        List.of(r2)),
+                new DomainCase("doubled = 40", List.of(leaf("doubled", "=", 40)),
+                        List.of(r2)),
+                new DomainCase("doubled > 30", List.of(leaf("doubled", ">", 30)),
+                        List.of(r2, r3)),
+                new DomainCase("doubled in [20, 60]",
+                        List.of(leaf("doubled", "in", List.of(20, 60))), List.of(r1, r3)),
+                new DomainCase("doubled not in [20]",
+                        List.of(leaf("doubled", "not in", List.of(20))), List.of(r2, r3)),
+                new DomainCase("non-stored label", List.of(leaf("label", "=", "Beta/blue")),
+                        List.of(r2)),
+                new DomainCase("non-stored related", List.of(leaf("related_tag", "=", "red")),
+                        List.of(r1, r3)),
+                new DomainCase("stored related", List.of(leaf("stored_related_tag", "ilike", "blu")),
+                        List.of(r2)),
+                new DomainCase("combined or",
+                        List.of("|", leaf("code", "=", "red"), leaf("doubled", "=", 40)),
+                        List.of(r1, r2, r3)),
+                new DomainCase("and mixed",
+                        List.of(leaf("code", "=", "red"), leaf("doubled", ">", 30)),
+                        List.of(r3)));
+
+        List<Object> memOut = new ArrayList<>();
+        for (DomainCase c : cases) {
+            List<Integer> found = base.search("parity.searchable", c.domain());
+            eq(c.label() + " search", found, c.expected());
+            eq(c.label() + " count", base.searchCount("parity.searchable", Query.of().domain(c.domain())),
+                    c.expected().size());
+            List<Map<String, Object>> rows = base.searchRead("parity.searchable",
+                    Query.of().domain(c.domain()), List.of("name"));
+            List<Integer> rowIds = new ArrayList<>();
+            for (Map<String, Object> row : rows) rowIds.add(((Number) row.get("id")).intValue());
+            eq(c.label() + " searchRead", rowIds, c.expected());
+            memOut.add(found);
+        }
+
+        eq("sort by non-stored computed desc",
+                base.search("parity.searchable", Query.of().order("label desc")),
+                List.of(r3, r2, r1));
+        eq("sort by non-stored computed with search method",
+                base.search("parity.searchable", Query.of().order("doubled asc")),
+                List.of(r1, r2, r3));
+        eq("sort by non-stored related",
+                base.search("parity.searchable", Query.of().order("related_tag asc")),
+                List.of(r2, r1, r3));
+
+        List<Map<String, Object>> byTag = base.readGroup("parity.searchable",
+                Query.of().domain(List.of(leaf("code", "=", "red"))),
+                List.of("tag"), List.of("amount:sum"));
+        eq(byTag.size(), 1);
+        eq(byTag.get(0).get("tag"), "red");
+        eq(byTag.get(0).get("__count"), 2);
+        numEq(byTag.get(0).get("amount:sum"), 40.0);
+        assertGroupDomainsReplay(base, "parity.searchable", byTag);
+
+        List<Map<String, Object>> byLabel = base.readGroup("parity.searchable",
+                Query.of(), List.of("label"), List.of("amount:sum"));
+        eq(byLabel.size(), 3);
+        eq(groupRow(byLabel, "label", "Alpha/red").get("__count"), 1);
+        eq(groupRow(byLabel, "label", "Beta/blue").get("__count"), 1);
+        eq(groupRow(byLabel, "label", "Gamma/red").get("__count"), 1);
+
+        List<Map<String, Object>> named = base.nameSearch("parity.searchable", "red",
+                List.of(), 10, "=");
+        List<String> names = new ArrayList<>();
+        for (Map<String, Object> row : named) names.add(String.valueOf(row.get("name")));
+        eq("name_search uses search method on rec_names_search", names,
+                List.of("Alpha", "Gamma"));
+
+        int l1 = base.create("parity.search_link",
+                map("name", "L1", "searchable_id", r1));
+        int l2 = base.create("parity.search_link",
+                map("name", "L2", "searchable_id", r2));
+        int l3 = base.create("parity.search_link",
+                map("name", "L3", "searchable_id", r3));
+        eq("any subdomain uses comodel search method",
+                base.search("parity.search_link",
+                        List.of(leaf("searchable_id", "any", List.of(leaf("code", "=", "red"))))),
+                List.of(l1, l3));
+        eq("not any subdomain uses comodel search method",
+                base.search("parity.search_link",
+                        List.of(leaf("searchable_id", "not any",
+                                List.of(leaf("doubled", ">", 30))))),
+                List.of(l1));
+
+        memOut.add(base.search("parity.searchable", Query.of().order("label desc")));
+        memOut.add(base.search("parity.searchable", Query.of().order("doubled asc")));
+        memOut.add(base.search("parity.searchable", Query.of().order("related_tag asc")));
+        memOut.add(byTag);
+        memOut.add(byLabel);
+        memOut.add(names);
+        memOut.add(base.search("parity.search_link",
+                List.of(leaf("searchable_id", "any", List.of(leaf("code", "=", "red"))))));
+        memOut.add(base.search("parity.search_link",
+                List.of(leaf("searchable_id", "not any", List.of(leaf("doubled", ">", 30))))));
+
+        List<Object> jdbcOut = new ArrayList<>();
+        withJdbc("parity-field007", jdbc -> {
+            List<Integer> jids = seedField007(jdbc);
+            eq("deterministic seeded ids", jids, ids);
+            for (DomainCase c : cases) {
+                List<Integer> jfound = jdbc.search("parity.searchable", c.domain());
+                eq("jdbc " + c.label(), jfound, c.expected());
+                eq("jdbc count " + c.label(),
+                        jdbc.searchCount("parity.searchable", Query.of().domain(c.domain())), c.expected().size());
+                jdbcOut.add(jfound);
+            }
+            jdbcOut.add(jdbc.search("parity.searchable", Query.of().order("label desc")));
+            jdbcOut.add(jdbc.search("parity.searchable", Query.of().order("doubled asc")));
+            jdbcOut.add(jdbc.search("parity.searchable", Query.of().order("related_tag asc")));
+            jdbcOut.add(jdbc.readGroup("parity.searchable",
+                    Query.of().domain(List.of(leaf("code", "=", "red"))),
+                    List.of("tag"), List.of("amount:sum")));
+            jdbcOut.add(jdbc.readGroup("parity.searchable",
+                    Query.of(), List.of("label"), List.of("amount:sum")));
+            List<String> jdbcNames = new ArrayList<>();
+            for (Map<String, Object> row : jdbc.nameSearch("parity.searchable", "red",
+                    List.of(), 10, "=")) jdbcNames.add(String.valueOf(row.get("name")));
+            jdbcOut.add(jdbcNames);
+            int jl1 = jdbc.create("parity.search_link",
+                    map("name", "L1", "searchable_id", jids.get(0)));
+            int jl2 = jdbc.create("parity.search_link",
+                    map("name", "L2", "searchable_id", jids.get(1)));
+            int jl3 = jdbc.create("parity.search_link",
+                    map("name", "L3", "searchable_id", jids.get(2)));
+            eq("deterministic link ids", List.of(jl1, jl2, jl3), List.of(l1, l2, l3));
+            jdbcOut.add(jdbc.search("parity.search_link",
+                    List.of(leaf("searchable_id", "any", List.of(leaf("code", "=", "red"))))));
+            jdbcOut.add(jdbc.search("parity.search_link",
+                    List.of(leaf("searchable_id", "not any",
+                            List.of(leaf("doubled", ">", 30))))));
+        });
+        eq("memory and jdbc agree on search methods and non-stored fields", jdbcOut, memOut);
+
+        Map<String, Object> fg = ModelIntrospector.fieldsGet(mgr.current(), "parity.searchable");
+        Map<String, Object> codeMeta = asMeta(fg.get("code"));
+        eq(codeMeta.get("search_method"), "_search_code");
+        eq(codeMeta.get("store"), true);
+        eq(codeMeta.get("searchable"), true);
+        Map<String, Object> doubledMeta = asMeta(fg.get("doubled"));
+        eq(doubledMeta.get("search_method"), "_search_doubled");
+        eq(doubledMeta.get("store"), false);
+        eq(doubledMeta.get("searchable"), true);
+        eq(doubledMeta.get("sortable"), true);
+        eq(doubledMeta.get("groupable"), true);
+        Map<String, Object> labelMeta = asMeta(fg.get("label"));
+        eq(labelMeta.get("store"), false);
+        eq(labelMeta.get("searchable"), true);
+        eq(labelMeta.get("sortable"), true);
+        eq(labelMeta.get("groupable"), true);
+        isFalse(labelMeta.containsKey("search_method"));
+        Map<String, Object> envFields = base.fieldsGet("parity.searchable",
+                List.of("code", "doubled", "label"));
+        eq(asMeta(envFields.get("doubled")).get("search_method"), "_search_doubled");
+        eq(asMeta(envFields.get("label")).get("searchable"), true);
+        Map<String, Object> schema = ModelApiSchema.schema(mgr.current(), "parity.searchable");
+        Map<String, Object> schemaFields = asMeta(schema.get("fields"));
+        eq(asMeta(schemaFields.get("code")).get("search_method"), "_search_code");
+        eq(asMeta(schemaFields.get("doubled")).get("groupable"), true);
+        isTrue(Json.stringify(ModelIntrospector.models(mgr)).contains("_search_doubled"));
+
+        ModelDef def = ModelDef.define("model_api_check", "parity.decl_search")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .field(FieldDef.of("code", FieldType.CHAR).searchMethod("_search_code").build())
+                .method("_search_code", (c, a) -> List.of(List.of("name", "=", "x")),
+                        MethodKind.MODEL).build();
+        List<ModelDef> decoded = DeclarativeModelDefCodec.decode(
+                DeclarativeModelDefCodec.encode(List.of(def)));
+        eq(decoded.get(0).fields.get(1).searchMethod, "_search_code");
+        assertActivationFails(ModelDef.define("model_api_check", "parity.bad_search")
+                .field(FieldDef.of("x", FieldType.CHAR).searchMethod("_missing").build()).build(),
+                "search method not found");
+        Throwable badName = throwsOf(IllegalArgumentException.class,
+                () -> FieldDef.of("x", FieldType.CHAR).searchMethod("Bad Name").build());
+        isTrue(badName.getMessage().contains("invalid search method name"), badName.getMessage());
+        Throwable badFieldName = throwsOf(IllegalArgumentException.class,
+                () -> fields.Char().searchMethod("Bad Name"));
+        isTrue(badFieldName.getMessage().contains("invalid search method name"),
+                badFieldName.getMessage());
+        ModelDef missingCompiled = ModelClassCompiler.compile("model_api_check",
+                List.of(MissingSearchMethodModel.class)).get(0);
+        assertActivationFails(missingCompiled, "search method not found");
+        assertCompileFails(InstanceSearchMethodModel.class,
+                "search method must be a public static method");
+        assertCompileFails(AritySearchMethodModel.class,
+                "search method must take (Env, String, Object)");
+        assertCompileFails(ReturnSearchMethodModel.class, "search method must return a List");
+
+        ModelDef badReturn = ModelDef.define("model_api_check", "parity.bad_search_ret")
+                .field(FieldDef.of("name", FieldType.CHAR).build())
+                .field(FieldDef.of("code", FieldType.CHAR).searchMethod("_search_bad").build())
+                .method("_search_bad", (c, a) -> "not-a-list", MethodKind.MODEL).build();
+        Env badEnv = Env.bootstrap(new RegistryManager(List.of(badReturn)).current(),
+                new MemoryStore());
+        badEnv.create("parity.bad_search_ret", map("name", "A"));
+        Throwable badReturnErr = throwsOf(IllegalArgumentException.class,
+                () -> badEnv.search("parity.bad_search_ret", List.of(leaf("code", "=", "x"))));
+        isTrue(badReturnErr.getMessage().contains("must return a domain list"),
+                badReturnErr.getMessage());
+
+        Throwable unsupported = throwsOf(IllegalArgumentException.class,
+                () -> base.search("parity.searchable", List.of(leaf("doubled", "ilike", "x"))));
+        isTrue(unsupported.getMessage().contains("unsupported operator for doubled search"),
+                unsupported.getMessage());
+        Throwable dotted = throwsOf(IllegalArgumentException.class,
+                () -> base.search("parity.search_link",
+                        List.of(leaf("searchable_id.code", "=", "red"))));
+        isTrue(dotted.getMessage().contains("search method is only supported for direct field leaves"),
+                dotted.getMessage());
+    }
+
+    private static List<Integer> seedField007(Env env) throws Exception {
+        List<Integer> ids = new ArrayList<>();
+        ids.add(env.create("parity.searchable", map("name", "Alpha", "amount", 10,
+                "tag", "red", "code", "x")));
+        ids.add(env.create("parity.searchable", map("name", "Beta", "amount", 20,
+                "tag", "blue", "code", "red")));
+        ids.add(env.create("parity.searchable", map("name", "Gamma", "amount", 30,
+                "tag", "red", "code", "y")));
+        return ids;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> asMeta(Object value) {
+        return (Map<String, Object>) value;
+    }
+
     // ---- invalid declaration fixtures for compile/activation failures ----
 
     public abstract static class DupBase<T extends DupBase<T>> extends Record<T> {
@@ -3340,6 +3579,35 @@ public class DeveloperModelApiParityBddTest {
                                                         List<Object> domain,
                                                         Map<String, Object> kw) {
             return Map.of();
+        }
+    }
+
+    public static class MissingSearchMethodModel extends Record<MissingSearchMethodModel> {
+        public static final String _name = "parity.bad_search_missing";
+        public static final Field<String> x = fields.Char().searchMethod("_missing");
+    }
+
+    public static class InstanceSearchMethodModel extends Record<InstanceSearchMethodModel> {
+        public static final String _name = "parity.bad_search_instance";
+        public static final Field<String> x = fields.Char().searchMethod("_search_x");
+        public List<Object> _search_x(Env env, String operator, Object value) {
+            return List.of();
+        }
+    }
+
+    public static class AritySearchMethodModel extends Record<AritySearchMethodModel> {
+        public static final String _name = "parity.bad_search_arity";
+        public static final Field<String> x = fields.Char().searchMethod("_search_x");
+        public static List<Object> _search_x(Env env, String operator) {
+            return List.of();
+        }
+    }
+
+    public static class ReturnSearchMethodModel extends Record<ReturnSearchMethodModel> {
+        public static final String _name = "parity.bad_search_return";
+        public static final Field<String> x = fields.Char().searchMethod("_search_x");
+        public static String _search_x(Env env, String operator, Object value) {
+            return "not-a-list";
         }
     }
 }
