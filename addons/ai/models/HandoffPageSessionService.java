@@ -413,8 +413,8 @@ public final class HandoffPageSessionService {
                 expires, idle);
     }
 
-    private static void validateIdentity(Env root, Map<String, Object> page, String channel,
-                                         int identityId) {
+    static void validateIdentity(Env root, Map<String, Object> page, String channel,
+                                 int identityId) {
         if (channel == null || channel.isBlank() || identityId <= 0) throw generic();
         if (HandoffPageService.intOf(page.get("operator_identity_id")) != identityId)
             throw generic();
@@ -438,7 +438,7 @@ public final class HandoffPageSessionService {
         return parseInstant(HandoffPageService.str(page.get("expires_at")));
     }
 
-    private static Instant parseInstant(String raw) {
+    static Instant parseInstant(String raw) {
         if (raw == null || raw.isBlank()) return null;
         try {
             return Instant.parse(raw);
@@ -447,7 +447,7 @@ public final class HandoffPageSessionService {
         }
     }
 
-    private static IllegalArgumentException generic() {
+    static IllegalArgumentException generic() {
         return new IllegalArgumentException("handoff page is not available");
     }
 }

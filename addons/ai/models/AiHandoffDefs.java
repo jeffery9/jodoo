@@ -20,6 +20,7 @@ public final class AiHandoffDefs {
     public static final String EXTERNAL_IDENTITY = "ai.agent.external_identity";
     public static final String SESSION = "ai.agent.handoff_page.session";
     public static final String EXCHANGE = "ai.agent.handoff_page.exchange";
+    public static final String DELIVERY = "ai.agent.handoff_page.delivery";
 
     public static final List<String> STATES = List.of(
             "draft", "published", "completed", "revoked", "expired");
@@ -33,7 +34,8 @@ public final class AiHandoffDefs {
     private AiHandoffDefs() {}
 
     public static List<ModelDef> defs() {
-        return List.of(page(), version(), audit(), externalIdentity(), session(), exchange());
+        return List.of(page(), version(), audit(), externalIdentity(), session(), exchange(),
+                delivery());
     }
 
     private static ModelDef page() {
@@ -71,6 +73,7 @@ public final class AiHandoffDefs {
                 .field(FieldDef.of("grant_json", FieldType.TEXT).build())
                 .field(FieldDef.of("result_contract_json", FieldType.TEXT).build())
                 .field(FieldDef.of("token_hash", FieldType.CHAR).build())
+                .field(FieldDef.of("token_expires_at", FieldType.DATETIME).build())
                 .field(FieldDef.of("delivery_ref_hash", FieldType.CHAR).build())
                 .field(FieldDef.of("delivery_status", FieldType.SELECTION)
                         .selection(DELIVERY_STATUSES.toArray(String[]::new))
@@ -207,6 +210,31 @@ public final class AiHandoffDefs {
                 .field(FieldDef.of("state", FieldType.SELECTION)
                         .selection("active", "consumed", "expired", "revoked")
                         .required(true).defaultValue("active").build())
+                .field(FieldDef.of("expires_at", FieldType.DATETIME).required(true).build())
+                .field(FieldDef.of("consumed_at", FieldType.DATETIME).build())
+                .field(FieldDef.of("created_at", FieldType.DATETIME).required(true).build())
+                .build();
+    }
+
+    private static ModelDef delivery() {
+        return ModelDef.define("ai", DELIVERY)
+                .recName("channel")
+                .sqlConstraint("unique_handoff_delivery_ref", List.of("delivery_ref_hash"),
+                        "handoff page delivery reference already exists")
+                .field(FieldDef.of("page_id", FieldType.MANY2ONE)
+                        .comodel(PAGE).required(true).ondelete("cascade").build())
+                .field(FieldDef.of("operator_user_id", FieldType.MANY2ONE)
+                        .comodel("res.users").required(true).ondelete("restrict").build())
+                .field(FieldDef.of("operator_identity_id", FieldType.MANY2ONE)
+                        .comodel(EXTERNAL_IDENTITY).ondelete("set_null").build())
+                .field(FieldDef.of("channel", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("modes", FieldType.TEXT).required(true).build())
+                .field(FieldDef.of("delivery_ref_hash", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("idempotency_key_hash", FieldType.CHAR).required(true).build())
+                .field(FieldDef.of("state", FieldType.SELECTION)
+                        .selection("active", "consumed", "revoked", "expired")
+                        .required(true).defaultValue("active").build())
+                .field(FieldDef.of("version", FieldType.INTEGER).required(true).build())
                 .field(FieldDef.of("expires_at", FieldType.DATETIME).required(true).build())
                 .field(FieldDef.of("consumed_at", FieldType.DATETIME).build())
                 .field(FieldDef.of("created_at", FieldType.DATETIME).required(true).build())

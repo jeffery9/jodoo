@@ -30,7 +30,7 @@ public final class HandoffPageService {
             "owning_session_id", "owning_run_id", "owning_objective_id", "checkpoint_kind",
             "target_model", "target_res_id", "document", "document_format", "document_bytes",
             "version", "content_hash", "grant_json", "result_contract_json", "token_hash",
-            "delivery_ref_hash", "delivery_status", "delivered_at", "delivered_version",
+            "token_expires_at", "delivery_ref_hash", "delivery_status", "delivered_at", "delivered_version",
             "generation", "artifact_epoch", "expires_at", "created_at", "updated_at",
             "published_at", "completed_at", "revoked_at", "expired_at", "content_cleaned_at",
             "revoke_reason", "result_json", "result_decision", "completed_by_uid");
@@ -333,6 +333,7 @@ public final class HandoffPageService {
                 upd.put("artifact_epoch", intOf(row.get("artifact_epoch")) + 1);
                 env.write(AiHandoffDefs.PAGE, List.of(pageId), upd);
                 HandoffPageSessionService.revokeExchangesForPage(env, pageId, ts);
+                HandoffDeliveryService.revokeDeliveriesForPage(env, pageId, ts);
                 Map<String, Object> extra = new LinkedHashMap<>();
                 if (decision != null) extra.put("decision", decision);
                 appendAudit(env, pageId, intOf(row.get("version")), "completed", "success",
@@ -441,11 +442,13 @@ public final class HandoffPageService {
                 upd.put("revoke_reason", reason);
                 upd.put("updated_at", ts.toString());
                 upd.put("token_hash", null);
+                upd.put("token_expires_at", null);
                 upd.put("delivery_ref_hash", null);
                 upd.put("artifact_epoch", intOf(row.get("artifact_epoch")) + 1);
                 env.write(AiHandoffDefs.PAGE, List.of(pageId), upd);
                 HandoffPageSessionService.revokeSessionsForPage(env, pageId, "revoked", ts);
                 HandoffPageSessionService.revokeExchangesForPage(env, pageId, ts);
+                HandoffDeliveryService.revokeDeliveriesForPage(env, pageId, ts);
                 appendAudit(env, pageId, intOf(row.get("version")), "revoked", "success",
                         env.uid, operatorUid, null, null, reason, Map.of(), ts);
                 return null;
@@ -488,11 +491,13 @@ public final class HandoffPageService {
                 upd.put("expired_at", ts.toString());
                 upd.put("updated_at", ts.toString());
                 upd.put("token_hash", null);
+                upd.put("token_expires_at", null);
                 upd.put("delivery_ref_hash", null);
                 upd.put("artifact_epoch", intOf(row.get("artifact_epoch")) + 1);
                 env.write(AiHandoffDefs.PAGE, List.of(pageId), upd);
                 HandoffPageSessionService.revokeSessionsForPage(env, pageId, "expired", ts);
                 HandoffPageSessionService.revokeExchangesForPage(env, pageId, ts);
+                HandoffDeliveryService.revokeDeliveriesForPage(env, pageId, ts);
                 appendAudit(env, pageId, intOf(row.get("version")), "expired", "success",
                         env.uid, intOf(row.get("operator_user_id")), null, null,
                         "expiry timestamp reached", Map.of(), ts);
@@ -586,6 +591,7 @@ public final class HandoffPageService {
                 upd.put("content_cleaned_at", ts.toString());
                 upd.put("updated_at", ts.toString());
                 upd.put("token_hash", null);
+                upd.put("token_expires_at", null);
                 upd.put("delivery_ref_hash", null);
                 env.write(AiHandoffDefs.PAGE, List.of(id), upd);
                 appendAudit(env, id, intOf(row.get("version")), "deleted", "success", env.uid,

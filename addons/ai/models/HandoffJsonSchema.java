@@ -65,6 +65,24 @@ public final class HandoffJsonSchema {
             }
             """;
 
+    private static final String DESCRIPTOR_SCHEMA_JSON = """
+            {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "type": "object",
+              "required": ["page_id", "version", "delivery_ref", "modes", "expires_at"],
+              "additionalProperties": false,
+              "properties": {
+                "page_id": {"type": "integer", "minimum": 1},
+                "version": {"type": "integer", "minimum": 1},
+                "delivery_ref": {"type": "string", "minLength": 16, "maxLength": 512},
+                "modes": {"type": "array", "minItems": 1, "maxItems": 2, "uniqueItems": true,
+                          "items": {"enum": ["embed", "url"]}},
+                "expires_at": {"type": "string", "minLength": 20, "maxLength": 40},
+                "channel": {"type": "string", "minLength": 1, "maxLength": 64}
+              }
+            }
+            """;
+
     private HandoffJsonSchema() {}
 
     /** Validates a page grant and returns its canonical JSON string. */
@@ -87,6 +105,17 @@ public final class HandoffJsonSchema {
         Object schema = Json.parse(GRANT_SCHEMA_JSON);
         validateSchema(schema);
         validateValue(schema, parsed, cast(schema), 0, "$");
+        return Json.stringify(parsed);
+    }
+
+    /** Validates a Handoff Page descriptor and returns its canonical JSON string. */
+    public static String validateDescriptor(Map<String, Object> descriptor) {
+        if (descriptor == null)
+            throw new IllegalArgumentException("page descriptor is required");
+        Object parsed = parse(Json.stringify(descriptor), "page descriptor");
+        Object schema = parse(DESCRIPTOR_SCHEMA_JSON, "page descriptor schema");
+        validateSchema(schema);
+        validateValue(schema, parsed, schema instanceof Map<?, ?> m ? cast(m) : null, 0, "$");
         return Json.stringify(parsed);
     }
 
