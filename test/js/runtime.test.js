@@ -853,6 +853,15 @@ test("Font Awesome specs resolve to allowlisted offline markup with safe fallbac
     apps: [{ id: 1, name: "Web", shortDesc: "Web App", webIcon: "fa fa-user" }] }) }, {});
   assert.ok(apps.html().includes("<div class=\"o_app_icon\" aria-hidden=\"true\">" + fa + "</div>"));
 
+  const defaultApps = new runtime.AppsGrid({ store: new runtime.Store({ menus: {},
+    apps: [{ id: 1, name: "Plain", webIcon: "lucide:boxes" },
+      { id: 2, name: "Custom", webIconData: "data:image/png;base64,AAAA" },
+      { id: 3, name: "Hostile", webIconData: "javascript:alert(1)" }] }) }, {});
+  const appsHtml = defaultApps.html();
+  assert.ok(appsHtml.includes('<img class="o_app_icon_img" src="/web/static/img/default_icon_app.png" alt="">'));
+  assert.ok(appsHtml.includes('<img class="o_app_icon_img" src="data:image/png;base64,AAAA" alt="">'));
+  assert.ok(!appsHtml.includes("javascript:alert(1)"));
+
   const sw = new runtime.ViewSwitcher({ store: new runtime.Store({
     views: { list: {} }, viewType: "list" }) }, {});
   assert.ok(sw.html().includes("<i class=\"fa fa-list\" aria-hidden=\"true\"></i>"));

@@ -139,6 +139,8 @@ public final class WebApp {
             case "/web", "/web/" -> readOnly(method, () -> new Response(200, HTML, SsrRenderer.render(this, query)));
             case "/web/app.css" -> readOnly(method, () -> new Response(200, CSS, WebBackend.css()));
             case "/web/app.js" -> readOnly(method, () -> new Response(200, JS, WebBackend.js()));
+            case MenuService.DEFAULT_ICON_PATH -> readOnly(method, () -> new Response(200, "image/png", "",
+                    AddonPackage.bytes(WebBackend.NAME, "static/img/default_icon_app.png")));
             case "/web/wasm/domain.wasm" -> readOnly(method, () -> new Response(200,
                     "application/wasm", "", AddonPackage.bytes(WebBackend.NAME,
                             "static/wasm/" + jodoo.core.web.wasm.WasmKernelGenerator.FILE)));

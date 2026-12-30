@@ -253,6 +253,20 @@ public class WebClientBddTest {
                 "Applications top-level menu must open the addon catalog action");
     }
 
+    @Test("Given an installed web application; when I request the built-in default icon and /web/apps; then the icon is served and root menus fall back to it")
+    public void defaultAppIcon() throws Exception {
+        installWeb();
+        WebApp.Response icon = call("GET", MenuService.DEFAULT_ICON_PATH);
+        eq(icon.status(), 200);
+        isTrue(icon.contentType().startsWith("image/png"));
+        byte[] bytes = icon.bytes();
+        isTrue(bytes.length > 8 && bytes[0] == (byte) 0x89 && bytes[1] == 'P'
+                && bytes[2] == 'N' && bytes[3] == 'G', "default icon must be a PNG");
+        List<?> apps = (List<?>) json(call("GET", "/web/apps")).get("apps");
+        Map<?, ?> app = (Map<?, ?>) apps.get(0);
+        eq(app.get("webIconData"), MenuService.DEFAULT_ICON_PATH);
+    }
+
     @Test("Given the Applications catalog view and a registered addon; when I invoke its immediate install and uninstall buttons; then the addon is enabled and disabled and non-system users are denied")
     @SuppressWarnings("unchecked")
     public void applicationsCatalogEnablesAndDisablesAddons() throws Exception {

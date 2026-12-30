@@ -104,7 +104,8 @@ public final class IrModuleDefs {
                 .field(FieldDef.of("license", FieldType.SELECTION)
                         .selection(LICENSES.toArray(String[]::new)).defaultValue("AGPL-3").build())
                 .field(FieldDef.of("application", FieldType.BOOLEAN).defaultValue(false).build())
-                .field(FieldDef.of("icon", FieldType.CHAR).build())
+                .field(FieldDef.of("icon", FieldType.CHAR)
+                        .defaultValue(MenuService.DEFAULT_ICON_PATH).build())
                 .field(FieldDef.of("to_buy", FieldType.BOOLEAN).defaultValue(false).build())
                 .method("_check_name_uniq", (c, a) -> {
                     for (int id : c.ids) IrModuleService.checkModuleNameUnique(Env.of(c.env), id);

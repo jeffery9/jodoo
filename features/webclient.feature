@@ -806,3 +806,8 @@ Feature: Web application module and complete webclient protocol
     When I request GET /web/apps and the catalog view for ir.module.module
     Then Applications is the only web top-level menu opening the addon catalog with Activate and Deactivate buttons
     And the home hides the grid app switcher while concrete apps show it
+
+  Scenario: A built-in default app icon backs root menus and ir.module.module rows
+    Given an installed web application
+    When I request the built-in default app icon and a root menu without icon data
+    Then the default icon is served as a PNG and used for root menus and addon rows

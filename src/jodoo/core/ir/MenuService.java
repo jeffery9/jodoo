@@ -140,11 +140,13 @@ public final class MenuService {
             String xmlid = tree.hasXmlIds ? XmlIds.externalId(env, IrDefs.IR_UI_MENU, id) : null;
             List<String> kids = tree.children.getOrDefault(id, List.of()).stream()
                     .map(String::valueOf).toList();
+            String iconData = str(row.get("web_icon_data"));
+            if (iconData == null || iconData.isBlank()) iconData = DEFAULT_ICON_PATH;
             menus.put(String.valueOf(id), node(String.valueOf(id), str(row.get("name")),
                     row.get("parent_id") == null ? 0 : num(row.get("parent_id")),
                     tree.appIds.getOrDefault(id, 0), ref == null ? null : ref[0],
                     ref == null ? null : Integer.parseInt(ref[1]), xmlid,
-                    str(row.get("web_icon")), str(row.get("web_icon_data")), kids));
+                    str(row.get("web_icon")), iconData, kids));
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("root", "root");

@@ -116,7 +116,8 @@ public final class IrModuleService {
             vals.put("application", e.application());
             vals.put("auto_install", e.autoInstall());
             vals.put("sequence", e.sequence());
-            vals.put("icon", e.icon() == null ? "" : e.icon());
+            vals.put("icon", e.icon() == null || e.icon().isBlank()
+                    ? MenuService.DEFAULT_ICON_PATH : e.icon());
             vals.put("installed_version", e.version());
             vals.put("latest_version", e.installed() ? e.version() : null);
             List<String> catPath = categoryPath(e.category());

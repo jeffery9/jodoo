@@ -813,11 +813,13 @@ test("Hostile menu, record and notification strings render as escaped text only"
   await h.settle();
   h.openApp();
   await h.settle();
+  const baseline = Object.fromEntries(["nav", "content", "notifications", "apps"]
+    .map((region) => [region, h.byId(region).querySelectorAll("img").length]));
   h.app.notify(payload, "warn");
   await h.settle();
   for (const region of ["nav", "content", "notifications", "apps"]) {
     const el = h.byId(region);
-    assert.equal(el.querySelectorAll("img").length, 0,
+    assert.equal(el.querySelectorAll("img").length, baseline[region],
       region + " must not inject elements from untrusted text");
     assert.equal(el.querySelectorAll("script").length, 0,
       region + " must not inject script elements from untrusted text");

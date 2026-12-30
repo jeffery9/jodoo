@@ -1,6 +1,18 @@
 (function () {
   "use strict";
   const runtime = window.jodooRuntime = window.jodooRuntime || {};
+  const DEFAULT_APP_ICON = "/web/static/img/default_icon_app.png";
+  const SAFE_ICON_DATA = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+  const SAFE_ICON_PATH = /^\/web\/(?:static\/img|content|image)\/[A-Za-z0-9._\/-]+$/;
+
+  /** Resolves the built-in default icon unless the app provides a safe image. */
+  function safeAppIconSrc(app) {
+    const raw = app && app.webIconData != null ? String(app.webIconData).trim() : "";
+    if (!raw) return DEFAULT_APP_ICON;
+    if (SAFE_ICON_DATA.test(raw) && raw.length <= 200000) return raw;
+    if ((raw === DEFAULT_APP_ICON || SAFE_ICON_PATH.test(raw)) && !raw.includes("..")) return raw;
+    return null;
+  }
 
   /** Applications grid: Odoo-style app drawer with search filtering and selection. */
   class AppsGrid extends runtime.Component {
@@ -49,10 +61,16 @@
     }
 
     appIconMarkup(app) {
+      const fa = runtime.iconHtml(app.webIcon, null);
+      if (fa) return runtime.markSafe ? runtime.markSafe(fa) : fa;
+      const src = safeAppIconSrc(app);
+      if (src) {
+        const img = '<img class="o_app_icon_img" src="' + runtime.escapeHtml(src) + '" alt="">';
+        return runtime.markSafe ? runtime.markSafe(img) : img;
+      }
       const fallback = runtime.escapeHtml(
         String(app.shortDesc || app.name || "?").slice(0, 1).toUpperCase());
-      const markup = runtime.iconHtml(app.webIcon, fallback);
-      return runtime.markSafe ? runtime.markSafe(markup) : markup;
+      return runtime.markSafe ? runtime.markSafe(fallback) : fallback;
     }
 
     onAction(action, event, target) {

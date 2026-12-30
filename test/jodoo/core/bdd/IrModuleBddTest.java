@@ -6,6 +6,7 @@ import jodoo.core.http.RpcServer;
 import jodoo.core.store.Store;
 import jodoo.core.ir.IrModuleDefs;
 import jodoo.core.ir.IrModuleService;
+import jodoo.core.ir.MenuService;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.MetaModelDefs;
 import jodoo.core.module.ModuleManifest;
@@ -257,5 +258,16 @@ public class IrModuleBddTest {
         eq(row.get("icon"), "icons/locked.png");
         modules.installAuto();
         isFalse(modules.installed().contains("locked"));
+    }
+
+    @Test("Given an addon without an icon; when I sync ir.module.module; then the built-in default app icon is used")
+    public void defaultAddonIcon() throws Exception {
+        modules.register(ModuleManifest.builder("plain_addon").build());
+        admin.sync();
+        Map<String, Object> row = env.searchRead(IrModuleDefs.IR_MODULE_MODULE,
+                List.of(List.of("name", "=", "plain_addon")), List.of()).get(0);
+        eq(row.get("icon"), MenuService.DEFAULT_ICON_PATH);
+        eq(env.read(IrModuleDefs.IR_MODULE_MODULE, ((Number) row.get("id")).intValue(), "icon"),
+                MenuService.DEFAULT_ICON_PATH);
     }
 }
