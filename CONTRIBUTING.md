@@ -58,8 +58,8 @@ To publish a release:
 3. Tag the release commit and push the tag:
 
    ```bash
-   git tag v1.0.0
-   git push origin v1.0.0
+   git tag v0.0.1
+   git push origin v0.0.1
    ```
 
 Pushing a `v*` tag triggers `/.github/workflows/release.yml`: it verifies the tag

@@ -792,5 +792,5 @@ Feature: Web application module and complete webclient protocol
   Scenario: Release identity is shared by Java Release, the version API and the client About dialog
     Given the checked-in Java Release class and the unified verification script
     When I request /web/webclient/version_info and /web/session/get_session_info
-    Then both endpoints expose version 1.0.0, serie 1.0, product jodoo and edition community
+    Then both endpoints expose version 0.0.1, serie 0.0, product jodoo and edition community
     And the user menu About entry renders the same release identity from its QWeb template

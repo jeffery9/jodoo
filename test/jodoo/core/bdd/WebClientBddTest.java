@@ -2922,33 +2922,33 @@ public class WebClientBddTest {
                 "internal users must receive user_companies");
         Map<String, Object> version = json(get("/web/webclient/version_info", null));
         eq(version.get("server_version"), out.get("server_version"));
-        eq(version.get("server_serie"), "1.0");
-        eq(version.get("server_version"), "1.0.0");
-        eq(version.get("version"), "1.0.0");
+        eq(version.get("server_serie"), "0.0");
+        eq(version.get("server_version"), "0.0.1");
+        eq(version.get("version"), "0.0.1");
         eq(version.get("product"), "jodoo");
         eq(version.get("edition"), "community");
         List<Object> tuple = (List<Object>) version.get("server_version_info");
-        eq(tuple, List.of(1, 0, 0, "final", 0));
+        eq(tuple, List.of(0, 0, 1, "final", 0));
         Map<String, Object> legacy = json(get("/web/session", "uid=1"));
         eq(legacy.get("uid"), 1);
         notNull(legacy.get("user"));
         notNull(legacy.get("company"));
     }
 
-    @Test("Given the checked-in Java Release class and the web client version endpoints; when I inspect the release identity and request version_info and session_info; then Release.java defines 1.0.0 as the single source of truth and both endpoints expose the same version identity")
+    @Test("Given the checked-in Java Release class and the web client version endpoints; when I inspect the release identity and request version_info and session_info; then Release.java defines 0.0.1 as the single source of truth and both endpoints expose the same version identity")
     public void releaseIdentityAndVersionApi() throws Exception {
         eq(Release.PRODUCT, "jodoo");
         eq(Release.EDITION, "community");
-        eq(Release.VERSION, "1.0.0");
-        eq(Release.SERIE, "1.0");
-        eq(Release.VERSION_INFO, List.of(1, 0, 0, "final", 0));
-        eq(Release.tag(), "v1.0.0");
+        eq(Release.VERSION, "0.0.1");
+        eq(Release.SERIE, "0.0");
+        eq(Release.VERSION_INFO, List.of(0, 0, 1, "final", 0));
+        eq(Release.tag(), "v0.0.1");
         String source = Files.readString(Path.of("src/jodoo/core/release/Release.java"));
         for (String token : List.of("public static final String PRODUCT = \"jodoo\"",
                 "public static final String EDITION = \"community\"",
-                "public static final int MAJOR_VERSION = 1",
+                "public static final int MAJOR_VERSION = 0",
                 "public static final int MINOR_VERSION = 0",
-                "public static final int PATCH_VERSION = 0",
+                "public static final int PATCH_VERSION = 1",
                 "public static final String RELEASE_LEVEL = \"final\""))
             isTrue(source.contains(token), "missing Java release identity: " + token);
         String tool = Files.readString(Path.of("host/ReleaseInfo.java"));
@@ -2960,8 +2960,8 @@ public class WebClientBddTest {
                 "version", "product", "edition", "codename"))
             isTrue(java.util.Objects.equals(version.get(key), session.get(key)),
                     "version_info and session_info must agree on " + key);
-        eq(version.get("server_version"), "1.0.0");
-        eq(version.get("server_serie"), "1.0");
+        eq(version.get("server_version"), "0.0.1");
+        eq(version.get("server_serie"), "0.0");
     }
 
     @Test("Given the web client About entry and the version API; when I inspect user_menuitems, the About template and the shell dialog; then the user menu exposes About, the dialog renders release identity from web.About and version_info is its authoritative source")

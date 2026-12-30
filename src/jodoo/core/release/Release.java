@@ -10,9 +10,9 @@ import java.util.List;
 public final class Release {
     public static final String PRODUCT = "jodoo";
     public static final String EDITION = "community";
-    public static final int MAJOR_VERSION = 1;
+    public static final int MAJOR_VERSION = 0;
     public static final int MINOR_VERSION = 0;
-    public static final int PATCH_VERSION = 0;
+    public static final int PATCH_VERSION = 1;
     public static final String RELEASE_LEVEL = "final";
     public static final int SERIAL = 0;
     public static final String CODENAME = "";

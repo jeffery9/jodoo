@@ -160,8 +160,8 @@ test("About dialog renders release identity from the version info payload", () =
   const runtime = h.sandbox.jodooRuntime;
   const sdk = h.sandbox.jodooSDK;
   const info = {
-    product: "jodoo", edition: "community", version: "1.0.0", codename: "",
-    server_version: "1.0.0", server_version_info: [1, 0, 0, "final", 0], server_serie: "1.0"
+    product: "jodoo", edition: "community", version: "0.0.1", codename: "",
+    server_version: "0.0.1", server_version_info: [0, 0, 1, "final", 0], server_serie: "0.0"
   };
   const props = {
     product: info.product, version: info.server_version, serie: info.server_serie,
@@ -172,11 +172,11 @@ test("About dialog renders release identity from the version info payload", () =
   const markup = new runtime.AboutDialog({}, props).html();
   assert.ok(runtime.templates["web.About"], "web.About template must be registered");
   assert.ok(markup.includes('data-dialog="about"'));
-  assert.ok(markup.includes('data-about-version="true">1.0.0<'));
-  assert.ok(markup.includes('data-about-serie="true">1.0<'));
+  assert.ok(markup.includes('data-about-version="true">0.0.1<'));
+  assert.ok(markup.includes('data-about-serie="true">0.0<'));
   assert.ok(markup.includes('data-about-edition="true">community<'));
-  assert.ok(markup.includes('data-about-info="true">1.0.0.final.0<'));
-  assert.ok(markup.includes("https://www.odoo.com/documentation/1.0/en/user"));
+  assert.ok(markup.includes('data-about-info="true">0.0.1.final.0<'));
+  assert.ok(markup.includes("https://www.odoo.com/documentation/0.0/en/user"));
   assert.equal(sdk.versionInfo.documentationUrl("user", {
     server_version: "19.0", server_version_info: [19, 0, 0, "alpha", 1]
   }, "en"), "https://www.odoo.com/documentation/master/en/user");
