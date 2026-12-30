@@ -120,6 +120,16 @@
     /** QWeb template name (t-name) rendered by the default html(). */
     static get template() { return null; }
 
+    /** Mounts a Component subclass directly as a client action surface. */
+    static mount(container, payload, jodoo) {
+      const component = new this({
+        jodoo: jodoo || (typeof window !== "undefined" ? window.jodoo : null) || null,
+        payload: payload || {}
+      }, null);
+      component.mount(container);
+      return component;
+    }
+
     service(name) {
       if (!this.env) throw new Error("component has no environment");
       const resolved = resolveEnvService(this.env, name);

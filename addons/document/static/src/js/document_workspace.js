@@ -355,16 +355,8 @@
     }
   }
 
-  const workspaceComponent = {
-    mount(container, payload, jodoo) {
-      const component = new DocumentWorkspace(
-        { jodoo: jodoo || window.jodoo || null, payload: payload || {} }, null);
-      component.mount(container);
-      return component;
-    }
-  };
   if (window.jodooComponents && typeof window.jodooComponents.register === "function")
-    window.jodooComponents.register("document.workspace", workspaceComponent);
+    window.jodooComponents.register("document.workspace", DocumentWorkspace);
 
   runtime.DocumentWorkspace = DocumentWorkspace;
   runtime.DocumentWorkflowBoard = DocumentWorkflowBoard;

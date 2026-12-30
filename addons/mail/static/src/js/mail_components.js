@@ -1297,23 +1297,10 @@
     props: kanban ? kanban.props : undefined
   }, { force: true });
 
-  function componentFor(Component) {
-    return {
-      mount(container, payload, jodoo) {
-        const component = new Component({
-          jodoo: jodoo || window.jodoo || null,
-          payload: payload || {}
-        }, null);
-        component.mount(container);
-        return component;
-      }
-    };
-  }
-
   if (window.jodooComponents && typeof window.jodooComponents.register === "function") {
-    window.jodooComponents.register("mail.chatter", componentFor(MailChatter));
-    window.jodooComponents.register("mail.activity", componentFor(MailActivities));
-    window.jodooComponents.register("mail.discuss", componentFor(MailDiscuss));
+    window.jodooComponents.register("mail.chatter", MailChatter);
+    window.jodooComponents.register("mail.activity", MailActivities);
+    window.jodooComponents.register("mail.discuss", MailDiscuss);
   }
 
   runtime.MailChatter = MailChatter;

@@ -805,25 +805,9 @@
     }
   }
 
-  const consoleComponent = {
-    mount(container, payload, jodoo) {
-      const component = new AiConsole(
-        { jodoo: jodoo || window.jodoo || null, payload: payload || {} }, null);
-      component.mount(container);
-      return component;
-    }
-  };
-  const chatboxComponent = {
-    mount(container, payload, jodoo) {
-      const component = new AiChatbox(
-        { jodoo: jodoo || window.jodoo || null, payload: payload || {} }, null);
-      component.mount(container);
-      return component;
-    }
-  };
   if (window.jodooComponents && typeof window.jodooComponents.register === "function") {
-    window.jodooComponents.register("ai.console", consoleComponent);
-    window.jodooComponents.register("ai.chatbox", chatboxComponent);
+    window.jodooComponents.register("ai.console", AiConsole);
+    window.jodooComponents.register("ai.chatbox", AiChatbox);
   }
 
   runtime.AiConsole = AiConsole;

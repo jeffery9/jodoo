@@ -345,16 +345,8 @@
     }
   }
 
-  const directoryComponent = {
-    mount(container, payload, jodoo) {
-      const component = new ContactsDirectory(
-        { jodoo: jodoo || window.jodoo || null, payload: payload || {} }, null);
-      component.mount(container);
-      return component;
-    }
-  };
   if (window.jodooComponents && typeof window.jodooComponents.register === "function")
-    window.jodooComponents.register("contacts.directory", directoryComponent);
+    window.jodooComponents.register("contacts.directory", ContactsDirectory);
 
   runtime.ContactsPartnerBoard = ContactsPartnerBoard;
   runtime.ContactsDirectory = ContactsDirectory;

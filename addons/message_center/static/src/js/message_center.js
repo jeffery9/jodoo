@@ -389,16 +389,8 @@
     }
   }
 
-  const inboxComponent = {
-    mount(container, payload, jodoo) {
-      const component = new MessageCenterInbox(
-        { jodoo: jodoo || window.jodoo || null, payload: payload || {} }, null);
-      component.mount(container);
-      return component;
-    }
-  };
   if (window.jodooComponents && typeof window.jodooComponents.register === "function")
-    window.jodooComponents.register("message_center.inbox", inboxComponent);
+    window.jodooComponents.register("message_center.inbox", MessageCenterInbox);
 
   runtime.MessageCenterInbox = MessageCenterInbox;
   runtime.MessageInboxBoard = MessageInboxBoard;

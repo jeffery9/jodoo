@@ -2188,6 +2188,8 @@ test("Addon components follow the composition pattern with external QWeb templat
         addon + "/" + name + " must render from QWeb templates instead of html() overrides");
       assert.equal(source.includes("innerHTML"), false,
         addon + "/" + name + " must not write raw innerHTML");
+      assert.equal(/jodooComponents\.register\("[^"]+",\s*[a-z][A-Za-z0-9_]*\)/.test(source), false,
+        addon + "/" + name + " must register Component subclasses directly, not mount adapters");
       const classes = source.match(/class [A-Za-z0-9_]+ extends runtime\.Component/g) || [];
       for (const declaration of classes)
         assert.ok(source.includes("static get template()"),
@@ -2206,4 +2208,20 @@ test("Addon components follow the composition pattern with external QWeb templat
         "missing declared template asset " + addon + "/" + match[1]);
     }
   }
+});
+
+test("Component subclasses mount directly as client action surfaces", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  h.sandbox.jodooRuntime.registerTemplates(
+    '<templates><t t-name="test.ClientAction"><div class="o_test_action" t-esc="props.payload.name"/></t></templates>');
+  class TestClientAction extends runtime.Component {
+    static get template() { return "test.ClientAction"; }
+  }
+  const root = h.byId("content");
+  const instance = TestClientAction.mount(root, { name: "Direct" }, { name: "jodoo" });
+  assert.equal(instance.mounted, true);
+  assert.equal(instance.props.jodoo.name, "jodoo");
+  assert.equal(root.querySelector(".o_test_action").textContent, "Direct");
+  instance.unmount();
 });
