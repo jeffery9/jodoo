@@ -740,7 +740,7 @@ public class WebClientBddTest {
         for (String token : List.of("aggregateOptions", "data-action=\"filter\"", "setGroupBy2"))
             isTrue(searchView.contains(token), "missing runtime search panel capability: " + token);
         for (String token : List.of("refreshModifiers", "ArchCompiler.layout",
-                "loadRelationalOptions", "fieldHtml", "onchange.run"))
+                "loadRelationalOptions", "prepareField", "onchange.run"))
             isTrue(formView.contains(token), "missing runtime form component capability: " + token);
     }
 

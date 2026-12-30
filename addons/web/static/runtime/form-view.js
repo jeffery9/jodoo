@@ -204,7 +204,7 @@
       }
     }
 
-    fieldHtml(spec) {
+    prepareField(spec) {
       const meta = this.fieldMeta(spec);
       const mods = sdk.Modifier.evaluate(spec.modifiers, this.record, this.modifierEnv(this.record));
       const readonly = Boolean(this.readonly || mods.readonly || spec.readonly || meta.readonly
@@ -215,22 +215,26 @@
       const options = { placeholder: spec.placeholder, action: "field-change",
         names: this.names, widget: spec.component || spec.widget || "" };
       const Widget = runtime.widgets.component(meta);
-      if (!Widget) {
-        return runtime.markSafe('<div class="field' + (invisible ? " is-hidden" : "") + '" data-field-wrap="'
-          + escapeHtml(spec.name) + '"><label class="o_form_label">'
-          + escapeHtml(label) + (required ? " *" : "") + "</label>"
-          + runtime.widgets.html(spec.name, meta, this.record.get(spec.name), readonly, required,
-            options)
-          + "</div>");
+      if (Widget) {
+        this.ensureFieldComponent(spec, Widget, {
+          name: spec.name, meta: meta, record: this.record,
+          readonly: readonly, required: required,
+          placeholder: spec.placeholder || null, options: options, label: label,
+          names: this.names
+        });
       }
-      this.ensureFieldComponent(spec, Widget, {
-        name: spec.name, meta: meta, record: this.record,
-        readonly: readonly, required: required,
-        placeholder: spec.placeholder || null, options: options, label: label,
-        names: this.names
-      });
-      return runtime.markSafe('<div class="field' + (invisible ? " is-hidden" : "") + '" data-field-wrap="'
-        + escapeHtml(spec.name) + '" data-slot="field:' + escapeHtml(spec.name) + '"></div>');
+      return { component: Boolean(Widget), invisible: invisible, readonly: readonly,
+        required: required, label: label, meta: meta, options: options };
+    }
+
+    fallbackFieldHtml(spec) {
+      const state = this.prepareField(spec);
+      return runtime.markSafe('<div class="field' + (state.invisible ? " is-hidden" : "") + '" data-field-wrap="'
+        + escapeHtml(spec.name) + '"><label class="o_form_label">'
+        + escapeHtml(state.label) + (state.required ? " *" : "") + "</label>"
+        + runtime.widgets.html(spec.name, state.meta, this.record.get(spec.name), state.readonly,
+          state.required, state.options)
+        + "</div>");
     }
 
     bindReactivity() {
