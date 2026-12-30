@@ -238,24 +238,13 @@
 
   <t t-name="mail.ChatterComposer">
     <div t-if="target" class="o_chatter_composer o_mail_chatter_composer">
-      <div class="o_composer">
-        <t t-set="editorBodyAction" t-value="'chatter-body'"/>
-        <t t-set="editorFormatAction" t-value="'format'"/>
-        <t t-set="editorPlaceholder" t-value="'Log a note...' if composerMode() == 'note' else 'Send a message to followers...'"/>
-        <t t-set="editorHint" t-value="'Internal note' if composerMode() == 'note' else 'Send a message to followers'"/>
-        <t t-call="web.HtmlEditorBody"/>
-        <div class="o_composer_footer">
-          <t t-call="web.HtmlEditorToolbar"/>
-          <div class="o_composer_footer_send o_mail_composer_actions">
-            <button t-if="composerMode() == 'note'" type="button" class="btn btn-primary o_composer_button_send" data-action="log-note" t-att-disabled="'disabled' if state.posting else None" t-esc="'Logging...' if state.posting else 'Log'"></button>
-            <button t-else="" type="button" class="btn btn-primary o_composer_button_send" data-action="post" t-att-disabled="'disabled' if state.posting else None" t-esc="'Sending...' if state.posting else 'Send'"></button>
-          </div>
-        </div>
-      </div>
+      <div data-slot="chatter-editor"></div>
       <div t-if="state.composerError" class="o_mail_error" role="alert" t-esc="state.composerError"></div>
     </div>
     <div t-else="" class="o_mail_hint">Open chatter from a record to post messages, manage followers and schedule activities.</div>
   </t>
+
+  <t t-name="mail.ChatterComposerActions"><span class="o_composer_footer_hint" t-esc="hint"></span><div class="o_composer_footer_send o_mail_composer_actions"><button t-if="isNote" type="button" class="btn btn-primary o_composer_button_send" data-action="log-note" t-att-disabled="'disabled' if posting else None" t-esc="'Logging...' if posting else 'Log'"></button><button t-else="" type="button" class="btn btn-primary o_composer_button_send" data-action="post" t-att-disabled="'disabled' if posting else None" t-esc="'Sending...' if posting else 'Send'"></button></div></t>
 
   <t t-name="mail.ChatterMessages">
     <div t-if="messageMode() == 'loading'" class="o_mail_loading">Loading messages...</div>

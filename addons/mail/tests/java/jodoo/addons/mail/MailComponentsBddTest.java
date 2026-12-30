@@ -452,7 +452,7 @@ public class MailComponentsBddTest {
         for (String token : List.of("o_chatter_topbar", "o_chatter_button_log_note",
                 "o_chatter_button_send_message", "o_chatter_button_schedule_activity",
                 "o_chatter_button_follow", "o_chatter_follower_preview", "o_chatter_composer",
-                "t-call=\"web.HtmlEditorBody\"", "o_composer_footer", "o_composer_button_send",
+                "data-slot=\"chatter-editor\"", "o_composer_footer", "o_composer_button_send",
                 "o_chatter_messages", "o_mail_thread", "o_thread_message",
                 "o_thread_message_sidebar", "o_thread_message_avatar", "o_thread_message_date",
                 "o_thread_message_author", "o_thread_message_subtype", "o_thread_message_content",
@@ -477,24 +477,29 @@ public class MailComponentsBddTest {
     public void chatterHtmlComposer() throws Exception {
         install();
         String templates = Files.readString(Path.of("addons/mail/static/src/xml/mail_views.xml"));
-        for (String token : List.of("editorBodyAction", "editorFormatAction",
-                "t-call=\"web.HtmlEditorBody\"", "t-call=\"web.HtmlEditorToolbar\""))
-            isTrue(templates.contains(token), "missing shared HTML editor call: " + token);
+        for (String token : List.of("data-slot=\"chatter-editor\"",
+                "t-name=\"mail.ChatterComposerActions\"", "data-action=\"log-note\"",
+                "data-action=\"post\""))
+            isTrue(templates.contains(token), "missing chatter editor composition: " + token);
         String source = Files.readString(Path.of("addons/mail/static/src/js/mail_components.js"));
-        for (String token : List.of("new runtime.HtmlEditor(this", "composerBody()",
-                "clearComposer()", "runtime.sanitizeHtml(body)",
-                "this.editor.handleAction(action, event, target)",
-                "this.editor.withDraft(() => super.renderNow())"))
-            isTrue(source.contains(token), "missing HTML composer delegation: " + token);
+        for (String token : List.of("new runtime.HtmlEditorComponent(",
+                "new ChatterComposerActions({ chatter: this }",
+                "this.add(this.editorComponent, \"chatter-editor\")",
+                "this.add(this.composerActions, \"editor-actions\")",
+                "composerBody() { return this.editorComponent.value(); }",
+                "clearComposer() { this.editorComponent.clear(); }",
+                "runtime.sanitizeHtml(body)"))
+            isTrue(source.contains(token), "missing HTML composer component delegation: " + token);
         String editor = Files.readString(Path.of("addons/web/static/runtime/html-editor.js"));
         for (String token : List.of("function sanitizeHtml(", "function safeHref(",
-                "class HtmlEditor", "applyFormat(command)", "handleAction(action, event, target)",
+                "class HtmlEditor", "class HtmlEditorComponent extends runtime.Component",
+                "applyFormat(command)", "handleAction(action, event, target)",
                 "withDraft(callback)", "static read(el, meta)", "static write(el, value, meta)"))
             isTrue(editor.contains(token), "missing shared HTML editor capability: " + token);
         String webTemplates = Files.readString(Path.of("addons/web/static/src/xml/web_views.xml"));
-        for (String token : List.of("t-name=\"web.HtmlEditorBody\"",
-                "t-name=\"web.HtmlEditorToolbar\"", "t-name=\"web.FieldHtmlEditor\"",
-                "t-att-contenteditable=\"'true' if not editorReadonly else 'false'\"",
+        for (String token : List.of("t-name=\"web.HtmlEditor\"",
+                "t-name=\"web.FieldHtmlEditor\"", "data-slot=\"editor-actions\"",
+                "t-att-contenteditable=\"'true' if not readonly else 'false'\"",
                 "data-format=\"bold\"", "data-format=\"createLink\""))
             isTrue(webTemplates.contains(token), "missing shared HTML editor template: " + token);
         String css = Files.readString(Path.of("addons/web/static/app.css"));

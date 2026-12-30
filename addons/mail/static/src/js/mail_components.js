@@ -208,6 +208,21 @@
     }
   }
 
+  /** Footer actions mounted into web.HtmlEditor's editor-actions slot. */
+  class ChatterComposerActions extends runtime.Component {
+    static get template() { return "mail.ChatterComposerActions"; }
+    get chatter() { return (this.props && this.props.chatter) || null; }
+    get hint() {
+      return this.chatter && this.chatter.composerHint();
+    }
+    get isNote() {
+      return Boolean(this.chatter && this.chatter.state.composerMode === "note");
+    }
+    get posting() {
+      return Boolean(this.chatter && this.chatter.state.posting);
+    }
+  }
+
   /**
    * Mail chatter client action: thread messages, tracked notifications,
    * followers and planned activities for a mail.thread record (params model
@@ -230,8 +245,6 @@
         ? { model: model, id: resId } : null;
       this.embedded = Boolean((payload && payload.embedded)
         || (props && props.embedded));
-      this.editor = new runtime.HtmlEditor(this,
-        { bodyAction: "chatter-body", formatAction: "format" });
       this.state = {
         loading: true,
         error: "",
@@ -250,12 +263,34 @@
         feedbackId: 0,
         feedbackText: ""
       };
+      this.editorComponent = new runtime.HtmlEditorComponent({
+        bodyAction: "chatter-body", formatAction: "format",
+        placeholder: this.composerPlaceholder()
+      }, env);
+      this.add(this.editorComponent, "chatter-editor");
+      this.composerActions = new ChatterComposerActions({ chatter: this }, env);
+      this.add(this.composerActions, "editor-actions");
     }
 
     onMounted() { this.load(); }
 
-    renderNow() {
-      return this.editor.withDraft(() => super.renderNow());
+    setState(patch) {
+      const result = super.setState(patch);
+      if (this.editorComponent && this.editorComponent.mounted)
+        this.editorComponent.updateProps({ placeholder: this.composerPlaceholder() });
+      if (this.composerActions && this.composerActions.mounted)
+        this.composerActions.renderNow();
+      return result;
+    }
+
+    composerPlaceholder() {
+      return this.state.composerMode === "note"
+        ? "Log a note..." : "Send a message to followers...";
+    }
+
+    composerHint() {
+      return this.state.composerMode === "note"
+        ? "Internal note" : "Send a message to followers";
     }
 
     load() {
@@ -346,9 +381,9 @@
         });
     }
 
-    composerBody() { return this.editor.value(); }
+    composerBody() { return this.editorComponent.value(); }
 
-    clearComposer() { this.editor.clear(); }
+    clearComposer() { this.editorComponent.clear(); }
 
     postMessage(subtype) {
       const target = this.target;
@@ -649,7 +684,6 @@
     }
 
     onAction(action, event, target) {
-      if (this.editor.handleAction(action, event, target)) return;
       if (action === "refresh") {
         this.load();
       } else if (action === "open-target") {
@@ -661,8 +695,7 @@
         this.postMessage(MT_NOTE);
       } else if (action === "composer-mode") {
         this.setState({ composerMode: target.dataset.mode === "note" ? "note" : "comment" });
-        const field = this.editor.field();
-        if (field && typeof field.focus === "function") field.focus();
+        this.editorComponent.focus();
       } else if (action === "toggle-follow") {
         this.toggleFollow();
       } else if (action === "subscribe") {
@@ -1284,6 +1317,7 @@
   }
 
   runtime.MailChatter = MailChatter;
+  runtime.ChatterComposerActions = ChatterComposerActions;
   runtime.MailActivities = MailActivities;
   runtime.MailDiscuss = MailDiscuss;
   runtime.MailActivityBoard = MailActivityBoard;
