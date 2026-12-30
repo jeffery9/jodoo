@@ -1,19 +1,21 @@
 # Odoo `http.Controller` Parity Specification for jodoo
 
 **Status**: Alignment and gap specification (no implementation yet)
-**Scope**: Comparing Odoo's `@http.route` / `http.Controller` contract with jodoo's `AddonController` / `AddonRouter` / `RpcServer` HTTP dispatch, and defining the normative requirements to reach a faithful, secure equivalent.
+**Scope**: Achieving an API-compatible Odoo `@http.route` / `http.Controller` / `request` / `Response` contract in jodoo, built on the existing `AddonController` / `AddonRouter` / `RpcServer` dispatch. The goal is identical API names, parameter defaults and request/response semantics wherever the pure-JDK Java runtime allows, with explicit language-boundary differences documented.
 **Related documents**: `docs/WEB-CLIENT-SPEC.md` (`JWC-*`), `docs/ADDON-EXTENSION.md`, `docs/AGENT-HANDOFF-PAGE-SPEC.md` (isolated Page Runtime), `docs/OUTBOUND-EMAIL-IDENTITY.md`, `AGENTS.md` invariants 9 and 22, `features/server_worker.feature`.
 
 ## 1. Conclusion and Scope of Equivalence
 
 **jodoo already has an Odoo-style controller layer**; it is not a from-scratch feature. `src/jodoo/core/module/AddonController.java` is explicitly documented as "analogous to `@http.route` on an `http.Controller`". Addons declare routes, the router resolves path parameters and generation-scoped visibility, and dispatch runs on the caller's `Env`.
 
-However, parity is **partial**, and two authentication gaps must be closed before `auth='public'` or `auth='user'` routes can be considered safe:
+The user-directed target is **the same API**, not merely equivalent behaviour. Therefore this specification adds an Odoo-named Java API surface (`@http.route` equivalent annotation, `http.Controller`, `request`, `Response`) that compiles down to the existing `AddonController` records, so there is one dispatch path, one lifecycle and one security gate. Python syntax cannot be reproduced in a pure-JDK application; §3 documents the exact naming and semantic parity and the unavoidable Java syntax differences.
+
+Parity is **partial** today, and two authentication gaps must be closed before `auth='public'` or `auth='user'` routes can be considered safe:
 
 1. `AddonRouter.callerUid` returns `Env.SUPERUSER_ID` for `auth='public'` instead of a restricted public user.
 2. `RpcServer.handleWeb` dispatches `addonRouter.matches(path)` **before** the `authMode=user` session gate, and `AddonRouter.callerUid` reads `uid` from the request body or query when no session uid is passed; `RpcServer.handleController` likewise authorizes but does not pass the authorized uid into `AddonRouter`.
 
-Both allow a client to influence the effective `uid` on routes that should be authenticated or public-only. §4 defines the required fixes.
+Both allow a client to influence the effective `uid` on routes that should be authenticated or public-only. §5 defines the required fixes.
 
 ## 2. Current Architecture
 
@@ -45,14 +47,95 @@ Declaration forms supported today:
 
 In production use today: `addons/ai/manifest.toml` -> `AiHandoffControllers`, `addons/project/manifest.toml` -> `ProjectControllers`.
 
-## 3. Feature Parity Matrix
+## 3. Odoo-Compatible API Surface
+
+The public API MUST use Odoo's names, defaults and semantics, expressed as Java on top of the existing `AddonController` records:
+
+```java
+package jodoo.core.http;
+
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.METHOD)
+public @interface route {
+    String value() default "/";          // Odoo: route='/'
+    String type() default "http";        // Odoo: type='http' | 'json'
+    String auth() default "user";        // Odoo: auth='user' | 'public' | 'none'
+    String[] methods() default {"GET"};  // Odoo: methods=['GET']
+    boolean csrf() default true;         // Odoo: csrf=True (http, auth='user')
+    boolean website() default false;     // Odoo: website=False (reserved, see §7)
+    boolean static_route() default false;// Odoo: static=False (reserved)
+}
+```
+
+```java
+package jodoo.core.http;
+
+/** Equivalent of Odoo's http.Controller base class. */
+public abstract class Controller {
+    protected static final request request = jodoo.core.http.request.current();
+}
+
+/** Odoo-style request facade: request.env, request.params, request.httprequest, request.session. */
+public final class request {
+    public static request current();
+    public Env env();                       // caller Env, no sudo
+    public int uid();
+    public Session session();               // uid, db, session_id, authenticate(), logout()
+    public Map<String, Object> params();    // merged path + query + body
+    public HttpRequest httprequest();       // method, path, args, values, form, headers, cookies, remote_addr
+    public String csrf_token();
+    public Response make_response(Object data, List<String[]> headers,
+                                  Integer status, String mimetype);
+    public Response make_json_response(Object data, Integer status);
+    public Response redirect(String location, int code);
+}
+
+/** Odoo-style Response facade, convertible to AddonController.Result. */
+public final class Response {
+    public Response(Object data, List<String[]> headers, int status, String mimetype);
+    public Response set_cookie(String key, String value, Map<String, Object> options);
+    public Response delete_cookie(String key, Map<String, Object> options);
+    public Response set_header(String key, String value);
+    public AddonController.Result toResult();
+}
+```
+
+**Symbol mapping**
+
+| Odoo symbol / parameter | jodoo API | Parity rule |
+| :--- | :--- | :--- |
+| `@http.route(route=..., type=..., auth=..., methods=..., csrf=..., website=...)` | `@jodoo.core.http.route` with identical member names and defaults | Declarative JSON routes also accept the identical keys |
+| `class MyController(http.Controller)` | `class MyController extends jodoo.core.http.Controller` | Discovered via `AddonCode.controllers()` / annotation scan of declared `code` classes |
+| `request.env` | `request.current().env()` | Caller `Env`, same generation, ACL and company scope; no `sudo` |
+| `request.uid`, `request.session` | `request.uid()`, `request.session()` | Server-derived uid only (`JAC-AUTH-001`); session facade over `SessionStore` |
+| `request.params`, `request.httprequest` | `request.params()`, `request.httprequest()` | Merged path/query/body plus method/headers/cookies/remote address |
+| `request.csrf_token()` | `request.csrf_token()` | Session-bound synchronizer token (`JAC-CSRF-001`) |
+| `request.make_response(...)`, `request.redirect(...)`, `request.make_json_response(...)` | Same method names on `request` | Returns `Response`, mapped to `AddonController.Result` |
+| `Response` / `werkzeug.wrappers.Response` | `jodoo.core.http.Response` | `status`, `headers`, `mimetype`, `data`, `set_cookie`, `delete_cookie`, `location` |
+| `def index(self, id, **kwargs)` parameter injection | `params().get("id")` or `@RouteParam("id")` typed binding | Java has no `**kwargs`; explicit typed binding is the Java equivalent |
+| `request.render(xmlid, values)` | Deferred | Server-side QWeb portal rendering is outside scope (`JAH-PORTAL-*`); isolated agent pages use `JAH-RUN-002` |
+
+**Language boundary**: annotations replace Python decorators, Java method signatures are statically typed, and no `safe_eval` or Python runtime is introduced. Beyond syntax, the API names, defaults and security semantics match Odoo so an addon author familiar with `@http.route` can map directly without learning a parallel design.
+
+**JAC-API-001 — route annotation and declarative key parity.** `@jodoo.core.http.route` MUST expose `value`/`route`, `type`, `auth`, `methods`, `csrf`, `website`, `static_route` with Odoo's defaults. Declarative controller JSON MUST accept the same Odoo key names (`route`, `type`, `auth`, `methods`, `csrf`, `website`, `static`) in addition to existing jodoo fields. Unknown keys MUST be rejected rather than silently ignored.
+
+**JAC-API-002 — Controller base class and single dispatch path.** `jodoo.core.http.Controller` and annotated methods MUST be discovered from the addon's declared `code` classes and compiled into `AddonController` records at generation build time. `AddonRouter` MUST remain the single dispatch authority; the Odoo-compatible API MUST NOT introduce a second router, annotation processor at request time, or parallel lifecycle.
+
+**JAC-API-003 — request facade lifecycle.** `request.current()` MUST be bound to the active `AddonController.Request`, `Env` and validated CSRF token for the duration of one handler call on the executing thread and MUST be cleared in a `finally` block so pooled HTTP/worker threads never leak identity or session state. Calling `request.current()` outside a controller dispatch MUST fail with a bounded exception, never `null` dereference.
+
+**JAC-API-004 — Response conversion and compatibility.** `Response.toResult()` MUST produce `AddonController.Result` with all headers, status, `mimetype` and binary `raw` data preserved; `RpcServer.Reply` MUST propagate cookies and `Location` unchanged. Existing `AddonController.Handler` implementations returning `AddonController.Result` or a plain value MUST remain valid during migration.
+
+## 4. Feature Parity Matrix
 
 | Odoo `http.Controller` / `@http.route` | jodoo equivalent today | Status |
 | :--- | :--- | :--- |
+| `@http.route` annotation names and defaults | `@jodoo.core.http.route` + identical JSON keys | Specified in §3, not yet implemented |
+| `http.Controller` base class | `jodoo.core.http.Controller` | Specified in §3, not yet implemented |
+| `request` and `Response` API | `jodoo.core.http.request` / `Response` facades | Specified in §3, not yet implemented |
 | Route declaration with `<int:id>` / `<string>` converters | `AddonController` route `SEGMENT` (`<int:id>`, `<name>`, `{name}`) | Implemented |
 | `methods=['GET','POST']` | `methods`, 405 on mismatch | Implemented |
 | `type='json'` / `type='http'` | `type`, `content_type`, `Result` | Partial (JSON wrapper and `http` String only) |
-| `auth='none' | 'public' | 'user'` | Same three strings on `AddonController` | **Partial / unsafe** (§4.1) |
+| `auth='none' | 'public' | 'user'` | Same three strings on `AddonController` | **Partial / unsafe** (§5.1) |
 | `csrf=True|False` | Absent | Missing |
 | `request` object (env, params, session, cookies, headers, csrf_token) | `AddonController.Request` (path/query/body/headers/uid/sessionUid/rawBody/uri/remoteAddress) | Partial |
 | `request.make_response`, `request.redirect`, `Response` with headers/cookies/status | `AddonController.Result(status, contentType, body, headers)` | Partial (no raw bytes, no cookie helpers) |
@@ -62,7 +145,7 @@ In production use today: `addons/ai/manifest.toml` -> `AiHandoffControllers`, `a
 | Route specificity and conflict detection | First match in module install order, code routes before declarative | Partial |
 | Session / bearer token authentication | `RpcServer` `SessionStore` + `ApiTokenService` (R42) + `TokenRateLimiter` | Partial (not integrated into `AddonRouter.callerUid`) |
 
-## 4. Normative Gap Requirements
+## 5. Normative Gap Requirements
 
 Identifiers `JAC-*` are stable requirement identifiers for this specification.
 
@@ -94,26 +177,27 @@ Identifiers `JAC-*` are stable requirement identifiers for this specification.
 
 **JAC-LIFE-001 — generation and database isolation.** Routes MUST remain visible only for installed addons, withdrawn on uninstall and pinned to the generation of the `Env` at dispatch. Route tables MUST NOT be shared across databases, and cached compiled patterns MUST be keyed by generation. Handoff Page routes (`docs/AGENT-HANDOFF-PAGE-SPEC.md`) remain a separate isolated Page Runtime and MUST NOT be registered as addon controller routes.
 
-**JAC-VERIFY-001 — parity suite.** `features/http_controller.feature` + Java BDD MUST cover: path converters, method mismatch (405), declarative `$path`/`$query`/`$body` templates, code handler, `auth='none'` / `public` / `user` with non-superuser public principal, rejection of client-supplied `uid` on `auth='user'`, unauthenticated 401, ACL 403, CSRF rejection 403 on unsafe methods, `csrf=false` webhook path with signature verification, oversized body 413, conflicting route rejection, uninstall route withdrawal, generation pinning, and hostile input without panic. `./run-tests.sh` MUST pass with no external network call.
+**JAC-VERIFY-001 — parity suite.** `features/http_controller.feature` + Java BDD MUST cover: `@route` / `Controller` / `request` / `Response` API usage and `finally` cleanup, path converters, method mismatch (405), declarative `$path`/`$query`/`$body` templates, code handler, `auth='none'` / `public` / `user` with non-superuser public principal, rejection of client-supplied `uid` on `auth='user'`, unauthenticated 401, ACL 403, CSRF rejection 403 on unsafe methods, `csrf=false` webhook path with signature verification, oversized body 413, conflicting route rejection, uninstall route withdrawal, generation pinning, and hostile input without panic. `./run-tests.sh` MUST pass with no external network call.
 
-## 5. Compatibility and Non-Goals
+## 6. Compatibility and Non-Goals
 
 - **Pure JDK and no crash**: no third-party web framework, no `unsafe`, no `panic`, no `unwrap`/`expect` in non-test code; all errors are `Result` or bounded exceptions.
 - **No second HTTP server or ORM**: `AddonRouter` remains a projection onto `RpcServer` / `HttpServer` / `Env` / `AccessControl` / `SessionStore` (invariant 9, 22).
 - **No Python runtime**: Odoo `@http.route` Python decorators, `request.httprequest`, Werkzeug objects and QWeb `website=True` rendering are **not** emulated. Portal-style pages are governed by `JAH-PORTAL-*` in `docs/AGENT-HANDOFF-PAGE-SPEC.md`; isolated agent pages use the separate Page Runtime (`JAH-RUN-002`).
 - **Existing addons stay green**: `AiHandoffControllers` and `ProjectControllers` must continue to work; defaults for `csrf` and body limits must be introduced without breaking existing controller declarations, and any public-route privilege fix must be verified against existing tests.
 
-## 6. Delivery Phases and Gates
+## 7. Delivery Phases and Gates
 
 | Phase | Deliverables | Gate |
 | :--- | :--- | :--- |
 | **P0 — Authentication and CSRF closure** | `JAC-AUTH-001..003`, `JAC-CSRF-001`, `JAC-REQ-001`; wire `RpcServer` authorized uid into `AddonRouter`; introduce restricted public user | `features/http_controller.feature` auth/CSRF scenarios + Java BDD; `./run-tests.sh` green |
-| **P1 — Response, errors and routing** | `JAC-RESP-001`, `JAC-ERR-001`, `JAC-REQ-002`, `JAC-ROUTE-001`, `JAC-LIFE-001` | Full parity suite, hostile input and conflict tests; `./run-tests.sh` green |
+| **P1 — Odoo-compatible API and response/error parity** | `JAC-API-001..004`, `JAC-RESP-001`, `JAC-ERR-001`, `JAC-REQ-002`, `JAC-ROUTE-001`, `JAC-LIFE-001`; `@route`, `Controller`, `request`, `Response` compiling to `AddonController` | Full parity suite including Odoo-named API usage, hostile input and conflict tests; `./run-tests.sh` green |
 | **P2 — Documentation and examples** | Addon controller authoring guide and reference example in `docs/ADDON-EXTENSION.md`; screenshot/API evidence if UI-facing | Full suite green; no regression in `ai` or `project` addons |
 
-## 7. Open Decisions to Confirm
+## 8. Open Decisions to Confirm
 
 1. **Public user identity**: create a dedicated `base.public_user` (non-interactive, minimal ACL) versus requiring an explicitly configured public principal per database.
 2. **CSRF default enforcement**: strict `csrf=true` for all `auth='user'` routes (recommended, may require updating existing callers) versus opt-in rollout behind a compatibility setting.
 3. **Body size default**: a single global cap (for example 1 MiB) versus per-route override on `AddonController`.
 4. **Route conflict policy**: reject ambiguous duplicates at install time (recommended) versus explicit `sequence` field on `@http.route`-equivalent declarations.
+5. **Java annotation casing**: lowercase `@route` / `@Controller` / `request` to mirror Odoo names exactly (recommended for API parity) versus Java-idiomatic `@Route` / `Controller` / `Request` with Odoo-named JSON keys only.
