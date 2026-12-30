@@ -50,9 +50,10 @@ public final class AssetBundleCompiler {
     }
 
     private static String innerTemplates(String source) {
+        String stripped = source.replaceFirst("^\\s*<\\?xml[^>]*\\?>\\s*", "");
         java.util.regex.Matcher m = java.util.regex.Pattern
-                .compile("(?s)^\\s*<templates[^>]*>(.*)</templates>\\s*$").matcher(source);
-        if (!m.matches()) return source.trim();
+                .compile("(?s)^\\s*<templates[^>]*>(.*)</templates>\\s*$").matcher(stripped);
+        if (!m.matches()) return stripped.trim();
         return m.group(1).replaceFirst("^\\r?\\n", "").replaceAll("\\r?\\n\\s*$", "");
     }
 

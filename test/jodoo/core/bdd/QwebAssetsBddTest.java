@@ -352,6 +352,32 @@ public class QwebAssetsBddTest {
         }
     }
 
+    @Test("Given all QWeb-declaring addons installed; when the merged qweb bundle is served; then XML declarations and nested templates wrappers are stripped so self-closing t elements survive browser XML parsing")
+    public void mergedQwebBundleStaysWellFormedWithEveryAddon() throws Exception {
+        WebApp web = app();
+        web.modules().register(AddonPackage.manifest("base"));
+        web.modules().register(AddonPackage.manifest("hr"));
+        for (String name : List.of("project", "contacts", "mail", "ai", "document", "message_center")) {
+            web.modules().register(AddonPackage.manifest(name));
+            web.modules().install(name);
+        }
+        AssetPipeline.Bundle bundle = AssetPipeline.resolve(web.modules(), AssetPipeline.BACKEND);
+        String merged = AssetBundleCompiler.qweb(bundle);
+        isTrue(!merged.contains("<?xml"), "merged qweb must not contain an XML declaration");
+        isTrue(!merged.substring(merged.indexOf("<templates>") + 11).contains("<templates"),
+                "merged qweb must have a single templates root");
+        org.w3c.dom.Document doc = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+                .newDocumentBuilder().parse(new org.xml.sax.InputSource(new java.io.StringReader(merged)));
+        eq("merged qweb must be well-formed XML", doc.getDocumentElement().getTagName(), "templates");
+        int named = 0;
+        org.w3c.dom.NodeList nodes = doc.getElementsByTagName("t");
+        for (int i = 0; i < nodes.getLength(); i++)
+            if (((org.w3c.dom.Element) nodes.item(i)).hasAttribute("t-name")) named++;
+        isTrue(named >= 90, "merged qweb must include every addon template: " + named);
+        isTrue(merged.contains("required=\"required\""),
+                "document composer input must use XML attribute syntax");
+    }
+
     @Test("Given JS files declaring module dependencies; when the bundler assembles the file list; then the order comes only from declarations and the browser loader resolves dependencies")
     public void jsAssetsKeepDeclarativeOrder() throws Exception {
         WebApp web = app();
