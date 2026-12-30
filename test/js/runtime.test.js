@@ -1488,30 +1488,62 @@ test("runtime.HtmlEditor sanitizes HTML and decodes safe link protocols", () => 
   assert.equal(safeHref("mailto:a@b.com"), "mailto:a@b.com");
 });
 
-test("html fields and the html_editor selector reuse the same rich HTML editor", () => {
+test("html fields mount the shared web.HtmlEditor component by default", () => {
   const h = createHarness({ deferApp: true });
-  const { widgets, fieldClasses } = h.sandbox.jodooRuntime;
+  const { widgets, fieldClasses, HtmlEditorComponent } = h.sandbox.jodooRuntime;
   assert.equal(widgets.get({ type: "html" }), fieldClasses.FieldHtml);
   assert.equal(fieldClasses.FieldHtml.template, "web.FieldHtmlEditor",
-    "default html field renders through the shared editor template");
+    "default html field renders through the shared editor host");
   assert.equal(widgets.get({ type: "html", component: "html_editor" }),
     fieldClasses.FieldHtmlEditor);
   assert.equal(widgets.get({ type: "html", widget: "html_editor" }),
     fieldClasses.FieldHtmlEditor);
-  const markup = widgets.html("notes", { type: "html" },
-    "<b>Hello</b><script>alert(1)</script>", false, false, { placeholder: "Write notes..." });
+  assert.equal(HtmlEditorComponent.template, "web.HtmlEditor");
+  const host = h.document.createElement("div");
+  const field = new fieldClasses.FieldHtml({
+    name: "notes", meta: { type: "html" }, value: "<b>Hello</b><script>alert(1)</script>",
+    readonly: false, placeholder: "Write notes...", options: {}, label: "", record: null
+  }, null);
+  field.mountInto(host);
+  const markup = host.innerHTML;
   assert.ok(markup.includes('data-action="html-editor-body"'));
   assert.ok(markup.includes('name="notes"'));
   assert.ok(markup.includes('contenteditable="true"'));
   assert.ok(markup.includes('data-placeholder="Write notes..."'));
   assert.ok(markup.includes("<b>Hello</b>"));
   assert.equal(markup.includes("<script"), false);
+  assert.ok(field.editorComponent instanceof HtmlEditorComponent,
+    "field mounts the reusable editor as a child component");
   for (const cmd of ["bold", "italic", "underline", "insertUnorderedList", "createLink"])
     assert.ok(markup.includes('data-format="' + cmd + '"'), "toolbar offers " + cmd);
-  const field = h.document.createElement("div");
-  field.setAttribute("contenteditable", "true");
-  field.innerHTML = "<b>Hello</b><script>alert(1)</script>";
-  assert.equal(widgets.read(field, { type: "html" }), "<b>Hello</b>");
-  widgets.write(field, "<i>Updated</i><img src=x onerror=alert(1)>", { type: "html" });
-  assert.equal(field.innerHTML, "<i>Updated</i>");
+  const editable = host.querySelector('[data-action="html-editor-body"]');
+  editable.innerHTML = "<b>Hello</b><script>alert(1)</script>";
+  assert.equal(widgets.read(editable, { type: "html" }), "<b>Hello</b>");
+  widgets.write(editable, "<i>Updated</i><img src=x onerror=alert(1)>", { type: "html" });
+  assert.equal(editable.innerHTML, "<i>Updated</i>");
+  assert.equal(field.editorComponent.value(), "<i>Updated</i>");
+});
+
+test("web.HtmlEditor is a first-class component with formatting, slot and draft preservation", () => {
+  const h = createHarness({ deferApp: true });
+  const { HtmlEditorComponent } = h.sandbox.jodooRuntime;
+  const host = h.document.createElement("div");
+  const editor = new HtmlEditorComponent({
+    value: "<b>Hello</b>", placeholder: "Write...",
+    bodyAction: "custom-body", formatAction: "custom-format"
+  }, null);
+  editor.mountInto(host);
+  const field = host.querySelector('[data-action="custom-body"]');
+  assert.ok(field);
+  assert.equal(field.innerHTML, "<b>Hello</b>");
+  assert.ok(host.querySelector('[data-slot="editor-actions"]'));
+  const bold = host.querySelector('[data-action="custom-format"][data-format="bold"]');
+  assert.equal(bold.dispatch("mousedown").defaultPrevented, true,
+    "toolbar preserves the contenteditable selection");
+  field.innerHTML = "Draft <i>text</i>";
+  editor.updateProps({ placeholder: "Updated..." });
+  assert.equal(editor.value(), "Draft <i>text</i>", "draft survives re-render");
+  assert.equal(field.getAttribute("data-placeholder"), "Updated...");
+  editor.clear();
+  assert.equal(editor.value(), "");
 });

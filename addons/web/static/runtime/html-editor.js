@@ -258,7 +258,61 @@
     }
   }
 
+  /**
+   * First-class QWeb HTML editor component. Consumers mount it into a
+   * [data-slot] host and optionally add child components into editor-actions.
+   */
+  class HtmlEditorComponent extends runtime.Component {
+    static get template() { return "web.HtmlEditor"; }
+
+    constructor(props, env) {
+      super(props, env);
+      const p = this.props || {};
+      this.editor = new HtmlEditor(this, {
+        bodyAction: p.bodyAction || "html-editor-body",
+        formatAction: p.formatAction || "html-editor-format"
+      });
+    }
+
+    get name() { return (this.props && this.props.name) || ""; }
+    get placeholder() { return (this.props && this.props.placeholder) || ""; }
+    get readonly() { return Boolean(this.props && this.props.readonly); }
+    get hint() { return (this.props && this.props.hint) || ""; }
+    get editorClass() { return (this.props && this.props.editorClass) || ""; }
+    get hideLink() { return Boolean(this.props && this.props.hideLink); }
+    get bodyAction() { return (this.props && this.props.bodyAction) || "html-editor-body"; }
+    get formatAction() { return (this.props && this.props.formatAction) || "html-editor-format"; }
+    get showToolbar() {
+      return !this.readonly && !(this.props && this.props.hideToolbar);
+    }
+    hasActions() {
+      return (this.children || []).some((entry) => entry.slot === "editor-actions");
+    }
+    showFooter() {
+      return this.showToolbar || Boolean(this.hint) || this.hasActions();
+    }
+    safeValue() {
+      const value = this.props && this.props.value != null ? this.props.value : "";
+      return runtime.markSafe ? runtime.markSafe(sanitizeHtml(value)) : sanitizeHtml(value);
+    }
+    value() { return this.editor.value(); }
+    clear() { this.editor.clear(); }
+    focus() {
+      const field = this.editor.field();
+      if (field && typeof field.focus === "function") field.focus();
+    }
+    onAction(action, event, target) {
+      if (this.editor.handleAction(action, event, target)) return;
+      if (this.props && typeof this.props.onAction === "function")
+        this.props.onAction(action, event, target);
+    }
+    renderNow() {
+      return this.editor.withDraft(() => super.renderNow());
+    }
+  }
+
   runtime.sanitizeHtml = sanitizeHtml;
   runtime.safeHref = safeHref;
   runtime.HtmlEditor = HtmlEditor;
+  runtime.HtmlEditorComponent = HtmlEditorComponent;
 })();

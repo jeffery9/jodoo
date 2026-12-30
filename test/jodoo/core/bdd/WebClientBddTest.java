@@ -3573,15 +3573,18 @@ public class WebClientBddTest {
                 "executable suite must lock canonical component selector semantics");
     }
 
-    @Test("Given the shared web HTML editor and QWeb partials; when an html field renders by default and the chatter composer writes a message; then both reuse one sanitizing contenteditable editor")
+    @Test("Given the shared web.HtmlEditor component; when an html field renders by default and the chatter composer writes a message; then both mount one sanitizing contenteditable component")
     public void reusableHtmlEditorForFieldsAndComposer() throws Exception {
         String editor = Files.readString(Path.of("addons/web/static/runtime/html-editor.js"));
         for (String token : List.of("function sanitizeHtml(", "function safeHref(",
-                "class HtmlEditor", "handleAction(action, event, target)",
-                "withDraft(callback)", "static read(el, meta)", "static write(el, value, meta)"))
+                "class HtmlEditor", "class HtmlEditorComponent extends runtime.Component",
+                "static get template() { return \"web.HtmlEditor\"; }",
+                "handleAction(action, event, target)", "withDraft(callback)",
+                "static read(el, meta)", "static write(el, value, meta)"))
             isTrue(editor.contains(token), "missing shared HTML editor capability: " + token);
         String fields = Files.readString(Path.of("addons/web/static/runtime/fields.js"));
         for (String token : List.of("class FieldHtmlEditor extends FieldComponent",
+                "new runtime.HtmlEditorComponent(", "this.add(this.editorComponent, \"editor\")",
                 "class FieldHtml extends FieldHtmlEditor {}",
                 "registerFieldComponent(\"html_editor\", FieldHtmlEditor, { supportedTypes: [\"html\", \"text\"] })"))
             isTrue(fields.contains(token), "missing HTML editor field registration: " + token);
@@ -3590,13 +3593,14 @@ public class WebClientBddTest {
                         && widgets.contains("runtime.HtmlEditor.write(el, value, meta)"),
                 "widget bindings must read and write shared HTML editor content");
         String templates = Files.readString(Path.of("addons/web/static/src/xml/web_views.xml"));
-        for (String token : List.of("t-name=\"web.HtmlEditorBody\"",
-                "t-name=\"web.HtmlEditorToolbar\"", "t-name=\"web.FieldHtmlEditor\"",
-                "t-call=\"web.HtmlEditorBody\"", "t-call=\"web.HtmlEditorToolbar\""))
+        for (String token : List.of("t-name=\"web.HtmlEditor\"",
+                "t-name=\"web.FieldHtmlEditor\"", "data-slot=\"editor-actions\"",
+                "data-slot=\"editor\"", "data-format=\"bold\"", "data-format=\"createLink\""))
             isTrue(templates.contains(token), "missing shared HTML editor QWeb template: " + token);
         String suite = Files.readString(Path.of("test/js/runtime.test.js"));
-        isTrue(suite.contains("html fields and the html_editor selector reuse the same rich HTML editor"),
-                "executable suite must lock html field reuse");
+        isTrue(suite.contains("web.HtmlEditor is a first-class component with formatting, slot and draft preservation")
+                        && suite.contains("html fields mount the shared web.HtmlEditor component by default"),
+                "executable suite must lock the first-class HTML editor component");
     }
 
     private static String url(String raw) {

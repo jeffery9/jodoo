@@ -262,8 +262,21 @@
   class FieldHtmlEditor extends FieldComponent {
     static get template() { return "web.FieldHtmlEditor"; }
     static read(el) { return runtime.HtmlEditor ? runtime.HtmlEditor.read(el) : el.value; }
-    safeEditorValue() {
-      return markSafe(runtime.sanitizeHtml ? runtime.sanitizeHtml(this.value) : this.value);
+    constructor(props, env) {
+      super(props, env);
+      this.editorComponent = new runtime.HtmlEditorComponent({
+        name: this.name, value: this.value, placeholder: this.placeholder,
+        readonly: this.readonly
+      }, env);
+      this.add(this.editorComponent, "editor");
+    }
+    updateProps(next) {
+      const result = super.updateProps(next);
+      if (this.editorComponent)
+        this.editorComponent.updateProps({
+          name: this.name, placeholder: this.placeholder, readonly: this.readonly
+        });
+      return result;
     }
   }
   class FieldHtml extends FieldHtmlEditor {}
