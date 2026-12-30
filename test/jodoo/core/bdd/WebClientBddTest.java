@@ -2220,7 +2220,7 @@ public class WebClientBddTest {
                 "form sheet must use Odoo CE white card and horizontal label grid");
     }
 
-    @Test("Given the webclient source tree and the executable browser application harness; when I render the navbar, hierarchical menus and the application drawer; then the navbar shows the active application as o_menu_brand beside the nine-dot app switcher, menu sections mark the active item with aria-current and render nested submenus that close on Escape, and the app drawer provides a search filter over applications")
+    @Test("Given the webclient source tree and the executable browser application harness; when I render the navbar, hierarchical menus and the application drawer; then the navbar shows the active application as o_menu_brand beside the nine-dot app switcher, menu sections mark the active item with aria-current and render nested submenus that keep ancestor sections open and close on Escape, and the app drawer provides a search filter over applications")
     public void odooShellAndNavigationSemantics() throws Exception {
         String shell = get("/web", null).body();
         isTrue(shell.contains("id=\"crumb\" class=\"crumb o_breadcrumb o_menu_brand\""),
@@ -2235,7 +2235,8 @@ public class WebClientBddTest {
                 + AddonPackage.text("web", "static/src/xml/web_views.xml");
         for (String token : List.of("o_app_drawer_search", "app-search", "filteredApps()",
                 "t-att-aria-current", "topEntries()", "closeDropdowns()",
-                "event.key === \"Escape\"", "activeMenuId", "openMenuId", "composedPath"))
+                "event.key === \"Escape\"", "activeMenuId", "openMenuId", "composedPath",
+                "openPath()", "openIds"))
             isTrue(chrome.contains(token), "missing Odoo shell navigation semantics: " + token);
         String app = WebBackend.js();
         isTrue(app.contains("state.activeMenuId = menu.id") && app.contains("chrome.refresh()"),
@@ -2248,7 +2249,8 @@ public class WebClientBddTest {
                 "details.o_dropdown:not([open])>.o_dropdown_menu,"))
             isTrue(css.contains(token), "missing Odoo shell navigation style: " + token);
         String composition = Files.readString(Path.of("test/js/composition.test.js"));
-        isTrue(composition.contains("Odoo shell navigation marks active menu, renders nested submenus, closes on Escape and filters app drawer"),
+        isTrue(composition.contains("Odoo shell navigation marks active menu, renders nested submenus, closes on Escape and filters app drawer")
+                        && composition.contains("nested menu dropdowns keep ancestor sections open when a submenu is expanded"),
                 "browser suite must lock Odoo shell navigation semantics");
         String runtime = Files.readString(Path.of("test/js/app-runtime.test.js"));
         isTrue(runtime.contains("active menu section must be marked like Odoo")

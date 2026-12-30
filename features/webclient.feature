@@ -589,7 +589,7 @@ Feature: Web application module and complete webclient protocol
     Given the webclient source tree and the executable browser application harness
     When I render the navbar, hierarchical menus and the application drawer
     Then the navbar shows the active application as o_menu_brand beside the nine-dot app switcher
-    And menu sections mark the active item with aria-current and render nested submenus that close on Escape
+    And menu sections mark the active item with aria-current and render nested submenus that keep ancestor sections open and close on Escape
     And the app drawer provides a search filter over applications
 
   Scenario: Form widgets and SVG views use the Odoo community blue-purple design language

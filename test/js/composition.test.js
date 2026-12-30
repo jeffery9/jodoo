@@ -288,6 +288,42 @@ test("Odoo shell navigation marks active menu, renders nested submenus, closes o
   assert.match(cards[0].textContent, /Inventory/);
 });
 
+test("nested menu dropdowns keep ancestor sections open when a submenu is expanded", async () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const store = new runtime.Store({
+    menus: {
+      root: { children: ["3"] },
+      "3": { id: "3", name: "Sales", children: ["5"], parent_id: 0 },
+      "5": { id: "5", name: "Orders", children: ["7"], parent_id: "3" },
+      "7": { id: "7", name: "Sales Orders", children: ["6"], parent_id: "5" },
+      "6": { id: "6", name: "Quotations", parent_id: "7",
+        action: { action_model: "ir.actions.act_window", action_id: 1 } }
+    },
+    activeApp: { id: "3", name: "Sales", menuId: "3" }
+  });
+  const nav = new runtime.MenuNav({ store: store, onOpenMenu: () => {} }, {});
+  nav.mount(h.byId("content"));
+  const byMenu = (id) => h.byId("content").querySelector('button[data-menu="' + id + '"]');
+  assert.equal(byMenu("5").getAttribute("aria-expanded"), "false");
+  byMenu("5").click();
+  assert.equal(byMenu("5").getAttribute("aria-expanded"), "true",
+    "top-level section opens");
+  assert.equal(byMenu("7").getAttribute("aria-expanded"), "false");
+  byMenu("7").click();
+  assert.equal(byMenu("7").getAttribute("aria-expanded"), "true",
+    "nested submenu opens its own flyout");
+  assert.equal(byMenu("5").getAttribute("aria-expanded"), "true",
+    "ancestor section stays open so the nested flyout is visible");
+  assert.equal(byMenu("5").parentNode.classList.contains("open"), true);
+  assert.equal(byMenu("7").parentNode.classList.contains("open"), true);
+  assert.ok(h.byId("content").querySelector('a[data-menu="6"]'),
+    "leaf menu item remains reachable in the nested flyout");
+  h.sandbox.document.dispatch("keydown", { key: "Escape" });
+  assert.equal(byMenu("5").getAttribute("aria-expanded"), "false");
+  assert.equal(byMenu("7").getAttribute("aria-expanded"), "false");
+});
+
 test("Odoo CE Home Menu toggles and restores app state, exposes hotkeys, active app metadata and More Menu", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();

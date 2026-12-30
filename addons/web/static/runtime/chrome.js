@@ -97,12 +97,43 @@
         section: chosen ? chosen.id : null };
     }
 
+    /** Ancestor ids of the expanded menu so nested flyouts keep parent dropdowns visible. */
+    openPath() {
+      const menus = (this.props.store && this.props.store.get("menus")) || {};
+      const open = new Set();
+      let cur = this.openMenuId == null ? null : String(this.openMenuId);
+      const seen = new Set();
+      while (cur != null && !seen.has(cur)) {
+        seen.add(cur);
+        open.add(cur);
+        const node = menus[cur];
+        if (!node) break;
+        let parent = node.parent_id != null ? node.parent_id
+          : (node.parentId !== undefined && node.parentId !== false ? node.parentId : null);
+        if (parent == null || parent === 0 || parent === "0" || parent === "root"
+            || parent === false) {
+          for (const candidate of Object.values(menus)) {
+            if (candidate && Array.isArray(candidate.children)
+                && candidate.children.some((cid) => String(cid) === cur)) {
+              parent = candidate.id;
+              break;
+            }
+          }
+        }
+        if (parent == null || parent === 0 || parent === "0" || parent === "root"
+            || parent === false) break;
+        cur = String(parent);
+      }
+      return open;
+    }
+
     menuEntry(m, state, depth, position, section) {
       const menus = state.menus;
       const activeId = state.activeId;
       const subs = (m.children || []).filter((cid) => menus[cid]);
       const active = activeId != null && String(activeId) === String(m.id);
-      const open = this.openMenuId != null && String(this.openMenuId) === String(m.id);
+      const openIds = state.openIds || this.openPath();
+      const open = openIds.has(String(m.id));
       const hotkey = depth === 0 && position < MenuNav.MAX_TOP_SECTIONS
         ? String((position + 1) % 10) : "";
       const action = runtime.MenuTree && typeof runtime.MenuTree.actionOf === "function"
@@ -124,12 +155,14 @@
         expanded: subs.length ? (open ? "true" : "false") : null,
         depthAttr: depth > 0 ? String(Math.min(depth, MenuNav.MAX_MENU_INDENT)) : null,
         current: active ? "page" : null,
-        depth: depth, activeId: activeId, sectionValue: section
+        depth: depth, activeId: activeId, sectionValue: section,
+        openIds: openIds
       };
     }
 
     topEntries() {
       const state = this.navState();
+      state.openIds = this.openPath();
       const visible = state.list;
       const more = visible.length > MenuNav.MAX_TOP_SECTIONS;
       const shown = more ? visible.slice(0, MenuNav.MAX_TOP_SECTIONS - 1) : visible;
@@ -144,7 +177,8 @@
 
     childNodes(entry) {
       const menus = this.navState().menus;
-      const state = { menus: menus, activeId: entry.activeId, section: entry.sectionValue };
+      const state = { menus: menus, activeId: entry.activeId,
+        section: entry.sectionValue, openIds: entry.openIds };
       const m = entry.menu;
       const subs = (m.children || []).filter((cid) => menus[cid]);
       const nodes = [];
