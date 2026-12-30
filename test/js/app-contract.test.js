@@ -40,6 +40,9 @@ test("Shell loads layered SDK, runtime and app in dependency order with strict C
   assert.ok(css.includes("--glass-bg:") && css.includes("--glass-blur:")
     && css.includes("backdrop-filter:blur(var(--glass-blur))"),
   "frosted glass must be token-driven and applied to home cards and overlays");
+  assert.ok(css.includes("--radius-pill:") && css.includes("--ease:")
+    && css.includes("prefers-reduced-motion:reduce") && css.includes("@keyframes surface-in"),
+  "premium surface polish must use motion-safe rounded and animated tokens");
   const webViews = readAsset("addons/web/data/web_views.xml");
   assert.ok(webViews.includes('id="menu_applications"')
     && webViews.includes('ref=".action_apps"')
