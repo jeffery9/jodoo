@@ -25,11 +25,13 @@
       const payload = info && typeof info === "object" ? info : {};
       const list = Array.isArray(payload.server_version_info) ? payload.server_version_info : [];
       const rawVersion = String(payload.server_version || (list.length ? list[0] : "1.0") || "1.0");
-      const serie = rawVersion.split(".").slice(0, 2).join(".");
+      const serie = list.includes("final")
+        ? (String(list[0]) + "." + String(list[1])).replace(/~/g, "-") : "master";
       const lang = String(language || "en").toLowerCase().startsWith("fr") ? "fr" : "en";
+      const base = "https:" + "//www.odoo.com/documentation/";
       const docs = {
-        documentation: "/documentation/" + serie + "/" + lang + "/" + kind,
-        support: "/support/" + serie
+        documentation: base + serie + "/" + lang + "/" + (kind || "user"),
+        support: base + serie + "/support"
       };
       return docs[kind] || docs.documentation;
     }

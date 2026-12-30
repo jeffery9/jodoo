@@ -69,9 +69,11 @@ test("OWS UserMenu consumes user_menuitems factories filtered by show and sorted
   items.add("late", () => ({ type: "component", label: "Late" }), { sequence: 200 });
   const menu = new runtime.UserMenu({}, { services: sdk.services });
   assert.deepEqual(Array.from(menu.getElements(), (i) => (i.contentComponent || i).label),
-    ["My Profile", "Late"]);
+    ["My Profile", "Late", "About"]);
   assert.ok(menu.html().includes('data-action="my-profile"'));
+  assert.ok(menu.html().includes('data-action="about"'));
   assert.ok(menu.html().includes(">My Profile<"));
+  assert.ok(menu.html().includes(">About<"));
 });
 
 test("web.UserMenu renders from its QWeb template with escaped item data", () => {
@@ -130,4 +132,34 @@ test("OWS NavBar mounts systray extensions and refreshes on registry UPDATE", ()
   systray.remove("probe.systray");
   assert.equal(systrayHost.querySelector('[data-systray-key="probe.systray"]'), null);
   bar.unmount();
+});
+
+test("About dialog renders release identity from the version info payload", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const sdk = h.sandbox.jodooSDK;
+  const info = {
+    product: "jodoo", edition: "community", version: "1.0.0", codename: "",
+    server_version: "1.0.0", server_version_info: [1, 0, 0, "final", 0], server_serie: "1.0"
+  };
+  const props = {
+    product: info.product, version: info.server_version, serie: info.server_serie,
+    edition: info.edition, codename: info.codename,
+    versionInfoText: info.server_version_info.map(String).join("."),
+    documentationUrl: sdk.versionInfo.documentationUrl("user", info, "en")
+  };
+  const markup = new runtime.AboutDialog({}, props).html();
+  assert.ok(runtime.templates["web.About"], "web.About template must be registered");
+  assert.ok(markup.includes('data-dialog="about"'));
+  assert.ok(markup.includes('data-about-version="true">1.0.0<'));
+  assert.ok(markup.includes('data-about-serie="true">1.0<'));
+  assert.ok(markup.includes('data-about-edition="true">community<'));
+  assert.ok(markup.includes('data-about-info="true">1.0.0.final.0<'));
+  assert.ok(markup.includes("https://www.odoo.com/documentation/1.0/en/user"));
+  assert.equal(sdk.versionInfo.documentationUrl("user", {
+    server_version: "19.0", server_version_info: [19, 0, 0, "alpha", 1]
+  }, "en"), "https://www.odoo.com/documentation/master/en/user");
+  assert.equal(sdk.versionInfo.documentationUrl("user", {
+    server_version: "18.0", server_version_info: [18, "0~1", "final", 0]
+  }, "fr"), "https://www.odoo.com/documentation/18.0-1/fr/user");
 });

@@ -381,6 +381,16 @@
   runtime.OverlayPlugin = OverlayPlugin;
   runtime.resolveRootRef = resolveRootRef;
 
+  /** About dialog renders release identity from the web.About QWeb template. */
+  class AboutDialog {
+    constructor(env, props) {
+      this.env = env;
+      this.props = props || {};
+    }
+    html() { return runtime.renderTemplate("web.About", this.props); }
+  }
+  runtime.AboutDialog = AboutDialog;
+
   /** Mounts outlets on every [data-shell-surface] region of the real shell markup. */
   function installShellOutlets(env, context) {
     const outlets = new Map();
@@ -778,6 +788,29 @@
       }).catch((e) => this.fail(e));
     }
 
+    /** Shows the authoritative release identity from /web/webclient/version_info. */
+    openAbout() {
+      const cfg = this.cfg;
+      const menu = this.$("user-menu");
+      if (menu) menu.removeAttribute("open");
+      return Promise.resolve(cfg.client.versionInfo ? cfg.client.versionInfo() : {}).then((info) => {
+        const payload = info && typeof info === "object" ? info : {};
+        const tuple = Array.isArray(payload.server_version_info) ? payload.server_version_info : [];
+        const product = String(payload.product || "jodoo");
+        const props = {
+          product: product,
+          version: String(payload.server_version || payload.version || ""),
+          serie: String(payload.server_serie || ""),
+          edition: String(payload.edition || "community"),
+          codename: String(payload.codename || ""),
+          versionInfoText: tuple.length ? tuple.map(String).join(".") : String(payload.server_version || ""),
+          documentationUrl: cfg.sdk.versionInfo.documentationUrl("user", payload,
+            cfg.session && cfg.session.user_context && cfg.session.user_context.lang)
+        };
+        return cfg.dialog.add(runtime.AboutDialog, props, { title: "About " + product });
+      }).catch((e) => this.fail(e));
+    }
+
     updateNotificationBadge() {
       const badge = this.$("notification-count");
       if (badge) badge.textContent = String(this.notifications.unreadCount);
@@ -947,7 +980,9 @@
       bind("notification-open", "click", () => this.showNotifications());
       bind("user-menu", "click", (e) => {
         const item = e.target.closest && e.target.closest('[data-action="my-profile"]');
-        if (item) this.openMyProfile();
+        if (item) return this.openMyProfile();
+        const about = e.target.closest && e.target.closest('[data-action="about"]');
+        if (about) this.openAbout();
       });
       bind("command-palette", "click", (e) => {
         if (e.target === $("command-palette")) return cfg.palette.close();

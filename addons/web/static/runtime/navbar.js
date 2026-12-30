@@ -53,6 +53,15 @@
       show: () => true
     }), { sequence: 10 });
 
+  /** Odoo's user menu entry for the About dialog showing release identity. */
+  if (!userMenuRegistry.contains("web.about"))
+    userMenuRegistry.add("web.about", () => ({
+      type: "component",
+      contentComponent: { action: "about", label: "About" },
+      sequence: 1000,
+      show: () => true
+    }), { sequence: 1000 });
+
   /**
    * OWS §8.1 NavBar identity: consumes registry.category("systray"),
    * guards each entry by isDisplayed(env) and reverses sequence order.
