@@ -18,6 +18,7 @@ import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.http.RpcServer;
+import jodoo.core.release.Release;
 import jodoo.core.store.Store;
 import jodoo.core.http.JodooServer;
 import jodoo.core.config.ServerConfig;
@@ -2930,12 +2931,25 @@ public class WebClientBddTest {
         notNull(legacy.get("company"));
     }
 
-    @Test("Given the checked-in release.py and the web client version endpoints; when I inspect the release identity and request version_info and session_info; then release.py defines 1.0.0 as the single source of truth and both endpoints expose the same version identity")
+    @Test("Given the checked-in Java Release class and the web client version endpoints; when I inspect the release identity and request version_info and session_info; then Release.java defines 1.0.0 as the single source of truth and both endpoints expose the same version identity")
     public void releaseIdentityAndVersionApi() throws Exception {
-        String source = Files.readString(Path.of("release.py"));
-        for (String token : List.of("version = \"1.0.0\"", "version_info = (1, 0, 0, \"final\", 0)",
-                "serie = \"1.0\"", "product = \"jodoo\"", "edition = \"community\""))
-            isTrue(source.contains(token), "missing release.py identity: " + token);
+        eq(Release.PRODUCT, "jodoo");
+        eq(Release.EDITION, "community");
+        eq(Release.VERSION, "1.0.0");
+        eq(Release.SERIE, "1.0");
+        eq(Release.VERSION_INFO, List.of(1, 0, 0, "final", 0));
+        eq(Release.tag(), "v1.0.0");
+        String source = Files.readString(Path.of("src/jodoo/core/release/Release.java"));
+        for (String token : List.of("public static final String PRODUCT = \"jodoo\"",
+                "public static final String EDITION = \"community\"",
+                "public static final int MAJOR_VERSION = 1",
+                "public static final int MINOR_VERSION = 0",
+                "public static final int PATCH_VERSION = 0",
+                "public static final String RELEASE_LEVEL = \"final\""))
+            isTrue(source.contains(token), "missing Java release identity: " + token);
+        String tool = Files.readString(Path.of("host/ReleaseInfo.java"));
+        isTrue(tool.contains("\"--tag\"") && tool.contains("Release.tag()"),
+                "release CLI must validate tags against Release.java");
         Map<String, Object> version = json(get("/web/webclient/version_info", null));
         Map<String, Object> session = json(get("/web/session/get_session_info", "uid=1"));
         for (String key : List.of("server_version", "server_version_info", "server_serie",
