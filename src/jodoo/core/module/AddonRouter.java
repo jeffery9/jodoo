@@ -6,6 +6,7 @@ import jodoo.core.store.Store;
 import jodoo.core.orm.AccessControl;
 import jodoo.core.orm.AccessError;
 import jodoo.core.orm.Env;
+import jodoo.core.res.PublicUserService;
 
 import java.io.UnsupportedEncodingException;
 import java.net.URLDecoder;
@@ -174,6 +175,8 @@ public final class AddonRouter {
             int uid = callerUid(route, q, parsedBody, sessionUid);
             Env env = "none".equals(route.auth) ? null
                     : Env.bootstrap(manager.current(), store, uid, acl, manager.bootstrapLedger());
+            if (strictAuth && "public".equals(route.auth))
+                PublicUserService.ensure(env.sudo());
             Object value = route.result;
             if (route.handler != null) {
                 AddonController.Request request = new AddonController.Request(

@@ -1,5 +1,6 @@
 package jodoo.core.bdd;
 
+import jodoo.core.expr.Values;
 import jodoo.core.http.Controller;
 import jodoo.core.http.ControllerRegistry;
 import jodoo.core.http.RegistryPresets;
@@ -9,6 +10,7 @@ import jodoo.core.http.SessionStore;
 import jodoo.core.http.request;
 import jodoo.core.http.route;
 import jodoo.core.ir.AclDefs;
+import jodoo.core.ir.AclService;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.module.AddonController;
@@ -16,7 +18,11 @@ import jodoo.core.module.AddonPackage;
 import jodoo.core.module.AddonRouter;
 import jodoo.core.module.ModuleManager;
 import jodoo.core.orm.Env;
+import jodoo.core.orm.AccessError;
 import jodoo.core.orm.EnvRecordOps;
+import jodoo.core.orm.XmlIds;
+import jodoo.core.res.PublicUserService;
+import jodoo.core.res.ResDefs;
 import jodoo.core.store.Json;
 import jodoo.core.store.MemoryStore;
 import jodoo.core.store.Store;
@@ -313,5 +319,41 @@ public class HttpControllerBddTest {
                 "none", "json", null, (env, req) -> "duplicate");
         throwsOf(IllegalArgumentException.class,
                 () -> AddonRouter.checkConflicts(List.of(literal, duplicate)));
+    }
+
+    @Test("Given a strict RpcServer with res models and ACL enabled; when a public route is called for the first time; then base.public_user resolves to the non-interactive reserved public uid with base.group_public; And public ACL grants read-only access to the minimal public model set and denies writes and ungranted models")
+    public void publicUserMaterializedWithMinimalAcl() throws Exception {
+        StrictFixture f = new StrictFixture();
+        Env root = f.env;
+        isNull(XmlIds.find(root, PublicUserService.XMLID));
+        f.server.handleWeb("GET", "/project/board/summary", null, null, null);
+
+        XmlIds.Ref userRef = XmlIds.find(root, PublicUserService.XMLID);
+        notNull(userRef);
+        eq(ResDefs.RES_USERS, userRef.model());
+        eq(Env.PUBLIC_UID, userRef.resId());
+        eq(Env.PUBLIC_UID, PublicUserService.publicUid(root));
+        XmlIds.Ref groupRef = XmlIds.find(root, PublicUserService.GROUP_XMLID);
+        notNull(groupRef);
+        Map<String, Object> user = root.store.get(ResDefs.RES_USERS, Env.PUBLIC_UID);
+        notNull(user);
+        eq(PublicUserService.LOGIN, user.get("login"));
+        isNull(user.get("password"));
+        isTrue(Values.idsOf(user.get("group_ids")).contains(groupRef.resId()));
+        eq(401, f.server.handleWeb("POST", "/web/session/authenticate", null,
+                "{\"params\":{\"login\":\"public\",\"password\":\"anything\"}}", null).status());
+
+        Env publicEnv = new Env(root.reg, root.store, Env.PUBLIC_UID, new AclService());
+        int partner = root.create(ResDefs.RES_PARTNER, Map.of("name", "Public Readable"));
+        eq("Public Readable", publicEnv.read(ResDefs.RES_PARTNER, partner, "name"));
+        AclService acl = new AclService();
+        for (String model : PublicUserService.PUBLIC_READ_MODELS)
+            acl.checkModel(publicEnv, model, "read");
+        throwsOf(AccessError.class, () -> publicEnv.write(ResDefs.RES_PARTNER,
+                List.of(partner), Map.of("name", "Denied")));
+        throwsOf(AccessError.class, () -> publicEnv.create(ResDefs.RES_PARTNER,
+                Map.of("name", "Denied")));
+        int task = root.create("project.task", Map.of("name", "Ungranted"));
+        throwsOf(AccessError.class, () -> publicEnv.read("project.task", task, "name"));
     }
 }

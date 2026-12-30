@@ -58,3 +58,9 @@ Feature: Odoo-compatible addon HTTP controller API
     When the routes are ordered
     Then more specific patterns win and duplicate pattern-method declarations fail closed
 
+  Scenario: base.public_user is materialized with a minimal read-only ACL
+    Given a strict RpcServer with res models and ACL enabled
+    When a public route is called for the first time
+    Then base.public_user resolves to the non-interactive reserved public uid with base.group_public
+    And public ACL grants read-only access to the minimal public model set and denies writes and ungranted models
+

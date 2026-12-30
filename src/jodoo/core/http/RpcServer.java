@@ -25,6 +25,7 @@ import jodoo.core.expr.Values;
 import jodoo.core.orm.AccessControl;
 import jodoo.core.orm.Env;
 import jodoo.core.res.ResAdmin;
+import jodoo.core.res.PublicUserService;
 import jodoo.core.meta.BootstrapLedger;
 import jodoo.core.store.Json;
 import jodoo.core.store.JdbcStore;
@@ -528,7 +529,7 @@ public final class RpcServer {
                 }
             }
             Object encoded = found == 0 ? null : root.read("res.users", found, "password");
-            if (found == 0 || found == Env.PUBLIC_UID || !PasswordHasher.verify(password,
+            if (found == 0 || found == PublicUserService.publicUid(root) || !PasswordHasher.verify(password,
                     encoded == null ? null : String.valueOf(encoded))) return 0;
             return found;
         } catch (Exception e) {
