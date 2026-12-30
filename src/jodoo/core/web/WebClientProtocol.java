@@ -188,6 +188,44 @@ public final class WebClientProtocol {
 
     private static final int DEFAULT_ACTIVE_IDS_LIMIT = 20000;
     private static final int DEFAULT_MAX_FILE_UPLOAD_SIZE = 128 * 1024 * 1024;
+    private static final int MAX_AVATAR_BASE64 = 256 * 1024;
+
+    /** Normalizes res.partner.image_1920 into a CSP-safe image source, or null. */
+    public static String safeAvatar(String raw) {
+        if (raw == null) return null;
+        String value = raw.trim();
+        if (value.length() > MAX_AVATAR_BASE64 + 64) return null;
+        String base64 = value;
+        String mime = null;
+        if (value.startsWith("data:image/")) {
+            int comma = value.indexOf(',');
+            if (comma < 0) return null;
+            String meta = value.substring("data:image/".length(), comma);
+            if (!meta.matches("(?:png|jpeg|jpg|gif|webp);base64")) return null;
+            mime = meta.substring(0, meta.indexOf(';'));
+            base64 = value.substring(comma + 1);
+        } else if (value.startsWith("/web/content/") || value.startsWith("/web/image/")) {
+            return value.matches("/web/(?:content|image)/[A-Za-z0-9_?=&./-]+") ? value : null;
+        }
+        if (base64.isEmpty() || base64.length() > MAX_AVATAR_BASE64
+                || !base64.matches("[A-Za-z0-9+/=\\r\\n]+")) return null;
+        byte[] bytes;
+        try { bytes = java.util.Base64.getMimeDecoder().decode(base64); }
+        catch (IllegalArgumentException e) { return null; }
+        if (mime == null) {
+            if (bytes.length >= 8 && bytes[0] == (byte) 0x89 && bytes[1] == 'P'
+                    && bytes[2] == 'N' && bytes[3] == 'G') mime = "png";
+            else if (bytes.length >= 3 && bytes[0] == (byte) 0xff && bytes[1] == (byte) 0xd8
+                    && bytes[2] == (byte) 0xff) mime = "jpeg";
+            else if (bytes.length >= 4 && bytes[0] == 'G' && bytes[1] == 'I'
+                    && bytes[2] == 'F' && bytes[3] == '8') mime = "gif";
+            else if (bytes.length >= 12 && bytes[0] == 'R' && bytes[1] == 'I'
+                    && bytes[2] == 'F' && bytes[3] == 'F' && bytes[8] == 'W'
+                    && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P') mime = "webp";
+            else return null;
+        }
+        return "data:image/" + mime + ";base64," + java.util.Base64.getEncoder().encodeToString(bytes);
+    }
 
     private Map<String, Object> versionInfoPayload() {
         Map<String, Object> out = new LinkedHashMap<>();
@@ -218,13 +256,14 @@ public final class WebClientProtocol {
         user.put("id", uid);
         Map<String, Object> company = new LinkedHashMap<>();
         boolean hasUser = false;
-        String name = null, login = null, lang = null, tz = null;
+        String name = null, login = null, lang = null, tz = null, avatar = null;
         Integer companyId = null, partnerId = null;
         boolean share = true;
         Model userModel = root.reg.model(ResDefs.RES_USERS);
         if (userModel != null) {
             List<String> wanted = existingFields(root, ResDefs.RES_USERS,
-                    "name", "login", "company_id", "partner_id", "share", "lang", "tz");
+                    "name", "login", "company_id", "partner_id", "share", "lang", "tz",
+                    "image_1920");
             for (Map<String, Object> row : root.searchRead(ResDefs.RES_USERS,
                     List.of(List.of("id", "=", uid)), wanted)) {
                 hasUser = true;
@@ -232,6 +271,8 @@ public final class WebClientProtocol {
                 if (row.get("login") != null) login = String.valueOf(row.get("login"));
                 if (row.get("lang") != null) lang = String.valueOf(row.get("lang"));
                 if (row.get("tz") != null) tz = String.valueOf(row.get("tz"));
+                if (row.get("image_1920") instanceof String image)
+                    avatar = safeAvatar(image);
                 if (row.get("share") != null) share = Values.bool(row.get("share"));
                 if (row.get("partner_id") instanceof Number n) partnerId = n.intValue();
                 if (row.get("company_id") instanceof Number n) companyId = n.intValue();
@@ -291,6 +332,7 @@ public final class WebClientProtocol {
         out.put("name", name);
         out.put("login", login);
         out.put("username", login);
+        out.put("avatar", avatar);
         out.put("partner_id", partnerId);
         if (companyId != null) out.put("company_id", companyId);
         String language = lang != null && !lang.isBlank() ? lang : "en_US";

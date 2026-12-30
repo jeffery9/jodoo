@@ -419,6 +419,16 @@
     realtimeBus.connect();
   }
 
+  /** Accepts only CSP-safe data image URLs and same-origin asset paths. */
+  function safeAvatarSrc(value) {
+    if (typeof value !== "string") return null;
+    const src = value.trim();
+    if (/^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(src)
+        && src.length <= 360000) return src;
+    if (/^\/web\/(?:content|image)\/[A-Za-z0-9_?=&./-]+$/.test(src)) return src;
+    return null;
+  }
+
   function applySessionInfo(sess) {
     if (sess && typeof sess === "object" && (sess.uid !== undefined || sess.user_context !== undefined
         || sess.is_system !== undefined || sess.user !== undefined))
@@ -431,14 +441,30 @@
     session.userContext = info.userContext;
     if (sess && typeof sess.lang === "string" && sess.lang) client.context.lang = sess.lang;
     if (window.odoo) window.odoo.info = session.odooInfo;
+    const label = session.name || ("UID " + session.uid);
     const avatar = $("user-avatar");
     if (avatar) {
-      const label = session.name || ("UID " + session.uid);
-      avatar.textContent = String(label).slice(0, 1).toUpperCase();
+      const initial = $("user-avatar-initial");
+      if (initial) initial.textContent = String(label).slice(0, 1).toUpperCase();
+      else avatar.textContent = String(label).slice(0, 1).toUpperCase();
       avatar.title = label;
     }
     const userName = $("user-name");
-    if (userName) userName.textContent = session.name || ("UID " + session.uid);
+    if (userName) userName.textContent = label;
+    const avatarSrc = safeAvatarSrc(sess && sess.avatar);
+    for (const id of ["user-avatar-image", "user-menu-avatar"]) {
+      const img = $(id);
+      if (!img) continue;
+      if (avatarSrc) {
+        img.src = avatarSrc;
+        img.hidden = false;
+      } else {
+        img.removeAttribute("src");
+        img.hidden = true;
+      }
+    }
+    if (avatar) avatar.classList.toggle("o_user_avatar_has_image", !!avatarSrc);
+    if ($("user-avatar-initial")) $("user-avatar-initial").hidden = !!avatarSrc;
     if (document.body && document.body.classList)
       document.body.classList.toggle("o_is_superuser", !!(session.isSystem || session.isAdmin));
     startRealtimeBus(sess);

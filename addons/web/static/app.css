@@ -201,7 +201,11 @@ details.o_dropdown:not([open])>.o_dropdown_menu,details.o_dropdown:not([open])>.
 .o_user_menu{margin-left:6px;display:inline-flex;align-items:center;height:var(--topbar-h)}
 .o_user_menu .o_dropdown_menu{top:calc(100% - 2px);left:auto;right:0;min-width:220px;padding:6px 0}
 .o_user_menu_menu .o_user_menu_items_host{display:flex;flex-direction:column}
-.o_user_avatar{width:32px!important;height:32px!important;padding:0!important;justify-content:center;border:1px solid rgba(255,255,255,.4)!important;border-radius:50%!important;background:rgba(255,255,255,.22)!important;color:#FFFFFF!important;font-weight:700;font-size:13px!important}
+.o_user_avatar{position:relative;overflow:hidden;width:32px!important;height:32px!important;padding:0!important;justify-content:center;border:1px solid rgba(255,255,255,.4)!important;border-radius:50%!important;background:rgba(255,255,255,.22)!important;color:#FFFFFF!important;font-weight:700;font-size:13px!important}
+.o_user_avatar_img{display:block;width:100%;height:100%;object-fit:cover;border-radius:50%}
+.o_user_avatar_img[hidden],.o_user_menu_header_avatar[hidden],[id="user-avatar-initial"][hidden]{display:none!important}
+.o_user_avatar.o_user_avatar_has_image{background:transparent!important}
+.o_user_menu_header_avatar{width:32px;height:32px;object-fit:cover;border-radius:50%;margin-right:10px}
 .o_user_avatar::after{display:none}
 .o_menu_item_icon{display:inline-flex;align-items:center;justify-content:center;width:16px;color:var(--muted);font-size:13px}
 .o_menu_item_label{flex:1}

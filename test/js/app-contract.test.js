@@ -30,6 +30,10 @@ test("Shell loads layered SDK, runtime and app in dependency order with strict C
   assert.ok(!app.includes("onUidChange") && !session.includes("setUid")
     && !rpc.includes('action: "set_uid"'),
   "client must not provide any uid switching path");
+  assert.ok(html.includes('id="user-avatar-image"') && html.includes('id="user-avatar-initial"')
+    && html.includes('id="user-menu-avatar"'), "shell must provide avatar image and initial fallback");
+  assert.ok(app.includes("function safeAvatarSrc("),
+    "client must validate avatar image sources before rendering");
   const appPos = html.indexOf("/web/app.js");
   assert.ok(appPos > 0);
   let prev = -1;

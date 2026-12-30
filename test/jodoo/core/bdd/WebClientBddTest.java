@@ -48,6 +48,7 @@ import jodoo.core.test.Test;
 import jodoo.core.web.AssetPipeline;
 import jodoo.core.web.WebApp;
 import jodoo.core.web.WebBackend;
+import jodoo.core.web.WebClientProtocol;
 import jodoo.core.http.RegistryPresets;
 
 import static jodoo.core.test.Assert.*;
@@ -2902,7 +2903,7 @@ public class WebClientBddTest {
         Map<String, Object> out = json(info);
         for (String key : List.of("uid", "is_system", "is_admin", "is_public", "is_internal_user",
                 "user_context", "db", "server_version", "server_version_info", "server_serie",
-                "name", "username", "partner_id", "active_ids_limit", "max_file_upload_size",
+                "name", "username", "partner_id", "avatar", "active_ids_limit", "max_file_upload_size",
                 "home_action_id", "view_info", "groups", "currencies", "user_settings",
                 "bundle_params", "user_companies"))
             isTrue(out.containsKey(key), "missing session_info key: " + key);
@@ -2936,6 +2937,25 @@ public class WebClientBddTest {
         eq(legacy.get("uid"), 1);
         notNull(legacy.get("user"));
         notNull(legacy.get("company"));
+    }
+
+    @Test("Given a user whose partner has an image_1920; when I request session_info; then avatar is exposed as a CSP-safe data image URL and unsafe values are rejected")
+    @SuppressWarnings("unchecked")
+    public void sessionAvatarFromPartnerImage() throws Exception {
+        String png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+Xb1AAAAAASUVORK5CYII=";
+        String expected = "data:image/png;base64," + png;
+        eq(WebClientProtocol.safeAvatar(expected), expected);
+        eq(WebClientProtocol.safeAvatar(png), expected);
+        eq(WebClientProtocol.safeAvatar("javascript:alert(1)"), null);
+        eq(WebClientProtocol.safeAvatar("https://evil.example/a.png"), null);
+        eq(WebClientProtocol.safeAvatar("not-an-image"), null);
+        int partner = BddSupport.resCreate(root, ResDefs.RES_PARTNER,
+                Map.of("name", "Avatar User", "company_id", company, "image_1920", png));
+        int uid = BddSupport.resUser(root, "avatar.user", "avatar.user", company, List.of());
+        root.write(ResDefs.RES_USERS, List.of(uid), Map.of("partner_id", partner));
+        Map<String, Object> info = json(get("/web/session/get_session_info", "uid=" + uid));
+        eq(info.get("avatar"), expected);
+        eq(json(get("/web/session", "uid=" + uid)).get("avatar"), expected);
     }
 
     @Test("Given the checked-in Java Release class and the web client version endpoints; when I inspect the release identity and request version_info and session_info; then Release.java defines 0.0.1 as the single source of truth and both endpoints expose the same version identity")
