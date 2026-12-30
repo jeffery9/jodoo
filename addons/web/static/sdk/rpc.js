@@ -403,7 +403,6 @@
     session() { return this.request("/web/session", { uid: this.uid }); }
     getSessionInfo() { return this.request("/web/session/get_session_info", { uid: this.uid }); }
     versionInfo() { return this.request("/web/webclient/version_info", {}); }
-    setUid(uid) { this.uid = Number(uid) || 1; return this.request("/web/session", { action: "set_uid", uid: this.uid }, "POST"); }
     bootstrap() { return this.request("/web/bootstrap", { uid: this.uid }); }
     apps() { return this.request("/web/apps", { uid: this.uid }); }
     loadMenus(debug) {

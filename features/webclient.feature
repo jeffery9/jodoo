@@ -111,10 +111,10 @@ Feature: Web application module and complete webclient protocol
     Then the session response contains uid 1, the generation and the runtime version
     And the session response contains the user and company context
 
-  Scenario: The session endpoint accepts a caller uid override
+  Scenario: The session endpoint rejects a caller uid override
     Given a full res-enabled runtime with the installed web application
     When I post a session request to set uid 7
-    Then the session response contains uid 7
+    Then the request is rejected and the logged-in uid cannot be changed
 
   Scenario: The action endpoint loads an act_window descriptor with views
     Given a full res-enabled runtime with the installed web application

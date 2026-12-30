@@ -5,8 +5,7 @@
   if (!sdk) throw new Error("jodoo semantic SDK is not loaded");
   if (!runtime) throw new Error("jodoo runtime is not loaded");
 
-  const params = new URLSearchParams(window.location.search);
-  const initialUid = Number(params.get("uid")) || Number(localStorage.getItem("jodoo_uid")) || 1;
+  const initialUid = 1;
   const $ = (id) => document.getElementById(id);
   const escapeHtml = runtime.escapeHtml;
 
@@ -133,14 +132,6 @@
     menuTree: () => menuTree,
     menuService: () => menuService,
     viewContext: () => viewContext(),
-    onUidChange: (uid) => {
-      session.setUid(uid).then(() => {
-        search.uid = session.uid;
-        names.clear();
-        showApps();
-        boot();
-      }).catch(fail);
-    },
     onHashChange: () => applyHash(),
     onFormClose: () => {
       if (actionContainer && actionContainer.inlineForm) {
@@ -885,7 +876,6 @@
       notify("Falling back on missing shell surfaces: " + missing.join(", "), "warn");
       return result;
     }
-    $("uid").value = String(session.uid);
     search.uid = session.uid;
     wasmDomain.load("/web/wasm/domain.wasm");
     const payload = hydrated ? null : readHydration();

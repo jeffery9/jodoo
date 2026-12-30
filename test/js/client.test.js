@@ -76,20 +76,16 @@ test("ModuleLoader resolves dependencies, patches with _super and reverts LIFO",
   assert.equal(sdk.unpatch(target, "render"), false);
 });
 
-test("SessionManager loads identity and persists uid changes", async () => {
+test("SessionManager loads authoritative identity without exposing uid switching", async () => {
   const sdk = loadSdk();
-  const calls = [];
   const client = {
     uid: 1,
-    async session() { return { uid: 1, generation: 7, user: { name: "Admin" } }; },
-    async setUid(uid) { calls.push(uid); return { uid: uid }; }
+    async session() { return { uid: 1, generation: 7, user: { name: "Admin" } }; }
   };
   const session = new sdk.SessionManager(client);
   await session.load();
   assert.equal(session.generation, 7);
   assert.equal(session.context().uid, 1);
-  await session.setUid(5);
-  assert.equal(session.uid, 5);
-  assert.equal(client.uid, 5);
-  assert.deepEqual(calls, [5]);
+  assert.equal(session.setUid, undefined);
+  assert.equal(client.setUid, undefined);
 });

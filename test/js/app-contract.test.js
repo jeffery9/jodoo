@@ -22,6 +22,14 @@ test("Shell loads layered SDK, runtime and app in dependency order with strict C
       "missing shell outlet region: " + surface);
   assert.ok(html.includes('aria-modal="true"') && html.includes('aria-live="polite"'));
   assert.ok(!html.includes("<style>"), "inline styles violate the strict CSP");
+  assert.ok(!html.includes('id="uid"') && !html.includes("uid-label"),
+    "shell must not expose a uid switcher");
+  const app = readAsset("addons/web/static/app.js");
+  const session = readAsset("addons/web/static/sdk/session.js");
+  const rpc = readAsset("addons/web/static/sdk/rpc.js");
+  assert.ok(!app.includes("onUidChange") && !session.includes("setUid")
+    && !rpc.includes('action: "set_uid"'),
+  "client must not provide any uid switching path");
   const appPos = html.indexOf("/web/app.js");
   assert.ok(appPos > 0);
   let prev = -1;

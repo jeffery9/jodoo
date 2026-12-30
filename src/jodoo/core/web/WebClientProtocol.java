@@ -181,14 +181,9 @@ public final class WebClientProtocol {
     private WebApp.Response sessionPost(String body) throws Exception {
         Map<String, Object> req = Json.object(body);
         String action = String.valueOf(req.getOrDefault("action", ""));
-        if ("get_session".equals(action)) return json(200, session(uidOf(req.get("uid"))));
-        if (!"set_uid".equals(action))
+        if (!"get_session".equals(action))
             throw new IllegalArgumentException("unsupported session action: " + action);
-        Object rawUid = req.get("uid");
-        if (rawUid instanceof Number n && n.intValue() <= 0)
-            throw new IllegalArgumentException("uid must be positive");
-        int uid = uidOf(req.get("uid"));
-        return json(200, session(uid));
+        return json(200, session(uidOf(req.get("uid"))));
     }
 
     private static final int DEFAULT_ACTIVE_IDS_LIMIT = 20000;

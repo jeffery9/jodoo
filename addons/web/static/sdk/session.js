@@ -121,7 +121,10 @@
       const info = data && typeof data === "object" ? data : {};
       const user = info.user && typeof info.user === "object" ? info.user : {};
       this.raw = info;
-      if (info.uid !== undefined) this.uid = Number(info.uid) || this.uid;
+      if (info.uid !== undefined) {
+        this.uid = Number(info.uid) || this.uid;
+        if (this.client) this.client.uid = this.uid;
+      }
       if (info.name !== undefined || user.name !== undefined)
         this.name = info.name || user.name || this.name;
       if (info.username !== undefined || info.login !== undefined || user.login !== undefined)
@@ -170,21 +173,6 @@
         ? await this.client.getSessionInfo() : await this.client.session();
       this.applyInfo(data);
       this.bus.emit("session:loaded", this);
-      return this;
-    }
-
-    async setUid(uid) {
-      const next = Number(uid) || 1;
-      await this.client.setUid(next);
-      this.uid = next;
-      this.client.uid = next;
-      this._groupCache.clear();
-      this._accessCache.clear();
-      this._versionSignature = null;
-      try {
-        if (this.storage) this.storage.setItem("jodoo_uid", String(next));
-      } catch (e) { /* storage may be unavailable */ }
-      this.bus.emit("session:changed", this);
       return this;
     }
 

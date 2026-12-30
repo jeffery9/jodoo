@@ -443,11 +443,14 @@ public class WebClientBddTest {
         notNull(out.get("company"));
     }
 
-    @Test("Given a full res-enabled runtime; when I post a session uid override; then it is returned")
-    public void sessionUidOverride() {
+    @Test("Given a full res-enabled runtime; when I post a session uid override; then the server rejects it and the logged-in uid cannot be changed")
+    public void sessionUidOverrideIsForbidden() {
         WebApp.Response r = post("/web/session", "{\"action\":\"set_uid\",\"uid\":7}");
-        eq(r.status(), 200);
-        eq(json(r).get("uid"), 7);
+        isTrue(r.status() >= 400, "set_uid must be rejected: " + r.status());
+        eq(json(get("/web/session", "uid=1")).get("uid"), 1);
+        String shell = AddonPackage.text("web", "static/index.html");
+        isTrue(!shell.contains("id=\"uid\"") && !shell.contains("uid-label"),
+                "shell must not expose a uid switcher");
     }
 
     @Test("Given a list view and action; when I request /web/action/load; then the descriptor and views are returned")

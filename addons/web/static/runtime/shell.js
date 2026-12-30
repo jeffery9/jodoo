@@ -1002,9 +1002,6 @@
         if (e.target === $("drawer") || e.target.classList.contains("drawer-close"))
           cfg.drawer.close();
       });
-      bind("uid", "change", (e) => {
-        cfg.onUidChange(e.target.value);
-      });
       cfg.document.addEventListener("input", (e) => {
         if (!e.target || e.target.id !== "search-input") return;
         if (this.searchTimer) cfg.clearTimeout(this.searchTimer);
