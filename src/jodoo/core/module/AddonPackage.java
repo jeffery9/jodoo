@@ -720,14 +720,13 @@ public final class AddonPackage {
         try (InputStream in = AddonPackage.class.getResourceAsStream(path)) {
             if (in == null) throw new IllegalStateException("missing addon data: " + path);
             Document doc = secureFactory().newDocumentBuilder().parse(in);
-            boolean rootNoupdate = flag(doc.getDocumentElement().getAttribute("noupdate"));
             List<DataRow> out = new ArrayList<>();
             NodeList records = doc.getElementsByTagName("record");
             for (int i = 0; i < records.getLength(); i++) {
                 Element rec = (Element) records.item(i);
                 String xmlId = rec.getAttribute("id");
                 String model = rec.getAttribute("model");
-                boolean noupdate = rootNoupdate || flag(rec.getAttribute("noupdate"));
+                boolean noupdate = inheritedNoupdate(rec) || flag(rec.getAttribute("noupdate"));
                 Map<String, Object> values = new LinkedHashMap<>();
                 for (Element field : directChildren(rec, "field")) {
                     String ref = field.getAttribute("ref");
@@ -745,6 +744,16 @@ public final class AddonPackage {
         } catch (Exception e) {
             throw new IllegalStateException("cannot parse addon data: " + path, e);
         }
+    }
+
+    /** Inherits noupdate from Odoo {@code <odoo>} and {@code <data>} ancestors. */
+    private static boolean inheritedNoupdate(Element rec) {
+        Node parent = rec.getParentNode();
+        while (parent instanceof Element e) {
+            if (flag(e.getAttribute("noupdate"))) return true;
+            parent = parent.getParentNode();
+        }
+        return false;
     }
 
     private static List<Element> directChildren(Element parent, String tag) {

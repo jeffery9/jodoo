@@ -146,6 +146,24 @@ public class ModulesBddTest {
                 "security/project_security.xml", "project").stream().allMatch(d -> d.noupdate()));
     }
 
+    @Test("Given a non-noupdate xmlid; when the module upgrade declares noupdate; then the target is preserved and the xmlid becomes noupdate")
+    public void upgradePromotesNoupdateAndProtectsRow() throws Exception {
+        Fixtures.Runtime r = meta();
+        ModuleManager modules = new ModuleManager(r.mgr(), r.store());
+        modules.register(ModuleManifest.builder("cfg2")
+                .data("row", "res.partner", Map.of("name", "Original"))
+                .build());
+        modules.install("cfg2");
+        Env env = r.env();
+        int row = jodoo.core.orm.XmlIds.find(env, "cfg2.row").resId();
+        env.write("res.partner", List.of(row), Map.of("name", "Custom"));
+        modules.update(ModuleManifest.builder("cfg2")
+                .data("row", "res.partner", Map.of("name", "From upgrade"), true)
+                .build());
+        eq(env.read("res.partner", row, "name"), "Custom");
+        isTrue(jodoo.core.orm.XmlIds.find(env, "cfg2.row").noupdate());
+    }
+
     @Test("Given a module with lifecycle hooks; when I install and uninstall; then hooks run in order")
     public void lifecycleHooksRunInOrder() throws Exception {
         Fixtures.Runtime r = meta();

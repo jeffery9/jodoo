@@ -284,7 +284,11 @@ public final class ModuleManager {
                 if (row.xmlId() == null) continue;
                 String complete = name + "." + row.xmlId();
                 XmlIds.Ref existing = XmlIds.find(env, complete);
-                if (existing != null && existing.noupdate()) continue;
+                if (existing != null && (existing.noupdate() || row.noupdate())) {
+                    if (row.noupdate() && !existing.noupdate())
+                        XmlIds.register(env, complete, existing.model(), existing.resId(), true);
+                    continue;
+                }
                 if (existing != null) {
                     env.write(existing.model(), List.of(existing.resId()),
                             resolveValues(env, name, row.model(), row.values()));

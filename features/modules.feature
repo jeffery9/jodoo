@@ -48,6 +48,11 @@ Feature: Odoo-style business modules
     When I parse XML data with a noupdate record and upgrade the module
     Then the protected record is preserved and unprotected records are refreshed
 
+  Scenario: Upgrade promotes an existing xmlid to noupdate
+    Given a runtime with a non-noupdate module data row
+    When the module upgrade declares the row noupdate
+    Then the customized target is preserved and ir.model.data marks it noupdate
+
   Scenario: Module lifecycle hooks run around install and uninstall
     Given a base runtime
     When I register a module with pre-init, post-init and uninstall hooks
