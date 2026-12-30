@@ -605,16 +605,18 @@
     add(message, options) {
       const opts = Object.assign({}, options || {});
       const allowed = ["warning", "danger", "success", "info"];
-      const type = allowed.includes(opts.type) ? opts.type : "info";
+      const type = allowed.includes(opts.type) ? opts.type : "warning";
       const text = String(message == null ? "" : message);
-      const last = this.items[this.items.length - 1];
-      if (last && last.message === text && last.type === type && !last.closed)
-        this._close(last, "dedupe");
+      const className = typeof opts.className === "string" ? opts.className : "";
+      for (const existing of this.items.slice())
+        if (String(existing.message) === text && !existing.closed)
+          this._close(existing, "dedupe");
       const entry = {
-        id: this._seq++, message: text, type: type, title: opts.title || "",
+        id: this._seq++, message: text, type: type,
+        title: opts.title || "", className: className,
         sticky: Boolean(opts.sticky),
         buttons: Array.isArray(opts.buttons) ? opts.buttons.slice() : [],
-        autocloseDelay: Number.isFinite(opts.autocloseDelay) ? opts.autocloseDelay : 0,
+        autocloseDelay: Number.isFinite(opts.autocloseDelay) ? opts.autocloseDelay : 4000,
         options: opts, closed: false, timer: null
       };
       this.items.push(entry);
@@ -684,7 +686,7 @@
       const instance = new dialogClass(env, Object.assign({}, props || {}), opts);
       const entry = {
         id: this._seq++, dialogClass: dialogClass, props: Object.assign({}, props || {}),
-        options: opts, instance: instance, state: "inactive"
+        options: opts, rootRef: opts.rootRef || null, instance: instance, state: "inactive"
       };
       const previous = this.active;
       if (previous) this._deactivate(previous);

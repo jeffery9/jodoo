@@ -3453,6 +3453,29 @@ public class WebClientBddTest {
             isTrue(suite.contains(token), "executable suite must lock formatter semantics: " + token);
     }
 
+    @Test("Given the webclient source tree and the unified verification script; when I inspect the notification and dialog plugins and their overlay; then notifications default to warning with a 4000ms autoclose and dedupe any displayed message, and dialogs resolve rootRef signals or functions while keeping the LIFO stack and modal-open class")
+    public void clientFeedbackServicePayload() throws Exception {
+        String shell = Files.readString(Path.of("addons/web/static/sdk/shell.js"));
+        for (String token : List.of("? opts.type : \"warning\"",
+                "opts.autocloseDelay : 4000",
+                "for (const existing of this.items.slice())",
+                "String(existing.message) === text && !existing.closed",
+                "rootRef: opts.rootRef || null"))
+            isTrue(shell.contains(token), "missing feedback service contract: " + token);
+        String overlay = Files.readString(Path.of("addons/web/static/runtime/shell.js"));
+        for (String token : List.of("function resolveRootRef(ref)",
+                "typeof current.appendChild === \"function\"",
+                "typeof current.getValue === \"function\"",
+                "this.bodyClass = \"modal-open\""))
+            isTrue(overlay.contains(token), "missing dialog rootRef contract: " + token);
+        String suite = Files.readString(Path.of("test/js/services.test.js"));
+        for (String token : List.of("defaults.items[0].type, \"warning\"",
+                "defaults.items[0].autocloseDelay, 4000",
+                "dedupe closes any displayed message match",
+                "dialog rootRef resolves signal or function targets"))
+            isTrue(suite.contains(token), "executable suite must lock feedback semantics: " + token);
+    }
+
     private static String url(String raw) {
         try {
             return java.net.URLEncoder.encode(raw, java.nio.charset.StandardCharsets.UTF_8.name());

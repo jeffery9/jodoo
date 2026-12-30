@@ -767,3 +767,9 @@ Feature: Web application module and complete webclient protocol
     When I inspect the formatter registry and its executable contract
     Then format_float_time delegates to formatDuration internally without registering duration as a key
     And formatBoolean returns empty markup while relation and properties keys share their canonical formatters
+
+  Scenario: Notifications and dialogs follow the Odoo feedback service payload
+    Given the webclient source tree and the unified verification script
+    When I inspect the notification and dialog plugins and their overlay
+    Then notifications default to warning with a 4000ms autoclose and dedupe any displayed message
+    And dialogs resolve rootRef signals or functions while keeping the LIFO stack and modal-open class

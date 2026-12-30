@@ -261,6 +261,21 @@ test("JWC-SERVICE-003 notification plugin deduplicates, closes and honours optio
   assert.equal(timers[0].delay, 50);
   timers[0].fn();
   assert.equal(auto.items.length, 0);
+
+  const defaults = new sdk.NotificationPlugin(timerEnv, {});
+  defaults.add("Default warning");
+  assert.equal(defaults.items[0].type, "warning");
+  assert.equal(defaults.items[0].className, "");
+  assert.equal(defaults.items[0].autocloseDelay, 4000);
+  assert.equal(timers[timers.length - 1].delay, 4000);
+  defaults.add("Other", { type: "info" });
+  defaults.add("Default warning", { type: "danger" });
+  assert.equal(defaults.items.length, 2,
+    "dedupe closes any displayed message match regardless of type");
+  assert.equal(defaults.items[0].message, "Other");
+  defaults.add({ toString() { return "Default warning"; } }, { type: "success" });
+  assert.equal(defaults.items.length, 2, "dedupe compares message.toString()");
+  defaults.clear();
 });
 
 test("JWC-SERVICE-003 dialog plugin keeps a LIFO stack with activate/deactivate and overlay", () => {
@@ -365,4 +380,26 @@ test("JWC-SERVICE-001..003 app wires env.services, plugins, aliases and overlay 
   remove();
   assert.equal(h.document.body.classList.contains("modal-open"), false);
   assert.equal(dialogClosed, 1);
+});
+
+test("JWC-SERVICE-003 dialog rootRef resolves signal or function targets", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const document = h.document;
+  const target = runtime.dom.create("div", {});
+  document.body.appendChild(target);
+  const overlay = new runtime.OverlayPlugin({ services: {} }, { document, root: document.body });
+  const dialog = new h.sdk.DialogPlugin({ services: {}, plugins: {
+    getPluginById: (id) => (id === "overlay" ? overlay : null)
+  } }, { overlay });
+  class Sample {
+    html() { return '<span class="root-dialog">hi</span>'; }
+  }
+  dialog.add(Sample, {}, { rootRef: () => target });
+  assert.equal(target.querySelector(".root-dialog") !== null, true);
+  dialog.closeTop();
+  assert.equal(target.querySelector(".root-dialog"), null);
+  dialog.add(Sample, {}, { rootRef: { el: target } });
+  assert.equal(target.querySelector(".root-dialog") !== null, true);
+  dialog.closeTop();
 });

@@ -322,6 +322,27 @@
   }
 
   /** JWC-SERVICE-003 DOM overlay rendering dialogs and the modal-open body class. */
+  /** Resolves a dialog rootRef signal or function to a DOM mount target. */
+  function resolveRootRef(ref) {
+    let current = ref;
+    for (let i = 0; i < 4 && current; i++) {
+      if (typeof current === "function") {
+        try { current = current(); } catch (e) { return null; }
+        continue;
+      }
+      if (typeof current !== "object") return null;
+      if (typeof current.appendChild === "function") return current;
+      if (current.el) { current = current.el; continue; }
+      if (typeof current.getValue === "function") {
+        try { current = current.getValue(); } catch (e) { return null; }
+        continue;
+      }
+      if (current.value) { current = current.value; continue; }
+      return null;
+    }
+    return null;
+  }
+
   class OverlayPlugin extends sdk.OverlayPlugin {
     constructor(env, config) {
       super(env, config);
@@ -334,8 +355,9 @@
       super.add(entry);
       if (this.document && this.document.body)
         this.document.body.classList.add(this.bodyClass);
-      const target = entry && entry.options && entry.options.rootRef
-        ? entry.options.rootRef : this.root;
+      const target = resolveRootRef(entry && entry.rootRef)
+        || resolveRootRef(entry && entry.options && entry.options.rootRef)
+        || this.root;
       const html = entry && entry.instance && typeof entry.instance.html === "function"
         ? String(entry.instance.html()) : "";
       if (target && html) {
@@ -357,6 +379,7 @@
     }
   }
   runtime.OverlayPlugin = OverlayPlugin;
+  runtime.resolveRootRef = resolveRootRef;
 
   /** Mounts outlets on every [data-shell-surface] region of the real shell markup. */
   function installShellOutlets(env, context) {
