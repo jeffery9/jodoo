@@ -31,14 +31,4 @@
     <field name="web_icon">lucide:boxes</field>
     <field name="sequence">5</field>
   </record>
-  <record id="menu_web" model="ir.ui.menu">
-    <field name="name">Web</field>
-    <field name="web_icon">lucide:monitor</field>
-  </record>
-  <record id="menu_my_profile" model="ir.ui.menu">
-    <field name="name">My Profile</field>
-    <field name="parent_id" ref=".menu_web"/>
-    <field name="action" ref=".action_my_profile"/>
-    <field name="sequence">90</field>
-  </record>
 </odoo>

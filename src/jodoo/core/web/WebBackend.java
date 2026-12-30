@@ -16,10 +16,8 @@ import java.util.List;
  */
 public final class WebBackend {
     public static final String NAME = "web";
-    public static final String MENU_WEB = "menu_web";
     public static final String ACTION_APPS = "action_apps";
     public static final String VIEW_MODULE_LIST = "view_module_list";
-    public static final String XMLID_MENU = NAME + "." + MENU_WEB;
     public static final String XMLID_ACTION = NAME + "." + ACTION_APPS;
     public static final String XMLID_VIEW = NAME + "." + VIEW_MODULE_LIST;
 

@@ -425,7 +425,7 @@ Feature: Web application module and complete webclient protocol
     Given a full res-enabled runtime with the installed web application
     When I request GET /web, /web/profile and the installed web menu tree
     Then the navbar user menu exposes a My Profile action
-    And the menu tree registers a My Profile entry bound to the res.users form
+    And the installed actions register My Profile bound to the res.users form
     And GET /web/profile returns only the current user's editable profile fields
     And POST /web/profile updates only the current user's allowed profile fields
 
@@ -804,5 +804,5 @@ Feature: Web application module and complete webclient protocol
   Scenario: Home hides the grid app switcher and offers the Applications top-level menu
     Given an installed web application
     When I request GET /web/apps and the catalog view for ir.module.module
-    Then Applications is a top-level menu opening the addon catalog with Activate and Deactivate buttons
+    Then Applications is the only web top-level menu opening the addon catalog with Activate and Deactivate buttons
     And the home hides the grid app switcher while concrete apps show it

@@ -207,8 +207,9 @@ public class WebClientBddTest {
         Env env = new Env(mgr.current(), store);
         isTrue(!env.searchRead(IrDefs.IR_UI_MENU, List.of(), List.of()).isEmpty());
         isTrue(!env.searchRead(IrDefs.IR_ACTIONS_ACT_WINDOW, List.of(), List.of()).isEmpty());
-        notNull(XmlIds.find(env, WebBackend.XMLID_MENU));
+        notNull(XmlIds.find(env, "web.menu_applications"));
         notNull(XmlIds.find(env, WebBackend.XMLID_ACTION));
+        isNull(XmlIds.find(env, "web.menu_web"));
     }
 
     @Test("Given an installed web application; when I request GET /web; then the HTML shell is returned")
@@ -236,23 +237,20 @@ public class WebClientBddTest {
         isTrue(js.body().contains("/web/bootstrap"));
     }
 
-    @Test("Given an installed web application; when I request GET /web/apps; then the top-level menus include Web and the Applications catalog")
+    @Test("Given an installed web application; when I request GET /web/apps; then only the Applications catalog is a top-level menu")
     public void listApplications() {
         installWeb();
         WebApp.Response r = call("GET", "/web/apps");
         eq(r.status(), 200);
         isTrue(r.contentType().startsWith("application/json"));
         List<?> apps = (List<?>) json(r).get("apps");
-        eq(apps.size(), 2);
+        eq(apps.size(), 1);
         Map<?, ?> entry = (Map<?, ?>) apps.get(0);
         eq(entry.get("name"), "Applications");
         eq(entry.get("xmlid"), "web.menu_applications");
         eq(String.valueOf(entry.get("id")), String.valueOf(entry.get("menuId")));
         isTrue(entry.get("actionModel") != null && entry.get("actionId") != null,
                 "Applications top-level menu must open the addon catalog action");
-        Map<?, ?> web = (Map<?, ?>) apps.get(1);
-        eq(web.get("name"), "Web");
-        eq(web.get("xmlid"), WebBackend.XMLID_MENU);
     }
 
     @Test("Given the Applications catalog view and a registered addon; when I invoke its immediate install and uninstall buttons; then the addon is enabled and disabled and non-system users are denied")
@@ -486,7 +484,7 @@ public class WebClientBddTest {
         eq(after.status(), 404);
         eq(json(after).get("error"), "web module is not installed");
         Env env = new Env(mgr.current(), store);
-        isNull(XmlIds.find(env, WebBackend.XMLID_MENU));
+        isNull(XmlIds.find(env, "web.menu_applications"));
         isNull(XmlIds.find(env, WebBackend.XMLID_ACTION));
     }
 
@@ -1587,9 +1585,7 @@ public class WebClientBddTest {
         String navbar = get("/web/runtime/navbar.js", null).body();
         for (String token : List.of("My Profile", "my-profile", "web.profile"))
             isTrue(navbar.contains(token), "missing My Profile navbar token: " + token);
-        Map<String, Object> bootstrap = json(get("/web/bootstrap", "uid=1"));
-        isTrue(bootstrap.get("menus").toString().contains("My Profile"),
-                "My Profile menu must be present in load_menus");
+        notNull(XmlIds.find(new Env(mgr.current(), store), "web.action_my_profile"));
         Map<String, Object> session = json(get("/web/session", "uid=1"));
         isTrue(session.get("name") != null, "session must expose the current user name");
 

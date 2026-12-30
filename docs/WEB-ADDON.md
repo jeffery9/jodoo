@@ -58,7 +58,7 @@ registers only the `web` manifest when absent and calls `modules.installAuto()`;
 host startup uses `AddonPackage.registerAll(modules)` followed by
 `modules.restore(store)` so all addons are discovered while persisted enablement
 is preserved. Installation
-writes the XML data through `Env`, registers xmlids (`web.menu_web`,
+writes the XML data through `Env`, registers xmlids (`web.menu_applications`,
 `web.action_apps`, `web.view_module_list`), and publishes one atomic
 `Registry` generation. Uninstall removes the launcher data and xmlids;
 `WebApp.handle` then returns `404 {"error": "web module is not installed"}`
@@ -185,9 +185,8 @@ component currently performs:
 | Launcher and metadata endpoints | `/web/apps`, `/web/bootstrap`, `/web/view`, including ACL field filtering and root-menu app discovery | Depends on `MenuService`, `ViewService`, `ModelIntrospector` and `XmlIds`, unrelated to the dataset protocol |
 | Protocol delegation | Forwards `/web/session`, `/web/action/load` and `/web/dataset/*` to `WebClientProtocol` | Keeps the protocol handler free of HTTP resources and installation gates |
 
-Its coupling to the `web` addon is limited to three points: the `WebBackend.NAME`
-gate, the `WebBackend.html()`/`css()`/`js()` shell reads, and the
-`WebBackend.XMLID_MENU` special case in `launcherMenuId`. The rest of the class
+Its coupling to the `web` addon is limited to two points: the `WebBackend.NAME`
+gate, and the `WebBackend.html()`/`css()`/`js()` shell reads. The rest of the class
 is generic backend web logic, so it belongs in `src/jodoo/core/web/` rather than
 in `addons/web/`.
 
