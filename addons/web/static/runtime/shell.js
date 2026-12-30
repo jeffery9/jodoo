@@ -975,6 +975,12 @@
         if (el) el.addEventListener(type, handler);
       };
       bind("apps-toggle", "click", () => this.toggleApps());
+      if (cfg.document && cfg.document.body)
+        cfg.document.body.addEventListener("click", (e) => {
+          const close = e.target && e.target.closest && e.target.closest('[data-action="close-dialog"], .dialog-overlay');
+          if (close && (close.dataset.action === "close-dialog" || close === e.target))
+            cfg.dialog.closeTop("close");
+        });
       bind("command-open", "click", () => cfg.palette.open());
       bind("theme-toggle", "click", () => cfg.theme.toggle());
       bind("notification-open", "click", () => this.showNotifications());
