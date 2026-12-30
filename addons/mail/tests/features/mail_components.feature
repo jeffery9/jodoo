@@ -48,3 +48,11 @@ Feature: Mail chatter, activity and discuss components
     Given the installed mail addon and a chatter opened on a record
     When I click the Schedule Activity entry in the chatter header
     Then the activity schedule form opens for that record
+
+  Scenario: Chatter UI follows Odoo 20 topbar, composer, thread and activity layout
+    Given the installed mail addon and a chatter opened on a record
+    When I render the chatter from its QWeb templates and stylesheet
+    Then the topbar exposes Odoo Log note, Send message, Schedule activity and Follow controls
+    And the composer uses o_composer with a mode-specific send button and placeholder
+    And messages render as o_thread_message entries with avatar, date, author and content
+    And planned activities render as o_activity_card entries with type icon and deadline badge

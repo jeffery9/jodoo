@@ -444,4 +444,30 @@ public class MailComponentsBddTest {
         isTrue(suite.contains("chatter header exposes a Schedule Activity entry"),
                 "executable suite must lock the header schedule entry");
     }
+
+    @Test("Given the installed mail addon and its client assets; when the chatter renders its Odoo 20 layout; then the topbar offers Log note, Send message, Schedule Activity and Follow, the composer uses o_composer with mode-specific placeholders, messages render as o_thread_message entries with avatar and date, and planned activities render as o_activity_card entries")
+    public void chatterOdoo20Layout() throws Exception {
+        install();
+        String templates = Files.readString(Path.of("addons/mail/static/src/xml/mail_views.xml"));
+        for (String token : List.of("o_chatter_topbar", "o_chatter_button_log_note",
+                "o_chatter_button_send_message", "o_chatter_button_schedule_activity",
+                "o_chatter_button_follow", "o_chatter_follower_preview", "o_chatter_composer",
+                "o_composer_text_field", "o_composer_footer", "o_composer_button_send",
+                "o_chatter_messages", "o_mail_thread", "o_thread_message",
+                "o_thread_message_sidebar", "o_thread_message_avatar", "o_thread_message_date",
+                "o_thread_message_author", "o_thread_message_subtype", "o_thread_message_content",
+                "o_activity", "o_activity_card", "o_activity_type_icon", "o_activity_date"))
+            isTrue(templates.contains(token), "missing Odoo 20 chatter template token: " + token);
+        String css = Files.readString(Path.of("addons/mail/static/src/css/mail_components.css"));
+        for (String token : List.of(".o_chatter{", ".o_chatter_topbar{", ".o_chatter .btn-link{",
+                ".o_composer{", ".o_chatter_messages .o_thread_message{",
+                ".o_activity .o_activity_card{"))
+            isTrue(css.contains(token), "missing Odoo 20 chatter style: " + token);
+        String source = Files.readString(Path.of("addons/mail/static/src/js/mail_components.js"));
+        isTrue(source.contains("o_chatter o_mail_chatter") && source.contains("initialOf(author)"),
+                "chatter component must own Odoo 20 classes and message avatars");
+        String suite = Files.readString(Path.of("addons/mail/tests/js/mail_components.test.js"));
+        isTrue(suite.contains("chatter follows Odoo 20 topbar, composer, thread and activity layout"),
+                "executable suite must lock Odoo 20 chatter layout");
+    }
 }

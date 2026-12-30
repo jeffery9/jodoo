@@ -40,6 +40,11 @@
     return /^[a-z][a-z0-9_.]*$/.test(model) && model.length <= 128 ? model : "";
   }
 
+  function initialOf(name) {
+    const text = name != null ? String(name).trim() : "";
+    return text ? text.slice(0, 1).toUpperCase() : "?";
+  }
+
   const HTML_ALLOWED = new Set(["a", "b", "strong", "i", "em", "u", "s", "del", "ins",
     "code", "pre", "p", "br", "hr", "ul", "ol", "li", "blockquote", "span", "div",
     "h1", "h2", "h3", "h4", "h5", "h6"]);
@@ -376,7 +381,7 @@
         scheduleError: "",
         posting: false,
         composerError: "",
-        composerMode: "note",
+        composerMode: "comment",
         feedbackId: 0,
         feedbackText: ""
       };
@@ -659,17 +664,8 @@
     }
 
     chatterClass() {
-      return "o_mail_chatter" + (this.embedded ? " o_mail_chatter_embedded" : "");
-    }
-
-    chatterScope() {
-      const target = this.target;
-      return target ? target.model + " #" + target.id
-        : "Recent messages across records";
-    }
-
-    messageCount() {
-      return (this.state.messages || []).length;
+      return "o_chatter o_mail_chatter"
+        + (this.embedded ? " o_chatter_embedded o_mail_chatter_embedded" : "");
     }
 
     messageMode() {
@@ -693,12 +689,14 @@
           && message.tracked_field !== "" ? String(message.tracked_field) : "";
         const subtypeLabel = kind === "notification" ? "Tracked change"
           : (this.subtypeLabel(subtype) || "Message");
+        const author = this.formatValue(MESSAGE, "author_id", message && message.author_id)
+          || "System";
         return {
           kind: kind,
           subtypeLabel: subtypeLabel,
           typeLabel: this.formatValue(MESSAGE, "message_type", type) || type,
-          author: this.formatValue(MESSAGE, "author_id", message && message.author_id)
-            || "System",
+          author: author,
+          initial: initialOf(author),
           date: message && message.date != null ? String(message.date) : "",
           dateLabel: this.formatDateTime(message && message.date),
           subject: message && message.subject != null && message.subject !== ""
@@ -728,6 +726,8 @@
         return {
           name: this.formatValue(FOLLOWERS, "partner_id", follower && follower.partner_id)
             || ("#" + partnerId),
+          initial: initialOf(this.formatValue(FOLLOWERS, "partner_id",
+            follower && follower.partner_id) || ("#" + partnerId)),
           partnerId: String(partnerId),
           subtypeLabel: this.subtypeLabel(follower && follower.subtype) || "Discussions"
         };
@@ -788,6 +788,8 @@
         this.postMessage(MT_NOTE);
       } else if (action === "composer-mode") {
         this.setState({ composerMode: target.dataset.mode === "note" ? "note" : "comment" });
+        const field = this.el && this.el.querySelector("[data-action='chatter-body']");
+        if (field && typeof field.focus === "function") field.focus();
       } else if (action === "toggle-follow") {
         this.toggleFollow();
       } else if (action === "subscribe") {

@@ -300,12 +300,12 @@ test("mail chatter renders escaped metadata and sanitized rich HTML bodies and d
   assert.equal(chatterHtml.includes("onclick"), false, "inline handlers are stripped");
   assert.equal(chatterHtml.includes("javascript:"), false, "javascript URLs are stripped");
   assert.match(chatterHtml, /<p>Hello <b>world<\/b>/, "allowed rich HTML is rendered");
-  const timeline = root.querySelector(".o_mail_chatter_timeline");
-  assert.ok(timeline, "chatter messages render inside a timeline");
-  assert.equal(timeline.querySelectorAll(".o_mail_chatter_message").length, 2);
-  assert.match(CSS, /\.o_mail_chatter_timeline::before\b/, "timeline draws a vertical rail");
-  assert.match(CSS, /\.o_mail_chatter_timeline \.o_mail_chatter_message::before\b/,
-    "timeline draws a marker per message");
+  const timeline = root.querySelector(".o_mail_thread .o_thread");
+  assert.ok(timeline, "chatter messages render inside an Odoo mail thread");
+  assert.equal(timeline.querySelectorAll(".o_thread_message").length, 2);
+  assert.ok(root.querySelector(".o_thread_message_sidebar"), "thread messages have an avatar and date sidebar");
+  assert.match(CSS, /\.o_chatter_messages \.o_thread_message\{[^}]*border-bottom/,
+    "Odoo thread messages are separated by a subtle bottom border");
   assert.equal(root.querySelectorAll(".o_mail_follower").length, 1);
   assert.equal(root.querySelector(".o_mail_follower_name").textContent, "Alice");
   assert.equal(root.querySelector(".o_mail_chatter_activity_summary").textContent,
@@ -355,6 +355,7 @@ test("mail chatter renders escaped metadata and sanitized rich HTML bodies and d
 
   const body = root.querySelector('[data-action="chatter-body"]');
   body.value = "We are on it";
+  root.querySelector('[data-action="composer-mode"][data-mode="comment"]').click();
   root.querySelector('[data-action="post"]').click();
   await tick(40);
   const postCall = calls.filter((call) => call[2] === "message_post").pop();
@@ -371,7 +372,7 @@ test("mail chatter renders escaped metadata and sanitized rich HTML bodies and d
   h.document.body.appendChild(emptyRoot);
   registered["mail.chatter"].mount(emptyRoot, { name: "Chatter" }, jodoo);
   await tick(40);
-  assert.match(emptyRoot.textContent, /Recent messages across records/);
+  assert.match(emptyRoot.textContent, /Open chatter from a record/);
   assert.equal(emptyRoot.querySelectorAll(".o_mail_chatter_composer").length, 0);
 });
 
@@ -447,7 +448,7 @@ test("form views of mail.thread models embed the chatter component and schedule 
   const embedded = slotHost.querySelector(".o_mail_chatter");
   assert.ok(embedded, "form embeds mail.chatter in the chatter slot when the model supports mail.thread");
   assert.equal(embedded.classList.contains("o_mail_chatter_embedded"), true);
-  assert.equal(root.querySelectorAll(".o_chatter").length, 0,
+  assert.equal(root.querySelectorAll(".o_chatter_message").length, 0,
     "legacy form chatter markup is replaced by the slot-hosted addon component");
   assert.equal(embedded.querySelector(".o_mail_chatter_body b").textContent, "Rich");
   assert.equal(embedded.querySelectorAll(".o_mail_chatter_body script, .o_mail_chatter_body img")
@@ -761,14 +762,18 @@ test("mail thread chatter Odoo alignment offers Log note and Send message, subty
   assert.match(root.querySelector(".o_mail_follower_subtypes").textContent, /Discussions, Notes/);
   const follow = root.querySelector('[data-action="toggle-follow"]');
   assert.match(follow.textContent, /Unfollow/);
-  assert.ok(root.querySelector('[data-action="log-note"]').textContent.includes("Log note"));
-  assert.ok(root.querySelector('[data-action="post"]').textContent.includes("Send message"));
-  assert.equal(root.querySelector('[data-action="log-note"]').classList.contains("btn-primary"), true);
-  root.querySelector('[data-action="post"]').click();
-  assert.equal(root.querySelector('[data-action="post"]').classList.contains("btn-primary"), true,
-    "Send message becomes the active composer mode");
+  assert.equal(root.querySelector(".o_chatter_button_log_note").textContent, "Log note");
+  assert.equal(root.querySelector(".o_chatter_button_send_message").textContent, "Send message");
+  assert.equal(root.querySelector(".o_chatter_button_send_message").classList.contains("active"), true);
+  assert.equal(root.querySelector('[data-action="post"]').textContent, "Send");
   assert.equal(root.querySelector('[data-action="chatter-body"]').getAttribute("placeholder"),
-    "Write a message...");
+    "Send a message to followers...");
+  root.querySelector('[data-action="composer-mode"][data-mode="note"]').click();
+  assert.equal(root.querySelector(".o_chatter_button_log_note").classList.contains("active"), true,
+    "Log note becomes the active composer mode");
+  assert.equal(root.querySelector('[data-action="log-note"]').textContent, "Log");
+  assert.equal(root.querySelector('[data-action="chatter-body"]').getAttribute("placeholder"),
+    "Log a note...");
 
   const body = root.querySelector('[data-action="chatter-body"]');
   body.value = "Internal reminder";
@@ -813,20 +818,21 @@ test("chatter messages show sender, date and time and message type", async () =>
     { name: "Chatter", params: { model: "doc.ticket", res_id: 7 } }, jodoo);
   await tick(40);
   const root = h.byId("content");
-  const headers = Array.from(root.querySelectorAll(".o_mail_chatter_message_head"));
-  assert.equal(headers.length, 3);
+  const entries = Array.from(root.querySelectorAll(".o_thread_message"));
+  assert.equal(entries.length, 3);
+  const headers = entries.map((entry) => entry.querySelector(".o_mail_chatter_message_head"));
   assert.equal(headers[0].querySelector(".o_mail_chatter_author").textContent, "Alice");
-  assert.equal(headers[0].querySelector(".o_mail_chatter_date").textContent, "2026-12-30 09:15");
-  assert.equal(headers[0].querySelector(".o_mail_chatter_date").getAttribute("datetime"),
+  assert.equal(entries[0].querySelector(".o_mail_chatter_date").textContent, "2026-12-30 09:15");
+  assert.equal(entries[0].querySelector(".o_mail_chatter_date").getAttribute("datetime"),
     "2026-12-30T09:15:42Z");
   assert.equal(headers[0].querySelector(".o_mail_chatter_subtype").textContent, "Note");
   assert.equal(headers[0].querySelector(".o_mail_chatter_type").textContent, "Comment");
   assert.equal(headers[1].querySelector(".o_mail_chatter_author").textContent, "Bob Support");
-  assert.equal(headers[1].querySelector(".o_mail_chatter_date").textContent, "2026-12-29 16:05");
+  assert.equal(entries[1].querySelector(".o_mail_chatter_date").textContent, "2026-12-29 16:05");
   assert.equal(headers[1].querySelector(".o_mail_chatter_subtype").textContent, "Message");
   assert.equal(headers[1].querySelector(".o_mail_chatter_type").textContent, "Email");
   assert.equal(headers[2].querySelector(".o_mail_chatter_author").textContent, "System");
-  assert.equal(headers[2].querySelector(".o_mail_chatter_date"), null,
+  assert.equal(entries[2].querySelector(".o_mail_chatter_date"), null,
     "invalid dates are omitted rather than rendered as garbage");
   assert.equal(headers[2].querySelector(".o_mail_chatter_subtype").textContent, "Tracked change");
   assert.equal(headers[2].querySelector(".o_mail_chatter_type").textContent, "Notification");
@@ -857,4 +863,65 @@ test("chatter header exposes a Schedule Activity entry", async () => {
   root.querySelector('[data-action="cancel-schedule"]').click();
   assert.equal(root.querySelector(".o_mail_chatter_schedule"), null,
     "cancel closes the schedule form");
+});
+
+test("chatter follows Odoo 20 topbar, composer, thread and activity layout", async () => {
+  const h = createHarness({ deferApp: true });
+  const registered = registerMock(h);
+  const calls = [];
+  const dataset = datasetFor(calls, (model) => {
+    if (model === "mail.message") return { records: [
+      { id: 1, body: "Follow up", message_type: "comment", author_id: 5,
+        date: "2026-12-30T09:15:00Z" }
+    ] };
+    if (model === "mail.followers") return { records: [
+      { id: 3, partner_id: 5, subtype: "mail.mt_comment mail.mt_note" }
+    ] };
+    if (model === "mail.activity") return { records: [
+      { id: 9, activity_type_id: 6, summary: "Call back", date_deadline: "2026-12-28",
+        state: "planned" }
+    ] };
+    if (model === "mail.activity.type") return { records: [
+      { id: 6, name: "Phone Call", icon: "phone" }
+    ] };
+    if (model === "res.partner") return { records: [{ id: 5, name: "Alice" }] };
+    return { records: [] };
+  });
+  const jodoo = {
+    dataset,
+    names: namesFor({ "res.partner": { 5: "Alice" }, "mail.activity.type": { 6: "Phone Call" } }),
+    session: { uid: 1, partnerId: 5 },
+    notify: () => {},
+    openForm: () => {}
+  };
+  registered["mail.chatter"].mount(h.byId("content"),
+    { name: "Chatter", params: { model: "doc.ticket", res_id: 7 } }, jodoo);
+  await tick(40);
+  const root = h.byId("content");
+  const chatter = root.querySelector(".o_chatter");
+  assert.ok(chatter, "root uses the Odoo chatter class");
+  assert.equal(root.querySelector(".o_chatter_topbar .o_chatter_button_log_note").textContent, "Log note");
+  assert.equal(root.querySelector(".o_chatter_topbar .o_chatter_button_send_message").textContent, "Send message");
+  assert.equal(root.querySelector(".o_chatter_topbar .o_chatter_button_schedule_activity").textContent, "Schedule Activity");
+  assert.equal(root.querySelector(".o_chatter_topbar .o_chatter_button_follow").textContent, "Unfollow");
+  assert.ok(root.querySelector(".o_chatter_follower_preview .o_chatter_follower_avatar"),
+    "topbar renders follower avatar previews");
+  assert.ok(root.querySelector(".o_chatter_composer .o_composer .o_composer_text_field"),
+    "composer uses the Odoo o_composer structure");
+  assert.equal(root.querySelector(".o_composer_footer .o_composer_button_send").textContent, "Send");
+  const message = root.querySelector(".o_chatter_messages.o_mail_thread .o_thread_message");
+  assert.ok(message, "messages render inside o_mail_thread / o_thread_message");
+  assert.equal(message.querySelector(".o_thread_message_avatar").textContent, "A");
+  assert.equal(message.querySelector(".o_thread_message_date").textContent, "2026-12-30 09:15");
+  assert.equal(message.querySelector(".o_thread_message_author").textContent, "Alice");
+  assert.equal(message.querySelector(".o_thread_message_content").textContent, "Follow up");
+  const card = root.querySelector(".o_activity .o_activity_card");
+  assert.ok(card, "planned activities render as Odoo o_activity_card entries");
+  assert.equal(card.querySelector(".o_activity_type_icon").textContent, "phone");
+  assert.equal(card.querySelector(".o_activity_date").textContent, "Overdue");
+  assert.match(CSS, /\.o_chatter \.btn-link\{/, "Odoo chatter topbar uses link-style actions");
+  root.querySelector('[data-action="composer-mode"][data-mode="note"]').click();
+  assert.equal(root.querySelector(".o_composer_footer .o_composer_button_send").textContent, "Log");
+  assert.equal(root.querySelector(".o_composer_text_field").getAttribute("placeholder"),
+    "Log a note...");
 });
