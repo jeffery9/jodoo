@@ -259,7 +259,6 @@
     static get template() { return "web.FieldText"; }
     static read(el) { return el.value; }
   }
-  class FieldHtml extends FieldText {}
   class FieldHtmlEditor extends FieldComponent {
     static get template() { return "web.FieldHtmlEditor"; }
     static read(el) { return runtime.HtmlEditor ? runtime.HtmlEditor.read(el) : el.value; }
@@ -267,6 +266,7 @@
       return markSafe(runtime.sanitizeHtml ? runtime.sanitizeHtml(this.value) : this.value);
     }
   }
+  class FieldHtml extends FieldHtmlEditor {}
   class FieldBoolean extends FieldComponent {
     static get template() { return "web.FieldBoolean"; }
     static read(el) { return el.checked; }

@@ -3573,7 +3573,7 @@ public class WebClientBddTest {
                 "executable suite must lock canonical component selector semantics");
     }
 
-    @Test("Given the shared web HTML editor and QWeb partials; when an html field opts in with the html_editor selector and the chatter composer writes a message; then both reuse one sanitizing contenteditable editor")
+    @Test("Given the shared web HTML editor and QWeb partials; when an html field renders by default and the chatter composer writes a message; then both reuse one sanitizing contenteditable editor")
     public void reusableHtmlEditorForFieldsAndComposer() throws Exception {
         String editor = Files.readString(Path.of("addons/web/static/runtime/html-editor.js"));
         for (String token : List.of("function sanitizeHtml(", "function safeHref(",
@@ -3582,8 +3582,9 @@ public class WebClientBddTest {
             isTrue(editor.contains(token), "missing shared HTML editor capability: " + token);
         String fields = Files.readString(Path.of("addons/web/static/runtime/fields.js"));
         for (String token : List.of("class FieldHtmlEditor extends FieldComponent",
+                "class FieldHtml extends FieldHtmlEditor {}",
                 "registerFieldComponent(\"html_editor\", FieldHtmlEditor, { supportedTypes: [\"html\", \"text\"] })"))
-            isTrue(fields.contains(token), "missing html_editor field registration: " + token);
+            isTrue(fields.contains(token), "missing HTML editor field registration: " + token);
         String widgets = Files.readString(Path.of("addons/web/static/runtime/widgets.js"));
         isTrue(widgets.contains("runtime.HtmlEditor.read(el, meta)")
                         && widgets.contains("runtime.HtmlEditor.write(el, value, meta)"),
@@ -3594,8 +3595,8 @@ public class WebClientBddTest {
                 "t-call=\"web.HtmlEditorBody\"", "t-call=\"web.HtmlEditorToolbar\""))
             isTrue(templates.contains(token), "missing shared HTML editor QWeb template: " + token);
         String suite = Files.readString(Path.of("test/js/runtime.test.js"));
-        isTrue(suite.contains("html_editor selector registers a reusable rich field component without changing default html fields"),
-                "executable suite must lock the reusable html_editor field");
+        isTrue(suite.contains("html fields and the html_editor selector reuse the same rich HTML editor"),
+                "executable suite must lock html field reuse");
     }
 
     private static String url(String raw) {

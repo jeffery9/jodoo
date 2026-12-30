@@ -130,7 +130,7 @@ test("Field components by type and widgets overriding defaults render from regis
   assert.equal(runtime.fieldComponentRegistry.canonical,
     sdk.registry.category("fields"));
   const fieldComponents = {
-    char: "web.FieldChar", text: "web.FieldText", html: "web.FieldText",
+    char: "web.FieldChar", text: "web.FieldText", html: "web.FieldHtmlEditor",
     boolean: "web.FieldBoolean", selection: "web.FieldSelection",
     integer: "web.FieldInteger", float: "web.FieldFloat", date: "web.FieldDate",
     datetime: "web.FieldDateTime", many2one: "web.FieldMany2one",
@@ -1488,16 +1488,17 @@ test("runtime.HtmlEditor sanitizes HTML and decodes safe link protocols", () => 
   assert.equal(safeHref("mailto:a@b.com"), "mailto:a@b.com");
 });
 
-test("html_editor selector registers a reusable rich field component without changing default html fields", () => {
+test("html fields and the html_editor selector reuse the same rich HTML editor", () => {
   const h = createHarness({ deferApp: true });
   const { widgets, fieldClasses } = h.sandbox.jodooRuntime;
-  assert.equal(widgets.get({ type: "html" }), fieldClasses.FieldHtml,
-    "default html field keeps the plain textarea");
+  assert.equal(widgets.get({ type: "html" }), fieldClasses.FieldHtml);
+  assert.equal(fieldClasses.FieldHtml.template, "web.FieldHtmlEditor",
+    "default html field renders through the shared editor template");
   assert.equal(widgets.get({ type: "html", component: "html_editor" }),
     fieldClasses.FieldHtmlEditor);
   assert.equal(widgets.get({ type: "html", widget: "html_editor" }),
     fieldClasses.FieldHtmlEditor);
-  const markup = widgets.html("notes", { type: "html", component: "html_editor" },
+  const markup = widgets.html("notes", { type: "html" },
     "<b>Hello</b><script>alert(1)</script>", false, false, { placeholder: "Write notes..." });
   assert.ok(markup.includes('data-action="html-editor-body"'));
   assert.ok(markup.includes('name="notes"'));
@@ -1510,8 +1511,7 @@ test("html_editor selector registers a reusable rich field component without cha
   const field = h.document.createElement("div");
   field.setAttribute("contenteditable", "true");
   field.innerHTML = "<b>Hello</b><script>alert(1)</script>";
-  assert.equal(widgets.read(field, { type: "html", component: "html_editor" }), "<b>Hello</b>");
-  widgets.write(field, "<i>Updated</i><img src=x onerror=alert(1)>",
-    { type: "html", component: "html_editor" });
+  assert.equal(widgets.read(field, { type: "html" }), "<b>Hello</b>");
+  widgets.write(field, "<i>Updated</i><img src=x onerror=alert(1)>", { type: "html" });
   assert.equal(field.innerHTML, "<i>Updated</i>");
 });
