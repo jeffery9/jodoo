@@ -16,7 +16,7 @@ A conforming implementation MUST satisfy every `JAH-*` requirement in this docum
 6. The human's submission or decision is recorded as the page's handoff result and returned to the owning agent session, run or objective through the system, so autonomous execution can resume only from the recorded result. The completed page remains readable to the bound operator as an immutable read-only receipt.
 7. The system durably records every page, its content versions, its operator binding, its delivery attempts, its runtime operations, its completion, its read-only receipt and its result delivery.
 
-This specification does not remove or redefine the existing web client, its views, administrative/management surfaces or external portals; it defines the human-interaction surface for agent-first workflows delivered through any registered Interaction Surface or Handoff Channel, of which the chatbox is one. A Handoff Page is a complement to, not a replacement for, existing interaction forms: a portal remains the long-lived self-service entry for external users, while a Handoff Page is a transient, task-scoped interaction form generated for a specific human-in-the-loop checkpoint. Non-business management (installation, configuration, users, permissions) remains outside this contract.
+This specification does not remove or redefine the existing web client, its views, administrative/management surfaces or external portals; it defines the human-interaction surface for agent-first workflows delivered through any registered Interaction Surface or Handoff Channel, of which the chatbox is one. A Handoff Page is a complement to, not a replacement for, existing interaction forms: a portal remains the long-lived self-service entry for external users, while a Handoff Page is a transient, task-scoped interaction form generated for a specific human-in-the-loop checkpoint. Non-business management (installation, configuration, users, permissions) remains outside this contract. The normative boundary between the two is defined in §0 (`JAH-PORTAL-001`..`JAH-PORTAL-004`).
 
 ### P2. Normative language
 
@@ -44,6 +44,7 @@ This specification does not remove or redefine the existing web client, its view
 - **Page API** — the authenticated, CSRF-protected, operator-scoped bridge and HTTP endpoints through which the page performs Page Operations and completion.
 - **One-time Page** — a page instance created for one checkpoint and one delivery; its delivery reference, embed and link are invalidated for state-changing operations after completion, revocation or expiry and the page is not reusable for another checkpoint. After completion the Read-only Receipt remains readable to the bound Operator.
 - **Chatbox** — the agent conversation shell; it is one Interaction Surface and Handoff Channel, not the sole entry point.
+- **Portal Page** — a long-lived, template-driven self-service web page for external users (for example customer order tracking, invoice download or a standing support form), served at a stable address from a portal controller or server-rendered QWeb, with its lifecycle independent of any agent execution. A Portal Page is not a Handoff Page; it MAY act as an Interaction Surface or Handoff Channel that delivers or embeds a Handoff Page under `JAH-PORTAL-003`.
 
 ### P4. Relationship to existing contracts
 
@@ -61,6 +62,31 @@ The following public specifications and best practices are normative where a `JA
 - **Identity and authorization:** RFC 6749 (OAuth 2.0), RFC 7636 (PKCE), RFC 9700 (OAuth 2.0 Security Best Current Practice), RFC 9396 (OAuth 2.0 Rich Authorization Requests), RFC 7519 (JWT), RFC 8725 (JWT Best Current Practices), OpenID Connect Core 1.0, WeChat OAuth 2.0 and WeChat Mini Program login public documentation.
 - **Web platform and isolation:** WHATWG HTML Living Standard (iframe `sandbox`, Web Messaging/`MessageChannel`), W3C Content Security Policy Level 3, W3C Referrer Policy, Fetch Metadata Request Headers, W3C Trusted Types, W3C Permissions Policy.
 - **Security and operations:** OWASP ASVS, OWASP CSRF Prevention Cheat Sheet, OWASP Session Management Cheat Sheet, OWASP Authorization Cheat Sheet, CloudEvents 1.0 (audit event envelope), the transactional outbox pattern for reliable result delivery.
+
+---
+
+## 0. Boundary Between Portal Pages and Handoff Pages
+
+Portal Pages and Handoff Pages serve different purposes and MUST NOT be conflated. A portal is a durable self-service destination; a Handoff Page is a one-time, checkpoint-scoped interaction artifact created by an agent.
+
+| Dimension | Portal Page | Agent Handoff Page |
+| :--- | :--- | :--- |
+| Purpose and lifetime | Long-lived self-service entry for external users; persists across sessions | Transient, task-scoped input for one human-in-the-loop checkpoint; one-time for state-changing operations |
+| Origin | Designed, built and deployed as a standing page or server-rendered template | Created, versioned, published and revoked by an agent at runtime without build or deployment |
+| Address | Stable, bookmarkable portal route | One-time Page Link with unguessable page token plus bound-operator authentication |
+| Identity | Portal account, SSO or public access to the portal's own self-service scope | Exactly one immutable bound Operator and Operator Principal (JAH-BIND-001) |
+| Authority | Portal user's own session and ACL for self-service operations | Operator Principal's ACL intersected with the page's default-deny grant (JAH-EXEC-001) |
+| Relation to agent execution | None by itself; independent of any session, run or objective | Attached to an owning `ai.agent.session`, `run` or `objective`; completion returns a Handoff Result (JAH-GEN-003) |
+| Post-completion state | Continues to serve normal self-service traffic | Frozen into an immutable Read-only Receipt for the bound Operator; delivery references and Page Sessions invalidated (JAH-PAGE-005) |
+| Delivery | Direct navigation or portal link | System-mediated bound delivery through a registered Handoff Channel (JAH-DELIV-001) |
+
+**JAH-PORTAL-001 — distinct artifacts and lifecycles.** A Portal Page MUST NOT be represented as an `ai.agent.handoff_page` record, and a Handoff Page MUST NOT be implemented as a portal page, a long-lived self-service entry, a webclient view, action, menu or client action (JAH-RUN-002). Portal content, routing and templates MUST remain outside the Page Document format and Page Version lifecycle of §1. A Handoff Page MUST NOT accept a second checkpoint or a second delivery after completion, revocation or expiry, and MUST NOT be revived as a standing portal page.
+
+**JAH-PORTAL-002 — distinct identity and authority.** Portal authentication and portal ACLs establish only the portal's own self-service scope and MUST NOT grant agent checkpoint authority, create a Handoff Page binding, or substitute for the verified environment identity resolution required by JAH-BIND-001 and JAH-IDENT-001. A Handoff Page embedded or linked from a portal MUST execute only under its bound Operator Principal's `Env` further narrowed by the page grant (JAH-EXEC-001); embedding in a portal MUST NOT broaden that authority, bypass the Page API restrictions of JAH-EXEC-002, or alter the immutable Operator binding.
+
+**JAH-PORTAL-003 — Portal as an Interaction Surface or Handoff Channel.** A Portal MAY deliver or embed a Handoff Page only by acting as a registered Interaction Surface or Handoff Channel (JAH-CHAN-001). In that role the portal MUST resolve and verify the human recipient from its authenticated environment to the bound Operator before disclosing any descriptor, embed or link (JAH-DELIV-001, JAH-DELIV-002), MUST isolate the Page Document in a sandboxed frame or webview with no same-origin access to portal DOM, cookies or storage (JAH-RUN-001, JAH-PAGE-002), and MUST honor one-time invalidation on completion, revocation or expiry (JAH-PAGE-005, JAH-LINK-001). The portal host MUST NOT receive or store a page token, Page Session secret, exchange code, CSRF token or any capability that bypasses bound delivery, and MUST NOT modify the page's operator binding, grant, result or state. An unregistered portal route, an unsupported delivery mode, or a portal session that cannot resolve to the bound Operator MUST fail closed and be audited.
+
+**JAH-PORTAL-004 — prohibited conflations.** The system MUST NOT place an unbound, group-bound or agent-chosen AI authorization form on a Portal Page; MUST NOT reuse a Handoff Page, its Page Link, delivery reference or Page Session for a different operator or checkpoint; MUST NOT allow portal scripts or portal controllers to call the Page API or Page Operations on behalf of the page; and MUST NOT treat a standing portal login as sufficient to open, operate or read the receipt of a Handoff Page without the environment-verified identity binding required by JAH-LINK-001 and JAH-CHAN-002. Any such attempt MUST be denied and audited under JAH-AUDIT-001.
 
 ---
 
@@ -234,6 +260,7 @@ The following threat-to-control mapping is normative for coverage; each control 
 | Hostile document, oversized payload, rate abuse | `JAH-PAGE-003`, `JAH-AUDIT-001` |
 | Audit tampering or secret disclosure in audit or errors | `JAH-AUDIT-001`, `JAH-API-001` |
 | Cross-database, cross-worker, uninstall or generation leakage | `JAH-CHAN-001`, `JAH-LIFE-001` |
+| Portal/handoff conflation, unbound AI form on a portal, portalled authority escalation or reuse | `JAH-PORTAL-001`, `JAH-PORTAL-002`, `JAH-PORTAL-003`, `JAH-PORTAL-004` |
 | External identity revocation or operator deactivation | `JAH-IDENT-002`, `JAH-REVOKE-001`, `JAH-BIND-001` |
 
 ---
@@ -242,6 +269,10 @@ The following threat-to-control mapping is normative for coverage; each control 
 
 | ID | Subject | Section |
 | :--- | :--- | :--- |
+| `JAH-PORTAL-001` | Distinct Portal Page and Handoff Page artifacts and lifecycles | §0 |
+| `JAH-PORTAL-002` | Distinct identity and authority; portal embedding does not broaden grant | §0 |
+| `JAH-PORTAL-003` | Portal as an Interaction Surface or Handoff Channel with isolation | §0 |
+| `JAH-PORTAL-004` | Prohibited portal/handoff conflations | §0 |
 | `JAH-PAGE-001` | Persisted one-time page record, immutable versions and delivered-version freeze | §1.1 |
 | `JAH-PAGE-002` | Safe untrusted self-contained HTML5 document; no server-side execution; no host DOM injection | §1.1 |
 | `JAH-PAGE-003` | Bounded document validation and hostile input | §1.1 |
