@@ -1,0 +1,53 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Verify and publish release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Verify tag matches release.py
+        env:
+          TAG: ${{ github.ref_name }}
+        run: python3 .github/scripts/check_release.py --tag "$TAG"
+      - name: Compile and run all Java and JS tests
+        run: ./run-tests.sh
+      - name: Verify deterministic generated bundles
+        run: git diff --exit-code -- addons/web/static/esm addons/web/static/wasm
+      - name: Build release archive
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          tar --exclude='./.git' --exclude='./out' --exclude='./out-test' \
+              --exclude='./out-host' --exclude='./out-ide' --exclude='./.DS_Store' \
+              -czf "jodoo-${VERSION}.tar.gz" .
+          sha256sum "jodoo-${VERSION}.tar.gz" > "jodoo-${VERSION}.tar.gz.sha256"
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          gh release create "$TAG" \
+            --title "jodoo $VERSION" \
+            --generate-notes \
+            "jodoo-${VERSION}.tar.gz" "jodoo-${VERSION}.tar.gz.sha256"

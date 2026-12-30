@@ -42,3 +42,26 @@ Do not edit or forge someone else's `Signed-off-by` line.
    preserve the core invariants in `AGENTS.md` §3.
 5. CI runs on every push and pull request (`/.github/workflows/ci.yml`); both the
    `test` and `cla` jobs must pass.
+
+## Releasing
+
+`release.py` is the single source of truth for the product, edition, version,
+version tuple and serie. Java (`jodoo.core.release.Release`), the version API
+(`/web/webclient/version_info` and `/web/session/get_session_info`) and the
+client About dialog all read from it.
+
+To publish a release:
+
+1. Update `release.py` to the target `major.minor.patch` version and commit it.
+2. Run `./run-tests.sh` locally and check `python3 .github/scripts/check_release.py --tag vX.Y.Z`.
+3. Tag the release commit and push the tag:
+
+   ```bash
+   git tag v1.0.0
+   git push origin v1.0.0
+   ```
+
+Pushing a `v*` tag triggers `/.github/workflows/release.yml`: it verifies the tag
+against `release.py`, runs the full test suite, checks that generated ESM/WASM
+bundles are deterministic, builds a source archive with a SHA-256 checksum and
+publishes a GitHub Release.
