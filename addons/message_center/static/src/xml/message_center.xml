@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates>
+  <t t-name="message_center.Inbox">
+    <div class="o_message_center">
+      <header class="o_message_center_header">
+        <div><h2>Message Center Inbox</h2><p>Email, SMS, HTTP and other inbound messages with linked business records.</p></div>
+        <div class="o_message_center_actions"><button type="button" data-action="refresh">Refresh</button></div></header>
+      <div data-slot="filters"></div>
+      <t t-if="state.error and (state.messages or []).length"><div class="o_message_error" role="alert" t-esc="state.error"/></t>
+      <div class="o_message_center_body">
+        <section class="o_message_list_section" aria-label="Inbound messages">
+          <div class="o_message_list_head"><h3>Inbound messages</h3><span class="o_message_count"><t t-esc="(state.messages or []).length"/> shown</span></div>
+          <div data-slot="list"></div>
+        </section>
+        <div data-slot="detail"></div>
+      </div>
+    </div>
+  </t>
+  <t t-name="message_center.Filters">
+    <div class="o_message_filters">
+      <div class="o_message_filter_group" role="group" aria-label="Channel filter">
+        <button type="button" t-att-class="'o_message_filter' + (' active' if not inbox.state.channel else '')" data-action="filter-channel" data-channel="">All channels</button>
+        <t t-foreach="channelChips()" t-as="chip"><button type="button" t-att-class="'o_message_filter' + (' active' if chip.active else '')" data-action="filter-channel" t-att-data-channel="chip.value" t-esc="chip.label"/></t>
+      </div>
+      <div class="o_message_filter_group" role="group" aria-label="State filter">
+        <button type="button" t-att-class="'o_message_filter' + (' active' if not inbox.state.stateFilter else '')" data-action="filter-state" data-state="">All states</button>
+        <t t-foreach="stateChips()" t-as="chip"><button type="button" t-att-class="'o_message_filter' + (' active' if chip.active else '')" data-action="filter-state" t-att-data-state="chip.value" t-esc="chip.label"/></t>
+      </div>
+    </div>
+  </t>
+  <t t-name="message_center.List">
+    <t t-if="inbox.state.loading and not (inbox.state.messages or []).length"><div class="o_message_loading">Loading messages...</div></t>
+    <t t-elif="inbox.state.error and not (inbox.state.messages or []).length"><div class="o_message_error" role="alert"><t t-esc="inbox.state.error"/> <button type="button" data-action="refresh">Retry</button></div></t>
+    <t t-elif="not (inbox.state.messages or []).length"><div class="o_message_empty">No readable inbound messages match these filters.</div></t>
+    <t t-else=""><div class="o_message_list"><t t-foreach="messageEntries()" t-as="entry"><button type="button" t-att-class="'o_message_card' + (' selected' if entry.selected else '')" data-action="open-message" t-att-data-id="entry.id"><span class="o_message_card_head"><span class="o_message_channel" t-esc="entry.channel"/><span class="o_message_state" t-esc="entry.state"/></span><span class="o_message_subject" t-esc="entry.subject"/><span class="o_message_sender" t-esc="entry.sender"/><span class="o_message_meta" t-esc="entry.meta"/></button></t></div></t>
+  </t>
+  <t t-name="message_center.Detail">
+    <t t-if="inbox.state.detailLoading"><aside class="o_message_detail" aria-label="Message detail"><div class="o_message_loading">Opening message...</div></aside></t>
+    <t t-elif="inbox.state.detailError"><aside class="o_message_detail" aria-label="Message detail"><div class="o_message_error" role="alert"><t t-esc="inbox.state.detailError"/> <button type="button" data-action="retry-detail">Retry</button></div></aside></t>
+    <t t-elif="not inbox.state.detail"><aside class="o_message_detail o_message_detail_empty" aria-label="Message detail"><div class="o_message_empty_detail">Select a message to inspect its body and linked business records.</div></aside></t>
+    <t t-else=""><aside class="o_message_detail" aria-label="Message detail">
+      <header class="o_message_detail_header"><div><h2 t-esc="detailView().subject"/><p><t t-esc="detailView().channel"/> &#183; <t t-esc="detailView().state"/></p></div><button type="button" data-action="close-detail">Close</button></header>
+      <dl class="o_message_detail_meta"><t t-foreach="detailView().meta" t-as="row"><div><dt t-esc="row.label"/><dd t-esc="row.value"/></div></t></dl>
+      <div class="o_message_detail_actions">
+        <button type="button" data-action="open-message-form" t-att-data-id="detailView().id">Open message record</button>
+        <button type="button" data-action="open-access" t-att-data-id="detailView().id">Manage access</button>
+      </div>
+      <section class="o_message_body_section"><h3>Message body</h3><div class="o_message_body" t-esc="detailView().body"/></section>
+      <section class="o_message_linked_section"><h3>Linked business records</h3>
+        <t t-if="not detailView().links.length"><div class="o_message_empty_detail">No linked business record</div></t>
+        <t t-else=""><ul class="o_message_linked_records"><t t-foreach="detailView().links" t-as="link"><li><t t-if="link.accessible and link.resId > 0 and link.model"><button type="button" class="o_message_link" data-action="open-linked" t-att-data-model="link.model" t-att-data-res-id="link.resId"><span class="o_message_link_name" t-esc="link.label"/><span class="o_message_link_ref" t-esc="link.ref"/></button></t><t t-else=""><span t-att-class="'o_message_link_status ' + link.status"><span class="o_message_link_name" t-esc="link.label"/><span class="o_message_link_ref" t-esc="link.ref"/></span></t></li></t></ul></t>
+      </section>
+    </aside></t>
+  </t>
+</templates>

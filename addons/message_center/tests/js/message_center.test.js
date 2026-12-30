@@ -13,6 +13,8 @@ const CSS = fs.readFileSync(
   path.join(ADDON, "static/src/css/message_center.css"), "utf8");
 const XML = fs.readFileSync(
   path.join(ADDON, "views/message_center_views.xml"), "utf8");
+const TEMPLATES = fs.readFileSync(
+  path.join(ADDON, "static/src/xml/message_center.xml"), "utf8");
 
 function tick(ms) { return new Promise((resolve) => setTimeout(resolve, ms || 20)); }
 
@@ -37,12 +39,24 @@ test("message_center addon declares views, client action, assets and its own Jav
   assert.equal(/https?:\/\//.test(SOURCE), false, "component must not load external URLs");
   assert.equal(/https?:\/\//.test(CSS), false, "styles must not load external URLs");
   assert.ok(CSS.includes("var(--odoo-purple)"), "addon styles consume the community palette token");
+  assert.match(manifest, /"static\/src\/xml\/message_center\.xml"/);
+  for (const name of ["message_center.Inbox", "message_center.Filters",
+    "message_center.List", "message_center.Detail"]) {
+    assert.ok(TEMPLATES.includes('t-name="' + name + '"'), "missing template " + name);
+  }
+  assert.equal(/^\s{4}html\(\) \{/m.test(SOURCE), false,
+    "Message center components must render from QWeb templates instead of html() overrides");
+  assert.ok(SOURCE.includes('static get template() { return "message_center.Inbox"; }'));
+  assert.ok(SOURCE.includes('this.add(new MessageFilters({ inbox: this }, env), "filters")'));
+  for (const slot of ["filters", "list", "detail"])
+    assert.ok(TEMPLATES.includes('data-slot="' + slot + '"'), "missing slot " + slot);
 });
 
 test("message inbox board decorates arch-driven kanban cards with metadata badges and escaped values", async () => {
   const h = createHarness({ deferApp: true });
   const sdk = h.sandbox.jodooSDK;
   const runtime = h.sandbox.jodooRuntime;
+  h.sandbox.jodooRuntime.registerTemplates(TEMPLATES);
   vm.runInContext(SOURCE, h.sandbox, { filename: "message_center.js" });
   const views = sdk.registry.category("views");
   assert.equal(views.contains("message_inbox_board"), true);
@@ -119,6 +133,7 @@ test("message center inbox lists safe summaries, opens linked records and delega
       return this;
     }
   };
+  h.sandbox.jodooRuntime.registerTemplates(TEMPLATES);
   vm.runInContext(SOURCE, h.sandbox, { filename: "message_center.js" });
   assert.equal(typeof registered["message_center.inbox"].mount, "function");
   assert.equal(typeof h.sandbox.jodooRuntime.MessageCenterInbox, "function");

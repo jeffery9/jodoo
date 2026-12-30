@@ -17,6 +17,7 @@ code = ["jodoo.addons.message_center.models.MessageCenterModels"]
 "web.assets_backend" = [
     "static/src/css/message_center.css",
     "static/src/js/message_center.js",
+    "static/src/xml/message_center.xml",
 ]
 [tests]
 java = ["tests/java/jodoo/addons/message_center/InboundMessageCenterBddTest.java"]

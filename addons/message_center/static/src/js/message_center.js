@@ -55,12 +55,107 @@
     props: kanban ? kanban.props : undefined
   }, { force: true });
 
+  /** Leaf child components mounted into message_center.Inbox [data-slot] hosts. */
+  class MessageFilters extends runtime.Component {
+    static get template() { return "message_center.Filters"; }
+    get inbox() { return (this.props && this.props.inbox) || null; }
+    channelChips() {
+      const inbox = this.inbox;
+      return ((inbox && inbox.state.channels) || []).map((value) =>
+        ({ value: value, active: inbox.state.channel === value,
+          label: inbox.formatValue("channel", value) || value }));
+    }
+    stateChips() {
+      const inbox = this.inbox;
+      return ((inbox && inbox.state.states) || []).map((value) =>
+        ({ value: value, active: inbox.state.stateFilter === value,
+          label: inbox.formatValue("state", value) || value }));
+    }
+  }
+
+  class MessageList extends runtime.Component {
+    static get template() { return "message_center.List"; }
+    get inbox() { return (this.props && this.props.inbox) || null; }
+    messageEntries() {
+      const inbox = this.inbox;
+      return ((inbox && inbox.state.messages) || []).map((message) => {
+        const id = Number(message && message.id);
+        const metaParts = [];
+        if (message && message.envelope_id != null && message.envelope_id !== "")
+          metaParts.push(inbox.fieldLabel("envelope_id") + ": " + message.envelope_id);
+        const scope = inbox.formatValue("access_scope", message && message.access_scope);
+        if (scope) metaParts.push(inbox.fieldLabel("access_scope") + ": " + scope);
+        const owner = inbox.formatValue("owner_id", message && message.owner_id);
+        if (owner) metaParts.push(inbox.fieldLabel("owner_id") + ": " + owner);
+        const unit = inbox.formatValue("assigned_unit_id", message && message.assigned_unit_id);
+        if (unit) metaParts.push(inbox.fieldLabel("assigned_unit_id") + ": " + unit);
+        return { id: String(id),
+          selected: inbox.state.detailId != null && Number(inbox.state.detailId) === id,
+          channel: inbox.formatValue("channel", message && message.channel) || "-",
+          state: inbox.formatValue("state", message && message.state) || "-",
+          subject: message && message.subject != null && message.subject !== ""
+            ? String(message.subject) : "(no subject)",
+          sender: message && message.sender != null ? String(message.sender) : "",
+          meta: metaParts.join(" \u00b7 ") };
+      });
+    }
+  }
+
+  class MessageDetail extends runtime.Component {
+    static get template() { return "message_center.Detail"; }
+    get inbox() { return (this.props && this.props.inbox) || null; }
+    detailView() {
+      const inbox = this.inbox;
+      const detail = (inbox && inbox.state.detail) || {};
+      const meta = [];
+      const addMeta = (label, value) => {
+        if (value == null || value === "") return;
+        meta.push({ label: label, value: String(value) });
+      };
+      addMeta("Channel", inbox.formatValue("channel", detail.channel));
+      addMeta("State", inbox.formatValue("state", detail.state));
+      addMeta("Access scope", inbox.formatValue("access_scope", detail.access_scope));
+      addMeta("From", detail.sender);
+      addMeta("Recipients", inbox.recipientsText(detail.recipients));
+      addMeta(inbox.fieldLabel("envelope_id"), detail.envelope_id);
+      addMeta(inbox.fieldLabel("owner_id"), inbox.formatValue("owner_id", detail.owner_id));
+      addMeta(inbox.fieldLabel("assigned_unit_id"),
+        inbox.formatValue("assigned_unit_id", detail.assigned_unit_id));
+      addMeta("Correlation", detail.correlation_id);
+      addMeta("Reason", detail.reason);
+      addMeta("Route", detail.route_model != null
+        ? String(detail.route_model) + " #" + String(detail.route_res_id == null
+          ? "" : detail.route_res_id) : "");
+      const links = (Array.isArray(detail.linked_records) ? detail.linked_records : [])
+        .map((link) => {
+          const model = link && link.model != null ? String(link.model) : "";
+          const resId = link && link.res_id != null ? Number(link.res_id) : 0;
+          const missing = !!(link && link.missing);
+          const accessible = !!(link && link.accessible) && !missing;
+          const rawName = accessible && link.name != null && String(link.name) !== ""
+            ? String(link.name) : "";
+          const label = missing ? "Missing record"
+            : (!accessible ? "Restricted record" : (rawName || "#" + resId));
+          return { model: model, resId: resId, accessible: accessible, label: label,
+            status: missing ? "missing" : "restricted",
+            ref: model + " #" + String(resId) };
+        });
+      return { id: String(Number(detail.id != null ? detail.id : inbox.state.detailId)),
+        subject: detail.subject != null && detail.subject !== ""
+          ? String(detail.subject) : "(no subject)",
+        channel: inbox.formatValue("channel", detail.channel) || "-",
+        state: inbox.formatValue("state", detail.state) || "-",
+        meta: meta, body: detail.body == null ? "" : String(detail.body), links: links };
+    }
+  }
+
   /**
    * Message center client action: safe cross-channel summaries, channel/state
    * filters, message body on open and linked business record status.
    */
   class MessageCenterInbox extends runtime.Component {
     static get viewType() { return "message-center-inbox"; }
+    static get template() { return "message_center.Inbox"; }
 
     constructor(props, env) {
       super(props, env);
@@ -82,6 +177,15 @@
       };
       this._loadSeq = 0;
       this._detailSeq = 0;
+      this.add(new MessageFilters({ inbox: this }, env), "filters");
+      this.add(new MessageList({ inbox: this }, env), "list");
+      this.add(new MessageDetail({ inbox: this }, env), "detail");
+    }
+
+    renderNow() {
+      const result = super.renderNow();
+      for (const entry of this.children) if (entry.child.mounted) entry.child.renderNow();
+      return result;
     }
 
     onMounted() { this.load(); }
@@ -247,177 +351,9 @@
       this.jodoo.ui.openView(model, "list,form,search", domain || []);
     }
 
-    chipHtml(kind, value, label, active) {
-      const attr = kind === "channel" ? "data-channel" : "data-state";
-      return '<button type="button" class="o_message_filter'
-        + (active ? " active" : "") + '" data-action="filter-' + kind + '" '
-        + attr + '="' + escapeHtml(value) + '">' + escapeHtml(label) + "</button>";
-    }
-
-    filtersHtml() {
-      const channel = this.state.channel || "";
-      const stateFilter = this.state.stateFilter || "";
-      const channelChips = this.chipHtml("channel", "", "All channels", channel === "")
-        + (this.state.channels || []).map((value) => this.chipHtml("channel", value,
-          this.formatValue("channel", value) || value, channel === value)).join("");
-      const stateChips = this.chipHtml("state", "", "All states", stateFilter === "")
-        + (this.state.states || []).map((value) => this.chipHtml("state", value,
-          this.formatValue("state", value) || value, stateFilter === value)).join("");
-      return '<div class="o_message_filters">'
-        + '<div class="o_message_filter_group" role="group" aria-label="Channel filter">'
-        + channelChips + "</div>"
-        + '<div class="o_message_filter_group" role="group" aria-label="State filter">'
-        + stateChips + "</div></div>";
-    }
-
-    messageCard(message) {
-      const id = Number(message && message.id);
-      const selected = this.state.detailId != null && Number(this.state.detailId) === id;
-      const subject = message && message.subject != null && message.subject !== ""
-        ? String(message.subject) : "(no subject)";
-      const sender = message && message.sender != null ? String(message.sender) : "";
-      const metaParts = [];
-      if (message && message.envelope_id != null && message.envelope_id !== "")
-        metaParts.push(this.fieldLabel("envelope_id") + ": " + message.envelope_id);
-      const scope = this.formatValue("access_scope", message && message.access_scope);
-      if (scope) metaParts.push(this.fieldLabel("access_scope") + ": " + scope);
-      const owner = this.formatValue("owner_id", message && message.owner_id);
-      if (owner) metaParts.push(this.fieldLabel("owner_id") + ": " + owner);
-      const unit = this.formatValue("assigned_unit_id", message && message.assigned_unit_id);
-      if (unit) metaParts.push(this.fieldLabel("assigned_unit_id") + ": " + unit);
-      return '<button type="button" class="o_message_card' + (selected ? " selected" : "")
-        + '" data-action="open-message" data-id="' + escapeHtml(String(id)) + '">'
-        + '<span class="o_message_card_head">'
-        + '<span class="o_message_channel">'
-        + escapeHtml(this.formatValue("channel", message && message.channel) || "-")
-        + '</span><span class="o_message_state">'
-        + escapeHtml(this.formatValue("state", message && message.state) || "-")
-        + "</span></span>"
-        + '<span class="o_message_subject">' + escapeHtml(subject) + "</span>"
-        + '<span class="o_message_sender">' + escapeHtml(sender) + "</span>"
-        + '<span class="o_message_meta">' + escapeHtml(metaParts.join(" \u00b7 "))
-        + "</span></button>";
-    }
-
-    listHtml() {
-      const messages = this.state.messages || [];
-      if (this.state.loading && !messages.length)
-        return '<div class="o_message_loading">Loading messages...</div>';
-      if (this.state.error && !messages.length)
-        return '<div class="o_message_error" role="alert">' + escapeHtml(this.state.error)
-          + ' <button type="button" data-action="refresh">Retry</button></div>';
-      if (!messages.length)
-        return '<div class="o_message_empty">No readable inbound messages match these filters.</div>';
-      return '<div class="o_message_list">'
-        + messages.map((message) => this.messageCard(message)).join("") + "</div>";
-    }
-
-    linkedRecordsHtml(records) {
-      if (!Array.isArray(records) || !records.length)
-        return '<div class="o_message_empty_detail">No linked business record</div>';
-      const items = records.map((link) => {
-        const model = link && link.model != null ? String(link.model) : "";
-        const resId = link && link.res_id != null ? Number(link.res_id) : 0;
-        const missing = !!(link && link.missing);
-        const accessible = !!(link && link.accessible) && !missing;
-        const rawName = accessible && link.name != null && String(link.name) !== ""
-          ? String(link.name) : "";
-        const label = missing ? "Missing record"
-          : (!accessible ? "Restricted record" : (rawName || "#" + resId));
-        const ref = escapeHtml(model) + " #" + escapeHtml(String(resId));
-        if (accessible && resId > 0 && model) {
-          return '<li><button type="button" class="o_message_link" data-action="open-linked"'
-            + ' data-model="' + escapeHtml(model) + '" data-res-id="' + escapeHtml(String(resId))
-            + '"><span class="o_message_link_name">' + escapeHtml(label)
-            + '</span><span class="o_message_link_ref">' + ref + "</span></button></li>";
-        }
-        return '<li><span class="o_message_link_status '
-          + (missing ? "missing" : "restricted") + '">'
-          + '<span class="o_message_link_name">' + escapeHtml(label)
-          + '</span><span class="o_message_link_ref">' + ref + "</span></span></li>";
-      }).join("");
-      return '<ul class="o_message_linked_records">' + items + "</ul>";
-    }
-
     recipientsText(value) {
       if (Array.isArray(value)) return value.map((recipient) => String(recipient)).join(", ");
       return value == null ? "" : String(value);
-    }
-
-    detailHtml() {
-      if (this.state.detailLoading)
-        return '<aside class="o_message_detail" aria-label="Message detail">'
-          + '<div class="o_message_loading">Opening message...</div></aside>';
-      if (this.state.detailError)
-        return '<aside class="o_message_detail" aria-label="Message detail">'
-          + '<div class="o_message_error" role="alert">' + escapeHtml(this.state.detailError)
-          + ' <button type="button" data-action="retry-detail">Retry</button></div></aside>';
-      const detail = this.state.detail;
-      if (!detail)
-        return '<aside class="o_message_detail o_message_detail_empty" aria-label="Message detail">'
-          + '<div class="o_message_empty_detail">Select a message to inspect its body and linked business records.</div></aside>';
-      const id = Number(detail.id != null ? detail.id : this.state.detailId);
-      const subject = detail.subject != null && detail.subject !== ""
-        ? String(detail.subject) : "(no subject)";
-      const meta = [];
-      const addMeta = (label, value) => {
-        if (value == null || value === "") return;
-        meta.push("<div><dt>" + escapeHtml(label) + "</dt><dd>" + escapeHtml(String(value))
-          + "</dd></div>");
-      };
-      addMeta("Channel", this.formatValue("channel", detail.channel));
-      addMeta("State", this.formatValue("state", detail.state));
-      addMeta("Access scope", this.formatValue("access_scope", detail.access_scope));
-      addMeta("From", detail.sender);
-      addMeta("Recipients", this.recipientsText(detail.recipients));
-      addMeta(this.fieldLabel("envelope_id"), detail.envelope_id);
-      addMeta(this.fieldLabel("owner_id"), this.formatValue("owner_id", detail.owner_id));
-      addMeta(this.fieldLabel("assigned_unit_id"),
-        this.formatValue("assigned_unit_id", detail.assigned_unit_id));
-      addMeta("Correlation", detail.correlation_id);
-      addMeta("Reason", detail.reason);
-      addMeta("Route", detail.route_model != null
-        ? String(detail.route_model) + " #" + String(detail.route_res_id == null
-          ? "" : detail.route_res_id) : "");
-      const body = detail.body == null ? "" : String(detail.body);
-      return '<aside class="o_message_detail" aria-label="Message detail">'
-        + '<header class="o_message_detail_header">'
-        + '<div><h2>' + escapeHtml(subject) + "</h2>"
-        + '<p>' + escapeHtml(this.formatValue("channel", detail.channel) || "-")
-        + " \u00b7 " + escapeHtml(this.formatValue("state", detail.state) || "-")
-        + "</p></div>"
-        + '<button type="button" data-action="close-detail">Close</button></header>'
-        + '<dl class="o_message_detail_meta">' + meta.join("") + "</dl>"
-        + '<div class="o_message_detail_actions">'
-        + '<button type="button" data-action="open-message-form" data-id="'
-        + escapeHtml(String(id)) + '">Open message record</button>'
-        + '<button type="button" data-action="open-access" data-id="'
-        + escapeHtml(String(id)) + '">Manage access</button></div>'
-        + '<section class="o_message_body_section"><h3>Message body</h3>'
-        + '<div class="o_message_body">' + escapeHtml(body) + "</div></section>"
-        + '<section class="o_message_linked_section"><h3>Linked business records</h3>'
-        + this.linkedRecordsHtml(detail.linked_records) + "</section></aside>";
-    }
-
-    html() {
-      const count = (this.state.messages || []).length;
-      return '<div class="o_message_center">'
-        + '<header class="o_message_center_header">'
-        + '<div><h2>Message Center Inbox</h2>'
-        + '<p>Email, SMS, HTTP and other inbound messages with linked business records.</p></div>'
-        + '<div class="o_message_center_actions">'
-        + '<button type="button" data-action="refresh">Refresh</button></div></header>'
-        + this.filtersHtml()
-        + (this.state.error && (this.state.messages || []).length
-          ? '<div class="o_message_error" role="alert">' + escapeHtml(this.state.error)
-            + "</div>" : "")
-        + '<div class="o_message_center_body">'
-        + '<section class="o_message_list_section" aria-label="Inbound messages">'
-        + '<div class="o_message_list_head"><h3>Inbound messages</h3>'
-        + '<span class="o_message_count">' + escapeHtml(String(count)) + " shown</span></div>"
-        + this.listHtml() + "</section>"
-        + this.detailHtml()
-        + "</div></div>";
     }
 
     onAction(action, event, target) {

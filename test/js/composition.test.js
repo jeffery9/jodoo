@@ -2170,3 +2170,40 @@ test("ActionContainer honours mobile_view_mode when selecting the initial view",
     { mobileViewMode: "kanban", resId: 7 });
   assert.equal(store.get("viewType"), "form", "res_id form wins over mobile_view_mode");
 });
+
+test("Addon components follow the composition pattern with external QWeb templates and data-slot hosts", () => {
+  const addons = path.join(__dirname, "../../addons");
+  const files = fs.readdirSync(addons).sort();
+  for (const addon of files) {
+    const jsDir = path.join(addons, addon, "static/src/js");
+    if (!fs.existsSync(jsDir)) continue;
+    const manifest = fs.readFileSync(path.join(addons, addon, "manifest.toml"), "utf8");
+    const templateXml = fs.readdirSync(path.join(addons, addon, "static/src/xml"))
+      .map((name) => fs.readFileSync(path.join(addons, addon, "static/src/xml", name), "utf8"))
+      .join("\n") + "\n"
+      + fs.readFileSync(path.join(addons, "web", "static/src/xml/web_views.xml"), "utf8");
+    for (const name of fs.readdirSync(jsDir).filter((entry) => entry.endsWith(".js")).sort()) {
+      const source = fs.readFileSync(path.join(jsDir, name), "utf8");
+      assert.equal(/^\s{4}html\(\) \{/m.test(source), false,
+        addon + "/" + name + " must render from QWeb templates instead of html() overrides");
+      assert.equal(source.includes("innerHTML"), false,
+        addon + "/" + name + " must not write raw innerHTML");
+      const classes = source.match(/class [A-Za-z0-9_]+ extends runtime\.Component/g) || [];
+      for (const declaration of classes)
+        assert.ok(source.includes("static get template()"),
+          addon + "/" + name + " component must declare a QWeb template");
+      const slots = Array.from(source.matchAll(/this\.add\([^,]+,\s*"([^"]+)"\)/g))
+        .map((match) => match[1]);
+      for (const slot of slots) {
+        assert.ok(templateXml.includes('data-slot="' + slot + '"')
+          || templateXml.includes("'section:' + key"),
+          addon + "/" + name + " missing template host for slot " + slot);
+      }
+    }
+    for (const match of manifest.matchAll(/"(static\/src\/xml\/[^"]+\.xml)"/g)) {
+      if (match[1].includes("*")) continue;
+      assert.ok(fs.existsSync(path.join(addons, addon, match[1])),
+        "missing declared template asset " + addon + "/" + match[1]);
+    }
+  }
+});
