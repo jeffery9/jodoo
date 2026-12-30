@@ -482,7 +482,9 @@ public class MailComponentsBddTest {
             isTrue(templates.contains(token), "missing HTML composer template token: " + token);
         String source = Files.readString(Path.of("addons/mail/static/src/js/mail_components.js"));
         for (String token : List.of("composerBody()", "clearComposer()", "applyFormat(command)",
-                "sanitizeHtml(raw).trim()", "safeHref(", "action === \"format\""))
+                "sanitizeHtml(raw).trim()", "safeHref(", "action === \"format\"",
+                "this.events = this.events.concat(\"mousedown\")",
+                "event.type === \"mousedown\"", "renderNow()"))
             isTrue(source.contains(token), "missing HTML composer capability: " + token);
         String css = Files.readString(Path.of("addons/mail/static/src/css/mail_components.css"));
         isTrue(css.contains(".o_composer_text_field:empty::before")

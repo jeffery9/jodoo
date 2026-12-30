@@ -373,6 +373,7 @@
         ? { model: model, id: resId } : null;
       this.embedded = Boolean((payload && payload.embedded)
         || (props && props.embedded));
+      this.events = this.events.concat("mousedown");
       this.state = {
         loading: true,
         error: "",
@@ -394,6 +395,17 @@
     }
 
     onMounted() { this.load(); }
+
+    renderNow() {
+      const draft = this.mounted ? this.composerBody() : "";
+      const result = super.renderNow();
+      if (this.mounted && draft) {
+        const field = this.composerField();
+        if (field && field.getAttribute("contenteditable") === "true")
+          field.innerHTML = draft;
+      }
+      return result;
+    }
 
     load() {
       const dataset = this.dataset;
@@ -848,6 +860,10 @@
         if (field && field.getAttribute("contenteditable") === "true") field.innerHTML = draft;
         if (field && typeof field.focus === "function") field.focus();
       } else if (action === "format") {
+        if (event && event.type === "mousedown") {
+          if (event.preventDefault) event.preventDefault();
+          return;
+        }
         this.applyFormat(target.dataset.format);
       } else if (action === "toggle-follow") {
         this.toggleFollow();

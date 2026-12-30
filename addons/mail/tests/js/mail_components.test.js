@@ -951,6 +951,9 @@ test("chatter composer supports rich HTML messages with formatting toolbar and s
     assert.ok(root.querySelector('[data-action="format"][data-format="' + format + '"]'),
       "composer offers " + format + " formatting");
   assert.ok(root.querySelector('[name="link_url"]'), "composer offers a link URL input");
+  assert.equal(root.querySelector('[data-action="format"][data-format="bold"]')
+    .dispatch("mousedown").defaultPrevented, true,
+  "format buttons keep the contenteditable selection on mousedown");
 
   field.innerHTML = 'Please <b>call</b> <a href="https://example.com">support</a>';
   root.querySelector('[data-action="post"]').click();
@@ -983,4 +986,9 @@ test("chatter composer supports rich HTML messages with formatting toolbar and s
   root.querySelector('[data-action="format"][data-format="createLink"]').click();
   assert.equal(root.querySelector('[data-action="chatter-body"]').innerHTML, "Draft text",
     "unsafe link URLs are rejected");
+  root.querySelector('[data-action="chatter-body"]').innerHTML = "Keep <b>this</b> draft";
+  root.querySelector('[data-action="refresh"]').dispatch("click");
+  await tick(30);
+  assert.equal(root.querySelector('[data-action="chatter-body"]').innerHTML,
+    "Keep <b>this</b> draft", "background reload preserves the HTML draft");
 });
