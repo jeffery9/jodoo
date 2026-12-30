@@ -250,6 +250,7 @@
   <t t-name="mail.ChatterMessage">
     <article t-att-class="'o_mail_chatter_message o_mail_chatter_' + message.kind">
       <header class="o_mail_chatter_message_head">
+        <span class="o_mail_chatter_subtype" t-esc="message.subtypeLabel"></span>
         <span class="o_mail_chatter_type" t-esc="message.typeLabel"></span>
         <span t-if="message.author" class="o_mail_chatter_author" t-esc="message.author"></span>
       </header>
@@ -261,9 +262,10 @@
 
   <t t-name="mail.ChatterComposer">
     <div t-if="target" class="o_mail_chatter_composer">
-      <textarea data-action="chatter-body" rows="2" placeholder="Log a note..."></textarea>
+      <textarea data-action="chatter-body" rows="2" t-att-placeholder="'Write a message...' if composerMode() != 'note' else 'Log a note...'"></textarea>
       <div class="o_mail_composer_actions">
-        <button type="button" class="btn-primary" data-action="post" t-att-disabled="'disabled' if state.posting else None" t-esc="'Posting...' if state.posting else 'Post'"></button>
+        <button type="button" t-att-class="'btn-primary' if composerMode() == 'note' else ''" data-action="log-note" t-att-disabled="'disabled' if state.posting else None">Log note</button>
+        <button type="button" t-att-class="'btn-primary' if composerMode() != 'note' else ''" data-action="post" t-att-disabled="'disabled' if state.posting else None" t-esc="'Sending...' if state.posting else 'Send message'"></button>
       </div>
       <div t-if="state.composerError" class="o_mail_error" role="alert" t-esc="state.composerError"></div>
     </div>
@@ -272,11 +274,15 @@
 
   <t t-name="mail.ChatterFollowers">
     <section t-if="target" class="o_mail_chatter_section o_mail_chatter_followers">
-      <h3>Followers</h3>
+      <div class="o_mail_section_head">
+        <h3>Followers</h3>
+        <button type="button" class="o_mail_chatter_follow" data-action="toggle-follow" t-esc="'Unfollow' if isFollowing() else 'Follow'"></button>
+      </div>
       <ul t-if="followerCards().length" class="o_mail_follower_list">
         <t t-foreach="followerCards()" t-as="follower">
           <li class="o_mail_follower">
             <span class="o_mail_follower_name" t-esc="follower.name"></span>
+            <span class="o_mail_follower_subtypes" t-esc="follower.subtypeLabel"></span>
             <button type="button" data-action="unsubscribe" t-att-data-partner-id="follower.partnerId">Unsubscribe</button>
           </li>
         </t>

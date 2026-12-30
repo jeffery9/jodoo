@@ -12,6 +12,8 @@
   const CHANNEL = "mail.channel";
   const PARTNER = "res.partner";
   const DEFAULT_LIMIT = 100;
+  const MT_NOTE = "mail.mt_note";
+  const MT_COMMENT = "mail.mt_comment";
 
   const MESSAGE_FIELDS = ["subject", "body", "message_type", "subtype", "model", "res_id",
     "author_id", "tracked_field", "old_value", "new_value", "message_id"];
@@ -311,6 +313,19 @@
       if (!Number.isFinite(days)) return "";
       return new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
     }
+
+    /** Odoo follower subtype xmlids mapped to readable labels. */
+    subtypeLabel(subtype) {
+      const raw = subtype == null ? "" : String(subtype);
+      if (raw === MT_NOTE) return "Note";
+      if (raw === MT_COMMENT) return "Message";
+      const hasNote = raw.includes(MT_NOTE);
+      const hasComment = raw.includes(MT_COMMENT);
+      if (hasNote && hasComment) return "Discussions, Notes";
+      if (hasNote) return "Notes";
+      if (hasComment) return "Discussions";
+      return raw;
+    }
   }
 
   /**
@@ -349,6 +364,7 @@
         scheduleError: "",
         posting: false,
         composerError: "",
+        composerMode: "note",
         feedbackId: 0,
         feedbackText: ""
       };
@@ -444,8 +460,10 @@
         });
     }
 
-    postMessage() {
+    postMessage(subtype) {
       const target = this.target;
+      const kind = subtype === MT_NOTE ? "note" : "comment";
+      this.setState({ composerMode: kind });
       if (!target) {
         this.setState({ composerError: "Open chatter from a record to post a message" });
         return Promise.resolve(null);
@@ -461,17 +479,62 @@
         this.setState({ composerError: "Dataset is unavailable" });
         return Promise.resolve(null);
       }
-      this.setState({ posting: true, composerError: "" });
+      this.setState({ posting: true, composerError: "", composerMode: kind });
       return Promise.resolve()
         .then(() => dataset.callKw(target.model, "message_post",
-          [[target.id], body, "mail.mt_comment", ""]))
+          [[target.id], body, kind === "note" ? MT_NOTE : MT_COMMENT, ""]))
         .then(() => {
-          this.notify("Message posted", "ok");
+          this.notify(kind === "note" ? "Note logged" : "Message posted", "ok");
+          if (field) field.value = "";
           return this.load();
         })
         .catch((error) => {
           const message = errorMessage(error);
           this.setState({ posting: false, composerError: message });
+          this.notify(message, "error");
+          return null;
+        });
+    }
+
+    currentPartnerId() {
+      const session = this.jodoo && this.jodoo.session;
+      if (!session) return 0;
+      const user = session.user && typeof session.user === "object" ? session.user : null;
+      return positiveId(session.partnerId || session.partner_id
+        || (user && (user.partner_id || user.partnerId)));
+    }
+
+    isFollowing() {
+      const partner = String(this.currentPartnerId());
+      if (!partner || partner === "0") return false;
+      return (this.state.followers || []).some((follower) =>
+        String(positiveId(follower && follower.partner_id)) === partner);
+    }
+
+    composerMode() {
+      return this.state.composerMode === "note" ? "note" : "comment";
+    }
+
+    toggleFollow() {
+      const target = this.target;
+      const partner = this.currentPartnerId();
+      if (!target || !partner) return Promise.resolve(null);
+      const dataset = this.dataset;
+      if (!dataset || typeof dataset.callKw !== "function") return Promise.resolve(null);
+      const following = this.isFollowing();
+      const method = following ? "message_unsubscribe" : "message_subscribe";
+      const args = following
+        ? [[target.id], [partner]]
+        : [[target.id], [partner], [MT_COMMENT, MT_NOTE]];
+      return Promise.resolve()
+        .then(() => dataset.callKw(target.model, method, args))
+        .then(() => {
+          this.notify(following ? "Unfollowed" : "Following", "ok");
+          return this.load();
+        })
+        .catch((error) => {
+          const message = errorMessage(error);
+          this.setState({ composerError: message });
           this.notify(message, "error");
           return null;
         });
@@ -607,14 +670,21 @@
       return (this.state.messages || []).map((message) => {
         const type = message && message.message_type != null
           ? String(message.message_type) : "comment";
+        const subtype = message && message.subtype != null
+          ? String(message.subtype) : "";
         const kind = type === "notification" ? "notification"
-          : (type === "email" ? "email" : "comment");
+          : (type === "email" ? "email"
+            : (subtype === MT_NOTE ? "note" : "comment"));
         const body = message && message.body != null ? String(message.body) : "";
         const bodyHtml = sanitizeHtml(body);
         const trackedField = message && message.tracked_field != null
           && message.tracked_field !== "" ? String(message.tracked_field) : "";
+        const subtypeLabel = kind === "notification" ? "Tracked change"
+          : (kind === "email" ? "Email"
+            : this.subtypeLabel(subtype) || "Message");
         return {
           kind: kind,
+          subtypeLabel: subtypeLabel,
           typeLabel: this.formatValue(MESSAGE, "message_type", type) || type,
           author: this.formatValue(MESSAGE, "author_id", message && message.author_id) || "",
           subject: message && message.subject != null && message.subject !== ""
@@ -644,7 +714,8 @@
         return {
           name: this.formatValue(FOLLOWERS, "partner_id", follower && follower.partner_id)
             || ("#" + partnerId),
-          partnerId: String(partnerId)
+          partnerId: String(partnerId),
+          subtypeLabel: this.subtypeLabel(follower && follower.subtype) || "Discussions"
         };
       });
     }
@@ -698,7 +769,13 @@
         if (this.target && this.jodoo && typeof this.jodoo.openForm === "function")
           this.jodoo.openForm(this.target.model, this.target.id);
       } else if (action === "post") {
-        this.postMessage();
+        this.postMessage(MT_COMMENT);
+      } else if (action === "log-note") {
+        this.postMessage(MT_NOTE);
+      } else if (action === "composer-mode") {
+        this.setState({ composerMode: target.dataset.mode === "note" ? "note" : "comment" });
+      } else if (action === "toggle-follow") {
+        this.toggleFollow();
       } else if (action === "subscribe") {
         this.subscribe();
       } else if (action === "unsubscribe") {

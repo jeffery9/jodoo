@@ -4,6 +4,7 @@ import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
 import jodoo.core.meta.ModelDef;
 import jodoo.core.orm.Env;
+import jodoo.core.orm.Query;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,15 +38,41 @@ public final class MailDefs {
                     Object[] args = a == null ? new Object[0] : a;
                     String body = args.length > 0 && args[0] != null ? String.valueOf(args[0]) : "";
                     String subtype = args.length > 1 && args[1] != null
-                            ? String.valueOf(args[1]) : "comment";
+                            ? String.valueOf(args[1]) : MailService.MT_COMMENT;
                     String subject = args.length > 2 && args[2] != null
                             ? String.valueOf(args[2]) : "";
                     return MailService.post(Env.of(c.env), c.model.name, c.ids, body, subtype, subject);
                 })
-                .method("message_subscribe", (c, a) -> MailService.subscribe(
-                        Env.of(c.env), c.model.name, c.ids, jodoo.core.expr.Values.idsOf(a[0])))
-                .method("message_unsubscribe", (c, a) -> MailService.unsubscribe(
-                        Env.of(c.env), c.model.name, c.ids, jodoo.core.expr.Values.idsOf(a[0])))
+                .method("message_subscribe", (c, a) -> {
+                    Env env = Env.of(c.env);
+                    Object[] args = a == null ? new Object[0] : a;
+                    List<Integer> partners = args.length > 0 && args[0] != null
+                            ? jodoo.core.expr.Values.idsOf(args[0])
+                            : MailService.currentPartnerIds(env);
+                    List<String> subtypes = args.length > 1
+                            ? MailService.subtypeNames(args[1]) : null;
+                    return MailService.subscribe(env, c.model.name, c.ids, partners, subtypes);
+                })
+                .method("message_unsubscribe", (c, a) -> {
+                    Env env = Env.of(c.env);
+                    Object[] args = a == null ? new Object[0] : a;
+                    List<Integer> partners = args.length > 0 && args[0] != null
+                            ? jodoo.core.expr.Values.idsOf(args[0])
+                            : MailService.currentPartnerIds(env);
+                    return MailService.unsubscribe(env, c.model.name, c.ids, partners);
+                })
+                .method("message_is_follower", (c, a) -> {
+                    Env env = Env.of(c.env);
+                    Object[] args = a == null ? new Object[0] : a;
+                    Integer partner = args.length > 0 && args[0] instanceof Number n
+                            ? n.intValue() : MailService.currentPartner(env);
+                    if (partner == null || c.ids.isEmpty()) return false;
+                    return !env.search(MailDefs.FOLLOWERS, Query.of().domain(List.of(
+                            List.of("res_model", "=", c.model.name),
+                            List.of("res_id", "=", c.ids.get(0)),
+                            List.of("partner_id", "=", partner),
+                            List.of("active", "=", true)))).isEmpty();
+                })
                 .method("activity_schedule", (c, a) -> MailService.scheduleActivity(
                         Env.of(c.env), c.model.name, c.ids,
                         ((Number) a[0]).intValue(),
@@ -97,7 +124,7 @@ public final class MailDefs {
                 .field(FieldDef.of("res_id", FieldType.INTEGER).required(true).build())
                 .field(FieldDef.of("partner_id", FieldType.MANY2ONE)
                         .comodel("res.partner").required(true).ondelete("cascade").build())
-                .field(FieldDef.of("subtype", FieldType.CHAR).defaultValue("comment").build())
+                .field(FieldDef.of("subtype", FieldType.CHAR).defaultValue(MailService.MT_COMMENT).build())
                 .field(FieldDef.of("active", FieldType.BOOLEAN).defaultValue(true).build())
                 .build();
     }

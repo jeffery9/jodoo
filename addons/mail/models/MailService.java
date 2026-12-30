@@ -15,7 +15,40 @@ import java.util.Set;
 
 /** Chatter, followers, tracked diffs and activities for {@code mail.thread} models. */
 public final class MailService {
+    public static final String MT_NOTE = "mail.mt_note";
+    public static final String MT_COMMENT = "mail.mt_comment";
+
     private MailService() {}
+
+    /** Returns the partner id of the current session user, or null when unset. */
+    public static Integer currentPartner(Env env) {
+        if (env.reg.model("res.users") == null || env.store.get("res.users", env.uid) == null)
+            return null;
+        return integer(env.read("res.users", env.uid, "partner_id"));
+    }
+
+    /** Returns the current session user's partner as a singleton list, if known. */
+    public static List<Integer> currentPartnerIds(Env env) {
+        Integer partner = currentPartner(env);
+        return partner == null ? List.of() : List.of(partner);
+    }
+
+    /** Normalizes follower subtype xmlids from a string or a collection. */
+    public static List<String> subtypeNames(Object raw) {
+        List<String> out = new ArrayList<>();
+        if (raw == null) return out;
+        if (raw instanceof String s) {
+            for (String part : s.split(",")) {
+                String clean = part.trim();
+                if (!clean.isBlank()) out.add(clean);
+            }
+        } else if (raw instanceof Collection<?> items) {
+            for (Object item : items)
+                if (item != null && !String.valueOf(item).isBlank())
+                    out.add(String.valueOf(item).trim());
+        }
+        return out;
+    }
 
     /** Posts a message on every record in {@code ids}; returns the created message ids. */
     public static List<Integer> post(Env env, String model, Collection<Integer> ids,
@@ -29,7 +62,7 @@ public final class MailService {
         String before = oldValue == null ? "" : String.valueOf(oldValue);
         String after = newValue == null ? "" : String.valueOf(newValue);
         List<Integer> ids = post(env, model, List.of(id),
-                field + ": " + before + " -> " + after, "mail.mt_comment",
+                field + ": " + before + " -> " + after, MT_COMMENT,
                 field + " changed", "notification", field, before, after);
         return ids.get(0);
     }
@@ -37,7 +70,7 @@ public final class MailService {
     /** Posts an inbound email on a thread and pins its RFC 5322 Message-ID for reply threading. */
     public static int postEmail(Env env, String model, int resId, String body, String subject,
                                 String messageId, Integer authorId) throws Exception {
-        int mid = post(env, model, List.of(resId), body, "mail.mt_comment", subject,
+        int mid = post(env, model, List.of(resId), body, MT_COMMENT, subject,
                 "email", null, null, null).get(0);
         Map<String, Object> vals = new LinkedHashMap<>();
         if (messageId != null && !messageId.isBlank()) vals.put("message_id", messageId);
@@ -72,6 +105,14 @@ public final class MailService {
     /** Subscribes partners to the given records; returns follower row ids. */
     public static List<Integer> subscribe(Env env, String model, Collection<Integer> ids,
                                           Collection<Integer> partnerIds) throws Exception {
+        return subscribe(env, model, ids, partnerIds, List.of(MT_COMMENT));
+    }
+
+    /** Subscribes partners with explicit follower subtype xmlids (mail.mt_comment, mail.mt_note). */
+    public static List<Integer> subscribe(Env env, String model, Collection<Integer> ids,
+                                          Collection<Integer> partnerIds,
+                                          Collection<String> subtypes) throws Exception {
+        String subtypeValue = subtypeValue(subtypes);
         List<Integer> out = new ArrayList<>();
         for (int id : ids) {
             for (int partner : partnerIds) {
@@ -84,15 +125,27 @@ public final class MailService {
                     Map<String, Object> row = env.read(MailDefs.FOLLOWERS, existing,
                             List.of("active")).get(0);
                     if (!Values.bool(row.get("active")))
-                        env.write(MailDefs.FOLLOWERS, existing, Map.of("active", true));
+                        env.write(MailDefs.FOLLOWERS, existing,
+                                Map.of("active", true, "subtype", subtypeValue));
                     out.add(existing.get(0));
                 } else {
                     out.add(env.create(MailDefs.FOLLOWERS, Map.of(
-                            "res_model", model, "res_id", id, "partner_id", partner)));
+                            "res_model", model, "res_id", id, "partner_id", partner,
+                            "subtype", subtypeValue)));
                 }
             }
         }
         return out;
+    }
+
+    private static String subtypeValue(Collection<String> subtypes) {
+        Set<String> clean = new LinkedHashSet<>();
+        if (subtypes != null)
+            for (String raw : subtypes) {
+                String value = raw == null ? "" : raw.trim();
+                if (MT_COMMENT.equals(value) || MT_NOTE.equals(value)) clean.add(value);
+            }
+        return clean.isEmpty() ? MT_COMMENT : String.join(",", clean);
     }
 
     /** Unsubscribes partners by deactivating (tombstoning) follower rows. */

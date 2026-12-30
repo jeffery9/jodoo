@@ -91,3 +91,8 @@
 .o_activity_future{background:var(--surface-alt);color:var(--muted)}
 .o_mail_activity_feedback{display:flex;flex-direction:column;gap:6px;width:100%;margin-top:6px;padding-top:8px;border-top:1px solid var(--border)}
 .o_mail_activity_feedback textarea,.o_mail_schedule_grid textarea{padding:6px 9px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--ink);font-size:12px}
+.o_mail_chatter_note{border-left-color:var(--warn);background:var(--warn-bg)}
+.o_mail_chatter_timeline .o_mail_chatter_note::before{background:var(--warn)}
+.o_mail_chatter_subtype{padding:1px 7px;border-radius:999px;border:1px solid var(--border);background:var(--odoo-purple-soft);color:var(--odoo-purple);font-size:10px;font-weight:700}
+.o_mail_chatter_follow{white-space:nowrap}
+.o_mail_follower_subtypes{font-size:10px;color:var(--muted)}

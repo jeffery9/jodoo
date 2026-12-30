@@ -15,6 +15,7 @@ import jodoo.core.orm.Env;
 import jodoo.core.orm.EnvRecordOps;
 import jodoo.core.orm.Query;
 import jodoo.core.orm.XmlIds;
+import jodoo.core.res.ResDefs;
 import jodoo.core.store.Json;
 import jodoo.core.store.MemoryStore;
 import jodoo.core.store.Store;
@@ -328,5 +329,67 @@ public class MailComponentsBddTest {
                         List.of("res_id", "=", ch))), List.of("body", "subtype"));
         eq(messages.size(), 1);
         eq(messages.get(0).get("body"), "Discussed with customer");
+    }
+
+    @Test("Given the installed mail addon and its client assets; when I post a note and a discussion through message_post and toggle my follower state; then notes use the mail.mt_note subtype while discussions use mail.mt_comment, message_is_follower reflects the current partner and message_subscribe defaults to it, and the chatter composer offers Log note and Send message with subtype badges and a Follow toggle")
+    public void threadChatterOdooAlignment() throws Exception {
+        install();
+        String source = Files.readString(Path.of("addons/mail/static/src/js/mail_components.js"));
+        for (String token : List.of("postMessage(subtype)", "mail.mt_note", "toggleFollow()",
+                "isFollowing()", "currentPartnerId()", "composerMode()",
+                "subtypeLabel(subtype)"))
+            isTrue(source.contains(token), "missing chatter alignment capability: " + token);
+        String templates = Files.readString(Path.of("addons/mail/static/src/xml/mail_views.xml"));
+        for (String token : List.of("data-action=\"log-note\"", "data-action=\"toggle-follow\"",
+                "message.subtypeLabel", "follower.subtypeLabel", "Log note", "Send message"))
+            isTrue(templates.contains(token), "missing chatter alignment template: " + token);
+        String css = Files.readString(Path.of("addons/mail/static/src/css/mail_components.css"));
+        isTrue(css.contains(".o_mail_chatter_note") && css.contains(".o_mail_chatter_subtype"),
+                "missing note and subtype styles");
+        String suite = Files.readString(Path.of("addons/mail/tests/js/mail_components.test.js"));
+        isTrue(suite.contains("mail thread chatter Odoo alignment"),
+                "executable suite must lock chatter alignment");
+
+        int partner = installed.create(ResDefs.RES_PARTNER, Map.of("name", "Chatter owner"));
+        installed.write(ResDefs.RES_USERS, List.of(1), Map.of("partner_id", partner));
+        WebApp.Response created = callKw(MailDefs.CHANNEL, "create",
+                List.of(Map.of("name", "Notes channel")));
+        eq(created.status(), 200);
+        int ch = intOf(Json.object(created.body()).get("result"));
+
+        WebApp.Response note = callKw(MailDefs.CHANNEL, "message_post",
+                List.of(List.of(ch), "Internal note", "mail.mt_note", ""));
+        eq("note post status", note.status(), 200);
+        int noteId = intOf(((List<?>) Json.object(note.body()).get("result")).get(0));
+        eq(installed.read(MailDefs.MESSAGE, noteId, "subtype"), "mail.mt_note");
+        eq(installed.read(MailDefs.MESSAGE, noteId, "message_type"), "comment");
+        eq(installed.read(MailDefs.MESSAGE, noteId, "author_id"), partner);
+
+        WebApp.Response discussion = callKw(MailDefs.CHANNEL, "message_post",
+                List.of(List.of(ch), "Hello followers", "mail.mt_comment", ""));
+        eq("discussion post status", discussion.status(), 200);
+        int messageId = intOf(((List<?>) Json.object(discussion.body()).get("result")).get(0));
+        eq(installed.read(MailDefs.MESSAGE, messageId, "subtype"), "mail.mt_comment");
+        eq(installed.read(MailDefs.MESSAGE, messageId, "message_type"), "comment");
+
+        WebApp.Response before = callKw(MailDefs.CHANNEL, "message_is_follower", List.of(List.of(ch)));
+        eq("message_is_follower status", before.status(), 200);
+        eq(Json.object(before.body()).get("result"), false);
+        WebApp.Response subscribe = callKw(MailDefs.CHANNEL, "message_subscribe", List.of(List.of(ch)));
+        eq("message_subscribe status", subscribe.status(), 200);
+        WebApp.Response during = callKw(MailDefs.CHANNEL, "message_is_follower", List.of(List.of(ch)));
+        eq(Json.object(during.body()).get("result"), true);
+        List<Map<String, Object>> followers = installed.searchRead(MailDefs.FOLLOWERS,
+                Query.of().domain(List.of(List.of("res_model", "=", MailDefs.CHANNEL),
+                        List.of("res_id", "=", ch), List.of("active", "=", true))),
+                List.of("partner_id", "subtype"));
+        eq(followers.size(), 1);
+        eq(followers.get(0).get("partner_id"), partner);
+        eq(followers.get(0).get("subtype"), "mail.mt_comment");
+        WebApp.Response unsubscribe = callKw(MailDefs.CHANNEL, "message_unsubscribe",
+                List.of(List.of(ch)));
+        eq("message_unsubscribe status", unsubscribe.status(), 200);
+        WebApp.Response after = callKw(MailDefs.CHANNEL, "message_is_follower", List.of(List.of(ch)));
+        eq(Json.object(after.body()).get("result"), false);
     }
 }

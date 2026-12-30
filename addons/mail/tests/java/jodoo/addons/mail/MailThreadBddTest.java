@@ -195,7 +195,7 @@ public class MailThreadBddTest {
     @Test("Given the mail addon; when ModuleManager installs and uninstalls it; then the generation-scoped tracked-diff hook is wired and withdrawn")
     public void mailAddonInstallWiresTrackHook() throws Exception {
         isTrue(AddonPackage.discover().contains("mail"));
-        eq(AddonPackage.codeMethods("mail").size(), 8);
+        eq(AddonPackage.codeMethods("mail").size(), 9);
 
         RegistryManager mgr = RegistryPresets.withResModels(List.of());
         Store store = new MemoryStore();
@@ -284,7 +284,7 @@ public class MailThreadBddTest {
     public void mailAddonInstallsThroughModuleManager() throws Exception {
         isTrue(AddonPackage.discover().contains("mail"));
         eq(AddonPackage.codeModels("mail").size(), MailDefs.defs().size());
-        eq(AddonPackage.codeMethods("mail").size(), 8);
+        eq(AddonPackage.codeMethods("mail").size(), 9);
         eq(AddonPackage.accessCsv("mail").size(), 7);
 
         RegistryManager mgr = RegistryPresets.withResModels(List.of());
@@ -301,7 +301,8 @@ public class MailThreadBddTest {
                 MailDefs.ACTIVITY, MailDefs.ACTIVITY_TYPE))
             notNull(mgr.current().model(m));
         for (String method : List.of("message_post", "message_subscribe",
-                "message_unsubscribe", "activity_schedule", "message_track"))
+                "message_unsubscribe", "message_is_follower", "activity_schedule",
+                "message_track"))
             isTrue(mgr.current().defs().stream()
                     .filter(d -> MailDefs.THREAD.equals(d.target()))
                     .anyMatch(d -> d.methods.containsKey(method)));

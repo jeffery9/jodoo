@@ -31,3 +31,10 @@ Feature: Mail chatter, activity and discuss components
     Then the activity state is done and the feedback note is posted on the target thread
     And activity cards show overdue, today and future deadline badges with type icons
     And selecting an activity type defaults the summary and deadline while Mark Done opens a feedback note
+
+  Scenario: Mail thread chatter follows Odoo log note, send message and follow semantics
+    Given the installed mail addon and its client assets
+    When I post a note and a discussion through message_post and toggle my follower state
+    Then notes use the mail.mt_note subtype while discussions use mail.mt_comment
+    And message_is_follower reflects the current partner and message_subscribe defaults to it
+    And the chatter composer offers Log note and Send message with subtype badges and a Follow toggle

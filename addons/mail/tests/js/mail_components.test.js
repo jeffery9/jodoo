@@ -717,3 +717,70 @@ test("mail activity Odoo alignment shows deadline urgency, type icon, Mark Done 
     new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10),
     "choosing an activity type defaults the deadline from days_to_deadline");
 });
+
+test("mail thread chatter Odoo alignment offers Log note and Send message, subtype badges and a Follow toggle", async () => {
+  const h = createHarness({ deferApp: true });
+  const registered = registerMock(h);
+  const calls = [];
+  const notifications = [];
+  const dataset = datasetFor(calls, (model) => {
+    if (model === "mail.message") return { records: [
+      { id: 1, subject: "", body: "Internal only", message_type: "comment",
+        subtype: "mail.mt_note", author_id: 5 },
+      { id: 2, subject: "", body: "For followers", message_type: "comment",
+        subtype: "mail.mt_comment", author_id: 5 },
+      { id: 3, subject: "State changed", body: "state: open -> done",
+        message_type: "notification", subtype: "mail.mt_comment",
+        tracked_field: "state", old_value: "open", new_value: "done" }
+    ] };
+    if (model === "mail.followers") return { records: [
+      { id: 3, partner_id: 5, subtype: "mail.mt_comment,mail.mt_note" },
+      { id: 4, partner_id: 9, subtype: "mail.mt_comment" }
+    ] };
+    if (model === "res.partner") return { records: [{ id: 5, name: "Alice" }] };
+    return { records: [] };
+  });
+  const jodoo = {
+    dataset: dataset,
+    names: namesFor({ "res.partner": { 5: "Alice" } }),
+    session: { uid: 1, partnerId: 5 },
+    notify: (message, level) => notifications.push([message, level]),
+    openForm: () => {}
+  };
+  registered["mail.chatter"].mount(h.byId("content"),
+    { name: "Chatter", params: { model: "doc.ticket", res_id: 7 } }, jodoo);
+  await tick(40);
+  const root = h.byId("content");
+  const cards = root.querySelectorAll(".o_mail_chatter_message");
+  assert.equal(cards.length, 3);
+  assert.ok(cards[0].classList.contains("o_mail_chatter_note"), "notes get note styling");
+  assert.equal(cards[0].querySelector(".o_mail_chatter_subtype").textContent, "Note");
+  assert.equal(cards[1].querySelector(".o_mail_chatter_subtype").textContent, "Message");
+  assert.equal(cards[2].querySelector(".o_mail_chatter_subtype").textContent, "Tracked change");
+  assert.match(root.querySelector(".o_mail_follower_subtypes").textContent, /Discussions, Notes/);
+  const follow = root.querySelector('[data-action="toggle-follow"]');
+  assert.match(follow.textContent, /Unfollow/);
+  assert.ok(root.querySelector('[data-action="log-note"]').textContent.includes("Log note"));
+  assert.ok(root.querySelector('[data-action="post"]').textContent.includes("Send message"));
+  assert.equal(root.querySelector('[data-action="log-note"]').classList.contains("btn-primary"), true);
+  root.querySelector('[data-action="post"]').click();
+  assert.equal(root.querySelector('[data-action="post"]').classList.contains("btn-primary"), true,
+    "Send message becomes the active composer mode");
+  assert.equal(root.querySelector('[data-action="chatter-body"]').getAttribute("placeholder"),
+    "Write a message...");
+
+  const body = root.querySelector('[data-action="chatter-body"]');
+  body.value = "Internal reminder";
+  root.querySelector('[data-action="log-note"]').click();
+  await tick(30);
+  const noteCall = calls.filter((call) => call[2] === "message_post").pop();
+  assert.deepEqual(noteCall.slice(0, 4),
+    ["callKw", "doc.ticket", "message_post", [[7], "Internal reminder", "mail.mt_note", ""]]);
+  assert.ok(notifications.some((entry) => entry[0] === "Note logged"));
+
+  follow.click();
+  await tick(30);
+  const unfollowCall = calls.filter((call) => call[2] === "message_unsubscribe").pop();
+  assert.deepEqual(unfollowCall.slice(0, 4),
+    ["callKw", "doc.ticket", "message_unsubscribe", [[7], [5]]]);
+});
