@@ -787,3 +787,8 @@ Feature: Web application module and complete webclient protocol
     When I inspect the arch compiler, form field binding and field resolution
     Then canonical component takes precedence over the widget compatibility adapter
     And both selector spellings resolve through getFieldFromRegistry on the canonical fields registry
+
+  Scenario: Release identity is shared by release.py and the version API
+    Given the checked-in release.py and the unified verification script
+    When I request /web/webclient/version_info and /web/session/get_session_info
+    Then both endpoints expose version 1.0.0, serie 1.0, product jodoo and edition community

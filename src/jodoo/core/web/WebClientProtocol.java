@@ -19,6 +19,7 @@ import jodoo.core.module.ModuleManager;
 import jodoo.core.orm.AccessControl;
 import jodoo.core.orm.AccessError;
 import jodoo.core.orm.Env;
+import jodoo.core.release.Release;
 import jodoo.core.orm.Query;
 import jodoo.core.orm.XmlIds;
 import jodoo.core.res.GroupService;
@@ -43,7 +44,7 @@ import java.util.Set;
  * an internal root environment and then filtered by the caller's permissions.</p>
  */
 public final class WebClientProtocol {
-    public static final String VERSION = "1.0";
+    public static final String VERSION = Release.VERSION;
 
     private final RegistryManager manager;
     private final Store store;
@@ -190,16 +191,23 @@ public final class WebClientProtocol {
         return json(200, session(uid));
     }
 
-    private static final List<Object> SERVER_VERSION_INFO = List.of(1, 0, 0, "final", 0);
     private static final int DEFAULT_ACTIVE_IDS_LIMIT = 20000;
     private static final int DEFAULT_MAX_FILE_UPLOAD_SIZE = 128 * 1024 * 1024;
 
     private Map<String, Object> versionInfoPayload() {
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("server_version", VERSION);
-        out.put("server_version_info", SERVER_VERSION_INFO);
-        out.put("server_serie", VERSION);
+        releaseFields(out);
         return out;
+    }
+
+    private static void releaseFields(Map<String, Object> out) {
+        out.put("product", Release.PRODUCT);
+        out.put("edition", Release.EDITION);
+        out.put("version", Release.VERSION);
+        out.put("codename", Release.CODENAME);
+        out.put("server_version", Release.VERSION);
+        out.put("server_version_info", Release.VERSION_INFO);
+        out.put("server_serie", Release.SERIE);
     }
 
     private Map<String, Object> session(int uid) throws Exception {
@@ -312,9 +320,7 @@ public final class WebClientProtocol {
         bundle.put("debug", "");
         out.put("bundle_params", bundle);
         if (internal) out.put("user_companies", userCompanies(root, companyId));
-        out.put("server_version", VERSION);
-        out.put("server_version_info", SERVER_VERSION_INFO);
-        out.put("server_serie", VERSION);
+        releaseFields(out);
         return out;
     }
 

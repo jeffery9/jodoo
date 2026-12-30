@@ -13,6 +13,7 @@ done
 
 if [[ "$COMPILE" -eq 1 ]]; then
   javac -d out $(find src -name '*.java')
+  cp release.py out/release.py
   (cd src && find . -type f ! -name '*.java' | while IFS= read -r f; do
     mkdir -p "../out/$(dirname "$f")"; cp "$f" "../out/$f";
   done)
