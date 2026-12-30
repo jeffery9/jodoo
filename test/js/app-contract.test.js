@@ -37,6 +37,9 @@ test("Shell loads layered SDK, runtime and app in dependency order with strict C
   const css = readAsset("addons/web/static/app.css");
   assert.ok(css.includes("body.o_home_menu .o_main_navbar #apps-toggle{display:none}"),
     "home must hide the grid app switcher; it is shown only inside a concrete app");
+  assert.ok(css.includes("--glass-bg:") && css.includes("--glass-blur:")
+    && css.includes("backdrop-filter:blur(var(--glass-blur))"),
+  "frosted glass must be token-driven and applied to home cards and overlays");
   const webViews = readAsset("addons/web/data/web_views.xml");
   assert.ok(webViews.includes('id="menu_applications"')
     && webViews.includes('ref=".action_apps"')
