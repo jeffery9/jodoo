@@ -184,7 +184,28 @@ When `agent_mode != none`, `AlertService` invokes an optional agent stage betwee
 
 **Relationship with R49 objectives**: `AgentObjectiveService.onEvent` may itself trigger an alert rule through a declared tool, and an alert rule may invoke a Skill on the same business event. Both use `correlation_id` plus the singleton-key pattern so a single event produces at most one durable alert evaluation per `(rule, event, record)`.
 
-## 6. Security and Failure Boundaries
+## 6. Boundary with AI RPA
+
+This design is **event-driven AI-assisted business orchestration**, not AI RPA. The distinction is architectural, not a matter of degree:
+
+| Dimension | AI RPA | This design |
+| :--- | :--- | :--- |
+| Trigger source | Simulates human UI actions (click, type, screen scraping) | Business events from `base.automation` and schedules from `ir.cron` |
+| Execution path | Bypasses business APIs, relies on DOM / screen coordinates | Every read and write goes through the caller `Env` (ACL, field groups, record rules, company scope) and `ir.actions.server` |
+| Role of AI | Decides and performs UI actions | Produces bounded analysis / proposals; deterministic code performs execution |
+| External side effects | Direct requests and data mutation | Single `MessageService` egress choke point with `Neutralization` and per-channel `DeliveryReceipt` |
+| Audit and recovery | Weak; replay depends on UI state | Durable `ai.agent.session` / `ai.agent.run` / `alert.log`, checkpoint decisions, explicit replay |
+
+**Four red lines** — crossing any one turns this into AI RPA and violates invariants 9 and 22 and the neutralization gate:
+
+1. Driving Web Client DOM, simulating clicks, or filling forms on behalf of a user.
+2. Allowing `agent_mode = decide` to write business models or execute external side effects without human confirmation.
+3. Letting the agent dynamically compose domains, generate code, or pick arbitrary tools outside the declared `AiSkillSpec` allowlist.
+4. Using `sudo` to bypass the caller's `Env` for condition evaluation, recipient resolution, or template reads.
+
+**Convergence rule**: AI stays in the role of explaining, classifying, summarizing and proposing; execution belongs to deterministic `ir.actions.server` and `MessageService`. `decide` keeps `approval_policy = human_on_egress` mandatory, agent proposals never expand recipients or channels beyond the rule declaration, and every write passes Server Revalidation. If multi-step business action orchestration is needed later, extend R49 `AgentObjectiveService` with its bounded tool allowlist, budgets and checkpoints — do not evolve `alert.rule` into a general-purpose RPA script runner.
+
+## 7. Security and Failure Boundaries
 
 - **No implicit elevation (invariant 22)**: condition evaluation, recipient reads and template reads run on the caller's `Env`; AI analysis runs on `AgentRoleService.delegatedEnv` (agent uid ∩ delegating human uid). Only `alert.log` receipt persistence and `pending` reservation use a root `Env`, strictly for audit writes — never for reading business records or expanding recipients.
 - **AI fail-closed**: `ai.enabled=false` by default; when `agent_mode != none` and AI is disabled or egress is denied by `Neutralization`, no provider call is made and `on_agent_failure` is applied with a plain `alert.log` reason.
@@ -194,7 +215,7 @@ When `agent_mode != none`, `AlertService` invokes an optional agent stage betwee
 - **No silent writes**: the only business-data write is the notification record chosen by `in_app_target`; no target record is mutated.
 - **Failure isolation**: one failing channel yields a `failed` `alert.log` row without aborting other channels or the caller's business operation.
 
-## 7. Web Client Design
+## 8. Web Client Design
 
 Follows `docs/WEB-CLIENT-SPEC.md` (`JWC-COMP-004`, `JWC-VIEW-010`, `JWC-SHELL-003`), invariant 43 and `docs/WEB-DESIGN-SYSTEM.md`. Delivered as a new addon `alert` (depends on `base`, `mail`, `web`, `message_center`; owns `views/alert_views.xml`, `static/src/js/`, `static/src/xml/`, `static/src/css/`, `manifest.toml`, `[assets] web.assets_backend`), with a top-level root menu so it appears on Home alongside other applications.
 
@@ -220,7 +241,7 @@ All components use external `t-name` QWeb templates referenced by `static get te
 
 `alert` root menu opens `alert.action_alert_rule_list`; `alert.log` is reachable from a form smart button / side action and from its own menu entry under the same application. Home shows the `alert` application card using the built-in default app icon unless an icon is supplied.
 
-## 8. Delivery Phases and Gates
+## 9. Delivery Phases and Gates
 
 | Phase | Deliverables | Gate |
 | :--- | :--- | :--- |
@@ -232,7 +253,7 @@ All components use external `t-name` QWeb templates referenced by `static get te
 
 Each phase ships Gherkin scenarios, TDD red→green→refactor tests in the area's existing test files, English Conventional Commit, and `./run-tests.sh` PASS with no external network call.
 
-## 9. Open Decisions to Confirm
+## 10. Open Decisions to Confirm
 
 1. **Channel selection granularity**: comma-separated `MessageService` channel ids in `alert.rule.channels` (simple, no extra model) versus a dedicated `alert.channel` configuration model with per-channel templates and credentials.
 2. **Template syntax**: plain `{{field}}` placeholders only, or structured JSON templates per channel.
