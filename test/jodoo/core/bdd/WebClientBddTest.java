@@ -2958,6 +2958,51 @@ public class WebClientBddTest {
         eq(json(get("/web/session", "uid=" + uid)).get("avatar"), expected);
     }
 
+    @Test("Given a multi-company user; when the session switches company; then only allowed companies are exposed, allowed_company_ids and the active company update without changing uid, and disallowed companies are rejected")
+    @SuppressWarnings("unchecked")
+    public void sessionCompanySwitch() throws Exception {
+        int beta = BddSupport.resCreate(root, ResDefs.RES_COMPANY,
+                Map.of("name", "Beta Company", "currency_id", currency));
+        int gamma = BddSupport.resCreate(root, ResDefs.RES_COMPANY,
+                Map.of("name", "Gamma Company", "currency_id", currency));
+        int uid = BddSupport.resUser(root, "multi.company", "Multi Company", company, List.of());
+        root.write(ResDefs.RES_USERS, List.of(uid),
+                Map.of("company_ids", List.of(company, beta)));
+
+        Map<String, Object> initial = json(get("/web/session/get_session_info", "uid=" + uid));
+        Map<String, Object> initialCompanies = (Map<String, Object>) initial.get("user_companies");
+        eq(initialCompanies.get("current_company"), company);
+        eq(((Map<String, Object>) initialCompanies.get("allowed_companies")).size(), 2);
+        eq(((Map<String, Object>) initial.get("user_context")).get("allowed_company_ids"),
+                List.of(company));
+
+        WebApp.Response switched = post("/web/session/switch_company",
+                "{\"uid\":" + uid + ",\"company_id\":" + beta + "}");
+        eq(switched.status(), 200);
+        Map<String, Object> out = json(switched);
+        eq(out.get("uid"), uid);
+        eq(((Map<String, Object>) out.get("company")).get("id"), beta);
+        Map<String, Object> companies = (Map<String, Object>) out.get("user_companies");
+        eq(companies.get("current_company"), beta);
+        eq(companies.get("allowed_company_ids"), List.of(beta));
+        eq(((Map<String, Object>) companies.get("allowed_companies")).size(), 2);
+        eq(((Map<String, Object>) out.get("user_context")).get("allowed_company_ids"), List.of(beta));
+
+        Map<String, Object> persisted = json(get("/web/session/get_session_info", "uid=" + uid));
+        eq(((Map<String, Object>) persisted.get("user_companies")).get("current_company"), beta);
+
+        WebApp.Response denied = post("/web/session/switch_company",
+                "{\"uid\":" + uid + ",\"company_id\":" + gamma + "}");
+        isTrue(denied.status() >= 400, "unallowed company must be rejected: " + denied.status());
+        eq(((Map<String, Object>) json(get("/web/session/get_session_info", "uid=" + uid))
+                .get("user_companies")).get("current_company"), beta);
+
+        WebApp.Response viaAction = post("/web/session",
+                "{\"action\":\"switch_company\",\"uid\":" + uid + ",\"company_id\":" + company + "}");
+        eq(viaAction.status(), 200);
+        eq(((Map<String, Object>) json(viaAction).get("user_companies")).get("current_company"), company);
+    }
+
     @Test("Given the checked-in Java Release class and the web client version endpoints; when I inspect the release identity and request version_info and session_info; then Release.java defines 0.0.1 as the single source of truth and both endpoints expose the same version identity")
     public void releaseIdentityAndVersionApi() throws Exception {
         eq(Release.PRODUCT, "jodoo");

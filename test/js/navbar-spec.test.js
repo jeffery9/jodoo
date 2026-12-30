@@ -28,8 +28,9 @@ test("OWS §8.1 canonical Registry orders by sequence and emits UPDATE events", 
   const unsubscribe = reg.addEventListener("UPDATE", (e) => events.push(e.type));
   reg.add("alpha", { label: "A" }, { sequence: 40 });
   reg.add("beta", { label: "B" }, { sequence: 10 });
-  assert.deepEqual(Array.from(reg.getEntries(), ([k]) => k), ["web.user_menu", "beta", "alpha"]);
-  assert.deepEqual(Array.from(reg.getAll(), (v) => v.label), [undefined, "B", "A"]);
+  assert.deepEqual(Array.from(reg.getEntries(), ([k]) => k),
+    ["web.user_menu", "beta", "alpha", "web.company_switcher"]);
+  assert.deepEqual(Array.from(reg.getAll(), (v) => v.label), [undefined, "B", "A", undefined]);
   assert.equal(events.length, 2);
   reg.remove("beta");
   assert.equal(events.length, 3);
@@ -183,4 +184,46 @@ test("About dialog renders release identity from the version info payload", () =
   assert.equal(sdk.versionInfo.documentationUrl("user", {
     server_version: "18.0", server_version_info: [18, "0~1", "final", 0]
   }, "fr"), "https://www.odoo.com/documentation/18.0-1/fr/user");
+});
+
+test("Odoo 20 systray company switcher renders allowed companies and switches session company", async () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const sdk = h.sandbox.jodooSDK;
+  const entry = sdk.registry.category("systray").get("web.company_switcher");
+  assert.equal(typeof runtime.CompanySwitcher, "function");
+  assert.equal(runtime.CompanySwitcher.template, "web.CompanySwitcher");
+  assert.ok(runtime.templates["web.CompanySwitcher"], "web.CompanySwitcher template must be registered");
+  assert.equal(entry.Component, runtime.CompanySwitcher);
+
+  const events = [];
+  const fakeBus = { emit: (type, payload) => events.push({ type: type, payload: payload }) };
+  const fakeSession = {
+    userCompanies: {
+      current_company: 1,
+      allowed_company_ids: [1],
+      allowed_companies: { "1": { id: 1, name: "Alpha" }, "2": { id: 2, name: "Beta" } }
+    },
+    client: { uid: 1, switchCompany: (id) => Promise.resolve({ uid: 1, company: { id: id } }) },
+    applyInfo(payload) { this.userCompanies.current_company = payload.company.id; }
+  };
+  const env = { services: { get: (name) => name === "session" ? fakeSession : null }, bus: fakeBus };
+  assert.equal(entry.isDisplayed(env), true);
+  assert.equal(entry.isDisplayed({ services: { get: () => null } }), false);
+
+  const host = h.document.getElementById("systray");
+  const switcher = new runtime.CompanySwitcher({}, env);
+  switcher.mountInto(host);
+  assert.ok(host.textContent.includes("Alpha"), "current company name must be shown");
+  const buttons = host.querySelectorAll('[data-action="switch-company"]');
+  assert.equal(buttons.length, 2);
+  assert.equal(buttons[0].getAttribute("aria-pressed"), "true");
+  assert.equal(buttons[1].getAttribute("aria-pressed"), "false");
+
+  buttons[1].click();
+  await h.settle(4);
+  assert.deepEqual(events.filter((e) => e.type === "company:switched")
+    .map((e) => e.payload.company.id), [2]);
+  assert.equal(fakeSession.userCompanies.current_company, 2);
+  switcher.unmount();
 });

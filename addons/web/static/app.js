@@ -284,6 +284,12 @@
   }, navbarEnv);
   const userMenuHost = $("user-menu") && $("user-menu").querySelector(".o_user_menu_items_host");
   navbar.mount({ systray: $("systray"), userMenu: userMenuHost });
+  bus.on("company:switched", (payload) => {
+    applySessionInfo(payload);
+    navbar.refresh();
+    if (window.location && typeof window.location.reload === "function")
+      window.location.reload();
+  });
 
   let actionContainer = null;
   let dataset = null;
@@ -467,6 +473,7 @@
     if ($("user-avatar-initial")) $("user-avatar-initial").hidden = !!avatarSrc;
     if (document.body && document.body.classList)
       document.body.classList.toggle("o_is_superuser", !!(session.isSystem || session.isAdmin));
+    if (navbar && navbar.mounted) navbar.refresh();
     startRealtimeBus(sess);
     return info;
   }

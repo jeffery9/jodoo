@@ -402,6 +402,11 @@
 
     session() { return this.request("/web/session", { uid: this.uid }); }
     getSessionInfo() { return this.request("/web/session/get_session_info", { uid: this.uid }); }
+    switchCompany(companyId) {
+      return this.request("/web/session/switch_company", {
+        uid: this.uid, company_id: Number(companyId)
+      }, "POST");
+    }
     versionInfo() { return this.request("/web/webclient/version_info", {}); }
     bootstrap() { return this.request("/web/bootstrap", { uid: this.uid }); }
     apps() { return this.request("/web/apps", { uid: this.uid }); }

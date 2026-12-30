@@ -146,6 +146,7 @@ public final class WebApp {
             case "/web/bootstrap" -> readOnly(method, () -> json(200, bootstrap(env(uid(query)))));
             case "/web/view" -> readOnly(method, () -> view(query));
             case "/web/session", "/web/session/get_session_info",
+                 "/web/session/switch_company",
                  "/web/webclient/version_info", "/web/webclient/load_menus",
                  "/web/profile", "/web/action/load", "/web/action/run",
                  "/web/action/load_breadcrumbs", "/web/action/bindings", "/web/action/report",

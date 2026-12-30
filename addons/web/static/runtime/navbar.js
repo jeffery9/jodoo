@@ -11,8 +11,75 @@
     static get template() { return "web.MenuDropdown"; }
   }
 
-  /**
-   * Odoo web.UserMenu identity: consumes user_menuitems factories, filters
+  /** Resolves the authoritative session service from env or the service registry. */
+  function sessionService(env) {
+    const services = env && env.services;
+    if (services && typeof services.get === "function") {
+      try {
+        const session = services.get("session");
+        if (session) return session;
+      } catch (e) { /* fall back to the registry alias */ }
+    }
+    try { return sdk.registry.category("services").get("session"); }
+    catch (e) { return null; }
+  }
+
+  /** Odoo 20 systray company switcher: shown only for multi-company users. */
+  function companySwitcherDisplayed(env) {
+    const session = sessionService(env);
+    const companies = session && session.userCompanies
+      && session.userCompanies.allowed_companies;
+    return !!(companies && Object.keys(companies).length > 1);
+  }
+
+  class CompanySwitcher extends runtime.Component {
+    static get template() { return "web.CompanySwitcher"; }
+
+    companies() {
+      const session = sessionService(this.env);
+      const uc = (session && session.userCompanies) || {};
+      const allowed = uc.allowed_companies || {};
+      const current = uc.current_company;
+      return Object.keys(allowed).map((key) => {
+        const company = allowed[key] || {};
+        return {
+          id: company.id != null ? company.id : key,
+          name: company.name || ("Company " + key),
+          active: Number(company.id != null ? company.id : key) === Number(current)
+        };
+      });
+    }
+
+    currentCompanyName() {
+      const active = this.companies().find((company) => company.active);
+      return active ? active.name : "";
+    }
+
+    onAction(action, event, target) {
+      if (action !== "switch-company" || !target) return;
+      const id = Number(target.dataset.companyId);
+      if (!id) return;
+      const session = sessionService(this.env);
+      const client = session && session.client;
+      if (!client || typeof client.switchCompany !== "function") return;
+      Promise.resolve(client.switchCompany(id)).then((payload) => {
+        if (this.el && typeof this.el.open === "boolean") this.el.open = false;
+        if (session && typeof session.applyInfo === "function") session.applyInfo(payload);
+        const bus = (this.env && this.env.bus)
+          || (sdk.GlobalBusPlugin && sdk.GlobalBusPlugin.bus);
+        if (bus && typeof bus.emit === "function") bus.emit("company:switched", payload);
+      }).catch((error) => {
+        const bus = (this.env && this.env.bus)
+          || (sdk.GlobalBusPlugin && sdk.GlobalBusPlugin.bus);
+        if (bus && typeof bus.emit === "function")
+          bus.emit("notify", {
+            message: (error && error.message) || "Company switch failed", type: "danger"
+          });
+      });
+    }
+  }
+
+  /** Odoo web.UserMenu identity: consumes user_menuitems factories, filters
    * via show(), and sorts by sequence with Odoo's default of 100.
    */
   class UserMenu extends runtime.Component {
@@ -42,6 +109,12 @@
   const systrayItem = { Component: UserMenu };
   if (!systrayRegistry.contains("web.user_menu"))
     systrayRegistry.add("web.user_menu", systrayItem, { sequence: 0 });
+
+  /** Odoo 20 systray company switcher; sequence places it next to the user menu. */
+  if (!systrayRegistry.contains("web.company_switcher"))
+    systrayRegistry.add("web.company_switcher", {
+      Component: CompanySwitcher, isDisplayed: companySwitcherDisplayed
+    }, { sequence: 2000 });
 
   /** Odoo's default user menu entry for My Profile. */
   if (!userMenuRegistry.contains("web.profile"))
@@ -155,6 +228,7 @@
 
   runtime.MenuDropdown = MenuDropdown;
   runtime.UserMenu = UserMenu;
+  runtime.CompanySwitcher = CompanySwitcher;
   runtime.NavBar = NavBar;
   runtime.systrayItem = systrayItem;
   if (window.odoo && typeof window.odoo === "object")

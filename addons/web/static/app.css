@@ -58,6 +58,14 @@ body.o_is_superuser .o_menu_systray{border-image:repeating-linear-gradient(135de
 .o_mail_systray_item:hover,.o_mail_systray_item:focus-visible{background:rgba(0,0,0,.08);color:#FFFFFF}
 .o_mail_systray_icon{font-size:15px;line-height:1}
 .o_mail_unread_counter{position:absolute;top:5px;right:2px;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:var(--odoo-gold);color:#3B2A06;font-size:9px;font-weight:700;line-height:15px;text-align:center}
+.o_company_selector{position:relative}
+.o_company_selector_button{display:inline-flex;align-items:center;max-width:190px;height:var(--topbar-h);padding:0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(255,255,255,.9);font-size:12px;font-weight:600;cursor:pointer;list-style:none}
+.o_company_selector_button::-webkit-details-marker{display:none}
+.o_company_selector_button:hover,.o_company_selector[open] .o_company_selector_button{background:rgba(0,0,0,.08);color:#FFFFFF}
+.o_company_selector_menu{left:auto;right:0;min-width:210px;padding:6px 0}
+.o_company_selector_menu .o_menu_item{display:flex;align-items:center;width:100%;border:0;border-radius:0;background:transparent;padding:7px 14px;font-size:12px;color:var(--ink);text-align:left;cursor:pointer}
+.o_company_selector_menu .o_menu_item:hover{background:var(--accent-soft);color:var(--accent)}
+.o_company_selector_menu .o_menu_item.active{font-weight:700;color:var(--accent)}
 .o_user_menu_menu{min-width:210px}
 .o_user_menu_header{display:flex;align-items:center;padding:10px 14px;border-bottom:1px solid var(--border);font-size:13px;font-weight:700;color:var(--ink)}
 .o_user_menu_items{display:flex;flex-direction:column;padding:4px 0}

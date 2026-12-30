@@ -31,9 +31,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Odoo-style webclient endpoints: session, action loading and dataset services.
@@ -53,6 +55,8 @@ public final class WebClientProtocol {
     private final OnchangeService onchange;
     private final MetaAdmin metaAdmin;
     private final MethodDispatcher dispatcher;
+    /** Per-uid active company selection, mirroring Odoo's session allowed_company_ids. */
+    private final Map<Integer, Integer> sessionCompany = new ConcurrentHashMap<>();
 
     public WebClientProtocol(RegistryManager manager, Store store, ModuleManager modules,
                              AccessControl acl) {
@@ -82,6 +86,8 @@ public final class WebClientProtocol {
             case "/web/session" -> "POST".equalsIgnoreCase(method)
                     ? safe(() -> sessionPost(body)) : safe(() -> sessionGet(query));
             case "/web/session/get_session_info" -> readOnly(method, () -> sessionGet(query));
+            case "/web/session/switch_company" -> "POST".equalsIgnoreCase(method)
+                    ? safe(() -> switchCompany(body)) : methodNotAllowed();
             case "/web/webclient/version_info" -> readOnly(method, () -> json(200, versionInfoPayload()));
             case "/web/webclient/load_menus" -> readOnly(method, () -> loadMenus(query));
             case "/web/profile" -> "POST".equalsIgnoreCase(method)
@@ -146,7 +152,9 @@ public final class WebClientProtocol {
     }
 
     private Env env(int uid) throws Exception {
-        return Env.bootstrap(manager.current(), store, uid, acl, manager.bootstrapLedger());
+        Env base = Env.bootstrap(manager.current(), store, uid, acl, manager.bootstrapLedger());
+        Integer selected = sessionCompany.get(uid);
+        return selected == null ? base : base.withContext(Map.of("allowed_company_ids", List.of(selected)));
     }
 
     /** Builds a caller-scoped Env with an Odoo-style context from query or JSON body. */
@@ -181,9 +189,26 @@ public final class WebClientProtocol {
     private WebApp.Response sessionPost(String body) throws Exception {
         Map<String, Object> req = Json.object(body);
         String action = String.valueOf(req.getOrDefault("action", ""));
+        if ("switch_company".equals(action)) return switchCompany(body);
         if (!"get_session".equals(action))
             throw new IllegalArgumentException("unsupported session action: " + action);
         return json(200, session(uidOf(req.get("uid"))));
+    }
+
+    /** Odoo session company switch: validates res.users.company_ids and never changes uid. */
+    private WebApp.Response switchCompany(String body) throws Exception {
+        Map<String, Object> req = Json.object(body);
+        int uid = uidOf(req.get("uid"));
+        Object raw = req.get("company_id");
+        if (!(raw instanceof Number n) || n.intValue() <= 0)
+            throw new IllegalArgumentException("company_id must be a positive number");
+        int target = n.intValue();
+        Env root = root(manager, store);
+        List<Integer> allowed = allowedCompanyIds(root, uid);
+        if (!allowed.contains(target))
+            throw new IllegalArgumentException("company is not allowed for the current user: " + target);
+        sessionCompany.put(uid, target);
+        return json(200, session(uid));
     }
 
     private static final int DEFAULT_ACTIVE_IDS_LIMIT = 20000;
@@ -245,6 +270,12 @@ public final class WebClientProtocol {
 
     public Map<String, Object> session(int uid) throws Exception {
         Env root = root(manager, store);
+        List<Integer> allowedCompanies = allowedCompanyIds(root, uid);
+        Integer selectedCompany = sessionCompany.get(uid);
+        if (selectedCompany != null && !allowedCompanies.contains(selectedCompany)) {
+            sessionCompany.remove(uid);
+            selectedCompany = null;
+        }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("uid", uid);
         out.put("generation", manager.generation());
@@ -313,7 +344,13 @@ public final class WebClientProtocol {
         groups.putIfAbsent("base.group_system", system);
         groups.putIfAbsent("base.group_erp_manager", admin);
         groups.putIfAbsent("base.group_public", isPublic);
-        if (companyId != null && root.reg.model(ResDefs.RES_COMPANY) != null) {
+        if ((companyId != null || !allowedCompanies.isEmpty())
+                && root.reg.model(ResDefs.RES_COMPANY) != null) {
+            Integer effective = selectedCompany != null ? selectedCompany
+                    : (companyId != null && allowedCompanies.contains(companyId) ? companyId
+                    : (allowedCompanies.isEmpty() ? companyId : allowedCompanies.get(0)));
+            companyId = effective;
+            if (companyId != null) user.put("company_id", companyId);
             List<String> companyFields = existingFields(root, ResDefs.RES_COMPANY,
                     "name", "currency_id");
             Map<String, Object> c = new LinkedHashMap<>();
@@ -339,6 +376,7 @@ public final class WebClientProtocol {
         Map<String, Object> userContext = new LinkedHashMap<>();
         userContext.put("lang", language);
         userContext.put("uid", uid);
+        if (companyId != null) userContext.put("allowed_company_ids", List.of(companyId));
         if (tz != null && !tz.isBlank()) userContext.put("tz", tz);
         out.put("user_context", userContext);
         out.put("is_system", system);
@@ -356,7 +394,8 @@ public final class WebClientProtocol {
         bundle.put("lang", language);
         bundle.put("debug", "");
         out.put("bundle_params", bundle);
-        if (internal) out.put("user_companies", userCompanies(root, companyId));
+        if (internal) out.put("user_companies",
+                userCompanies(root, uid, companyId, allowedCompanies));
         releaseFields(out);
         return out;
     }
@@ -389,15 +428,32 @@ public final class WebClientProtocol {
         return out;
     }
 
-    private static Map<String, Object> userCompanies(Env root, Integer currentCompanyId) {
+    /** Companies a uid may activate: res.users.company_ids, falling back to company_id. */
+    private static List<Integer> allowedCompanyIds(Env root, int uid) {
+        Map<String, Object> user = root.store.get(ResDefs.RES_USERS, uid);
+        List<Integer> ids = user == null ? List.of() : Values.idsOf(user.get("company_ids"));
+        if (ids.isEmpty() && user != null) ids = Values.idsOf(user.get("company_id"));
+        if (ids.isEmpty() && uid == Env.SUPERUSER_ID && root.reg.model(ResDefs.RES_COMPANY) != null) {
+            List<Integer> all = new ArrayList<>();
+            for (Map<String, Object> row : root.searchRead(ResDefs.RES_COMPANY, List.of(), List.of("id")))
+                if (row.get("id") instanceof Number n) all.add(n.intValue());
+            ids = all;
+        }
+        return List.copyOf(new LinkedHashSet<>(ids));
+    }
+
+    private static Map<String, Object> userCompanies(Env root, int uid,
+                                                     Integer currentCompanyId,
+                                                     List<Integer> allowedIds) {
         Map<String, Object> out = new LinkedHashMap<>();
         Map<String, Object> allowed = new LinkedHashMap<>();
+        Set<Integer> allowedSet = new LinkedHashSet<>(allowedIds);
         if (root.reg.model(ResDefs.RES_COMPANY) != null) {
             List<String> fields = existingFields(root, ResDefs.RES_COMPANY,
                     "name", "currency_id");
             for (Map<String, Object> row : root.searchRead(ResDefs.RES_COMPANY, List.of(), fields)) {
                 Object id = row.get("id");
-                if (id == null) continue;
+                if (!(id instanceof Number n) || !allowedSet.contains(n.intValue())) continue;
                 Map<String, Object> company = new LinkedHashMap<>();
                 company.put("id", id);
                 company.put("name", row.get("name"));

@@ -794,3 +794,9 @@ Feature: Web application module and complete webclient protocol
     When I request /web/webclient/version_info and /web/session/get_session_info
     Then both endpoints expose version 0.0.1, serie 0.0, product jodoo and edition community
     And the user menu About entry renders the same release identity from its QWeb template
+
+  Scenario: Systray company switch updates the session's allowed_company_ids without changing uid
+    Given a multi-company user with the installed web application
+    When the session switches to an allowed company through /web/session/switch_company
+    Then current_company and user_context.allowed_company_ids reflect the selected company
+    And a company outside res.users.company_ids is rejected
