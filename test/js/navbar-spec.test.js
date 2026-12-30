@@ -134,6 +134,27 @@ test("OWS NavBar mounts systray extensions and refreshes on registry UPDATE", ()
   bar.unmount();
 });
 
+test("Odoo 20 systray renders QWeb slot hosts and composes registry components", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const sdk = h.sandbox.jodooSDK;
+  assert.ok(runtime.templates["web.NavBar"], "web.NavBar QWeb template must be registered");
+  assert.ok(runtime.templates["web.MenuDropdown"], "web.MenuDropdown QWeb template must be registered");
+  class SystrayProbe extends runtime.Component {
+    static get template() { return "web.MenuDropdown"; }
+    get label() { return this.props.item.key; }
+  }
+  sdk.registry.category("systray").add("probe.qweb", {
+    Component: SystrayProbe, isDisplayed: () => true
+  }, { sequence: 25 });
+  const bar = new runtime.NavBar({}, { services: sdk.services });
+  bar.mount({ systray: h.document.getElementById("systray"), userMenu: null });
+  const slot = h.document.querySelector('#systray [data-slot="systray:probe.qweb"]');
+  assert.ok(slot, "NavBar must expose a data-slot host for the systray item");
+  assert.ok(slot.textContent.includes("probe.qweb"), "systray component must mount inside its slot");
+  bar.unmount();
+});
+
 test("About dialog renders release identity from the version info payload", () => {
   const h = createHarness({ deferApp: true });
   const runtime = h.sandbox.jodooRuntime;

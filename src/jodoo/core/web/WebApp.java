@@ -105,6 +105,11 @@ public final class WebApp {
 
     public ModuleManager modules() { return modules; }
 
+    /** Authoritative session payload for SSR hydration, matching get_session_info. */
+    public Map<String, Object> session(int uid) throws Exception {
+        return protocol.session(uid);
+    }
+
     public WebApp(RegistryManager manager, Store store, ModuleManager modules) {
         this(manager, store, modules,
                 manager.current().model(AclDefs.IR_MODEL_ACCESS) != null

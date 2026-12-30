@@ -210,7 +210,7 @@ public final class WebClientProtocol {
         out.put("server_serie", Release.SERIE);
     }
 
-    private Map<String, Object> session(int uid) throws Exception {
+    public Map<String, Object> session(int uid) throws Exception {
         Env root = root(manager, store);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("uid", uid);

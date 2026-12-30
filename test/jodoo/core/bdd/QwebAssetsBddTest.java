@@ -321,7 +321,7 @@ public class QwebAssetsBddTest {
         org.w3c.dom.NodeList nodes = qwebDoc.getElementsByTagName("t");
         for (int i = 0; i < nodes.getLength(); i++)
             if (((org.w3c.dom.Element) nodes.item(i)).hasAttribute("t-name")) named++;
-        eq("all named addon templates must be merged", named, 52);
+        eq("all named addon templates must be merged", named, 54);
         isTrue(qweb.body().contains("t-name=\"web.FormView\"")
                         && qweb.body().contains("t-name=\"web.ListView\"")
                         && qweb.body().contains("t-name=\"web.KanbanView\"")

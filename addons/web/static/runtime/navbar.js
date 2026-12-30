@@ -3,7 +3,6 @@
   const runtime = window.jodooRuntime = window.jodooRuntime || {};
   const sdk = window.jodooSDK;
   if (!sdk || !sdk.registry) throw new Error("jodooSDK registry is required for NavBar");
-  const findByAttr = runtime.findByAttr;
   const systrayRegistry = sdk.registry.category("systray");
   const userMenuRegistry = sdk.registry.category("user_menuitems");
 
@@ -74,10 +73,8 @@
       super(props, env);
       this.systrayRegistry = systrayRegistry;
       this.userMenuRegistry = userMenuRegistry;
-      this.items = Object.create(null);
       this.userMenu = null;
       this.hosts = {};
-      this._slotSignature = null;
       this._onRegistryUpdate = () => this.refresh();
       systrayRegistry.addEventListener("UPDATE", this._onRegistryUpdate);
       userMenuRegistry.addEventListener("UPDATE", this._onRegistryUpdate);
@@ -95,6 +92,9 @@
         .reverse();
     }
 
+    /** Systray registry items rendered into data-slot hosts (user menu owns #user-menu). */
+    systraySlots() { return this.systrayItems.filter((item) => item.key !== "web.user_menu"); }
+
     // Odoo's NavBar defines a dummy setter to prevent Enterprise/Website patch conflicts.
     set systrayItems(_) {}
 
@@ -107,42 +107,25 @@
       return this;
     }
 
+    /** Renders [data-slot] hosts from the QWeb template and mounts systray Components. */
     refresh() {
       if (!this.mounted) return this;
       const visible = this.systrayItems;
-      const keys = new Set(visible.map((item) => item.key));
-      for (const [key, component] of Object.entries(this.items)) {
-        if (!keys.has(key)) {
-          component.unmount();
-          delete this.items[key];
-        }
-      }
-      const slots = visible.filter((item) => item.key !== "web.user_menu");
-      const signature = slots.map((item) => item.key).join("\u0000");
-      if (this._slotSignature !== signature) {
-        for (const [key, component] of Object.entries(this.items)) {
-          component.unmount();
-          delete this.items[key];
-        }
-        if (this.el)
-          runtime.dom.replace(this.el, slots.map((item) =>
-            runtime.dom.create("div", { class: "o_systray_item", "data-systray-key": item.key })
-          ));
-        this._slotSignature = signature;
-      }
+      const slots = this.systraySlots();
+      const keys = new Set(slots.map((item) => "systray:" + item.key));
+      this.children = this.children.filter((entry) => {
+        if (keys.has(entry.slot)) return true;
+        if (entry.child.mounted) entry.child.unmount();
+        return false;
+      });
+      const mounted = new Set(this.children.map((entry) => entry.slot));
       for (const item of slots) {
-        if (this.items[item.key]) {
-          this.items[item.key].render();
-          continue;
-        }
-        if (typeof item.Component !== "function") continue;
-        const host = this.el && findByAttr(this.el, "data-systray-key", item.key);
-        if (!host) continue;
+        if (mounted.has("systray:" + item.key) || typeof item.Component !== "function") continue;
         const component = new item.Component(
           Object.assign({ env: this.env, item: item }, this.props), this.env);
-        component.mountInto(host);
-        this.items[item.key] = component;
+        this.add(component, "systray:" + item.key);
       }
+      this.renderNow();
       if (this.hosts.userMenu) {
         if (!this.userMenu) {
           const entry = visible.find((item) => item.key === "web.user_menu") || systrayItem;
@@ -158,14 +141,13 @@
       if (!this.mounted) return this;
       systrayRegistry.removeEventListener("UPDATE", this._onRegistryUpdate);
       userMenuRegistry.removeEventListener("UPDATE", this._onRegistryUpdate);
-      for (const component of Object.values(this.items)) component.unmount();
-      this.items = Object.create(null);
+      for (const entry of this.children) entry.child.unmount();
+      this.children = [];
       if (this.userMenu) {
         this.userMenu.unmount();
         this.userMenu = null;
       }
       this.el = null;
-      this._slotSignature = null;
       this.mounted = false;
       return this;
     }

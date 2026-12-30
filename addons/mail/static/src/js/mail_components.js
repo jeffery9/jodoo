@@ -1297,6 +1297,30 @@
     props: kanban ? kanban.props : undefined
   }, { force: true });
 
+  /** Odoo 20 systray messaging item: Discuss entry with unread badge. */
+  class MailSystrayMessaging extends runtime.Component {
+    static get template() { return "mail.SystrayMessaging"; }
+
+    unreadCount() {
+      const store = this.props.store || (this.props.env && this.props.env.store);
+      const count = store && typeof store.get === "function" ? store.get("unreadMessages") : 0;
+      const value = Number(count) || 0;
+      return value > 0 ? value : 0;
+    }
+
+    onAction(action) {
+      if (action !== "open-discuss") return;
+      if (typeof this.props.onOpenDiscuss === "function") this.props.onOpenDiscuss();
+    }
+  }
+
+  const systrayRegistry = sdk.registry.category("systray");
+  if (!systrayRegistry.contains("mail.messaging_menu"))
+    systrayRegistry.add("mail.messaging_menu", {
+      Component: MailSystrayMessaging,
+      isDisplayed: () => true
+    }, { sequence: 30 });
+
   if (window.jodooComponents && typeof window.jodooComponents.register === "function") {
     window.jodooComponents.register("mail.chatter", MailChatter);
     window.jodooComponents.register("mail.activity", MailActivities);
@@ -1308,4 +1332,5 @@
   runtime.MailActivities = MailActivities;
   runtime.MailDiscuss = MailDiscuss;
   runtime.MailActivityBoard = MailActivityBoard;
+  runtime.MailSystrayMessaging = MailSystrayMessaging;
 })();

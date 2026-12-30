@@ -992,3 +992,25 @@ test("chatter composer supports rich HTML messages with formatting toolbar and s
   assert.equal(root.querySelector('[data-action="chatter-body"]').innerHTML,
     "Keep <b>this</b> draft", "background reload preserves the HTML draft");
 });
+
+test("mail systray exposes the Odoo 20 Discuss entry with unread counter", () => {
+  const h = createHarness({ deferApp: true });
+  registerMock(h);
+  const runtime = h.sandbox.jodooRuntime;
+  const sdk = h.sandbox.jodooSDK;
+  assert.ok(runtime.templates["mail.SystrayMessaging"],
+    "mail.SystrayMessaging template must be registered");
+  const entry = sdk.registry.category("systray").get("mail.messaging_menu");
+  assert.equal(entry.Component, runtime.MailSystrayMessaging);
+  assert.equal(entry.isDisplayed(), true);
+  let opened = 0;
+  const host = h.document.createElement("div");
+  h.document.body.appendChild(host);
+  const comp = new entry.Component({
+    store: { get: () => 3 }, onOpenDiscuss: () => { opened++; }
+  }, {});
+  comp.mountInto(host);
+  assert.equal(host.querySelector(".o_mail_unread_counter").textContent, "3");
+  host.querySelector('[data-action="open-discuss"]').click();
+  assert.equal(opened, 1, "systray messaging item must open Discuss");
+});

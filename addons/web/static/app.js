@@ -284,7 +284,13 @@
 
   /** Odoo NavBar identity: systray registry consumption and user menu items. */
   const navbarEnv = env;
-  const navbar = new runtime.NavBar({ store: shellStore }, navbarEnv);
+  const navbar = new runtime.NavBar({
+    store: shellStore,
+    onOpenDiscuss: () => {
+      ui.setAppDrawer(false);
+      actions.doAction({ type: "ir.actions.client", tag: "mail.discuss", name: "Discuss" });
+    }
+  }, navbarEnv);
   const userMenuHost = $("user-menu") && $("user-menu").querySelector(".o_user_menu_items_host");
   navbar.mount({ systray: $("systray"), userMenu: userMenuHost });
 
@@ -440,6 +446,8 @@
       avatar.textContent = String(label).slice(0, 1).toUpperCase();
       avatar.title = label;
     }
+    const userName = $("user-name");
+    if (userName) userName.textContent = session.name || ("UID " + session.uid);
     if (document.body && document.body.classList)
       document.body.classList.toggle("o_is_superuser", !!(session.isSystem || session.isAdmin));
     startRealtimeBus(sess);

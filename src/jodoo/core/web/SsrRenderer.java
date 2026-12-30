@@ -68,7 +68,9 @@ public final class SsrRenderer {
                     && appRef.get("url") instanceof String url)
                 html = html.replace(SDK_START,
                         "<script type=\"module\" src=\"" + escape(url) + "\"></script>\n" + SDK_START);
-            payload.put("session", Map.of("uid", uid, "generation", app.manager.generation()));
+            Map<String, Object> session = app.session(uid);
+            session.put("generation", app.manager.generation());
+            payload.put("session", session);
             payload.put("apps", boot.get("apps") == null ? List.of() : boot.get("apps"));
             payload.put("menus", boot.get("menus") == null ? Map.of() : boot.get("menus"));
             payload.put("assets", boot.get("assets") == null ? List.of() : boot.get("assets"));

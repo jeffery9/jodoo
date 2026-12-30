@@ -67,7 +67,7 @@
   class MenuNav extends runtime.Component {
     static get template() { return "web.MenuNav"; }
     static get viewType() { return "chrome-nav"; }
-    static get MAX_TOP_SECTIONS() { return 10; }
+    static get MAX_TOP_SECTIONS() { return 7; }
     static get MAX_MENU_INDENT() { return 8; }
     static get CLOSE_DELAY() { return 250; }
 
@@ -77,6 +77,22 @@
       this.moreOpen = false;
       this._closeTimer = null;
       this._pointerInside = false;
+      this._onResize = () => { if (this.mounted) this.render(); };
+      if (typeof window !== "undefined" && window.addEventListener)
+        window.addEventListener("resize", this._onResize);
+    }
+
+    onWillUnmount() {
+      if (this._closeTimer !== null) clearTimeout(this._closeTimer);
+      if (typeof window !== "undefined" && window.removeEventListener)
+        window.removeEventListener("resize", this._onResize);
+    }
+
+    /** Odoo NavBar fits top sections before systray and moves the rest into More. */
+    maxTopSections() {
+      const width = (typeof window !== "undefined" && window.innerWidth)
+        || (this.el && this.el.clientWidth) || 1500;
+      return Math.max(2, Math.min(MenuNav.MAX_TOP_SECTIONS, Math.floor((width - 380) / 130)));
     }
 
     navState() {
@@ -167,8 +183,9 @@
       const state = this.navState();
       state.openIds = this.openPath();
       const visible = state.list;
-      const more = visible.length > MenuNav.MAX_TOP_SECTIONS;
-      const shown = more ? visible.slice(0, MenuNav.MAX_TOP_SECTIONS - 1) : visible;
+      const limit = this.maxTopSections();
+      const more = visible.length > limit;
+      const shown = more ? visible.slice(0, limit - 1) : visible;
       return {
         shown: shown.map((m, i) => this.menuEntry(m, state, 0, i, state.section)),
         more: more,

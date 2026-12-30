@@ -367,4 +367,5 @@
       <div t-if="state.scheduleError" class="o_mail_error" role="alert" t-esc="state.scheduleError"></div>
     </div>
   </t>
+  <t t-name="mail.SystrayMessaging"><button type="button" class="o_mail_systray_item" data-action="open-discuss" title="Discuss" aria-label="Discuss"><span class="o_mail_systray_icon" aria-hidden="true">✉</span><span t-if="unreadCount()" class="o_mail_unread_counter" t-esc="unreadCount()"></span></button></t>
 </templates>
