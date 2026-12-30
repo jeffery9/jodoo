@@ -26,7 +26,8 @@ test("WCR-ORM-001/002/004 RPCClient posts call_kw to the model/method path and b
   assert.deepEqual(result, { id: 9 });
   assert.ok(calls[0].url.endsWith("/web/dataset/call_kw/res.partner/write"), calls[0].url);
   assert.equal(calls[0].options.method, "POST");
-  assert.deepEqual(events[0], { result: { id: 9 } });
+  assert.deepEqual(events[0].result, { id: 9 });
+  assert.equal(events[0].data.url, calls[0].url);
 
   await assert.rejects(() => client.callKw("fail.model", "write", [[1], {}], {}), (error) => {
     assert.ok(error instanceof sdk.RPCError);
@@ -48,6 +49,92 @@ test("WCR-ORM-003 network failure still rejects with ConnectionLostError", async
   const client = new sdk.RPCClient({ uid: 1 });
   await assert.rejects(() => client.callKw("res.partner", "search_read", [[]], {}), (error) =>
     error instanceof sdk.ConnectionLostError && error.name === "ConnectionLostError");
+});
+
+test("WCR-ORM-001/002 rpc(url, params, settings) enforces settings, cache, abort and error mapping", async () => {
+  const sdk = loadSdk();
+  const requests = [];
+  const events = [];
+  const offReq = sdk.rpcBus.on("RPC:REQUEST", (payload) => events.push({ type: "REQUEST", payload }));
+  const offRes = sdk.rpcBus.on("RPC:RESPONSE", (payload) => events.push({ type: "RESPONSE", payload }));
+
+  let status = 200;
+  let body = { result: { id: 7 } };
+  let fetchCount = 0;
+  global.fetch = async (url, options) => {
+    fetchCount++;
+    requests.push({ url, options });
+    return { ok: status < 400, status, json: async () => body };
+  };
+
+  const data = { url: "/web/dataset/call_kw/res.partner/write", params: { model: "res.partner" } };
+  const result = await sdk.rpc(data.url, data.params, { headers: { "X-Test": "1" }, silent: true });
+  assert.deepEqual(result, { id: 7 });
+  assert.deepEqual(requests[0].options.headers, { "Content-Type": "application/json", "X-Test": "1" });
+  assert.deepEqual(events[0], { type: "REQUEST", payload: { data, settings: { headers: { "X-Test": "1" }, silent: true } } });
+  assert.equal(events[1].type, "RESPONSE");
+  assert.deepEqual(events[1].payload.data, data);
+  assert.deepEqual(events[1].payload.settings, { headers: { "X-Test": "1" }, silent: true });
+  assert.deepEqual(events[1].payload.result, { id: 7 });
+
+  // cache + xhr and unknown settings are rejected
+  await assert.rejects(() => sdk.rpc(data.url, {}, { cache: true, xhr: {} }), /cache.*xhr/i);
+  await assert.rejects(() => sdk.rpc(data.url, {}, { timeout: 5 }), /unsupported rpc setting/i);
+
+  // RAM cache honours maxAge, update=once/always, CLEAR-CACHES and router cache disable
+  sdk.rpc.setCache(new sdk.RPCCache({ storage: "ram", maxAge: 10000, update: "once" }));
+  const cachedUrl = "/web/dataset/call_kw/res.partner/read";
+  const cachedParams = { args: [[7]] };
+  await sdk.rpc(cachedUrl, cachedParams, { cache: { type: "ram" } });
+  await sdk.rpc(cachedUrl, cachedParams, { cache: { type: "ram" } });
+  assert.equal(fetchCount, 2, "a cached request must not hit fetch again");
+  await sdk.rpc(cachedUrl, cachedParams, { cache: { type: "ram", update: "always" } });
+  assert.equal(fetchCount, 3, "update=always must refresh the cache");
+  sdk.router.cache = 0;
+  await sdk.rpc(cachedUrl, cachedParams, { cache: { type: "ram" } });
+  assert.equal(fetchCount, 4, "router cache=0 must disable rpc caching");
+  sdk.router.cache = undefined;
+  sdk.rpcBus.emit("CLEAR-CACHES");
+  await sdk.rpc(cachedUrl, cachedParams, { cache: { type: "ram" } });
+  assert.equal(fetchCount, 5, "CLEAR-CACHES must invalidate the rpc cache");
+  sdk.rpc.setCache(null);
+
+  // abort rejects with ConnectionAbortedError and broadcasts the outcome
+  global.fetch = () => new Promise(() => {});
+  const pending = sdk.rpc("/web/slow", { a: 1 });
+  pending.abort();
+  await assert.rejects(() => pending, (error) =>
+    error instanceof sdk.ConnectionAbortedError && error.name === "ConnectionAbortedError");
+  assert.equal(events[events.length - 1].payload.error.name, "ConnectionAbortedError");
+
+  global.fetch = async (url, options) => {
+    requests.push({ url, options });
+    if (status === 413) return { ok: false, status: 413, json: async () => ({}) };
+    if (status === 502) return { ok: false, status: 502, json: async () => ({}) };
+    if (status === "non-json") return { ok: true, status: 200, json: async () => { throw new SyntaxError("bad json"); } };
+    return { ok: false, status: 200, json: async () => body };
+  };
+  status = 413;
+  await assert.rejects(() => sdk.rpc("/big", {}), (error) =>
+    error instanceof sdk.RequestEntityTooLargeError && error.name === "RequestEntityTooLargeError");
+  status = 502;
+  await assert.rejects(() => sdk.rpc("/bad-gateway", {}), (error) =>
+    error instanceof sdk.ConnectionLostError && error.name === "ConnectionLostError");
+  status = "non-json";
+  await assert.rejects(() => sdk.rpc("/not-json", {}), (error) =>
+    error instanceof sdk.ConnectionLostError && error.name === "ConnectionLostError");
+  status = 200;
+  body = { error: { code: 200, message: "denied", data: { name: "odoo.exceptions.AccessError", params: { model: "res.partner" } } } };
+  await assert.rejects(() => sdk.rpc("/denied", {}), (error) =>
+    error instanceof sdk.RPCError && error.model === "res.partner"
+    && error.exceptionName === "odoo.exceptions.AccessError");
+
+  global.fetch = async () => { throw new TypeError("Failed to fetch"); };
+  await assert.rejects(() => sdk.rpc("/offline", {}), (error) =>
+    error instanceof sdk.ConnectionLostError && error.name === "ConnectionLostError");
+
+  offReq();
+  offRes();
 });
 
 test("JWC-ORM-001 ORM service merges context and implements Odoo CRUD and web_* methods", async () => {

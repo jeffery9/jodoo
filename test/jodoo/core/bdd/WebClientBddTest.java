@@ -3476,6 +3476,29 @@ public class WebClientBddTest {
             isTrue(suite.contains(token), "executable suite must lock feedback semantics: " + token);
     }
 
+    @Test("Given the webclient source tree and the unified verification script; when I inspect the semantic SDK RPC module and its executable contract suite; then rpc(url, params, settings) restricts settings to cache, silent, xhr and headers and rejects cache with xhr, RPCError carries model from data.params.model while 413, 502, non-JSON and aborts map to typed connection errors, RPCCache supports RAM and IndexedDB storage with maxAge, update, CLEAR-CACHES and router cache disable, and RPC:REQUEST and RPC:RESPONSE broadcast data, settings and result or error")
+    public void clientRpcSettingsCacheAbortAndErrors() throws Exception {
+        String rpc = Files.readString(Path.of("addons/web/static/sdk/rpc.js"));
+        for (String token : List.of("ALLOWED_RPC_SETTINGS = [\"cache\", \"silent\", \"xhr\", \"headers\"]",
+                "RPC settings cache and xhr are mutually exclusive",
+                "this.model = params.model",
+                "class ConnectionAbortedError", "class RequestEntityTooLargeError",
+                "response.status === 413", "response.status === 502",
+                "class RPCCache", "storage === \"indexedDB\"", "this.maxAge",
+                "isRouterCacheDisabled", "rpcBus.on(\"CLEAR-CACHES\"",
+                "rpc.setCache = function setCache", "promise.abort = (rejectError)",
+                "emitRequest(data, clean)", "emitResponse(data, clean, { result: result })",
+                "emitResponse(data, clean, { error: error })"))
+            isTrue(rpc.contains(token), "missing RPC contract capability: " + token);
+        String suite = Files.readString(Path.of("test/js/data-contracts.test.js"));
+        isTrue(suite.contains("WCR-ORM-001/002 rpc(url, params, settings) enforces settings, cache, abort and error mapping"),
+                "executable suite must lock RPC settings, cache, abort and error mapping");
+        for (String token : List.of("ConnectionAbortedError", "RequestEntityTooLargeError",
+                "error.model === \"res.partner\"", "CLEAR-CACHES", "sdk.router.cache = 0",
+                "RPC:REQUEST", "RPC:RESPONSE"))
+            isTrue(suite.contains(token), "executable suite must lock RPC contract surface: " + token);
+    }
+
     private static String url(String raw) {
         try {
             return java.net.URLEncoder.encode(raw, java.nio.charset.StandardCharsets.UTF_8.name());

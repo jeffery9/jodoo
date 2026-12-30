@@ -773,3 +773,11 @@ Feature: Web application module and complete webclient protocol
     When I inspect the notification and dialog plugins and their overlay
     Then notifications default to warning with a 4000ms autoclose and dedupe any displayed message
     And dialogs resolve rootRef signals or functions while keeping the LIFO stack and modal-open class
+
+  Scenario: The RPC layer enforces Odoo settings, cache, abort and error mapping
+    Given the webclient source tree and the unified verification script
+    When I inspect the semantic SDK RPC module and its executable contract suite
+    Then rpc(url, params, settings) restricts settings to cache, silent, xhr and headers and rejects cache with xhr
+    And RPCError carries model from data.params.model while 413, 502, non-JSON and aborts map to typed connection errors
+    And RPCCache supports RAM and IndexedDB storage with maxAge, update, CLEAR-CACHES and router cache disable
+    And RPC:REQUEST and RPC:RESPONSE broadcast data, settings and result or error

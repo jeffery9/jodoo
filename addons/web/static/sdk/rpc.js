@@ -30,13 +30,33 @@
       this.exceptionName = data.name || null;
       this.subType = Array.isArray(data.arguments) && data.arguments.length
         ? String(data.arguments[0]) : null;
+      const params = data.params && typeof data.params === "object" ? data.params : null;
+      if (params && Object.prototype.hasOwnProperty.call(params, "model"))
+        this.model = params.model;
     }
   }
-  /** OWS WCR-ORM-003: network failure becomes ConnectionLostError. */
+  /** OWS WCR-ORM-001: network failure becomes ConnectionLostError. */
   class ConnectionLostError extends Error {
     constructor(message, url) {
       super(String(message || "Connection lost. Check your network or server."));
       this.name = "ConnectionLostError";
+      this.url = url;
+    }
+  }
+  /** OWS WCR-ORM-001: aborted RPC promise rejects with ConnectionAbortedError. */
+  class ConnectionAbortedError extends Error {
+    constructor(message, url) {
+      super(String(message || "RPC request aborted."));
+      this.name = "ConnectionAbortedError";
+      this.url = url;
+    }
+  }
+  /** OWS WCR-ORM-001: HTTP 413 becomes RequestEntityTooLargeError. */
+  class RequestEntityTooLargeError extends Error {
+    constructor(message, url) {
+      super(String(message || "Request entity too large."));
+      this.name = "RequestEntityTooLargeError";
+      this.status = 413;
       this.url = url;
     }
   }
@@ -65,10 +85,263 @@
   /** OWS WCR-ORM-002: every request outcome is broadcast on rpcBus. */
   const rpcBus = sdk.EventBus ? new sdk.EventBus() : null;
   sdk.rpcBus = rpcBus;
+  sdk.router = sdk.router || { cache: undefined };
+
+  function emitRequest(data, settings) {
+    if (rpcBus) rpcBus.emit("RPC:REQUEST", { data: data, settings: settings });
+  }
+
+  function emitResponse(data, settings, outcome) {
+    if (!rpcBus) return;
+    rpcBus.emit("RPC:RESPONSE", Object.assign({ data: data, settings: settings }, outcome));
+  }
 
   function broadcast(outcome) {
-    if (!rpcBus) return;
-    rpcBus.emit("RPC:RESPONSE", outcome);
+    emitResponse({ url: "", params: {} }, {}, outcome);
+  }
+
+  /** OWS WCR-ORM-001: RAM and IndexedDB RPC cache with maxAge and update policy. */
+  class RPCCache {
+    constructor(options) {
+      const opt = options || {};
+      this.storage = opt.storage === "indexedDB" || opt.storage === "disk" ? "indexedDB" : "ram";
+      this.maxAge = Number.isFinite(opt.maxAge) ? opt.maxAge : 5 * 60 * 1000;
+      this.update = opt.update === "always" ? "always" : "once";
+      this._ram = new Map();
+      this._dbName = opt.dbName || "webclient_rpc_cache";
+      this._storeName = opt.store || "rpc";
+      this._db = null;
+      this._opening = null;
+    }
+
+    static key(url, params) {
+      return String(url) + "|" + JSON.stringify(params || {});
+    }
+
+    async get(key) {
+      const now = Date.now();
+      if (this.storage !== "indexedDB") {
+        const entry = this._ram.get(key);
+        if (!entry) return undefined;
+        if (now - entry.timestamp >= this.maxAge) {
+          this._ram.delete(key);
+          return undefined;
+        }
+        return entry.value;
+      }
+      const db = await this._open();
+      if (!db) return undefined;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(this._storeName, "readonly");
+          const req = tx.objectStore(this._storeName).get(key);
+          req.onsuccess = () => {
+            const entry = req.result;
+            if (!entry || now - entry.timestamp >= this.maxAge) {
+              if (entry) {
+                try {
+                  const del = db.transaction(this._storeName, "readwrite")
+                    .objectStore(this._storeName).delete(key);
+                  del.onerror = () => {};
+                } catch (e) { /* ignore storage failures */ }
+              }
+              resolve(undefined);
+            } else resolve(entry.value);
+          };
+          req.onerror = () => resolve(undefined);
+        } catch (e) { resolve(undefined); }
+      });
+    }
+
+    async set(key, value) {
+      const entry = { value: value, timestamp: Date.now() };
+      if (this.storage !== "indexedDB") {
+        this._ram.set(key, entry);
+        return;
+      }
+      const db = await this._open();
+      if (!db) return;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(this._storeName, "readwrite");
+          tx.objectStore(this._storeName).put(entry, key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+          tx.onabort = () => resolve();
+        } catch (e) { resolve(); }
+      });
+    }
+
+    async clear() {
+      this._ram.clear();
+      if (this.storage !== "indexedDB") return;
+      const db = await this._open();
+      if (!db) return;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(this._storeName, "readwrite");
+          tx.objectStore(this._storeName).clear();
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch (e) { resolve(); }
+      });
+    }
+
+    _open() {
+      if (this._db) return Promise.resolve(this._db);
+      if (this._opening) return this._opening;
+      if (typeof indexedDB === "undefined" || !indexedDB) return Promise.resolve(null);
+      this._opening = new Promise((resolve) => {
+        try {
+          const req = indexedDB.open(this._dbName, 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains(this._storeName))
+              db.createObjectStore(this._storeName);
+          };
+          req.onsuccess = () => { this._db = req.result; resolve(this._db); };
+          req.onerror = () => resolve(null);
+          req.onblocked = () => resolve(null);
+        } catch (e) { resolve(null); }
+      });
+      return this._opening;
+    }
+  }
+
+  const ALLOWED_RPC_SETTINGS = ["cache", "silent", "xhr", "headers"];
+
+  function checkSettings(settings) {
+    const clean = {};
+    for (const key of Object.keys(settings || {})) {
+      if (!ALLOWED_RPC_SETTINGS.includes(key))
+        throw new Error("Unsupported RPC setting: " + key);
+      clean[key] = settings[key];
+    }
+    if (clean.cache && clean.xhr)
+      throw new Error("RPC settings cache and xhr are mutually exclusive");
+    return clean;
+  }
+
+  function isRouterCacheDisabled() {
+    const value = sdk.router && sdk.router.cache;
+    return value === 0 || value === "" || value === "false" || value === false;
+  }
+
+  /** OWS WCR-ORM-001/002: Odoo rpc(url, params, settings) contract. */
+  function rpc(url, params, settings) {
+    let clean;
+    try {
+      clean = checkSettings(settings);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    const data = { url: String(url), params: params && typeof params === "object" ? params : {} };
+    emitRequest(data, clean);
+    const cache = clean.cache && !isRouterCacheDisabled() && rpc.cache ? rpc.cache : null;
+    const cacheKey = cache ? RPCCache.key(data.url, data.params) : null;
+    const updatePolicy = (clean.cache && typeof clean.cache === "object" && clean.cache.update)
+      || (cache ? cache.update : "once");
+    let settled = false;
+    let finish;
+    const promise = new Promise((resolve, reject) => {
+      finish = (error, result) => {
+        if (settled) return;
+        settled = true;
+        if (error) {
+          emitResponse(data, clean, { error: error });
+          reject(error);
+        } else {
+          if (cache) Promise.resolve(cache.set(cacheKey, result)).catch(() => {});
+          emitResponse(data, clean, { result: result });
+          resolve(result);
+        }
+      };
+    });
+    promise.abort = (rejectError) => {
+      const error = rejectError instanceof Error ? rejectError
+        : new ConnectionAbortedError(typeof rejectError === "string" ? rejectError : undefined, data.url);
+      if (clean.xhr && typeof clean.xhr.abort === "function") {
+        try { clean.xhr.abort(); } catch (e) { /* ignore */ }
+      }
+      finish(error);
+    };
+    if (cache && updatePolicy !== "always") {
+      Promise.resolve(cache.get(cacheKey)).then((cached) => {
+        if (settled) return;
+        if (cached !== undefined) finish(null, cached);
+        else dispatch();
+      }).catch(() => { if (!settled) dispatch(); });
+    } else {
+      dispatch();
+    }
+
+    function dispatch() {
+      if (settled) return;
+      if (clean.xhr) return sendXhr();
+      let response;
+      Promise.resolve().then(() => fetch(data.url, {
+        method: "POST",
+        headers: Object.assign({ "Content-Type": "application/json" }, clean.headers || {}),
+        body: JSON.stringify(data.params)
+      })).then((res) => {
+        response = res;
+        if (response.status === 413)
+          throw new RequestEntityTooLargeError(undefined, data.url);
+        if (response.status === 502)
+          throw new ConnectionLostError(undefined, data.url);
+        return response.json();
+      }).then((payload) => {
+        if (settled) return;
+        if (!response.ok || payload && payload.error) {
+          finish(parseError(response.status, payload));
+          return;
+        }
+        finish(null, payload && payload.result !== undefined ? payload.result : payload);
+      }).catch((cause) => {
+        if (settled) return;
+        finish(cause instanceof RequestEntityTooLargeError || cause instanceof ConnectionLostError
+          ? cause : (cause instanceof RPCError ? cause : networkError(cause, data.url)));
+      });
+    }
+
+    function sendXhr() {
+      const xhr = clean.xhr;
+      try {
+        xhr.open("POST", data.url, true);
+        xhr.setRequestHeader("Content-Type", "application/json");
+        for (const key of Object.keys(clean.headers || {}))
+          xhr.setRequestHeader(key, clean.headers[key]);
+        xhr.onload = () => {
+          if (settled) return;
+          if (xhr.status === 413)
+            return finish(new RequestEntityTooLargeError(undefined, data.url));
+          if (xhr.status === 502)
+            return finish(new ConnectionLostError(undefined, data.url));
+          let payload;
+          try { payload = JSON.parse(xhr.responseText); }
+          catch (cause) { return finish(new ConnectionLostError(undefined, data.url)); }
+          if (xhr.status < 200 || xhr.status >= 300 || payload && payload.error)
+            return finish(parseError(xhr.status, payload));
+          return finish(null, payload && payload.result !== undefined ? payload.result : payload);
+        };
+        xhr.onerror = () => finish(networkError(null, data.url));
+        xhr.onabort = () => {};
+        xhr.send(JSON.stringify(data.params));
+      } catch (cause) {
+        finish(networkError(cause, data.url));
+      }
+    }
+    return promise;
+  }
+  rpc.cache = new RPCCache();
+  rpc.setCache = function setCache(cache) {
+    rpc.cache = cache || null;
+    return rpc.cache;
+  };
+  if (rpcBus) {
+    rpcBus.on("CLEAR-CACHES", () => {
+      if (rpc.cache) Promise.resolve(rpc.cache.clear()).catch(() => {});
+    });
   }
 
   class RPCClient {
@@ -106,22 +379,24 @@
           body: JSON.stringify(Object.assign({}, params || {}, { uid: this.uid }))
         };
       }
+      const data = { url: url, params: params || {} };
+      emitRequest(data, {});
       let response;
       try {
         response = await fetch(url, options);
       } catch (cause) {
         const error = networkError(cause, url);
-        broadcast({ error: error });
+        emitResponse(data, {}, { error: error });
         throw error;
       }
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || payload.error) {
         const error = parseError(response.status, payload);
-        broadcast({ error: error });
+        emitResponse(data, {}, { error: error });
         throw error;
       }
       const result = payload.result !== undefined ? payload.result : payload;
-      broadcast({ result: result });
+      emitResponse(data, {}, { result: result });
       return result;
     }
 
@@ -210,9 +485,13 @@
   }
 
   sdk.RPCClient = RPCClient;
+  sdk.rpc = rpc;
+  sdk.RPCCache = RPCCache;
   sdk.RPCError = RPCError;
   sdk.JodooError = JodooError;
   sdk.JodooAccessError = JodooAccessError;
   sdk.JodooValidationError = JodooValidationError;
   sdk.ConnectionLostError = ConnectionLostError;
+  sdk.ConnectionAbortedError = ConnectionAbortedError;
+  sdk.RequestEntityTooLargeError = RequestEntityTooLargeError;
 })();
