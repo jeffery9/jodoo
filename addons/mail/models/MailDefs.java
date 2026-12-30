@@ -102,6 +102,7 @@ public final class MailDefs {
         return ModelDef.define("mail", MESSAGE)
                 .recName("subject")
                 .field(FieldDef.of("subject", FieldType.CHAR).build())
+                .field(FieldDef.of("date", FieldType.DATETIME).build())
                 .field(FieldDef.of("message_id", FieldType.CHAR).build())
                 .field(FieldDef.of("body", FieldType.TEXT).build())
                 .field(FieldDef.of("message_type", FieldType.SELECTION)

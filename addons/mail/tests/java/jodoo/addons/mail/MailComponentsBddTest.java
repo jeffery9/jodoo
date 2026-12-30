@@ -392,4 +392,41 @@ public class MailComponentsBddTest {
         WebApp.Response after = callKw(MailDefs.CHANNEL, "message_is_follower", List.of(List.of(ch)));
         eq(Json.object(after.body()).get("result"), false);
     }
+
+    @Test("Given the installed mail addon and a posted message with an author and date; when the chatter renders its message timeline; then every chatter message shows the sender, the formatted date and time, and its message type")
+    public void chatterMessageMetadata() throws Exception {
+        install();
+        String source = Files.readString(Path.of("addons/mail/static/src/js/mail_components.js"));
+        for (String token : List.of("formatDateTime(raw)", "dateLabel:", "author:",
+                "subtypeLabel:", "typeLabel:"))
+            isTrue(source.contains(token), "missing chatter message metadata: " + token);
+        String templates = Files.readString(Path.of("addons/mail/static/src/xml/mail_views.xml"));
+        for (String token : List.of("message.author", "message.dateLabel",
+                "message.subtypeLabel", "message.typeLabel", "o_mail_chatter_date"))
+            isTrue(templates.contains(token), "missing chatter message template token: " + token);
+        String css = Files.readString(Path.of("addons/mail/static/src/css/mail_components.css"));
+        isTrue(css.contains(".o_mail_chatter_date") && css.contains(".o_mail_chatter_author"),
+                "missing chatter author and date styles");
+        String suite = Files.readString(Path.of("addons/mail/tests/js/mail_components.test.js"));
+        isTrue(suite.contains("chatter messages show sender, date and time and message type"),
+                "executable suite must lock chatter message metadata");
+
+        int partner = installed.create(ResDefs.RES_PARTNER, Map.of("name", "Sender Alice"));
+        installed.write(ResDefs.RES_USERS, List.of(1), Map.of("partner_id", partner));
+        WebApp.Response created = callKw(MailDefs.CHANNEL, "create",
+                List.of(Map.of("name", "Metadata channel")));
+        eq(created.status(), 200);
+        int ch = intOf(Json.object(created.body()).get("result"));
+        WebApp.Response posted = callKw(MailDefs.CHANNEL, "message_post",
+                List.of(List.of(ch), "Hello from Alice", "mail.mt_comment", "Subject"));
+        eq("message_post status", posted.status(), 200);
+        int mid = intOf(((List<?>) Json.object(posted.body()).get("result")).get(0));
+        eq(installed.read(MailDefs.MESSAGE, mid, "author_id"), partner);
+        Object date = installed.read(MailDefs.MESSAGE, mid, "date");
+        notNull(date, "message_post must record a date and time");
+        isTrue(String.valueOf(date).matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*"),
+                "message date must be an ISO datetime: " + date);
+        eq(installed.read(MailDefs.MESSAGE, mid, "subtype"), "mail.mt_comment");
+        eq(installed.read(MailDefs.MESSAGE, mid, "message_type"), "comment");
+    }
 }

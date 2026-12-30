@@ -250,9 +250,10 @@
   <t t-name="mail.ChatterMessage">
     <article t-att-class="'o_mail_chatter_message o_mail_chatter_' + message.kind">
       <header class="o_mail_chatter_message_head">
+        <span class="o_mail_chatter_author" t-esc="message.author"></span>
+        <time t-if="message.dateLabel" class="o_mail_chatter_date" t-att-datetime="message.date" t-esc="message.dateLabel"></time>
         <span class="o_mail_chatter_subtype" t-esc="message.subtypeLabel"></span>
         <span class="o_mail_chatter_type" t-esc="message.typeLabel"></span>
-        <span t-if="message.author" class="o_mail_chatter_author" t-esc="message.author"></span>
       </header>
       <strong t-if="message.subject" class="o_mail_chatter_subject" t-esc="message.subject"></strong>
       <div t-if="message.bodyHtml" class="o_mail_chatter_body" t-out="message.bodyHtml"></div>

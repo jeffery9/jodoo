@@ -38,3 +38,8 @@ Feature: Mail chatter, activity and discuss components
     Then notes use the mail.mt_note subtype while discussions use mail.mt_comment
     And message_is_follower reflects the current partner and message_subscribe defaults to it
     And the chatter composer offers Log note and Send message with subtype badges and a Follow toggle
+
+  Scenario: Chatter messages display sender, date and time and message type
+    Given the installed mail addon and a posted message with an author and date
+    When the chatter renders its message timeline
+    Then every chatter message shows the sender, the formatted date and time, and its message type

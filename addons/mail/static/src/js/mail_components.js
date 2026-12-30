@@ -16,7 +16,7 @@
   const MT_COMMENT = "mail.mt_comment";
 
   const MESSAGE_FIELDS = ["subject", "body", "message_type", "subtype", "model", "res_id",
-    "author_id", "tracked_field", "old_value", "new_value", "message_id"];
+    "author_id", "tracked_field", "old_value", "new_value", "message_id", "date"];
   const ACTIVITY_FIELDS = ["res_model", "res_id", "activity_type_id", "summary", "note",
     "date_deadline", "user_id", "state"];
   const CHANNEL_FIELDS = ["name", "description", "channel_type", "active"];
@@ -325,6 +325,18 @@
       if (hasNote) return "Notes";
       if (hasComment) return "Discussions";
       return raw;
+    }
+
+    /** Formats a message datetime as YYYY-MM-DD HH:MM without shifting stored UTC. */
+    formatDateTime(raw) {
+      const text = raw != null ? String(raw).trim() : "";
+      if (!text) return "";
+      const match = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::\d{2})?/.exec(text);
+      if (match) return match[1] + " " + match[2];
+      const parsed = new Date(text);
+      if (!Number.isNaN(parsed.getTime()))
+        return parsed.toISOString().slice(0, 16).replace("T", " ");
+      return "";
     }
   }
 
@@ -680,13 +692,15 @@
         const trackedField = message && message.tracked_field != null
           && message.tracked_field !== "" ? String(message.tracked_field) : "";
         const subtypeLabel = kind === "notification" ? "Tracked change"
-          : (kind === "email" ? "Email"
-            : this.subtypeLabel(subtype) || "Message");
+          : (this.subtypeLabel(subtype) || "Message");
         return {
           kind: kind,
           subtypeLabel: subtypeLabel,
           typeLabel: this.formatValue(MESSAGE, "message_type", type) || type,
-          author: this.formatValue(MESSAGE, "author_id", message && message.author_id) || "",
+          author: this.formatValue(MESSAGE, "author_id", message && message.author_id)
+            || "System",
+          date: message && message.date != null ? String(message.date) : "",
+          dateLabel: this.formatDateTime(message && message.date),
           subject: message && message.subject != null && message.subject !== ""
             ? String(message.subject) : "",
           bodyHtml: bodyHtml ? runtime.markSafe(bodyHtml) : null,

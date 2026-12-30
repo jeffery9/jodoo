@@ -4,6 +4,7 @@ import jodoo.core.expr.Values;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.Query;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -86,6 +87,7 @@ public final class MailService {
         List<Integer> out = new ArrayList<>();
         for (int id : ids) {
             Map<String, Object> vals = MailDefs.messageValues(model, id, body, subtype, subject, messageType);
+            vals.put("date", Instant.now().toString());
             if (trackedField != null) {
                 vals.put("tracked_field", trackedField);
                 vals.put("old_value", oldValue);

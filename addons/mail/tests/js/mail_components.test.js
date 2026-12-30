@@ -41,6 +41,7 @@ const FIELDS = {
     message_type: { type: "selection", string: "Type",
       selection: [["comment", "Comment"], ["notification", "Notification"],
         ["email", "Email"]] },
+    date: { type: "datetime", string: "Date" },
     tracked_field: { type: "char", string: "Tracked field" },
     old_value: { type: "char", string: "Old value" },
     new_value: { type: "char", string: "New value" },
@@ -783,4 +784,50 @@ test("mail thread chatter Odoo alignment offers Log note and Send message, subty
   const unfollowCall = calls.filter((call) => call[2] === "message_unsubscribe").pop();
   assert.deepEqual(unfollowCall.slice(0, 4),
     ["callKw", "doc.ticket", "message_unsubscribe", [[7], [5]]]);
+});
+
+test("chatter messages show sender, date and time and message type", async () => {
+  const h = createHarness({ deferApp: true });
+  const registered = registerMock(h);
+  const calls = [];
+  const dataset = datasetFor(calls, (model) => {
+    if (model === "mail.message") return { records: [
+      { id: 11, subject: "", body: "Vendor confirmed", message_type: "comment",
+        subtype: "mail.mt_note", author_id: 5, date: "2026-12-30T09:15:42Z" },
+      { id: 12, subject: "Printer down", body: "Replacement ordered",
+        message_type: "email", subtype: "mail.mt_comment", author_id: 9,
+        date: "2026-12-29T16:05:11Z" },
+      { id: 13, subject: "", body: "state: open -> done",
+        message_type: "notification", subtype: "mail.mt_comment", author_id: null,
+        date: "bad-date" }
+    ] };
+    return { records: [] };
+  });
+  const jodoo = {
+    dataset: dataset,
+    names: namesFor({ "res.partner": { 5: "Alice", 9: "Bob Support" } }),
+    notify: () => {},
+    openForm: () => {}
+  };
+  registered["mail.chatter"].mount(h.byId("content"),
+    { name: "Chatter", params: { model: "doc.ticket", res_id: 7 } }, jodoo);
+  await tick(40);
+  const root = h.byId("content");
+  const headers = Array.from(root.querySelectorAll(".o_mail_chatter_message_head"));
+  assert.equal(headers.length, 3);
+  assert.equal(headers[0].querySelector(".o_mail_chatter_author").textContent, "Alice");
+  assert.equal(headers[0].querySelector(".o_mail_chatter_date").textContent, "2026-12-30 09:15");
+  assert.equal(headers[0].querySelector(".o_mail_chatter_date").getAttribute("datetime"),
+    "2026-12-30T09:15:42Z");
+  assert.equal(headers[0].querySelector(".o_mail_chatter_subtype").textContent, "Note");
+  assert.equal(headers[0].querySelector(".o_mail_chatter_type").textContent, "Comment");
+  assert.equal(headers[1].querySelector(".o_mail_chatter_author").textContent, "Bob Support");
+  assert.equal(headers[1].querySelector(".o_mail_chatter_date").textContent, "2026-12-29 16:05");
+  assert.equal(headers[1].querySelector(".o_mail_chatter_subtype").textContent, "Message");
+  assert.equal(headers[1].querySelector(".o_mail_chatter_type").textContent, "Email");
+  assert.equal(headers[2].querySelector(".o_mail_chatter_author").textContent, "System");
+  assert.equal(headers[2].querySelector(".o_mail_chatter_date"), null,
+    "invalid dates are omitted rather than rendered as garbage");
+  assert.equal(headers[2].querySelector(".o_mail_chatter_subtype").textContent, "Tracked change");
+  assert.equal(headers[2].querySelector(".o_mail_chatter_type").textContent, "Notification");
 });
