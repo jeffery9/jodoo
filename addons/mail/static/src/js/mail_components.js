@@ -283,6 +283,34 @@
         jobs.push(Promise.resolve().then(() => names.load(comodel, ids)).catch(() => null));
       return Promise.all(jobs);
     }
+
+    /** Odoo activity deadline urgency: overdue, today, tomorrow or calendar date. */
+    deadlineInfo(raw) {
+      const date = raw != null ? String(raw).trim() : "";
+      if (!date) return { label: "", cls: "" };
+      const now = new Date();
+      const today = now.toISOString().slice(0, 10);
+      const next = new Date(now.getTime() + 86400000).toISOString().slice(0, 10);
+      if (date < today) return { label: "Overdue", cls: "o_activity_overdue" };
+      if (date === today) return { label: "Today", cls: "o_activity_today" };
+      if (date === next) return { label: "Tomorrow", cls: "o_activity_future" };
+      return { label: date, cls: "o_activity_future" };
+    }
+
+    activityTypeFor(id, meta) {
+      const wanted = positiveId(id);
+      const types = this.state.types || (meta && meta.types) || [];
+      for (const type of types)
+        if (positiveId(type && type.id) === wanted) return type;
+      return null;
+    }
+
+    defaultDeadlineFor(type) {
+      const days = type && type.days_to_deadline != null
+        ? Number(type.days_to_deadline) : 1;
+      if (!Number.isFinite(days)) return "";
+      return new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+    }
   }
 
   /**
@@ -320,7 +348,9 @@
         scheduling: false,
         scheduleError: "",
         posting: false,
-        composerError: ""
+        composerError: "",
+        feedbackId: 0,
+        feedbackText: ""
       };
     }
 
@@ -493,15 +523,18 @@
         });
     }
 
-    completeActivity(activityId, method) {
+    completeActivity(activityId, method, note) {
       const id = positiveId(activityId);
       if (!id) return Promise.resolve(null);
       const dataset = this.dataset;
       if (!dataset || typeof dataset.callKw !== "function") return Promise.resolve(null);
+      const args = method === "action_feedback" ? [[id], String(note || "")] : [[id]];
       return Promise.resolve()
-        .then(() => dataset.callKw(ACTIVITY, method, [[id]]))
+        .then(() => dataset.callKw(ACTIVITY, method, args))
         .then(() => {
-          this.notify(method === "action_done" ? "Activity done" : "Activity cancelled", "ok");
+          this.notify(method === "action_feedback" ? "Activity feedback recorded"
+            : (method === "action_done" ? "Activity done" : "Activity cancelled"), "ok");
+          this.setState({ feedbackId: 0, feedbackText: "" });
           return this.load();
         })
         .catch((error) => {
@@ -519,8 +552,9 @@
         return input ? String(input.value == null ? "" : input.value).trim() : "";
       };
       const typeId = positiveId(read("activity_type_id"));
-      const summary = read("summary");
-      const deadline = read("date_deadline");
+      const type = this.activityTypeFor(typeId);
+      const summary = read("summary") || (type && type.summary ? String(type.summary) : "");
+      const deadline = read("date_deadline") || (type ? this.defaultDeadlineFor(type) : "");
       const userId = positiveId(read("user_id"));
       const fail = (message) => {
         this.setState({ scheduleError: message });
@@ -618,16 +652,21 @@
     activityCards() {
       return (this.state.activities || []).map((activity) => {
         const id = positiveId(activity && activity.id);
+        const type = this.activityTypeFor(activity && activity.activity_type_id);
         const typeLabel = this.formatValue(ACTIVITY, "activity_type_id",
           activity && activity.activity_type_id);
         const summary = activity && activity.summary != null ? String(activity.summary) : "";
-        const deadline = activity && activity.date_deadline != null
-          ? String(activity.date_deadline) : "";
+        const due = this.deadlineInfo(activity && activity.date_deadline);
+        const planned = String(activity && activity.state || "planned") === "planned";
         return {
           id: String(id),
+          icon: String((type && type.icon) || ""),
           typeLabel: typeLabel || "Activity",
           summary: summary || "(no summary)",
-          deadline: deadline
+          deadline: due.label,
+          deadlineClass: due.cls,
+          planned: planned,
+          feedbackOpen: Boolean(planned && positiveId(this.state.feedbackId) === id)
         };
       });
     }
@@ -638,7 +677,8 @@
         if (!id) return null;
         const name = type && type.name != null && type.name !== ""
           ? String(type.name) : "#" + id;
-        return { id: String(id), name: name };
+        return { id: String(id), name: name,
+          icon: String((type && type.icon) || "") };
       }).filter(Boolean);
     }
 
@@ -673,6 +713,23 @@
         this.completeActivity(target.dataset.id, "action_done");
       } else if (action === "activity-cancel") {
         this.completeActivity(target.dataset.id, "action_cancel");
+      } else if (action === "activity-feedback") {
+        this.setState({ feedbackId: positiveId(target.dataset.id), feedbackText: "" });
+      } else if (action === "activity-feedback-submit") {
+        const field = this.el && this.el.querySelector('[data-action="feedback-note"]');
+        this.completeActivity(target.dataset.id, "action_feedback",
+          field ? field.value : "");
+      } else if (action === "activity-feedback-cancel") {
+        this.setState({ feedbackId: 0, feedbackText: "" });
+      } else if (action === "schedule-type-change") {
+        const type = this.activityTypeFor(target.value);
+        if (!type || !this.el) return;
+        const summary = this.el.querySelector('[name="summary"]');
+        const deadline = this.el.querySelector('[name="date_deadline"]');
+        if (summary && !String(summary.value || "").trim() && type.summary)
+          summary.value = String(type.summary);
+        if (deadline && !String(deadline.value || "").trim())
+          deadline.value = this.defaultDeadlineFor(type);
       }
     }
   }
@@ -697,7 +754,8 @@
         stateFilter: "planned",
         showSchedule: false,
         scheduling: false,
-        formError: ""
+        formError: "",
+        feedbackId: 0
       };
     }
 
@@ -752,15 +810,18 @@
         });
     }
 
-    completeActivity(activityId, method) {
+    completeActivity(activityId, method, note) {
       const id = positiveId(activityId);
       if (!id) return Promise.resolve(null);
       const dataset = this.dataset;
       if (!dataset || typeof dataset.callKw !== "function") return Promise.resolve(null);
+      const args = method === "action_feedback" ? [[id], String(note || "")] : [[id]];
       return Promise.resolve()
-        .then(() => dataset.callKw(ACTIVITY, method, [[id]]))
+        .then(() => dataset.callKw(ACTIVITY, method, args))
         .then(() => {
-          this.notify(method === "action_done" ? "Activity done" : "Activity cancelled", "ok");
+          this.notify(method === "action_feedback" ? "Activity feedback recorded"
+            : (method === "action_done" ? "Activity done" : "Activity cancelled"), "ok");
+          this.setState({ feedbackId: 0 });
           return this.load();
         })
         .catch((error) => {
@@ -778,8 +839,9 @@
       const model = safeModelName(read("target_model"));
       const resId = positiveId(read("target_id"));
       const typeId = positiveId(read("activity_type_id"));
-      const summary = read("summary");
-      const deadline = read("date_deadline");
+      const type = this.activityTypeFor(typeId);
+      const summary = read("summary") || (type && type.summary ? String(type.summary) : "");
+      const deadline = read("date_deadline") || (type ? this.defaultDeadlineFor(type) : "");
       const userId = positiveId(read("user_id"));
       const fail = (message) => {
         this.setState({ formError: message });
@@ -829,7 +891,8 @@
         if (!id) continue;
         const name = type && type.name != null && type.name !== ""
           ? String(type.name) : "#" + id;
-        out.push({ id: String(id), name: name });
+        out.push({ id: String(id), name: name,
+          icon: String((type && type.icon) || "") });
       }
       return out;
     }
@@ -853,8 +916,8 @@
           activity && activity.activity_type_id);
         const summary = activity && activity.summary != null && activity.summary !== ""
           ? String(activity.summary) : "(no summary)";
-        const deadline = activity && activity.date_deadline != null
-          ? String(activity.date_deadline) : "";
+        const type = this.activityTypeFor(activity && activity.activity_type_id);
+        const due = this.deadlineInfo(activity && activity.date_deadline);
         const user = this.formatValue(ACTIVITY, "user_id", activity && activity.user_id);
         const resModel = safeModelName(activity && activity.res_model);
         const resId = positiveId(activity && activity.res_id);
@@ -862,14 +925,17 @@
           id: String(id),
           state: state,
           stateLabel: stateLabel,
+          icon: String((type && type.icon) || ""),
           typeLabel: typeLabel || "Activity",
           summary: summary,
-          deadline: deadline,
+          deadline: due.label,
+          deadlineClass: due.cls,
           user: user,
           recordModel: resModel && resId ? resModel : "",
           recordId: resModel && resId ? String(resId) : "",
           recordLabel: resModel && resId ? resModel + " #" + resId : "",
-          planned: state === "planned"
+          planned: state === "planned",
+          feedbackOpen: Boolean(state === "planned" && positiveId(this.state.feedbackId) === id)
         };
       });
     }
@@ -890,6 +956,22 @@
         this.completeActivity(target.dataset.id, "action_done");
       } else if (action === "activity-cancel") {
         this.completeActivity(target.dataset.id, "action_cancel");
+      } else if (action === "activity-feedback") {
+        this.setState({ feedbackId: positiveId(target.dataset.id) });
+      } else if (action === "activity-feedback-submit") {
+        const field = this.el && this.el.querySelector('[data-action="feedback-note"]');
+        this.completeActivity(target.dataset.id, "action_feedback", field ? field.value : "");
+      } else if (action === "activity-feedback-cancel") {
+        this.setState({ feedbackId: 0 });
+      } else if (action === "schedule-type-change") {
+        const type = this.activityTypeFor(target.value);
+        if (!type || !this.el) return;
+        const summary = this.el.querySelector('[name="summary"]');
+        const deadline = this.el.querySelector('[name="date_deadline"]');
+        if (summary && !String(summary.value || "").trim() && type.summary)
+          summary.value = String(type.summary);
+        if (deadline && !String(deadline.value || "").trim())
+          deadline.value = this.defaultDeadlineFor(type);
       } else if (action === "open-record") {
         const model = safeModelName(target.dataset.model);
         const resId = positiveId(target.dataset.resId);

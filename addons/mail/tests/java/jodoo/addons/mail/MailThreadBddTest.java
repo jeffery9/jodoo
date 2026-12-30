@@ -195,7 +195,7 @@ public class MailThreadBddTest {
     @Test("Given the mail addon; when ModuleManager installs and uninstalls it; then the generation-scoped tracked-diff hook is wired and withdrawn")
     public void mailAddonInstallWiresTrackHook() throws Exception {
         isTrue(AddonPackage.discover().contains("mail"));
-        eq(AddonPackage.codeMethods("mail").size(), 7);
+        eq(AddonPackage.codeMethods("mail").size(), 8);
 
         RegistryManager mgr = RegistryPresets.withResModels(List.of());
         Store store = new MemoryStore();
@@ -256,11 +256,35 @@ public class MailThreadBddTest {
         eq(env.read(MailDefs.ACTIVITY, aid, "state"), "cancelled");
     }
 
+    @Test("Given an activity type with an icon; when action_feedback records a note; then the activity is done and the feedback is posted on the target thread")
+    public void activityFeedbackAndTypeIcon() throws Exception {
+        Fixtures.Runtime r = runtime();
+        Env env = r.env();
+        int partner = env.create(ResDefs.RES_PARTNER, Map.of("name", "Feedback owner"));
+        int uid = user(env, "feedback", partner);
+        Env caller = new Env(r.reg(), r.store(), uid);
+        int type = env.create(MailDefs.ACTIVITY_TYPE, Map.of(
+                "name", "Call", "icon", "phone", "days_to_deadline", 1));
+        eq(env.read(MailDefs.ACTIVITY_TYPE, type, "icon"), "phone");
+        int ticket = env.create(TICKET, Map.of("name", "Callback"));
+        Object scheduled = caller.invoke(TICKET, List.of(ticket),
+                "activity_schedule", type, "Call customer", null, uid);
+        int aid = ((Number) ((List<?>) scheduled).get(0)).intValue();
+        caller.invoke(MailDefs.ACTIVITY, List.of(aid), "action_feedback", "Customer asked for Monday");
+        eq(env.read(MailDefs.ACTIVITY, aid, "state"), "done");
+        List<Map<String, Object>> messages = env.searchRead(MailDefs.MESSAGE,
+                Query.of().domain(List.of(List.of("model", "=", TICKET),
+                        List.of("res_id", "=", ticket))), List.of("body", "subtype"));
+        eq(messages.size(), 1);
+        eq(messages.get(0).get("body"), "Customer asked for Monday");
+        eq(messages.get(0).get("subtype"), "mail.mt_comment");
+    }
+
     @Test("Given the mail addon package; when ModuleManager installs it; then mail.thread, chatter models, methods and ACL declarations are live")
     public void mailAddonInstallsThroughModuleManager() throws Exception {
         isTrue(AddonPackage.discover().contains("mail"));
         eq(AddonPackage.codeModels("mail").size(), MailDefs.defs().size());
-        eq(AddonPackage.codeMethods("mail").size(), 7);
+        eq(AddonPackage.codeMethods("mail").size(), 8);
         eq(AddonPackage.accessCsv("mail").size(), 7);
 
         RegistryManager mgr = RegistryPresets.withResModels(List.of());

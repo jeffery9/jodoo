@@ -24,3 +24,10 @@ Feature: Mail chatter, activity and discuss components
     Then the form embeds the mail.chatter component instead of legacy chatter markup
     And the embedded chatter renders sanitized messages, followers and planned activities
     And scheduling calls activity_schedule for that record and closes the schedule form
+
+  Scenario: Mail activities follow Odoo deadline urgency, type defaults and Mark Done feedback
+    Given the installed mail addon and its client assets
+    When I mark a scheduled activity done with feedback through action_feedback
+    Then the activity state is done and the feedback note is posted on the target thread
+    And activity cards show overdue, today and future deadline badges with type icons
+    And selecting an activity type defaults the summary and deadline while Mark Done opens a feedback note

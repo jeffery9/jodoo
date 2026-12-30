@@ -22,6 +22,8 @@ import jodoo.core.test.Test;
 import jodoo.core.web.WebApp;
 import jodoo.core.web.WebBackend;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -284,5 +286,47 @@ public class MailComponentsBddTest {
                 List.of(List.of(aid)));
         eq("activity action_done status", done.status(), 200);
         eq(installed.read(MailDefs.ACTIVITY, aid, "state"), "done");
+    }
+
+    @Test("Given the installed mail addon and its client assets; when I mark an activity done with feedback and inspect the client source; then the activity is done, its feedback is posted on the thread and Odoo deadline urgency, type icons and feedback dialogs are implemented")
+    public void activityOdooAlignment() throws Exception {
+        install();
+        String source = Files.readString(Path.of("addons/mail/static/src/js/mail_components.js"));
+        for (String token : List.of("deadlineInfo(raw)", "o_activity_overdue",
+                "o_activity_today", "o_activity_future", "activityTypeFor(id, meta)",
+                "action_feedback", "schedule-type-change", "defaultDeadlineFor(type)"))
+            isTrue(source.contains(token), "missing activity alignment capability: " + token);
+        String templates = Files.readString(Path.of("addons/mail/static/src/xml/mail_views.xml"));
+        for (String token : List.of("data-action=\"activity-feedback\"",
+                "data-action=\"activity-feedback-submit\"", "data-action=\"schedule-type-change\"",
+                "card.deadlineClass"))
+            isTrue(templates.contains(token), "missing activity alignment template: " + token);
+        String css = Files.readString(Path.of("addons/mail/static/src/css/mail_components.css"));
+        isTrue(css.contains(".o_activity_overdue") && css.contains(".o_activity_today")
+                && css.contains(".o_activity_future"), "missing deadline urgency styles");
+        String suite = Files.readString(Path.of("addons/mail/tests/js/mail_components.test.js"));
+        isTrue(suite.contains("mail activity Odoo alignment shows deadline urgency"),
+                "executable suite must lock activity alignment");
+
+        WebApp.Response created = callKw(MailDefs.CHANNEL, "create",
+                List.of(Map.of("name", "Feedback channel")));
+        eq(created.status(), 200);
+        int ch = intOf(Json.object(created.body()).get("result"));
+        int type = installed.create(MailDefs.ACTIVITY_TYPE,
+                Map.of("name", "Call", "icon", "phone", "days_to_deadline", 1));
+        eq(installed.read(MailDefs.ACTIVITY_TYPE, type, "icon"), "phone");
+        WebApp.Response scheduled = callKw(MailDefs.CHANNEL, "activity_schedule",
+                List.of(List.of(ch), type, "Follow up"));
+        eq(scheduled.status(), 200);
+        int aid = intOf(((List<?>) Json.object(scheduled.body()).get("result")).get(0));
+        WebApp.Response feedback = callKw(MailDefs.ACTIVITY, "action_feedback",
+                List.of(List.of(aid), "Discussed with customer"));
+        eq("action_feedback status", feedback.status(), 200);
+        eq(installed.read(MailDefs.ACTIVITY, aid, "state"), "done");
+        List<Map<String, Object>> messages = installed.searchRead(MailDefs.MESSAGE,
+                Query.of().domain(List.of(List.of("model", "=", MailDefs.CHANNEL),
+                        List.of("res_id", "=", ch))), List.of("body", "subtype"));
+        eq(messages.size(), 1);
+        eq(messages.get(0).get("body"), "Discussed with customer");
     }
 }

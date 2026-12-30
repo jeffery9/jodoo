@@ -34,13 +34,14 @@
       <div class="o_mail_schedule_grid">
         <label>Target model<input name="target_model" type="text" value="mail.channel"/></label>
         <label>Record ID<input name="target_id" type="number" min="1"/></label>
-        <label>Activity type<select name="activity_type_id">
+        <label>Activity type<select name="activity_type_id" data-action="schedule-type-change">
           <t t-foreach="scheduleTypes()" t-as="type">
-            <option t-att-value="type.id" t-esc="type.name"></option>
+            <option t-att-value="type.id" t-esc="(type.icon + ' ' if type.icon else '') + type.name"></option>
           </t>
           <t t-if="scheduleTypes().length == 0"><option value="">No types</option></t>
         </select></label>
         <label>Summary<input name="summary" type="text"/></label>
+        <label>Note<textarea name="note" rows="2"></textarea></label>
         <label>Deadline<input name="date_deadline" type="date"/></label>
         <label>User ID<input name="user_id" type="number" min="1"/></label>
       </div>
@@ -68,19 +69,27 @@
     <article t-att-class="'o_mail_activity_card o_mail_activity_' + card.state">
       <div class="o_mail_activity_card_head">
         <span class="o_mail_activity_state" t-esc="card.stateLabel"></span>
-        <span class="o_mail_activity_type" t-esc="card.typeLabel"></span>
+        <span class="o_mail_activity_type" t-esc="(card.icon + ' ' if card.icon else '') + card.typeLabel"></span>
       </div>
       <strong class="o_mail_activity_summary" t-esc="card.summary"></strong>
       <div class="o_mail_activity_meta">
-        <span t-if="card.deadline" t-esc="card.deadline"></span>
+        <span t-if="card.deadline" t-att-class="'o_activity_deadline ' + card.deadlineClass" t-esc="card.deadline"></span>
         <span t-if="card.user" t-esc="card.user"></span>
       </div>
       <div class="o_mail_activity_card_actions">
         <button t-if="card.recordModel" type="button" data-action="open-record" t-att-data-model="card.recordModel" t-att-data-res-id="card.recordId" t-esc="card.recordLabel"></button>
         <t t-if="card.planned">
           <button type="button" class="btn-primary" data-action="activity-done" t-att-data-id="card.id">Done</button>
+          <button type="button" data-action="activity-feedback" t-att-data-id="card.id">Mark Done</button>
           <button type="button" data-action="activity-cancel" t-att-data-id="card.id">Cancel</button>
         </t>
+      </div>
+      <div t-if="card.feedbackOpen" class="o_mail_activity_feedback">
+        <textarea data-action="feedback-note" rows="2" placeholder="Feedback note..."></textarea>
+        <div class="o_mail_composer_actions">
+          <button type="button" class="btn-primary" data-action="activity-feedback-submit" t-att-data-id="card.id">Submit feedback</button>
+          <button type="button" data-action="activity-feedback-cancel">Cancel</button>
+        </div>
       </div>
     </article>
   </t>
@@ -294,12 +303,20 @@
       <ul t-if="activityCards().length" class="o_mail_chatter_activity_list">
         <t t-foreach="activityCards()" t-as="activity">
           <li class="o_mail_chatter_activity">
-            <span class="o_mail_chatter_activity_type" t-esc="activity.typeLabel"></span>
+            <span class="o_mail_chatter_activity_type" t-esc="(activity.icon + ' ' if activity.icon else '') + activity.typeLabel"></span>
             <span class="o_mail_chatter_activity_summary" t-esc="activity.summary"></span>
-            <span t-if="activity.deadline" class="o_mail_chatter_activity_deadline" t-esc="activity.deadline"></span>
+            <span t-if="activity.deadline" t-att-class="'o_mail_chatter_activity_deadline o_activity_deadline ' + activity.deadlineClass" t-esc="activity.deadline"></span>
             <div class="o_mail_chatter_activity_actions">
-              <button type="button" data-action="activity-done" t-att-data-id="activity.id">Done</button>
-              <button type="button" data-action="activity-cancel" t-att-data-id="activity.id">Cancel</button>
+              <button t-if="activity.planned" type="button" data-action="activity-feedback" t-att-data-id="activity.id">Mark Done</button>
+              <button t-if="activity.planned" type="button" data-action="activity-done" t-att-data-id="activity.id">Done</button>
+              <button t-if="activity.planned" type="button" data-action="activity-cancel" t-att-data-id="activity.id">Cancel</button>
+            </div>
+            <div t-if="activity.feedbackOpen" class="o_mail_activity_feedback">
+              <textarea data-action="feedback-note" rows="2" placeholder="Feedback note..."></textarea>
+              <div class="o_mail_composer_actions">
+                <button type="button" class="btn-primary" data-action="activity-feedback-submit" t-att-data-id="activity.id">Submit feedback</button>
+                <button type="button" data-action="activity-feedback-cancel">Cancel</button>
+              </div>
             </div>
           </li>
         </t>
@@ -313,13 +330,14 @@
     <div class="o_mail_chatter_schedule">
       <h4>Schedule an activity</h4>
       <div class="o_mail_schedule_grid">
-        <label>Activity type<select name="activity_type_id">
+        <label>Activity type<select name="activity_type_id" data-action="schedule-type-change">
           <t t-foreach="scheduleOptions()" t-as="option">
-            <option t-att-value="option.id" t-esc="option.name"></option>
+            <option t-att-value="option.id" t-esc="(option.icon + ' ' if option.icon else '') + option.name"></option>
           </t>
           <t t-if="scheduleOptions().length == 0"><option value="">No types</option></t>
         </select></label>
         <label>Summary<input name="summary" type="text"/></label>
+        <label>Note<textarea name="note" rows="2"></textarea></label>
         <label>Deadline<input name="date_deadline" type="date"/></label>
         <label>User ID<input name="user_id" type="number" min="1" t-att-value="currentUserId() or None"/></label>
       </div>

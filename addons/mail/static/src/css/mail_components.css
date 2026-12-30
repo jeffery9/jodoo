@@ -85,3 +85,9 @@
 .o_mail_chatter_schedule{margin-top:10px;padding-top:10px;border-top:1px solid var(--border)}
 .o_mail_chatter_schedule h4{margin:0 0 8px;font-size:12px;color:var(--ink)}
 @media (max-width: 760px){.o_mail_chatter_layout,.o_mail_discuss_layout{grid-template-columns:1fr}}
+.o_activity_deadline{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;border:1px solid var(--border);font-size:11px;font-weight:700}
+.o_activity_overdue{background:var(--error-bg);border-color:var(--error);color:var(--error)}
+.o_activity_today{background:var(--warn-bg);border-color:var(--warn);color:var(--warn)}
+.o_activity_future{background:var(--surface-alt);color:var(--muted)}
+.o_mail_activity_feedback{display:flex;flex-direction:column;gap:6px;width:100%;margin-top:6px;padding-top:8px;border-top:1px solid var(--border)}
+.o_mail_activity_feedback textarea,.o_mail_schedule_grid textarea{padding:6px 9px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--ink);font-size:12px}

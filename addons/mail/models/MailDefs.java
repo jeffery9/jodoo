@@ -146,6 +146,7 @@ public final class MailDefs {
                 .recName("name")
                 .field(FieldDef.of("name", FieldType.CHAR).required(true).build())
                 .field(FieldDef.of("summary", FieldType.CHAR).build())
+                .field(FieldDef.of("icon", FieldType.CHAR).defaultValue("").build())
                 .field(FieldDef.of("days_to_deadline", FieldType.INTEGER).defaultValue(1).build())
                 .build();
     }
@@ -171,6 +172,22 @@ public final class MailDefs {
                 .method("action_cancel", (c, a) -> {
                     for (int id : c.ids)
                         Env.of(c.env).write(ACTIVITY, List.of(id), Map.of("state", "cancelled"));
+                    return true;
+                })
+                .method("action_feedback", (c, a) -> {
+                    Env env = Env.of(c.env);
+                    String note = a != null && a.length > 0 && a[0] != null
+                            ? String.valueOf(a[0]) : "";
+                    for (int id : c.ids) {
+                        env.write(ACTIVITY, List.of(id), Map.of("state", "done"));
+                        if (!note.isBlank()) {
+                            Object resModel = env.read(ACTIVITY, id, "res_model");
+                            Object resId = env.read(ACTIVITY, id, "res_id");
+                            if (resModel != null && resId instanceof Number n)
+                                MailService.post(env, String.valueOf(resModel),
+                                        List.of(n.intValue()), note, "mail.mt_comment", "");
+                        }
+                    }
                     return true;
                 })
                 .build();

@@ -650,3 +650,70 @@ test("mail discuss lists channels, loads selected channel messages, posts and cr
       [{ name: "random", description: "Casual chat", channel_type: "chat" }]]);
   assert.ok(notifications.some((entry) => entry[0] === "Channel created"));
 });
+
+test("mail activity Odoo alignment shows deadline urgency, type icon, Mark Done feedback and type defaults", async () => {
+  const h = createHarness({ deferApp: true });
+  const registered = registerMock(h);
+  const calls = [];
+  const notifications = [];
+  const today = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const dataset = datasetFor(calls, (model) => {
+    if (model === "mail.activity") return { records: [
+      { id: 21, res_model: "mail.channel", res_id: 3, activity_type_id: 6,
+        summary: "Call overdue", date_deadline: yesterday, user_id: 1, state: "planned" },
+      { id: 22, res_model: "mail.channel", res_id: 3, activity_type_id: 6,
+        summary: "Call today", date_deadline: today, user_id: 1, state: "planned" },
+      { id: 23, res_model: "mail.channel", res_id: 3, activity_type_id: 6,
+        summary: "Call tomorrow", date_deadline: tomorrow, user_id: 1, state: "planned" }
+    ] };
+    if (model === "mail.activity.type") return { records: [
+      { id: 6, name: "Phone Call", summary: "Call", icon: "phone", days_to_deadline: 2 }
+    ] };
+    return { records: [] };
+  });
+  const jodoo = {
+    dataset: dataset,
+    names: namesFor({ "mail.activity.type": { 6: "Phone Call" },
+      "res.users": { 1: "Admin" } }),
+    notify: (message, level) => notifications.push([message, level]),
+    openForm: () => {}
+  };
+  registered["mail.activity"].mount(h.byId("content"), { name: "Activities" }, jodoo);
+  await tick(40);
+  const root = h.byId("content");
+  const deadlines = Array.from(root.querySelectorAll(".o_activity_deadline"));
+  assert.deepEqual(deadlines.map((el) => el.textContent), ["Overdue", "Today", "Tomorrow"]);
+  assert.deepEqual(deadlines.map((el) => el.className), [
+    "o_activity_deadline o_activity_overdue",
+    "o_activity_deadline o_activity_today",
+    "o_activity_deadline o_activity_future"
+  ]);
+  assert.ok(root.querySelector(".o_mail_activity_type").textContent.includes("phone"),
+    "activity type icon must be displayed");
+
+  root.querySelector('[data-action="activity-feedback"][data-id="21"]').click();
+  const feedback = root.querySelector('[data-action="feedback-note"]');
+  assert.ok(feedback, "Mark Done must open a feedback note form");
+  feedback.value = "Left a voicemail";
+  root.querySelector('[data-action="activity-feedback-submit"][data-id="21"]').click();
+  await tick(30);
+  const feedbackCall = calls.filter((call) => call[2] === "action_feedback").pop();
+  assert.deepEqual(feedbackCall.slice(0, 4),
+    ["callKw", "mail.activity", "action_feedback", [[21], "Left a voicemail"]]);
+  assert.ok(notifications.some((entry) => entry[0] === "Activity feedback recorded"));
+
+  root.querySelector('[data-action="toggle-schedule"]').click();
+  const form = root.querySelector(".o_mail_activity_schedule");
+  form.querySelector('[name="target_model"]').value = "mail.channel";
+  form.querySelector('[name="target_id"]').value = "3";
+  const select = form.querySelector('[name="activity_type_id"]');
+  select.value = "6";
+  select.dispatch("change");
+  assert.equal(form.querySelector('[name="summary"]').value, "Call",
+    "choosing an activity type defaults the summary");
+  assert.equal(form.querySelector('[name="date_deadline"]').value,
+    new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10),
+    "choosing an activity type defaults the deadline from days_to_deadline");
+});
