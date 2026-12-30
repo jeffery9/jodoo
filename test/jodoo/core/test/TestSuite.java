@@ -38,6 +38,7 @@ public final class TestSuite {
             jodoo.core.bdd.MultiCompanyBddTest.class,
             jodoo.core.bdd.IrSequenceBddTest.class,
             jodoo.core.bdd.HttpAuthenticationBddTest.class,
+            jodoo.core.bdd.HttpControllerBddTest.class,
             jodoo.core.bdd.RealtimeBusBddTest.class,
             jodoo.core.bdd.FlexFieldBddTest.class,
             jodoo.core.bdd.I18nBddTest.class,

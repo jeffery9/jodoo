@@ -574,7 +574,11 @@ public final class AddonPackage {
     /** Returns Java-defined HTTP controller routes contributed by one addon package. */
     public static List<AddonController> codeControllers(String addon) {
         List<AddonController> out = new ArrayList<>();
-        for (AddonCode impl : code(addon)) out.addAll(impl.controllers());
+        for (AddonCode impl : code(addon)) {
+            out.addAll(impl.controllers());
+            for (Class<? extends jodoo.core.http.Controller> cls : impl.controllerClasses())
+                out.addAll(jodoo.core.http.ControllerRegistry.from(cls, addon));
+        }
         return out;
     }
 

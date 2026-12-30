@@ -53,7 +53,22 @@ import java.util.concurrent.TimeUnit;
 public final class RpcServer {
     /** Transport-independent HTTP reply produced by the JSON-RPC, admin, health and web handlers. */
     public record Reply(int status, String json, String contentType, byte[] raw,
-                        Map<String, String> headers) {
+                        Map<String, String> headers, java.util.List<String> setCookies) {
+        public Reply(int status, String json, String contentType, byte[] raw,
+                     Map<String, String> headers) {
+            this(status, json, contentType, raw, headers, java.util.List.of());
+        }
+
+        public Reply(int status, String json, String contentType, byte[] raw,
+                     Map<String, String> headers, java.util.List<String> setCookies) {
+            this.status = status;
+            this.json = json;
+            this.contentType = contentType;
+            this.raw = raw;
+            this.headers = headers == null ? Map.of() : Map.copyOf(headers);
+            this.setCookies = setCookies == null ? java.util.List.of() : java.util.List.copyOf(setCookies);
+        }
+
         public Reply(int status, String json, String contentType, byte[] raw) {
             this(status, json, contentType, raw, Map.of());
         }
@@ -171,6 +186,7 @@ public final class RpcServer {
             throw new IllegalArgumentException("SessionStore is required for authMode user");
         this.sessions = sessions;
         this.authMode = authMode;
+        jodoo.core.http.request.configureSessionHost(sessions, this::authenticateUid);
         return this;
     }
 
@@ -301,8 +317,8 @@ public final class RpcServer {
             AddonRouter.Result result = addonRouter.dispatch(method, path, query, body,
                     effective, cookieUid(cookie), remoteAddress);
             if (result != null)
-                return new Reply(result.status(), result.body(), result.contentType(), null,
-                        result.headers());
+                return new Reply(result.status(), result.body(), result.contentType(),
+                        result.raw(), result.headers(), result.setCookies());
         }
         boolean tokenLink = publicContentToken(path, query);
         Integer uid = null;
@@ -436,13 +452,10 @@ public final class RpcServer {
                 || "/web/session/get_session_info".equals(path);
     }
 
-    private Reply authenticate(String body) {
+    /** Verifies credentials against res.users; returns a positive uid or 0 on denial. */
+    private int authenticateUid(String db, String login, String password) {
+        if (login == null || password == null) return 0;
         try {
-            Map<String, Object> params = asMap(Json.object(body == null ? "{}" : body).get("params"));
-            String login = str(params.get("login"));
-            String password = str(params.get("password"));
-            if (login == null || password == null)
-                return new Reply(401, Json.stringify(Map.of("error", "invalid login or password")));
             Env root = Env.bootstrap(manager.current(), store);
             int found = 0;
             if (root.store.ids("res.users") != null) {
@@ -457,8 +470,25 @@ public final class RpcServer {
                 }
             }
             Object encoded = found == 0 ? null : root.read("res.users", found, "password");
-            if (found == 0 || !PasswordHasher.verify(password, encoded == null ? null : String.valueOf(encoded)))
+            if (found == 0 || !PasswordHasher.verify(password,
+                    encoded == null ? null : String.valueOf(encoded))) return 0;
+            return found;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private Reply authenticate(String body) {
+        try {
+            Map<String, Object> params = asMap(Json.object(body == null ? "{}" : body).get("params"));
+            String login = str(params.get("login"));
+            String password = str(params.get("password"));
+            if (login == null || password == null)
                 return new Reply(401, Json.stringify(Map.of("error", "invalid login or password")));
+            int found = authenticateUid(null, login, password);
+            if (found == 0)
+                return new Reply(401, Json.stringify(Map.of("error", "invalid login or password")));
+            Env root = Env.bootstrap(manager.current(), store);
             Map<String, Object> ctx = new LinkedHashMap<>();
             ctx.put("uid", found);
             Object company = root.read("res.users", found, "company_id");
@@ -516,8 +546,8 @@ public final class RpcServer {
                 headers == null ? Map.of() : headers, cookieUid(cookie));
         if (result == null)
             return new Reply(404, Json.stringify(Map.of("error", "unknown route")));
-        return new Reply(result.status(), result.body(), result.contentType(), null,
-                result.headers());
+        return new Reply(result.status(), result.body(), result.contentType(),
+                result.raw(), result.headers(), result.setCookies());
     }
 
     public Reply handleHealth() {
@@ -721,7 +751,8 @@ public final class RpcServer {
     }
 
     private static void respond(HttpExchange ex, Reply reply) throws IOException {
-        respond(ex, reply.status(), reply.json(), reply.contentType(), reply.headers());
+        respond(ex, reply.status(), reply.json(), reply.contentType(), reply.headers(),
+                reply.setCookies(), reply.raw());
     }
 
     private static void respond(HttpExchange ex, int code, String json) throws IOException {
@@ -735,10 +766,18 @@ public final class RpcServer {
 
     private static void respond(HttpExchange ex, int code, String json, String contentType,
                                 Map<String, String> headers) throws IOException {
-        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        respond(ex, code, json, contentType, headers, java.util.List.of(), null);
+    }
+
+    private static void respond(HttpExchange ex, int code, String json, String contentType,
+                                Map<String, String> headers, java.util.List<String> setCookies,
+                                byte[] raw) throws IOException {
+        byte[] bytes = raw != null ? raw : json.getBytes(StandardCharsets.UTF_8);
         ex.getResponseHeaders().set("Content-Type", contentType);
         for (Map.Entry<String, String> e : headers.entrySet())
             ex.getResponseHeaders().set(e.getKey(), e.getValue());
+        for (String cookie : setCookies)
+            ex.getResponseHeaders().add("Set-Cookie", cookie);
         ex.sendResponseHeaders(code, bytes.length);
         try (OutputStream os = ex.getResponseBody()) { os.write(bytes); }
     }

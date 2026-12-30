@@ -1,0 +1,167 @@
+package jodoo.core.bdd;
+
+import jodoo.core.http.Controller;
+import jodoo.core.http.ControllerRegistry;
+import jodoo.core.http.Response;
+import jodoo.core.http.RegistryPresets;
+import jodoo.core.http.request;
+import jodoo.core.http.route;
+import jodoo.core.meta.RegistryManager;
+import jodoo.core.module.AddonController;
+import jodoo.core.module.AddonRouter;
+import jodoo.core.module.ModuleManager;
+import jodoo.core.store.MemoryStore;
+import jodoo.core.store.Store;
+import jodoo.core.test.Before;
+import jodoo.core.test.Test;
+import jodoo.core.worker.WorkerDefs;
+
+import java.util.List;
+import java.util.Map;
+
+import static jodoo.core.test.Assert.*;
+
+/** Gherkin BDD scenarios from features/http_controller.feature. */
+public class HttpControllerBddTest {
+    private RegistryManager mgr;
+    private Store store;
+
+    @Before
+    public void setup() {
+        mgr = RegistryPresets.withResModels(WorkerDefs.defs());
+        store = new MemoryStore();
+        new ModuleManager(mgr, store);
+        request.clear();
+    }
+
+    /** Odoo-style controller used by the scenarios. */
+    public static final class DemoController extends Controller {
+        @route(value = "/demo/greet/<int:id>", auth = "none", type = "http", methods = {"GET", "POST"})
+        public Response greet() {
+            return request().make_response(
+                    "id=" + request().params().get("id") + ";method=" + request().httprequest().method(),
+                    List.<String[]>of(new String[]{"X-Demo", "ok"}), 201, "text/plain; charset=utf-8")
+                    .set_cookie("demo", "1", Map.of("httponly", true, "samesite", "Lax"))
+                    .delete_cookie("old");
+        }
+
+        @route(value = "/demo/context", auth = "none", type = "http", csrf = false)
+        public Response context() {
+            String token = request().csrf_token();
+            String cookie = request().httprequest().cookies().getOrDefault("sid", "none");
+            return request().make_response("token=" + token + ";cookie=" + cookie
+                    + ";param=" + request().params().get("name"));
+        }
+
+        @route(value = "/demo/raw", auth = "none", type = "http")
+        public Response raw() {
+            return request().make_response(request().httprequest().get_data() + "|"
+                    + request().httprequest().remote_addr() + "|"
+                    + request().httprequest().param("id"));
+        }
+
+        @route(value = "/demo/json", auth = "none", type = "json")
+        public Response jsonReply() {
+            return request().make_json_response(Map.of("ok", true), 202);
+        }
+
+        @route(value = "/demo/redirect", auth = "none", type = "http")
+        public Response redirectReply() {
+            return request().redirect("/demo/greet/1", 302);
+        }
+    }
+
+    /** Invalid controller used to verify bounded compile-time rejection. */
+    public static final class InvalidController extends Controller {
+        @route(value = "/bad/website", auth = "none", website = true)
+        public Response badWebsite() { return new Response("bad"); }
+
+        @route(value = "/bad/auth", auth = "superuser")
+        public Response badAuth() { return new Response("bad"); }
+    }
+
+    private static AddonRouter.Result call(AddonController c, String method, String path,
+                                           Map<String, String> query, Map<String, Object> body,
+                                           Map<String, String> headers, String rawBody) throws Exception {
+        return (AddonRouter.Result) c.handler.handle(null, new AddonController.Request(
+                "demo", c.route, method, c.match(path), query, body, 0, headers, 0,
+                rawBody, path, "127.0.0.1"));
+    }
+
+    @Test("Given an addon Controller with a @route method returning a Response; when the route is dispatched through AddonRouter; then the response carries the requested status, headers, body and Set-Cookie values")
+    public void responseWithHeadersAndCookies() throws Exception {
+        List<AddonController> routes = ControllerRegistry.from(DemoController.class, "demo");
+        eq(5, routes.size());
+        AddonController greet = routes.stream().filter(c -> c.route.equals("/demo/greet/<int:id>"))
+                .findFirst().orElse(null);
+        notNull(greet);
+        isTrue(greet.csrf);
+        isTrue(greet.allows("GET"));
+        isTrue(greet.allows("POST"));
+        AddonRouter.Result r = call(greet, "GET", "/demo/greet/42", Map.of(), Map.of(), Map.of(), null);
+        eq(201, r.status());
+        eq("text/plain; charset=utf-8", r.contentType());
+        eq("id=42;method=GET", r.body());
+        eq("ok", r.headers().get("X-Demo"));
+        eq(2, r.setCookies().size());
+        isTrue(r.setCookies().get(0).contains("demo=1"));
+        isTrue(r.setCookies().get(0).contains("HttpOnly"));
+        isTrue(r.setCookies().get(1).contains("Max-Age=0"));
+    }
+
+    @Test("Given an addon Controller with a @route method reading request accessors; when the route is dispatched with path, query and body parameters; then request.params merges those parameters and request.httprequest exposes method and cookies; and request current is cleared after dispatch")
+    public void requestFacadeAndThreadCleanup() throws Exception {
+        AddonController ctx = ControllerRegistry.from(DemoController.class, "demo").stream()
+                .filter(c -> c.route.equals("/demo/context")).findFirst().orElse(null);
+        notNull(ctx);
+        isFalse(ctx.csrf);
+        AddonRouter.Result r = call(ctx, "POST", "/demo/context", Map.of("name", "alice"),
+                Map.of("name", "bob"), Map.of("Cookie", "sid=abc123"), null);
+        eq("token=;cookie=abc123;param=bob", r.body());
+        throwsOf(IllegalStateException.class, request::current);
+        AddonController raw = ControllerRegistry.from(DemoController.class, "demo").stream()
+                .filter(c -> c.route.equals("/demo/raw")).findFirst().orElse(null);
+        AddonRouter.Result rr = call(raw, "POST", "/demo/raw", Map.of(), Map.of(),
+                Map.of(), "payload");
+        eq("payload|127.0.0.1|null", rr.body());
+    }
+
+    @Test("Given an addon Controller with @route methods returning JSON and redirect responses; when each route is dispatched; then the JSON reply has application/json content type and the redirect reply has a Location header")
+    public void jsonAndRedirectResponses() throws Exception {
+        List<AddonController> routes = ControllerRegistry.from(DemoController.class, "demo");
+        AddonController json = routes.stream().filter(c -> c.route.equals("/demo/json"))
+                .findFirst().orElse(null);
+        AddonController redirect = routes.stream().filter(c -> c.route.equals("/demo/redirect"))
+                .findFirst().orElse(null);
+        notNull(json);
+        notNull(redirect);
+        AddonRouter.Result jr = call(json, "GET", "/demo/json", Map.of(), Map.of(), Map.of(), null);
+        eq(202, jr.status());
+        eq("application/json; charset=utf-8", jr.contentType());
+        isTrue(jr.body().contains("\"ok\":true"));
+        AddonRouter.Result rr = call(redirect, "GET", "/demo/redirect", Map.of(), Map.of(),
+                Map.of(), null);
+        eq(302, rr.status());
+        eq("/demo/greet/1", rr.headers().get("Location"));
+    }
+
+    @Test("Given a controller declaration using Odoo keys csrf, website and static; when the declaration is parsed; then the known keys are accepted and unknown or reserved keys fail with a bounded error")
+    public void declarativeOdooKeyParity() {
+        AddonController c = AddonController.fromMap("demo", Map.of(
+                "route", "/demo/ping", "methods", List.of("GET"),
+                "auth", "none", "type", "json", "csrf", false,
+                "website", false, "static", false, "result", "pong"));
+        eq("/demo/ping", c.route);
+        isFalse(c.csrf);
+        throwsOf(IllegalArgumentException.class, () -> AddonController.fromMap("demo",
+                Map.of("route", "/demo/x", "unknown_key", 1)));
+        throwsOf(IllegalArgumentException.class, () -> AddonController.fromMap("demo",
+                Map.of("route", "/demo/x", "website", true)));
+    }
+
+    @Test("Given a Controller subclass declaring an invalid route or reserved website flag; when the routes are compiled; then a bounded IllegalArgumentException is raised without registering a route")
+    public void invalidRouteDeclarationFailsClosed() {
+        throwsOf(IllegalArgumentException.class,
+                () -> ControllerRegistry.from(InvalidController.class, "demo"));
+    }
+}

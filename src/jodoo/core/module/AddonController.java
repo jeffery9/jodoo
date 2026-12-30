@@ -67,6 +67,9 @@ public final class AddonController {
     public final Object result;
     public final String contentType;
     public final Handler handler;
+    public final boolean csrf;
+    public final boolean website;
+    public final boolean staticRoute;
     private final Pattern pattern;
     private final List<String> names;
     private final List<Boolean> integers;
@@ -91,6 +94,17 @@ public final class AddonController {
                            String type, String model, String method, Object ids,
                            List<Object> args, Object result, String contentType,
                            Handler handler) {
+        this(addon, route, methods, auth, type, model, method, ids, args, result,
+                contentType, handler, true, false, false);
+    }
+
+    /** Full constructor including Odoo-compatible {@code csrf}, {@code website} and {@code static} flags. */
+    public AddonController(String addon, String route, List<String> methods, String auth,
+                           String type, String model, String method, Object ids,
+                           List<Object> args, Object result, String contentType,
+                           Handler handler, boolean csrf, boolean website, boolean staticRoute) {
+        if (website || staticRoute)
+            throw new IllegalArgumentException("website and static controller flags are reserved: " + route);
         if (addon == null || !ModuleManifest.NAME.matcher(addon).matches())
             throw new IllegalArgumentException("invalid controller addon: " + addon);
         if (route == null || !route.startsWith("/") || route.contains(".."))
@@ -118,6 +132,9 @@ public final class AddonController {
         this.result = result;
         this.contentType = contentType;
         this.handler = handler;
+        this.csrf = csrf;
+        this.website = website;
+        this.staticRoute = staticRoute;
         StringBuilder regex = new StringBuilder("^");
         List<String> captureNames = new ArrayList<>();
         List<Boolean> captureIntegers = new ArrayList<>();
@@ -142,14 +159,25 @@ public final class AddonController {
     /** Parses one route declaration from a controllers JSON file. */
     @SuppressWarnings("unchecked")
     public static AddonController fromMap(String addon, Map<String, Object> spec) {
+        if (spec == null) throw new IllegalArgumentException("controller declaration is required");
+        java.util.Set<String> allowed = java.util.Set.of("route", "methods", "auth", "type",
+                "model", "method", "ids", "args", "result", "content_type",
+                "csrf", "website", "static");
+        for (Object key : spec.keySet())
+            if (key == null || !allowed.contains(String.valueOf(key)))
+                throw new IllegalArgumentException("unknown controller key: " + key);
         List<String> methods = new ArrayList<>();
         if (spec.get("methods") instanceof List<?> list)
             for (Object o : list) methods.add(String.valueOf(o).toUpperCase());
         List<Object> args = new ArrayList<>();
         if (spec.get("args") instanceof List<?> list) args.addAll(list);
+        boolean csrf = !Boolean.FALSE.equals(spec.get("csrf"));
+        boolean website = Boolean.TRUE.equals(spec.get("website"));
+        boolean staticRoute = Boolean.TRUE.equals(spec.get("static"));
         return new AddonController(addon, str(spec.get("route")), methods, str(spec.get("auth")),
                 str(spec.get("type")), str(spec.get("model")), str(spec.get("method")),
-                spec.get("ids"), args, spec.get("result"), str(spec.get("content_type")));
+                spec.get("ids"), args, spec.get("result"), str(spec.get("content_type")),
+                null, csrf, website, staticRoute);
     }
 
     /** Returns extracted path parameters when the route matches, or null otherwise. */

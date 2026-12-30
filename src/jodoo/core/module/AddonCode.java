@@ -59,6 +59,9 @@ public interface AddonCode extends ModuleHook {
     /** Java-defined HTTP controller routes, in declaration order. */
     default List<AddonController> controllers() { return List.of(); }
 
+    /** Odoo-named {@code @route} controller classes compiled through {@code ControllerRegistry}. */
+    default List<Class<? extends jodoo.core.http.Controller>> controllerClasses() { return List.of(); }
+
     /** Compiled Java handlers for {@code ir.actions.server} rows, in declaration order. */
     default List<ServerActionSpec> serverActions() { return List.of(); }
 

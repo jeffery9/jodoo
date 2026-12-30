@@ -26,13 +26,19 @@ import java.util.Map;
  */
 public final class AddonRouter {
     public record Result(int status, String contentType, String body,
-                         Map<String, String> headers) {
+                         Map<String, String> headers, byte[] raw,
+                         java.util.List<String> setCookies) {
         public Result(int status, String contentType, String body) {
             this(status, contentType, body, Map.of());
+        }
+        public Result(int status, String contentType, String body,
+                      Map<String, String> headers) {
+            this(status, contentType, body, headers, null, java.util.List.of());
         }
 
         public Result {
             headers = headers == null ? Map.of() : Map.copyOf(headers);
+            setCookies = setCookies == null ? java.util.List.of() : java.util.List.copyOf(setCookies);
         }
     }
 
