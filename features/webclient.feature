@@ -800,3 +800,9 @@ Feature: Web application module and complete webclient protocol
     When the session switches to an allowed company through /web/session/switch_company
     Then current_company and user_context.allowed_company_ids reflect the selected company
     And a company outside res.users.company_ids is rejected
+
+  Scenario: Home hides the grid app switcher and offers the Applications top-level menu
+    Given an installed web application
+    When I request GET /web/apps and the catalog view for ir.module.module
+    Then Applications is a top-level menu opening the addon catalog with Activate and Deactivate buttons
+    And the home hides the grid app switcher while concrete apps show it

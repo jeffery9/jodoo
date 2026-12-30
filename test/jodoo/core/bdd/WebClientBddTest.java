@@ -236,19 +236,77 @@ public class WebClientBddTest {
         isTrue(js.body().contains("/web/bootstrap"));
     }
 
-    @Test("Given an installed web application; when I request GET /web/apps; then the top-level menu is listed as an application")
+    @Test("Given an installed web application; when I request GET /web/apps; then the top-level menus include Web and the Applications catalog")
     public void listApplications() {
         installWeb();
         WebApp.Response r = call("GET", "/web/apps");
         eq(r.status(), 200);
         isTrue(r.contentType().startsWith("application/json"));
         List<?> apps = (List<?>) json(r).get("apps");
-        eq(apps.size(), 1);
+        eq(apps.size(), 2);
         Map<?, ?> entry = (Map<?, ?>) apps.get(0);
-        eq(entry.get("name"), "Web");
-        eq(entry.get("xmlid"), WebBackend.XMLID_MENU);
+        eq(entry.get("name"), "Applications");
+        eq(entry.get("xmlid"), "web.menu_applications");
         eq(String.valueOf(entry.get("id")), String.valueOf(entry.get("menuId")));
-        notNull(entry.get("menuId"));
+        isTrue(entry.get("actionModel") != null && entry.get("actionId") != null,
+                "Applications top-level menu must open the addon catalog action");
+        Map<?, ?> web = (Map<?, ?>) apps.get(1);
+        eq(web.get("name"), "Web");
+        eq(web.get("xmlid"), WebBackend.XMLID_MENU);
+    }
+
+    @Test("Given the Applications catalog view and a registered addon; when I invoke its immediate install and uninstall buttons; then the addon is enabled and disabled and non-system users are denied")
+    @SuppressWarnings("unchecked")
+    public void applicationsCatalogEnablesAndDisablesAddons() throws Exception {
+        AddonPackage.registerAll(modules);
+        WebApp.Response view = get("/web/dataset/load_views",
+                "model=ir.module.module&views=list&uid=1");
+        eq(view.status(), 200);
+        String arch = String.valueOf(((Map<?, ?>) ((Map<?, ?>) json(view).get("views"))
+                .get("list")).get("arch"));
+        isTrue(arch.contains("name=\"button_immediate_install\"")
+                && arch.contains("name=\"button_immediate_uninstall\""),
+                "Applications catalog list must expose Activate and Deactivate buttons");
+        int moduleId = 0;
+        Map<String, Object> catalog = json(get("/web/dataset/search_read",
+                "model=ir.module.module&fields=id,name,state&uid=1"));
+        List<Map<String, Object>> records = (List<Map<String, Object>>) catalog.get("records");
+        for (Map<String, Object> row : records) {
+            if ("project".equals(row.get("name"))) {
+                moduleId = ((Number) row.get("id")).intValue();
+                eq(row.get("state"), "uninstalled");
+                break;
+            }
+        }
+        isTrue(moduleId > 0, "registered addon must appear in the ir.module.module catalog");
+
+        String installBody = "{\"model\":\"ir.module.module\",\"method\":\"button_immediate_install\","
+                + "\"args\":[[" + moduleId + "]],\"uid\":1}";
+        WebApp.Response installed = post("/web/dataset/call_button/ir.module.module/button_immediate_install",
+                installBody);
+        eq(installed.status(), 200);
+        eq(modules.info("project").state(), ModuleState.INSTALLED);
+        Map<String, Object> refreshed = json(get("/web/dataset/search_read",
+                "model=ir.module.module&fields=id,name,state&uid=1"));
+        Map<?, ?> projectRow = ((List<Map<String, Object>>) refreshed.get("records")).stream()
+                .filter((r) -> "project".equals(r.get("name"))).findFirst().orElseThrow();
+        eq(projectRow.get("state"), "installed");
+
+        BddSupport.resUser(root, "catalog.super", "Catalog Super", company, List.of());
+        int uid = BddSupport.resUser(root, "catalog.reader", "Catalog Reader", company, List.of());
+        isTrue(uid > Env.SUPERUSER_ID, "non-system user must not be uid 1");
+        WebApp.Response denied = post("/web/dataset/call_button/ir.module.module/button_immediate_uninstall",
+                "{\"model\":\"ir.module.module\",\"method\":\"button_immediate_uninstall\","
+                        + "\"args\":[[" + moduleId + "]],\"uid\":" + uid + "}");
+        isTrue(denied.status() == 403, "non-system user must be denied: " + denied.status() + " " + denied.body());
+        eq(modules.info("project").state(), ModuleState.INSTALLED);
+
+        WebApp.Response uninstalled = post("/web/dataset/call_button/ir.module.module/button_immediate_uninstall",
+                "{\"model\":\"ir.module.module\",\"method\":\"button_immediate_uninstall\","
+                        + "\"args\":[[" + moduleId + "]],\"uid\":1}");
+        eq(uninstalled.status(), 200);
+        isTrue(modules.info("project").state() != ModuleState.INSTALLED,
+                "addon must be disabled after immediate uninstall");
     }
 
     @Test("Given an installed web application; when I request GET /web/bootstrap for uid 1; then menus and applications are returned")

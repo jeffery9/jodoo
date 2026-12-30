@@ -145,6 +145,12 @@
           return result;
         }
         this.notify(name + " executed", "ok");
+        if (this.model === "ir.module.module" && /^button_immediate_/.test(name)
+            && typeof window !== "undefined" && window.location
+            && typeof window.location.reload === "function") {
+          window.location.reload();
+          return result;
+        }
         this.refreshActiveView();
         return result;
       }).catch((err) => this.notify(err && err.message ? err.message : err, "error"));

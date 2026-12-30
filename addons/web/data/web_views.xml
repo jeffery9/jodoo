@@ -5,7 +5,7 @@
     <field name="model">ir.module.module</field>
     <field name="type">list</field>
     <field name="mode">primary</field>
-    <field name="arch"><list><field name="name"/><field name="summary"/><field name="application"/><field name="state"/></list></field>
+    <field name="arch"><list><field name="name"/><field name="summary"/><field name="application"/><field name="state"/><button name="button_immediate_install" type="object" string="Activate" class="o_module_activate" invisible="state != 'uninstalled'"/><button name="button_immediate_uninstall" type="object" string="Deactivate" class="o_module_deactivate" invisible="state != 'installed'"/></list></field>
   </record>
   <record id="action_apps" model="ir.actions.act_window">
     <field name="name">Applications</field>
@@ -24,6 +24,12 @@
     <field name="res_model">res.users</field>
     <field name="view_mode">form</field>
     <field name="target">new</field>
+  </record>
+  <record id="menu_applications" model="ir.ui.menu">
+    <field name="name">Applications</field>
+    <field name="action" ref=".action_apps"/>
+    <field name="web_icon">lucide:boxes</field>
+    <field name="sequence">5</field>
   </record>
   <record id="menu_web" model="ir.ui.menu">
     <field name="name">Web</field>

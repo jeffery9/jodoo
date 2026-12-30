@@ -7,6 +7,7 @@ import jodoo.core.store.Store;
 import jodoo.core.expr.Values;
 import jodoo.core.ir.ActionService;
 import jodoo.core.ir.IrDefs;
+import jodoo.core.ir.IrModuleDefs;
 import jodoo.core.ir.MenuService;
 import jodoo.core.ir.ReportService;
 import jodoo.core.ir.ServerActionService;
@@ -16,6 +17,7 @@ import jodoo.core.meta.MetaModelDefs;
 import jodoo.core.meta.Model;
 import jodoo.core.meta.ModelIntrospector;
 import jodoo.core.module.ModuleManager;
+import jodoo.core.module.ModuleMetaAdmin;
 import jodoo.core.orm.AccessControl;
 import jodoo.core.orm.AccessError;
 import jodoo.core.orm.Env;
@@ -55,6 +57,7 @@ public final class WebClientProtocol {
     private final OnchangeService onchange;
     private final MetaAdmin metaAdmin;
     private final MethodDispatcher dispatcher;
+    private final ModuleMetaAdmin moduleMetaAdmin;
     /** Per-uid active company selection, mirroring Odoo's session allowed_company_ids. */
     private final Map<Integer, Integer> sessionCompany = new ConcurrentHashMap<>();
 
@@ -71,6 +74,8 @@ public final class WebClientProtocol {
         this.metaAdmin = manager.current().model(MetaModelDefs.IR_MODEL) == null
                 ? null : new MetaAdmin(manager, store,
                         jodoo.core.orm.EnvRecordOps.factory(manager, store));
+        this.moduleMetaAdmin = manager.current().model(IrModuleDefs.IR_MODULE_MODULE) == null
+                ? null : new ModuleMetaAdmin(manager, store, modules);
     }
 
     public WebApp.Response handle(String method, String path, String query, String body) {
@@ -926,6 +931,35 @@ public final class WebClientProtocol {
         return callKw(model, method, req);
     }
 
+    /**
+     * Routes ir.module* lifecycle buttons from the Applications catalog to
+     * {@link ModuleMetaAdmin}. Only system administrators may enable or disable addons.
+     */
+    private Object moduleRpc(Env env, String model, String method, List<?> args) throws Exception {
+        if (moduleMetaAdmin == null || !IrModuleDefs.isIrModuleModel(model)) return null;
+        if (!Set.of("button_immediate_install", "button_immediate_uninstall",
+                "button_immediate_upgrade", "button_install", "button_uninstall",
+                "button_upgrade", "all_dependencies").contains(method)) return null;
+        Env root = root(manager, store);
+        boolean allowed = env.uid == Env.SUPERUSER_ID
+                || (hasXmlid(root, "base.group_system")
+                    && GroupService.hasGroup(root, env.uid, "base.group_system"));
+        if (!allowed)
+            throw new AccessError(model, "write", env.uid, List.of("base.group_system"));
+        if ("button_immediate_uninstall".equals(method) && !args.isEmpty()) {
+            Object first = args.get(0);
+            List<?> ids = first instanceof List<?> l ? l : List.of(first);
+            if (!ids.isEmpty()) {
+                Object name = env.read(IrModuleDefs.IR_MODULE_MODULE,
+                        ((Number) ids.get(0)).intValue(), "name");
+                if ("base".equals(name) || "web".equals(name))
+                    throw new IllegalArgumentException("core module cannot be disabled: " + name);
+            }
+        }
+        ModuleMetaAdmin.RpcOutcome outcome = moduleMetaAdmin.handleRpc(env, model, method, args);
+        return outcome.handled() ? outcome.result() : null;
+    }
+
     /** JWC-ACTION-008: POST /web/dataset/call_button/<model>/<method> invokes a button method. */
     private WebApp.Response callButtonPath(String path, String body) throws Exception {
         String rest = path.substring("/web/dataset/call_button/".length());
@@ -945,7 +979,9 @@ public final class WebClientProtocol {
             Object rawContext = kwargs.containsKey("context")
                     ? kwargs.get("context") : req.get("context");
             Env env = env(uid, rawContext);
-            Object result = dispatcher.dispatch(env, model, method, args, kwargs);
+            Object moduleResult = moduleRpc(env, model, method, args);
+            Object result = moduleResult != null ? moduleResult
+                    : dispatcher.dispatch(env, model, method, args, kwargs);
             Map<String, Object> cleaned = ActionService.cleanDescriptor(env, result);
             return cleaned == null ? json(200, false) : json(200, cleaned);
         } catch (AccessError e) {
@@ -997,7 +1033,9 @@ public final class WebClientProtocol {
                     return json(200, out);
                 }
             }
-            Object result = dispatcher.dispatch(env, model, method, args, kwargs);
+            Object moduleResult = moduleRpc(env, model, method, args);
+            Object result = moduleResult != null ? moduleResult
+                    : dispatcher.dispatch(env, model, method, args, kwargs);
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("result", result);
             out.put("generation", manager.generation());

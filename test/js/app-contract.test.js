@@ -34,6 +34,15 @@ test("Shell loads layered SDK, runtime and app in dependency order with strict C
     && html.includes('id="user-menu-avatar"'), "shell must provide avatar image and initial fallback");
   assert.ok(app.includes("function safeAvatarSrc("),
     "client must validate avatar image sources before rendering");
+  const css = readAsset("addons/web/static/app.css");
+  assert.ok(css.includes("body.o_home_menu .o_main_navbar #apps-toggle{display:none}"),
+    "home must hide the grid app switcher; it is shown only inside a concrete app");
+  const webViews = readAsset("addons/web/data/web_views.xml");
+  assert.ok(webViews.includes('id="menu_applications"')
+    && webViews.includes('ref=".action_apps"')
+    && webViews.includes('button name="button_immediate_install"')
+    && webViews.includes('button name="button_immediate_uninstall"'),
+  "Applications top-level menu must expose the addon catalog with enable and disable buttons");
   const appPos = html.indexOf("/web/app.js");
   assert.ok(appPos > 0);
   let prev = -1;
