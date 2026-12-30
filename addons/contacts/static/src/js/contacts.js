@@ -87,6 +87,67 @@
     props: kanban ? kanban.props : undefined
   }, { force: true });
 
+  /** Leaf child components mounted into contacts.Directory [data-slot] hosts. */
+  class ContactsTiles extends runtime.Component {
+    static get template() { return "contacts.Tiles"; }
+    get directory() { return (this.props && this.props.directory) || null; }
+    tiles() {
+      const counts = (this.directory && this.directory.state.counts) || {};
+      return MODELS.map((entry) => ({ model: entry.model, label: entry.label,
+        count: Number(counts[entry.model]) || 0 }));
+    }
+  }
+
+  class ContactsPartners extends runtime.Component {
+    static get template() { return "contacts.Partners"; }
+    get directory() { return (this.props && this.props.directory) || null; }
+    partnerEntries() {
+      const directory = this.directory;
+      return ((directory && directory.state.partners) || []).map((partner) => {
+        const row = partner && typeof partner === "object" ? partner : {};
+        const title = row.complete_name != null && String(row.complete_name) !== ""
+          ? String(row.complete_name)
+          : (row.name != null && String(row.name) !== "" ? String(row.name) : "#" + Number(row.id));
+        const badges = BOARD_BADGE_FIELDS.map((name) => {
+          const value = row[name];
+          if (value == null || value === "") return null;
+          const label = name === "is_company"
+            ? (value ? "Company" : "Person") : directory.formatValue(name, value);
+          return label ? { name: name, label: label } : null;
+        }).filter(Boolean);
+        const meta = [];
+        if (row.email != null && row.email !== "") meta.push("Email: " + String(row.email));
+        if (row.phone != null && row.phone !== "") meta.push("Phone: " + String(row.phone));
+        if (row.function != null && row.function !== "") meta.push(String(row.function));
+        return { id: String(Number(row.id)), title: title,
+          badges: badges, meta: meta.join(" \u00b7 ") };
+      });
+    }
+  }
+
+  class ContactsCategories extends runtime.Component {
+    static get template() { return "contacts.Categories"; }
+    get directory() { return (this.props && this.props.directory) || null; }
+    categoryEntries() {
+      return ((this.directory && this.directory.state.categories) || []).map((row) =>
+        ({ id: String(Number(row && row.id)),
+          name: row && row.name != null ? String(row.name) : "" }));
+    }
+  }
+
+  class ContactsIndustries extends runtime.Component {
+    static get template() { return "contacts.Industries"; }
+    get directory() { return (this.props && this.props.directory) || null; }
+    industryEntries() {
+      return ((this.directory && this.directory.state.industries) || []).map((row) => {
+        const name = row && row.full_name != null && String(row.full_name) !== ""
+          ? String(row.full_name)
+          : (row && row.name != null ? String(row.name) : "");
+        return { id: String(Number(row && row.id)), name: name };
+      });
+    }
+  }
+
   /**
    * Contacts directory client action: counts for res.partner and its related
    * models, recent partner cards with escaped values, partner tags and
@@ -94,6 +155,7 @@
    */
   class ContactsDirectory extends runtime.Component {
     static get viewType() { return "contacts-directory"; }
+    static get template() { return "contacts.Directory"; }
 
     constructor(props, env) {
       super(props, env);
@@ -108,6 +170,16 @@
         fields: {}
       };
       this._loadSeq = 0;
+      this.add(new ContactsTiles({ directory: this }, env), "tiles");
+      this.add(new ContactsPartners({ directory: this }, env), "partners");
+      this.add(new ContactsCategories({ directory: this }, env), "categories");
+      this.add(new ContactsIndustries({ directory: this }, env), "industries");
+    }
+
+    renderNow() {
+      const result = super.renderNow();
+      for (const entry of this.children) if (entry.child.mounted) entry.child.renderNow();
+      return result;
     }
 
     onMounted() { this.load(); }
@@ -243,117 +315,6 @@
         }
       }
       return String(value);
-    }
-
-    tilesHtml() {
-      return '<section class="o_contacts_tile_grid" aria-label="Contact models">'
-        + MODELS.map((entry) => {
-          const count = Number(this.state.counts && this.state.counts[entry.model]) || 0;
-          return '<button type="button" class="o_contacts_tile" data-action="open-model"'
-            + ' data-model="' + escapeHtml(entry.model) + '">'
-            + '<span class="o_contacts_tile_count">' + escapeHtml(String(count)) + "</span>"
-            + '<span class="o_contacts_tile_label">' + escapeHtml(entry.label) + "</span>"
-            + "</button>";
-        }).join("") + "</section>";
-    }
-
-    partnerCard(partner) {
-      const row = partner && typeof partner === "object" ? partner : {};
-      const id = Number(row.id);
-      const title = row.complete_name != null && String(row.complete_name) !== ""
-        ? String(row.complete_name)
-        : (row.name != null && String(row.name) !== "" ? String(row.name) : "#" + id);
-      const badges = BOARD_BADGE_FIELDS.map((name) => {
-        const value = row[name];
-        if (value == null || value === "") return "";
-        const label = name === "is_company"
-          ? (value ? "Company" : "Person")
-          : this.formatValue(name, value);
-        if (!label) return "";
-        return '<span class="o_contacts_badge o_contacts_' + escapeHtml(name) + '">'
-          + escapeHtml(label) + "</span>";
-      }).join("");
-      const meta = [];
-      if (row.email != null && row.email !== "") meta.push("Email: " + String(row.email));
-      if (row.phone != null && row.phone !== "") meta.push("Phone: " + String(row.phone));
-      if (row.function != null && row.function !== "")
-        meta.push(String(row.function));
-      return '<button type="button" class="o_contacts_partner_card"'
-        + ' data-action="open-record" data-model="' + escapeHtml(PARTNER) + '"'
-        + ' data-id="' + escapeHtml(String(id)) + '">'
-        + '<span class="o_contacts_partner_name">' + escapeHtml(title) + "</span>"
-        + (badges ? '<span class="o_contacts_partner_badges">' + badges + "</span>" : "")
-        + (meta.length ? '<span class="o_contacts_partner_meta">'
-          + escapeHtml(meta.join(" \u00b7 ")) + "</span>" : "")
-        + "</button>";
-    }
-
-    partnersHtml() {
-      const partners = this.state.partners || [];
-      if (!partners.length)
-        return '<div class="o_contacts_empty">No partners yet.</div>';
-      return '<div class="o_contacts_partner_list">'
-        + partners.map((partner) => this.partnerCard(partner)).join("") + "</div>";
-    }
-
-    categoriesHtml() {
-      const rows = this.state.categories || [];
-      if (!rows.length) return '<div class="o_contacts_empty">No partner tags yet.</div>';
-      return '<div class="o_contacts_tags">'
-        + rows.map((row) => {
-          const id = Number(row && row.id);
-          const name = row && row.name != null ? String(row.name) : "";
-          return '<button type="button" class="o_contacts_tag" data-action="open-record"'
-            + ' data-model="' + escapeHtml(CATEGORY) + '" data-id="'
-            + escapeHtml(String(id)) + '">' + escapeHtml(name) + "</button>";
-        }).join("") + "</div>";
-    }
-
-    industriesHtml() {
-      const rows = this.state.industries || [];
-      if (!rows.length) return '<div class="o_contacts_empty">No industries yet.</div>';
-      return '<div class="o_contacts_industry_list">'
-        + rows.map((row) => {
-          const id = Number(row && row.id);
-          const raw = row && row.full_name != null && String(row.full_name) !== ""
-            ? String(row.full_name)
-            : (row && row.name != null ? String(row.name) : "");
-          return '<button type="button" class="o_contacts_industry"'
-            + ' data-action="open-record" data-model="' + escapeHtml(INDUSTRY)
-            + '" data-id="' + escapeHtml(String(id)) + '">'
-            + escapeHtml(raw) + "</button>";
-        }).join("") + "</div>";
-    }
-
-    html() {
-      const error = this.state.error
-        ? '<div class="o_contacts_error" role="alert">' + escapeHtml(this.state.error)
-          + ' <button type="button" data-action="refresh">Retry</button></div>' : "";
-      const loading = this.state.loading
-        ? '<div class="o_contacts_loading">Loading contacts...</div>' : "";
-      return '<div class="o_contacts_directory">'
-        + '<header class="o_contacts_header"><div><h2>Contacts Directory</h2>'
-        + "<p>Partners, tags, industries, bank accounts, banks, countries,"
-        + " companies and users.</p></div>"
-        + '<div class="o_contacts_header_actions">'
-        + '<button type="button" data-action="open-model" data-model="' + PARTNER
-        + '">Open partners</button>'
-        + '<button type="button" data-action="refresh">Refresh</button></div></header>'
-        + error + loading
-        + this.tilesHtml()
-        + '<div class="o_contacts_grid">'
-        + '<section class="o_contacts_section" aria-label="Recent partners">'
-        + '<div class="o_contacts_section_head"><h3>Recent partners</h3>'
-        + '<span class="o_contacts_count">'
-        + escapeHtml(String((this.state.partners || []).length)) + " shown</span></div>"
-        + this.partnersHtml() + "</section>"
-        + '<section class="o_contacts_section" aria-label="Partner tags">'
-        + '<div class="o_contacts_section_head"><h3>Partner tags</h3></div>'
-        + this.categoriesHtml() + "</section>"
-        + '<section class="o_contacts_section" aria-label="Partner industries">'
-        + '<div class="o_contacts_section_head"><h3>Industries</h3></div>'
-        + this.industriesHtml() + "</section>"
-        + "</div></div>";
     }
 
     openModel(model) {

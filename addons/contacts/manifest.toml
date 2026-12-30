@@ -16,6 +16,7 @@ data = ["views/contacts_views.xml"]
 "web.assets_backend" = [
     "static/src/css/contacts.css",
     "static/src/js/contacts.js",
+    "static/src/xml/contacts_directory.xml",
 ]
 [tests]
 java = ["tests/java/jodoo/addons/contacts/ContactsBddTest.java"]

@@ -13,6 +13,8 @@ const CSS = fs.readFileSync(
   path.join(ADDON, "static/src/css/contacts.css"), "utf8");
 const XML = fs.readFileSync(
   path.join(ADDON, "views/contacts_views.xml"), "utf8");
+const TEMPLATES = fs.readFileSync(
+  path.join(ADDON, "static/src/xml/contacts_directory.xml"), "utf8");
 
 function tick(ms) { return new Promise((resolve) => setTimeout(resolve, ms || 20)); }
 
@@ -45,12 +47,24 @@ test("contacts addon declares partner and related views, client action, assets a
   assert.equal(/https?:\/\//.test(SOURCE), false, "component must not load external URLs");
   assert.equal(/https?:\/\//.test(CSS), false, "styles must not load external URLs");
   assert.ok(CSS.includes("var(--odoo-purple)"), "addon styles consume the community palette token");
+  assert.match(manifest, /"static\/src\/xml\/contacts_directory\.xml"/);
+  for (const name of ["contacts.Directory", "contacts.Tiles", "contacts.Partners",
+    "contacts.Categories", "contacts.Industries"]) {
+    assert.ok(TEMPLATES.includes('t-name="' + name + '"'), "missing template " + name);
+  }
+  assert.equal(/^\s{4}html\(\) \{/m.test(SOURCE), false,
+    "Contacts components must render from QWeb templates instead of html() overrides");
+  assert.ok(SOURCE.includes('static get template() { return "contacts.Directory"; }'));
+  assert.ok(SOURCE.includes('this.add(new ContactsPartners({ directory: this }, env), "partners")'));
+  for (const slot of ["tiles", "partners", "categories", "industries"])
+    assert.ok(TEMPLATES.includes('data-slot="' + slot + '"'), "missing slot " + slot);
 });
 
 test("contacts partner board decorates arch-driven kanban columns with escaped partner badges", async () => {
   const h = createHarness({ deferApp: true });
   const sdk = h.sandbox.jodooSDK;
   const runtime = h.sandbox.jodooRuntime;
+  h.sandbox.jodooRuntime.registerTemplates(TEMPLATES);
   vm.runInContext(SOURCE, h.sandbox, { filename: "contacts.js" });
   const views = sdk.registry.category("views");
   assert.equal(views.contains("contacts_partner_board"), true);
@@ -126,6 +140,7 @@ test("contacts directory loads model counts and partner cards, escapes values an
       return this;
     }
   };
+  h.sandbox.jodooRuntime.registerTemplates(TEMPLATES);
   vm.runInContext(SOURCE, h.sandbox, { filename: "contacts.js" });
   assert.equal(typeof registered["contacts.directory"].mount, "function");
   assert.equal(typeof h.sandbox.jodooRuntime.ContactsDirectory, "function");
@@ -272,6 +287,7 @@ test("contacts directory reports an unavailable dataset without crashing", async
   h.sandbox.jodooComponents = {
     register(tag, component) { registered[tag] = component; return this; }
   };
+  h.sandbox.jodooRuntime.registerTemplates(TEMPLATES);
   vm.runInContext(SOURCE, h.sandbox, { filename: "contacts.js" });
   registered["contacts.directory"].mount(h.byId("content"), {}, {});
   await tick();

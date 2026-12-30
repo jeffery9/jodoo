@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates>
+  <t t-name="contacts.Directory">
+    <div class="o_contacts_directory">
+      <header class="o_contacts_header"><div><h2>Contacts Directory</h2><p>Partners, tags, industries, bank accounts, banks, countries, companies and users.</p></div>
+        <div class="o_contacts_header_actions">
+          <button type="button" data-action="open-model" data-model="res.partner">Open partners</button>
+          <button type="button" data-action="refresh">Refresh</button>
+        </div></header>
+      <t t-if="state.error"><div class="o_contacts_error" role="alert"><t t-esc="state.error"/> <button type="button" data-action="refresh">Retry</button></div></t>
+      <t t-if="state.loading"><div class="o_contacts_loading">Loading contacts...</div></t>
+      <div data-slot="tiles"></div>
+      <div class="o_contacts_grid">
+        <section class="o_contacts_section" aria-label="Recent partners">
+          <div class="o_contacts_section_head"><h3>Recent partners</h3><span class="o_contacts_count"><t t-esc="(state.partners or []).length"/> shown</span></div>
+          <div data-slot="partners"></div>
+        </section>
+        <section class="o_contacts_section" aria-label="Partner tags">
+          <div class="o_contacts_section_head"><h3>Partner tags</h3></div>
+          <div data-slot="categories"></div>
+        </section>
+        <section class="o_contacts_section" aria-label="Partner industries">
+          <div class="o_contacts_section_head"><h3>Industries</h3></div>
+          <div data-slot="industries"></div>
+        </section>
+      </div>
+    </div>
+  </t>
+  <t t-name="contacts.Tiles">
+    <section class="o_contacts_tile_grid" aria-label="Contact models"><t t-foreach="tiles()" t-as="tile"><button type="button" class="o_contacts_tile" data-action="open-model" t-att-data-model="tile.model"><span class="o_contacts_tile_count" t-esc="tile.count"/><span class="o_contacts_tile_label" t-esc="tile.label"/></button></t></section>
+  </t>
+  <t t-name="contacts.Partners">
+    <t t-if="not partnerEntries().length"><div class="o_contacts_empty">No partners yet.</div></t>
+    <t t-else=""><div class="o_contacts_partner_list"><t t-foreach="partnerEntries()" t-as="entry"><button type="button" class="o_contacts_partner_card" data-action="open-record" data-model="res.partner" t-att-data-id="entry.id"><span class="o_contacts_partner_name" t-esc="entry.title"/><t t-if="entry.badges.length"><span class="o_contacts_partner_badges"><t t-foreach="entry.badges" t-as="badge"><span t-att-class="'o_contacts_badge o_contacts_' + badge.name" t-esc="badge.label"/></t></span></t><t t-if="entry.meta"><span class="o_contacts_partner_meta" t-esc="entry.meta"/></t></button></t></div></t>
+  </t>
+  <t t-name="contacts.Categories">
+    <t t-if="not categoryEntries().length"><div class="o_contacts_empty">No partner tags yet.</div></t>
+    <t t-else=""><div class="o_contacts_tags"><t t-foreach="categoryEntries()" t-as="entry"><button type="button" class="o_contacts_tag" data-action="open-record" data-model="res.partner.category" t-att-data-id="entry.id" t-esc="entry.name"/></t></div></t>
+  </t>
+  <t t-name="contacts.Industries">
+    <t t-if="not industryEntries().length"><div class="o_contacts_empty">No industries yet.</div></t>
+    <t t-else=""><div class="o_contacts_industry_list"><t t-foreach="industryEntries()" t-as="entry"><button type="button" class="o_contacts_industry" data-action="open-record" data-model="res.partner.industry" t-att-data-id="entry.id" t-esc="entry.name"/></t></div></t>
+  </t>
+</templates>
