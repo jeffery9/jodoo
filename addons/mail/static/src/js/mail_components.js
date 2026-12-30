@@ -45,149 +45,6 @@
     return text ? text.slice(0, 1).toUpperCase() : "?";
   }
 
-  const HTML_ALLOWED = new Set(["a", "b", "strong", "i", "em", "u", "s", "del", "ins",
-    "code", "pre", "p", "br", "hr", "ul", "ol", "li", "blockquote", "span", "div",
-    "h1", "h2", "h3", "h4", "h5", "h6"]);
-  const HTML_VOID = new Set(["br", "hr"]);
-  const HTML_SKIP = new Set(["script", "style", "iframe", "object", "embed",
-    "template", "noscript", "textarea", "title", "svg", "math"]);
-
-  function decodeHtmlEntities(text) {
-    return String(text == null ? "" : text).replace(
-      /&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi, (all, name) => {
-        if (name[0] === "#") {
-          const code = name[1] === "x" || name[1] === "X"
-            ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
-          return Number.isFinite(code) && code > 0 && code <= 0x10FFFF
-            ? String.fromCodePoint(code) : "";
-        }
-        const lower = name.toLowerCase();
-        if (lower === "amp") return "&";
-        if (lower === "lt") return "<";
-        if (lower === "gt") return ">";
-        if (lower === "quot") return '"';
-        if (lower === "apos") return "'";
-        if (lower === "nbsp") return "\u00A0";
-        return all;
-      });
-  }
-
-  function safeHref(value) {
-    const href = decodeHtmlEntities(value).trim();
-    if (!href) return "";
-    const compact = href.replace(/[\u0000-\u0020\u007F]+/g, "");
-    if (!compact) return "";
-    if (/^(?:javascript|vbscript|data|file|blob):/i.test(compact)) return "";
-    if (/^[a-z][a-z0-9+.-]*:/i.test(compact))
-      return /^(?:https?:|mailto:|tel:)/i.test(compact) ? href : "";
-    if (compact.startsWith("//")) return "";
-    return href;
-  }
-
-  function tagAttr(rawTag, name) {
-    const pattern = new RegExp("(?:^|\\s)" + name
-      + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'=<>`]+))", "i");
-    const match = pattern.exec(rawTag);
-    if (!match) return "";
-    return match[1] !== undefined ? match[1] : (match[2] !== undefined ? match[2] : (match[3] || ""));
-  }
-
-  /** Allowlist HTML sanitizer for rich chatter message bodies. */
-  function sanitizeHtml(raw) {
-    const input = String(raw == null ? "" : raw);
-    if (!input) return "";
-    let out = "";
-    const stack = [];
-    let i = 0;
-    while (i < input.length) {
-      const lt = input.indexOf("<", i);
-      if (lt < 0) {
-        out += escapeHtml(decodeHtmlEntities(input.slice(i)));
-        break;
-      }
-      if (lt > i) out += escapeHtml(decodeHtmlEntities(input.slice(i, lt)));
-      if (input.startsWith("<!--", lt)) {
-        const end = input.indexOf("-->", lt + 4);
-        i = end < 0 ? input.length : end + 3;
-        continue;
-      }
-      if (input.startsWith("<!", lt) || input.startsWith("<?", lt)) {
-        const end = input.indexOf(">", lt + 2);
-        i = end < 0 ? input.length : end + 1;
-        continue;
-      }
-      const next = input[lt + 1] || "";
-      if (next !== "/" && !/[a-zA-Z]/.test(next)) {
-        out += "&lt;";
-        i = lt + 1;
-        continue;
-      }
-      let end = lt + 1;
-      let quote = "";
-      for (; end < input.length; end++) {
-        const ch = input[end];
-        if (quote) {
-          if (ch === quote) quote = "";
-        } else if (ch === '"' || ch === "'") quote = ch;
-        else if (ch === ">") break;
-      }
-      if (end >= input.length) {
-        out += escapeHtml(decodeHtmlEntities(input.slice(lt)));
-        break;
-      }
-      const rawTag = input.slice(lt + 1, end);
-      i = end + 1;
-      const closing = rawTag.startsWith("/");
-      const inner = closing ? rawTag.slice(1).trim() : rawTag.trim();
-      const match = /^([a-zA-Z][a-zA-Z0-9:-]*)/.exec(inner);
-      if (!match) {
-        out += "&lt;";
-        i = lt + 1;
-        continue;
-      }
-      const tag = match[1].toLowerCase();
-      const selfClosing = /\/\s*$/.test(inner);
-      if (HTML_SKIP.has(tag)) {
-        if (!closing && !selfClosing) {
-          const rest = input.slice(i);
-          const closeRe = new RegExp("<\\/\\s*" + tag + "\\b[^>]*>", "i");
-          const found = closeRe.exec(rest);
-          if (found) i += found.index + found[0].length;
-          else i = input.length;
-        }
-        continue;
-      }
-      if (!HTML_ALLOWED.has(tag)) continue;
-      if (closing) {
-        const at = stack.lastIndexOf(tag);
-        if (at >= 0) {
-          while (stack.length > at) out += "</" + stack.pop() + ">";
-        }
-        continue;
-      }
-      if (tag === "a") {
-        const href = safeHref(tagAttr(inner, "href"));
-        const title = decodeHtmlEntities(tagAttr(inner, "title")).trim();
-        let attrs = "";
-        if (href) attrs += ' href="' + escapeHtml(href) + '"';
-        if (title) attrs += ' title="' + escapeHtml(title) + '"';
-        if (/^https?:/i.test(href)) attrs += ' target="_blank" rel="noopener noreferrer"';
-        out += "<a" + attrs + ">";
-      } else {
-        out += "<" + tag + ">";
-      }
-      if (!selfClosing && !HTML_VOID.has(tag)) stack.push(tag);
-    }
-    while (stack.length) out += "</" + stack.pop() + ">";
-    return out;
-  }
-
-  function composerLinkHtml(existing, href) {
-    const label = escapeHtml(href);
-    return sanitizeHtml(String(existing || "") + ' <a href="'
-      + escapeHtml(href) + '">' + label + "</a>");
-  }
-
   function errorMessage(error) {
     if (error && error.message) return String(error.message);
     return String(error == null ? "Request failed" : error);
@@ -373,7 +230,8 @@
         ? { model: model, id: resId } : null;
       this.embedded = Boolean((payload && payload.embedded)
         || (props && props.embedded));
-      this.events = this.events.concat("mousedown");
+      this.editor = new runtime.HtmlEditor(this,
+        { bodyAction: "chatter-body", formatAction: "format" });
       this.state = {
         loading: true,
         error: "",
@@ -397,14 +255,7 @@
     onMounted() { this.load(); }
 
     renderNow() {
-      const draft = this.mounted ? this.composerBody() : "";
-      const result = super.renderNow();
-      if (this.mounted && draft) {
-        const field = this.composerField();
-        if (field && field.getAttribute("contenteditable") === "true")
-          field.innerHTML = draft;
-      }
-      return result;
+      return this.editor.withDraft(() => super.renderNow());
     }
 
     load() {
@@ -495,55 +346,9 @@
         });
     }
 
-    composerField() {
-      return this.el && this.el.querySelector("[data-action='chatter-body']");
-    }
+    composerBody() { return this.editor.value(); }
 
-    composerBody() {
-      const field = this.composerField();
-      if (!field) return "";
-      const raw = field.isContentEditable || field.getAttribute("contenteditable") === "true"
-        ? String(field.innerHTML == null ? "" : field.innerHTML)
-        : String(field.value == null ? "" : field.value);
-      return sanitizeHtml(raw).trim();
-    }
-
-    clearComposer() {
-      const field = this.composerField();
-      if (!field) return;
-      if (field.isContentEditable || field.getAttribute("contenteditable") === "true")
-        field.innerHTML = "";
-      else field.value = "";
-    }
-
-    applyFormat(command) {
-      const field = this.composerField();
-      if (!field) return;
-      if (command === "createLink") {
-        const input = this.el && this.el.querySelector("[name='link_url']");
-        const href = safeHref(input ? input.value : "");
-        if (!/^(?:https?:|mailto:|tel:)/i.test(href)) return;
-        if (typeof document.execCommand === "function") {
-          if (typeof field.focus === "function") field.focus();
-          document.execCommand("createLink", false, href);
-        } else {
-          field.innerHTML = composerLinkHtml(String(field.innerHTML || ""), href);
-        }
-        if (input) input.value = "";
-        return;
-      }
-      if (typeof document.execCommand === "function") {
-        if (typeof field.focus === "function") field.focus();
-        document.execCommand(command, false, null);
-        return;
-      }
-      const wrap = { bold: "b", italic: "i", underline: "u",
-        insertUnorderedList: "ul" }[command];
-      if (wrap) {
-        const content = String(field.innerHTML || "");
-        field.innerHTML = sanitizeHtml("<" + wrap + ">" + content + "</" + wrap + ">");
-      }
-    }
+    clearComposer() { this.editor.clear(); }
 
     postMessage(subtype) {
       const target = this.target;
@@ -751,7 +556,7 @@
           : (type === "email" ? "email"
             : (subtype === MT_NOTE ? "note" : "comment"));
         const body = message && message.body != null ? String(message.body) : "";
-        const bodyHtml = sanitizeHtml(body);
+        const bodyHtml = runtime.sanitizeHtml(body);
         const trackedField = message && message.tracked_field != null
           && message.tracked_field !== "" ? String(message.tracked_field) : "";
         const subtypeLabel = kind === "notification" ? "Tracked change"
@@ -844,6 +649,7 @@
     }
 
     onAction(action, event, target) {
+      if (this.editor.handleAction(action, event, target)) return;
       if (action === "refresh") {
         this.load();
       } else if (action === "open-target") {
@@ -854,17 +660,9 @@
       } else if (action === "log-note") {
         this.postMessage(MT_NOTE);
       } else if (action === "composer-mode") {
-        const draft = this.composerBody();
         this.setState({ composerMode: target.dataset.mode === "note" ? "note" : "comment" });
-        const field = this.composerField();
-        if (field && field.getAttribute("contenteditable") === "true") field.innerHTML = draft;
+        const field = this.editor.field();
         if (field && typeof field.focus === "function") field.focus();
-      } else if (action === "format") {
-        if (event && event.type === "mousedown") {
-          if (event.preventDefault) event.preventDefault();
-          return;
-        }
-        this.applyFormat(target.dataset.format);
       } else if (action === "toggle-follow") {
         this.toggleFollow();
       } else if (action === "subscribe") {

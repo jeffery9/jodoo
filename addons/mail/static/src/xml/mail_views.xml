@@ -239,19 +239,13 @@
   <t t-name="mail.ChatterComposer">
     <div t-if="target" class="o_chatter_composer o_mail_chatter_composer">
       <div class="o_composer">
-        <div class="o_composer_body">
-          <div class="o_composer_text_field" data-action="chatter-body" contenteditable="true" role="textbox" aria-multiline="true" t-att-data-placeholder="'Log a note...' if composerMode() == 'note' else 'Send a message to followers...'"></div>
-        </div>
+        <t t-set="editorBodyAction" t-value="'chatter-body'"/>
+        <t t-set="editorFormatAction" t-value="'format'"/>
+        <t t-set="editorPlaceholder" t-value="'Log a note...' if composerMode() == 'note' else 'Send a message to followers...'"/>
+        <t t-set="editorHint" t-value="'Internal note' if composerMode() == 'note' else 'Send a message to followers'"/>
+        <t t-call="web.HtmlEditorBody"/>
         <div class="o_composer_footer">
-          <div class="o_composer_footer_actions">
-            <button type="button" class="o_composer_format_button" data-action="format" data-format="bold" title="Bold">B</button>
-            <button type="button" class="o_composer_format_button" data-action="format" data-format="italic" title="Italic">I</button>
-            <button type="button" class="o_composer_format_button" data-action="format" data-format="underline" title="Underline">U</button>
-            <button type="button" class="o_composer_format_button" data-action="format" data-format="insertUnorderedList" title="Bullet list">List</button>
-            <input name="link_url" class="o_composer_link_input" type="url" placeholder="https://..." aria-label="Link URL"/>
-            <button type="button" class="o_composer_format_button" data-action="format" data-format="createLink" title="Insert link">Link</button>
-            <span class="o_composer_footer_hint" t-esc="'Internal note' if composerMode() == 'note' else 'Send a message to followers'"></span>
-          </div>
+          <t t-call="web.HtmlEditorToolbar"/>
           <div class="o_composer_footer_send o_mail_composer_actions">
             <button t-if="composerMode() == 'note'" type="button" class="btn btn-primary o_composer_button_send" data-action="log-note" t-att-disabled="'disabled' if state.posting else None" t-esc="'Logging...' if state.posting else 'Log'"></button>
             <button t-else="" type="button" class="btn btn-primary o_composer_button_send" data-action="post" t-att-disabled="'disabled' if state.posting else None" t-esc="'Sending...' if state.posting else 'Send'"></button>

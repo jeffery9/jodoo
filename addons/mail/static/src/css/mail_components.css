@@ -101,17 +101,6 @@
 .o_chatter_follower_preview .o_chatter_follower_avatar{margin-left:-6px;border:2px solid var(--surface)}
 .o_chatter_follower_preview .o_chatter_follower_avatar:first-child{margin-left:0}
 .o_chatter_composer{display:block;align-items:stretch;padding:12px 16px;border-bottom:1px solid var(--border)}
-.o_composer{border:1px solid var(--border);border-radius:var(--radius);background:var(--surface)}
-.o_composer:focus-within{border-color:var(--odoo-purple);box-shadow:0 0 0 2px var(--odoo-purple-soft)}
-.o_composer .o_composer_text_field{display:block;width:100%;min-height:72px;padding:10px 12px;border:0;border-radius:var(--radius) var(--radius) 0 0;background:transparent;color:var(--ink);font-size:13px;outline:none;overflow-wrap:anywhere}
-.o_composer .o_composer_text_field:empty::before{content:attr(data-placeholder);color:var(--muted);pointer-events:none}
-.o_composer .o_composer_text_field:focus{border-color:transparent;outline:none}
-.o_chatter .o_composer_footer_actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
-.o_chatter .o_composer_footer_actions .o_composer_format_button{padding:3px 8px;border:1px solid var(--border);border-radius:3px;background:var(--surface);color:var(--ink);font-size:11px;font-weight:700}
-.o_chatter .o_composer_footer_actions .o_composer_format_button:hover{border-color:var(--odoo-purple);color:var(--odoo-purple)}
-.o_chatter .o_composer_link_input{width:140px;padding:3px 7px;border:1px solid var(--border);border-radius:3px;background:var(--surface);color:var(--ink);font-size:11px}
-.o_composer_footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-top:1px solid var(--border);background:var(--surface-alt);border-radius:0 0 var(--radius) var(--radius)}
-.o_composer_footer_hint{font-size:11px;color:var(--muted)}
 .o_composer_footer_send button{padding:5px 14px;border-radius:var(--radius);font-size:12px}
 .o_chatter_messages{max-height:60vh;overflow-y:auto}
 .o_chatter_messages .o_thread_message{display:flex;gap:12px;padding:12px 16px;border-bottom:1px solid var(--border);font-size:13px}

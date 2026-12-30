@@ -452,7 +452,7 @@ public class MailComponentsBddTest {
         for (String token : List.of("o_chatter_topbar", "o_chatter_button_log_note",
                 "o_chatter_button_send_message", "o_chatter_button_schedule_activity",
                 "o_chatter_button_follow", "o_chatter_follower_preview", "o_chatter_composer",
-                "o_composer_text_field", "o_composer_footer", "o_composer_button_send",
+                "t-call=\"web.HtmlEditorBody\"", "o_composer_footer", "o_composer_button_send",
                 "o_chatter_messages", "o_mail_thread", "o_thread_message",
                 "o_thread_message_sidebar", "o_thread_message_avatar", "o_thread_message_date",
                 "o_thread_message_author", "o_thread_message_subtype", "o_thread_message_content",
@@ -460,9 +460,11 @@ public class MailComponentsBddTest {
             isTrue(templates.contains(token), "missing Odoo 20 chatter template token: " + token);
         String css = Files.readString(Path.of("addons/mail/static/src/css/mail_components.css"));
         for (String token : List.of(".o_chatter{", ".o_chatter_topbar{", ".o_chatter .btn-link{",
-                ".o_composer{", ".o_chatter_messages .o_thread_message{",
+                ".o_chatter_messages .o_thread_message{",
                 ".o_activity .o_activity_card{"))
             isTrue(css.contains(token), "missing Odoo 20 chatter style: " + token);
+        isTrue(Files.readString(Path.of("addons/web/static/app.css")).contains(".o_composer{"),
+                "shared HTML editor must style .o_composer");
         String source = Files.readString(Path.of("addons/mail/static/src/js/mail_components.js"));
         isTrue(source.contains("o_chatter o_mail_chatter") && source.contains("initialOf(author)"),
                 "chatter component must own Odoo 20 classes and message avatars");
@@ -475,21 +477,30 @@ public class MailComponentsBddTest {
     public void chatterHtmlComposer() throws Exception {
         install();
         String templates = Files.readString(Path.of("addons/mail/static/src/xml/mail_views.xml"));
-        for (String token : List.of("contenteditable=\"true\"", "data-action=\"chatter-body\"",
-                "data-format=\"bold\"", "data-format=\"italic\"", "data-format=\"underline\"",
-                "data-format=\"insertUnorderedList\"", "data-format=\"createLink\"",
-                "name=\"link_url\""))
-            isTrue(templates.contains(token), "missing HTML composer template token: " + token);
+        for (String token : List.of("editorBodyAction", "editorFormatAction",
+                "t-call=\"web.HtmlEditorBody\"", "t-call=\"web.HtmlEditorToolbar\""))
+            isTrue(templates.contains(token), "missing shared HTML editor call: " + token);
         String source = Files.readString(Path.of("addons/mail/static/src/js/mail_components.js"));
-        for (String token : List.of("composerBody()", "clearComposer()", "applyFormat(command)",
-                "sanitizeHtml(raw).trim()", "safeHref(", "action === \"format\"",
-                "this.events = this.events.concat(\"mousedown\")",
-                "event.type === \"mousedown\"", "renderNow()"))
-            isTrue(source.contains(token), "missing HTML composer capability: " + token);
-        String css = Files.readString(Path.of("addons/mail/static/src/css/mail_components.css"));
+        for (String token : List.of("new runtime.HtmlEditor(this", "composerBody()",
+                "clearComposer()", "runtime.sanitizeHtml(body)",
+                "this.editor.handleAction(action, event, target)",
+                "this.editor.withDraft(() => super.renderNow())"))
+            isTrue(source.contains(token), "missing HTML composer delegation: " + token);
+        String editor = Files.readString(Path.of("addons/web/static/runtime/html-editor.js"));
+        for (String token : List.of("function sanitizeHtml(", "function safeHref(",
+                "class HtmlEditor", "applyFormat(command)", "handleAction(action, event, target)",
+                "withDraft(callback)", "static read(el, meta)", "static write(el, value, meta)"))
+            isTrue(editor.contains(token), "missing shared HTML editor capability: " + token);
+        String webTemplates = Files.readString(Path.of("addons/web/static/src/xml/web_views.xml"));
+        for (String token : List.of("t-name=\"web.HtmlEditorBody\"",
+                "t-name=\"web.HtmlEditorToolbar\"", "t-name=\"web.FieldHtmlEditor\"",
+                "t-att-contenteditable=\"'true' if not editorReadonly else 'false'\"",
+                "data-format=\"bold\"", "data-format=\"createLink\""))
+            isTrue(webTemplates.contains(token), "missing shared HTML editor template: " + token);
+        String css = Files.readString(Path.of("addons/web/static/app.css"));
         isTrue(css.contains(".o_composer_text_field:empty::before")
                         && css.contains(".o_composer_format_button"),
-                "missing HTML composer styles");
+                "missing shared HTML editor styles");
         String suite = Files.readString(Path.of("addons/mail/tests/js/mail_components.test.js"));
         isTrue(suite.contains("chatter composer supports rich HTML messages with formatting toolbar and sanitization"),
                 "executable suite must lock HTML composing");

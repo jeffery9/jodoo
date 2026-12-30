@@ -153,8 +153,8 @@ test("mail addon declares chatter, activity and discuss views, client actions, m
   assert.match(SOURCE, /dataset\.callKw\(CHANNEL, "message_post"/);
   assert.match(SOURCE, /dataset\.callKw\(model, "activity_schedule"/);
   assert.match(SOURCE, /dataset\.callKw\(CHANNEL, "create"/);
-  assert.equal(SOURCE.replace(/composerField\(\)[\s\S]*?class MailActivities/, "")
-    .includes("innerHTML"), false, "component must render via escaped fragments");
+  assert.equal(SOURCE.includes("innerHTML"), false,
+    "component must render via QWeb and delegate HTML editing to runtime.HtmlEditor");
   assert.equal(/\beval\(/.test(SOURCE), false, "component must not evaluate code strings");
   assert.equal(/new\s+Function/.test(SOURCE), false,
     "component must not construct functions from strings");
