@@ -13,6 +13,8 @@ const CSS = fs.readFileSync(
   path.join(ADDON, "static/src/css/ai_console.css"), "utf8");
 const XML = fs.readFileSync(
   path.join(ADDON, "views/ai_views.xml"), "utf8");
+const TEMPLATES = fs.readFileSync(
+  path.join(ADDON, "static/src/xml/ai_console.xml"), "utf8");
 
 function tick(ms) { return new Promise((resolve) => setTimeout(resolve, ms || 20)); }
 
@@ -51,12 +53,31 @@ test("ai addon declares views, client actions, assets and its own JavaScript tes
   assert.equal(/https?:\/\//.test(SOURCE), false, "component must not load external URLs");
   assert.equal(/https?:\/\//.test(CSS), false, "styles must not load external URLs");
   assert.ok(CSS.includes("var(--odoo-purple)"), "addon styles consume the community palette token");
+  assert.match(manifest, /"static\/src\/xml\/ai_console\.xml"/);
+  for (const name of ["ai.AiChatbox", "ai.AiComposer", "ai.AiConversation", "ai.AiBubble",
+    "ai.AiSessionTranscript", "ai.AiSessions", "ai.AiConsole", "ai.AiTileGrid", "ai.AiSkills",
+    "ai.AiRecordSection"]) {
+    assert.ok(TEMPLATES.includes('t-name="' + name + '"'), "missing template " + name);
+  }
+  assert.equal(/^\s{4}html\(\) \{/m.test(SOURCE), false,
+    "AI components must render from QWeb templates instead of html() overrides");
+  assert.ok(SOURCE.includes('static get template() { return "ai.AiChatbox"; }'));
+  assert.ok(SOURCE.includes('static get template() { return "ai.AiConsole"; }'));
+  assert.ok(SOURCE.includes('this.add(new AiComposer({ chatbox: this }, env), "composer")'));
+  assert.ok(TEMPLATES.includes('data-slot="composer"'));
+  assert.ok(TEMPLATES.includes('data-slot="conversation"'));
+  assert.ok(TEMPLATES.includes('data-slot="detail"'));
+  assert.ok(TEMPLATES.includes('data-slot="sessions"'));
+  assert.ok(TEMPLATES.includes('data-slot="tiles"'));
+  assert.ok(TEMPLATES.includes('data-slot="skills"'));
+  assert.ok(TEMPLATES.includes("'section:' + key"));
 });
 
 test("AI session board decorates arch-driven kanban columns with state, skill and budget badges", async () => {
   const h = createHarness({ deferApp: true });
   const sdk = h.sandbox.jodooSDK;
   const runtime = h.sandbox.jodooRuntime;
+  h.sandbox.jodooRuntime.registerTemplates(TEMPLATES);
   vm.runInContext(SOURCE, h.sandbox, { filename: "ai_console.js" });
   const views = sdk.registry.category("views");
   assert.equal(views.contains("ai_session_board"), true);
@@ -122,6 +143,7 @@ test("AI chatbox lists skills, runs skills and default prompts, browses session 
       return this;
     }
   };
+  h.sandbox.jodooRuntime.registerTemplates(TEMPLATES);
   vm.runInContext(SOURCE, h.sandbox, { filename: "ai_console.js" });
   assert.equal(typeof registered["ai.chatbox"].mount, "function");
   assert.equal(typeof registered["ai.console"].mount, "function");
@@ -300,6 +322,7 @@ test("AI management console renders counts, skills and records and navigates to 
       return this;
     }
   };
+  h.sandbox.jodooRuntime.registerTemplates(TEMPLATES);
   vm.runInContext(SOURCE, h.sandbox, { filename: "ai_console.js" });
   const opened = [];
   const calls = [];
@@ -497,6 +520,7 @@ test("AI management console degrades safely when the skill list is unavailable",
   h.sandbox.jodooComponents = {
     register(tag, component) { registered[tag] = component; return this; }
   };
+  h.sandbox.jodooRuntime.registerTemplates(TEMPLATES);
   vm.runInContext(SOURCE, h.sandbox, { filename: "ai_console.js" });
   const dataset = {
     searchRead() { return Promise.resolve({ records: [], total: 0 }); },

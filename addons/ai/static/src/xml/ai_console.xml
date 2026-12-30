@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates>
+  <t t-name="ai.AiChatbox">
+    <div class="o_ai_chatbox">
+      <header class="o_ai_header"><div><h2>AI Chatbox</h2><p>Run agent skills and inspect durable sessions, runs and transcripts.</p></div>
+        <div class="o_ai_header_actions">
+          <button type="button" data-action="refresh">Refresh</button>
+          <button type="button" data-action="open-sessions">All Sessions</button>
+        </div></header>
+      <t t-if="state.error"><div class="o_ai_error" role="alert"><t t-esc="state.error"/> <button type="button" data-action="refresh">Retry</button></div></t>
+      <t t-if="state.skillsError"><div class="o_ai_error" role="alert">Skills unavailable: <t t-esc="state.skillsError"/></div></t>
+      <t t-if="chatboxLoading"><div class="o_ai_loading">Loading AI chatbox...</div></t>
+      <div class="o_ai_chatbox_body">
+        <section class="o_ai_chat_panel" aria-label="Conversation">
+          <div data-slot="composer"></div>
+          <t t-if="state.lastError"><div class="o_ai_error" role="alert"><t t-esc="state.lastError"/></div></t>
+          <div class="o_ai_messages_section"><h3>Conversation</h3><div data-slot="conversation"></div></div>
+          <div data-slot="detail"></div>
+        </section>
+        <aside class="o_ai_side_panel" aria-label="Recent sessions"><h3>Recent sessions</h3><div data-slot="sessions"></div></aside>
+      </div>
+    </div>
+  </t>
+  <t t-name="ai.AiComposer">
+    <section class="o_ai_composer" aria-label="Chat prompt">
+      <label><span>Skill</span><select name="skill" data-action="choose-skill">
+        <option value="" t-att-selected="'selected' if not chatbox.state.skill else None">Default agent provider</option>
+        <t t-foreach="skillsOptions()" t-as="skill"><option t-att-value="skill.value" t-att-selected="'selected' if skill.selected else None" t-esc="skill.label"></option></t>
+      </select></label>
+      <label><span>Prompt</span><textarea name="prompt" rows="3" t-esc="chatbox.state.prompt"></textarea></label>
+      <div class="o_ai_composer_actions">
+        <button type="button" class="btn-primary" data-action="send" t-att-disabled="'disabled' if chatbox.state.sending else None"><t t-esc="'Sending...' if chatbox.state.sending else 'Send'"/></button>
+        <span class="o_ai_hint">The prompt runs through the installed AI addon skills or the configured default agent provider.</span>
+      </div>
+    </section>
+  </t>
+  <t t-name="ai.AiConversation">
+    <t t-if="not conversationEntries().length"><div class="o_ai_empty">Send a prompt to run the configured agent provider or one of the declared skills.</div></t>
+    <t t-else=""><div class="o_ai_messages"><t t-foreach="conversationEntries()" t-as="entry"><t t-call="ai.AiBubble"/></t></div></t>
+  </t>
+  <t t-name="ai.AiBubble">
+    <article t-att-class="'o_ai_bubble o_ai_bubble_' + entry.role">
+      <header class="o_ai_bubble_head"><span class="o_ai_role"><t t-esc="'You' if entry.role == 'user' else 'Assistant'"/></span>
+        <t t-if="entry.meta"><span class="o_ai_bubble_meta" t-esc="entry.meta"/></t></header>
+      <div class="o_ai_bubble_body" t-esc="entry.content"/>
+      <t t-if="entry.runLink"><footer class="o_ai_bubble_actions"><button type="button" class="o_ai_link" data-action="open-run" t-att-data-id="entry.runLink"><t t-esc="'Open run #' + entry.runLink"/></button></footer></t>
+    </article>
+  </t>
+  <t t-name="ai.AiSessionTranscript">
+    <t t-if="chatbox.state.selectedSessionId">
+      <section class="o_ai_detail" aria-label="Session transcript">
+        <header class="o_ai_detail_header"><h3>Session #<t t-esc="chatbox.state.selectedSessionId"/> transcript</h3></header>
+        <div class="o_ai_detail_actions">
+          <button type="button" data-action="open-session-form" t-att-data-id="chatbox.state.selectedSessionId">Open session record</button>
+          <t t-if="chatbox.state.selectedRunId"><button type="button" data-action="open-run" t-att-data-id="chatbox.state.selectedRunId">Open run #<t t-esc="chatbox.state.selectedRunId"/></button></t>
+          <button type="button" data-action="close-session">Close transcript</button>
+        </div>
+        <t t-if="chatbox.state.transcriptLoading"><div class="o_ai_loading">Loading session transcript...</div></t>
+        <t t-elif="chatbox.state.transcriptError"><div class="o_ai_error" role="alert"><t t-esc="chatbox.state.transcriptError"/> <button type="button" data-action="retry-transcript">Retry</button></div></t>
+        <t t-else=""><t t-if="not transcriptEntries().length"><div class="o_ai_empty">No messages recorded for this session.</div></t>
+          <t t-else=""><div class="o_ai_transcript"><t t-foreach="transcriptEntries()" t-as="entry"><article t-att-class="'o_ai_bubble o_ai_bubble_' + entry.role"><header class="o_ai_bubble_head"><span class="o_ai_role" t-esc="entry.role"/><t t-if="entry.meta"><span class="o_ai_bubble_meta" t-esc="entry.meta"/></t></header><div class="o_ai_bubble_body" t-esc="entry.content"/></article></t></div></t></t>
+      </section>
+    </t>
+  </t>
+  <t t-name="ai.AiSessions">
+    <t t-if="not sessionEntries().length"><div class="o_ai_empty">No agent sessions yet.</div></t>
+    <t t-else=""><div class="o_ai_session_list"><t t-foreach="sessionEntries()" t-as="entry"><button type="button" t-att-class="'o_ai_session_card' + (' selected' if entry.selected else '')" data-action="open-session" t-att-data-id="entry.id"><span class="o_ai_session_prompt" t-esc="entry.prompt"/><span class="o_ai_badges"><t t-foreach="entry.badges" t-as="badge"><span t-att-class="'o_ai_badge o_ai_' + badge.name" t-esc="badge.label"/></t></span><span class="o_ai_session_meta" t-esc="entry.meta"/></button></t></div></t>
+  </t>
+  <t t-name="ai.AiConsole">
+    <div class="o_ai_console">
+      <header class="o_ai_console_header"><div><h2>AI Management Console</h2><p>Agent definitions, skills, sessions, runs, transcript messages, objectives, dead letters and reasoning records.</p></div>
+        <div class="o_ai_console_actions">
+          <button type="button" data-action="open-model" data-model="ai.agent">Manage agents</button>
+          <button type="button" data-action="open-model" data-model="ai.agent.skill">Manage skills</button>
+          <button type="button" data-action="open-model" data-model="ai.provider">Manage providers</button>
+          <button type="button" data-action="refresh">Refresh</button>
+        </div></header>
+      <t t-if="state.error"><div class="o_ai_error" role="alert"><t t-esc="state.error"/> <button type="button" data-action="refresh">Retry</button></div></t>
+      <t t-if="state.loading"><div class="o_ai_loading">Loading AI overview...</div></t>
+      <div data-slot="tiles"></div>
+      <section class="o_ai_section" aria-label="Available skills">
+        <div class="o_ai_section_head"><h3>Available agent skills</h3><span class="o_ai_count"><t t-esc="(state.skills or []).length"/> available</span></div>
+        <div data-slot="skills"></div>
+      </section>
+      <div class="o_ai_grid"><t t-foreach="sectionKeys()" t-as="key"><div t-att-data-slot="'section:' + key"></div></t></div>
+    </div>
+  </t>
+  <t t-name="ai.AiTileGrid">
+    <section class="o_ai_tile_grid" aria-label="AI overview"><t t-foreach="tiles()" t-as="tile"><button type="button" class="o_ai_tile" data-action="open-model" t-att-data-model="tile.model"><span class="o_ai_tile_count" t-esc="tile.count"/><span class="o_ai_tile_label" t-esc="tile.label"/><t t-if="tile.states"><span class="o_ai_tile_states" t-esc="tile.states"/></t></button></t></section>
+  </t>
+  <t t-name="ai.AiSkills">
+    <t t-if="console.state.skillsError"><div class="o_ai_error" role="alert">Skills unavailable: <t t-esc="console.state.skillsError"/></div></t>
+    <t t-elif="not skillEntries().length"><div class="o_ai_empty">No agent skills declared.</div></t>
+    <t t-else=""><div class="o_ai_skill_list"><t t-foreach="skillEntries()" t-as="skill"><article class="o_ai_skill_card"><header><h4 t-esc="skill.name"/><span class="o_ai_skill_provider" t-esc="skill.provider"/></header><p t-esc="skill.description"/><div class="o_ai_skill_tools"><t t-foreach="skill.tools" t-as="tool"><span class="o_ai_badge o_ai_tool" t-esc="tool"/></t></div></article></t></div></t>
+  </t>
+  <t t-name="ai.AiRecordSection">
+    <section class="o_ai_section" t-att-aria-label="title">
+      <div class="o_ai_section_head"><h3 t-esc="title"/><span class="o_ai_count"><t t-esc="records().length"/> shown</span></div>
+      <t t-if="records().length"><div class="o_ai_record_list"><t t-foreach="records()" t-as="record"><button type="button" class="o_ai_record_card" data-action="open-record" t-att-data-model="model" t-att-data-id="record.id"><span class="o_ai_record_title" t-esc="record.title"/><t t-if="record.badges.length"><span class="o_ai_badges"><t t-foreach="record.badges" t-as="badge"><span t-att-class="'o_ai_badge o_ai_' + badge.name" t-esc="badge.label"/></t></span></t><span class="o_ai_record_meta" t-esc="record.meta"/></button></t></div></t>
+      <t t-else=""><div class="o_ai_empty">No <t t-esc="title.toLowerCase()"/> yet.</div></t>
+    </section>
+  </t>
+</templates>

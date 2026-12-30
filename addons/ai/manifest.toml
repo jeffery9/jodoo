@@ -17,6 +17,7 @@ code = ["jodoo.addons.ai.models.AiModels", "jodoo.addons.ai.models.AiHandoffMode
 "web.assets_backend" = [
     "static/src/css/ai_console.css",
     "static/src/js/ai_console.js",
+    "static/src/xml/ai_console.xml",
 ]
 [tests]
 java = ["tests/java/jodoo/addons/ai/AgentSkillBddTest.java", "tests/java/jodoo/addons/ai/AiConsoleBddTest.java", "tests/java/jodoo/addons/ai/AiAgentManagementBddTest.java", "tests/java/jodoo/addons/ai/AiProviderManagementBddTest.java", "tests/java/jodoo/addons/ai/AgentHandoffPageBddTest.java", "tests/java/jodoo/addons/ai/AgentHandoffPageAuthorityBddTest.java", "tests/java/jodoo/addons/ai/AgentHandoffPageSessionBddTest.java", "tests/java/jodoo/addons/ai/AgentHandoffPageDeliveryBddTest.java", "tests/java/jodoo/addons/ai/AgentHandoffPageStandardApiBddTest.java", "tests/java/jodoo/addons/ai/AgentHandoffPageGenerationBddTest.java", "tests/java/jodoo/addons/ai/AgentHandoffPageResultOutboxBddTest.java", "tests/java/jodoo/addons/ai/AgentHandoffPageRuntimeBddTest.java", "tests/java/jodoo/addons/ai/AgentHandoffPageSurfacesBddTest.java", "tests/java/jodoo/addons/ai/AgentHandoffPageWorkerLifecycleBddTest.java", "tests/java/jodoo/addons/ai/AgentHandoffPageChannelsBddTest.java",

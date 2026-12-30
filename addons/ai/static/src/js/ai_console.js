@@ -44,6 +44,30 @@
     { model: PROVIDER, label: "Providers", mode: "list,form,search" }
   ];
 
+  const SECTIONS = [
+    { key: "agents", title: "Agent Definitions", model: AGENT,
+      titleField: "name", badgeFields: ["active", "handoff_policy"],
+      metaFields: ["description", "provider_name", "allowed_tools"] },
+    { key: "managedSkills", title: "Managed Skills", model: SKILL,
+      titleField: "name", badgeFields: ["active"],
+      metaFields: ["description", "provider_name", "allowed_tools"] },
+    { key: "providers", title: "Model Providers", model: PROVIDER,
+      titleField: "name", badgeFields: ["active"],
+      metaFields: ["description", "url", "model", "timeout_millis"] },
+    { key: "sessions", title: "Recent Sessions", model: SESSION,
+      titleField: "prompt", badgeFields: ["state", "skill"],
+      metaFields: ["provider_name", "iteration_count", "run_id"] },
+    { key: "runs", title: "Recent Runs", model: RUN,
+      titleField: "prompt", badgeFields: ["state", "skill"],
+      metaFields: ["provider", "iterations", "session_id"] },
+    { key: "objectives", title: "Objectives", model: OBJECTIVE,
+      titleField: "name", badgeFields: ["active", "handoff_policy"],
+      metaFields: ["agent", "trigger_model", "trigger_event"] },
+    { key: "deadLetters", title: "Dead Letters", model: DEAD_LETTER,
+      titleField: "envelope_id", badgeFields: ["channel", "reason"],
+      metaFields: ["sender", "generation"] }
+  ];
+
   function errorText(error) {
     return error && error.message ? String(error.message) : String(error);
   }
@@ -110,6 +134,87 @@
     props: kanban ? kanban.props : undefined
   }, { force: true });
 
+  /** Leaf child components mounted into ai.AiChatbox [data-slot] hosts. */
+  class AiComposer extends runtime.Component {
+    static get template() { return "ai.AiComposer"; }
+    get chatbox() { return (this.props && this.props.chatbox) || null; }
+    skillsOptions() {
+      const chatbox = this.chatbox;
+      return ((chatbox && chatbox.state.skills) || []).map((skill) => {
+        const value = skill && skill.name != null ? String(skill.name) : "";
+        return { value: value, label: chatbox.skillLabel(skill),
+          selected: value === (chatbox && chatbox.state.skill) };
+      });
+    }
+  }
+
+  class AiConversation extends runtime.Component {
+    static get template() { return "ai.AiConversation"; }
+    get chatbox() { return (this.props && this.props.chatbox) || null; }
+    conversationEntries() {
+      const chatbox = this.chatbox;
+      return ((chatbox && chatbox.state.messages) || []).map((entry) => {
+        const row = entry || {};
+        const role = row.role === "user" ? "user" : "assistant";
+        const meta = [];
+        if (row.skill) meta.push("Skill: " + row.skill);
+        if (role === "assistant") {
+          if (row.state) meta.push("State: " + row.state);
+          if (Number.isFinite(row.iterations)) meta.push("Iterations: " + row.iterations);
+          if (row.steps && row.steps.length) meta.push("Tools: " + row.steps.join(", "));
+        }
+        const runId = Number(row.runId);
+        return { role: role, meta: meta.join(" \u00b7 "),
+          content: row.content == null ? "" : String(row.content),
+          runLink: Number.isSafeInteger(runId) && runId > 0 ? String(runId) : "" };
+      });
+    }
+  }
+
+  class AiSessionTranscript extends runtime.Component {
+    static get template() { return "ai.AiSessionTranscript"; }
+    get chatbox() { return (this.props && this.props.chatbox) || null; }
+    transcriptEntries() {
+      const chatbox = this.chatbox;
+      return ((chatbox && chatbox.state.transcript) || []).map((message) => {
+        const row = message && typeof message === "object" ? message : {};
+        const meta = [];
+        if (row.sequence != null && row.sequence !== "") meta.push("Sequence: " + row.sequence);
+        if (row.tool_name) meta.push("Tool: " + row.tool_name);
+        return { role: row.role != null ? String(row.role) : "message",
+          meta: meta.join(" \u00b7 "),
+          content: row.content == null ? "" : String(row.content) };
+      });
+    }
+  }
+
+  class AiSessions extends runtime.Component {
+    static get template() { return "ai.AiSessions"; }
+    get chatbox() { return (this.props && this.props.chatbox) || null; }
+    sessionEntries() {
+      const chatbox = this.chatbox;
+      return ((chatbox && chatbox.state.sessions) || []).map((record) => {
+        const row = record && typeof record === "object" ? record : {};
+        const id = Number(row.id);
+        const prompt = row.prompt != null && String(row.prompt) !== ""
+          ? String(row.prompt) : "#" + String(row.id == null ? "" : row.id);
+        const badges = SESSION_BADGE_FIELDS.map((name) => {
+          const value = row[name];
+          if (value == null || value === "") return null;
+          const label = name === "state" ? chatbox.formatValue(name, value)
+            : String(value);
+          return label ? { name: name, label: label } : null;
+        }).filter(Boolean);
+        const meta = [];
+        if (row.run_id != null && row.run_id !== "") meta.push("Run #" + row.run_id);
+        if (row.iteration_count != null && row.iteration_count !== "")
+          meta.push("Iterations: " + row.iteration_count);
+        return { id: String(id), selected: Number(chatbox.state.selectedSessionId) === id,
+          prompt: prompt, badges: badges, meta: meta.join(" \u00b7 ") };
+      });
+    }
+  }
+
   /**
    * AI chatbox client action: lists declared agent skills over JSON-RPC, runs
    * skills or the default agent provider, keeps the local conversation and
@@ -117,6 +222,7 @@
    */
   class AiChatbox extends runtime.Component {
     static get viewType() { return "ai-chatbox"; }
+    static get template() { return "ai.AiChatbox"; }
 
     constructor(props, env) {
       super(props, env);
@@ -142,6 +248,20 @@
       this._loadSeq = 0;
       this._transcriptSeq = 0;
       this._messageSeq = 0;
+      this.add(new AiComposer({ chatbox: this }, env), "composer");
+      this.add(new AiConversation({ chatbox: this }, env), "conversation");
+      this.add(new AiSessionTranscript({ chatbox: this }, env), "detail");
+      this.add(new AiSessions({ chatbox: this }, env), "sessions");
+    }
+
+    renderNow() {
+      const result = super.renderNow();
+      for (const entry of this.children) if (entry.child.mounted) entry.child.renderNow();
+      return result;
+    }
+
+    get chatboxLoading() {
+      return Boolean(this.state.loading && !(this.state.sessions || []).length);
     }
 
     onMounted() { this.load(); }
@@ -223,186 +343,6 @@
       const name = skill && skill.name != null ? String(skill.name) : "";
       const description = skill && skill.description != null ? String(skill.description) : "";
       return name + (description ? " \u2014 " + description : "");
-    }
-
-    skillsOptions() {
-      const options = (this.state.skills || []).map((skill) => {
-        const name = skill && skill.name != null ? String(skill.name) : "";
-        return '<option value="' + escapeHtml(name) + '"'
-          + (name === this.state.skill ? " selected" : "") + ">"
-          + escapeHtml(this.skillLabel(skill)) + "</option>";
-      }).join("");
-      return '<option value=""'
-        + (this.state.skill ? "" : " selected") + ">Default agent provider</option>" + options;
-    }
-
-    bubbleHtml(entry) {
-      const role = entry.role === "user" ? "user" : "assistant";
-      const meta = [];
-      if (entry.skill) meta.push("Skill: " + entry.skill);
-      if (role === "assistant") {
-        if (entry.state) meta.push("State: " + entry.state);
-        if (Number.isFinite(entry.iterations)) meta.push("Iterations: " + entry.iterations);
-        if (entry.steps && entry.steps.length) meta.push("Tools: " + entry.steps.join(", "));
-      }
-      const runId = Number(entry.runId);
-      const runLink = Number.isSafeInteger(runId) && runId > 0
-        ? '<footer class="o_ai_bubble_actions"><button type="button" class="o_ai_link"'
-          + ' data-action="open-run" data-id="' + escapeHtml(String(runId)) + '">Open run #'
-          + escapeHtml(String(runId)) + "</button></footer>"
-        : "";
-      return '<article class="o_ai_bubble o_ai_bubble_' + role + '">'
-        + '<header class="o_ai_bubble_head"><span class="o_ai_role">'
-        + (role === "user" ? "You" : "Assistant") + '</span>'
-        + (meta.length ? '<span class="o_ai_bubble_meta">'
-          + escapeHtml(meta.join(" \u00b7 ")) + "</span>" : "")
-        + "</header>"
-        + '<div class="o_ai_bubble_body">' + escapeHtml(entry.content || "") + "</div>"
-        + runLink + "</article>";
-    }
-
-    conversationHtml() {
-      const messages = this.state.messages || [];
-      if (!messages.length) {
-        return '<div class="o_ai_empty">Send a prompt to run the configured agent provider'
-          + " or one of the declared skills.</div>";
-      }
-      return '<div class="o_ai_messages">'
-        + messages.map((entry) => this.bubbleHtml(entry)).join("") + "</div>";
-    }
-
-    transcriptHtml() {
-      const messages = this.state.transcript || [];
-      if (!messages.length) {
-        return '<div class="o_ai_empty">No messages recorded for this session.</div>';
-      }
-      return '<div class="o_ai_transcript">'
-        + messages.map((message) => {
-          const row = message && typeof message === "object" ? message : {};
-          const role = row.role != null ? String(row.role) : "message";
-          const meta = [];
-          if (row.sequence != null && row.sequence !== "") meta.push("Sequence: " + row.sequence);
-          if (row.tool_name) meta.push("Tool: " + row.tool_name);
-          return '<article class="o_ai_bubble o_ai_bubble_' + escapeHtml(role) + '">'
-            + '<header class="o_ai_bubble_head"><span class="o_ai_role">'
-            + escapeHtml(role) + "</span>"
-            + (meta.length ? '<span class="o_ai_bubble_meta">'
-              + escapeHtml(meta.join(" \u00b7 ")) + "</span>" : "")
-            + "</header>"
-            + '<div class="o_ai_bubble_body">'
-            + escapeHtml(row.content == null ? "" : String(row.content)) + "</div></article>";
-        }).join("") + "</div>";
-    }
-
-    sessionCard(record) {
-      const row = record && typeof record === "object" ? record : {};
-      const id = Number(row.id);
-      const selected = Number(this.state.selectedSessionId) === id;
-      const prompt = row.prompt != null && String(row.prompt) !== ""
-        ? String(row.prompt) : "#" + String(row.id == null ? "" : row.id);
-      const badges = SESSION_BADGE_FIELDS.map((name) => {
-        const value = row[name];
-        if (value == null || value === "") return "";
-        const label = name === "state" ? this.formatValue(name, value)
-          : name === "skill" ? String(value)
-            : name === "provider_name" ? String(value) : "";
-        if (!label) return "";
-        return '<span class="o_ai_badge o_ai_' + escapeHtml(name) + '">'
-          + escapeHtml(label) + "</span>";
-      }).join("");
-      const meta = [];
-      if (row.run_id != null && row.run_id !== "") meta.push("Run #" + row.run_id);
-      if (row.iteration_count != null && row.iteration_count !== "")
-        meta.push("Iterations: " + row.iteration_count);
-      return '<button type="button" class="o_ai_session_card' + (selected ? " selected" : "")
-        + '" data-action="open-session" data-id="' + escapeHtml(String(id)) + '">'
-        + '<span class="o_ai_session_prompt">' + escapeHtml(prompt) + "</span>"
-        + '<span class="o_ai_badges">' + badges + "</span>"
-        + '<span class="o_ai_session_meta">' + escapeHtml(meta.join(" \u00b7 "))
-        + "</span></button>";
-    }
-
-    sessionsHtml() {
-      const sessions = this.state.sessions || [];
-      if (!sessions.length) {
-        return '<div class="o_ai_empty">No agent sessions yet.</div>';
-      }
-      return '<div class="o_ai_session_list">'
-        + sessions.map((record) => this.sessionCard(record)).join("") + "</div>";
-    }
-
-    detailHtml() {
-      const sessionId = Number(this.state.selectedSessionId);
-      if (!Number.isSafeInteger(sessionId) || sessionId <= 0) return "";
-      const runId = Number(this.state.selectedRunId);
-      const actions = '<div class="o_ai_detail_actions">'
-        + '<button type="button" data-action="open-session-form" data-id="'
-        + escapeHtml(String(sessionId)) + '">Open session record</button>'
-        + (Number.isSafeInteger(runId) && runId > 0
-          ? '<button type="button" data-action="open-run" data-id="'
-            + escapeHtml(String(runId)) + '">Open run #' + escapeHtml(String(runId)) + "</button>"
-          : "")
-        + '<button type="button" data-action="close-session">Close transcript</button></div>';
-      let body;
-      if (this.state.transcriptLoading) {
-        body = '<div class="o_ai_loading">Loading session transcript...</div>';
-      } else if (this.state.transcriptError) {
-        body = '<div class="o_ai_error" role="alert">'
-          + escapeHtml(this.state.transcriptError)
-          + ' <button type="button" data-action="retry-transcript">Retry</button></div>';
-      } else {
-        body = this.transcriptHtml();
-      }
-      return '<section class="o_ai_detail" aria-label="Session transcript">'
-        + '<header class="o_ai_detail_header"><h3>Session #'
-        + escapeHtml(String(sessionId)) + " transcript</h3></header>"
-        + actions + body + "</section>";
-    }
-
-    composerHtml() {
-      return '<section class="o_ai_composer" aria-label="Chat prompt">'
-        + '<label><span>Skill</span><select name="skill" data-action="choose-skill">'
-        + this.skillsOptions() + "</select></label>"
-        + '<label><span>Prompt</span><textarea name="prompt" rows="3">'
-        + escapeHtml(this.state.prompt || "") + "</textarea></label>"
-        + '<div class="o_ai_composer_actions">'
-        + '<button type="button" class="btn-primary" data-action="send"'
-        + (this.state.sending ? " disabled" : "") + ">"
-        + (this.state.sending ? "Sending..." : "Send") + "</button>"
-        + '<span class="o_ai_hint">The prompt runs through the installed AI addon skills'
-        + " or the configured default agent provider.</span></div></section>";
-    }
-
-    html() {
-      const skillsError = this.state.skillsError
-        ? '<div class="o_ai_error" role="alert">Skills unavailable: '
-          + escapeHtml(this.state.skillsError) + "</div>" : "";
-      const lastError = this.state.lastError
-        ? '<div class="o_ai_error" role="alert">' + escapeHtml(this.state.lastError)
-          + "</div>" : "";
-      const loading = this.state.loading && !(this.state.sessions || []).length
-        ? '<div class="o_ai_loading">Loading AI chatbox...</div>' : "";
-      const error = this.state.error
-        ? '<div class="o_ai_error" role="alert">' + escapeHtml(this.state.error)
-          + ' <button type="button" data-action="refresh">Retry</button></div>' : "";
-      return '<div class="o_ai_chatbox">'
-        + '<header class="o_ai_header"><div><h2>AI Chatbox</h2>'
-        + "<p>Run agent skills and inspect durable sessions, runs and transcripts.</p></div>"
-        + '<div class="o_ai_header_actions">'
-        + '<button type="button" data-action="refresh">Refresh</button>'
-        + '<button type="button" data-action="open-sessions">All Sessions</button>'
-        + "</div></header>"
-        + error + skillsError + loading
-        + '<div class="o_ai_chatbox_body">'
-        + '<section class="o_ai_chat_panel" aria-label="Conversation">'
-        + this.composerHtml() + lastError
-        + '<div class="o_ai_messages_section"><h3>Conversation</h3>'
-        + this.conversationHtml() + "</div>"
-        + this.detailHtml()
-        + "</section>"
-        + '<aside class="o_ai_side_panel" aria-label="Recent sessions">'
-        + "<h3>Recent sessions</h3>" + this.sessionsHtml() + "</aside>"
-        + "</div></div>";
     }
 
     sendPrompt() {
@@ -552,6 +492,76 @@
     }
   }
 
+  /** Leaf child components mounted into ai.AiConsole [data-slot] hosts. */
+  class AiTileGrid extends runtime.Component {
+    static get template() { return "ai.AiTileGrid"; }
+    get console() { return (this.props && this.props.console) || null; }
+    tiles() {
+      const consoleComponentHost = this.console;
+      return TILES.map((tile) => {
+        const states = tile.states ? consoleComponentHost.statesText(
+          consoleComponentHost.state[tile.states]) : "";
+        return { model: tile.model, label: tile.label,
+          count: Number(consoleComponentHost.state.counts && consoleComponentHost.state.counts[tile.model]) || 0,
+          states: states };
+      });
+    }
+  }
+
+  class AiSkills extends runtime.Component {
+    static get template() { return "ai.AiSkills"; }
+    get console() { return (this.props && this.props.console) || null; }
+    skillEntries() {
+      return ((this.console && this.console.state.skills) || []).map((row) => {
+        const skill = row && typeof row === "object" ? row : {};
+        return {
+          name: skill.name != null ? String(skill.name) : "(unnamed skill)",
+          provider: skill.provider != null && String(skill.provider) !== ""
+            ? String(skill.provider) : "default provider",
+          description: skill.description != null ? String(skill.description) : "",
+          tools: Array.isArray(skill.allowed_tools)
+            ? skill.allowed_tools.map((tool) => String(tool)) : []
+        };
+      });
+    }
+  }
+
+  class AiRecordSection extends runtime.Component {
+    static get template() { return "ai.AiRecordSection"; }
+    get console() { return (this.props && this.props.console) || null; }
+    get title() { return (this.props && this.props.title) || ""; }
+    get model() { return (this.props && this.props.model) || ""; }
+    records() {
+      const consoleComponentHost = this.console;
+      const props = this.props || {};
+      const rows = (consoleComponentHost && consoleComponentHost.state[props.key]) || [];
+      return rows.map((row) => {
+        const record = row && typeof row === "object" ? row : {};
+        const rawTitle = record[props.titleField];
+        const title = rawTitle != null && String(rawTitle) !== ""
+          ? String(rawTitle) : "#" + String(record.id == null ? "" : record.id);
+        const badges = [];
+        for (const name of props.badgeFields || []) {
+          const value = record[name];
+          if (value == null || value === "") continue;
+          const label = name === "state"
+            ? consoleComponentHost.formatValue(this.model, name, value) : String(value);
+          if (label) badges.push({ name: name, label: label });
+        }
+        const meta = [];
+        for (const field of props.metaFields || []) {
+          const value = record[field];
+          if (value == null || value === "") continue;
+          const text = field === "state"
+            ? consoleComponentHost.formatValue(this.model, field, value) : String(value);
+          if (text) meta.push(field + ": " + text);
+        }
+        return { id: String(Number(record.id)), title: title,
+          badges: badges, meta: meta.join(" \u00b7 ") };
+      });
+    }
+  }
+
   /**
    * AI management console client action: overview tiles across every AI model,
    * state breakdowns for sessions and runs, declared skills and recent records
@@ -559,6 +569,7 @@
    */
   class AiConsole extends runtime.Component {
     static get viewType() { return "ai-console"; }
+    static get template() { return "ai.AiConsole"; }
 
     constructor(props, env) {
       super(props, env);
@@ -581,7 +592,21 @@
         skillsError: ""
       };
       this._loadSeq = 0;
+      this.add(new AiTileGrid({ console: this }, env), "tiles");
+      this.add(new AiSkills({ console: this }, env), "skills");
+      for (const section of SECTIONS) {
+        this.add(new AiRecordSection(Object.assign({ console: this }, section), env),
+          "section:" + section.key);
+      }
     }
+
+    renderNow() {
+      const result = super.renderNow();
+      for (const entry of this.children) if (entry.child.mounted) entry.child.renderNow();
+      return result;
+    }
+
+    sectionKeys() { return SECTIONS.map((section) => section.key); }
 
     onMounted() { this.load(); }
 
@@ -751,139 +776,6 @@
     statesText(states) {
       if (!Array.isArray(states) || !states.length) return "";
       return states.map((row) => row.label + " " + row.count).join(" \u00b7 ");
-    }
-
-    tilesHtml() {
-      return '<section class="o_ai_tile_grid" aria-label="AI overview">'
-        + TILES.map((tile) => {
-          const count = Number(this.state.counts && this.state.counts[tile.model]) || 0;
-          const states = tile.states ? this.statesText(this.state[tile.states]) : "";
-          return '<button type="button" class="o_ai_tile" data-action="open-model"'
-            + ' data-model="' + escapeHtml(tile.model) + '">'
-            + '<span class="o_ai_tile_count">' + escapeHtml(String(count)) + "</span>"
-            + '<span class="o_ai_tile_label">' + escapeHtml(tile.label) + "</span>"
-            + (states ? '<span class="o_ai_tile_states">' + escapeHtml(states) + "</span>" : "")
-            + "</button>";
-        }).join("") + "</section>";
-    }
-
-    badgesHtml(model, row, fields) {
-      const badges = [];
-      for (const name of fields) {
-        const value = row && row[name];
-        if (value == null || value === "") continue;
-        const label = name === "state" ? this.formatValue(model, name, value)
-          : String(value);
-        if (!label) continue;
-        badges.push('<span class="o_ai_badge o_ai_' + escapeHtml(name) + '">'
-          + escapeHtml(label) + "</span>");
-      }
-      return badges.length ? '<span class="o_ai_badges">' + badges.join("") + "</span>" : "";
-    }
-
-    recordCard(model, row, titleField, badgeFields, metaFields) {
-      const record = row && typeof row === "object" ? row : {};
-      const id = Number(record.id);
-      const rawTitle = record[titleField];
-      const title = rawTitle != null && String(rawTitle) !== ""
-        ? String(rawTitle) : "#" + String(record.id == null ? "" : record.id);
-      const meta = [];
-      for (const field of metaFields) {
-        const value = record[field];
-        if (value == null || value === "") continue;
-        const text = field === "state" ? this.formatValue(model, field, value)
-          : String(value);
-        if (text) meta.push(field + ": " + text);
-      }
-      return '<button type="button" class="o_ai_record_card" data-action="open-record"'
-        + ' data-model="' + escapeHtml(model) + '" data-id="' + escapeHtml(String(id)) + '">'
-        + '<span class="o_ai_record_title">' + escapeHtml(title) + "</span>"
-        + this.badgesHtml(model, record, badgeFields)
-        + '<span class="o_ai_record_meta">' + escapeHtml(meta.join(" \u00b7 "))
-        + "</span></button>";
-    }
-
-    skillsHtml() {
-      if (this.state.skillsError) {
-        return '<div class="o_ai_error" role="alert">Skills unavailable: '
-          + escapeHtml(this.state.skillsError) + "</div>";
-      }
-      const skills = this.state.skills || [];
-      if (!skills.length) return '<div class="o_ai_empty">No agent skills declared.</div>';
-      return '<div class="o_ai_skill_list">'
-        + skills.map((row) => {
-          const skill = row && typeof row === "object" ? row : {};
-          const name = skill.name != null ? String(skill.name) : "(unnamed skill)";
-          const provider = skill.provider != null && String(skill.provider) !== ""
-            ? String(skill.provider) : "default provider";
-          const description = skill.description != null ? String(skill.description) : "";
-          const tools = Array.isArray(skill.allowed_tools)
-            ? skill.allowed_tools.map((tool) => String(tool)) : [];
-          return '<article class="o_ai_skill_card">'
-            + '<header><h4>' + escapeHtml(name) + '</h4>'
-            + '<span class="o_ai_skill_provider">' + escapeHtml(provider) + "</span></header>"
-            + '<p>' + escapeHtml(description) + "</p>"
-            + '<div class="o_ai_skill_tools">'
-            + tools.map((tool) => '<span class="o_ai_badge o_ai_tool">'
-              + escapeHtml(tool) + "</span>").join("")
-            + "</div></article>";
-        }).join("") + "</div>";
-    }
-
-    sectionHtml(key, title, list, model, titleField, badgeFields, metaFields) {
-      const rows = list || [];
-      const body = rows.length
-        ? '<div class="o_ai_record_list">'
-          + rows.map((row) => this.recordCard(model, row, titleField, badgeFields,
-            metaFields)).join("") + "</div>"
-        : '<div class="o_ai_empty">No ' + escapeHtml(title.toLowerCase()) + " yet.</div>";
-      return '<section class="o_ai_section" aria-label="' + escapeHtml(title) + '">'
-        + '<div class="o_ai_section_head"><h3>' + escapeHtml(title) + "</h3>"
-        + '<span class="o_ai_count">' + escapeHtml(String(rows.length)) + " shown</span></div>"
-        + body + "</section>";
-    }
-
-    html() {
-      const error = this.state.error
-        ? '<div class="o_ai_error" role="alert">' + escapeHtml(this.state.error)
-          + ' <button type="button" data-action="refresh">Retry</button></div>' : "";
-      const loading = this.state.loading
-        ? '<div class="o_ai_loading">Loading AI overview...</div>' : "";
-      return '<div class="o_ai_console">'
-        + '<header class="o_ai_console_header"><div><h2>AI Management Console</h2>'
-        + "<p>Agent definitions, skills, sessions, runs, transcript messages,"
-        + " objectives, dead letters and reasoning records.</p></div>"
-        + '<div class="o_ai_console_actions">'
-        + '<button type="button" data-action="open-model" data-model="' + AGENT
-        + '">Manage agents</button>'
-        + '<button type="button" data-action="open-model" data-model="' + SKILL
-        + '">Manage skills</button>'
-        + '<button type="button" data-action="open-model" data-model="' + PROVIDER
-        + '">Manage providers</button>'
-        + '<button type="button" data-action="refresh">Refresh</button></div></header>'
-        + error + loading
-        + this.tilesHtml()
-        + '<section class="o_ai_section" aria-label="Available skills">'
-        + '<div class="o_ai_section_head"><h3>Available agent skills</h3>'
-        + '<span class="o_ai_count">' + escapeHtml(String((this.state.skills || []).length))
-        + " available</span></div>" + this.skillsHtml() + "</section>"
-        + '<div class="o_ai_grid">'
-        + this.sectionHtml("agents", "Agent Definitions", this.state.agents, AGENT,
-          "name", ["active", "handoff_policy"],
-          ["description", "provider_name", "allowed_tools"])
-        + this.sectionHtml("managedSkills", "Managed Skills", this.state.managedSkills, SKILL,
-          "name", ["active"], ["description", "provider_name", "allowed_tools"])
-        + this.sectionHtml("providers", "Model Providers", this.state.providers, PROVIDER,
-          "name", ["active"], ["description", "url", "model", "timeout_millis"])
-        + this.sectionHtml("sessions", "Recent Sessions", this.state.sessions, SESSION,
-          "prompt", ["state", "skill"], ["provider_name", "iteration_count", "run_id"])
-        + this.sectionHtml("runs", "Recent Runs", this.state.runs, RUN,
-          "prompt", ["state", "skill"], ["provider", "iterations", "session_id"])
-        + this.sectionHtml("objectives", "Objectives", this.state.objectives, OBJECTIVE,
-          "name", ["active", "handoff_policy"], ["agent", "trigger_model", "trigger_event"])
-        + this.sectionHtml("deadLetters", "Dead Letters", this.state.deadLetters, DEAD_LETTER,
-          "envelope_id", ["channel", "reason"], ["sender", "generation"])
-        + "</div></div>";
     }
 
     openModel(model) {
