@@ -21,19 +21,18 @@
   function registerFieldComponent(name, component, options) {
     return fieldsApi.register(name, component, options);
   }
-  function widgetOverride(meta) {
-    const name = meta && meta.widget ? meta.widget : "";
-    if (!name || !widgets || typeof widgets.find !== "function") return null;
-    return widgets.find(name) || null;
-  }
   /**
-   * Resolves the component for a field: an explicit widget (arch widget,
-   * meta.widget or options.widget) forces itself over the field type default.
+   * Resolves the component for a field through the Odoo 20 prefix chain on the
+   * unified `fields` registry, keeping the legacy plain-object fallback.
    */
   function get(meta) {
-    const override = widgetOverride(meta);
-    if (override) return override;
-    const type = meta && meta.type ? meta.type : "char";
+    const type = meta && meta.type ? String(meta.type) : "char";
+    const widget = meta && meta.widget ? String(meta.widget) : null;
+    const viewType = meta && (meta.viewType || meta.view)
+      ? String(meta.viewType || meta.view) : "";
+    const jsClass = meta && meta.jsClass ? String(meta.jsClass) : "";
+    const resolved = fieldsApi.getFieldFromRegistry(type, widget, viewType, jsClass);
+    if (resolved && resolved.component) return resolved.component;
     const base = fieldsApi.get(type);
     if (base) return base;
     // Legacy field types registered directly as plain widget objects.

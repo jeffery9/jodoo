@@ -674,8 +674,9 @@
 
   // Registry changes invalidate derived caches (labels, compiled templates).
   if (sdk.registry && typeof sdk.registry.category === "function") {
-    for (const categoryName of ["fields", "field_components", "view_widgets", "views",
-      "formatters", "actions", "actionHandlers"]) {
+    for (const categoryName of ["views", "fields", "view_widgets", "form_compilers",
+      "formatters", "actions", "action_handlers", "error_handlers", "error_dialogs",
+      "error_notifications", "systray", "services"]) {
       try {
         const category = sdk.registry.category(categoryName);
         if (category && typeof category.addEventListener === "function")

@@ -128,7 +128,7 @@ test("Field components by type and widgets overriding defaults render from regis
   const widgets = runtime.widgets;
   assert.equal(typeof runtime.FieldComponent, "function");
   assert.equal(runtime.fieldComponentRegistry.canonical,
-    sdk.registry.category("field_components"));
+    sdk.registry.category("fields"));
   const fieldComponents = {
     char: "web.FieldChar", text: "web.FieldText", html: "web.FieldText",
     boolean: "web.FieldBoolean", selection: "web.FieldSelection",

@@ -110,24 +110,18 @@
   sdk.KeyNotFoundError = KeyNotFoundError;
   sdk.registry = {
     category: Registry.category,
-    field: Registry.category("field"),
-    fields: Registry.category("fields"),
-    field_components: Registry.category("field_components"),
-    fieldComponents: Registry.category("field_components"),
-    view: Registry.category("views"),
     views: Registry.category("views"),
-    renderer: Registry.category("renderer"),
-    renderers: Registry.category("renderers"),
-    action: Registry.category("action"),
+    fields: Registry.category("fields"),
     actions: Registry.category("actions"),
-    actionHandlers: Registry.category("actionHandlers"),
+    action_handlers: Registry.category("action_handlers"),
     error_handlers: Registry.category("error_handlers"),
     error_notifications: Registry.category("error_notifications"),
     error_dialogs: Registry.category("error_dialogs"),
     systray: Registry.category("systray"),
     user_menuitems: Registry.category("user_menuitems"),
     services: Registry.category("services"),
-    formatter: Registry.category("formatters"),
-    formatters: Registry.category("formatters")
+    view_widgets: Registry.category("view_widgets"),
+    formatters: Registry.category("formatters"),
+    form_compilers: Registry.category("form_compilers")
   };
 })();

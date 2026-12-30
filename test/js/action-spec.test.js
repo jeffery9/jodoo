@@ -157,7 +157,7 @@ test("ir.actions.client normalizes context and params dicts through the actions 
 test("OWS WCR-ACTION-006 extension action types route through actionHandlersRegistry", async () => {
   const { sdk, manager } = makeManager();
   const seen = [];
-  sdk.registry.category("actionHandlers").add("custom.wizard", (ctx) => {
+  sdk.registry.category("action_handlers").add("custom.wizard", (ctx) => {
     seen.push(ctx.env.name);
     return { type: "ir.actions.act_url", url: "/wizard", name: "Wizard" };
   });

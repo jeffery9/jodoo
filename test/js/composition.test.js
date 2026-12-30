@@ -482,10 +482,9 @@ test("Runtime registries are canonical registry adapters with one source of trut
   const sdk = h.sdk;
   const runtime = h.sandbox.jodooRuntime;
   assert.equal(runtime.formatterRegistry.canonical, sdk.registry.category("formatters"));
-  assert.equal(runtime.fieldComponentRegistry.canonical, sdk.registry.category("field_components"));
+  assert.equal(runtime.fieldComponentRegistry.canonical, sdk.registry.category("fields"));
   assert.equal(runtime.widgetRegistry.canonical, sdk.registry.category("fields"));
   assert.equal(runtime.actionRegistry.canonical, sdk.registry.category("actions"));
-  assert.equal(runtime.rendererRegistry.canonical, sdk.registry.category("renderers"));
   assert.equal(runtime.errorHandlerRegistry.canonical, sdk.registry.category("error_handlers"));
   assert.equal(runtime.shellSurfaceRegistry.canonical, sdk.registry.category("shell_surfaces"));
   assert.equal(runtime.cogRegistry.canonical, sdk.registry.category("cog_actions"));
@@ -500,6 +499,38 @@ test("Runtime registries are canonical registry adapters with one source of trut
   sdk.registry.category("actions").add("custom.action", { mount() {} });
   assert.equal(runtime.actionRegistry.find("custom.action").mount instanceof Function, true);
   assert.equal(runtime.formatterRegistry.sequenceOf("custom_fmt"), 5);
+});
+
+test("JWC-COMP-003 canonical categories and getFieldFromRegistry prefix chain", () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sdk;
+  const runtime = h.sandbox.jodooRuntime;
+  assert.equal(Object.prototype.hasOwnProperty.call(sdk.registry, "field_components"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(sdk.registry, "fieldComponents"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(sdk.registry, "renderers"), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(sdk.registry, "actionHandlers"), false);
+  assert.equal(runtime.fieldComponentRegistry.canonical, sdk.registry.category("fields"));
+  assert.equal(runtime.widgetRegistry.canonical, sdk.registry.category("fields"));
+  assert.equal(runtime.formCompilerRegistry.canonical, sdk.registry.category("form_compilers"));
+  assert.equal(runtime.viewWidgetRegistry.canonical, sdk.registry.category("view_widgets"));
+  assert.equal(new sdk.ActionManager().actionHandlersRegistry,
+    sdk.registry.category("action_handlers"));
+
+  const fields = sdk.registry.category("fields");
+  fields.add("ows.char", { component: { id: "base-owschar" } });
+  fields.add("list.ows.char", { component: { id: "list-owschar" } });
+  fields.add("custom.special", { component: { id: "custom-special" }, supportedTypes: ["ows.char"] });
+  fields.add("custom.badtype", { component: { id: "bad-type" }, supportedTypes: ["many2one"] });
+  assert.equal(runtime.getFieldFromRegistry("ows.char", "special", "list", "custom").component.id,
+    "custom-special");
+  assert.equal(runtime.getFieldFromRegistry("ows.char", "missing", "list", "custom").component.id,
+    "list-owschar", "missing widget falls through to field type on the prefix chain");
+  assert.equal(runtime.getFieldFromRegistry("ows.char", null, "kanban", "custom").component.id,
+    "base-owschar");
+  assert.equal(runtime.getFieldFromRegistry("ows.char", "badtype", "kanban", "custom").component.id,
+    "base-owschar", "supportedTypes mismatch warns and skips the widget");
+  assert.ok(runtime.getFieldFromRegistry("unknown.type", null, "kanban", "custom").component,
+    "unresolved field type falls back to the default field component");
 });
 
 test("CommandPalette ranks registered commands and executes selection", () => {

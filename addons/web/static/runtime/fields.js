@@ -34,6 +34,45 @@
   function defaultFieldComponent(type) {
     return fieldComponentForType(type) || fieldComponentForType("char");
   }
+  function warnField(message) {
+    const logger = typeof console !== "undefined" && console ? console : null;
+    if (logger && typeof logger.warn === "function") logger.warn(message);
+  }
+  function fieldDescriptor(entry) {
+    return entry && typeof entry === "object" && entry.component ? entry : { component: entry };
+  }
+  /**
+   * Odoo 20 field widget resolution over the unified `fields` category.
+   * Prefix chain: [jsClass, viewType, '']; explicit widget keys precede field-type
+   * keys, `supportedTypes` mismatches warn, and the final fallback is DefaultField.
+   */
+  function getFieldFromRegistry(fieldType, widget, viewType, jsClass) {
+    const registry = runtime.widgetRegistry || runtime.fieldComponentRegistry;
+    const type = typeof fieldType === "string" && fieldType ? fieldType : "char";
+    const prefixes = [jsClass, viewType, ""].map((p) =>
+      typeof p === "string" && p ? p + "." : "");
+    const find = registry && typeof registry.find === "function"
+      ? (key) => registry.find(key) : () => null;
+    const requestedWidget = typeof widget === "string" && widget ? widget : null;
+    if (requestedWidget) {
+      let warned = false;
+      for (const prefix of prefixes) {
+        const entry = find(prefix + requestedWidget);
+        if (!entry) continue;
+        if (entry.supportedTypes && !entry.supportedTypes.includes(type)) {
+          warnField("Unsupported widget " + requestedWidget + " for field of type " + type);
+          continue;
+        }
+        return fieldDescriptor(entry);
+      }
+      warnField("Missing widget: " + requestedWidget + " for field of type " + type);
+    }
+    for (const prefix of prefixes) {
+      const entry = find(prefix + type);
+      if (entry) return fieldDescriptor(entry);
+    }
+    return { component: FieldChar };
+  }
   function isFieldComponent(widget) {
     return typeof widget === "function" && widget.prototype instanceof FieldComponent;
   }
@@ -330,6 +369,7 @@
   registerFieldComponent("monetary", FieldMonetary);
 
   runtime.FieldComponent = FieldComponent;
+  runtime.getFieldFromRegistry = getFieldFromRegistry;
   runtime.fieldClasses = {
     FieldComponent, FieldChar, FieldText, FieldHtml, FieldBoolean, FieldSelection,
     FieldInteger, FieldFloat, FieldDate, FieldDateTime, FieldMany2one,
@@ -339,6 +379,7 @@
     register: registerFieldComponent,
     get: fieldComponentForType,
     defaultComponent: defaultFieldComponent,
+    getFieldFromRegistry: getFieldFromRegistry,
     isComponent: isFieldComponent,
     componentProps: componentProps,
     renderComponent: renderFieldMarkup,

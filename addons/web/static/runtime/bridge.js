@@ -14,12 +14,13 @@
     fieldComponents: () => runtime.fieldComponentRegistry,
     view: () => runtime.viewRegistry,
     views: () => runtime.viewRegistry,
-    renderer: () => runtime.rendererRegistry,
-    renderers: () => runtime.rendererRegistry,
     action: () => runtime.actionRegistry,
     actions: () => runtime.actionRegistry,
     view_widget: () => runtime.viewWidgetRegistry,
     viewWidget: () => runtime.viewWidgetRegistry,
+    view_widgets: () => runtime.viewWidgetRegistry,
+    form_compiler: () => runtime.formCompilerRegistry,
+    form_compilers: () => runtime.formCompilerRegistry,
     error_handler: () => runtime.errorHandlerRegistry,
     errorHandler: () => runtime.errorHandlerRegistry,
     formatter: () => runtime.formatterRegistry,
@@ -35,9 +36,16 @@
       runtime.registerViewDescription(name, value, options);
       return true;
     }
-    if ((kind === "action_handler" || kind === "actionHandlers")
-        && typeof value === "function" && svc.actions)
-      svc.actions.registerActionHandler(name, value);
+    if ((kind === "renderer" || kind === "renderers") && typeof value === "function") {
+      const views = sdk.registry.category("views");
+      const descr = views.get(name, null);
+      if (!descr || typeof descr !== "object") return false;
+      views.add(name, Object.assign({}, descr, { Renderer: value }),
+        Object.assign({}, options, { force: true }));
+      return true;
+    }
+    if (kind === "action_handler" || kind === "action_handlers" || kind === "actionHandler")
+      return sdk.registry.category("action_handlers").add(name, value, options), true;
     if ((kind === "systray" || kind === "systrays") && typeof value === "object")
       sdk.registry.category("systray").add(name, value, options);
     if ((kind === "user_menu_item" || kind === "user_menuitems") && typeof value === "function")
@@ -70,6 +78,10 @@
       registerRenderer: (name, value, options) => dispatchRegister("renderer", name, value, options),
       registerAction: (name, value, options) => dispatchRegister("action", name, value, options),
       registerViewWidget: (name, value, options) => dispatchRegister("view_widget", name, value, options),
+      registerActionHandler: (name, value, options) =>
+        dispatchRegister("action_handler", name, value, options),
+      registerFormCompiler: (name, value, options) =>
+        dispatchRegister("form_compiler", name, value, options),
       registerErrorHandler: (name, value, options) => dispatchRegister("error_handler", name, value, options),
       registerFormatter: (name, value, options) => dispatchRegister("formatter", name, value, options),
       registerSystray: (name, entry, options) => dispatchRegister("systray", name, entry, options),

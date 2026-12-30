@@ -1723,7 +1723,7 @@ public class WebClientBddTest {
         String actionJs = get("/web/sdk/action.js", null).body();
         for (String token : List.of("BUILTIN_ACTION_TYPES", "lastRequestId",
                 "unknown action type", "setUncommittedChangesCheck",
-                "category(\"actions\")", "category(\"actionHandlers\")",
+                "category(\"actions\")", "category(\"action_handlers\")",
                 "forwardActionContext", "ir.actions.act_window_close"))
             isTrue(actionJs.contains(token), "missing OWS action identity: " + token);
         String spec = Files.readString(Path.of("test/js/action-spec.test.js"));
@@ -3404,6 +3404,32 @@ public class WebClientBddTest {
         String suite = Files.readString(Path.of("test/js/runtime.test.js"));
         isTrue(suite.contains("WCR-REGISTRY-001/003/006 canonical registry"),
                 "executable suite must lock canonical registry key semantics");
+    }
+
+    @Test("Given the webclient source tree and the unified verification script; when I inspect the canonical registry, field resolution and action manager; then fields unifies field components and widget overrides with getFieldFromRegistry prefix resolution, action_handlers, form_compilers and view_widgets are the categories consumed by the runtime, and field_components and renderers are absent from the canonical registry")
+    public void clientCanonicalRegistryCategories() throws Exception {
+        String registry = Files.readString(Path.of("addons/web/static/sdk/registry.js"));
+        for (String token : List.of("action_handlers: Registry.category(\"action_handlers\")",
+                "form_compilers: Registry.category(\"form_compilers\")",
+                "view_widgets: Registry.category(\"view_widgets\")",
+                "fields: Registry.category(\"fields\")"))
+            isTrue(registry.contains(token), "missing canonical category: " + token);
+        isTrue(!registry.contains("field_components") && !registry.contains("renderers")
+                && !registry.contains("actionHandlers"),
+                "canonical registry must not expose legacy categories");
+        String fields = Files.readString(Path.of("addons/web/static/runtime/fields.js"));
+        for (String token : List.of("function getFieldFromRegistry(fieldType, widget, viewType, jsClass)",
+                "[jsClass, viewType, \"\"]", "Missing widget:",
+                "supportedTypes", "{ component: FieldChar }"))
+            isTrue(fields.contains(token), "missing getFieldFromRegistry contract: " + token);
+        String runtimeRegistry = Files.readString(Path.of("addons/web/static/runtime/registry.js"));
+        isTrue(runtimeRegistry.contains("new RuntimeRegistry(\"fieldComponent\", \"fields\")"),
+                "field components must share the canonical fields category");
+        isTrue(runtimeRegistry.contains("new RuntimeRegistry(\"formCompiler\", \"form_compilers\")"),
+                "form compilers must use the canonical form_compilers category");
+        String suite = Files.readString(Path.of("test/js/composition.test.js"));
+        isTrue(suite.contains("JWC-COMP-003 canonical categories and getFieldFromRegistry prefix chain"),
+                "executable suite must lock canonical category resolution");
     }
 
     private static String url(String raw) {

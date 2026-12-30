@@ -63,7 +63,7 @@
 
   /**
    * OWS Action System: last-request-wins dispatch, six built-in executors,
-   * uncommitted-changes guard, actions/actionHandlers registry identity.
+   * uncommitted-changes guard, actions/action_handlers registry identity.
    */
   class ActionManager {
     constructor(client, env) {
@@ -76,7 +76,7 @@
       this.dispatcher = null;
       this.beforeLeave = null;
       this.actionsRegistry = sdk.registry.category("actions");
-      this.actionHandlersRegistry = sdk.registry.category("actionHandlers");
+      this.actionHandlersRegistry = sdk.registry.category("action_handlers");
       this.reportHandler = null;
       this._seq = 0;
       this.lastRequestId = 0;
