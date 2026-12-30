@@ -43,6 +43,9 @@ test("Shell loads layered SDK, runtime and app in dependency order with strict C
   assert.ok(css.includes("--radius-pill:") && css.includes("--ease:")
     && css.includes("prefers-reduced-motion:reduce") && css.includes("@keyframes surface-in"),
   "premium surface polish must use motion-safe rounded and animated tokens");
+  assert.ok(css.includes("--scrollbar:") && css.includes("::-webkit-scrollbar-thumb")
+    && css.includes("::selection") && css.includes("#apps .card:nth-child(2)"),
+  "premium polish must include refined scrollbars, selection and staggered home cards");
   const webViews = readAsset("addons/web/data/web_views.xml");
   assert.ok(webViews.includes('id="menu_applications"')
     && webViews.includes('ref=".action_apps"')
