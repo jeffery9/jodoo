@@ -781,3 +781,9 @@ Feature: Web application module and complete webclient protocol
     And RPCError carries model from data.params.model while 413, 502, non-JSON and aborts map to typed connection errors
     And RPCCache supports RAM and IndexedDB storage with maxAge, update, CLEAR-CACHES and router cache disable
     And RPC:REQUEST and RPC:RESPONSE broadcast data, settings and result or error
+
+  Scenario: Field component selection supports canonical component and Odoo widget selectors
+    Given the webclient source tree and the unified verification script
+    When I inspect the arch compiler, form field binding and field resolution
+    Then canonical component takes precedence over the widget compatibility adapter
+    And both selector spellings resolve through getFieldFromRegistry on the canonical fields registry

@@ -2177,7 +2177,7 @@ public class WebClientBddTest {
             isTrue(markup.contains(token), "missing Odoo x2many widget semantics: " + token);
         String form = get("/web/runtime/form-view.js", null).body();
         for (String token : List.of("x2many-add", "x2many-remove", "names: this.names",
-                "widget: spec.widget", "fieldMeta(spec)"))
+                "widget: spec.component || spec.widget || \"\"", "fieldMeta(spec)"))
             isTrue(form.contains(token), "missing inline x2many form integration: " + token);
         String css = get("/web/app.css", null).body();
         isTrue(css.contains(".o_x2many_row{") && css.contains(".o_x2many_add{")
@@ -3497,6 +3497,22 @@ public class WebClientBddTest {
                 "error.model === \"res.partner\"", "CLEAR-CACHES", "sdk.router.cache = 0",
                 "RPC:REQUEST", "RPC:RESPONSE"))
             isTrue(suite.contains(token), "executable suite must lock RPC contract surface: " + token);
+    }
+
+    @Test("Given the webclient source tree and the unified verification script; when I inspect the arch compiler, form field binding and field resolution; then canonical component takes precedence over the widget compatibility adapter and both selector spellings resolve through getFieldFromRegistry on the canonical fields registry")
+    public void clientCanonicalFieldComponentSelector() throws Exception {
+        String arch = Files.readString(Path.of("addons/web/static/sdk/arch.js"));
+        isTrue(arch.contains("const selector = a.component || a.widget || \"\""),
+                "arch field spec must honour the canonical component selector");
+        String form = Files.readString(Path.of("addons/web/static/runtime/form-view.js"));
+        for (String token : List.of("spec.component || spec.widget", "spec.component || spec.widget || \"\""))
+            isTrue(form.contains(token), "form field binding must honour the canonical component selector");
+        String widgets = Files.readString(Path.of("addons/web/static/runtime/widgets.js"));
+        isTrue(widgets.contains("fieldsApi.getFieldFromRegistry(type, selector, viewType, jsClass)"),
+                "field widget resolution must go through getFieldFromRegistry");
+        String suite = Files.readString(Path.of("test/js/composition.test.js"));
+        isTrue(suite.contains("JWC-CA-014 canonical component selector and Odoo widget adapter share the fields registry"),
+                "executable suite must lock canonical component selector semantics");
     }
 
     private static String url(String raw) {

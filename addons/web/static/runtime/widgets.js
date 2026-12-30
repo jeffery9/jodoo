@@ -27,11 +27,12 @@
    */
   function get(meta) {
     const type = meta && meta.type ? String(meta.type) : "char";
-    const widget = meta && meta.widget ? String(meta.widget) : null;
+    const selector = meta && (meta.component || meta.widget)
+      ? String(meta.component || meta.widget) : null;
     const viewType = meta && (meta.viewType || meta.view)
       ? String(meta.viewType || meta.view) : "";
     const jsClass = meta && meta.jsClass ? String(meta.jsClass) : "";
-    const resolved = fieldsApi.getFieldFromRegistry(type, widget, viewType, jsClass);
+    const resolved = fieldsApi.getFieldFromRegistry(type, selector, viewType, jsClass);
     if (resolved && resolved.component) return resolved.component;
     const base = fieldsApi.get(type);
     if (base) return base;
@@ -46,8 +47,8 @@
   }
   function html(name, meta, value, readonly, required, extra) {
     const options = extra || {};
-    const effectiveMeta = options.widget && !(meta && meta.widget === options.widget)
-      ? Object.assign({}, meta, { widget: options.widget }) : (meta || {});
+    const effectiveMeta = options.widget && !(meta && (meta.component || meta.widget) === options.widget)
+      ? Object.assign({}, meta, { widget: options.widget, component: options.widget }) : (meta || {});
     const widget = get(effectiveMeta);
     const props = fieldsApi.componentProps(name, effectiveMeta, value, readonly, required, options);
     if (widget && fieldsApi.isComponent(widget))

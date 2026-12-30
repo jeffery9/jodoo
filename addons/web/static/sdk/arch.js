@@ -178,8 +178,11 @@
       if (!ir || ir.tag !== viewType) return out;
       function fieldSpec(node) {
         const a = node.attrs || {};
+        // JWC-CA-014: canonical `component` selector takes precedence over the
+        // Odoo `widget` compatibility adapter; both feed getFieldFromRegistry.
+        const selector = a.component || a.widget || "";
         return {
-          name: a.name, string: a.string || "", widget: a.widget || "",
+          name: a.name, string: a.string || "", widget: selector, component: selector,
           placeholder: a.placeholder || "", modifiers: node.modifiers || {},
           readonly: a.readonly === "1" || a.readonly === "true",
           required: a.required === "1" || a.required === "true",

@@ -533,6 +533,29 @@ test("JWC-COMP-003 canonical categories and getFieldFromRegistry prefix chain", 
     "unresolved field type falls back to the default field component");
 });
 
+test("JWC-CA-014 canonical component selector and Odoo widget adapter share the fields registry", () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sdk;
+  const runtime = h.sandbox.jodooRuntime;
+  const fields = sdk.registry.category("fields");
+  fields.add("ows.char", { component: { id: "default-ows-char" } });
+  fields.add("canonical.PartnerPicker", { component: { id: "canonical-picker" }, supportedTypes: ["ows.char"] });
+  fields.add("many2one_avatar", { component: { id: "legacy-avatar" }, supportedTypes: ["ows.char"] });
+
+  const ir = sdk.ArchCompiler.compile('<form><field name="partner_id" component="canonical.PartnerPicker"/>'
+    + '<field name="other_id" widget="many2one_avatar"/></form>');
+  const specs = sdk.ArchCompiler.layout(ir, "form").fields;
+  assert.equal(specs[0].component, "canonical.PartnerPicker");
+  assert.equal(specs[0].widget, "canonical.PartnerPicker");
+  assert.equal(runtime.widgets.get(Object.assign({ type: "ows.char" }, specs[0])).id, "canonical-picker");
+  assert.equal(runtime.widgets.get(Object.assign({ type: "ows.char" }, specs[1])).id, "legacy-avatar");
+
+  const both = sdk.ArchCompiler.compile('<form><field name="partner_id" widget="many2one_avatar"'
+    + ' component="canonical.PartnerPicker"/></form>');
+  assert.equal(sdk.ArchCompiler.layout(both, "form").fields[0].widget, "canonical.PartnerPicker",
+    "canonical component takes precedence over the legacy widget adapter");
+});
+
 test("CommandPalette ranks registered commands and executes selection", () => {
   const h = createHarness({ deferApp: true });
   const palette = new h.sandbox.jodooRuntime.CommandPalette({ root: h.byId("command-palette") });

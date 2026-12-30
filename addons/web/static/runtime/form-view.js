@@ -163,16 +163,18 @@
 
     fieldMeta(spec) {
       const meta = this.fields[spec.name] || {};
-      return spec && spec.widget ? Object.assign({}, meta, { widget: spec.widget }) : meta;
+      const selector = spec && (spec.component || spec.widget);
+      return selector ? Object.assign({}, meta, { widget: selector }) : meta;
     }
 
-    /** Field metadata with arch widget overrides, used by the two-way binder. */
+    /** Field metadata with arch selector overrides, used by the two-way binder. */
     binderFields() {
       const fields = Object.assign(Object.create(null), this.fields || {});
       for (const spec of (this.layout && this.layout.fields) || []) {
-        if (!spec || !spec.widget) continue;
+        const selector = spec && (spec.component || spec.widget);
+        if (!selector) continue;
         fields[spec.name] = Object.assign({}, fields[spec.name] || {},
-          { widget: spec.widget });
+          { widget: selector });
       }
       return fields;
     }
@@ -211,7 +213,7 @@
       const invisible = Boolean(mods.invisible || spec.invisible);
       const label = spec.string || this.fieldLabel(spec.name);
       const options = { placeholder: spec.placeholder, action: "field-change",
-        names: this.names, widget: spec.widget || "" };
+        names: this.names, widget: spec.component || spec.widget || "" };
       const Widget = runtime.widgets.component(meta);
       if (!Widget) {
         return runtime.markSafe('<div class="field' + (invisible ? " is-hidden" : "") + '" data-field-wrap="'
