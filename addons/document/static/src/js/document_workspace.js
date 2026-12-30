@@ -42,6 +42,60 @@
     props: kanban ? kanban.props : undefined
   }, { force: true });
 
+  /** Leaf child components mounted into document.Workspace [data-slot] hosts. */
+  class DocumentTiles extends runtime.Component {
+    static get template() { return "document.Tiles"; }
+    get workspace() { return (this.props && this.props.workspace) || null; }
+    columns() { return this.workspace ? this.workspace.workflowColumns() : []; }
+  }
+
+  class DocumentComposer extends runtime.Component {
+    static get template() { return "document.Composer"; }
+    get workspace() { return (this.props && this.props.workspace) || null; }
+    selectFields() {
+      const workspace = this.workspace;
+      return COMPOSER_SELECTS.map((name) => {
+        const meta = workspace.fieldMeta(name);
+        const selected = meta.default != null ? String(meta.default) : "";
+        return { name: name, label: workspace.fieldLabel(name),
+          options: workspace.selectionOptions(name).map((option) => ({
+            key: option.key, label: option.label,
+            selected: String(option.key) === selected })) };
+      });
+    }
+    unitOptions() {
+      return ((this.workspace && this.workspace.state.units) || []).map((unit) =>
+        ({ key: String(unit.id),
+          label: String(unit.name != null ? unit.name : "#" + unit.id) }));
+    }
+  }
+
+  class DocumentRecent extends runtime.Component {
+    static get template() { return "document.Recent"; }
+    get workspace() { return (this.props && this.props.workspace) || null; }
+    recordEntries() {
+      const workspace = this.workspace;
+      return ((workspace && workspace.state.records) || []).map((record) => {
+        const badges = [];
+        for (const name of ["workflow_state", "doc_type", "security_level", "urgency"]) {
+          const text = workspace.formatValue(name, record[name]);
+          if (text) badges.push({ name: name, label: text });
+        }
+        const metaParts = [];
+        if (record.doc_number != null && record.doc_number !== "")
+          metaParts.push(workspace.fieldLabel("doc_number") + ": " + record.doc_number);
+        if (record.version_no != null && record.version_no !== "")
+          metaParts.push(workspace.fieldLabel("version_no") + ": " + record.version_no);
+        if (record.published_on != null && record.published_on !== "")
+          metaParts.push(workspace.fieldLabel("published_on") + ": " + record.published_on);
+        return { id: String(Number(record.id)),
+          title: record.name != null && record.name !== ""
+            ? String(record.name) : "#" + record.id,
+          badges: badges, meta: metaParts.join(" \u00b7 ") };
+      });
+    }
+  }
+
   /**
    * Client action for the document workspace: workflow overview tiles,
    * recent documents and an official-draft composer delegating to the
@@ -49,6 +103,7 @@
    */
   class DocumentWorkspace extends runtime.Component {
     static get viewType() { return "document-workspace"; }
+    static get template() { return "document.Workspace"; }
 
     constructor(props, env) {
       super(props, env);
@@ -65,6 +120,15 @@
         submitError: ""
       };
       this._loadSeq = 0;
+      this.add(new DocumentTiles({ workspace: this }, env), "tiles");
+      this.add(new DocumentComposer({ workspace: this }, env), "composer");
+      this.add(new DocumentRecent({ workspace: this }, env), "recent");
+    }
+
+    renderNow() {
+      const result = super.renderNow();
+      for (const entry of this.children) if (entry.child.mounted) entry.child.renderNow();
+      return result;
     }
 
     onMounted() { this.load(); }
@@ -210,107 +274,6 @@
         out.push({ key: key, label: this.formatValue("workflow_state", key), count: count });
       }
       return out;
-    }
-
-    recordCard(record) {
-      const id = Number(record.id);
-      const title = record.name != null && record.name !== ""
-        ? String(record.name) : "#" + record.id;
-      const badges = [];
-      for (const name of ["workflow_state", "doc_type", "security_level", "urgency"]) {
-        const text = this.formatValue(name, record[name]);
-        if (!text) continue;
-        badges.push('<span class="o_document_badge o_document_' + escapeHtml(name) + '">'
-          + escapeHtml(text) + "</span>");
-      }
-      const metaParts = [];
-      if (record.doc_number != null && record.doc_number !== "")
-        metaParts.push(this.fieldLabel("doc_number") + ": " + record.doc_number);
-      if (record.version_no != null && record.version_no !== "")
-        metaParts.push(this.fieldLabel("version_no") + ": " + record.version_no);
-      if (record.published_on != null && record.published_on !== "")
-        metaParts.push(this.fieldLabel("published_on") + ": " + record.published_on);
-      return '<button type="button" class="o_document_card" data-action="open-document"'
-        + ' data-id="' + escapeHtml(String(id)) + '">'
-        + '<span class="o_document_card_title">' + escapeHtml(title) + "</span>"
-        + '<span class="o_document_badges">' + badges.join("") + "</span>"
-        + '<span class="o_document_card_meta">' + escapeHtml(metaParts.join(" \u00b7 "))
-        + "</span></button>";
-    }
-
-    composerSelect(name, options, selected) {
-      const html = options.map((option) =>
-        '<option value="' + escapeHtml(option.key) + '"'
-        + (String(option.key) === String(selected) ? " selected" : "") + ">"
-        + escapeHtml(option.label) + "</option>").join("");
-      return '<select name="' + escapeHtml(name) + '">' + html + "</select>";
-    }
-
-    composerHtml() {
-      if (!this.state.composing) return "";
-      const selects = COMPOSER_SELECTS.map((name) => {
-        const meta = this.fieldMeta(name);
-        const selected = meta.default != null ? String(meta.default) : "";
-        const options = this.selectionOptions(name);
-        return '<label class="field"><span>' + escapeHtml(this.fieldLabel(name)) + "</span>"
-          + this.composerSelect(name, options, selected) + "</label>";
-      }).join("");
-      const unitOptions = [{ key: "", label: "-" }].concat((this.state.units || [])
-        .map((unit) => ({ key: String(unit.id),
-          label: String(unit.name != null ? unit.name : "#" + unit.id) })));
-      const errorHtml = this.state.submitError
-        ? '<div class="o_document_error" role="alert">'
-          + escapeHtml(this.state.submitError) + "</div>" : "";
-      return '<section class="o_document_composer" aria-label="Draft official document">'
-        + '<div class="o_document_composer_header"><h3>Draft official document</h3>'
-        + '<p>Creates an official document in draft workflow state through the document service.</p></div>'
-        + '<div class="o_document_form_grid">'
-        + '<label class="field"><span>' + escapeHtml(this.fieldLabel("name")) + "</span>"
-        + '<input type="text" name="name" maxlength="128" required></label>'
-        + '<label class="field"><span>' + escapeHtml(this.fieldLabel("doc_number")) + "</span>"
-        + '<input type="text" name="doc_number" maxlength="128"></label>'
-        + '<label class="field"><span>' + escapeHtml(this.fieldLabel("description")) + "</span>"
-        + '<textarea name="description" rows="2"></textarea></label>'
-        + selects
-        + '<label class="field"><span>' + escapeHtml(this.fieldLabel("author_unit_id")) + "</span>"
-        + this.composerSelect("author_unit_id", unitOptions, "") + "</label>"
-        + "</div>" + errorHtml
-        + '<div class="o_document_composer_actions">'
-        + '<button type="button" class="btn-primary" data-action="submit-draft"'
-        + (this.state.submitting ? " disabled" : "") + ">Create draft</button>"
-        + '<button type="button" data-action="toggle-compose">Cancel</button>'
-        + "</div></section>";
-    }
-
-    html() {
-      const tiles = this.workflowColumns().map((column) =>
-        '<button type="button" class="o_document_tile" data-action="open-state"'
-        + ' data-state="' + escapeHtml(column.key) + '">'
-        + '<span class="o_document_tile_count">' + escapeHtml(String(column.count)) + "</span>"
-        + '<span class="o_document_tile_label">' + escapeHtml(column.label) + "</span></button>"
-      ).join("");
-      const errorHtml = this.state.error
-        ? '<div class="o_document_error" role="alert">' + escapeHtml(this.state.error)
-          + ' <button type="button" data-action="refresh">Retry</button></div>' : "";
-      const records = this.state.records || [];
-      const recent = this.state.loading && !records.length
-        ? '<div class="o_document_loading">Loading documents...</div>'
-        : (!records.length
-          ? '<div class="o_document_empty">No documents yet. Draft an official document to begin the workflow.</div>'
-          : '<div class="o_document_grid">' + records.map((record) => this.recordCard(record)).join("") + "</div>");
-      return '<div class="o_document_workspace">'
-        + '<header class="o_document_ws_header">'
-        + '<div><h2>Document Workspace</h2>'
-        + '<p>Track the official document workflow, review rounds and unit distributions.</p></div>'
-        + '<div class="o_document_ws_actions">'
-        + '<button type="button" data-action="refresh">Refresh</button>'
-        + '<button type="button" class="btn-primary" data-action="toggle-compose">Draft Official Document</button>'
-        + "</div></header>"
-        + errorHtml
-        + (tiles ? '<section class="o_document_tiles" aria-label="Workflow states">' + tiles + "</section>" : "")
-        + this.composerHtml()
-        + '<section class="o_document_recent"><h3>Recent Documents</h3>' + recent + "</section>"
-        + "</div>";
     }
 
     openState(state) {

@@ -13,6 +13,8 @@ const CSS = fs.readFileSync(
   path.join(ADDON, "static/src/css/document_workspace.css"), "utf8");
 const XML = fs.readFileSync(
   path.join(ADDON, "views/document_views.xml"), "utf8");
+const TEMPLATES = fs.readFileSync(
+  path.join(ADDON, "static/src/xml/document_workspace.xml"), "utf8");
 
 function tick(ms) { return new Promise((resolve) => setTimeout(resolve, ms || 20)); }
 
@@ -36,12 +38,24 @@ test("document addon declares views, client action, assets and its own JavaScrip
   assert.equal(/https?:\/\//.test(SOURCE), false, "component must not load external URLs");
   assert.equal(/https?:\/\//.test(CSS), false, "styles must not load external URLs");
   assert.ok(CSS.includes("var(--odoo-purple)"), "addon styles consume the community palette token");
+  assert.match(manifest, /"static\/src\/xml\/document_workspace\.xml"/);
+  for (const name of ["document.Workspace", "document.Tiles", "document.Composer",
+    "document.Recent"]) {
+    assert.ok(TEMPLATES.includes('t-name="' + name + '"'), "missing template " + name);
+  }
+  assert.equal(/^\s{4}html\(\) \{/m.test(SOURCE), false,
+    "Document components must render from QWeb templates instead of html() overrides");
+  assert.ok(SOURCE.includes('static get template() { return "document.Workspace"; }'));
+  assert.ok(SOURCE.includes('this.add(new DocumentComposer({ workspace: this }, env), "composer")'));
+  for (const slot of ["tiles", "composer", "recent"])
+    assert.ok(TEMPLATES.includes('data-slot="' + slot + '"'), "missing slot " + slot);
 });
 
 test("document workflow board decorates arch-driven kanban columns with metadata badges and escaped values", async () => {
   const h = createHarness({ deferApp: true });
   const sdk = h.sandbox.jodooSDK;
   const runtime = h.sandbox.jodooRuntime;
+  h.sandbox.jodooRuntime.registerTemplates(TEMPLATES);
   vm.runInContext(SOURCE, h.sandbox, { filename: "document_workspace.js" });
   const views = sdk.registry.category("views");
   assert.equal(views.contains("document_workflow_board"), true);
@@ -114,6 +128,7 @@ test("document workspace loads overview data and submits official drafts through
       return this;
     }
   };
+  h.sandbox.jodooRuntime.registerTemplates(TEMPLATES);
   vm.runInContext(SOURCE, h.sandbox, { filename: "document_workspace.js" });
   assert.equal(typeof registered["document.workspace"].mount, "function");
   assert.equal(typeof h.sandbox.jodooRuntime.DocumentWorkspace, "function");

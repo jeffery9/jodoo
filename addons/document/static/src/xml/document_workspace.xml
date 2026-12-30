@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates>
+  <t t-name="document.Workspace">
+    <div class="o_document_workspace">
+      <header class="o_document_ws_header">
+        <div><h2>Document Workspace</h2><p>Track the official document workflow, review rounds and unit distributions.</p></div>
+        <div class="o_document_ws_actions">
+          <button type="button" data-action="refresh">Refresh</button>
+          <button type="button" class="btn-primary" data-action="toggle-compose">Draft Official Document</button>
+        </div></header>
+      <t t-if="state.error"><div class="o_document_error" role="alert"><t t-esc="state.error"/> <button type="button" data-action="refresh">Retry</button></div></t>
+      <div data-slot="tiles"></div>
+      <div data-slot="composer"></div>
+      <section class="o_document_recent"><h3>Recent Documents</h3><div data-slot="recent"></div></section>
+    </div>
+  </t>
+  <t t-name="document.Tiles">
+    <t t-if="columns().length"><section class="o_document_tiles" aria-label="Workflow states"><t t-foreach="columns()" t-as="column"><button type="button" class="o_document_tile" data-action="open-state" t-att-data-state="column.key"><span class="o_document_tile_count" t-esc="column.count"/><span class="o_document_tile_label" t-esc="column.label"/></button></t></section></t>
+  </t>
+  <t t-name="document.Composer">
+    <t t-if="workspace.state.composing">
+      <section class="o_document_composer" aria-label="Draft official document">
+        <div class="o_document_composer_header"><h3>Draft official document</h3><p>Creates an official document in draft workflow state through the document service.</p></div>
+        <div class="o_document_form_grid">
+          <label class="field"><span t-esc="workspace.fieldLabel('name')"/><input type="text" name="name" maxlength="128" required/></label>
+          <label class="field"><span t-esc="workspace.fieldLabel('doc_number')"/><input type="text" name="doc_number" maxlength="128"/></label>
+          <label class="field"><span t-esc="workspace.fieldLabel('description')"/><textarea name="description" rows="2"></textarea></label>
+          <t t-foreach="selectFields()" t-as="field"><label class="field"><span t-esc="field.label"/><select t-att-name="field.name"><t t-foreach="field.options" t-as="option"><option t-att-value="option.key" t-att-selected="'selected' if option.selected else None" t-esc="option.label"/></t></select></label></t>
+          <label class="field"><span t-esc="workspace.fieldLabel('author_unit_id')"/><select name="author_unit_id"><option value="">-</option><t t-foreach="unitOptions()" t-as="option"><option t-att-value="option.key" t-esc="option.label"/></t></select></label>
+        </div>
+        <t t-if="workspace.state.submitError"><div class="o_document_error" role="alert" t-esc="workspace.state.submitError"/></t>
+        <div class="o_document_composer_actions">
+          <button type="button" class="btn-primary" data-action="submit-draft" t-att-disabled="'disabled' if workspace.state.submitting else None">Create draft</button>
+          <button type="button" data-action="toggle-compose">Cancel</button>
+        </div>
+      </section>
+    </t>
+  </t>
+  <t t-name="document.Recent">
+    <t t-if="workspace.state.loading and not workspace.state.records.length"><div class="o_document_loading">Loading documents...</div></t>
+    <t t-elif="not workspace.state.records.length"><div class="o_document_empty">No documents yet. Draft an official document to begin the workflow.</div></t>
+    <t t-else=""><div class="o_document_grid"><t t-foreach="recordEntries()" t-as="entry"><button type="button" class="o_document_card" data-action="open-document" t-att-data-id="entry.id"><span class="o_document_card_title" t-esc="entry.title"/><span class="o_document_badges"><t t-foreach="entry.badges" t-as="badge"><span t-att-class="'o_document_badge o_document_' + badge.name" t-esc="badge.label"/></t></span><span class="o_document_card_meta" t-esc="entry.meta"/></button></t></div></t>
+  </t>
+</templates>

@@ -17,6 +17,7 @@ code = ["jodoo.addons.document.models.DocumentModels"]
 "web.assets_backend" = [
     "static/src/css/document_workspace.css",
     "static/src/js/document_workspace.js",
+    "static/src/xml/document_workspace.xml",
 ]
 [tests]
 java = ["tests/java/jodoo/addons/document/DocumentBddTest.java", "tests/java/jodoo/addons/document/DocumentWorkflowBddTest.java"]
