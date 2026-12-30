@@ -43,3 +43,8 @@ Feature: Mail chatter, activity and discuss components
     Given the installed mail addon and a posted message with an author and date
     When the chatter renders its message timeline
     Then every chatter message shows the sender, the formatted date and time, and its message type
+
+  Scenario: Chatter header exposes a Schedule Activity entry
+    Given the installed mail addon and a chatter opened on a record
+    When I click the Schedule Activity entry in the chatter header
+    Then the activity schedule form opens for that record

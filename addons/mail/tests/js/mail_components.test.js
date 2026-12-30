@@ -831,3 +831,30 @@ test("chatter messages show sender, date and time and message type", async () =>
   assert.equal(headers[2].querySelector(".o_mail_chatter_subtype").textContent, "Tracked change");
   assert.equal(headers[2].querySelector(".o_mail_chatter_type").textContent, "Notification");
 });
+
+test("chatter header exposes a Schedule Activity entry", async () => {
+  const h = createHarness({ deferApp: true });
+  const registered = registerMock(h);
+  const dataset = datasetFor([], (model) => {
+    if (model === "mail.activity.type")
+      return { records: [{ id: 6, name: "Phone Call", summary: "Call", icon: "phone",
+        days_to_deadline: 2 }] };
+    return { records: [] };
+  });
+  const jodoo = { dataset, names: namesFor({}), notify: () => {}, openForm: () => {} };
+  registered["mail.chatter"].mount(h.byId("content"),
+    { name: "Chatter", params: { model: "doc.ticket", res_id: 7 } }, jodoo);
+  await tick(40);
+  const root = h.byId("content");
+  const entry = root.querySelector('[data-action="schedule-activity"]');
+  assert.ok(entry, "chatter header must expose a Schedule Activity entry");
+  assert.match(entry.textContent, /Schedule Activity/);
+  assert.equal(root.querySelector(".o_mail_chatter_schedule"), null);
+  entry.click();
+  assert.ok(root.querySelector(".o_mail_chatter_schedule"),
+    "clicking opens the activity schedule form");
+  assert.equal(root.querySelector('[data-action="toggle-schedule"]').textContent, "Close");
+  root.querySelector('[data-action="cancel-schedule"]').click();
+  assert.equal(root.querySelector(".o_mail_chatter_schedule"), null,
+    "cancel closes the schedule form");
+});

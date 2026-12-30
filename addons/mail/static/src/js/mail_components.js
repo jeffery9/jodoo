@@ -796,6 +796,8 @@
         this.unsubscribe(target.dataset.partnerId);
       } else if (action === "toggle-schedule") {
         this.setState({ showSchedule: !this.state.showSchedule, scheduleError: "" });
+      } else if (action === "schedule-activity") {
+        this.setState({ showSchedule: true, scheduleError: "" });
       } else if (action === "cancel-schedule") {
         this.setState({ showSchedule: false, scheduleError: "" });
       } else if (action === "schedule") {

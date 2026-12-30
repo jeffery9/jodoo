@@ -213,6 +213,7 @@
           <p t-esc="chatterScope()"></p>
         </div>
         <div class="o_mail_chatter_actions">
+          <button t-if="target" type="button" class="btn-primary" data-action="schedule-activity">Schedule Activity</button>
           <button t-if="target and not embedded" type="button" data-action="open-target">Open record</button>
           <button type="button" data-action="refresh">Refresh</button>
         </div>

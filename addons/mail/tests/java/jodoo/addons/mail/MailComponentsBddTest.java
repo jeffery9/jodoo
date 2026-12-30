@@ -429,4 +429,19 @@ public class MailComponentsBddTest {
         eq(installed.read(MailDefs.MESSAGE, mid, "subtype"), "mail.mt_comment");
         eq(installed.read(MailDefs.MESSAGE, mid, "message_type"), "comment");
     }
+
+    @Test("Given the installed mail addon and a chatter opened on a record; when I click the Schedule Activity entry in the chatter header; then the activity schedule form opens for that record")
+    public void chatterHeaderScheduleActivityEntry() throws Exception {
+        install();
+        String source = Files.readString(Path.of("addons/mail/static/src/js/mail_components.js"));
+        isTrue(source.contains("action === \"schedule-activity\""),
+                "chatter must handle the header schedule entry");
+        String templates = Files.readString(Path.of("addons/mail/static/src/xml/mail_views.xml"));
+        isTrue(templates.contains("data-action=\"schedule-activity\"")
+                        && templates.contains("Schedule Activity"),
+                "chatter header must expose a Schedule Activity entry");
+        String suite = Files.readString(Path.of("addons/mail/tests/js/mail_components.test.js"));
+        isTrue(suite.contains("chatter header exposes a Schedule Activity entry"),
+                "executable suite must lock the header schedule entry");
+    }
 }
