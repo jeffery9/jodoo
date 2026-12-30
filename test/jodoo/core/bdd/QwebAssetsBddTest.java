@@ -331,6 +331,27 @@ public class QwebAssetsBddTest {
         eq(web.handle("GET", AssetPipeline.QWEB_ROUTE + "0000000000000000", null).status(), 404);
     }
 
+    @Test("Given QWeb templates declared by all addons; when the XML assets are parsed; then every template file is well-formed XML so self-closing t elements never nest following siblings")
+    public void allAddonQwebTemplatesAreWellFormedXml() throws Exception {
+        List<Path> xmls = new ArrayList<>();
+        try (java.util.stream.Stream<Path> paths = Files.walk(Path.of("addons"))) {
+            paths.filter(p -> p.toString().endsWith(".xml")
+                    && p.toString().contains("/static/src/xml/")).forEach(xmls::add);
+        }
+        isTrue(xmls.size() >= 8, "declared addon QWeb template files must be discovered");
+        javax.xml.parsers.DocumentBuilderFactory factory =
+                javax.xml.parsers.DocumentBuilderFactory.newInstance();
+        for (Path xml : xmls) {
+            try {
+                org.w3c.dom.Document doc = factory.newDocumentBuilder().parse(xml.toFile());
+                eq("QWeb template file must be well-formed XML: " + xml,
+                        doc.getDocumentElement().getTagName(), "templates");
+            } catch (Exception e) {
+                isTrue(false, "QWeb template file must be well-formed XML: " + xml + " -> " + e);
+            }
+        }
+    }
+
     @Test("Given JS files declaring module dependencies; when the bundler assembles the file list; then the order comes only from declarations and the browser loader resolves dependencies")
     public void jsAssetsKeepDeclarativeOrder() throws Exception {
         WebApp web = app();

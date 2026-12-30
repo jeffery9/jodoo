@@ -22,7 +22,7 @@
       <section class="o_document_composer" aria-label="Draft official document">
         <div class="o_document_composer_header"><h3>Draft official document</h3><p>Creates an official document in draft workflow state through the document service.</p></div>
         <div class="o_document_form_grid">
-          <label class="field"><span t-esc="workspace.fieldLabel('name')"/><input type="text" name="name" maxlength="128" required/></label>
+          <label class="field"><span t-esc="workspace.fieldLabel('name')"/><input type="text" name="name" maxlength="128" required="required"/></label>
           <label class="field"><span t-esc="workspace.fieldLabel('doc_number')"/><input type="text" name="doc_number" maxlength="128"/></label>
           <label class="field"><span t-esc="workspace.fieldLabel('description')"/><textarea name="description" rows="2"></textarea></label>
           <t t-foreach="selectFields()" t-as="field"><label class="field"><span t-esc="field.label"/><select t-att-name="field.name"><t t-foreach="field.options" t-as="option"><option t-att-value="option.key" t-att-selected="'selected' if option.selected else None" t-esc="option.label"/></t></select></label></t>
