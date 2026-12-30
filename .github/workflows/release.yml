@@ -24,10 +24,13 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - name: Verify tag matches release.py
+      - name: Verify tag matches Java Release constants
         env:
           TAG: ${{ github.ref_name }}
-        run: python3 .github/scripts/check_release.py --tag "$TAG"
+        run: |
+          javac -d out $(find src -name '*.java')
+          javac -d out -cp out host/ReleaseInfo.java
+          java -cp out jodoo.host.ReleaseInfo --tag "$TAG"
       - name: Compile and run all Java and JS tests
         run: ./run-tests.sh
       - name: Verify deterministic generated bundles

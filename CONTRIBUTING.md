@@ -45,15 +45,16 @@ Do not edit or forge someone else's `Signed-off-by` line.
 
 ## Releasing
 
-`release.py` is the single source of truth for the product, edition, version,
-version tuple and serie. Java (`jodoo.core.release.Release`), the version API
+`src/jodoo/core/release/Release.java` is the single source of truth for the
+product, edition, version, version tuple and serie. The version API
 (`/web/webclient/version_info` and `/web/session/get_session_info`) and the
-client About dialog all read from it.
+client About dialog both read from it.
 
 To publish a release:
 
-1. Update `release.py` to the target `major.minor.patch` version and commit it.
-2. Run `./run-tests.sh` locally and check `python3 .github/scripts/check_release.py --tag vX.Y.Z`.
+1. Update the version constants in `src/jodoo/core/release/Release.java` and commit them.
+2. Run `./run-tests.sh` locally and check
+   `java -cp out jodoo.host.ReleaseInfo --tag vX.Y.Z`.
 3. Tag the release commit and push the tag:
 
    ```bash
@@ -62,6 +63,6 @@ To publish a release:
    ```
 
 Pushing a `v*` tag triggers `/.github/workflows/release.yml`: it verifies the tag
-against `release.py`, runs the full test suite, checks that generated ESM/WASM
+against `Release.java`, runs the full test suite, checks that generated ESM/WASM
 bundles are deterministic, builds a source archive with a SHA-256 checksum and
 publishes a GitHub Release.
