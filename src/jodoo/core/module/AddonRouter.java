@@ -12,6 +12,7 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,25 +45,85 @@ public final class AddonRouter {
 
     private static final String JSON = "application/json; charset=utf-8";
     private static final String TEXT = "text/html; charset=utf-8";
+    private static final int DEFAULT_MAX_BODY_BYTES = 1024 * 1024;
 
     private final RegistryManager manager;
     private final Store store;
     private final ModuleManager modules;
     private final AccessControl acl;
+    private final boolean strictAuth;
+    private final int publicUid;
+    private final int maxBodyBytes;
 
     public AddonRouter(RegistryManager manager, Store store, ModuleManager modules,
                        AccessControl acl) {
+        this(manager, store, modules, acl, false, Env.SUPERUSER_ID, DEFAULT_MAX_BODY_BYTES);
+    }
+
+    /**
+     * @param strictAuth when true, {@code auth='user'} uses only the server-derived sessionUid,
+     *                   {@code auth='public'} uses {@code publicUid}, and request bounds are enforced
+     * @param publicUid  non-superuser principal for {@code auth='public'} routes
+     */
+    public AddonRouter(RegistryManager manager, Store store, ModuleManager modules,
+                       AccessControl acl, boolean strictAuth, int publicUid, int maxBodyBytes) {
+        if (maxBodyBytes < 1) throw new IllegalArgumentException("maxBodyBytes must be positive");
+        if (publicUid < 1) throw new IllegalArgumentException("publicUid must be positive");
         this.manager = manager;
         this.store = store;
         this.modules = modules;
         this.acl = acl;
+        this.strictAuth = strictAuth;
+        this.publicUid = publicUid;
+        this.maxBodyBytes = maxBodyBytes;
     }
 
-    /** Returns all controller routes of installed addons in module install order. */
+    public boolean strictAuth() { return strictAuth; }
+
+    /** Returns all controller routes of installed addons in deterministic specificity order. */
     public List<AddonController> routes() {
         List<AddonController> out = new ArrayList<>();
         for (String name : modules.installed()) out.addAll(AddonPackage.controllers(name));
+        out.sort(Comparator.comparingInt(AddonRouter::specificity).reversed());
+        checkConflicts(out);
         return out;
+    }
+
+    /** Rejects two routes with an identical compiled pattern and method set (JAC-ROUTE-001). */
+    public static void checkConflicts(Collection<AddonController> routes) {
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (AddonController c : routes) {
+            String key = c.patternKey() + "|" + c.methods;
+            if (!seen.add(key))
+                throw new IllegalArgumentException("ambiguous controller routes: " + c.addon + " " + c.route);
+        }
+    }
+
+    /** Higher value means a more specific route pattern. */
+    public static int specificity(AddonController c) {
+        int score = 0;
+        for (String part : c.route.split("/")) {
+            if (part.isEmpty()) continue;
+            if (part.startsWith("<int:") || part.startsWith("{")) score += 2;
+            else if (part.startsWith("<")) score += 1;
+            else score += 10;
+        }
+        return score;
+    }
+
+    /** Returns the route matching {@code path} and allowing {@code method}, or null. */
+    public AddonController routeFor(String method, String path) {
+        if (path == null || method == null) return null;
+        for (AddonController c : routes())
+            if (c.match(path) != null && c.allows(method)) return c;
+        return null;
+    }
+
+    /** Returns true when the route requires CSRF validation for this HTTP method. */
+    public static boolean requiresCsrf(AddonController route, String method) {
+        return "user".equals(route.auth) && route.csrf
+                && java.util.Set.of("POST", "PUT", "PATCH", "DELETE")
+                        .contains(method == null ? "" : method.toUpperCase(java.util.Locale.ROOT));
     }
 
     /** Returns true when any installed addon declares a route matching {@code path}. */
@@ -94,9 +155,15 @@ public final class AddonRouter {
         }
         if (route == null) return null;
         if (!route.allows(method))
-            return json(405, Map.of("error", "method not allowed", "route", route.route));
+            return strictAuth
+                    ? problem(405, "Method Not Allowed", "method not allowed for route " + route.route)
+                    : json(405, Map.of("error", "method not allowed", "route", route.route));
+        if (strictAuth && "user".equals(route.auth) && sessionUid <= 0)
+            return problem(401, "Unauthorized", "authentication required");
+        if (strictAuth && body != null && body.length() > maxBodyBytes)
+            return problem(413, "Payload Too Large", "request body exceeds limit");
         try {
-            Map<String, String> q = parseQuery(query);
+            Map<String, String> q = parseQuery(query, strictAuth);
             Map<String, Object> parsedBody;
             try {
                 parsedBody = parseBody(body);
@@ -104,7 +171,7 @@ public final class AddonRouter {
                 if (route.handler == null) throw malformed;
                 parsedBody = Map.of("_invalid", true);
             }
-            int uid = callerUid(route, q, parsedBody);
+            int uid = callerUid(route, q, parsedBody, sessionUid);
             Env env = "none".equals(route.auth) ? null
                     : Env.bootstrap(manager.current(), store, uid, acl, manager.bootstrapLedger());
             Object value = route.result;
@@ -143,18 +210,36 @@ public final class AddonRouter {
             out.put("addon", route.addon);
             return json(200, out);
         } catch (AccessError e) {
-            return json(403, Map.of("error", e.getMessage()));
+            return strictAuth ? problem(403, "Forbidden", "access denied")
+                    : json(403, Map.of("error", e.getMessage()));
         } catch (IllegalArgumentException e) {
-            return json(400, Map.of("error", e.getMessage()));
+            String detail = e.getMessage() == null ? "invalid request" : e.getMessage();
+            return strictAuth ? problem(400, "Bad Request", detail)
+                    : json(400, Map.of("error", detail));
         } catch (Exception e) {
-            return json(400, Map.of("error", String.valueOf(e.getMessage())));
+            return strictAuth ? problem(500, "Internal Server Error", "controller execution failed")
+                    : json(400, Map.of("error", String.valueOf(e.getMessage())));
         }
     }
 
+    private static Result problem(int status, String title, String detail) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("type", "about:blank");
+        out.put("title", title);
+        out.put("status", status);
+        out.put("detail", detail == null ? "" : detail);
+        return new Result(status, "application/problem+json; charset=utf-8",
+                Json.stringify(out));
+    }
+
     private int callerUid(AddonController route, Map<String, String> q,
-                          Map<String, Object> body) {
+                          Map<String, Object> body, int sessionUid) {
         if ("none".equals(route.auth)) return 0;
-        if ("public".equals(route.auth)) return Env.SUPERUSER_ID;
+        if ("public".equals(route.auth)) return publicUid;
+        if (strictAuth) {
+            if (sessionUid <= 0) throw new IllegalArgumentException("authentication required");
+            return sessionUid;
+        }
         Object raw = body.get("uid");
         if (raw == null && body.get("context") instanceof Map<?, ?> ctx)
             raw = ctx.get("uid");
@@ -232,7 +317,7 @@ public final class AddonRouter {
         return cur;
     }
 
-    private static Map<String, String> parseQuery(String query) {
+    private static Map<String, String> parseQuery(String query, boolean strict) {
         Map<String, String> out = new LinkedHashMap<>();
         if (query == null || query.isBlank()) return out;
         for (String part : query.split("&")) {
@@ -241,8 +326,10 @@ public final class AddonRouter {
             String v = eq < 0 ? "" : part.substring(eq + 1);
             if (k.isEmpty()) continue;
             try {
-                out.put(URLDecoder.decode(k, StandardCharsets.UTF_8.name()),
-                        URLDecoder.decode(v, StandardCharsets.UTF_8.name()));
+                String key = URLDecoder.decode(k, StandardCharsets.UTF_8.name());
+                if (strict && out.containsKey(key))
+                    throw new IllegalArgumentException("duplicate query parameter: " + key);
+                out.put(key, URLDecoder.decode(v, StandardCharsets.UTF_8.name()));
             } catch (UnsupportedEncodingException e) {
                 throw new IllegalStateException(e);
             }

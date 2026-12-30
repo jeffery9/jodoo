@@ -172,7 +172,8 @@ public final class RpcServer {
         this.acl = acl != null ? acl
                 : (resModels && manager.current().model(AclDefs.IR_MODEL_ACCESS) != null
                     ? new AclService() : null);
-        this.addonRouter = new AddonRouter(manager, store, modules, this.acl);
+        this.addonRouter = new AddonRouter(manager, store, modules, this.acl,
+                true, Env.PUBLIC_UID, 1024 * 1024);
         this.onchange = new OnchangeService(manager, store, this.acl);
         this.dispatcher = new MethodDispatcher(this.acl, this.onchange);
         this.apiTokens = resModels && manager.current().model(ApiTokenService.MODEL) != null;
@@ -309,17 +310,9 @@ public final class RpcServer {
             if ("/web/session/destroy".equals(path))
                 return destroySession(cookie);
         }
-        if (addonRouter.matches(path)) {
-            Map<String, String> effective = headers == null
-                    ? new LinkedHashMap<>() : new LinkedHashMap<>(headers);
-            if (cookie != null && !cookie.isBlank() && !hasHeader(effective, "Cookie"))
-                effective.put("Cookie", cookie);
-            AddonRouter.Result result = addonRouter.dispatch(method, path, query, body,
-                    effective, cookieUid(cookie), remoteAddress);
-            if (result != null)
-                return new Reply(result.status(), result.body(), result.contentType(),
-                        result.raw(), result.headers(), result.setCookies());
-        }
+        Reply controller = dispatchController(method, path, query, body, cookie, headers,
+                remoteAddress);
+        if (controller != null) return controller;
         boolean tokenLink = publicContentToken(path, query);
         Integer uid = null;
         if ("user".equals(authMode) && !tokenLink && !publicWebPath(path == null ? "" : path)) {
@@ -333,6 +326,71 @@ public final class RpcServer {
             return new Reply(404, Json.stringify(Map.of("error", "web application not installed")));
         WebApp.Response r = webApp.handle(method, path, query, body);
         return new Reply(r.status(), r.body(), r.contentType(), r.raw(), r.headers());
+    }
+
+    /** Dispatches addon controller routes with route-level auth and CSRF enforcement. */
+    private Reply dispatchController(String method, String path, String query, String body,
+                                     String cookie, Map<String, String> headers,
+                                     String remoteAddress) {
+        if (!addonRouter.matches(path)) return null;
+        Map<String, String> effective = headers == null
+                ? new LinkedHashMap<>() : new LinkedHashMap<>(headers);
+        if (cookie != null && !cookie.isBlank() && !hasHeader(effective, "Cookie"))
+            effective.put("Cookie", cookie);
+        jodoo.core.module.AddonController route = addonRouter.routeFor(method, path);
+        if (route == null) {
+            AddonRouter.Result denied = addonRouter.dispatch(method, path, query, body,
+                    effective, 0, remoteAddress);
+            return toReply(denied);
+        }
+        int authUid = 0;
+        if (addonRouter.strictAuth() && "user".equals(route.auth)) {
+            Integer uid = authorize("/controller" + (path == null ? "" : path), cookie,
+                    header(effective, "Authorization"));
+            if (uid == null || uid < 0) return problemReply(401, "Unauthorized", "authentication required");
+            authUid = uid;
+        } else {
+            authUid = cookieUid(cookie);
+        }
+        if (addonRouter.strictAuth() && AddonRouter.requiresCsrf(route, method)) {
+            String expected = csrfToken(cookie);
+            String actual = header(effective, "X-CSRF-Token");
+            String fetchSite = header(effective, "Sec-Fetch-Site");
+            String origin = header(effective, "Origin");
+            String host = header(effective, "Host");
+            if (expected == null || expected.isBlank() || !expected.equals(actual)
+                    || "cross-site".equalsIgnoreCase(fetchSite)
+                    || (origin != null && !origin.isBlank() && host != null
+                        && !origin.endsWith(host)))
+                return problemReply(403, "Forbidden", "invalid or missing CSRF token");
+        }
+        return toReply(addonRouter.dispatch(method, path, query, body, effective,
+                authUid, remoteAddress));
+    }
+
+    private static Reply toReply(AddonRouter.Result result) {
+        if (result == null) return null;
+        return new Reply(result.status(), result.body(), result.contentType(),
+                result.raw(), result.headers(), result.setCookies());
+    }
+
+    private static Reply problemReply(int status, String title, String detail) {
+        return new Reply(status, Json.stringify(Map.of("type", "about:blank",
+                "title", title, "status", status, "detail", detail)),
+                "application/problem+json; charset=utf-8");
+    }
+
+    private String csrfToken(String cookie) {
+        if (sessions == null) return null;
+        SessionStore.Session s = sessions.get(SessionStore.sessionId(cookie));
+        return s == null ? null : String.valueOf(s.context().get("csrf_token"));
+    }
+
+    private static String header(Map<String, String> headers, String name) {
+        if (headers == null) return null;
+        for (Map.Entry<String, String> e : headers.entrySet())
+            if (e.getKey() != null && e.getKey().equalsIgnoreCase(name)) return e.getValue();
+        return null;
     }
 
     private static boolean hasHeader(Map<String, String> headers, String name) {
@@ -470,7 +528,7 @@ public final class RpcServer {
                 }
             }
             Object encoded = found == 0 ? null : root.read("res.users", found, "password");
-            if (found == 0 || !PasswordHasher.verify(password,
+            if (found == 0 || found == Env.PUBLIC_UID || !PasswordHasher.verify(password,
                     encoded == null ? null : String.valueOf(encoded))) return 0;
             return found;
         } catch (Exception e) {
@@ -540,14 +598,14 @@ public final class RpcServer {
     /** Dispatches addon controller routes with request headers and response header propagation. */
     public Reply handleController(String method, String path, String query, String body,
                                   String cookie, Map<String, String> headers) {
-        Integer uid = authorize("/controller" + (path == null ? "" : path), cookie);
-        if (uid != null && uid < 0) return unauthorized();
-        AddonRouter.Result result = addonRouter.dispatch(method, path, query, body,
-                headers == null ? Map.of() : headers, cookieUid(cookie));
+        if (!addonRouter.matches(path)) {
+            Integer uid = authorize("/controller" + (path == null ? "" : path), cookie);
+            if (uid != null && uid < 0) return unauthorized();
+        }
+        Reply result = dispatchController(method, path, query, body, cookie, headers, null);
         if (result == null)
             return new Reply(404, Json.stringify(Map.of("error", "unknown route")));
-        return new Reply(result.status(), result.body(), result.contentType(),
-                result.raw(), result.headers(), result.setCookies());
+        return result;
     }
 
     public Reply handleHealth() {

@@ -30,8 +30,13 @@ public final class SessionStore {
     public Session create(int uid, Map<String, Object> context) {
         byte[] bytes = new byte[32];
         RANDOM.nextBytes(bytes);
+        byte[] csrf = new byte[32];
+        RANDOM.nextBytes(csrf);
         long now = System.currentTimeMillis();
-        Session s = new Session(HexFormat.of().formatHex(bytes), uid, context, now, now + timeoutMillis);
+        Map<String, Object> safeContext = new java.util.LinkedHashMap<>(
+                context == null ? Map.of() : context);
+        safeContext.put("csrf_token", HexFormat.of().formatHex(csrf));
+        Session s = new Session(HexFormat.of().formatHex(bytes), uid, safeContext, now, now + timeoutMillis);
         evictExpired(now);
         if (sessions.size() >= MAX_SESSIONS) {
             Session oldest = null;

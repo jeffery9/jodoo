@@ -199,5 +199,8 @@ public final class AddonController {
 
     public Set<String> methods() { return new LinkedHashSet<>(methods); }
 
+    /** Compiled route pattern string, used for deterministic ordering and conflict detection. */
+    public String patternKey() { return pattern.pattern(); }
+
     private static String str(Object o) { return o == null ? null : String.valueOf(o); }
 }

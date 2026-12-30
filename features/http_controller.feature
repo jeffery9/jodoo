@@ -31,3 +31,30 @@ Feature: Odoo-compatible addon HTTP controller API
     Given a Controller subclass declaring an invalid route or reserved website flag
     When the routes are compiled
     Then a bounded IllegalArgumentException is raised without registering a route
+
+  Scenario: Strict auth='user' routes require a server-derived session uid
+    Given a strict RpcServer with the project addon installed
+    When a user-auth route is called without a session or with a client-supplied uid
+    Then the reply is 401 Problem Details and never executes as the supplied uid
+
+  Scenario: Strict auth='public' routes never run as SUPERUSER_ID
+    Given a strict RpcServer with ACL enabled and the project addon installed
+    When a public route is called
+    Then it executes under the non-superuser public uid and is denied by ACL when ungranted
+
+  Scenario: CSRF protects unsafe user-authenticated controller routes
+    Given a strict RpcServer with an authenticated session
+    When an unsafe user-auth route is called without a valid CSRF token or with a cross-site request
+    Then the reply is 403 Problem Details
+    And with a valid session CSRF token and same-origin headers the route succeeds
+
+  Scenario: Bounded request parsing and RFC 9457 errors
+    Given a strict RpcServer with the project addon installed
+    When an oversized body, duplicate query parameter or disallowed method is sent
+    Then the reply is 413, 400 or 405 Problem Details without leaking internals
+
+  Scenario: Deterministic route specificity and conflict rejection
+    Given a strict router with overlapping addon route patterns
+    When the routes are ordered
+    Then more specific patterns win and duplicate pattern-method declarations fail closed
+

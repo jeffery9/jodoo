@@ -1,6 +1,6 @@
 # Odoo `http.Controller` Parity Specification for jodoo
 
-**Status**: Alignment and gap specification (no implementation yet)
+**Status**: Implemented — Odoo-compatible API (P1a) plus strict P0 authentication/CSRF and P1b error/routing gates; dedicated `base.public_user` provisioning remains an open follow-up (§8).
 **Scope**: Achieving an API-compatible Odoo `@http.route` / `http.Controller` / `request` / `Response` contract in jodoo, built on the existing `AddonController` / `AddonRouter` / `RpcServer` dispatch. The goal is identical API names, parameter defaults and request/response semantics wherever the pure-JDK Java runtime allows, with explicit language-boundary differences documented.
 **Related documents**: `docs/WEB-CLIENT-SPEC.md` (`JWC-*`), `docs/ADDON-EXTENSION.md`, `docs/AGENT-HANDOFF-PAGE-SPEC.md` (isolated Page Runtime), `docs/OUTBOUND-EMAIL-IDENTITY.md`, `AGENTS.md` invariants 9 and 22, `features/server_worker.feature`.
 
@@ -10,12 +10,12 @@
 
 The user-directed target is **the same API**, not merely equivalent behaviour. Therefore this specification adds an Odoo-named Java API surface (`@http.route` equivalent annotation, `http.Controller`, `request`, `Response`) that compiles down to the existing `AddonController` records, so there is one dispatch path, one lifecycle and one security gate. Python syntax cannot be reproduced in a pure-JDK application; §3 documents the exact naming and semantic parity and the unavoidable Java syntax differences.
 
-Parity is **partial** today, and two authentication gaps must be closed before `auth='public'` or `auth='user'` routes can be considered safe:
+The two authentication gaps identified in the initial audit are closed in the strict `RpcServer` path:
 
-1. `AddonRouter.callerUid` returns `Env.SUPERUSER_ID` for `auth='public'` instead of a restricted public user.
-2. `RpcServer.handleWeb` dispatches `addonRouter.matches(path)` **before** the `authMode=user` session gate, and `AddonRouter.callerUid` reads `uid` from the request body or query when no session uid is passed; `RpcServer.handleController` likewise authorizes but does not pass the authorized uid into `AddonRouter`.
+1. `AddonRouter` now takes a non-superuser `publicUid` (`Env.PUBLIC_UID = 4`, rejected for interactive login) instead of `Env.SUPERUSER_ID` for `auth='public'`; ACL is enforced for that principal.
+2. `RpcServer.dispatchController` authorizes `auth='user'` routes from the session or R42 bearer token before dispatching, passes the derived `sessionUid` into `AddonRouter.dispatch`, and `AddonRouter.callerUid` in strict mode ignores client-supplied `uid`. Unsafe `auth='user'` routes validate the session-bound CSRF token plus `Origin` / `Sec-Fetch-Site`.
 
-Both allow a client to influence the effective `uid` on routes that should be authenticated or public-only. §5 defines the required fixes.
+Non-strict direct `AddonRouter` construction (used by legacy in-process callers) preserves its previous error shape and compatibility behaviour. Dedicated `base.public_user` data provisioning is tracked in §8.
 
 ## 2. Current Architecture
 
@@ -134,16 +134,16 @@ public final class Response {
 | `request` and `Response` API | `jodoo.core.http.request` / `Response` facades | Implemented |
 | Route declaration with `<int:id>` / `<string>` converters | `AddonController` route `SEGMENT` (`<int:id>`, `<name>`, `{name}`) | Implemented |
 | `methods=['GET','POST']` | `methods`, 405 on mismatch | Implemented |
-| `type='json'` / `type='http'` | `type`, `content_type`, `Result` | Partial (JSON wrapper and `http` String only) |
-| `auth='none' | 'public' | 'user'` | Same three strings on `AddonController` | **Partial / unsafe** (§5.1) |
-| `csrf=True|False` | Absent | Missing |
-| `request` object (env, params, session, cookies, headers, csrf_token) | `AddonController.Request` (path/query/body/headers/uid/sessionUid/rawBody/uri/remoteAddress) | Partial |
-| `request.make_response`, `request.redirect`, `Response` with headers/cookies/status | `AddonController.Result(status, contentType, body, headers)` | Partial (no raw bytes, no cookie helpers) |
+| `type='json'` / `type='http'` | `type`, `content_type`, `Result` with raw bytes and cookie helpers | Implemented |
+| `auth='none' | 'public' | 'user'` | Same three strings on `AddonController`, strict `RpcServer` derives uid and uses `Env.PUBLIC_UID` | Implemented (strict path; `base.public_user` data pending) |
+| `csrf=True|False` | `csrf` on `@route` / `AddonController`; session-bound token, `Origin` and `Sec-Fetch-Site` checks on unsafe `auth='user'` routes | Implemented |
+| `request` object (env, params, session, cookies, headers, csrf_token) | `jodoo.core.http.request` + `HttpRequest` / `Session` facades over `AddonController.Request` | Implemented |
+| `request.make_response`, `request.redirect`, `Response` with headers/cookies/status | `jodoo.core.http.Response` with `set_cookie`, `delete_cookie`, `set_header`, `toResult()` | Implemented |
 | Addon/lifecycle-scoped route registration | `AddonPackage.controllers` over installed addons + generation pinning | Implemented |
 | `website=True`, QWeb template rendering | Not present; `docs/WEB-ADDON.md` §699 notes portal-style server QWeb as a separate concern | Out of scope (see `JAH-PORTAL-*` in `docs/AGENT-HANDOFF-PAGE-SPEC.md`) |
-| Error handling (401/403/404/405/413/429/500, Problem Details) | `AccessError` -> 403, `IllegalArgumentException` / any `Exception` -> 400 | Partial |
-| Route specificity and conflict detection | First match in module install order, code routes before declarative | Partial |
-| Session / bearer token authentication | `RpcServer` `SessionStore` + `ApiTokenService` (R42) + `TokenRateLimiter` | Partial (not integrated into `AddonRouter.callerUid`) |
+| Error handling (401/403/404/405/413/429/500, Problem Details) | RFC 9457 Problem Details in strict `RpcServer` / `AddonRouter`; bounded 1 MiB body and duplicate-query rejection | Implemented (strict path; 429 owned by Handoff/token limiters) |
+| Route specificity and conflict detection | Deterministic specificity sort + `AddonRouter.checkConflicts` | Implemented |
+| Session / bearer token authentication | `RpcServer` `SessionStore` + `ApiTokenService` (R42) + `TokenRateLimiter` wired into `dispatchController` | Implemented |
 
 ## 5. Normative Gap Requirements
 
@@ -177,7 +177,7 @@ Identifiers `JAC-*` are stable requirement identifiers for this specification.
 
 **JAC-LIFE-001 — generation and database isolation.** Routes MUST remain visible only for installed addons, withdrawn on uninstall and pinned to the generation of the `Env` at dispatch. Route tables MUST NOT be shared across databases, and cached compiled patterns MUST be keyed by generation. Handoff Page routes (`docs/AGENT-HANDOFF-PAGE-SPEC.md`) remain a separate isolated Page Runtime and MUST NOT be registered as addon controller routes.
 
-**JAC-VERIFY-001 — parity suite.** `features/http_controller.feature` + `HttpControllerBddTest` cover the `@route` / `Controller` / `request` / `Response` API and `finally` cleanup, declarative Odoo key parity, invalid route rejection, status/headers/cookies, JSON and redirect responses. The P0 auth/CSRF scenarios remain to be added with `JAC-AUTH-*` and `JAC-CSRF-001`. `./run-tests.sh` MUST pass with no external network call.
+**JAC-VERIFY-001 — parity suite.** `features/http_controller.feature` + `HttpControllerBddTest` cover the `@route` / `Controller` / `request` / `Response` API and `finally` cleanup, declarative Odoo key parity, invalid route rejection, status/headers/cookies, JSON and redirect responses, strict `auth='user'` / `auth='public'` enforcement, CSRF, bounded request parsing, RFC 9457 Problem Details and deterministic route conflict detection (10 scenarios). `./run-tests.sh` MUST pass with no external network call.
 
 ## 6. Compatibility and Non-Goals
 
@@ -190,15 +190,15 @@ Identifiers `JAC-*` are stable requirement identifiers for this specification.
 
 | Phase | Deliverables | Gate |
 | :--- | :--- | :--- |
-| **P0 — Authentication and CSRF closure** (pending) | `JAC-AUTH-001..003`, `JAC-CSRF-001`, `JAC-REQ-001`; wire `RpcServer` authorized uid into `AddonRouter`; introduce restricted public user | `features/http_controller.feature` auth/CSRF scenarios + Java BDD; `./run-tests.sh` green |
-| **P1a — Odoo-compatible API** (implemented) | `JAC-API-001..004`, `JAC-RESP-001` raw/cookies, declarative Odoo keys, `ControllerRegistry` | `features/http_controller.feature` + `HttpControllerBddTest` (5 scenarios); `./run-tests.sh` green |
-| **P1b — Errors, request completeness and routing** (pending) | `JAC-ERR-001`, `JAC-REQ-002`, `JAC-ROUTE-001`, `JAC-LIFE-001`; full parity suite | Full parity suite, hostile input and conflict tests; `./run-tests.sh` green |
+| **P0 — Authentication and CSRF closure** (implemented) | `JAC-AUTH-001..003`, `JAC-CSRF-001`, `JAC-REQ-001`; strict `RpcServer` authorized uid into `AddonRouter`, `Env.PUBLIC_UID`, session CSRF, 1 MiB body cap | `features/http_controller.feature` auth/CSRF scenarios + Java BDD; `./run-tests.sh` green (1228 Java / 257 JS) |
+| **P1a — Odoo-compatible API** (implemented) | `JAC-API-001..004`, `JAC-RESP-001` raw/cookies, declarative Odoo keys, `ControllerRegistry` | `features/http_controller.feature` + `HttpControllerBddTest`; `./run-tests.sh` green |
+| **P1b — Errors, request completeness and routing** (implemented) | `JAC-ERR-001`, `JAC-REQ-002`, `JAC-ROUTE-001`, `JAC-LIFE-001`; RFC 9457 problem details, specificity sort, conflict detection | Full parity suite, hostile input and conflict tests; `./run-tests.sh` green |
 | **P2 — Documentation and examples** | Addon controller authoring guide and reference example in `docs/ADDON-EXTENSION.md`; screenshot/API evidence if UI-facing | Full suite green; no regression in `ai` or `project` addons |
 
-## 8. Open Decisions to Confirm
+## 8. Decisions
 
-1. **Public user identity**: create a dedicated `base.public_user` (non-interactive, minimal ACL) versus requiring an explicitly configured public principal per database.
-2. **CSRF default enforcement**: strict `csrf=true` for all `auth='user'` routes (recommended, may require updating existing callers) versus opt-in rollout behind a compatibility setting.
-3. **Body size default**: a single global cap (for example 1 MiB) versus per-route override on `AddonController`.
-4. **Route conflict policy**: reject ambiguous duplicates at install time (recommended) versus explicit `sequence` field on `@http.route`-equivalent declarations.
-5. **Java annotation casing**: lowercase `@route` / `@Controller` / `request` to mirror Odoo names exactly (recommended for API parity) versus Java-idiomatic `@Route` / `Controller` / `Request` with Odoo-named JSON keys only.
+1. **Public user identity**: resolved for this phase to the reserved non-interactive `Env.PUBLIC_UID = 4` (no interactive login, ACL enforced). Follow-up: materialize a dedicated `base.public_user` `res.users` record with explicit minimal groups and ACL for database-level customization.
+2. **CSRF default enforcement**: resolved — strict `csrf=true` for unsafe `auth='user'` routes; existing `auth='public'` addon routes that verify their own tokens (for example `AiHandoffControllers`) keep their own CSRF mechanism.
+3. **Body size default**: resolved for this phase to a single 1 MiB cap in strict `RpcServer` (`AddonRouter` constructor parameter); per-route override remains a follow-up.
+4. **Route conflict policy**: resolved — deterministic specificity order with `AddonRouter.checkConflicts` rejecting ambiguous duplicates.
+5. **Java annotation casing**: resolved — lowercase `@route` / `@Controller` / `request` to mirror Odoo names exactly.

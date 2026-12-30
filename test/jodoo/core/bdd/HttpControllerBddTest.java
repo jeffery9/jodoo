@@ -2,20 +2,31 @@ package jodoo.core.bdd;
 
 import jodoo.core.http.Controller;
 import jodoo.core.http.ControllerRegistry;
-import jodoo.core.http.Response;
 import jodoo.core.http.RegistryPresets;
+import jodoo.core.http.Response;
+import jodoo.core.http.RpcServer;
+import jodoo.core.http.SessionStore;
 import jodoo.core.http.request;
 import jodoo.core.http.route;
+import jodoo.core.ir.AclDefs;
+import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.module.AddonController;
+import jodoo.core.module.AddonPackage;
 import jodoo.core.module.AddonRouter;
 import jodoo.core.module.ModuleManager;
+import jodoo.core.orm.Env;
+import jodoo.core.orm.EnvRecordOps;
+import jodoo.core.store.Json;
 import jodoo.core.store.MemoryStore;
 import jodoo.core.store.Store;
 import jodoo.core.test.Before;
 import jodoo.core.test.Test;
 import jodoo.core.worker.WorkerDefs;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -163,5 +174,144 @@ public class HttpControllerBddTest {
     public void invalidRouteDeclarationFailsClosed() {
         throwsOf(IllegalArgumentException.class,
                 () -> ControllerRegistry.from(InvalidController.class, "demo"));
+    }
+
+    /** Installs the project addon behind a strict RpcServer with ACL and session auth. */
+    private static final class StrictFixture {
+        final RegistryManager mgr;
+        final Store store;
+        final ModuleManager modules;
+        final SessionStore sessions;
+        final RpcServer server;
+        final Env env;
+
+        StrictFixture() throws Exception {
+            mgr = RegistryPresets.withResModels(WorkerDefs.defs());
+            store = new MemoryStore();
+            new MetaAdmin(mgr, store, EnvRecordOps.factory(mgr, store));
+            modules = new ModuleManager(mgr, store);
+            AddonPackage.registerAll(modules);
+            modules.install("project");
+            sessions = new SessionStore(60_000, false);
+            server = new RpcServer(mgr, store, modules, true, true, true, null,
+                    new jodoo.core.ir.AclService()).withAuth(sessions, "user");
+            env = new Env(mgr.current(), store);
+        }
+
+        String cookie(SessionStore.Session session) { return "session_id=" + session.id(); }
+
+        String csrf(SessionStore.Session session) {
+            return String.valueOf(session.context().get("csrf_token"));
+        }
+    }
+
+    private static Map<String, Object> assertProblem(RpcServer.Reply r, int status) {
+        eq(status, r.status());
+        eq("application/problem+json; charset=utf-8", r.contentType());
+        Map<String, Object> problem = Json.object(r.json());
+        eq(status, ((Number) problem.get("status")).intValue());
+        isTrue(problem.containsKey("type"));
+        isTrue(problem.containsKey("title"));
+        isTrue(problem.containsKey("detail"));
+        return problem;
+    }
+
+    @Test("Given a strict RpcServer with the project addon installed; when a user-auth route is called without a session or with a client-supplied uid; then the reply is 401 Problem Details and never executes as the supplied uid")
+    public void strictUserAuthRequiresSessionDerivedUid() throws Exception {
+        StrictFixture f = new StrictFixture();
+        int task = f.env.create("project.task", Map.of("name", "Guarded"));
+        String path = "/project/task/" + task + "/done";
+        assertProblem(f.server.handleWeb("POST", path, "uid=1", "{\"uid\":1}", null), 401);
+        eq("todo", f.env.read("project.task", task, "state"));
+
+        SessionStore.Session session = f.sessions.create(2, Map.of());
+        Map<String, String> headers = Map.of("X-CSRF-Token", f.csrf(session),
+                "Sec-Fetch-Site", "same-origin");
+        assertProblem(f.server.handleWeb("POST", path, "uid=1",
+                "{\"uid\":1,\"context\":{\"uid\":1}}", f.cookie(session), headers), 403);
+        eq("todo", f.env.read("project.task", task, "state"));
+    }
+
+    @Test("Given a strict RpcServer with ACL enabled and the project addon installed; when a public route is called; then it executes under the non-superuser public uid and is denied by ACL when ungranted")
+    public void strictPublicAuthUsesNonSuperuserPrincipal() throws Exception {
+        StrictFixture f = new StrictFixture();
+        isTrue(Env.PUBLIC_UID > 0 && Env.PUBLIC_UID != Env.SUPERUSER_ID);
+        f.env.invoke("project.task", List.of(), "board_summary");
+        assertProblem(f.server.handleWeb("GET", "/project/board/summary", null, null, null), 403);
+        Map<String, Object> grant = new LinkedHashMap<>();
+        grant.put("name", "public task read");
+        grant.put("model_id", BddSupport.modelId(f.env, "project.task"));
+        grant.put("active", true);
+        grant.put("perm_read", true);
+        f.env.create(AclDefs.IR_MODEL_ACCESS, grant);
+        RpcServer.Reply allowed = f.server.handleWeb("GET", "/project/board/summary", null, null, null);
+        eq(200, allowed.status());
+        isTrue(allowed.json().contains("by_state"), allowed.json());
+    }
+
+    @Test("Given a strict RpcServer with an authenticated session; when an unsafe user-auth route is called without a valid CSRF token or with a cross-site request; then the reply is 403 Problem Details; And with a valid session CSRF token and same-origin headers the route succeeds")
+    public void csrfProtectsUnsafeUserRoutes() throws Exception {
+        StrictFixture f = new StrictFixture();
+        int task = f.env.create("project.task", Map.of("name", "CSRF"));
+        String path = "/project/task/" + task + "/done";
+        SessionStore.Session session = f.sessions.create(1, Map.of());
+        String cookie = f.cookie(session);
+        String token = f.csrf(session);
+        isTrue(token != null && token.length() >= 32);
+
+        assertProblem(f.server.handleWeb("POST", path, null, null, cookie), 403);
+        assertProblem(f.server.handleWeb("POST", path, null, null, cookie,
+                Map.of("X-CSRF-Token", "wrong", "Sec-Fetch-Site", "same-origin")), 403);
+        assertProblem(f.server.handleWeb("POST", path, null, null, cookie,
+                Map.of("X-CSRF-Token", token, "Sec-Fetch-Site", "cross-site")), 403);
+        assertProblem(f.server.handleWeb("POST", path, null, null, cookie,
+                Map.of("X-CSRF-Token", token, "Sec-Fetch-Site", "same-origin",
+                        "Origin", "http://evil.example", "Host", "localhost:8069")), 403);
+        eq("todo", f.env.read("project.task", task, "state"));
+
+        RpcServer.Reply ok = f.server.handleWeb("POST", path, null, null, cookie,
+                Map.of("X-CSRF-Token", token, "Sec-Fetch-Site", "same-origin",
+                        "Origin", "http://localhost:8069", "Host", "localhost:8069"));
+        eq(200, ok.status());
+        eq("done", f.env.read("project.task", task, "state"));
+    }
+
+    @Test("Given a strict RpcServer with the project addon installed; when an oversized body, duplicate query parameter or disallowed method is sent; then the reply is 413, 400 or 405 Problem Details without leaking internals")
+    public void boundedRequestParsingAndProblemDetails() throws Exception {
+        StrictFixture f = new StrictFixture();
+        int task = f.env.create("project.task", Map.of("name", "Bounded"));
+        String path = "/project/task/" + task + "/done";
+        SessionStore.Session session = f.sessions.create(1, Map.of());
+        Map<String, String> headers = Map.of("X-CSRF-Token", f.csrf(session),
+                "Sec-Fetch-Site", "same-origin");
+
+        Map<String, Object> tooLarge = assertProblem(f.server.handleWeb("POST", path, null,
+                "x".repeat(1024 * 1024 + 1), f.cookie(session), headers), 413);
+        Map<String, Object> duplicate = assertProblem(f.server.handleWeb("POST", path, "a=1&a=2",
+                null, f.cookie(session), headers), 400);
+        Map<String, Object> wrongMethod = assertProblem(f.server.handleWeb("GET", path, null, null,
+                f.cookie(session)), 405);
+        for (Map<String, Object> problem : List.of(tooLarge, duplicate, wrongMethod)) {
+            String wire = Json.stringify(problem);
+            isFalse(wire.contains("Exception"), wire);
+            isFalse(wire.contains("AddonRouter"), wire);
+        }
+    }
+
+    @Test("Given a strict router with overlapping addon route patterns; when the routes are ordered; then more specific patterns win and duplicate pattern-method declarations fail closed")
+    public void deterministicRouteSpecificityAndConflictRejection() {
+        AddonController generic = AddonController.code("demo", "/demo/<name>", List.of("GET"),
+                "none", "json", null, (env, req) -> "generic");
+        AddonController literal = AddonController.code("demo", "/demo/special", List.of("GET"),
+                "none", "json", null, (env, req) -> "literal");
+        isTrue(AddonRouter.specificity(literal) > AddonRouter.specificity(generic));
+        List<AddonController> ordered = new ArrayList<>(List.of(generic, literal));
+        ordered.sort(Comparator.comparingInt(AddonRouter::specificity).reversed());
+        eq("/demo/special", ordered.get(0).route);
+        AddonRouter.checkConflicts(ordered);
+        AddonController duplicate = AddonController.code("demo", "/demo/special", List.of("GET"),
+                "none", "json", null, (env, req) -> "duplicate");
+        throwsOf(IllegalArgumentException.class,
+                () -> AddonRouter.checkConflicts(List.of(literal, duplicate)));
     }
 }

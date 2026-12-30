@@ -47,6 +47,9 @@ public final class Env implements Reader, Principal, CallContext {
     /** Odoo SUPERUSER_ID: bypasses all model, field and record access controls. */
     public static final int SUPERUSER_ID = CallContext.SUPERUSER_ID;
 
+    /** Odoo-style non-interactive public user for {@code auth='public'} addon routes. */
+    public static final int PUBLIC_UID = 4;
+
     public final Registry reg;
     public final Store store;
     public final int uid;
