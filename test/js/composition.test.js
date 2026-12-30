@@ -324,6 +324,50 @@ test("nested menu dropdowns keep ancestor sections open when a submenu is expand
   assert.equal(byMenu("7").getAttribute("aria-expanded"), "false");
 });
 
+test("open menus close with a delay when the pointer or focus leaves the navbar", async () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const store = new runtime.Store({
+    menus: {
+      root: { children: ["3"] },
+      "3": { id: "3", name: "Sales", children: ["5"], parent_id: 0 },
+      "5": { id: "5", name: "Orders", children: ["7"], parent_id: "3" },
+      "7": { id: "7", name: "Sales Orders", parent_id: "5",
+        action: { action_model: "ir.actions.act_window", action_id: 1 } }
+    },
+    activeApp: { id: "3", name: "Sales", menuId: "3" }
+  });
+  const nav = new runtime.MenuNav({ store: store, onOpenMenu: () => {} }, {});
+  nav.mount(h.byId("content"));
+  const button = () => h.byId("content").querySelector('button[data-menu="5"]');
+  const waitClosed = async () => {
+    for (let i = 0; i < 100 && button().getAttribute("aria-expanded") === "true"; i++)
+      await new Promise((r) => setTimeout(r, 20));
+  };
+  button().click();
+  assert.equal(button().getAttribute("aria-expanded"), "true");
+  nav.el.dispatch("mouseleave");
+  assert.equal(button().getAttribute("aria-expanded"), "true",
+    "leaving the navbar must not close the menu immediately");
+  nav.el.dispatch("mouseenter");
+  await new Promise((r) => setTimeout(r, 320));
+  assert.equal(button().getAttribute("aria-expanded"), "true",
+    "re-entering the navbar cancels the pending close");
+  nav.el.dispatch("focusout", { relatedTarget: h.sandbox.document.body });
+  assert.equal(button().getAttribute("aria-expanded"), "true",
+    "moving focus outside the navbar must not close immediately");
+  await waitClosed();
+  assert.equal(button().getAttribute("aria-expanded"), "false",
+    "the menu closes after the delay");
+
+  button().click();
+  nav.el.dispatch("mouseleave");
+  await waitClosed();
+  assert.equal(button().getAttribute("aria-expanded"), "false",
+    "pointer leave closes the menu after the delay");
+  await h.finishTimers();
+});
+
 test("Odoo CE Home Menu toggles and restores app state, exposes hotkeys, active app metadata and More Menu", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();

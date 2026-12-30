@@ -2236,7 +2236,8 @@ public class WebClientBddTest {
         for (String token : List.of("o_app_drawer_search", "app-search", "filteredApps()",
                 "t-att-aria-current", "topEntries()", "closeDropdowns()",
                 "event.key === \"Escape\"", "activeMenuId", "openMenuId", "composedPath",
-                "openPath()", "openIds"))
+                "openPath()", "openIds", "CLOSE_DELAY", "scheduleClose()",
+                "cancelClose()", "mouseleave", "focusout"))
             isTrue(chrome.contains(token), "missing Odoo shell navigation semantics: " + token);
         String app = WebBackend.js();
         isTrue(app.contains("state.activeMenuId = menu.id") && app.contains("chrome.refresh()"),
@@ -2250,7 +2251,8 @@ public class WebClientBddTest {
             isTrue(css.contains(token), "missing Odoo shell navigation style: " + token);
         String composition = Files.readString(Path.of("test/js/composition.test.js"));
         isTrue(composition.contains("Odoo shell navigation marks active menu, renders nested submenus, closes on Escape and filters app drawer")
-                        && composition.contains("nested menu dropdowns keep ancestor sections open when a submenu is expanded"),
+                        && composition.contains("nested menu dropdowns keep ancestor sections open when a submenu is expanded")
+                        && composition.contains("open menus close with a delay when the pointer or focus leaves the navbar"),
                 "browser suite must lock Odoo shell navigation semantics");
         String runtime = Files.readString(Path.of("test/js/app-runtime.test.js"));
         isTrue(runtime.contains("active menu section must be marked like Odoo")

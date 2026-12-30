@@ -69,11 +69,14 @@
     static get viewType() { return "chrome-nav"; }
     static get MAX_TOP_SECTIONS() { return 10; }
     static get MAX_MENU_INDENT() { return 8; }
+    static get CLOSE_DELAY() { return 250; }
 
     constructor(props, env) {
       super(props, env);
       this.openMenuId = null;
       this.moreOpen = false;
+      this._closeTimer = null;
+      this._pointerInside = false;
     }
 
     navState() {
@@ -198,7 +201,25 @@
       return nodes;
     }
 
+    cancelClose() {
+      if (this._closeTimer !== null) {
+        clearTimeout(this._closeTimer);
+        this._closeTimer = null;
+      }
+    }
+
+    scheduleClose() {
+      if (this.openMenuId === null && !this.moreOpen) return;
+      this.cancelClose();
+      const nav = this;
+      this._closeTimer = setTimeout(function () {
+        nav._closeTimer = null;
+        nav.closeDropdowns();
+      }, MenuNav.CLOSE_DELAY);
+    }
+
     closeDropdowns() {
+      this.cancelClose();
       this.openMenuId = null;
       this.moreOpen = false;
       if (this.el) this.render();
@@ -225,28 +246,65 @@
         const link = item.querySelector(".o_menu_section_link");
         const id = link && link.dataset.menu;
         if (id && id !== String(this.openMenuId)) {
+          this.cancelClose();
           this.openMenuId = id;
           this.render();
         }
       };
+      // Moving focus or the pointer away from the navbar closes open dropdowns
+      // after a short grace period so focus can travel between entries.
+      this._leave = () => {
+        this._pointerInside = false;
+        this.scheduleClose();
+      };
+      this._enter = () => {
+        this._pointerInside = true;
+        this.cancelClose();
+      };
+      this._focusOut = (event) => {
+        const next = event.relatedTarget;
+        if (next && typeof next.nodeType === "number" && this.el.contains(next)) {
+          this.cancelClose();
+          return;
+        }
+        // A click-triggered render detaches the focused button and emits
+        // focusout with no relatedTarget while the pointer stays in the navbar.
+        if (!next && this._pointerInside) return;
+        this.scheduleClose();
+      };
+      this._focusIn = () => this.cancelClose();
       document.addEventListener("click", this._outside);
       document.addEventListener("keydown", this._escape);
       this.el.addEventListener("mouseover", this._hover);
+      this.el.addEventListener("mouseleave", this._leave);
+      this.el.addEventListener("mouseenter", this._enter);
+      this.el.addEventListener("focusout", this._focusOut);
+      this.el.addEventListener("focusin", this._focusIn);
     }
 
     onWillUnmount() {
+      this.cancelClose();
       if (this._outside) document.removeEventListener("click", this._outside);
       if (this._escape) document.removeEventListener("keydown", this._escape);
       if (this._hover && this.el) this.el.removeEventListener("mouseover", this._hover);
+      if (this._leave && this.el) this.el.removeEventListener("mouseleave", this._leave);
+      if (this._enter && this.el) this.el.removeEventListener("mouseenter", this._enter);
+      if (this._focusOut && this.el) this.el.removeEventListener("focusout", this._focusOut);
+      if (this._focusIn && this.el) this.el.removeEventListener("focusin", this._focusIn);
       this._outside = null;
       this._escape = null;
       this._hover = null;
+      this._leave = null;
+      this._enter = null;
+      this._focusOut = null;
+      this._focusIn = null;
     }
 
     onAction(action, event, target) {
       if (event && typeof event.preventDefault === "function" && target.tagName === "A")
         event.preventDefault();
       if (action === "toggle-menu") {
+        this.cancelClose();
         const id = String(target.dataset.menu);
         if (this.openMenuId === id) this.closeDropdowns();
         else {
@@ -257,6 +315,7 @@
         return;
       }
       if (action === "toggle-more") {
+        this.cancelClose();
         this.moreOpen = !this.moreOpen;
         this.render();
         return;
