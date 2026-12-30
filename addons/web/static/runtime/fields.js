@@ -260,6 +260,13 @@
     static read(el) { return el.value; }
   }
   class FieldHtml extends FieldText {}
+  class FieldHtmlEditor extends FieldComponent {
+    static get template() { return "web.FieldHtmlEditor"; }
+    static read(el) { return runtime.HtmlEditor ? runtime.HtmlEditor.read(el) : el.value; }
+    safeEditorValue() {
+      return markSafe(runtime.sanitizeHtml ? runtime.sanitizeHtml(this.value) : this.value);
+    }
+  }
   class FieldBoolean extends FieldComponent {
     static get template() { return "web.FieldBoolean"; }
     static read(el) { return el.checked; }
@@ -357,6 +364,7 @@
   registerFieldComponent("char", FieldChar);
   registerFieldComponent("text", FieldText);
   registerFieldComponent("html", FieldHtml);
+  registerFieldComponent("html_editor", FieldHtmlEditor, { supportedTypes: ["html", "text"] });
   registerFieldComponent("boolean", FieldBoolean);
   registerFieldComponent("selection", FieldSelection);
   registerFieldComponent("integer", FieldInteger);
@@ -371,7 +379,7 @@
   runtime.FieldComponent = FieldComponent;
   runtime.getFieldFromRegistry = getFieldFromRegistry;
   runtime.fieldClasses = {
-    FieldComponent, FieldChar, FieldText, FieldHtml, FieldBoolean, FieldSelection,
+    FieldComponent, FieldChar, FieldText, FieldHtml, FieldHtmlEditor, FieldBoolean, FieldSelection,
     FieldInteger, FieldFloat, FieldDate, FieldDateTime, FieldMany2one,
     FieldX2many, FieldOne2many, FieldMany2many, FieldMonetary
   };

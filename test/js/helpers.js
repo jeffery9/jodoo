@@ -5,7 +5,7 @@ const ROOT = path.resolve(__dirname, "../..");
 const SDK_DIR = path.join(ROOT, "addons/web/static/sdk");
 const SDK_ORDER = ["bus", "expr", "domain", "wasm", "modifiers", "arch", "rpc",
   "session", "reactive", "orm", "onchange", "action", "registry", "search", "shell", "loader", "attachment"];
-const RUNTIME_ORDER = ["component", "registry", "icon", "store", "fields", "widgets", "binding", "view", "shell", "menu", "chrome",
+const RUNTIME_ORDER = ["component", "registry", "icon", "store", "html-editor", "fields", "widgets", "binding", "view", "shell", "menu", "chrome",
   "navbar", "cog", "control-panel", "action-container", "search-view", "list-view", "form-view",
   "kanban-view", "chart-view", "map-view", "bridge", "index"];
 

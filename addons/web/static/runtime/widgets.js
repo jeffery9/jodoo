@@ -66,6 +66,8 @@
   function read(el, meta) {
     const widget = get(meta);
     if (widget && typeof widget.read === "function") return widget.read(el, meta);
+    if (runtime.HtmlEditor && (el.isContentEditable || el.getAttribute("contenteditable") === "true"))
+      return runtime.HtmlEditor.read(el, meta);
     return el.value;
   }
   /** Writes a record value back into a DOM control (record -> view binding). */
@@ -75,6 +77,7 @@
       widget.write(el, value, meta);
       return;
     }
+    if (runtime.HtmlEditor && runtime.HtmlEditor.write(el, value, meta)) return;
     if (el.type === "checkbox") {
       const checked = value === true || value === "true" || value === 1;
       if (el.checked !== checked) el.checked = checked;

@@ -1475,3 +1475,43 @@ test("JWC-COMP-004 view templates own search, list, kanban, graph, map and menu 
   assert.equal(cardButton.getAttribute("data-ids"), "[1]");
   assert.equal(cardButton.textContent, "Do it");
 });
+
+test("runtime.HtmlEditor sanitizes HTML and decodes safe link protocols", () => {
+  const h = createHarness({ deferApp: true });
+  const { sanitizeHtml, safeHref } = h.sandbox.jodooRuntime;
+  assert.equal(sanitizeHtml("Hi <b>there</b><script>alert(1)</script>"), "Hi <b>there</b>");
+  assert.equal(sanitizeHtml('<a href="javascript:alert(1)">bad</a><img src=x onerror=alert(1)>'),
+    "<a>bad</a>");
+  assert.equal(sanitizeHtml('<a href="https://example.com">ok</a>'),
+    '<a href="https://example.com" target="_blank" rel="noopener noreferrer">ok</a>');
+  assert.equal(safeHref("javascript:alert(1)"), "");
+  assert.equal(safeHref("mailto:a@b.com"), "mailto:a@b.com");
+});
+
+test("html_editor selector registers a reusable rich field component without changing default html fields", () => {
+  const h = createHarness({ deferApp: true });
+  const { widgets, fieldClasses } = h.sandbox.jodooRuntime;
+  assert.equal(widgets.get({ type: "html" }), fieldClasses.FieldHtml,
+    "default html field keeps the plain textarea");
+  assert.equal(widgets.get({ type: "html", component: "html_editor" }),
+    fieldClasses.FieldHtmlEditor);
+  assert.equal(widgets.get({ type: "html", widget: "html_editor" }),
+    fieldClasses.FieldHtmlEditor);
+  const markup = widgets.html("notes", { type: "html", component: "html_editor" },
+    "<b>Hello</b><script>alert(1)</script>", false, false, { placeholder: "Write notes..." });
+  assert.ok(markup.includes('data-action="html-editor-body"'));
+  assert.ok(markup.includes('name="notes"'));
+  assert.ok(markup.includes('contenteditable="true"'));
+  assert.ok(markup.includes('data-placeholder="Write notes..."'));
+  assert.ok(markup.includes("<b>Hello</b>"));
+  assert.equal(markup.includes("<script"), false);
+  for (const cmd of ["bold", "italic", "underline", "insertUnorderedList", "createLink"])
+    assert.ok(markup.includes('data-format="' + cmd + '"'), "toolbar offers " + cmd);
+  const field = h.document.createElement("div");
+  field.setAttribute("contenteditable", "true");
+  field.innerHTML = "<b>Hello</b><script>alert(1)</script>";
+  assert.equal(widgets.read(field, { type: "html", component: "html_editor" }), "<b>Hello</b>");
+  widgets.write(field, "<i>Updated</i><img src=x onerror=alert(1)>",
+    { type: "html", component: "html_editor" });
+  assert.equal(field.innerHTML, "<i>Updated</i>");
+});
