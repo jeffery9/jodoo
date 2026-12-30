@@ -237,7 +237,7 @@
   formatters.extractOptions = extractOptions;
   formatters.formatBinary = (v) => isEmpty(v) ? ""
     : (typeof v === "string" ? v : "[binary " + (v.size || 0) + " bytes]");
-  formatters.formatBoolean = (v) => v === true || v === "true" || v === 1 ? "Yes" : "No";
+  formatters.formatBoolean = () => "";
   formatters.formatChar = (v) => isEmpty(v) ? "" : String(v);
   formatters.formatText = formatters.formatChar;
   formatters.formatHtml = formatters.formatChar;
@@ -255,7 +255,7 @@
     const abs = Math.abs(total);
     return sign + Math.floor(abs / 60) + ":" + String(abs % 60).padStart(2, "0");
   };
-  formatters.formatFloatTime = formatters.formatDuration;
+  formatters.formatFloatTime = (v, meta, opts) => formatters.formatDuration(v, meta, opts);
   formatters.formatSelection = (v, meta) => {
     if (isEmpty(v)) return "";
     for (const [code, label] of fieldsApi.selectionOptions(meta))

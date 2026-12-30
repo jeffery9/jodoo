@@ -3432,6 +3432,27 @@ public class WebClientBddTest {
                 "executable suite must lock canonical category resolution");
     }
 
+    @Test("Given the webclient source tree and the unified verification script; when I inspect the formatter registry and its executable contract; then format_float_time delegates to formatDuration internally without registering duration as a key, and formatBoolean returns empty markup while relation and properties keys share their canonical formatters")
+    public void clientFieldFormatterRegistry() throws Exception {
+        String widgets = Files.readString(Path.of("addons/web/static/runtime/widgets.js"));
+        isTrue(widgets.contains("formatters.formatBoolean = () => \"\";"),
+                "formatBoolean must return empty markup");
+        isTrue(widgets.contains("formatters.formatFloatTime = (v, meta, opts) => formatters.formatDuration(v, meta, opts);"),
+                "float_time must call formatDuration internally");
+        isTrue(!widgets.contains("duration: formatters.formatDuration"),
+                "formatDuration must not be registered as a separate formatter key");
+        for (String token : List.of("one2many: formatters.formatX2many",
+                "many2many: formatters.formatX2many",
+                "properties: formatters.formatProperties",
+                "properties_definition: formatters.formatProperties"))
+            isTrue(widgets.contains(token), "missing canonical formatter key: " + token);
+        String suite = Files.readString(Path.of("test/js/view-spec.test.js"));
+        for (String token : List.of("formatters.contains(\"duration\"), false",
+                "formatters.get(\"boolean\")(true), \"\"",
+                "formatters.get(\"float_time\")(1.5), \"1:30\""))
+            isTrue(suite.contains(token), "executable suite must lock formatter semantics: " + token);
+    }
+
     private static String url(String raw) {
         try {
             return java.net.URLEncoder.encode(raw, java.nio.charset.StandardCharsets.UTF_8.name());

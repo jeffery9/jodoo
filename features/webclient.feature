@@ -761,3 +761,9 @@ Feature: Web application module and complete webclient protocol
     Then fields unifies field components and widget overrides with getFieldFromRegistry prefix resolution
     And action_handlers, form_compilers and view_widgets are the categories consumed by the runtime
     And field_components and renderers are absent from the canonical registry
+
+  Scenario: Display formatters follow the Odoo 20 canonical formatter key contract
+    Given the webclient source tree and the unified verification script
+    When I inspect the formatter registry and its executable contract
+    Then format_float_time delegates to formatDuration internally without registering duration as a key
+    And formatBoolean returns empty markup while relation and properties keys share their canonical formatters

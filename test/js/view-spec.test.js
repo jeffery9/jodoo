@@ -172,8 +172,17 @@ test("OWS §13.1 view data contracts expose view_info, descriptor models, view_d
     "formatDateTime", "formatFloat", "formatFloatFactor", "formatDuration", "formatFloatTime",
     "formatInteger", "formatMany2one", "formatX2many", "formatMonetary", "formatPercentage",
     "formatReference", "formatMany2oneReference", "formatSelection", "formatText",
-    "formatHtml", "formatJson"])
+    "formatHtml", "formatJson", "formatProperties"])
     assert.equal(typeof runtime.formatters[fn], "function", "missing formatter export: " + fn);
+  assert.equal(formatters.contains("duration"), false,
+    "formatDuration is an internal helper, not a canonical formatter key");
+  assert.equal(formatters.get("boolean")(true), "", "formatBoolean returns empty markup");
+  assert.equal(formatters.get("boolean")(false), "");
+  assert.notEqual(formatters.get("float_time"), runtime.formatters.formatDuration,
+    "float_time must call formatDuration internally instead of aliasing the helper as a key");
+  assert.equal(formatters.get("float_time")(1.5), "1:30");
+  assert.equal(formatters.get("one2many"), formatters.get("many2many"));
+  assert.equal(formatters.get("properties"), formatters.get("properties_definition"));
 });
 
 test("View buttons dispatch type=action through openAction and type=url through safe navigation", () => {

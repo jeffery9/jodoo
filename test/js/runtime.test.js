@@ -101,7 +101,7 @@ test("RuntimeRegistry orders entries by sequence and ViewBuilder constructs regi
 test("Field widgets render and read typed controls", () => {
   const h = createHarness({ deferApp: true });
   const widgets = h.sandbox.jodooRuntime.widgets;
-  assert.equal(widgets.format(true, { type: "boolean" }), "Yes");
+  assert.equal(widgets.format(true, { type: "boolean" }), "");
   assert.equal(widgets.format("done", { type: "selection", selection: [["todo", "Todo"], ["done", "Done"]] }), "Done");
   const flat = { type: "selection", selection: ["todo", "in_progress", "done"] };
   assert.equal(widgets.format("in_progress", flat), "in_progress");
