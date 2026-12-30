@@ -182,6 +182,12 @@
     return out;
   }
 
+  function composerLinkHtml(existing, href) {
+    const label = escapeHtml(href);
+    return sanitizeHtml(String(existing || "") + ' <a href="'
+      + escapeHtml(href) + '">' + label + "</a>");
+  }
+
   function errorMessage(error) {
     if (error && error.message) return String(error.message);
     return String(error == null ? "Request failed" : error);
@@ -477,16 +483,65 @@
         });
     }
 
+    composerField() {
+      return this.el && this.el.querySelector("[data-action='chatter-body']");
+    }
+
+    composerBody() {
+      const field = this.composerField();
+      if (!field) return "";
+      const raw = field.isContentEditable || field.getAttribute("contenteditable") === "true"
+        ? String(field.innerHTML == null ? "" : field.innerHTML)
+        : String(field.value == null ? "" : field.value);
+      return sanitizeHtml(raw).trim();
+    }
+
+    clearComposer() {
+      const field = this.composerField();
+      if (!field) return;
+      if (field.isContentEditable || field.getAttribute("contenteditable") === "true")
+        field.innerHTML = "";
+      else field.value = "";
+    }
+
+    applyFormat(command) {
+      const field = this.composerField();
+      if (!field) return;
+      if (command === "createLink") {
+        const input = this.el && this.el.querySelector("[name='link_url']");
+        const href = safeHref(input ? input.value : "");
+        if (!/^(?:https?:|mailto:|tel:)/i.test(href)) return;
+        if (typeof document.execCommand === "function") {
+          if (typeof field.focus === "function") field.focus();
+          document.execCommand("createLink", false, href);
+        } else {
+          field.innerHTML = composerLinkHtml(String(field.innerHTML || ""), href);
+        }
+        if (input) input.value = "";
+        return;
+      }
+      if (typeof document.execCommand === "function") {
+        if (typeof field.focus === "function") field.focus();
+        document.execCommand(command, false, null);
+        return;
+      }
+      const wrap = { bold: "b", italic: "i", underline: "u",
+        insertUnorderedList: "ul" }[command];
+      if (wrap) {
+        const content = String(field.innerHTML || "");
+        field.innerHTML = sanitizeHtml("<" + wrap + ">" + content + "</" + wrap + ">");
+      }
+    }
+
     postMessage(subtype) {
       const target = this.target;
       const kind = subtype === MT_NOTE ? "note" : "comment";
+      const body = this.composerBody();
       this.setState({ composerMode: kind });
       if (!target) {
         this.setState({ composerError: "Open chatter from a record to post a message" });
         return Promise.resolve(null);
       }
-      const field = this.el && this.el.querySelector("[data-action='chatter-body']");
-      const body = field ? String(field.value == null ? "" : field.value).trim() : "";
       if (!body) {
         this.setState({ composerError: "Write a message first" });
         return Promise.resolve(null);
@@ -502,7 +557,7 @@
           [[target.id], body, kind === "note" ? MT_NOTE : MT_COMMENT, ""]))
         .then(() => {
           this.notify(kind === "note" ? "Note logged" : "Message posted", "ok");
-          if (field) field.value = "";
+          this.clearComposer();
           return this.load();
         })
         .catch((error) => {
@@ -787,9 +842,13 @@
       } else if (action === "log-note") {
         this.postMessage(MT_NOTE);
       } else if (action === "composer-mode") {
+        const draft = this.composerBody();
         this.setState({ composerMode: target.dataset.mode === "note" ? "note" : "comment" });
-        const field = this.el && this.el.querySelector("[data-action='chatter-body']");
+        const field = this.composerField();
+        if (field && field.getAttribute("contenteditable") === "true") field.innerHTML = draft;
         if (field && typeof field.focus === "function") field.focus();
+      } else if (action === "format") {
+        this.applyFormat(target.dataset.format);
       } else if (action === "toggle-follow") {
         this.toggleFollow();
       } else if (action === "subscribe") {

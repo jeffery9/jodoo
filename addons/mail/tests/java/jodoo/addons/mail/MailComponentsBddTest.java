@@ -470,4 +470,26 @@ public class MailComponentsBddTest {
         isTrue(suite.contains("chatter follows Odoo 20 topbar, composer, thread and activity layout"),
                 "executable suite must lock Odoo 20 chatter layout");
     }
+
+    @Test("Given the installed mail addon and a chatter opened on a record; when I compose a message with HTML formatting; then the contenteditable composer offers bold, italic, underline, list and link formatting and sanitizes HTML before message_post stores it")
+    public void chatterHtmlComposer() throws Exception {
+        install();
+        String templates = Files.readString(Path.of("addons/mail/static/src/xml/mail_views.xml"));
+        for (String token : List.of("contenteditable=\"true\"", "data-action=\"chatter-body\"",
+                "data-format=\"bold\"", "data-format=\"italic\"", "data-format=\"underline\"",
+                "data-format=\"insertUnorderedList\"", "data-format=\"createLink\"",
+                "name=\"link_url\""))
+            isTrue(templates.contains(token), "missing HTML composer template token: " + token);
+        String source = Files.readString(Path.of("addons/mail/static/src/js/mail_components.js"));
+        for (String token : List.of("composerBody()", "clearComposer()", "applyFormat(command)",
+                "sanitizeHtml(raw).trim()", "safeHref(", "action === \"format\""))
+            isTrue(source.contains(token), "missing HTML composer capability: " + token);
+        String css = Files.readString(Path.of("addons/mail/static/src/css/mail_components.css"));
+        isTrue(css.contains(".o_composer_text_field:empty::before")
+                        && css.contains(".o_composer_format_button"),
+                "missing HTML composer styles");
+        String suite = Files.readString(Path.of("addons/mail/tests/js/mail_components.test.js"));
+        isTrue(suite.contains("chatter composer supports rich HTML messages with formatting toolbar and sanitization"),
+                "executable suite must lock HTML composing");
+    }
 }

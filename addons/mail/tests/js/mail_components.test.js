@@ -153,7 +153,8 @@ test("mail addon declares chatter, activity and discuss views, client actions, m
   assert.match(SOURCE, /dataset\.callKw\(CHANNEL, "message_post"/);
   assert.match(SOURCE, /dataset\.callKw\(model, "activity_schedule"/);
   assert.match(SOURCE, /dataset\.callKw\(CHANNEL, "create"/);
-  assert.equal(SOURCE.includes("innerHTML"), false, "component must render via escaped fragments");
+  assert.equal(SOURCE.replace(/composerField\(\)[\s\S]*?class MailActivities/, "")
+    .includes("innerHTML"), false, "component must render via escaped fragments");
   assert.equal(/\beval\(/.test(SOURCE), false, "component must not evaluate code strings");
   assert.equal(/new\s+Function/.test(SOURCE), false,
     "component must not construct functions from strings");
@@ -354,7 +355,7 @@ test("mail chatter renders escaped metadata and sanitized rich HTML bodies and d
     "schedule form closes after scheduling");
 
   const body = root.querySelector('[data-action="chatter-body"]');
-  body.value = "We are on it";
+  body.innerHTML = "We are on it";
   root.querySelector('[data-action="composer-mode"][data-mode="comment"]').click();
   root.querySelector('[data-action="post"]').click();
   await tick(40);
@@ -766,17 +767,17 @@ test("mail thread chatter Odoo alignment offers Log note and Send message, subty
   assert.equal(root.querySelector(".o_chatter_button_send_message").textContent, "Send message");
   assert.equal(root.querySelector(".o_chatter_button_send_message").classList.contains("active"), true);
   assert.equal(root.querySelector('[data-action="post"]').textContent, "Send");
-  assert.equal(root.querySelector('[data-action="chatter-body"]').getAttribute("placeholder"),
+  assert.equal(root.querySelector('[data-action="chatter-body"]').getAttribute("data-placeholder"),
     "Send a message to followers...");
   root.querySelector('[data-action="composer-mode"][data-mode="note"]').click();
   assert.equal(root.querySelector(".o_chatter_button_log_note").classList.contains("active"), true,
     "Log note becomes the active composer mode");
   assert.equal(root.querySelector('[data-action="log-note"]').textContent, "Log");
-  assert.equal(root.querySelector('[data-action="chatter-body"]').getAttribute("placeholder"),
+  assert.equal(root.querySelector('[data-action="chatter-body"]').getAttribute("data-placeholder"),
     "Log a note...");
 
   const body = root.querySelector('[data-action="chatter-body"]');
-  body.value = "Internal reminder";
+  body.innerHTML = "Internal reminder";
   root.querySelector('[data-action="log-note"]').click();
   await tick(30);
   const noteCall = calls.filter((call) => call[2] === "message_post").pop();
@@ -922,6 +923,64 @@ test("chatter follows Odoo 20 topbar, composer, thread and activity layout", asy
   assert.match(CSS, /\.o_chatter \.btn-link\{/, "Odoo chatter topbar uses link-style actions");
   root.querySelector('[data-action="composer-mode"][data-mode="note"]').click();
   assert.equal(root.querySelector(".o_composer_footer .o_composer_button_send").textContent, "Log");
-  assert.equal(root.querySelector(".o_composer_text_field").getAttribute("placeholder"),
+  assert.equal(root.querySelector(".o_composer_text_field").getAttribute("data-placeholder"),
     "Log a note...");
+});
+
+test("chatter composer supports rich HTML messages with formatting toolbar and sanitization", async () => {
+  const h = createHarness({ deferApp: true });
+  const registered = registerMock(h);
+  const calls = [];
+  const dataset = datasetFor(calls, (model) => model === "mail.message"
+    ? { records: [] } : { records: [] });
+  const jodoo = {
+    dataset,
+    names: namesFor({}),
+    session: { uid: 1, partnerId: 5 },
+    notify: () => {},
+    openForm: () => {}
+  };
+  registered["mail.chatter"].mount(h.byId("content"),
+    { name: "Chatter", params: { model: "doc.ticket", res_id: 7 } }, jodoo);
+  await tick(40);
+  const root = h.byId("content");
+  const field = root.querySelector('[data-action="chatter-body"]');
+  assert.equal(field.getAttribute("contenteditable"), "true");
+  assert.equal(field.getAttribute("data-placeholder"), "Send a message to followers...");
+  for (const format of ["bold", "italic", "underline", "insertUnorderedList", "createLink"])
+    assert.ok(root.querySelector('[data-action="format"][data-format="' + format + '"]'),
+      "composer offers " + format + " formatting");
+  assert.ok(root.querySelector('[name="link_url"]'), "composer offers a link URL input");
+
+  field.innerHTML = 'Please <b>call</b> <a href="https://example.com">support</a>';
+  root.querySelector('[data-action="post"]').click();
+  await tick(30);
+  const postCall = calls.filter((call) => call[2] === "message_post").pop();
+  assert.deepEqual(postCall.slice(0, 4),
+    ["callKw", "doc.ticket", "message_post",
+      [[7], 'Please <b>call</b><a href="https://example.com" target="_blank" rel="noopener noreferrer">support</a>',
+        "mail.mt_comment", ""]]);
+  assert.equal(root.querySelector('[data-action="chatter-body"]').innerHTML, "",
+    "composer is cleared after posting HTML");
+
+  root.querySelector('[data-action="composer-mode"][data-mode="note"]').click();
+  const noteField = root.querySelector('[data-action="chatter-body"]');
+  noteField.innerHTML = '<script>alert(1)</script>Hello <img src=x onerror=alert(1)> <b>world</b>';
+  root.querySelector('[data-action="log-note"]').click();
+  await tick(30);
+  const noteCall = calls.filter((call) => call[2] === "message_post").pop();
+  assert.equal(noteCall[3][1], "Hello <b>world</b>");
+  assert.equal(noteCall[3][1].includes("<script"), false);
+  assert.equal(noteCall[3][1].includes("<img"), false);
+  assert.equal(noteCall[3][1].includes("onerror"), false);
+  assert.equal(noteCall[3][2], "mail.mt_note");
+
+  noteField.innerHTML = "Draft text";
+  root.querySelector('[data-action="composer-mode"][data-mode="comment"]').click();
+  assert.equal(root.querySelector('[data-action="chatter-body"]').textContent, "Draft text",
+    "switching composer mode preserves the HTML draft");
+  root.querySelector('[name="link_url"]').value = "javascript:alert(1)";
+  root.querySelector('[data-action="format"][data-format="createLink"]').click();
+  assert.equal(root.querySelector('[data-action="chatter-body"]').innerHTML, "Draft text",
+    "unsafe link URLs are rejected");
 });

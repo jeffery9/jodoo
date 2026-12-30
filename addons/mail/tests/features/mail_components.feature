@@ -56,3 +56,9 @@ Feature: Mail chatter, activity and discuss components
     And the composer uses o_composer with a mode-specific send button and placeholder
     And messages render as o_thread_message entries with avatar, date, author and content
     And planned activities render as o_activity_card entries with type icon and deadline badge
+
+  Scenario: Chatter composer writes rich HTML messages with formatting and sanitization
+    Given the installed mail addon and a chatter opened on a record
+    When I compose a message with HTML formatting in the chatter composer
+    Then the contenteditable field offers bold, italic, underline, list and link formatting
+    And submitted HTML is sanitized before message_post stores it on the thread
