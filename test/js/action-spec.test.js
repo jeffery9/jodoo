@@ -201,7 +201,9 @@ test("OWS §13.2 action_load_result short-circuits registry tags and forwards st
   client.action = async () => { rpcCalls++; return { type: "ir.actions.act_window", name: "RPC" }; };
   sdk.registry.category("actions").add("todo.board", { mount() {} });
   const local = await manager.loadAction("todo.board");
-  assert.deepEqual(local, { target: "current", tag: "todo.board", type: "ir.actions.client" });
+  assert.equal(local.target, "current");
+  assert.equal(local.tag, "todo.board");
+  assert.equal(local.type, "ir.actions.client");
   assert.equal(rpcCalls, 0);
   await manager.doAction({ type: "ir.actions.act_window", name: "Window",
     res_model: "todo.task", context: '{"uid":1,"default_name":"Draft","active_id":7}' });
@@ -209,4 +211,107 @@ test("OWS §13.2 action_load_result short-circuits registry tags and forwards st
   assert.equal(calls[0].act.context.uid, 1);
   assert.equal("default_name" in calls[0].act.context, false);
   assert.equal("active_id" in calls[0].act.context, false);
+});
+
+test("JWC-ACTION-004 makeContext, preprocessAction and disk-cached loadAction honour Odoo 20 semantics", async () => {
+  const { sdk, manager, client } = makeManager();
+  assert.ok(typeof sdk.makeContext === "function");
+  assert.ok(typeof sdk.Markup === "function");
+  const merged = sdk.makeContext({ lang: "en_US", active_id: 1 },
+    { active_id: null, default_name: "A" }, { __proto__: { polluted: true }, tz: "UTC" });
+  assert.deepEqual(JSON.parse(JSON.stringify(merged)), { lang: "en_US", tz: "UTC", default_name: "A" });
+  const preprocessed = manager.preprocessAction({
+    type: "ir.actions.act_window", name: "Tasks", res_model: "todo.task",
+    help: "<p>Task help</p>", domain: "[('uid', '=', uid)]",
+    view_mode: "list,form", view_id: [12, "form"],
+    context: '{"no_breadcrumbs": true, "search_default_open": 1}'
+  }, { context: { lang: "fr_FR" }, userContext: { uid: 7, tz: "UTC" } });
+  assert.equal(preprocessed.target, "current");
+  assert.deepEqual(JSON.parse(JSON.stringify(preprocessed.domain)), [["uid", "=", 7]]);
+  assert.equal(preprocessed.help.__html, "<p>Task help</p>");
+  assert.equal(preprocessed._noBreadcrumbs, true);
+  assert.equal("no_breadcrumbs" in preprocessed.context, false);
+  assert.equal(preprocessed.context.lang, "fr_FR");
+  assert.equal(preprocessed.context.uid, 7);
+  assert.ok(preprocessed.controllers && typeof preprocessed.controllers === "object"
+    && !Array.isArray(preprocessed.controllers));
+  assert.deepEqual(JSON.parse(JSON.stringify(preprocessed.views)),
+    [[12, "form"], [false, "list"], [false, "search"]]);
+  const emptyHelp = manager.preprocessAction({ type: "ir.actions.client", tag: "todo.board", help: "" });
+  assert.equal("help" in emptyHelp, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(manager.preprocessAction({
+    type: "ir.actions.act_window", view_mode: "form,search",
+    search_view_id: 9, views: [[3, "form"], [9, "search"]]
+  }).views)), [[3, "form"]]);
+
+  let settings;
+  client.action = async (params, opt) => {
+    settings = opt;
+    return { type: "ir.actions.act_window", name: "RPC", help: "<p>Loaded</p>" };
+  };
+  await manager.loadAction({ action_id: 42, context: { lang: "fr_FR" } });
+  assert.deepEqual(settings, { cache: { type: "disk" } });
+});
+
+test("JWC-ACTION-005 runServerAction honours loadState confirmation, skip flag and keepLast", async () => {
+  const storage = new Map();
+  const { sdk, manager, client } = makeManager();
+  let confirmed = 0;
+  let ran = 0;
+  client.runAction = async () => { ran++; return { type: "ir.actions.act_window", name: "Result" }; };
+  const opts = {
+    loadState: true, uid: 5,
+    storage: { getItem: (k) => storage.get(k) || null, setItem: (k, v) => storage.set(k, v) },
+    confirm: () => { confirmed++; return true; }
+  };
+  await manager.runServerAction({ type: "ir.actions.server", id: 9 }, opts);
+  assert.equal(confirmed, 1, "loadState must request confirmation");
+  await manager.runServerAction({ type: "ir.actions.server", id: 9 }, opts);
+  assert.equal(confirmed, 2, "skip flag must not be stored until the user opts out");
+  const skipOpts = Object.assign({}, opts, { confirm: () => { confirmed++; return "skip"; } });
+  await manager.runServerAction({ type: "ir.actions.server", id: 9 }, skipOpts);
+  assert.equal(storage.get("web.server_actions_without_confirmation_5"), "1");
+  await manager.runServerAction({ type: "ir.actions.server", id: 9 }, skipOpts);
+  assert.equal(confirmed, 3, "skip flag must suppress subsequent confirmations");
+  assert.equal(ran, 4);
+  let release;
+  client.runAction = () => new Promise((resolve) => { release = resolve; });
+  const slow = manager.runServerAction({ type: "ir.actions.server", id: 10 }, skipOpts);
+  assert.ok(sdk.UPDATE_METHODS);
+  manager.lastRequestId += 1;
+  release({ type: "ir.actions.act_window", name: "Stale" });
+  assert.equal(await slow, undefined, "stale run result must be ignored");
+});
+
+test("JWC-ACTION-006 loadBreadcrumbs batches, caches, warns on error and drops failed controllers", async () => {
+  const { manager, client } = makeManager();
+  const requests = [];
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (msg) => warnings.push(msg);
+  client.request = async (path, payload) => {
+    requests.push({ path, payload });
+    return { result: [
+      { display_name: "Tasks" },
+      { error: "MissingActionError" }
+    ] };
+  };
+  const controllers = [
+    { action: "todo.action", model: "todo.task", resId: 7 },
+    { action: "missing.action", model: "todo.task", resId: 8 }
+  ];
+  try {
+    const merged = await manager.loadBreadcrumbs(controllers);
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].display_name, "Tasks");
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].path, "/web/action/load_breadcrumbs");
+    assert.equal(requests[0].payload.actions.length, 2);
+    assert.equal(warnings.length, 1);
+    assert.ok(warnings[0].includes("MissingActionError"));
+    await manager.loadBreadcrumbs(controllers);
+    assert.equal(requests.length, 1, "breadcrumb results must be cached by picked key");
+  } finally {
+    console.warn = originalWarn;
+  }
 });

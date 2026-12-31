@@ -3976,6 +3976,32 @@ public class WebClientBddTest {
                 "model=" + ResDefs.RES_PARTNER + "&views=form&uid=1&view_id=999999").status(), 400);
     }
 
+    @Test("Given the webclient action SDK and composition root; when I inspect action preprocessing, run confirmation and breadcrumb loading; then makeContext, Markup and disk-cached action load, server-action skip flag and batched cached breadcrumb merge are wired")
+    public void clientActionPreprocessingAndBreadcrumbs() throws Exception {
+        String action = Files.readString(Path.of("addons/web/static/sdk/action.js"));
+        for (String token : List.of("function makeContext(", "class Markup",
+                "preprocessAction(action, options)", "normalizeActionViews(action)",
+                "_noBreadcrumbs", "_originalAction", "{ cache: { type: \"disk\" } }",
+                "web.server_actions_without_confirmation_", "loadBreadcrumbs(controllers, options)",
+                "console.warn(\"Breadcrumb could not be loaded: \""))
+            isTrue(action.contains(token), "JWC-ACTION-004/005/006 contract missing: " + token);
+        String rpc = Files.readString(Path.of("addons/web/static/sdk/rpc.js"));
+        isTrue(rpc.contains("action(params, settings)"),
+                "JWC-ACTION-004: RPCClient.action must forward cache settings");
+        String app = Files.readString(Path.of("addons/web/static/app.js"));
+        isTrue(app.contains("actions.bus.on(\"action:opened\"")
+                        && app.contains("actions.loadBreadcrumbs(controllers)")
+                        && app.contains("{ context: session.context() }")
+                        && app.contains("storage: localStorage"),
+                "JWC-ACTION-004/006: app must wire action context and batched breadcrumbs");
+        String suite = Files.readString(Path.of("test/js/action-spec.test.js"));
+        for (String token : List.of(
+                "JWC-ACTION-004 makeContext, preprocessAction and disk-cached loadAction",
+                "JWC-ACTION-005 runServerAction honours loadState confirmation",
+                "JWC-ACTION-006 loadBreadcrumbs batches, caches, warns on error"))
+            isTrue(suite.contains(token), "executable suite must lock action semantics: " + token);
+    }
+
     private static String url(String raw) {
         try {
             return java.net.URLEncoder.encode(raw, java.nio.charset.StandardCharsets.UTF_8.name());

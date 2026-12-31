@@ -17,7 +17,8 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   const client = new sdk.RPCClient({ uid: initialUid });
   sdk.rpc.setCache(new sdk.RPCCache({ storage: "indexedDB" }));
   const session = new sdk.SessionManager(client, bus, { storage: localStorage });
-  const actions = new sdk.ActionManager(client, { services: services, name: "jodoo" });
+  const actions = new sdk.ActionManager(client, { services: services, name: "jodoo",
+    storage: localStorage });
   const search = new sdk.SearchModel({ bus, uid: initialUid, storage: localStorage });
   const names = new sdk.DisplayNames(client);
   const orm = new sdk.ORMManager(client, { context: () => session.context() });
@@ -765,6 +766,24 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     }
   });
 
+  actions.bus.on("action:opened", () => {
+    const controllers = actions.stack.map((act) => ({
+      action: act.xmlid || act.id || act.tag || act.path,
+      model: act.res_model,
+      resId: act.res_id
+    })).filter((c) => c.action || c.model);
+    if (!controllers.length) return;
+    actions.loadBreadcrumbs(controllers).then((merged) => {
+      for (const controller of merged) {
+        const target = actions.stack.find((act) =>
+          String(act.xmlid || act.id || act.tag || act.path) === String(controller.action));
+        if (target && controller.display_name) target.display_name = controller.display_name;
+      }
+      if (actions.currentAction && actions.currentAction.display_name)
+        state.actionName = actions.currentAction.display_name;
+    }).catch(() => {});
+  });
+
   function showApps() {
     ui.showApps();
     if (session && typeof session.pollVersion === "function") {
@@ -776,7 +795,8 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   }
   function loadAction(xmlid, ids) {
     state.action = xmlid;
-    actions.loadAction({ xmlid: xmlid, uid: session.uid, active_ids: ids || [] })
+    actions.loadAction({ xmlid: xmlid, uid: session.uid, active_ids: ids || [] },
+      { context: session.context() })
       .then((act) => actions.doAction(act)).catch(fail);
   }
 

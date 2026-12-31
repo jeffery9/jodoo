@@ -471,7 +471,10 @@ const sdk = { EventBus };
       if (debug) params.debug = debug;
       return this.request("/web/webclient/load_menus", params);
     }
-    action(params) { return this.request("/web/action/load", Object.assign({ uid: this.uid }, params)); }
+    action(params, settings) {
+      return this.request("/web/action/load",
+        Object.assign({ uid: this.uid }, params), "GET", settings);
+    }
     runAction(params) {
       return this.request("/web/action/run", Object.assign({ uid: this.uid }, params), "POST");
     }

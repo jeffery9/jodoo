@@ -1,7 +1,8 @@
 import { EventBus } from "./bus.js";
 import { registry } from "./registry.js";
+import { Domain } from "./domain.js";
 
-const sdk = { EventBus, registry };
+const sdk = { EventBus, registry, Domain };
 
   /** OWS §5 / §11 / §13.2: exactly six built-in action types. */
   const BUILTIN_ACTION_TYPES = Object.freeze([
@@ -20,6 +21,67 @@ const sdk = { EventBus, registry };
     "parent_action_id", "from_embedded_action"
   ];
   const CLIENT_DICT_LIMIT = 16384;
+
+  /** Odoo makeContext(...contexts): later contexts override earlier; null/undefined delete. */
+  function makeContext(...contexts) {
+    const list = contexts.length === 1 && Array.isArray(contexts[0]) ? contexts[0] : contexts;
+    const out = {};
+    for (const raw of list) {
+      let ctx = raw;
+      if (typeof ctx === "string") ctx = parseClientDict(ctx);
+      if (!ctx || typeof ctx !== "object" || Array.isArray(ctx)) continue;
+      for (const [key, value] of Object.entries(ctx)) {
+        if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
+        if (value === null || value === undefined) delete out[key];
+        else out[key] = value;
+      }
+    }
+    return out;
+  }
+
+  /** OWL-equivalent Markup wrapper for trusted Odoo action help HTML. */
+  class Markup {
+    constructor(value) { this.__html = String(value == null ? "" : value); }
+    toString() { return this.__html; }
+  }
+
+  /** JWC-ACTION-002/004: normalize loaded act_window views into ordered [id, mode] pairs. */
+  function normalizeActionViews(action) {
+    const pairs = [];
+    const seen = new Set();
+    const explicit = Array.isArray(action.views) ? action.views
+      : (Array.isArray(action.view_ids) ? action.view_ids : []);
+    for (const entry of explicit) {
+      const pair = Array.isArray(entry) ? entry
+        : (entry && typeof entry === "object" ? [entry.view_id || false, entry.type] : null);
+      if (!pair || !pair[1]) continue;
+      const mode = String(pair[1]);
+      if (seen.has(mode)) continue;
+      seen.add(mode);
+      pairs.push([pair[0] || false, mode]);
+    }
+    const viewId = action.view_id;
+    if (Array.isArray(viewId) && viewId[1]) {
+      const type = String(viewId[1]);
+      if (!seen.has(type)) {
+        seen.add(type);
+        pairs.push([viewId[0] || false, type]);
+      }
+    }
+    for (const mode of String(action.view_mode || "list,form").split(",")) {
+      const trimmed = mode.trim();
+      if (!trimmed || seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      pairs.push([false, trimmed]);
+    }
+    const modes = pairs.map((p) => p[1]);
+    if (modes.length && modes.every((m) => m === "form" || m === "search")) {
+      const form = pairs.find((p) => p[1] === "form");
+      return form ? [form] : pairs.slice(0, 1);
+    }
+    if (!modes.includes("search")) pairs.push([action.search_view_id || false, "search"]);
+    return pairs;
+  }
 
   /** Parses a bounded client action dict (Odoo context/params), stripping prototype keys. */
   function parseClientDict(raw) {
@@ -80,6 +142,7 @@ const sdk = { EventBus, registry };
       this.actionsRegistry = sdk.registry.category("actions");
       this.actionHandlersRegistry = sdk.registry.category("action_handlers");
       this.reportHandler = null;
+      this._breadcrumbCache = new Map();
       this._seq = 0;
       this.lastRequestId = 0;
       this.executors = {
@@ -93,7 +156,9 @@ const sdk = { EventBus, registry };
     }
 
     get currentAction() { return this.stack.length ? this.stack[this.stack.length - 1] : null; }
-    get breadcrumbs() { return this.stack.map((a) => a.name || a.res_model || a.type); }
+    get breadcrumbs() {
+      return this.stack.map((a) => a.display_name || a.name || a.res_model || a.type);
+    }
 
     registerActionHandler(type, handler) {
       if (typeof type !== "string" || !type || BUILTIN_SET.has(type)
@@ -138,12 +203,104 @@ const sdk = { EventBus, registry };
       };
     }
 
-    async loadAction(params) {
+    /** JWC-ACTION-004: Odoo 20 action preprocessing on a copy, never mutating cached actions. */
+    preprocessAction(action, options) {
+      if (!action || typeof action !== "object") return action;
+      const opt = options || {};
+      const next = Object.assign({}, action);
+      try { next._originalAction = JSON.stringify(action); }
+      catch (e) { /* non-serializable action is kept without an original snapshot */ }
+      const userContext = opt.userContext
+        || (this.env && this.env.user && this.env.user.context) || {};
+      const ctx = makeContext(userContext, opt.context, action.context);
+      if (typeof next.domain === "string" && sdk.Domain
+          && typeof sdk.Domain.parseString === "function") {
+        try { next.domain = Domain.parseString(next.domain, ctx); }
+        catch (e) { /* invalid string domain is left for Odoo expression evaluation */ }
+      }
+      if (typeof next.help === "string") {
+        const trimmed = next.help.trim();
+        if (!trimmed || trimmed === "<p></p>" || trimmed === "<p><br></p>") delete next.help;
+        else next.help = new Markup(trimmed);
+      }
+      if (ctx.no_breadcrumbs !== undefined) {
+        next._noBreadcrumbs = !!ctx.no_breadcrumbs;
+        delete ctx.no_breadcrumbs;
+      }
+      next.context = ctx;
+      if (next.type === "ir.actions.act_window" || next.type === "ir.actions.client") {
+        if (!next.target) next.target = "current";
+      }
+      if (next.type === "ir.actions.act_window") {
+        next.views = normalizeActionViews(next);
+        next.controllers = {};
+      }
+      return next;
+    }
+
+    async loadAction(params, options) {
+      const opt = options || {};
       // §13.2 action_load_result: a client action registry tag short-circuits the RPC.
       if (typeof params === "string" && this.actionsRegistry.contains(params))
-        return { target: "current", tag: params, type: "ir.actions.client" };
+        return this.preprocessAction({ target: "current", tag: params, type: "ir.actions.client" }, opt);
       if (!this.client) throw new Error("No RPC client attached");
-      return this.client.action(params);
+      const settings = opt.cache === false ? undefined : { cache: { type: "disk" } };
+      const requestParams = typeof params === "string"
+        ? Object.assign({ action_id: params }, opt.params || {})
+        : params;
+      const raw = typeof this.client.action === "function"
+        ? await this.client.action(requestParams, settings)
+        : await this.client.request("/web/action/load",
+          Object.assign({ uid: this.client.uid }, requestParams), "GET", settings);
+      return this.preprocessAction(raw, opt);
+    }
+
+    /** JWC-ACTION-006: batch /web/action/load_breadcrumbs with key-based cache and warn on errors. */
+    async loadBreadcrumbs(controllers, options) {
+      const list = Array.isArray(controllers) ? controllers : [];
+      const opt = options || {};
+      const cache = this._breadcrumbCache;
+      const pending = [];
+      const keys = [];
+      for (const controller of list) {
+        const picked = {
+          action: controller.action == null ? undefined : controller.action,
+          model: controller.model == null ? undefined : controller.model,
+          resId: controller.resId == null ? undefined : controller.resId
+        };
+        const key = JSON.stringify(picked);
+        if (key in cache && !opt.force) continue;
+        pending.push(picked);
+        keys.push(key);
+        cache[key] = null;
+      }
+      if (pending.length && this.client) {
+        const body = Object.assign({ actions: pending, uid: this.client.uid }, opt.params || {});
+        const response = await this.client.request("/web/action/load_breadcrumbs", body, "POST");
+        const results = response && Array.isArray(response.result)
+          ? response.result
+          : (Array.isArray(response) ? response : []);
+        for (let i = 0; i < keys.length; i++)
+          cache[keys[i]] = results[i] || { error: "missing breadcrumb result" };
+      }
+      const merged = [];
+      for (const controller of list) {
+        const picked = {
+          action: controller.action == null ? undefined : controller.action,
+          model: controller.model == null ? undefined : controller.model,
+          resId: controller.resId == null ? undefined : controller.resId
+        };
+        const entry = cache[JSON.stringify(picked)];
+        if (!entry || entry.error) {
+          if (entry && entry.error && typeof console !== "undefined"
+              && typeof console.warn === "function")
+            console.warn("Breadcrumb could not be loaded: " + entry.error);
+          continue;
+        }
+        if (entry.display_name !== undefined) controller.display_name = entry.display_name;
+        merged.push(controller);
+      }
+      return merged;
     }
 
     /** WCR-ACTION-001/002/003/006: keepLast dispatch with fixed built-in switch. */
@@ -227,7 +384,8 @@ const sdk = { EventBus, registry };
     async executeServerAction(action, options, requestId) {
       const raw = await this.runServerAction(action, options);
       if (requestId !== this.lastRequestId) return undefined;
-      const result = raw || { type: "ir.actions.act_window_close" };
+      if (raw === null) return null;
+      const result = this.preprocessAction(raw || { type: "ir.actions.act_window_close" }, options);
       if (result && typeof result === "object" && typeof result.type === "string") {
         if (!result.path && action.path) result.path = action.path;
         return this.doAction(result, options);
@@ -252,6 +410,19 @@ const sdk = { EventBus, registry };
 
     async runServerAction(action, options) {
       if (!this.client) throw new Error("No RPC client attached");
+      const opt = options || {};
+      const uid = opt.uid != null ? opt.uid : this.client.uid;
+      const storage = opt.storage || (this.env && this.env.storage) || null;
+      const skipKey = "web.server_actions_without_confirmation_" + uid;
+      const skip = storage && typeof storage.getItem === "function"
+        ? storage.getItem(skipKey) : null;
+      if (opt.loadState && !skip && typeof opt.confirm === "function") {
+        const decision = await opt.confirm(action, opt);
+        if (decision === false || decision == null) return null;
+        if (decision === "skip" && storage && typeof storage.setItem === "function")
+          storage.setItem(skipKey, "1");
+      }
+      const requestId = this.lastRequestId;
       const params = {
         action_id: action.id,
         action_model: action.type,
@@ -262,8 +433,8 @@ const sdk = { EventBus, registry };
       const result = typeof this.client.runAction === "function"
         ? await this.client.runAction(params)
         : await this.client.request("/web/action/run", params, "POST");
+      if (requestId !== this.lastRequestId) return undefined;
       this.bus.emit("action:executed", { action: action, result: result });
-      void options;
       return result;
     }
 
@@ -280,8 +451,10 @@ const sdk = { EventBus, registry };
   sdk.BUILTIN_ACTION_TYPES = BUILTIN_ACTION_TYPES;
   sdk.forwardActionContext = forwardActionContext;
   sdk.parseClientDict = parseClientDict;
+  sdk.makeContext = makeContext;
+  sdk.Markup = Markup;
   if (window.odoo && typeof window.odoo === "object")
-    Object.assign(window.odoo, { ActionManager, BUILTIN_ACTION_TYPES, forwardActionContext });
+    Object.assign(window.odoo, { ActionManager, BUILTIN_ACTION_TYPES, forwardActionContext, makeContext });
 
-export { ActionManager, BUILTIN_ACTION_TYPES, forwardActionContext, parseClientDict };
+export { ActionManager, BUILTIN_ACTION_TYPES, forwardActionContext, parseClientDict, makeContext, Markup };
 Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);
