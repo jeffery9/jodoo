@@ -3428,8 +3428,9 @@ public class WebClientBddTest {
                     type + " descriptor models must map the model to field names");
         }
         Map<String, Object> search = (Map<String, Object>) views.get("search");
-        isTrue(search.get("filters") instanceof List<?>,
-                "search descriptor must carry ir.filters records when load_filters is set");
+        isTrue(search.get("irFilters") instanceof List<?>
+                        && search.get("filters") instanceof List<?>,
+                "search descriptor must carry canonical irFilters and legacy filters when load_filters is set");
         Map<String, Object> aggregated = (Map<String, Object>) out.get("models");
         Map<String, Object> partnerModels = (Map<String, Object>) aggregated.get(ResDefs.RES_PARTNER);
         isTrue(partnerModels != null && partnerModels.get("fields") instanceof Map<?, ?>,

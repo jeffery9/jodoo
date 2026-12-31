@@ -504,10 +504,14 @@
       const list = Array.isArray(records) ? records : [];
       this.irFilters = list.filter((r) => {
         if (!r || typeof r !== "object") return false;
+        if (r.shared === true || r.is_public === true || r.public === true) return true;
         const owner = r.user_id === undefined || r.user_id === null
           ? null : (typeof r.user_id === "object" ? r.user_id[0] : r.user_id);
-        return owner === null || Number(owner) === this.uid
-          || r.shared === true || r.is_public === true || r.public === true;
+        if (owner !== null && Number(owner) === this.uid) return true;
+        const allowed = Array.isArray(r.user_ids) ? r.user_ids : [];
+        if (allowed.length)
+          return allowed.some((u) => Number(typeof u === "object" && u !== null ? u[0] : u) === this.uid);
+        return owner === null;
       }).map((r) => ({
         id: "favorite:" + r.id, recordId: r.id,
         name: r.name || "", domain: boundedExpression(r.domain || "[]", "ir.filters domain"),

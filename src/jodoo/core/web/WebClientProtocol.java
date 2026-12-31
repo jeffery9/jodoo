@@ -1180,8 +1180,11 @@ public final class WebClientProtocol {
             viewModels.put(model, new ArrayList<>(visible));
             collectRelatedModels(env, model, visible, viewModels, models);
             desc.put("models", viewModels);
-            if ("search".equals(type) && loadFilters)
-                desc.put("filters", irFilters(env, model));
+            if ("search".equals(type) && loadFilters) {
+                List<Map<String, Object>> ir = irFilters(env, model);
+                desc.put("irFilters", ir);
+                desc.put("filters", ir);
+            }
             views.put(type, desc);
         }
         Map<String, Object> fields = filterFields(ModelIntrospector.fieldsGet(env.reg, model), visible);

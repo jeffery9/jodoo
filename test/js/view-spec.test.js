@@ -246,6 +246,11 @@ test("JWC-VIEW-003 view descriptions pop descriptor models and rename toolbar an
     [{ name: "favorite", is_default: true }]);
   assert.equal(description.views.search.filters, undefined);
   assert.ok(description.fields.name);
+  const canonical = runtime.normalizeViewDescription({
+    views: { search: { arch: "<search/>", irFilters: [{ id: 7 }], filters: [{ id: 9 }] } }
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(canonical.views.search.irFilters)), [{ id: 7 }],
+    "canonical irFilters must take precedence over legacy filters");
   const fallback = runtime.normalizeViewDescription({
     models: { "todo.task": { fields: { title: { type: "char" } } } },
     views: { list: { arch: "<list/>" } }

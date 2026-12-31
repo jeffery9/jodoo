@@ -176,10 +176,12 @@ test("JWC-SURF-002 SearchModel composes query state, ACL-scoped ir.filters and s
   model.loadIrFilters([
     { id: 11, name: "Shared", domain: "[('active','=',True)]", context: "{}", shared: true, is_default: true },
     { id: 12, name: "Private 2", domain: "[('user_id','=',2)]", context: "{}", user_id: 2 },
-    { id: 13, name: "Private 7", domain: "[('secret','=',True)]", context: "{}", user_id: 7 }
+    { id: 13, name: "Private 7", domain: "[('secret','=',True)]", context: "{}", user_id: 7 },
+    { id: 14, name: "Shared with 2", domain: "[('team','=',2)]", context: "{}", user_id: 7, user_ids: [2, 5] },
+    { id: 15, name: "Shared with 9", domain: "[('team','=',9)]", context: "{}", user_id: 7, user_ids: [9] }
   ]);
-  assert.deepEqual(model.irFilters.map((f) => f.recordId), [11, 12],
-    "private ir.filters of other users must not be visible");
+  assert.deepEqual(model.irFilters.map((f) => f.recordId), [11, 12, 14],
+    "private ir.filters and user_ids not containing the uid must not be visible");
   assert.ok(model.activeItems.some((i) => i.id === "favorite:11"));
   model.toggleItem("groupBy:by_stage");
   model.setFreeText("alpha");

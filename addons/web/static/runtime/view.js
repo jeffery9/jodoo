@@ -352,10 +352,9 @@
         view.actionMenus = view.toolbar;
         delete view.toolbar;
       }
-      if (view.filters !== undefined) {
+      if (view.irFilters === undefined && view.filters !== undefined)
         view.irFilters = view.filters;
-        delete view.filters;
-      }
+      delete view.filters;
       views[type] = view;
     }
     if (raw.toolbar && typeof raw.toolbar === "object") {
