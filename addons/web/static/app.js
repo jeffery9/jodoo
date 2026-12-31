@@ -56,7 +56,8 @@
   const pluginManager = new sdk.PluginManager(env, pluginConfig);
   env.plugins = pluginManager;
   pluginManager.startPlugins([sdk.EnvBusBridgePlugin, sdk.GlobalBusPlugin,
-    sdk.NotificationPlugin, sdk.DialogPlugin, runtime.OverlayPlugin]);
+    sdk.NotificationPlugin, sdk.DialogPlugin, runtime.OverlayPlugin,
+    sdk.LegacyServiceStarterPlugin]);
   const notification = pluginManager.getPluginById("notification");
   const dialog = pluginManager.getPluginById("dialog");
   const errorDispatcher = new sdk.ErrorDispatcher({

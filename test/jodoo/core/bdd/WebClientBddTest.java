@@ -3713,9 +3713,17 @@ public class WebClientBddTest {
         String container = Files.readString(Path.of("addons/web/static/runtime/action-container.js"));
         isTrue(container.contains("this.on(\"ACTION_MANAGER:UPDATE\""),
                 "JWC-SURF-001: action container must subscribe to ACTION_MANAGER:UPDATE");
+        String shell = Files.readString(Path.of("addons/web/static/sdk/shell.js"));
+        isTrue(shell.contains("class LegacyServiceStarterPlugin extends Plugin")
+                && shell.contains("static get sequence() { return 100; }")
+                && shell.contains("sdk.registry.category(\"services\")"),
+                "JWC-SERVICE-001: LegacyServiceStarterPlugin must publish the legacy services category at sequence 100");
         String suite = Files.readString(Path.of("test/js/composition.test.js"));
         isTrue(suite.contains("JWC-COMP-003 canonical categories and getFieldFromRegistry prefix chain"),
                 "executable suite must lock canonical category resolution");
+        String servicesSuite = Files.readString(Path.of("test/js/services.test.js"));
+        isTrue(servicesSuite.contains("JWC-SERVICE-001 LegacyServiceStarterPlugin publishes running instances at sequence 100"),
+                "executable suite must lock legacy service starter semantics");
     }
 
     @Test("Given the webclient source tree and the unified verification script; when I inspect the formatter registry and its executable contract; then format_float_time delegates to formatDuration internally without registering duration as a key, and formatBoolean returns empty markup while relation and properties keys share their canonical formatters")

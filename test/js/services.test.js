@@ -443,3 +443,24 @@ test("JWC-SERVICE-001 plugin startup batches equal sequences and settles onWillS
     await h.finishTimers();
   }
 });
+
+test("JWC-SERVICE-001 LegacyServiceStarterPlugin publishes running instances at sequence 100", async () => {
+  const sdk = loadSdk();
+  assert.equal(sdk.LegacyServiceStarterPlugin.sequence, 100);
+  class SamplePlugin extends sdk.Plugin {
+    static get id() { return "sample"; }
+  }
+  sdk.services.register("legacyAlias", {
+    dependencies: [],
+    start: () => ({ tag: "legacyAlias" })
+  });
+  const env = {};
+  await sdk.services.start(env);
+  const manager = new sdk.PluginManager(env, {});
+  manager.startPlugins([SamplePlugin, sdk.LegacyServiceStarterPlugin]);
+  const aliases = sdk.registry.category("services");
+  assert.equal(aliases.get("sample"), manager.getPluginById("sample"),
+    "legacy services category must resolve to the running plugin instance");
+  assert.equal(aliases.get("legacyAlias"), env.services.legacyAlias,
+    "legacy services category must publish running service container instances");
+});

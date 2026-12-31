@@ -534,6 +534,7 @@
       const existing = this.getPlugin(Ctor);
       if (existing) return existing;
       const plugin = new Ctor(this.env, this.config);
+      plugin.manager = this;
       this.plugins.push(plugin);
       let result;
       try {
@@ -787,6 +788,63 @@
     }
   }
 
+  /** JWC-SERVICE-001 legacy services category façade started at static sequence 100. */
+  class LegacyServiceStarterPlugin extends Plugin {
+    static get id() { return "legacy_service_starter"; }
+    static get sequence() { return 100; }
+
+    setup() {
+      const category = sdk.registry && typeof sdk.registry.category === "function"
+        ? sdk.registry.category("services") : null;
+      this.category = category;
+      this._syncing = false;
+      if (!category) return;
+      this._off = typeof category.addEventListener === "function"
+        ? category.addEventListener("UPDATE", () => this.sync()) : null;
+      this.sync();
+    }
+
+    /** Publishes running plugin instances as legacy aliases for useService(name). */
+    sync() {
+      const category = this.category;
+      if (!category || this._syncing) return this;
+      this._syncing = true;
+      try {
+        const aliases = new Map();
+        const plugins = (this.env && this.env.plugins) || this.manager
+          || (this.config && this.config.pluginManager) || null;
+        if (plugins && Array.isArray(plugins.plugins)) {
+          for (const plugin of plugins.plugins) {
+            const id = plugin && (plugin.id || (plugin.constructor && plugin.constructor.id));
+            if (typeof id === "string" && id) aliases.set(id, plugin);
+          }
+        }
+        const container = sdk.services;
+        if (container && typeof container.names === "function") {
+          for (const name of container.names()) {
+            const value = container.get(name);
+            if (value !== null && value !== undefined && !aliases.has(name))
+              aliases.set(name, value);
+          }
+        }
+        for (const [name, instance] of aliases) {
+          const existing = category.contains(name) ? category.get(name) : null;
+          if (existing === instance) continue;
+          if (existing !== null && existing !== undefined && typeof existing !== "function")
+            continue;
+          category.add(name, instance, { force: true });
+        }
+      } finally {
+        this._syncing = false;
+      }
+      return this;
+    }
+
+    destroy() {
+      if (typeof this._off === "function") this._off();
+    }
+  }
+
   /** Config validator helper matching the useConfig(name, instanceOf(C).optional()) shape. */
   function instanceOf(Ctor) {
     const spec = { instanceOf: Ctor, optionalFlag: false };
@@ -805,6 +863,7 @@
     PluginManager: PluginManager,
     GlobalBusPlugin: GlobalBusPlugin,
     EnvBusBridgePlugin: EnvBusBridgePlugin,
+    LegacyServiceStarterPlugin: LegacyServiceStarterPlugin,
     NotificationPlugin: NotificationPlugin,
     DialogPlugin: DialogPlugin,
     OverlayPlugin: OverlayPlugin,
@@ -821,6 +880,7 @@
   sdk.PluginManager = PluginManager;
   sdk.GlobalBusPlugin = GlobalBusPlugin;
   sdk.EnvBusBridgePlugin = EnvBusBridgePlugin;
+  sdk.LegacyServiceStarterPlugin = LegacyServiceStarterPlugin;
   sdk.NotificationPlugin = NotificationPlugin;
   sdk.DialogPlugin = DialogPlugin;
   sdk.OverlayPlugin = OverlayPlugin;
