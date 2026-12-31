@@ -73,7 +73,8 @@ test("Shell keeps addon contracts while runtime owns components and view constru
     "session.load", "client.callKw", "new sdk.ORMManager(", "escapeHtml",
     "jodoo-hydration", "hydrate(", "bindHydratedDom",
     "wasmDomain.load", "sdk.define(\"web.wasm\"", "viewBuilder", "formBuilder",
-    "window.jodooSDK", "window.jodoo =", "window.jodooComponents",
+    "import * as sdk from \"./sdk/index.js\"", "import \"./runtime/index.js\"",
+    "window.jodoo =", "window.jodooComponents",
     'sdk.define("web.app"', 'sdk.define("web.rpc"', 'sdk.define("web.registry"',
     'sdk.define("web.fields"', 'sdk.define("web.renderers"'])
     assert.ok(app.includes(token), "missing composition root capability: " + token);
@@ -199,7 +200,7 @@ test("widgets and map-view escape hostile values when loaded without component.j
   }
 });
 
-test("SDK sources are native ES modules loaded through one module entry", () => {
+test("SDK, runtime and app sources are native ES modules loaded through one entry per layer", () => {
   const root = path.resolve(__dirname, "../..");
   const sdkDir = path.join(root, "addons/web/static/sdk");
   for (const name of SDK_ORDER) {
@@ -212,4 +213,22 @@ test("SDK sources are native ES modules loaded through one module entry", () => 
   const entry = fs.readFileSync(path.join(sdkDir, "index.js"), "utf8");
   assert.equal([...entry.matchAll(/^export \* from/gm)].length, SDK_ORDER.length,
     "the module entry must re-export every SDK module");
+  const runtimeDir = path.join(root, "addons/web/static/runtime");
+  for (const name of RUNTIME_ORDER) {
+    const src = fs.readFileSync(path.join(runtimeDir, name + ".js"), "utf8");
+    assert.ok(!src.startsWith("(function ()"), name + " must not be an IIFE");
+    assert.ok(/^import |^const runtime = globalThis\.jodooRuntime/m.test(src),
+      name + " must be an explicit ES module");
+    assert.ok(/^export \{/m.test(src), name + " must declare exports");
+    assert.ok(src.includes("globalThis.jodooRuntime"),
+      name + " must publish the compatibility facade");
+  }
+  const app = readAsset("addons/web/static/app.js");
+  assert.ok(!app.startsWith("(function ()") && app.includes("import * as sdk from \"./sdk/index.js\"")
+    && app.includes("import \"./runtime/index.js\"") && app.includes("export {};"),
+  "app.js must be the native ES module composition root");
+  const html = readAsset("addons/web/static/index.html");
+  for (const entryPath of ["/web/sdk/index.js", "/web/runtime/index.js", "/web/app.js"])
+    assert.ok(html.includes('<script type="module" src="' + entryPath + '"></script>'),
+      "shell must load " + entryPath + " as a module script");
 });

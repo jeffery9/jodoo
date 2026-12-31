@@ -543,7 +543,8 @@ function createHarness(options) {
   }
   if (typeof opt.onBeforeApp === "function") opt.onBeforeApp(sandbox);
   if (!opt.deferApp)
-    vm.runInContext(fs.readFileSync(path.join(STATIC, "app.js"), "utf8"), sandbox, { filename: "app.js" });
+    vm.runInContext("{" + stripEsmSyntax(fs.readFileSync(path.join(STATIC, "app.js"), "utf8"), "runtime") + "\n}",
+      sandbox, { filename: "app.js" });
   return {
     sandbox: sandbox, document: document, calls: calls,
     sdk: sandbox.jodooSDK, app: sandbox.jodoo,

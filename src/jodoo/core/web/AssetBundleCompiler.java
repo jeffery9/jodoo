@@ -30,11 +30,16 @@ public final class AssetBundleCompiler {
             out.append("/* ").append(asset.url()).append(" */\n");
             String source = AssetPipeline.source(asset);
             if ("scss".equals(asset.kind())) source = scss(source);
-            else source = stripEsmSyntax(source,
-                    asset.url().contains("/runtime/") ? "runtime" : "sdk");
+            else source = stripEsmSyntax(source, esmNamespace(asset.url()));
             out.append("{\n").append(debugAssets ? source : minify(source, kind)).append("\n}\n");
         }
         return out.toString();
+    }
+
+    /** Namespace holding the compatibility facade for a module's static imports. */
+    public static String esmNamespace(String url) {
+        return url != null && (url.contains("/runtime/") || url.endsWith("/app.js"))
+                ? "runtime" : "sdk";
     }
 
     /**

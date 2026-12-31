@@ -1,7 +1,7 @@
-(function () {
-  "use strict";
-  const sdk = window.jodooSDK;
-  const runtime = window.jodooRuntime;
+import * as sdk from "./sdk/index.js";
+import "./runtime/index.js";
+
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   if (!sdk) throw new Error("jodoo semantic SDK is not loaded");
   if (!runtime) throw new Error("jodoo runtime is not loaded");
 
@@ -976,4 +976,4 @@
   }
 
   boot();
-})();
+export {};

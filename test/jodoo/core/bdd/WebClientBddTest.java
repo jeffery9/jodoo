@@ -719,7 +719,8 @@ public class WebClientBddTest {
                 "SearchManager", "DisplayNames", "ModuleLoader", "globalThis.jodooSDK", "window.odoo"))
             isTrue(all.toString().contains(token), "missing SDK export: " + token);
         String app = get("/web/app.js", null).body();
-        isTrue(app.contains("window.jodooSDK"), "app must consume SDK");
+        isTrue(app.contains("import * as sdk from \"./sdk/index.js\""),
+                "app must consume the SDK ES module entry");
         isTrue(app.contains("ArchCompiler.compile"), "app must compile arch to IR");
         isTrue(app.contains("window.jodooComponents"), "addon component contract must remain");
         isTrue(app.contains("window.jodoo ="), "jodoo global contract must remain");
@@ -941,8 +942,9 @@ public class WebClientBddTest {
         isTrue(sdk > 0 && runtime > sdk && app > runtime,
                 "shell must load the native ES module SDK entry, then runtime, then app.js");
         isTrue(!html.contains("<script src=\"/web/sdk/bus.js\"")
-                && !html.contains("<script src=\"/web/runtime/component.js\""),
-                "SDK and runtime sources must load through their native ES module entries");
+                && !html.contains("<script src=\"/web/runtime/component.js\"")
+                && html.contains("<script type=\"module\" src=\"/web/app.js\"></script>"),
+                "SDK, runtime and app sources must load through native ES module entries");
         String component = get("/web/runtime/component.js", null).body();
         String registry = get("/web/runtime/registry.js", null).body();
         String fields = get("/web/runtime/fields.js", null).body();
