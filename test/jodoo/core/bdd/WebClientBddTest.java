@@ -3839,6 +3839,25 @@ public class WebClientBddTest {
                 "executable suite must lock the first-class HTML editor component");
     }
 
+    @Test("Given the webclient source tree and the unified verification script; when I inspect the control panel and view switcher components; then search and action updates invalidate reactive panel state without manual render calls, and view-switcher entries, pager and hotkey switching stay synchronized with the active action")
+    public void clientControlPanelStateCoordination() throws Exception {
+        String panel = Files.readString(Path.of("addons/web/static/runtime/control-panel.js"));
+        for (String token : List.of("syncState()", "this.on(\"search:changed\"",
+                "this.on(\"ACTION_MANAGER:UPDATE\"", "viewSwitcherState()",
+                "cp-switch-view", "void this._panelState.sync"))
+            isTrue(panel.contains(token), "JWC-SURF-003 control panel coordination missing: " + token);
+        isTrue(!panel.contains("this.render()"),
+                "JWC-SURF-003 control panel must stay effect-driven without manual render()");
+        String chrome = Files.readString(Path.of("addons/web/static/runtime/chrome.js"));
+        for (String token : List.of("class ViewSwitcher extends runtime.Component",
+                "this._switcherState.version += 1", "onKeydown(event)",
+                "Alt+1..Alt+9", "void this._switcherState.version"))
+            isTrue(chrome.contains(token), "JWC-SURF-003 view switcher coordination missing: " + token);
+        String suite = Files.readString(Path.of("test/js/composition.test.js"));
+        isTrue(suite.contains("JWC-SURF-003 ControlPanel and ViewSwitcher coordinate state with action and search"),
+                "executable suite must lock control panel state coordination");
+    }
+
     @Test("Given the webclient source tree and the unified verification script; when I inspect the search arch parser, search model and favorite menu category; then preSearchItems, sections and searchPanelInfo carry bounded search item types and reject dynamic code, ACL-scoped ir.filters favorites and query state serialize and restore without duplicate items, and the canonical favoriteMenu category exposes entries honoring isDisplayed")
     public void clientSearchSurfaceContracts() throws Exception {
         String search = Files.readString(Path.of("addons/web/static/sdk/search.js"));

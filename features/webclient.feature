@@ -794,6 +794,12 @@ Feature: Web application module and complete webclient protocol
     Then canonical component takes precedence over the widget compatibility adapter
     And both selector spellings resolve through getFieldFromRegistry on the canonical fields registry
 
+  Scenario: Control panel and view switcher coordinate reactive state with actions and search
+    Given the webclient source tree and the unified verification script
+    When I inspect the control panel and view switcher components
+    Then search and action updates invalidate reactive panel state without manual render calls
+    And view-switcher entries, pager and hotkey switching stay synchronized with the active action
+
   Scenario: Search arch and query state follow the Odoo search surface contract
     Given the webclient source tree and the unified verification script
     When I inspect the search arch parser, search model and favorite menu category

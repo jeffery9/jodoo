@@ -406,7 +406,16 @@
     static get template() { return "web.ViewSwitcher"; }
     static get viewType() { return "chrome-view-switcher"; }
 
+    constructor(props, env) {
+      super(props, env);
+      this._switcherState = this.useState({ version: 0 });
+      // JWC-SURF-003: react to action container and search state updates.
+      this.on("ACTION_MANAGER:UPDATE", () => { this._switcherState.version += 1; });
+      this.on("search:changed", () => { this._switcherState.version += 1; });
+    }
+
     viewModes() {
+      void this._switcherState.version;
       const store = this.props.store;
       return runtime.switchableViewModes(store && store.get("views"));
     }
@@ -429,6 +438,34 @@
     onAction(action, event, target) {
       if (action === "switch-view" && this.props.onSwitchView)
         this.props.onSwitchView(target.dataset.view);
+    }
+
+    /** JWC-SURF-003 hotkey switching: Alt+1..Alt+9 selects the corresponding view mode. */
+    onKeydown(event) {
+      if (!event || !event.altKey || event.ctrlKey || event.metaKey) return false;
+      const n = Number(event.key);
+      if (!Number.isInteger(n) || n < 1 || n > 9) return false;
+      const mode = this.viewModes()[n - 1];
+      if (!mode || typeof this.props.onSwitchView !== "function") return false;
+      this.props.onSwitchView(mode);
+      if (event.preventDefault) event.preventDefault();
+      return true;
+    }
+
+    onMounted() {
+      const doc = (this.env && this.env.document)
+        || (typeof document !== "undefined" ? document : null);
+      if (doc && typeof doc.addEventListener === "function") {
+        this._keydown = (event) => this.onKeydown(event);
+        doc.addEventListener("keydown", this._keydown);
+      }
+    }
+
+    onWillUnmount() {
+      const doc = (this.env && this.env.document)
+        || (typeof document !== "undefined" ? document : null);
+      if (doc && this._keydown && typeof doc.removeEventListener === "function")
+        doc.removeEventListener("keydown", this._keydown);
     }
   }
 

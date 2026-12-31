@@ -706,6 +706,46 @@ test("JWC-SURF-001 ActionContainer subscribes to ACTION_MANAGER:UPDATE and JWC-S
   }
 });
 
+test("JWC-SURF-003 ControlPanel and ViewSwitcher coordinate state with action and search", () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sdk;
+  const runtime = h.sandbox.jodooRuntime;
+  const bus = new sdk.EventBus();
+  const store = new runtime.Store({
+    total: 40, views: { list: { arch: "<list/>" }, form: { arch: "<form/>" } },
+    viewType: "list", model: "res.partner"
+  });
+  const search = new sdk.SearchManager(bus, { uid: 1, storage: null });
+  const switched = [];
+  const panel = new runtime.ControlPanel({
+    store: store, search: search, total: 40, model: "res.partner",
+    onSwitchView: (mode) => switched.push(mode)
+  }, { bus: bus });
+  assert.deepEqual(Array.from(panel.viewSwitcherState().modes), ["list", "form"]);
+  assert.equal(panel.viewSwitcherState().active, "list");
+  assert.equal(panel.pagerState().total, 40);
+  assert.equal(panel._panelState.sync, 0);
+  search.setOffset(20);
+  assert.equal(panel._panelState.sync, 1, "search:changed must invalidate control panel state");
+  assert.equal(panel.pagerState().from, 21);
+  bus.emit("ACTION_MANAGER:UPDATE", { action: { name: "Partners" } });
+  assert.equal(panel._panelState.sync, 2, "action updates must invalidate control panel state");
+  panel.onAction("cp-switch-view", null, { dataset: { view: "form" } });
+  assert.deepEqual(switched, ["form"]);
+
+  const viewSwitcher = new runtime.ViewSwitcher({
+    store: store, onSwitchView: (mode) => switched.push(mode)
+  }, { bus: bus });
+  assert.equal(viewSwitcher._switcherState.version, 0);
+  bus.emit("ACTION_MANAGER:UPDATE", { action: { name: "Partners" } });
+  assert.equal(viewSwitcher._switcherState.version, 1);
+  assert.equal(viewSwitcher.onKeydown({
+    altKey: true, key: "2", ctrlKey: false, metaKey: false, preventDefault() {}
+  }), true);
+  assert.deepEqual(switched, ["form", "form"]);
+  assert.equal(viewSwitcher.onKeydown({ altKey: true, key: "9" }), false);
+});
+
 test("CommandPalette ranks registered commands and executes selection", () => {
   const h = createHarness({ deferApp: true });
   const palette = new h.sandbox.jodooRuntime.CommandPalette({ root: h.byId("command-palette") });

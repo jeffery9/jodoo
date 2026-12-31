@@ -13,7 +13,7 @@
 
     constructor(props, env) {
       super(props, env);
-      this._panelState = this.useState({ selection: 0, selectedIds: [] });
+      this._panelState = this.useState({ selection: 0, selectedIds: [], sync: 0 });
       this.cog = props.cog || new runtime.Cog(props, env);
       this.add(this.cog, "cog");
       if (props.searchView) this.add(props.searchView, "search");
@@ -22,7 +22,26 @@
         this._panelState.selectedIds = payload && Array.isArray(payload.ids)
           ? payload.ids.map(Number) : [];
         this._panelState.selection += 1;
+        this._panelState.sync += 1;
       });
+      // JWC-SURF-003: pager, breadcrumbs and view-switcher follow the active action and search model.
+      this.on("search:changed", () => this.syncState());
+      this.on("ACTION_MANAGER:UPDATE", () => this.syncState());
+    }
+
+    /** Recomputes derived panel state; mounted effects handle the render. */
+    syncState() {
+      this._panelState.sync += 1;
+      return this;
+    }
+
+    /** JWC-SURF-003 view-switcher entries and active mode from the shared store. */
+    viewSwitcherState() {
+      void this._panelState.sync;
+      const store = this.props.store;
+      const get = store && typeof store.get === "function"
+        ? (key) => store.get(key) : () => null;
+      return { modes: runtime.switchableViewModes(get("views")), active: get("viewType") || "" };
     }
 
     get mode() { return this.props.mode === "edit" ? "edit" : "read"; }
@@ -47,6 +66,7 @@
     }
 
     pagerState() {
+      void this._panelState.sync;
       const store = this.props.store;
       const search = this.props.search;
       if (!search || !store || this.props.form) return null;
@@ -115,6 +135,10 @@
       }
       if (action === "cp-discard") {
         if (this.props.onDiscard) this.props.onDiscard();
+        return;
+      }
+      if (action === "cp-switch-view" && target && target.dataset && target.dataset.view) {
+        if (this.props.onSwitchView) this.props.onSwitchView(target.dataset.view);
         return;
       }
       const search = this.props.search;
