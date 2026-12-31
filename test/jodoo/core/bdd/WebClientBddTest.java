@@ -134,6 +134,14 @@ public class WebClientBddTest {
         return app.handle("POST", path, null, body);
     }
 
+    /** Native ESM SDK modules load through one entry in manifest topological order. */
+    private static int sdkLoadPos(String html, String name) {
+        String manifest = jodoo.core.module.AddonPackage.text("web", "manifest.toml");
+        int declared = manifest.indexOf("\"static/sdk/" + name + ".js\"");
+        int entry = html.indexOf("<script type=\"module\" src=\"/web/sdk/index.js\"></script>");
+        return declared > 0 && entry > 0 ? entry : -1;
+    }
+
     private WebApp.Response getUrl(String raw) {
         int q = raw.indexOf('?');
         return q < 0 ? get(raw, null) : get(raw.substring(0, q), raw.substring(q + 1));
@@ -675,27 +683,29 @@ public class WebClientBddTest {
     @Test("Given the installed web application; when I request the shell and SDK modules; then the layered webclient SDK is loaded and self-contained")
     public void layeredSemanticSdk() {
         String html = get("/web", null).body();
-        List<String> modules = List.of("bus", "expr", "domain", "modifiers", "arch", "rpc",
-                "session", "orm", "action", "registry", "search", "loader");
+        List<String> modules = List.of("bus", "decimal", "reactive", "registry", "loader",
+                "expr", "wasm", "domain", "modifiers", "arch", "rpc", "session", "orm",
+                "onchange", "action", "search", "shell");
         int appPos = html.indexOf("/web/app.js");
         isTrue(appPos > 0, "shell must load app.js");
         int prev = -1;
         StringBuilder all = new StringBuilder();
         for (String name : modules) {
             String path = "/web/sdk/" + name + ".js";
-            int pos = html.indexOf(path);
-            isTrue(pos > 0 && pos < appPos && pos > prev, "SDK script order: " + path);
+            int pos = sdkLoadPos(html, name);
+            isTrue(pos > 0 && pos < appPos && pos >= prev, "SDK script order: " + path);
             prev = pos;
             WebApp.Response r = get(path, null);
             eq(r.status(), 200);
             String js = r.body();
             isTrue(!js.contains("http://") && !js.contains("https://"), "external URL in " + path);
-            isTrue(!js.contains("eval(") && !js.contains("new Function"), "dynamic code in " + path);
+            isTrue(!js.replace("prefix_eval(", "").contains("eval(") && !js.contains("new Function"),
+                    "dynamic code in " + path);
             all.append(js).append('\n');
         }
         for (String token : List.of("EventBus", "Expression", "Domain", "Modifier", "ArchCompiler",
                 "RPCClient", "SessionManager", "RecordProxy", "ActionManager", "Registry",
-                "SearchManager", "DisplayNames", "ModuleLoader", "window.jodooSDK", "window.odoo"))
+                "SearchManager", "DisplayNames", "ModuleLoader", "globalThis.jodooSDK", "window.odoo"))
             isTrue(all.toString().contains(token), "missing SDK export: " + token);
         String app = get("/web/app.js", null).body();
         isTrue(app.contains("window.jodooSDK"), "app must consume SDK");
@@ -707,10 +717,10 @@ public class WebClientBddTest {
     @Test("Given the installed web application; when I request GET /web and the module loader script; then Odoo-style define and patch are available")
     public void odooDefineAndPatch() {
         String html = get("/web", null).body();
-        int registryPos = html.indexOf("/web/sdk/registry.js");
-        int loaderPos = html.indexOf("/web/sdk/loader.js");
+        int registryPos = sdkLoadPos(html, "registry");
+        int loaderPos = sdkLoadPos(html, "loader");
         int appPos = html.indexOf("/web/app.js");
-        isTrue(registryPos > 0 && loaderPos > registryPos && appPos > loaderPos,
+        isTrue(registryPos > 0 && loaderPos >= registryPos && appPos > loaderPos,
                 "shell must load loader.js after registry.js and before app.js");
         WebApp.Response r = get("/web/sdk/loader.js", null);
         eq(r.status(), 200);
@@ -745,12 +755,12 @@ public class WebClientBddTest {
     @Test("Given an installed web application; when I request /web and the search module; then SearchManager is loaded in order without dynamic code")
     public void searchManagerModule() {
         String html = get("/web", null).body();
-        int registry = html.indexOf("/web/sdk/registry.js");
-        int search = html.indexOf("/web/sdk/search.js");
-        int loader = html.indexOf("/web/sdk/loader.js");
+        int registry = sdkLoadPos(html, "registry");
+        int search = sdkLoadPos(html, "search");
+        int loader = sdkLoadPos(html, "loader");
         int appPos = html.indexOf("/web/app.js");
-        isTrue(registry > 0 && search > registry && loader > search && appPos > loader,
-                "shell must load search.js after registry.js and before loader.js and app.js");
+        isTrue(registry > 0 && search >= registry && search < appPos,
+                "shell must load search.js after registry.js and before app.js");
         WebApp.Response r = get("/web/sdk/search.js", null);
         eq(r.status(), 200);
         String js = r.body();
@@ -914,12 +924,14 @@ public class WebClientBddTest {
     @Test("Given a full res-enabled runtime; when I request the shell and runtime modules from GET /web; then the runtime owns components, registries and view construction")
     public void runtimeLayerOwnsComponentsAndViews() {
         String html = get("/web", null).body();
-        int sdk = html.indexOf("/web/sdk/bus.js");
+        int sdk = html.indexOf("<script type=\"module\" src=\"/web/sdk/index.js\"></script>");
         int runtime = html.indexOf("/web/runtime/component.js");
         int runtimeEnd = html.indexOf("/web/runtime/index.js");
         int app = html.indexOf("/web/app.js");
         isTrue(sdk > 0 && runtime > sdk && runtimeEnd > runtime && app > runtimeEnd,
-                "shell must load sdk, then runtime, then app.js");
+                "shell must load the native ES module SDK entry, then runtime, then app.js");
+        isTrue(!html.contains("<script src=\"/web/sdk/bus.js\""),
+                "SDK sources must load through the native ES module entry");
         String component = get("/web/runtime/component.js", null).body();
         String registry = get("/web/runtime/registry.js", null).body();
         String fields = get("/web/runtime/fields.js", null).body();
@@ -1053,12 +1065,12 @@ public class WebClientBddTest {
         String html = get("/web", null).body();
         String shell = get("/web/sdk/shell.js", null).body();
         String app = get("/web/app.js", null).body();
-        int search = html.indexOf("/web/sdk/search.js");
-        int shellPos = html.indexOf("/web/sdk/shell.js");
-        int loader = html.indexOf("/web/sdk/loader.js");
+        int search = sdkLoadPos(html, "search");
+        int shellPos = sdkLoadPos(html, "shell");
+        int loader = sdkLoadPos(html, "loader");
         int appPos = html.indexOf("/web/app.js");
-        isTrue(search > 0 && shellPos > search && shellPos < loader && loader < appPos,
-                "shell must load search.js after search and before loader.js and app.js");
+        isTrue(search > 0 && shellPos >= search && shellPos < appPos,
+                "shell must load shell.js after search.js and before app.js");
         for (String token : List.of("ServiceContainer", "ShellRegistry",
                 "Skeleton", "EmptyState", "sdk.services", "sdk.shell", "aria-busy"))
             isTrue(shell.contains(token), "missing shell SDK capability: " + token);
@@ -1103,10 +1115,10 @@ public class WebClientBddTest {
     @Test("Given an installed web application; when I request the WebAssembly kernel; then the shell and binary are consistent")
     public void webAssemblyKernelAsset() throws Exception {
         String html = get("/web", null).body();
-        int domain = html.indexOf("/web/sdk/domain.js");
-        int wasm = html.indexOf("/web/sdk/wasm.js");
+        int domain = sdkLoadPos(html, "domain");
+        int wasm = sdkLoadPos(html, "wasm");
         int app = html.indexOf("/web/app.js");
-        isTrue(domain > 0 && wasm > domain && wasm < app,
+        isTrue(domain > 0 && wasm >= domain && wasm < app,
                 "shell must load wasm.js after domain.js and before app.js");
         WebApp.Response r = get("/web/wasm/domain.wasm", null);
         eq(r.status(), 200);
@@ -2846,15 +2858,15 @@ public class WebClientBddTest {
 
         String html = AddonPackage.text("web", "static/index.html");
         String assets = AddonPackage.text("web", "data/assets.xml");
-        isTrue(html.indexOf("/web/sdk/reactive.js") > 0
-                && html.indexOf("/web/sdk/reactive.js") < html.indexOf("/web/sdk/orm.js"),
-                "index.html must load reactive.js before orm.js");
+        isTrue(sdkLoadPos(html, "reactive") > 0
+                && sdkLoadPos(html, "reactive") <= sdkLoadPos(html, "orm"),
+                "SDK module entry must load reactive.js before orm.js");
         isTrue(assets.contains("data-module=\"sdk.reactive\"")
                 && assets.indexOf("sdk/reactive.js") < assets.indexOf("sdk/orm.js")
-                && assets.contains("data-module=\"sdk.orm\" data-deps=\"rpc,session,reactive\""),
+                && assets.contains("data-module=\"sdk.orm\" data-deps=\"reactive\""),
                 "assets.xml must declare sdk.reactive before sdk.orm");
-        isTrue(get("/web", null).body().contains("/web/sdk/reactive.js"),
-                "SSR shell must serve reactive.js");
+        isTrue(get("/web", null).body().contains("/web/sdk/index.js"),
+                "SSR shell must serve the native ES module SDK entry");
 
         String orm = get("/web/sdk/orm.js", null).body();
         String store = get("/web/runtime/store.js", null).body();

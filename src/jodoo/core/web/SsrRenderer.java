@@ -39,7 +39,7 @@ public final class SsrRenderer {
     private static final String ISLANDS_OPEN = "<div id=\"islands\" class=\"o_islands\" aria-live=\"polite\"></div>";
     private static final String ISLAND_PLACEHOLDER =
             "<div data-island=\"status\" data-template=\"web.StatusIsland\"></div>";
-    private static final String SDK_START = "<script src=\"/web/sdk/bus.js\" defer></script>";
+    private static final String SDK_START = "<script type=\"module\" src=\"/web/sdk/index.js\"></script>";
     private static final String HYDRATION_OPEN =
             "<script type=\"application/json\" id=\"jodoo-hydration\">";
 

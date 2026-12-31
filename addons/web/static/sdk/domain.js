@@ -1,6 +1,8 @@
-(function () {
-  "use strict";
-  const sdk = window.jodooSDK = window.jodooSDK || {};
+import { Decimal } from "./decimal.js";
+import { pyEquals } from "./expr.js";
+import { wasmDomain, setDomainApi } from "./wasm.js";
+
+const sdk = { Decimal, pyEquals, wasmDomain };
   const LOGICAL = new Set(["&", "|", "!"]);
   const ESCAPES = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", "\\": "\\", "'": "'", '"': '"' };
 
@@ -220,4 +222,7 @@
   };
 
   sdk.Domain = Domain;
-})();
+  setDomainApi(Domain);
+
+export { Domain };
+Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);

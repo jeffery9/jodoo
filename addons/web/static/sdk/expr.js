@@ -1,6 +1,6 @@
-(function () {
-  "use strict";
-  const sdk = window.jodooSDK = window.jodooSDK || {};
+import { Decimal } from "./decimal.js";
+
+const sdk = { Decimal };
 
   const MAX_DEPTH = 128;
   const BLOCKED_PROPERTIES = new Set(["__proto__", "prototype", "constructor"]);
@@ -479,4 +479,6 @@
   sdk.Expression = Expression;
   sdk.pyTruthy = pyTruthy;
   sdk.pyEquals = pyEquals;
-})();
+
+export { Expression, pyTruthy, pyEquals };
+Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);

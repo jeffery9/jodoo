@@ -1,6 +1,6 @@
-(function () {
-  "use strict";
-  const sdk = window.jodooSDK = window.jodooSDK || {};
+import { Modifier } from "./modifiers.js";
+
+const sdk = { Modifier };
   const MODIFIER_KEYS = new Set(sdk.Modifier.MODIFIER_ATTRIBUTE_KEYS);
   const cache = new Map();
   let parser = null;
@@ -216,4 +216,6 @@
   };
 
   sdk.ArchCompiler = ArchCompiler;
-})();
+
+export { ArchCompiler };
+Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);

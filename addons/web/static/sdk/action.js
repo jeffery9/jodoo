@@ -1,6 +1,7 @@
-(function () {
-  "use strict";
-  const sdk = window.jodooSDK = window.jodooSDK || {};
+import { EventBus } from "./bus.js";
+import { registry } from "./registry.js";
+
+const sdk = { EventBus, registry };
 
   /** OWS §5 / §11 / §13.2: exactly six built-in action types. */
   const BUILTIN_ACTION_TYPES = Object.freeze([
@@ -281,4 +282,6 @@
   sdk.parseClientDict = parseClientDict;
   if (window.odoo && typeof window.odoo === "object")
     Object.assign(window.odoo, { ActionManager, BUILTIN_ACTION_TYPES, forwardActionContext });
-})();
+
+export { ActionManager, BUILTIN_ACTION_TYPES, forwardActionContext, parseClientDict };
+Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);

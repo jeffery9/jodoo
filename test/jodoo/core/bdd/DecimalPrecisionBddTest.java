@@ -152,16 +152,19 @@ public class DecimalPrecisionBddTest {
         String decimal = java.nio.file.Files.readString(java.nio.file.Path.of(
                 "addons/web/static/sdk/decimal.js"));
         for (String token : List.of("typeof value.coeff === \"bigint\"", "function halveUp",
-                "MAX_SCALE", "DECIMAL_RE", "sdk.Decimal = {", "format: format"))
+                "MAX_SCALE", "DECIMAL_RE", "const Decimal = {", "sdk.Decimal = Decimal", "format: format"))
             isTrue(decimal.contains(token), "missing decimal wrapper capability: " + token);
         isTrue(decimal.contains("halveUp") && decimal.contains("10n ** BigInt(drop)"),
                 "decimal quantize must use exact BigInt HALF_UP");
         for (String path : List.of("addons/web/data/assets.xml", "addons/web/manifest.toml",
-                "addons/web/static/index.html", "test/js/helpers.js", "test/js/dom-harness.js")) {
+                "test/js/helpers.js", "test/js/dom-harness.js")) {
             String source = java.nio.file.Files.readString(java.nio.file.Path.of(path));
             isTrue(source.indexOf("decimal") > 0 && source.indexOf("decimal") < source.indexOf("expr"),
                     path + " must load decimal.js before expr.js");
         }
+        isTrue(java.nio.file.Files.readString(java.nio.file.Path.of("addons/web/static/index.html"))
+                        .contains("<script type=\"module\" src=\"/web/sdk/index.js\"></script>"),
+                "index.html must load the native ES module SDK entry");
         String expr = java.nio.file.Files.readString(java.nio.file.Path.of(
                 "addons/web/static/sdk/expr.js"));
         for (String token : List.of("sdk.Decimal.equals(left, right)", "sdk.Decimal.round(v, Number(d || 0))",

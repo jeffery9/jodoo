@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * Reads the physical files of a resolved bundle, compiles SCSS to CSS, minifies
@@ -29,7 +30,59 @@ public final class AssetBundleCompiler {
             out.append("/* ").append(asset.url()).append(" */\n");
             String source = AssetPipeline.source(asset);
             if ("scss".equals(asset.kind())) source = scss(source);
-            out.append(debugAssets ? source : minify(source, kind)).append('\n');
+            else source = stripEsmSyntax(source);
+            out.append("{\n").append(debugAssets ? source : minify(source, kind)).append("\n}\n");
+        }
+        return out.toString();
+    }
+
+    /**
+     * Converts native ES module syntax into classic script syntax for merged
+     * asset bundles and generated ES-module bundle execution wrappers.
+     * Static imports and re-exports are resolved by the browser loader or by
+     * the bundle's ordered module table; declarations stay in place.
+     */
+    public static String stripEsmSyntax(String source) {
+        StringBuilder out = new StringBuilder();
+        boolean inImport = false;
+        boolean inExportList = false;
+        for (String line : source.split("\n", -1)) {
+            String trimmed = line.trim();
+            if (inExportList) {
+                if (trimmed.endsWith(";")) inExportList = false;
+                continue;
+            }
+            if (inImport) {
+                if (trimmed.endsWith(";") || trimmed.endsWith("from")) inImport = false;
+                continue;
+            }
+            java.util.regex.Matcher imp = Pattern.compile(
+                    "^\\s*import\\s*\\{([^}]+)\\}\\s*from\\s*\"[^\"]+\";\\s*$").matcher(line);
+            if (imp.matches()) {
+                List<String> decls = new ArrayList<>();
+                for (String raw : imp.group(1).split(",")) {
+                    String name = raw.trim();
+                    if (!name.isEmpty()) decls.add(name + " = globalThis.jodooSDK." + name);
+                }
+                if (!decls.isEmpty()) out.append("const ").append(String.join(", ", decls)).append(";\n");
+                continue;
+            }
+            if (trimmed.startsWith("import ") && !trimmed.contains("(")) {
+                if (!trimmed.endsWith(";")) inImport = true;
+                continue;
+            }
+            if (trimmed.startsWith("export * from ")
+                    || (trimmed.startsWith("export {") && trimmed.contains(" from ")))
+                continue;
+            if (trimmed.startsWith("export {") || trimmed.startsWith("export const {")) {
+                if (!trimmed.endsWith(";")) inExportList = true;
+                continue;
+            }
+            if (trimmed.startsWith("export "))
+                out.append(line.replaceFirst("^(\\s*)export ", "$1"));
+            else
+                out.append(line);
+            out.append('\n');
         }
         return out.toString();
     }

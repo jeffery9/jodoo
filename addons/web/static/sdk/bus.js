@@ -1,6 +1,4 @@
-(function () {
-  "use strict";
-  const sdk = window.jodooSDK = window.jodooSDK || {};
+const sdk = {};
 
   /** Closed, dependency-free event bus for decoupled shell and SDK notifications. */
   class EventBus {
@@ -162,4 +160,6 @@
   }
 
   sdk.RealtimeBus = RealtimeBus;
-})();
+
+export { EventBus, RealtimeBus };
+Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);

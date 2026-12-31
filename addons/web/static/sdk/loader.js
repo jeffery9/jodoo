@@ -1,6 +1,4 @@
-(function () {
-  "use strict";
-  const sdk = window.jodooSDK = window.jodooSDK || {};
+const sdk = {};
   const BLOCKED = new Set(["__proto__", "prototype", "constructor"]);
   const NAME = /^[A-Za-z_][A-Za-z0-9_./-]*$/;
   const SINGLETON = Symbol.for("jodoo.loader.singleton");
@@ -498,18 +496,29 @@
 
   const loader = ModuleLoader.init(window);
   const odoo = window.odoo;
+  const define = odoo.define;
+  const defineAsync = odoo.defineAsync;
+  const defineInAddon = odoo.defineInAddon;
+  const require = odoo.require;
+  const requireAsync = odoo.requireAsync;
+  const requireAllAsync = odoo.requireAllAsync;
+  const validateManifest = odoo.validateManifest;
   sdk.ModuleLoader = ModuleLoader;
   sdk.ModuleLoadError = ModuleLoadError;
   sdk.loader = loader;
-  sdk.define = odoo.define;
-  sdk.defineAsync = odoo.defineAsync;
-  sdk.defineInAddon = odoo.defineInAddon;
-  sdk.require = odoo.require;
-  sdk.requireAsync = odoo.requireAsync;
-  sdk.requireAllAsync = odoo.requireAllAsync;
-  sdk.validateManifest = odoo.validateManifest;
+  sdk.define = define;
+  sdk.defineAsync = defineAsync;
+  sdk.defineInAddon = defineInAddon;
+  sdk.require = require;
+  sdk.requireAsync = requireAsync;
+  sdk.requireAllAsync = requireAllAsync;
+  sdk.validateManifest = validateManifest;
   sdk.patch = patch;
   sdk.unpatch = unpatch;
   sdk.unpatchAddon = unpatchAddon;
   sdk.odoo = odoo;
-})();
+
+export { ModuleLoader, ModuleLoadError, loader, define, defineAsync,
+  defineInAddon, require, requireAsync, requireAllAsync, validateManifest,
+  patch, unpatch, unpatchAddon, odoo };
+Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);

@@ -1,6 +1,9 @@
-(function () {
-  "use strict";
-  const sdk = window.jodooSDK = window.jodooSDK || {};
+import { EventBus } from "./bus.js";
+import { Expression } from "./expr.js";
+import { Domain } from "./domain.js";
+import { ArchCompiler } from "./arch.js";
+
+const sdk = { EventBus, Expression, Domain, ArchCompiler };
   const SAFE_ORDER = /^[a-zA-Z_][a-zA-Z0-9_.]*(?:\s+(?:asc|desc))?(?:\s*,\s*[a-zA-Z_][a-zA-Z0-9_.]*(?:\s+(?:asc|desc))?)*$/i;
   let defaultStorage = null;
 
@@ -698,4 +701,6 @@
   sdk.SearchArchParser = SearchArchParser;
   sdk.SearchModel = SearchModel;
   sdk.SearchManager = SearchManager;
-})();
+
+export { SearchArchParser, SearchModel, SearchManager };
+Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);

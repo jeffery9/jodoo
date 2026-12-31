@@ -1,6 +1,4 @@
-(function () {
-  "use strict";
-  const sdk = window.jodooSDK = window.jodooSDK || {};
+const sdk = {};
 
   /**
    * DOM-free reactive core: dependency tracking, effects, computed values and
@@ -217,4 +215,6 @@
   const Reactive = { key, track, trigger, effect, computed, batch, untrack, toRaw,
     reactive, flush, setErrorHandler };
   sdk.Reactive = Reactive;
-})();
+
+export { Reactive };
+Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);

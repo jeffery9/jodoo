@@ -1,6 +1,4 @@
-(function () {
-  "use strict";
-  const sdk = window.jodooSDK = window.jodooSDK || {};
+const sdk = {};
   const DOMAIN_BASE = 0x1000;
   const RECORD_BASE = 0x4000;
   const LEAF_OPS = { "=": 4, "!=": 5, "<": 6, "<=": 7, ">": 8, ">=": 9 };
@@ -55,13 +53,13 @@
 
     /** Returns true/false from the kernel, or null to request JavaScript fallback. */
     evaluate(node, record) {
-      if (!this.exports || !sdk.Domain) return null;
+      if (!this.exports || !WasmDomain.domainApi) return null;
       let flat;
       try {
         const leaf = Array.isArray(node) && node.length >= 3
           && typeof node[0] === "string" && typeof node[1] === "string"
           && !LOGICAL_OPS[node[0]];
-        flat = leaf ? [node] : sdk.Domain.toRPC(sdk.Domain.parse(node));
+        flat = leaf ? [node] : WasmDomain.domainApi.toRPC(WasmDomain.domainApi.parse(node));
       } catch (e) { return null; }
       if (!flat.length) return true;
 
@@ -108,5 +106,10 @@
   }
 
   sdk.WasmDomain = WasmDomain;
-  sdk.wasmDomain = new WasmDomain();
-})();
+  const wasmDomain = new WasmDomain();
+  sdk.wasmDomain = wasmDomain;
+  function setDomainApi(api) { WasmDomain.domainApi = api; }
+  sdk.setDomainApi = setDomainApi;
+
+export { WasmDomain, wasmDomain, setDomainApi };
+Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);

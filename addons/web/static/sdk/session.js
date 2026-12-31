@@ -1,6 +1,7 @@
-(function () {
-  "use strict";
-  const sdk = window.jodooSDK = window.jodooSDK || {};
+import { EventBus } from "./bus.js";
+import { rpcBus, ConnectionLostError } from "./rpc.js";
+
+const sdk = { EventBus, rpcBus, ConnectionLostError };
 
   let defaultStorage = null;
 
@@ -293,4 +294,6 @@
   }
 
   sdk.SessionManager = SessionManager;
-})();
+
+export { versionInfo, SessionManager };
+Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);

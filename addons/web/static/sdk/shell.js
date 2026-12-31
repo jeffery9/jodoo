@@ -1,6 +1,7 @@
-(function () {
-  "use strict";
-  const sdk = window.jodooSDK = window.jodooSDK || {};
+import { EventBus } from "./bus.js";
+import { registry } from "./registry.js";
+
+const sdk = { EventBus, registry };
   const BLOCKED = new Set(["__proto__", "prototype", "constructor"]);
   const SURFACES = ["navbar", "sidebar", "controlPanel", "searchPanel", "workspace",
     "commandPalette", "drawer", "statusBar"];
@@ -965,7 +966,7 @@
     return spec;
   }
 
-  sdk.Shell = {
+  const Shell = {
     ServiceContainer: ServiceContainer,
     ServicesResource: ServicesResource,
     Plugin: Plugin,
@@ -989,6 +990,7 @@
     SURFACES: SURFACES,
     escapeHtml: escapeHtml
   };
+  sdk.Shell = Shell;
   sdk.ServicesResource = ServicesResource;
   sdk.Plugin = Plugin;
   sdk.PluginManager = PluginManager;
@@ -999,7 +1001,8 @@
   sdk.DialogPlugin = DialogPlugin;
   sdk.OverlayPlugin = OverlayPlugin;
   sdk.instanceOf = instanceOf;
-  sdk.globalBus = GlobalBusPlugin.bus;
+  const globalBus = GlobalBusPlugin.bus;
+  sdk.globalBus = globalBus;
   sdk.ErrorDispatcher = ErrorDispatcher;
   sdk.ErrorServicePlugin = ErrorServicePlugin;
   sdk.UncaughtClientError = UncaughtClientError;
@@ -1007,6 +1010,14 @@
   sdk.ThirdPartyScriptError = ThirdPartyScriptError;
   sdk.odooExceptionTitleMap = odooExceptionTitleMap;
   sdk.ErrorDialogs = ErrorDialogs;
-  sdk.services = new ServiceContainer();
-  sdk.shell = new ShellRegistry();
-})();
+  const services = new ServiceContainer();
+  const shell = new ShellRegistry();
+  sdk.services = services;
+  sdk.shell = shell;
+
+export { Shell, ServicesResource, Plugin, PluginManager, GlobalBusPlugin,
+  EnvBusBridgePlugin, LegacyServiceStarterPlugin, NotificationPlugin, DialogPlugin,
+  OverlayPlugin, instanceOf, globalBus, ErrorDispatcher, ErrorServicePlugin,
+  UncaughtClientError, UncaughtPromiseError, ThirdPartyScriptError,
+  odooExceptionTitleMap, ErrorDialogs, services, shell };
+Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);

@@ -1,6 +1,4 @@
-(function () {
-  "use strict";
-  const sdk = window.jodooSDK = window.jodooSDK || {};
+const sdk = {};
   const BLOCKED = new Set(["__proto__", "prototype", "constructor"]);
 
   class DuplicatedKeyError extends Error {
@@ -106,7 +104,7 @@
   sdk.Registry = Registry;
   sdk.DuplicatedKeyError = DuplicatedKeyError;
   sdk.KeyNotFoundError = KeyNotFoundError;
-  sdk.registry = {
+  const registry = {
     category: Registry.category,
     views: Registry.category("views"),
     fields: Registry.category("fields"),
@@ -124,4 +122,7 @@
     cogMenu: Registry.category("cogMenu"),
     favoriteMenu: Registry.category("favoriteMenu")
   };
-})();
+  sdk.registry = registry;
+
+export { Registry, DuplicatedKeyError, KeyNotFoundError, registry };
+Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);

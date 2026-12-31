@@ -844,3 +844,9 @@ Feature: Web application module and complete webclient protocol
     When I request load_views with toolbar, load_filters, action_id, embedded_action_id, embedded_parent_res_id, mobile and debug options
     Then the response options echo the requested flags and scoped identifiers
     And invalid integer options are rejected and only context.lang and *_view_ref keys reach the view loader
+
+  Scenario: The semantic SDK is authored as native ES modules behind one entry
+    Given the webclient source tree and the unified verification script
+    When I inspect the SDK modules, the shell script tags and the asset order tables
+    Then every SDK module declares explicit static imports and named exports through one ES module entry
+    And the shell loads that module entry with strict CSP and preserves globalThis.jodooSDK as a compatibility facade

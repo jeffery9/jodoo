@@ -1,10 +1,13 @@
 "use strict";
 const path = require("node:path");
+const fs = require("node:fs");
+const vm = require("node:vm");
 
 const ROOT = path.resolve(__dirname, "../..");
 const SDK_DIR = path.join(ROOT, "addons/web/static/sdk");
-const SDK_ORDER = ["bus", "decimal", "expr", "domain", "wasm", "modifiers", "arch", "rpc",
-  "session", "reactive", "orm", "onchange", "action", "registry", "search", "shell", "loader", "attachment"];
+const SDK_ORDER = ["bus", "decimal", "reactive", "registry", "loader", "attachment", "expr",
+  "wasm", "domain", "modifiers", "arch", "rpc", "session", "orm", "onchange", "action",
+  "search", "shell"];
 const RUNTIME_ORDER = ["component", "registry", "icon", "store", "html-editor", "fields", "widgets", "binding", "view", "shell", "menu", "chrome",
   "navbar", "cog", "control-panel", "action-container", "search-view", "list-view", "form-view",
   "kanban-view", "chart-view", "map-view", "bridge", "index"];
@@ -90,7 +93,44 @@ class MiniDOMParser {
   }
 }
 
-/** Loads the layered SDK into a clean global window and returns window.jodooSDK. */
+/** Strips native ES module syntax to mirror the deterministic asset/bundle compiler. */
+function stripEsmSyntax(source) {
+  const out = [];
+  let inImport = false;
+  let inExportList = false;
+  for (const line of source.split("\n")) {
+    const trimmed = line.trim();
+    if (inExportList) {
+      if (trimmed.endsWith(";") || trimmed.endsWith("= sdk;")) inExportList = false;
+      continue;
+    }
+    if (inImport) {
+      if (trimmed.endsWith(";")) inImport = false;
+      continue;
+    }
+    const imp = /^\s*import\s*\{([^}]+)\}\s*from\s*"[^"]+";\s*$/.exec(line);
+    if (imp) {
+      const decls = imp[1].split(",").map((s) => s.trim()).filter(Boolean)
+        .map((n) => n + " = globalThis.jodooSDK." + n);
+      if (decls.length) out.push("const " + decls.join(", ") + ";");
+      continue;
+    }
+    if (trimmed.startsWith("import ") && !trimmed.includes("(")) {
+      if (!trimmed.endsWith(";")) inImport = true;
+      continue;
+    }
+    if (trimmed.startsWith("export * from ")
+            || (trimmed.startsWith("export {") && trimmed.includes(" from "))) continue;
+    if (trimmed.startsWith("export {") || trimmed.startsWith("export const {")) {
+      if (!trimmed.endsWith(";")) inExportList = true;
+      continue;
+    }
+    out.push(trimmed.startsWith("export ") ? line.replace(/^(\s*)export /, "$1") : line);
+  }
+  return out.join("\n");
+}
+
+/** Loads the native ES module SDK into a clean global window and returns window.jodooSDK. */
 function loadSdk() {
   global.window = global;
   global.DOMParser = MiniDOMParser;
@@ -103,11 +143,11 @@ function loadSdk() {
   delete global.odoo;
   delete global.define;
   delete global.require;
-  for (const name of SDK_ORDER) {
+  const bundled = SDK_ORDER.map((name) => {
     const file = path.join(SDK_DIR, name + ".js");
-    delete require.cache[require.resolve(file)];
-    require(file);
-  }
+    return "{\n" + stripEsmSyntax(fs.readFileSync(file, "utf8")) + "\n}";
+  }).join("\n");
+  vm.runInThisContext("{\n" + bundled + "\n}", { filename: "sdk.bundle.js" });
   // Mirror runtime/index.js DOM capability injection for the semantic SDK.
   global.jodooSDK.ArchCompiler.setParser((xml) => new MiniDOMParser().parseFromString(xml));
   global.jodooSDK.SessionManager.setStorage(global.localStorage);
@@ -118,5 +158,5 @@ function readAsset(relative) {
   return require("node:fs").readFileSync(path.join(ROOT, relative), "utf8");
 }
 
-module.exports = { ROOT, SDK_DIR, SDK_ORDER, RUNTIME_ORDER, loadSdk, readAsset,
+module.exports = { ROOT, SDK_DIR, SDK_ORDER, RUNTIME_ORDER, loadSdk, stripEsmSyntax, readAsset,
   MiniDOMParser };

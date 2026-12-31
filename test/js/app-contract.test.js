@@ -54,12 +54,9 @@ test("Shell loads layered SDK, runtime and app in dependency order with strict C
   "Applications top-level menu must expose the addon catalog with enable and disable buttons");
   const appPos = html.indexOf("/web/app.js");
   assert.ok(appPos > 0);
-  let prev = -1;
-  for (const name of SDK_ORDER) {
-    const pos = html.indexOf("/web/sdk/" + name + ".js");
-    assert.ok(pos > prev && pos < appPos, "SDK order violation: " + name);
-    prev = pos;
-  }
+  const sdkEntry = html.indexOf('<script type="module" src="/web/sdk/index.js"></script>');
+  assert.ok(sdkEntry > 0 && sdkEntry < appPos, "shell must load the native ES module SDK entry");
+  let prev = sdkEntry;
   for (const name of RUNTIME_ORDER) {
     const pos = html.indexOf("/web/runtime/" + name + ".js");
     assert.ok(pos > prev && pos < appPos, "runtime order violation: " + name);
@@ -192,4 +189,19 @@ test("widgets and map-view escape hostile values when loaded without component.j
     assert.ok(!html.includes("<img") && !html.includes('"><img') && !html.includes("<script"));
     assert.ok(html.includes("&lt;img") && html.includes("&quot;"));
   }
+});
+
+test("SDK sources are native ES modules loaded through one module entry", () => {
+  const root = path.resolve(__dirname, "../..");
+  const sdkDir = path.join(root, "addons/web/static/sdk");
+  for (const name of SDK_ORDER) {
+    const src = fs.readFileSync(path.join(sdkDir, name + ".js"), "utf8");
+    assert.ok(!src.startsWith("(function ()"), name + " must not be an IIFE");
+    assert.ok(/^import |^const sdk = \{\};/m.test(src), name + " must use explicit ES module imports");
+    assert.ok(/^export \{/m.test(src), name + " must declare named exports");
+    assert.ok(src.includes("globalThis.jodooSDK"), name + " must publish the compatibility facade");
+  }
+  const entry = fs.readFileSync(path.join(sdkDir, "index.js"), "utf8");
+  assert.equal([...entry.matchAll(/^export \* from/gm)].length, SDK_ORDER.length,
+    "the module entry must re-export every SDK module");
 });

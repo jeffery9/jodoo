@@ -3,11 +3,13 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
+const { stripEsmSyntax } = require("./helpers");
 
 const ROOT = path.resolve(__dirname, "../..");
 const STATIC = path.join(ROOT, "addons/web/static");
-const SDK_ORDER = ["bus", "decimal", "expr", "domain", "wasm", "modifiers", "arch", "rpc",
-  "session", "reactive", "orm", "onchange", "action", "registry", "search", "shell", "loader", "attachment"];
+const SDK_ORDER = ["bus", "decimal", "reactive", "registry", "loader", "attachment", "expr",
+  "wasm", "domain", "modifiers", "arch", "rpc", "session", "orm", "onchange", "action",
+  "search", "shell"];
 const RUNTIME_ORDER = ["component", "registry", "icon", "store", "html-editor", "fields", "widgets", "binding", "view", "shell", "menu", "chrome",
   "navbar", "cog", "control-panel", "action-container", "search-view", "list-view", "form-view",
   "kanban-view", "chart-view", "map-view", "bridge", "index"];
@@ -526,7 +528,7 @@ function createHarness(options) {
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
   for (const name of SDK_ORDER) {
-    vm.runInContext(fs.readFileSync(path.join(STATIC, "sdk", name + ".js"), "utf8"),
+    vm.runInContext("{" + stripEsmSyntax(fs.readFileSync(path.join(STATIC, "sdk", name + ".js"), "utf8")) + "}",
       sandbox, { filename: name + ".js" });
   }
   for (const name of RUNTIME_ORDER) {

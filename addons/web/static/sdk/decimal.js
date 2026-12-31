@@ -1,6 +1,4 @@
-(function () {
-  "use strict";
-  const sdk = window.jodooSDK = window.jodooSDK || {};
+const sdk = {};
   const MAX_SCALE = 18;
   const DECIMAL_RE = /^([+-]?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/;
 
@@ -123,7 +121,7 @@
     return (neg && d.coeff !== 0n ? "-" : "") + body;
   }
 
-  sdk.Decimal = {
+  const Decimal = {
     MAX_SCALE: MAX_SCALE,
     parse: parse,
     add: add,
@@ -136,4 +134,7 @@
     number: number,
     format: format
   };
-})();
+  sdk.Decimal = Decimal;
+
+export { Decimal };
+Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);

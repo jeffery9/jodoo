@@ -1,6 +1,6 @@
-(function () {
-  "use strict";
-  const sdk = window.jodooSDK = window.jodooSDK || {};
+import { EventBus } from "./bus.js";
+
+const sdk = { EventBus };
 
   class JodooError extends Error {
     constructor(message, status, data) {
@@ -83,9 +83,10 @@
   }
 
   /** OWS WCR-ORM-002: every request outcome is broadcast on rpcBus. */
-  const rpcBus = sdk.EventBus ? new sdk.EventBus() : null;
+  const rpcBus = new EventBus();
   sdk.rpcBus = rpcBus;
-  sdk.router = sdk.router || { cache: undefined };
+  const router = sdk.router || { cache: undefined };
+  sdk.router = router;
 
   function emitRequest(data, settings) {
     if (rpcBus) rpcBus.emit("RPC:REQUEST", { data: data, settings: settings });
@@ -510,4 +511,8 @@
   sdk.ConnectionLostError = ConnectionLostError;
   sdk.ConnectionAbortedError = ConnectionAbortedError;
   sdk.RequestEntityTooLargeError = RequestEntityTooLargeError;
-})();
+
+export { rpcBus, router, RPCClient, rpc, RPCCache, RPCError, JodooError,
+  JodooAccessError, JodooValidationError, ConnectionLostError,
+  ConnectionAbortedError, RequestEntityTooLargeError };
+Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);

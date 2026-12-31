@@ -899,9 +899,14 @@ test("fa-icon resolver is declared consistently across all asset order tables", 
 
   const declared = [...manifest.matchAll(/"static\/((?:sdk|runtime)\/[^"]+\.js)"/g)]
     .map(m => m[1]);
+  assert.ok(declared.includes("sdk/index.js"), "manifest must declare the ES module SDK entry");
+  const declaredRuntime = declared.filter(p => p.startsWith("runtime/"));
   const htmlOrder = [...html.matchAll(/<script src="\/web\/((?:sdk|runtime)\/[^"]+\.js)" defer>/g)]
     .map(m => m[1]);
-  assert.deepEqual(htmlOrder, declared, "index.html must load every declared script in order");
+  assert.ok(html.indexOf('<script type="module" src="/web/sdk/index.js"></script>') > 0,
+    "index.html must load the native ES module SDK entry");
+  assert.deepEqual(htmlOrder, declaredRuntime,
+    "index.html must load every declared runtime script in order");
   const orderFrom = (src) => {
     const sdk = /const SDK_ORDER = \[([\s\S]*?)\];/.exec(src)[1]
       .match(/"[^"]+"/g).map(s => s.slice(1, -1));
@@ -909,8 +914,9 @@ test("fa-icon resolver is declared consistently across all asset order tables", 
       .match(/"[^"]+"/g).map(s => s.slice(1, -1));
     return [...sdk.map(n => "sdk/" + n + ".js"), ...rt.map(n => "runtime/" + n + ".js")];
   };
-  assert.deepEqual(orderFrom(harness), declared, "dom-harness order must match manifest");
-  assert.deepEqual(orderFrom(helpers), declared, "helpers order must match manifest");
+  const declaredModules = declared.filter(p => p !== "sdk/index.js");
+  assert.deepEqual(orderFrom(harness), declaredModules, "dom-harness order must match manifest");
+  assert.deepEqual(orderFrom(helpers), declaredModules, "helpers order must match manifest");
 });
 
 test("MenuTree parses Odoo web_menus payloads with actionID, actionModel, actionPath and appID selection", () => {

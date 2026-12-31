@@ -5,15 +5,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const { spawnSync } = require("node:child_process");
-const { ROOT, readAsset } = require("./helpers");
+const { ROOT, readAsset, stripEsmSyntax } = require("./helpers");
 
 const LOADER = path.join(ROOT, "addons/web/static/sdk/loader.js");
 const BRIDGE = path.join(ROOT, "addons/web/static/sdk/esm-bridge.js");
 
 function freshLoader() {
-  const sandbox = { window: {} };
-  vm.runInNewContext(fs.readFileSync(LOADER, "utf8"), sandbox);
-  return sandbox.window.jodooSDK;
+  const sandbox = {};
+  sandbox.window = sandbox;
+  vm.runInNewContext("{" + stripEsmSyntax(fs.readFileSync(LOADER, "utf8")) + "}", sandbox);
+  return sandbox.jodooSDK;
 }
 
 function assetManifest() {
@@ -178,11 +179,13 @@ test("Odoo module loader keeps one singleton binder, dispatches module-started a
       constructor(type, options) { this.type = type; this.detail = options && options.detail; }
     }
   };
-  vm.runInNewContext(fs.readFileSync(LOADER, "utf8"), sandbox);
+  const loaderSource = "{" + stripEsmSyntax(fs.readFileSync(LOADER, "utf8")) + "}";
+  vm.runInNewContext(loaderSource, sandbox);
+  sandbox.window.jodooSDK = sandbox.jodooSDK;
   const odoo = sandbox.window.odoo;
   const loader = odoo.loader;
 
-  vm.runInNewContext(fs.readFileSync(LOADER, "utf8"), sandbox);
+  vm.runInNewContext(loaderSource, sandbox);
   assert.equal(sandbox.window.odoo, odoo, "loader re-initialization must be ignored");
   assert.equal(sandbox.window.odoo.define, odoo.define, "odoo.define is a single page-lifetime binder");
   assert.equal(sandbox.window.odoo.loader, loader);

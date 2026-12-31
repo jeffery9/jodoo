@@ -1,6 +1,6 @@
-(function () {
-  "use strict";
-  const sdk = window.jodooSDK = window.jodooSDK || {};
+import { Expression } from "./expr.js";
+
+const sdk = { Expression };
 
   /** Odoo 20 JWC-ORM-003: canonical onchange call, warning dispatch and stale/error handling. */
   class OnchangeManager {
@@ -137,4 +137,6 @@
   }
 
   sdk.OnchangeManager = OnchangeManager;
-})();
+
+export { OnchangeManager };
+Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);

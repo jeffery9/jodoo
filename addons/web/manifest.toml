@@ -17,25 +17,26 @@ data = ["data/web_views.xml", "data/assets.xml"]
 "web.assets_backend" = [
     "static/app.css",
 
-    # SDK: no DOM, no rendering, no composition.
+    # SDK: native ES modules, no DOM, no rendering, no composition.
+    "static/sdk/index.js",
     "static/sdk/bus.js",
     "static/sdk/decimal.js",
+    "static/sdk/reactive.js",
+    "static/sdk/registry.js",
+    "static/sdk/loader.js",
+    "static/sdk/attachment.js",
     "static/sdk/expr.js",
-    "static/sdk/domain.js",
     "static/sdk/wasm.js",
+    "static/sdk/domain.js",
     "static/sdk/modifiers.js",
     "static/sdk/arch.js",
     "static/sdk/rpc.js",
     "static/sdk/session.js",
-    "static/sdk/reactive.js",
     "static/sdk/orm.js",
     "static/sdk/onchange.js",
     "static/sdk/action.js",
-    "static/sdk/registry.js",
     "static/sdk/search.js",
     "static/sdk/shell.js",
-    "static/sdk/loader.js",
-    "static/sdk/attachment.js",
 
     # Runtime: DOM, views, widgets, shell and addon bridge.
     "static/runtime/component.js",

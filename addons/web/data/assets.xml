@@ -4,22 +4,22 @@
     <link rel="stylesheet" href="/web/addons/web/static/app.css"/>
     <script src="/web/addons/web/static/sdk/bus.js" data-module="sdk.bus"/>
     <script src="/web/addons/web/static/sdk/decimal.js" data-module="sdk.decimal"/>
+    <script src="/web/addons/web/static/sdk/reactive.js" data-module="sdk.reactive"/>
+    <script src="/web/addons/web/static/sdk/registry.js" data-module="sdk.registry"/>
+    <script src="/web/addons/web/static/sdk/loader.js" data-module="sdk.loader"/>
+    <script src="/web/addons/web/static/sdk/attachment.js" data-module="sdk.attachment"/>
     <script src="/web/addons/web/static/sdk/expr.js" data-module="sdk.expr" data-deps="decimal"/>
-    <script src="/web/addons/web/static/sdk/domain.js" data-module="sdk.domain" data-deps="expr"/>
     <script src="/web/addons/web/static/sdk/wasm.js" data-module="sdk.wasm"/>
+    <script src="/web/addons/web/static/sdk/domain.js" data-module="sdk.domain" data-deps="expr,wasm"/>
     <script src="/web/addons/web/static/sdk/modifiers.js" data-module="sdk.modifiers" data-deps="expr,domain"/>
     <script src="/web/addons/web/static/sdk/arch.js" data-module="sdk.arch" data-deps="modifiers"/>
     <script src="/web/addons/web/static/sdk/rpc.js" data-module="sdk.rpc"/>
     <script src="/web/addons/web/static/sdk/session.js" data-module="sdk.session" data-deps="rpc"/>
-    <script src="/web/addons/web/static/sdk/reactive.js" data-module="sdk.reactive"/>
-    <script src="/web/addons/web/static/sdk/orm.js" data-module="sdk.orm" data-deps="rpc,session,reactive"/>
-    <script src="/web/addons/web/static/sdk/onchange.js" data-module="sdk.onchange" data-deps="rpc,session"/>
-    <script src="/web/addons/web/static/sdk/action.js" data-module="sdk.action" data-deps="rpc"/>
-    <script src="/web/addons/web/static/sdk/registry.js" data-module="sdk.registry"/>
-    <script src="/web/addons/web/static/sdk/search.js" data-module="sdk.search" data-deps="domain,session"/>
+    <script src="/web/addons/web/static/sdk/orm.js" data-module="sdk.orm" data-deps="reactive"/>
+    <script src="/web/addons/web/static/sdk/onchange.js" data-module="sdk.onchange" data-deps="expr"/>
+    <script src="/web/addons/web/static/sdk/action.js" data-module="sdk.action" data-deps="bus,registry"/>
+    <script src="/web/addons/web/static/sdk/search.js" data-module="sdk.search" data-deps="domain,arch"/>
     <script src="/web/addons/web/static/sdk/shell.js" data-module="sdk.shell" data-deps="registry"/>
-    <script src="/web/addons/web/static/sdk/loader.js" data-module="sdk.loader"/>
-    <script src="/web/addons/web/static/sdk/attachment.js" data-module="sdk.attachment" data-deps="rpc,session"/>
     <script src="/web/addons/web/static/runtime/component.js" data-module="runtime.component" data-deps="sdk.reactive"/>
     <script src="/web/addons/web/static/runtime/registry.js" data-module="runtime.registry" data-deps="component,sdk.registry"/>
     <script src="/web/addons/web/static/runtime/icon.js" data-module="runtime.icon"/>

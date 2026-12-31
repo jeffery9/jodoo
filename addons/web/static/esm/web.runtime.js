@@ -3,7 +3,7 @@
 import { createAmdBridge } from "/web/esm/bridge.js";
 
 const __jodooBundles = Object.freeze({
-  "web.sdk": "/web/esm/web.sdk/065e5f5045e4511a.js",
+  "web.sdk": "/web/esm/web.sdk/f840a4031dfe9f8e.js",
   "web.runtime": "/web/esm/web.runtime/04e240152bee8a78.js",
   "web.app": "/web/esm/web.app/3af61c06055b7b00.js",
 });
@@ -1033,6 +1033,7 @@ export const modules = Object.freeze([
     clear: domClear, replace: domReplace };
 })();
 
+
     }
   },
   {
@@ -1097,6 +1098,7 @@ export const modules = Object.freeze([
   runtime.formatterRegistry = new RuntimeRegistry("formatter", "formatters");
 })();
 
+
     }
   },
   {
@@ -1157,6 +1159,7 @@ export const modules = Object.freeze([
   runtime.iconHtml = iconHtml;
   runtime.iconElement = iconElement;
 })();
+
 
     }
   },
@@ -1333,6 +1336,7 @@ export const modules = Object.freeze([
   runtime.ViewStore = ViewStore;
   runtime.AsyncGate = AsyncGate;
 })();
+
 
     }
   },
@@ -1658,6 +1662,7 @@ export const modules = Object.freeze([
   runtime.HtmlEditor = HtmlEditor;
   runtime.HtmlEditorComponent = HtmlEditorComponent;
 })();
+
 
     }
   },
@@ -2080,6 +2085,7 @@ export const modules = Object.freeze([
   };
 })();
 
+
     }
   },
   {
@@ -2422,6 +2428,7 @@ export const modules = Object.freeze([
   };
 })();
 
+
     }
   },
   {
@@ -2596,6 +2603,7 @@ export const modules = Object.freeze([
   runtime.FieldBinder = FieldBinder;
   runtime.recordEnv = recordEnv;
 })();
+
 
     }
   },
@@ -3181,6 +3189,7 @@ export const modules = Object.freeze([
   runtime.ViewBuilder = ViewBuilder;
   runtime.writeStore = writeStore;
 })();
+
 
     }
   },
@@ -4314,6 +4323,7 @@ export const modules = Object.freeze([
   runtime.enrichSearchSpec = enrichSearchSpec;
 })();
 
+
     }
   },
   {
@@ -4542,6 +4552,7 @@ export const modules = Object.freeze([
   runtime.MenuTree = MenuTree;
   runtime.MenuService = MenuService;
 })();
+
 
     }
   },
@@ -5072,6 +5083,7 @@ export const modules = Object.freeze([
   runtime.ShellChrome = ShellChrome;
 })();
 
+
     }
   },
   {
@@ -5314,6 +5326,7 @@ export const modules = Object.freeze([
   if (window.odoo && typeof window.odoo === "object")
     Object.assign(window.odoo, { NavBar: NavBar, MenuDropdown: MenuDropdown, UserMenu: UserMenu });
 })();
+
 
     }
   },
@@ -5582,6 +5595,7 @@ export const modules = Object.freeze([
   runtime.Cog = Cog;
 })();
 
+
     }
   },
   {
@@ -5752,6 +5766,7 @@ export const modules = Object.freeze([
 
   runtime.ControlPanel = ControlPanel;
 })();
+
 
     }
   },
@@ -6070,6 +6085,7 @@ export const modules = Object.freeze([
   runtime.ActionContainer = ActionContainer;
 })();
 
+
     }
   },
   {
@@ -6253,6 +6269,7 @@ export const modules = Object.freeze([
   runtime.SearchView = SearchView;
   runtime.viewRegistry.add("search", SearchView, { sequence: 5 });
 })();
+
 
     }
   },
@@ -6492,6 +6509,7 @@ export const modules = Object.freeze([
   runtime.ListView = ListView;
   runtime.viewRegistry.add("list", ListView, { sequence: 10 });
 })();
+
 
     }
   },
@@ -7148,6 +7166,7 @@ export const modules = Object.freeze([
   runtime.viewRegistry.add("form", FormView, { sequence: 20 });
 })();
 
+
     }
   },
   {
@@ -7287,6 +7306,7 @@ export const modules = Object.freeze([
   runtime.KanbanView = KanbanView;
   runtime.viewRegistry.add("kanban", KanbanView, { sequence: 30 });
 })();
+
 
     }
   },
@@ -7488,6 +7508,7 @@ export const modules = Object.freeze([
   runtime.viewRegistry.add("dashboard", DashboardView, { sequence: 70 });
 })();
 
+
     }
   },
   {
@@ -7666,6 +7687,7 @@ export const modules = Object.freeze([
   runtime.viewRegistry.add("map", MapView, { sequence: 80 });
 })();
 
+
     }
   },
   {
@@ -7820,6 +7842,7 @@ export const modules = Object.freeze([
   runtime.installAddonBridge = installAddonBridge;
   runtime.dispatchRegister = dispatchRegister;
 })();
+
 
     }
   },
@@ -8519,6 +8542,7 @@ export const modules = Object.freeze([
   if (typeof sdk.define === "function")
     sdk.define("web.runtime", [], () => runtime);
 })();
+
 
     }
   }

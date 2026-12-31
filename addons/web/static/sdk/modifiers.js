@@ -1,6 +1,7 @@
-(function () {
-  "use strict";
-  const sdk = window.jodooSDK = window.jodooSDK || {};
+import { Expression, pyTruthy } from "./expr.js";
+import { Domain } from "./domain.js";
+
+const sdk = { Expression, pyTruthy, Domain };
 
   const MODIFIER_ATTRIBUTE_KEYS = ["invisible", "readonly", "required", "states", "attrs"];
   const DYNAMIC_KEYS = new Set(["invisible", "readonly", "required"]);
@@ -96,4 +97,6 @@
   };
 
   sdk.Modifier = Modifier;
-})();
+
+export { Modifier };
+Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);

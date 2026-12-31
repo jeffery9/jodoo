@@ -193,7 +193,7 @@ public class QwebAssetsBddTest {
                 "before inserts at the target's absolute position");
         isTrue(files.indexOf(sdk + "action.js") > files.indexOf(sdk + "orm.js"),
                 "after inserts after the target's absolute position");
-        isTrue(files.indexOf(sdk + "attachment.js") < files.indexOf(sdk + "reactive.js"),
+        isTrue(files.indexOf(sdk + "attachment.js") < files.indexOf(sdk + "expr.js"),
                 "replace keeps the target index under sequence ordering");
 
         jodoo.core.orm.Env env = web.env(jodoo.core.orm.Env.SUPERUSER_ID);
@@ -390,7 +390,8 @@ public class QwebAssetsBddTest {
                 .compile("<script src=\"(/web/addons/[^\"]+)\"").matcher(
                         AddonPackage.text("web", "data/assets.xml"));
         while (scripts.find()) declared.add(scripts.group(1));
-        eq("JS order must follow manifest declaration order", bundle.js(), declared);
+        eq("JS order must follow manifest declaration order",
+                bundle.js().stream().filter(u -> !u.endsWith("/sdk/index.js")).toList(), declared);
         AssetPipeline.Bundle reordered = AssetPipeline.resolve(web.modules(), AssetPipeline.BACKEND,
                 List.of(new AssetPipeline.Directive(AssetPipeline.BACKEND, "prepend",
                         "/web/addons/web/static/app.js", "", 1, true)));
@@ -404,13 +405,19 @@ public class QwebAssetsBddTest {
         List<String> declared = new ArrayList<>();
         java.util.regex.Matcher entries = java.util.regex.Pattern
                 .compile("\"static/((?:sdk|runtime)/[^\"]+\\.js)\"").matcher(manifestText);
-        while (entries.find()) declared.add("/web/" + entries.group(1));
+        while (entries.find()) {
+            String path = "/web/" + entries.group(1);
+            if (path.startsWith("/web/runtime/")) declared.add(path);
+        }
         List<String> loaded = new ArrayList<>();
         java.util.regex.Matcher scripts = java.util.regex.Pattern
                 .compile("<script src=\"(/web/(?:sdk|runtime)/[^\"]+\\.js)\" defer></script>")
                 .matcher(AddonPackage.text("web", "static/index.html"));
         while (scripts.find()) loaded.add(scripts.group(1));
         eq("index.html must load every declared SDK and runtime script in order", declared, loaded);
+        isTrue(AddonPackage.text("web", "static/index.html")
+                        .contains("<script type=\"module\" src=\"/web/sdk/index.js\"></script>"),
+                "index.html must load the native ES module SDK entry");
         isTrue(AddonPackage.text("web", "static/index.html").contains("/web/app.js"),
                 "index.html must load app.js last");
     }

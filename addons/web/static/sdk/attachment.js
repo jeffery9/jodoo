@@ -1,6 +1,4 @@
-(function () {
-  "use strict";
-  const sdk = window.jodooSDK = window.jodooSDK || {};
+const sdk = {};
   const MODEL = "ir.attachment";
 
   /** Only root-relative numeric download links are ever emitted. */
@@ -55,5 +53,8 @@
   }
 
   sdk.AttachmentManager = AttachmentManager;
-  sdk.Attachment = { MODEL: MODEL, downloadUrl: downloadUrl };
-})();
+  const Attachment = { MODEL: MODEL, downloadUrl: downloadUrl };
+  sdk.Attachment = Attachment;
+
+export { AttachmentManager, Attachment };
+Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);

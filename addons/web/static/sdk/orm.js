@@ -1,6 +1,6 @@
-(function () {
-  "use strict";
-  const sdk = window.jodooSDK = window.jodooSDK || {};
+import { Reactive } from "./reactive.js";
+
+const sdk = { Reactive };
 
   function normalizeId(value) {
     if (typeof value === "string" && /^\d+$/.test(value.trim())) value = Number(value.trim());
@@ -447,4 +447,6 @@
   sdk.DisplayNames = DisplayNames;
   sdk.invalidateDerivedCaches = invalidateDerivedCaches;
   sdk.RecordProxy = RecordProxy;
-})();
+
+export { ORMManager, DisplayNames, invalidateDerivedCaches, RecordProxy };
+Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);
