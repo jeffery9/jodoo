@@ -1,7 +1,7 @@
 # Generic Alert System — Architecture and Design
 
 **Status**: Planning and design document (no implementation yet)
-**Scope**: Declarative, reusable alert rules that fire on scheduled (`ir.cron`) or event (`base.automation`) conditions, optionally pass through a bounded AI agent analysis and human approval stage, and deliver notifications through in-app and external channels (`MessageService`), with Web Client rule configuration and delivery history.
+**Scope**: Declarative, reusable alert rules that fire on scheduled (`ir.cron`) or event (`base.automation`) conditions, optionally pass through a bounded AI agent analysis and human approval stage, and deliver notifications through in-app and external channels (`MessageService`), with Web Client rule configuration and delivery history; extended in §11 with a multi-stage event orchestration control plane so one event can be managed across ordered, observable, recoverable steps.
 **Related documents**: `docs/ROADMAP.md` (proposed R56), `docs/AI-NATIVE-UI-UX.md` (Interaction Contract, Operation Execution Protocol), `docs/WEB-CLIENT-SPEC.md` (`JWC-COMP-004`, `JWC-SHELL-003`, `JWC-VIEW-010`), `docs/WEB-DESIGN-SYSTEM.md`, `docs/MODULE-LIFECYCLE.md`, `docs/AGENT-HANDOFF-PAGE-SPEC.md` (checkpoint and two-phase external I/O precedent), `docs/AGENT-SKILLS.md`, `AGENTS.md` invariants 9, 22, 43.
 
 ## 1. Problem and Goal
@@ -16,7 +16,7 @@ Today the three building blocks exist but are not composed:
 
 A business user who wants "when a task is overdue, notify the responsible user in-app and by email, at most once per day" must currently hand-wire an automation rule, a server action, Java code, channel ids and an ad-hoc log.
 
-**Goal**: one declarative `alert.rule` that composes those primitives without duplicating any of them, plus `alert.log` for durable delivery evidence and standard Web Client views for rule configuration and delivery history.
+**Goal**: one declarative `alert.rule` that composes those primitives without duplicating any of them, plus `alert.log` for durable delivery evidence and standard Web Client views for rule configuration and delivery history. For events that need more than one send, §11 adds an explicit orchestration control plane over the same primitives so multi-step, multi-stage handling has one run instance, one state machine and one operator control surface instead of scattered automation rules.
 
 ## 2. Model Choice: `alert.rule` + `alert.log` vs a Generic `event` Model
 
@@ -64,6 +64,8 @@ Trigger Sources
 **Composition contract**: every `alert.rule` owns one `ir.actions.server` record (`state = alert_evaluate`, `alert_rule_id` reference). Event mode creates a `base.automation` rule pointing at that server action; cron mode creates/links an `ir.cron` row pointing at that server action. The same `AlertService.evaluate` entry point handles both. When `agent_mode != none`, that same evaluation invokes a declared `AiSkillSpec` through `AgentService` / `AgentSessionService` on `AgentRoleService.delegatedEnv`. No new scheduler, automation engine, AI queue, or HTTP/SMS/email driver.
 
 **AI is not a `MessageChannel`**: channels are transport drivers with egress authority; an agent is a reasoning participant whose untrusted text output is escaped and passed through the same `MessageService` egress gate as any template text.
+
+§11 extends this architecture upward, not sideways: `AlertService.evaluate` remains the single entry for both triggers, and optionally starts or wakes one `alert.orchestration.run` whose steps call `alert.rule` / `MessageService` rather than owning a separate scheduler, transport or agent runtime.
 
 ## 4. Data Models
 
@@ -219,14 +221,14 @@ This design is **event-driven AI-assisted business orchestration**, not AI RPA. 
 
 Follows `docs/WEB-CLIENT-SPEC.md` (`JWC-COMP-004`, `JWC-VIEW-010`, `JWC-SHELL-003`), invariant 43 and `docs/WEB-DESIGN-SYSTEM.md`. Delivered as a new addon `alert` (depends on `base`, `mail`, `web`, `message_center`; owns `views/alert_views.xml`, `static/src/js/`, `static/src/xml/`, `static/src/css/`, `manifest.toml`, `[assets] web.assets_backend`), with a top-level root menu so it appears on Home alongside other applications.
 
-### 7.1 Standard View Descriptors
+### 8.1 Standard View Descriptors
 
 | Model | Views | Key content |
 | :--- | :--- | :--- |
 | `alert.rule` | `list`, `form`, `search` | List: `name`, `active`, `model_id`, `trigger_mode`, `channels`, `agent_mode`, `dedup_minutes`, `severity`. Form: statusbar `active`; groups for Trigger & Condition, Recipients, Channels & Templates, Suppression, AI Orchestration; object buttons `action_test_rule` (dry-run preview, no send) and `action_toggle_active`. Search: filters `Active`, `Cron`, `Event`, `AI Assisted`, `Critical`; group by `model_id`, `trigger_mode`, `agent_mode`. |
 | `alert.log` | `list`, `form`, `search` | List: `created_at`, `rule_id`, `state`, `trigger`, `record_model`, `record_res_id`, `channel_id`, `agent_state`, `approval_state`, `recipients`, `detail`. Form: full envelope metadata, `correlation_id`, `idempotency_key`, `agent_session_id` / `agent_run_id` links to `ai.console`, `approval_state`, `detail`; object button `action_replay` for `pending` / `failed` rows. Search: filters `Failed`, `Pending`, `Sent`, `Suppressed`, `Awaiting Approval`; group by `state`, `rule_id`, `channel_id`. |
 
-### 7.2 Composed Components
+### 8.2 Composed Components
 
 Minimal component count, split by state boundary rather than visual element:
 
@@ -237,7 +239,7 @@ Minimal component count, split by state boundary rather than visual element:
 
 All components use external `t-name` QWeb templates referenced by `static get template()`, `props` / `env` for data, and `--glass-*`, `--radius-*`, `--shadow-*`, `--ok` / `--warn` / `--error` tokens from `docs/WEB-DESIGN-SYSTEM.md`. Status is always text plus semantic color, never color alone. `web.HtmlEditor` is not used in Phase 1 because templates are plain text with `{{field}}` placeholders; if rich HTML bodies are introduced later, reuse `web.HtmlEditor` rather than adding a new editor.
 
-### 7.3 Navigation
+### 8.3 Navigation
 
 `alert` root menu opens `alert.action_alert_rule_list`; `alert.log` is reachable from a form smart button / side action and from its own menu entry under the same application. Home shows the `alert` application card using the built-in default app icon unless an icon is supplied.
 
@@ -250,6 +252,7 @@ All components use external `t-name` QWeb templates referenced by `static get te
 | **P3 — AI-assisted orchestration** | `agent_mode` (`enrich` / `decide`), `AiSkillSpec` invocation on `delegatedEnv`, bounded budgets, generation guard, R54 approval checkpoint, `skip_*` loop prevention | Gherkin/BDD for `ai.enabled=false` fail-closed, ACL intersection, untrusted/escaped agent output, checkpoint approve/revise/reject, no send before approval, no trigger loop; `./run-tests.sh` green |
 | **P4 — Web Client** | `alert` addon views, actions, menus, composed QWeb components, dry-run preview, AI session and approval display | JS tests for components and escaping, browser screenshots in light/dark themes, full suite green |
 | **P5 — Hardening** | Replay of `pending` / `failed` logs, channel catalog UI, i18n catalogs, accessibility and responsive UAT | Full JS/Java suite, 360/768/1280 px UAT, screenshot baseline update |
+| **P6 — Orchestration control plane (§11)** | `alert.orchestration` / `alert.orchestration.step` / `alert.orchestration.run` / `alert.orchestration.run.step`, `OrchestrationService`, fixed step-kind allowlist, run state machine, cron-driven `wait` wakeup, operator control actions, composed Web Client timeline | Gherkin/BDD for one-event multi-step ordering, `waiting_human` gate, no duplicate send on wakeup/replay, step failure policies, pause/resume/cancel/replay, full `./run-tests.sh` PASS |
 
 Each phase ships Gherkin scenarios, TDD red→green→refactor tests in the area's existing test files, English Conventional Commit, and `./run-tests.sh` PASS with no external network call.
 
@@ -261,3 +264,146 @@ Each phase ships Gherkin scenarios, TDD red→green→refactor tests in the area
 4. **Cron ownership**: auto-create a private `ir.cron` row per cron rule, or require the administrator to link an existing `ir.cron`.
 5. **Default AI mode**: `agent_mode = none` by default (deterministic rules first), with `enrich` opt-in per rule; `decide` restricted to `approval_policy = human_on_egress`.
 6. **Agent identity**: use a dedicated non-interactive agent role per alert domain versus reusing an existing R47 agent user with `on_behalf_of_uid` bound to the rule author.
+7. **Orchestration authoring surface (§11)**: declarative step lines in `alert.orchestration.step` editable in the Web Client versus a fixed catalog of pre-approved templates selected by name.
+8. **Run retention (§11)**: keep completed runs indefinitely with `alert.log`, or apply a bounded retention window with operator export before purge.
+9. **Cron wait granularity (§11)**: rely on due `ir.cron` discovery at a configured minimum interval, or create a dedicated `ir.cron` row per waiting run.
+10. **Default step failure policy (§11)**: `fail_run` (strict, predictable) versus `skip_step` (best effort) for a `notify` step whose channel fails.
+
+## 11. Multi-Stage Event Orchestration (Control Plane)
+
+### 11.1 Why Automations Alone Feel Uncontrollable
+
+`base.automation` and `ir.cron` are **trigger primitives**: they decide *when* to call an `ir.actions.server`, then forget the event. `alert.rule` + `alert.log` add condition, recipient, template, dedup and per-delivery audit for **one send**, but they have no object that owns the whole life of one business event across several dependent stages.
+
+Consider "a task becomes overdue": detect it, ask an AI skill to summarize the cause, wait for a human to confirm the summary, notify the responsible user in-app and by email, wait two working days, recheck whether the task is still overdue, and escalate to the manager with a different channel. Today that requires several automation rules, several server actions, several `alert.rule` rows and manual correlation through `alert.log.detail`. There is no single answer to "which stage is this event in, who approved it, what failed, and what happens if I replay it?".
+
+**Design decision**: add an explicit orchestration control plane *above* the existing primitives. It owns order, stage gates, waiting, recovery and observability for one event; it does not replace `base.automation`, `ir.cron`, `ir.actions.server`, `MessageService`, `AgentSessionService` or R54 Handoff Pages. `alert.rule` remains the unit of *what to send, to whom, through which channel, with what dedup*; orchestration is the unit of *in what order, under which gates, with which recovery*.
+
+### 11.2 Logical Architecture
+
+```text
+base.automation (event) --> ir.actions.server (state = alert_evaluate)
+ir.cron (schedule)      --> ir.actions.server (state = alert_evaluate)
+                                     |
+                                     v
+                        AlertService.evaluate(Env, AlertEvent)
+                          |
+                          +-- no linked orchestration -> single-stage delivery (§5)
+                          |
+                          +-- linked orchestration -> OrchestrationService
+                                                      start(Env, AlertEvent) or
+                                                      wake(Env, run_id)
+                                                             |
+                                                             v
+                                              alert.orchestration.run (1 per event)
+                                                +-- 01 condition  (Env domain)
+                                                +-- 02 ai_enrich  (delegatedEnv + AiSkillSpec)
+                                                +-- 03 human_approve (R54 Handoff Page)
+                                                +-- 04 notify     (alert.rule -> MessageService)
+                                                +-- 05 wait       (ir.cron wakeup, no thread sleep)
+                                                +-- 06 recheck    (Env revalidation)
+                                                +-- 07 escalate   (alert.rule)
+                                                +-- 08 close
+                                                       |
+                                          correlation_id ties every step,
+                                          alert.log, ai.agent.session and
+                                          Handoff Page of this event
+```
+
+**Composition contract**: a trigger starts or wakes at most one `alert.orchestration.run` per `(orchestration, trigger, model, res_id, dedup_bucket)`. Every `notify` / `escalate` step calls `AlertService.evaluate` with an `alert.rule` reference; external I/O still happens only through `MessageService` with the §5.5 three-phase `alert.log` reservation. `wait` steps never block a worker thread: they set `state = waiting_timer`, `wake_after` and let due-job discovery on `ir.cron` call `OrchestrationService.wake` in a fresh lease.
+
+### 11.3 Data Models
+
+`AlertEvent` remains an in-memory value object; §2's rejection of a generic `event` model still holds. Orchestration adds four small models in the same `alert` addon:
+
+#### 11.3.1 `alert.orchestration` (definition)
+
+| Field | Type | Purpose |
+| :--- | :--- | :--- |
+| `name` | char, required | Human-readable orchestration label |
+| `active` | boolean, default true | Archive without affecting existing runs |
+| `model_id` | many2one `ir.model`, required | Target model of the event |
+| `trigger_mode` | selection `event \| cron`, required | Which primitive starts a run |
+| `event_trigger` / `trigger_field_ids` | selection / text | Mirrors `base.automation` when `trigger_mode = event` |
+| `domain` | text, default `"[]"` | Literal domain evaluated on caller `Env` before step 1 |
+| `dedup_minutes` | integer, default 0 | Event-level suppression bucket |
+| `step_ids` | one2many `alert.orchestration.step` | Ordered, versioned step definitions |
+| `on_step_failure` | selection `fail_run \| skip_step \| await_operator`, default `fail_run` | Default recovery policy inherited by steps |
+
+#### 11.3.2 `alert.orchestration.step` (ordered definition line)
+
+| Field | Type | Purpose |
+| :--- | :--- | :--- |
+| `orchestration_id` | many2one `alert.orchestration`, required, ondelete cascade | Parent definition |
+| `sequence` | integer, required | Deterministic order; duplicate sequence rejected |
+| `name` | char, required | Step label shown in run timeline |
+| `kind` | selection `condition \| ai_enrich \| ai_decide \| human_approve \| notify \| wait \| recheck \| escalate \| close` | Fixed, bounded step-kind allowlist |
+| `rule_id` | many2one `alert.rule` | Required for `notify` / `escalate`; `action_test_rule` can preview it |
+| `domain` | text | Literal domain for `condition` / `recheck` |
+| `agent_role` / `agent_skill` / `agent_prompt_template` / `agent_max_iterations` / `agent_max_wall_millis` | char / char / text / integer / integer | AI step inputs, mirroring `alert.rule` §4.1 |
+| `wait_minutes` | integer | Duration for `wait` via `ir.cron` wakeup |
+| `on_failure` | selection `inherit \| fail_run \| skip_step \| retry_bounded \| await_operator`, default `inherit` | Per-step override |
+| `max_retries` | integer, default 0 | Bound for `retry_bounded` |
+
+**No executable payload**: a step never stores Python/Java source, a dynamic domain expression or a tool list. Publishing a definition validates the step graph (allowed kind transitions, required `rule_id` for send kinds, mandatory `human_approve` after `ai_decide`, no `wait` after `close`) and freezes a `definition_hash` on each run so mid-flight edits never rewrite an active instance.
+
+#### 11.3.3 `alert.orchestration.run` (one event instance)
+
+| Field | Type | Purpose |
+| :--- | :--- | :--- |
+| `orchestration_id` | many2one `alert.orchestration` | Source definition |
+| `definition_hash` | char | Frozen step graph hash at start time |
+| `state` | selection `running \| waiting_human \| waiting_timer \| paused \| done \| cancelled \| failed` | Run-level state machine |
+| `trigger` | selection `event \| cron` | Origin |
+| `record_model` / `record_res_id` | char / integer | Business record that started the run |
+| `correlation_id` | char | Shared across all steps, `alert.log`, `ai.agent.session`, Handoff Pages |
+| `singleton_key` | char, indexed | `sha256(orchestration_id \| trigger \| model \| res_id \| dedup_bucket)`; unique for non-terminal runs |
+| `active_step_id` | many2one `alert.orchestration.run.step` | Current step for timeline and operator focus |
+| `started_at` / `wake_after` / `finished_at` | datetime | Lifecycle timestamps; `wake_after` drives `ir.cron` |
+| `failure_reason` | text | Plain, bounded final error detail |
+
+#### 11.3.4 `alert.orchestration.run.step` (per-step state)
+
+| Field | Type | Purpose |
+| :--- | :--- | :--- |
+| `run_id` | many2one `alert.orchestration.run`, required, ondelete cascade | Parent run |
+| `step_id` | many2one `alert.orchestration.step` | Immutable definition reference |
+| `sequence` | integer | Copied from definition |
+| `state` | selection `pending \| ready \| running \| awaiting_human \| waiting_timer \| done \| skipped \| failed` | Step state machine |
+| `attempt` | integer | Bounded retry counter |
+| `idempotency_key` | char | `sha256(run_id \| step_id \| attempt_bucket)` passed to `AlertService` / `MessageService` |
+| `handoff_page_id` / `agent_session_id` / `agent_run_id` | integer / integer / integer | Links to R54 checkpoint and R46 session |
+| `alert_log_ids` | one2many-like relation via `correlation_id` | Delivery receipts produced by this step |
+| `detail` | text | Plain, bounded decision or error text |
+| `started_at` / `finished_at` | datetime | Step timestamps |
+
+### 11.4 Execution and Control Semantics
+
+- **One step at a time**: `OrchestrationService.advance` advances a run by at most one ready step under a lease and a `generation` check, mirroring `AgentService.advance`. A generation mismatch pauses the run (`paused`) rather than resuming with stale metadata.
+- **Condition and recheck**: `condition` and `recheck` compile only literal domains and run on the caller `Env`; `recheck` is mandatory after any `wait` or `human_approve` stage before a subsequent `notify` / `escalate` step, implementing Server Revalidation from `docs/AI-NATIVE-UI-UX.md`.
+- **Human gate**: `human_approve` creates or links an R54 Handoff Page bound to one Operator and Operator Principal; `approve` / `revise` / `reject` / `migrate` are the only accepted decisions. `reject` moves the run to `cancelled` or to a declared `escalate` step; no send occurs before an `approved` / `revised` decision.
+- **AI gate**: `ai_enrich` / `ai_decide` run on `AgentRoleService.delegatedEnv` with a declared `AiSkillSpec`, bounded budgets and `skip_agent_trigger`. `ai_decide` requires a following `human_approve` step and can never expand recipients, channels or permissions beyond the referenced `alert.rule`. `ai.enabled=false` follows the failure policy with no provider call.
+- **Wait without blocking**: `wait` persists `wake_after`, sets `state = waiting_timer` and returns; `ir.cron` due-job discovery wakes the run in a fresh lease. On wakeup the singleton key and step idempotency key prevent duplicate sends.
+- **Failure isolation and policy**: per-step `on_failure` chooses `fail_run`, `skip_step`, `retry_bounded` (capped by `max_retries`) or `await_operator` (`state = paused` with an operator action). One failed channel never blocks unrelated steps unless `fail_run` is chosen, and never rolls back the caller's business transaction (§5.5).
+- **Loop prevention**: `skip_automation`, `skip_agent_trigger` and `skip_webhook_events` are set on all orchestration state writes, `alert.log` reservations and `in_app` notifications, so a run cannot re-trigger itself or `AgentObjectiveService.onEvent`.
+- **Authority**: reads and decisions use the caller `Env` (ACL, field groups, record rules, R18 company scope); AI uses `delegatedEnv` (§5.7). Only run/step state and `alert.log` reservation use a root `Env`, strictly for durable audit writes. No `sudo` on business reads or recipient resolution.
+
+### 11.5 Operator Control Surface
+
+All control actions are explicit methods on `alert.orchestration.run`, executed on the caller `Env` with ACL enforcement and recorded as `alert.log`-style audit entries carrying `correlation_id` and the operator uid:
+
+| Action | Allowed states | Effect |
+| :--- | :--- | :--- |
+| `action_pause` | `running`, `waiting_human`, `waiting_timer` | Freeze the run without deleting pending Handoff Pages or timer wakeups; wakeups become no-ops while paused |
+| `action_resume` | `paused` | Revalidate `definition_hash` and `generation`, then resume from `active_step_id` |
+| `action_cancel` | any non-terminal | Mark `cancelled`, cancel pending wakeups and expire unused Handoff Pages |
+| `action_replay_step` | `failed`, `skipped`, `await_operator` | Re-run one step with a new `attempt_bucket`; step idempotency prevents a duplicate send if the earlier attempt actually succeeded |
+| `action_retry_failed` | `failed` | Replay from the first non-`done` step |
+| `action_skip_step` | `failed`, `await_operator` | Mark `skipped` and advance only when `on_failure` permits operator override |
+
+### 11.6 Web Client and Boundary
+
+- **Views**: `alert.orchestration` list/form/search with ordered `step_ids` lines; `alert.orchestration.run` list/form/search with state filters (`Running`, `Waiting for Approval`, `Waiting for Timer`, `Paused`, `Failed`, `Done`), `correlation_id`, `active_step_id`, `wake_after`, linked `alert.log` rows, `ai.agent.session` / `ai.agent.run` links and Handoff Page links; operator action buttons from §11.5.
+- **Composed components**: `alert.OrchestrationTimeline` (run-level stage progression) and `alert.RunStepsPanel` (per-step state, attempt, detail, log/session links), mounted via `[data-slot]` and `Component.add(child, slot)` using external `t-name` QWeb templates and `--glass-*` / `--ok` / `--warn` / `--error` tokens per `docs/WEB-DESIGN-SYSTEM.md` and invariant 43. State is always text plus semantic color.
+- **AI RPA boundary (§6)**: the fixed step-kind allowlist, the absence of executable payloads, the mandatory `human_approve` after `ai_decide`, `delegatedEnv` only, and the single `MessageService` egress choke point keep orchestration inside event-driven AI-assisted business orchestration. Multi-step business mutations still belong to R49 `AgentObjectiveService` with its bounded tool allowlist, not to `alert.orchestration`.
+- **Backward compatibility**: §1–§10 single-stage rules, triggers, AI stage and delivery logs remain valid and unchanged; `alert.orchestration` is an opt-in layer above them, delivered in P6.
