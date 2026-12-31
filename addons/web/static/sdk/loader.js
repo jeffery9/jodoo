@@ -69,9 +69,13 @@
 
     define(name, deps, factory, lazy) {
       if (typeof deps === "function") { lazy = factory; factory = deps; deps = []; }
+      if (typeof name !== "string")
+        throw new Error(`Module name should be a string, got: ${String(name)}`);
       assertName(name);
-      if (!Array.isArray(deps) || typeof factory !== "function")
-        throw new Error("invalid module definition: " + name);
+      if (!Array.isArray(deps))
+        throw new Error(`Module dependencies should be a list of strings, got: ${String(deps)}`);
+      if (typeof factory !== "function")
+        throw new Error(`Module factory should be a function, got: ${String(factory)}`);
       if (lazy !== undefined && typeof lazy !== "boolean")
         throw new Error("invalid lazy flag: " + name);
       for (const dep of deps) assertName(dep);

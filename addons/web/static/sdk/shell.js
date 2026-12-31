@@ -32,7 +32,15 @@
       this._startedDefs = new Map();
       this._registry = opts.registry || null;
       if (this._registry && typeof this._registry.addEventListener === "function") {
-        this._registry.addEventListener("UPDATE", () => this._ingestRegistry());
+        this._registry.addEventListener("UPDATE", (ev) => {
+        if (!ev || typeof ev.key !== "string") return;
+        if (ev.operation === "delete") {
+          this.definitions.delete(ev.key);
+          this.instances.delete(ev.key);
+          return;
+        }
+        if (ev.operation === "add" && ev.value) this.register(ev.key, ev.value);
+      });
         this._ingestRegistry();
       }
     }
