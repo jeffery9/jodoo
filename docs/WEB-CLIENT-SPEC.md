@@ -1,40 +1,41 @@
-# Web Client Specification — Odoo 20.0 Compatibility Profile
+# Web Client Specification — Odoo 20.0 XML Record Direct-Consume Profile
 
-This document defines the normative compatibility contract of the jodoo browser web client targeting Odoo 20.0. It is an **implementation-side projection of the Odoo Web Client Specification (OWS)** (`OWS/spec/SPECIFICATION.md`) plus an explicitly demarcated jodoo architecture baseline; it is not a byte-for-byte mirror or a complete substitute for OWS. The normative authority hierarchy, coverage boundary, shared-ID divergence register and baseline lock are defined in §9. This document defines the contract only; implementation alignment and known deviations are tracked in `docs/WEB-CLIENT-CONFORMANCE.md`.
+This document defines the normative compatibility contract of the jodoo browser web client targeting Odoo 20.0. Its compatibility target is **direct consumption of Odoo 20.0 XML records for actions, views and menus** (`ir.actions.*`, `ir.ui.view`, `ir.ui.menu`) and their backend-resolved payloads, using jodoo's own rendering and runtime stack. jodoo does **not** adopt OWL or the Odoo JavaScript runtime substrate; the Odoo Web Client Specification (OWS) (`OWS/spec/SPECIFICATION.md`) supplies the backend data-contract and semantic evidence baseline, not a runtime identity requirement. Applicability tiers, authority hierarchy, coverage boundary, shared-ID divergence register and baseline lock are defined in §9.6 and §9. This document defines the contract only; implementation alignment and known deviations are tracked in `docs/WEB-CLIENT-CONFORMANCE.md`.
 
 ## Preamble
 
 ### P1. Scope, authority and conformance target
 
-The compatibility target is Odoo 20.0 for both the browser client and the backend payloads it consumes. Authority is layered (§9.1): the OWS BNF instance and OWS §13 `data` layer govern data and semantics; OWS §17 (117 Catalog contracts with DIRECT source anchors) supplies the full contract baseline; OWS §1–§7 (45 `WCR-*`), §14 (52 `JWC-*`) and §15 (57 `CA-*`) supply the upstream requirement profiles. This document projects that baseline into a single implementable client specification and registers every place where its shared-ID text differs from OWS §13/§14 (§9.3).
+The compatibility target is Odoo 20.0 **backend XML records and their resolved payloads** for menus, actions and views. Authority is layered (§9.1): the Odoo 20.0 backend XML record semantics and the OWS BNF instance / OWS §13 `data` layer govern data and semantics; OWS §17 (117 Catalog contracts with DIRECT source anchors) supplies the contract evidence baseline; OWS §1–§7 (45 `WCR-*`), §14 (52 `JWC-*`) and §15 (57 `CA-*`) supply the upstream requirement profiles. Applicability is classified into three tiers (§9.6) so that jodoo does not inherit OWS's OWL and Odoo JavaScript runtime identity requirements.
 
-1. Every OWS requirement `WCR-MODULE-001…007`, `WCR-REGISTRY-001…008`, `WCR-PATCH-001…006`, `WCR-SERVICE-001…005`, `WCR-ENV-001`, `WCR-ACTION-001…006`, `WCR-VIEW-001…006`, `WCR-ORM-001…004`, and `WCR-EXT-001…002` is satisfied (45/45 inherited with identical obligation).
-2. Every Odoo 20.0 normative data contract referenced in §8.2 is honoured, and the declarative call-surface grammar in OWS §12.2 is respected. OWS §13 remains governing where a contract is not explicitly cited here (§9.2).
-3. The `JWC-*` requirements in this document are satisfied: the 52 IDs inherited from OWS §14 subject to the divergence register in §9.3, and the 23 jodoo-baseline extension IDs listed in §9.4.
-4. The compatibility boundaries of OWS §8.1–§8.3 hold: presentation may be replaced, the identity and extension surface may not.
-5. Clauses marked as jodoo baseline (§9.4) bind the jodoo implementation and MUST NOT be counted as Odoo 20.0 compatibility evidence or presented as Odoo 20.0 addressing points.
+1. **Tier A — Mandatory Odoo XML record direct-consume contract (§10, §3–§7).** A conforming jodoo client MUST consume unmodified Odoo 20.0 XML records for `ir.ui.menu`, `ir.actions.*` and `ir.ui.view` — including `<menuitem>`, `<record>` and `inherit_id`/`xpath` view-extension records — and their backend-resolved payloads (`/web/webclient/load_menus`, `/web/action/load`, `get_views`), preserving addressing keys (`id`, `xmlid`, `type`, `model`, `view_type`, `mode`), ordering, inheritance, postprocessing and expression semantics. OWL components, Odoo JS `registry.add`, `patch`, the `odoo.define`/`odoo.loader` module loader and QWeb-to-OWL compilation are **not** required for this contract.
+2. **Tier B — OWS Odoo JS runtime substrate (not applicable to jodoo).** §1 (`WCR-MODULE-001…007`, `WCR-REGISTRY-001…008`, `WCR-PATCH-001…006`, `WCR-SERVICE-001…005`, `WCR-ENV-001`), §2.2 (`JWC-COMP-001…003`), §2.3 (`JWC-SHELL-002…003`), `JWC-SERVICE-001…003`, and the Odoo JS registry/class-identity obligations embedded in `WCR-ACTION-005/006` and `WCR-VIEW-001…006` describe OWS's Odoo JS runtime substrate. They are retained verbatim for OWS traceability and downstream identifier stability, are **not** jodoo conformance obligations, and MUST NOT be used to judge jodoo non-compliant. The semantic dispatch and view-resolution obligations in those clauses remain Tier A (§9.6).
+3. **Tier C — jodoo architecture baseline (§9.4).** Clauses listed in §9.4 bind the jodoo implementation and MUST NOT be counted as Odoo 20.0 compatibility evidence or presented as Odoo 20.0 addressing points.
+4. Every Tier A Odoo 20.0 data contract referenced in §8.2 is honoured; OWS §13 remains governing where a contract is not explicitly cited here (§9.2). §9.3 registers every shared-ID text difference from OWS §13/§14.
 
-This document does **not** replace OWS §12.1/§12.2 grammar definitions, §17's 117 Catalog contracts, the version-compatibility matrix, the evidence registers or the conformance-test specifications (§9.2). A claim of "100% Odoo 20.0 compatibility" therefore requires the full OWS baseline, not this projection alone.
+This document does **not** claim OWL compatibility, Odoo JavaScript runtime-substrate compatibility, or 100% equivalence with the Odoo Web Client. It also does not replace OWS §12.1/§12.2 grammar definitions, §17's 117 Catalog contracts, the version-compatibility matrix, the evidence registers or the conformance-test specifications (§9.2).
 
 ### P2. Normative language
 
-`MUST`, `MUST NOT`, `SHOULD`, and `MAY` carry their RFC 2119/8174 meaning. `WCR-*` identifiers are OWS requirements reproduced here as mandatory (45/45, obligation-equivalent). `JWC-*` identifiers fall into two sets: 52 IDs inherited from OWS §14 (8 verbatim, 44 refined or corrected, all registered in §9.3) and 23 jodoo-baseline extension IDs (§9.4). Requirement identifiers are stable and are defined once in the sections below and indexed in §8; their OWS authority mapping is indexed in §9. Any difference between a shared-ID clause and OWS §13/§14 that is not registered in §9.3 is a drift defect and MUST be resolved before release.
+`MUST`, `MUST NOT`, `SHOULD`, and `MAY` carry their RFC 2119/8174 meaning. Requirement identifiers are stable and are defined once in the sections below and indexed in §8; their OWS authority mapping is indexed in §9. The 45 `WCR-*` and 75 `JWC-*` definitions are preserved without renaming or deletion so that downstream references remain valid. Normative force is determined by the applicability tier in §9.6: Tier A and Tier C clauses bind jodoo; Tier B clauses are OWS runtime-substrate profiles that are not applicable to jodoo. Any difference between a shared-ID Tier A clause and OWS §13/§14 that is not registered in §9.3 is a drift defect and MUST be resolved before release.
 
 ### P3. Conformance and framework neutrality
 
-A conforming client MUST satisfy this document regardless of its internal framework. A non-OWL implementation MAY be used only when every addressing point, signature and identity relation of the OWS runtime substrate (§2.2, `JWC-SHELL-002`) is preserved, because shipped Odoo modules address those points by identity (OWS §8.1, §13.5 `runtime_substrate`). Visual appearance, CSS, shell chrome implementation and view rendering markup MAY differ; the surfaces listed in `JWC-SHELL-002` MUST NOT be renamed, removed or re-identified.
+jodoo is not an OWL client and does not host the Odoo JavaScript runtime substrate. A conforming jodoo client MAY use any rendering, state-management and extension mechanism of its own, provided it satisfies the Tier A Odoo XML record direct-consume contract (§10, §3–§7) and the Tier C jodoo baseline (§9.4). No OWL component identity, QWeb compiler directive whitelist, `registry.add` category, `patch` target, `env.services` object or `odoo.define`/`odoo.loader` binding is required for jodoo conformance. Visual appearance, CSS, shell chrome and view rendering markup are entirely implementation-defined. jodoo's declared non-OWL implementation profile and applicability tiers are registered in §9.6.
 
-The component architecture foundation (`JWC-CA-001…014`, derived from `OWCS-CA-001`) is framework-neutral: it defines the logical Component Model, composition, behavior, state ownership, Controller, Hook, Service, runtime/rendering boundary, error classification, security contract and field-component selection that govern how the Odoo 20 addressing points and the jodoo baseline clauses are realized. These clauses are Core Contracts of this specification, not additional Odoo 20 addressing points and not a mandate for a separate Widget runtime, a JSON component-definition format or a replacement UI framework.
+The component architecture foundation (`JWC-CA-001…014`, derived from `OWCS-CA-001`) is framework-neutral and belongs to Tier C: it defines the logical Component Model, composition, behavior, state ownership, Controller, Hook, Service, runtime/rendering boundary, error classification and security contract that govern how the jodoo baseline clauses are realized. These clauses are Core Contracts of this specification, not Odoo 20.0 addressing points and not a mandate for OWL, a separate Widget runtime or a JSON component-definition format.
 
-In addition to the Odoo compatibility contract, this document defines the client architecture baseline: responsive layout and input modality (`JWC-LAYOUT-004`), templated componentization and composition (`JWC-COMP-004…006`), and effect-driven reactivity with keyed patching (`JWC-REACT-001…004`). These clauses are framework-neutral: they bind every implementation, including a replacement shell under `JWC-SHELL-001`, and do not alter OWS addressing points or the data contracts in §3–§7. Where a clause states a jodoo baseline requirement that is not an Odoo 20.0 requirement (for example external template files, `data-slot`/`patchHtml`, responsive breakpoints, or view-family classification), that clause MUST identify it as a jodoo baseline, MUST NOT present it as an Odoo 20.0 addressing point, and MUST be listed in §9.4.
+In addition to the Odoo compatibility contract, this document defines the client architecture baseline: responsive layout and input modality (`JWC-LAYOUT-004`), templated componentization and composition (`JWC-COMP-004…006`), and effect-driven reactivity with keyed patching (`JWC-REACT-001…004`). These clauses are Tier C: they bind jodoo, do not alter the Tier A Odoo XML record contract in §3–§7, and MUST be identified as jodoo baseline rather than Odoo 20.0 addressing points (§9.4).
 
 ### P4. Identity, presentation and extension mounts
 
-A conforming client MUST preserve both Odoo extension mounts (OWS §8.2): append via `registry.add` in the canonical categories and modify via `patch` on stable, actually-rendered class identities. Removing or renaming a class that shipped modules patch breaks the modify mount and is a non-conformance. The replaceable surface is the shell: chrome, layout (including view presentation), dialog framing and theming (OWS §13.5 `shell_surface`). The runtime substrate behind it is not replaceable: OWL component contract, registry categories, patch tool, services Resource, QWeb compiler directive whitelist, ORM plugin, and the view/field classes (OWS §13.5 `runtime_substrate`).
+The identity surface that jodoo MUST preserve is the **Odoo XML record identity**: external IDs (`xmlid`), numeric record IDs, model names, action `type`, view `type`, `mode`, `inherit_id`, `view_mode` and the Odoo context/domain/expression grammars carried by those records. Adding a new menu, action, view or view-extension record in Odoo XML MUST take effect in jodoo without registering a jodoo-side JS class or component (§10 `JWC-XML-005`).
+
+OWS §8.2's JavaScript extension mounts — append via `registry.add` in canonical categories and modify via `patch` on stable, actually-rendered OWL class identities — belong to Tier B and are **not** jodoo extension mounts. jodoo's own extension mechanisms for custom client-side interactions are governed by the Tier C baseline (§9.4) and are outside the Odoo XML record compatibility surface.
 
 ### P5. Data contracts are normative
 
-The payloads of OWS §13.1–§13.4 are part of the contract, not descriptions: a client MUST read only those keys with those meanings, and a conforming backend MUST produce them. The contract names cited in this document are the traceability keys listed in §8.2; all 65 §13 contracts are explicitly cited there, and the field-level requirements in §3–§7 together with the local acceptance clauses in §8.3 are the local acceptance surface. Unknown or renamed keys are non-conformances even when an implementation appears to work internally. Contract names are defined authoritatively in OWS §13; this document cites 65 of the 65 §13 contracts, with local acceptance mapping for the 18 contracts that previously appeared only in the coverage boundary.
+The Tier A payloads of OWS §13.1–§13.4 are part of the contract, not descriptions: a client MUST read only those keys with those meanings, and a conforming backend MUST produce them. The contract names cited in this document are the traceability keys listed in §8.2; all 65 §13 contracts are explicitly cited there, and the field-level requirements in §3–§7 together with the local acceptance clauses in §8.3 are the local acceptance surface. Unknown or renamed keys in Tier A payloads are non-conformances even when an implementation appears to work internally. Contract names are defined authoritatively in OWS §13; the seven runtime-substrate contracts (`module_substrate`, `module_loader_contract`, `patch_target_identity`, `runtime_identity`, `runtime_interface`, `runtime_lifecycle`, `replaceable_runtime_middle`) remain cited for traceability but are Tier B and not jodoo obligations (§9.6).
 
 ### P6. Specification version versus implementation status
 
@@ -56,11 +57,13 @@ This projection is locked to the following baselines at revision time:
 | Source evidence | Odoo 20.0 source anchors as registered in `OWS/catalog/source-evidence-register.md` (218 DIRECT entries) and `OWS/catalog/version-probe-evidence.md` (585 version cells) |
 | jodoo alignment register | `docs/WEB-CLIENT-CONFORMANCE.md`, measured against this specification |
 
-Any update to either OWS or this document MUST re-run the §9.5 drift checks and update §9.2–§9.4 and the locked OWS commit. The §9.3 register is the authoritative record of shared-ID divergence: the 12 original conflicts are `aligned` at the locked OWS commit, and the remaining upstream lag is recorded explicitly in §9.3 rather than left implicit.
+Any update to either OWS or this document MUST re-run the §9.5 drift checks and update §9.2–§9.4, §9.6 and the locked OWS commit. The §9.3 register is the authoritative record of shared-ID divergence: the 12 original conflicts are `aligned` at the locked OWS commit, and the remaining upstream lag is recorded explicitly in §9.3 rather than left implicit. Applicability tiers (§9.6) and the Odoo XML record direct-consume contract (§10) are jodoo-scope decisions and do not change the locked OWS baseline or OWS maturity.
 
 ---
 
 ## 1. Runtime Substrate: Module System, Registry, Patch and Services
+
+> **Applicability: Tier B — OWS Odoo JavaScript runtime substrate, not applicable to jodoo (§9.6).** jodoo does not implement `odoo.define`/`odoo.loader`, canonical Odoo `registry.add` categories, `patch`, or the OWL services `Resource`. The clauses below are retained verbatim for OWS traceability and downstream identifier stability; they are not jodoo conformance obligations. jodoo's mandatory contract is the Odoo XML record direct-consume surface in §10 and §3–§7.
 
 ### 1.1 Module system
 
@@ -172,6 +175,8 @@ This subsection states the framework-neutral component architecture contract der
 
 ### 2.2 OWL component contract and runtime substrate
 
+> **Applicability: Tier B — OWL-native identity, not applicable to jodoo (§9.6).** jodoo renders from Odoo XML arch records with its own non-OWL component and rendering stack; OWL 3 exports, QWeb-to-OWL compilation, `FormRenderer`/`ButtonBox` compiled template hosts and OWL class identity are not jodoo obligations. The Odoo XML arch semantics themselves remain Tier A (§6, §10 `JWC-XML-004`).
+
 **JWC-COMP-001 — runtime substrate identity (OWS §13.5 `runtime_substrate`).** A conforming client MUST preserve the OWL 3 component-model addressing points because shipped modules import them and patch the corresponding classes: the exported `Component` symbol; component props/reactivity and lifecycle semantics (`proxy`, `signal`, `computed`, `effect`, `useEffect`, `useListener`, `useOnChange`, `useImmediateEffect`, `onWillStart`, `onMounted`, `onWillUpdateProps`, `onWillUnmount`, `onPatched`, `useProps`, `useConfig`, `useEnv`, `useSubEnv`, `useService`, `usePlugin`, `useBus`, `signal.ref()`); slots; QWeb template compilation semantics; and the identity of the Odoo view/field classes so that `patch(ImportedClass.prototype, ...)` modifies the class instance actually rendered. OWL 3 core does not export `useState`, `useRef` or `useComputed`; a compatibility layer MAY expose those legacy aliases as additional jodoo baseline hooks, but they MUST NOT replace the OWL 3 identities above. A non-OWL framework MAY realize these substrate components only if every contracted addressing point, signature and identity relation holds; the framework choice is otherwise an implementation detail.
 
 **JWC-COMP-002 — QWeb compiler and directive whitelist (OWS §13.1 `qweb_directive_set`, `compiled_template`, `arch_form_template`, `qweb_template_host`).** Templates and arch HTML MUST be compiled by a QWeb-to-component compiler that validates every `t-*` directive against the active compiler's `OWL_DIRECTIVE_WHITELIST` (or an equivalent supported-directive whitelist when the Odoo 20 base array is empty) and reports a forbidden directive (`Forbidden directive ... used in arch`) rather than silently accepting it. Odoo 20.0's `ViewCompiler.OWL_DIRECTIVE_WHITELIST` base array is empty and `FormCompiler` does not extend it; a conforming client MUST still support the Odoo 20 directive set actually used by shipped templates (`t-name`, `t-esc`, `t-out`, `t-set`, `t-value`, `t-if`, `t-else`, `t-elif`, `t-foreach`, `t-as`, `t-key`, `t-att-*`, `t-attf-*`, `t-call`, `t-component`, `t-props`, `t-set-slot`, `t-portal`, `t-model`, `t-translation`, `t-ref`, `t-on-*`) and MUST emit the forbidden-directive diagnostic for unknown `t-*` attributes. Compiled templates MUST be cached by compiler name plus the template's outer HTML. A form view arch MUST be compiled as one template keyed `FormRenderer` (`FormRenderer: archInfo.xmlDoc`), and `<div name="button_box">` compiles to a `ButtonBox` component with `t-if="!__comp__.env.inDialog"` and per-child `t-set-slot` slots (not a named sub-template); QWeb-template-host view types and `card` templates follow `JWC-ARCH-009`. Template inheritance (`t-inherit` / `t-inherit-mode`, `registerTemplateExtension` ordering, and inline `xml` templates) follows Odoo 20 `core/templates.js` and is required in addition to the jodoo baseline template-file mechanism in `JWC-COMP-004`.
@@ -185,6 +190,8 @@ This subsection states the framework-neutral component architecture contract der
 **JWC-COMP-006 — component error containment.** A render, lifecycle, effect or event-handler failure inside a component MUST be reported (at least `console.error` with the component/template identity and the error) and MUST NOT leave the workspace silently blank or corrupt sibling components. A component MUST provide an error hook or boundary (`onError` or error component) that renders a contained fallback for the failing subtree while preserving shell navigation, notifications and unaffected siblings. An error in one component MUST NOT suppress subsequent updates to healthy components.
 
 ### 2.3 Shell surface and replacement boundaries
+
+> **Applicability: `JWC-SHELL-001` is Tier C (jodoo shell baseline); `JWC-SHELL-002` and `JWC-SHELL-003` are Tier B and not applicable to jodoo (§9.6).** jodoo has no Odoo JS registry categories, `patch` targets or OWL class identities to preserve; the identity surface it must preserve is the Odoo XML record identity in §10.
 
 **JWC-SHELL-001 — shell surface definition (OWS §13.5 `shell_surface`).** The replaceable shell comprises: `chrome` (top bar, navigation menu, app switcher, systray, status and branding frame), `layout` (placement and visual arrangement of shell around view/action content, including view presentation markup), `dialog_framing` (visual frame of dialogs only), and `theming` (colors, typography, iconography). A host (including a desktop webview) MAY replace this surface. The replacement MUST NOT alter the runtime substrate, action dispatch, dialog/notification semantics, or the data contracts in §3–§7.
 
@@ -216,6 +223,8 @@ This subsection states the framework-neutral component architecture contract der
 
 ## 3. Menu System
 
+> **Applicability: Tier A — Mandatory (§9.6).** `ir.ui.menu` XML records (`<menuitem>` / `<record model="ir.ui.menu">`) and their `/web/webclient/load_menus` payload MUST be consumed directly (§10 `JWC-XML-002`). Client-side Odoo menu service identities are not required.
+
 ### 3.1 Backend menu model and payload
 
 **JWC-MENU-001 — `web_menus` payload (OWS §13.3 `menu_payload`).** `load_menus(debug)` / the `web_menus` data contract MUST produce a `web_menus` map keyed by menu id plus the synthetic key `'root'`. Every `menu_record` MUST carry `id` (`int` or `'root'`), `name`, `children` (list of child menu ids; `root.children` is the application list), `appID` (int or false; false on root), `xmlid` (external id; empty string on root), `actionID` (int or false; an application inherits the first actionable descendant's action), `actionModel` (string or false), `actionPath` (string or false), `webIcon` (`'icon,color[,backgroundColor]'` or empty), `webIconData` (data URI/base64 or the default icon path), `webIconDataMimetype`, and `backgroundImage` (root-only). The backend endpoint is `/web/webclient/load_menus` (GET, fetch, `check_identity=False`), served from `ir.ui.menu.load_web_menus(debug)`.
@@ -233,6 +242,8 @@ This subsection states the framework-neutral component architecture contract der
 ---
 
 ## 4. Action System
+
+> **Applicability: Tier A — Mandatory (§9.6).** `ir.actions.*` XML records and their `/web/action/load` descriptors MUST be consumed directly (§10 `JWC-XML-003`). `WCR-ACTION-005` / `WCR-ACTION-006` bind action resolution to Odoo JS `actions` / `action_handlers` registry categories in OWS; jodoo satisfies their dispatch semantics through its own extension mechanism without those registries.
 
 ### 4.1 Action dispatch requirements (OWS §5)
 
@@ -274,6 +285,8 @@ This subsection states the framework-neutral component architecture contract der
 
 ## 5. View System
 
+> **Applicability: Tier A — Mandatory for §5.2 data contracts (§9.6).** `ir.ui.view` XML records and their `get_views` combined arch + field metadata MUST be consumed directly (§10 `JWC-XML-004`). `WCR-VIEW-001…006` in §5.1 preserve OWL `View` / `WithSearch` / descriptor class identities in OWS and are Tier B with respect to those identities; jodoo satisfies the view-resolution and postprocessed-arch semantics with its own view stack.
+
 ### 5.1 View stack requirements (OWS §6)
 
 **WCR-VIEW-001 — prop validations.** A client `View` MUST validate at setup that `resModel` and `type` props are present, that `arch` and `fields` are supplied together, and that `searchViewArch` and `searchViewFields` are supplied together, throwing on violation.
@@ -314,6 +327,8 @@ This subsection states the framework-neutral component architecture contract der
 
 ## 6. View Arch Semantics
 
+> **Applicability: Tier A — Mandatory (§9.6).** Odoo view `arch_db` XML, `inherit_id`/`xpath` inheritance, postprocessing, translation and Odoo expression semantics MUST be honoured from the Odoo XML records (§10 `JWC-XML-004`). OWL/QWeb-to-OWL compilation details cited in `JWC-ARCH-009` are Tier B.
+
 ### 6.1 Inheritance, postprocessing and expressions
 
 **JWC-ARCH-001 — arch sources and inheritance.** An `ir.ui.view` carries `arch_db` (translated/DB arch), `arch_fs` (file-system arch), `arch_prev` (pre-postprocessed arch), `inherit_id`, `mode` (`primary`/`extension`, field default `primary` in Odoo 20), `priority`, `active`, and `postprocess`. The combined arch MUST be produced by applying active extension views through Odoo's inheritance semantics (xpath/position inheritance), resolving the requested view's own specs and its inheriting children in the same order as Odoo 20.0 `ir.ui.view` combination; a client MUST NOT rely on a private ordering that differs from Odoo. Parsing MUST disable DOCTYPE and external entity resolution.
@@ -341,6 +356,8 @@ This subsection states the framework-neutral component architecture contract der
 ---
 
 ## 7. ORM, RPC, Session and Error Contracts
+
+> **Applicability: Tier A — Mandatory for backend payloads, ORM/RPC transport, session and error semantics (§9.6).** Odoo JS `rpcBus`, `error_handlers` registry and `RPCCache` class identities cited in `WCR-ORM-001…003` and `WCR-EXT-001…002` are Tier B with respect to those identities; jodoo implements the equivalent transport and error-dispatch obligations through its own runtime.
 
 ### 7.1 ORM/RPC requirements (OWS §7)
 
@@ -380,6 +397,8 @@ This subsection states the framework-neutral component architecture contract der
 
 ### 8.1 OWS requirements
 
+All 45 `WCR-*` identifiers are retained with stable IDs. Tier applicability follows §9.6: Module/Registry/Patch/Service/Environment are Tier B (not applicable to jodoo); Action/View/ORM/Extensions are Tier A in semantic substance with their Odoo JS registry and View-class identity obligations excluded as Tier B.
+
 | Section | IDs |
 | :--- | :--- |
 | Module | `WCR-MODULE-001…007` |
@@ -394,6 +413,7 @@ This subsection states the framework-neutral component architecture contract der
 
 | Area | IDs / OWS contract |
 | :--- | :--- |
+| Odoo XML record direct consume | `JWC-XML-001…005` (§10: menu, action, view records, open XML-only extension; Tier A) |
 | Component architecture | `JWC-CA-001…014` (`ADR-CA-001…012`; `OWCS-CA-001` Component Model, composition, behavior, field binding, runtime/rendering boundary, error categories, security contract and field component selection) |
 | Runtime substrate contracts | `module_substrate`, `module_loader_contract`, `patch_target_identity`, `runtime_identity`, `runtime_interface`, `runtime_lifecycle`, `replaceable_runtime_middle` (§8.3) |
 | Assets, translations and exchange payloads | `asset_bundle_contract`, `translation_payload`, `field_translation_payload`, `currency_rate_payload`, `domain_validation_result`, `export_payload` (§8.3) |
@@ -408,7 +428,7 @@ This subsection states the framework-neutral component architecture contract der
 
 ### 8.3 Local acceptance clauses for the 18 previously uncited §13 contracts
 
-OWS §13 governs these contracts (§9.1 rank 1); the clauses below bind their jodoo-side acceptance surface without weakening any OWS obligation. A conforming client and backend MUST preserve the contract keys, meanings and failure behaviour stated here; implementation alignment for each clause is measured in `docs/WEB-CLIENT-CONFORMANCE.md`.
+OWS §13 governs these contracts (§9.1 rank 1); the clauses below bind their jodoo-side acceptance surface without weakening any OWS obligation. A conforming client and backend MUST preserve the contract keys, meanings and failure behaviour stated here for Tier A rows; implementation alignment for each clause is measured in `docs/WEB-CLIENT-CONFORMANCE.md`. The seven runtime-substrate rows (`module_substrate`, `module_loader_contract`, `patch_target_identity`, `runtime_identity`, `runtime_interface`, `runtime_lifecycle`, `replaceable_runtime_middle`) are Tier B and are not jodoo obligations (§9.6).
 
 | §13 contract | Local clause / authority | Local acceptance obligation |
 |---|---|---|
@@ -442,7 +462,7 @@ OWS §13 governs these contracts (§9.1 rank 1); the clauses below bind their jo
 | 1 | OWS BNF instance `odoo-webclient-spec.bnf` and OWS §13 `data` layer | Authoritative syntax, data shapes and semantic interpretation; governs where prose differs (OWS Preamble Authority, §13) |
 | 2 | OWS §17 (117 `OWS-CATALOG-001` contracts) | Complete contract normative body with DIRECT source anchors and version cells |
 | 3 | OWS §1–§7 (45 `WCR-*`), §14 (52 `JWC-*`), §15 (57 `CA-*`) | Upstream requirement profiles; §14 is a Phase 1–7 snapshot relative to §17 |
-| 4 | This document | jodoo implementation-side projection of ranks 1–3 plus the jodoo baseline in §9.4; all shared-ID divergences from rank 1/3 are registered in §9.3 |
+| 4 | This document | Tier A Odoo XML record direct-consume contract (§10, §3–§7), applicability tiers (§9.6), and the jodoo baseline in §9.4; Tier B rows reproduce rank 3 runtime-substrate profiles for traceability without binding jodoo; all shared-ID divergences from rank 1/3 are registered in §9.3 |
 | 5 | `docs/WEB-CLIENT-CONFORMANCE.md` | Implementation alignment, deviations and open gaps; never a source of conformance claims for this document |
 
 Where rank 4 and rank 1/3 differ, the entry in §9.3 classifies the difference. `correction` entries are justified by Odoo 20.0 source evidence and/or OWS §17 and are backfilled into OWS §14/BNF at the locked commit (§9.3 `aligned`); `upstream lag` entries identify Odoo 20.0 addressing points present in this document but not yet registered in OWS, and remain visible rather than silent until OWS backfill.
@@ -451,8 +471,8 @@ Where rank 4 and rank 1/3 differ, the entry in §9.3 classifies the difference. 
 
 | OWS surface | Coverage in this document |
 |---|---|
-| §1–§7 WCR | 45/45 IDs, obligation-equivalent (6 clauses carry additional 20.0 detail: `WCR-ACTION-003`, `WCR-ACTION-006`, `WCR-MODULE-006`, `WCR-ORM-001`, `WCR-ORM-002`, `WCR-REGISTRY-008`) |
-| §13 data contracts | 65/65 explicitly cited by contract name in §8.2; §8.3 supplies local acceptance clauses for the 18 contracts that previously appeared only in this boundary row. OWS §13 remains governing. |
+| §1–§7 WCR | 45/45 IDs retained with identical text; 27 pure Odoo JS runtime-substrate clauses (`MODULE-001…007`, `REGISTRY-001…008`, `PATCH-001…006`, `SERVICE-001…005`, `ENV-001`) are Tier B and not applicable to jodoo; the remaining 18 carry Tier A dispatch, view-resolution, ORM/RPC and error semantics with their Odoo JS registry/View-class identity obligations excluded as Tier B (§9.6) |
+| §13 data contracts | 65/65 explicitly cited by contract name in §8.2; §8.3 supplies local acceptance clauses for the 18 contracts that previously appeared only in this boundary row. 58 Tier A contracts bind jodoo; the 7 runtime-substrate contracts are Tier B. OWS §13 remains governing. |
 | §14 JWC | 52/52 IDs present; 8 verbatim, 44 refined or corrected (§9.3); the 12 original semantic conflicts are aligned at the locked OWS commit |
 | §15 CA | Summarized into 14 `JWC-CA-001…014` clauses; the 57 `CA-*` identifiers and `ADR-CA-001…012` are referenced by index only, not reproduced as individual clauses |
 | §12 grammars | §12.2 cited as authority; §12.1 OWSpec DSL grammar and the BNF machine-readable instance are not reproduced |
@@ -495,5 +515,33 @@ Additionally, jodoo-specific obligations embedded inside inherited-ID clauses (n
 ### 9.5 Maintenance and drift protocol
 
 1. When OWS §13/§14/BNF is backfilled for an `upstream lag` entry in §9.3, change that entry's class to `aligned`, update the locked OWS commit in P7, and re-run the checks below.
-2. Before release, verify against the locked OWS baseline: (a) the 45 `WCR-*` ID sets match; (b) the 52 shared `JWC-*` ID sets match; (c) every shared-ID text difference is registered in §9.3; (d) every OWS §13/§17 anchor cited in §9.2–§9.3 still resolves; (e) no §9.4 clause is presented as an Odoo 20.0 addressing point.
+2. Before release, verify against the locked OWS baseline: (a) the 45 `WCR-*` ID sets match; (b) the 52 shared `JWC-*` ID sets match; (c) every shared-ID Tier A text difference is registered in §9.3; (d) every OWS §13/§17 anchor cited in §9.2–§9.3 still resolves; (e) no §9.4 clause is presented as an Odoo 20.0 addressing point; (f) every Tier A clause preserves direct consumption of Odoo XML records for menus, actions and views, and no Tier B clause is counted as jodoo conformance evidence (§9.6).
 3. Single-clause multi-obligation entries (`JWC-ACTION-009`, `JWC-DATA-002`, `JWC-DATA-003`, `JWC-COMP-002`, `WCR-ORM-001`) are retained with stable IDs in this revision; splitting them requires a coordinated update of `docs/WEB-CLIENT-CONFORMANCE.md` and the other downstream documents citing `JWC-*`.
+
+### 9.6 Applicability tiers and jodoo non-OWL implementation profile
+
+jodoo implements the Odoo XML record direct-consume surface with its own non-OWL rendering and runtime stack (`runtime.Component` composition model) and does **not** adopt OWL 3, the Odoo JavaScript module loader, canonical Odoo `registry.add` categories, `patch`, or the OWL services `Resource` as its component or extension identity. This is an explicit scope decision, not a gap in Odoo 20.0 XML record compatibility. All requirement identifiers remain stable for downstream traceability; normative force is assigned by tier.
+
+| Tier | Definition | Clause and obligation set | jodoo disposition |
+|---|---|---|---|
+| **A — Mandatory Odoo XML record direct-consume contract** | Directly consuming unmodified Odoo 20.0 XML records for menus, actions and views and their backend-resolved payloads, with jodoo's own runtime and rendering stack | §10 `JWC-XML-001…005`; §3 `JWC-MENU-001…005`; §4 `JWC-ACTION-001…009` and the dispatch semantics of `WCR-ACTION-001…006`; §5.2 `JWC-VIEW-001…010`; §6 `JWC-ARCH-001…010`; §7 `JWC-ORM-001…004`, `JWC-DATA-001…003`, the ORM/RPC transport and error semantics of `WCR-ORM-001…004` and `WCR-EXT-001…002`, and the `/web/dataset/call_kw/<model>/<method>` URL contract; the 58 Tier A §13 data contracts in §8.2–§8.3 | **Mandatory.** Measured against Odoo 20.0 backend XML records and contract tests recorded in `docs/WEB-CLIENT-CONFORMANCE.md`. Each closed row must cite executable Java/JS contract evidence. |
+| **B — OWS Odoo JS runtime substrate (not applicable)** | Identity, signatures and extension mounts of the Odoo JavaScript runtime that OWS preserves for Odoo module compatibility, including OWL-native identity | §1 `WCR-MODULE-001…007`, `WCR-REGISTRY-001…008`, `WCR-PATCH-001…006`, `WCR-SERVICE-001…005`, `WCR-ENV-001`; §2.2 `JWC-COMP-001…003` (OWL 3 exports `proxy`/`signal`/`computed`/`effect`/`usePlugin` and hook signatures, QWeb-to-OWL compiler, `OWL_DIRECTIVE_WHITELIST` enforcement, `FormRenderer`/`ButtonBox` compiled template host, `t-set-slot`/`t-component`/`t-props`/`t-portal`/inline `xml`/`t-inherit` template inheritance); §2.3 `JWC-SHELL-002…003`; `JWC-SERVICE-001…003`; the `actions`/`action_handlers`/`views` registry and `View`/`WithSearch`/`Controller`/`Renderer`/`ArchParser` class-identity obligations embedded in `WCR-ACTION-005/006` and `WCR-VIEW-001…006`; the seven §13 runtime-substrate contracts | **Not applicable to jodoo.** Retained verbatim for OWS traceability and downstream identifier stability. Not implemented by jodoo's non-OWL runtime, not counted as jodoo conformance obligations, and not used to judge jodoo non-compliant. Shipped OWL modules that import those JS identities are not a jodoo compatibility target. |
+| **C — jodoo architecture baseline** | jodoo-specific componentization, reactivity, layout and view-family architecture | §9.4 (`JWC-CA-001…014`, `JWC-COMP-003…006`, `JWC-LAYOUT-004`, `JWC-REACT-001…004`, plus embedded baseline obligations) | **Mandatory for jodoo**, not Odoo 20.0 compatibility evidence and not Odoo 20.0 addressing points. |
+
+A clause that mixes Tier A semantics with Tier B identity obligations (for example `WCR-ACTION-005`, `WCR-VIEW-002`, `JWC-VIEW-008`, `JWC-DATA-003`) is evaluated in `docs/WEB-CLIENT-CONFORMANCE.md` by splitting its evidence notes without changing its stable identifier: Tier A semantic obligations are measured, Tier B JS identity obligations are excluded. Nothing in this section modifies the OWS authority hierarchy in §9.1 or reclassifies any OWS requirement.
+
+---
+
+## 10. Odoo XML Record Direct-Consume Contract (Tier A, Mandatory)
+
+This section states the core compatibility guarantee of jodoo: Odoo 20.0 XML records that define menus, actions and views MUST be usable directly, without an OWL runtime or an Odoo JavaScript component registry. The clauses below are Tier A (§9.6) and govern in combination with the data and semantic clauses in §3–§7.
+
+**JWC-XML-001 — Direct consumption of Odoo XML records.** A conforming jodoo client MUST consume Odoo 20.0 XML record definitions for `ir.ui.menu` (including `<menuitem>`), `ir.actions.*` and `ir.ui.view` (including `<record>` carrying `arch_db`, `inherit_id`, `mode`, `priority`, `groups` and `postprocess`) and their backend-resolved payloads directly, with no requirement for OWL component registration, QWeb-to-OWL compilation, Odoo JS `registry.add`, `patch`, or the `odoo.define` / `odoo.loader` module loader. Stable addressing keys are Odoo's `xmlid`, numeric `id`, `model`, `type`, `name` and view/action `mode`s. A menu, action or view MUST NOT require a jodoo-side declaration file or JS class in order to become usable.
+
+**JWC-XML-002 — Menu XML records.** `ir.ui.menu` XML records (including `<menuitem id="..." parent="..." name="..." action="..." sequence="..." groups="..." web_icon="..."/>` and `<record model="ir.ui.menu">`) MUST be usable directly through `/web/webclient/load_menus` and the `web_menus` payload (§3.1–§3.2). The client MUST preserve Odoo's parent/child hierarchy, sequence ordering, group and access filtering, inactive and orphan exclusion, `web_icon` resolution and first-actionable-descendant lifting to application nodes, and MUST dispatch the referenced action by its Odoo `actionID`, `xmlid` or `path` with no client-side menu registration (§4 `JWC-ACTION-004`).
+
+**JWC-XML-003 — Action XML records.** `ir.actions.act_window`, `ir.actions.act_url`, `ir.actions.client`, `ir.actions.server` and `ir.actions.report` XML records MUST be usable directly through `/web/action/load` (integer id, dotted xmlid or `path`) and `/web/action/run` (§4.2). For `ir.actions.act_window`, the client MUST honour `res_model`, `view_mode`, `view_id`, `view_ids`, `views` ordering (`JWC-ACTION-002`), `search_view_id`, `domain`, `context`, `target`, `limit`, `mobile_view_mode`, `binding_model_id`, `usage` and `embedded_action_ids`; string `domain` and `context` MUST be evaluated with Odoo expression semantics (§6.1 `JWC-ARCH-004`), and the resulting view descriptors MUST be resolved by `model` and `view_type` from Odoo `ir.ui.view` records (`JWC-XML-004`). The six built-in action types MUST dispatch without any Odoo JS `actions` or `action_handlers` registry entry.
+
+**JWC-XML-004 — View XML records and arch inheritance.** `ir.ui.view` XML records (`type`, `name`, `model`, `arch_db`, `arch_fs`, `inherit_id`, `mode`, `priority`, `active`, `groups`, `postprocess`, `key`) MUST be consumed through `get_views` (or `get_view`) as the authoritative view definition (§5.2). The client MUST consume the backend-combined postprocessed `arch` XML and `fields`/`models` metadata for every supported view type in `session.view_info` (`form`, `list`, `kanban`, `search`, `graph`, `pivot`, `calendar`, `card` and module-contributed types) and MUST NOT require OWL view classes, `ArchParser` subclasses, QWeb-to-OWL compiled templates or `registry.category('views')` entries to render them. Odoo inheritance (`xpath`/`position` with `inside`/`replace`/`before`/`after`/`attributes` and `position="move"`), `groups` filtering, translation, `postprocess` and Odoo view/domain expression semantics MUST follow §6.1–§6.2. jodoo MAY render from the combined arch XML using its own rendering stack; OWL-specific compiler and template-host details in `JWC-COMP-002`, `JWC-ARCH-009` and `JWC-VIEW-002` are Tier B (§9.6).
+
+**JWC-XML-005 — Open extension by Odoo XML records.** Adding a new `ir.ui.menu`, `ir.actions.*` or `ir.ui.view` record — including an extension view with `inherit_id` and `xpath` specifications — in Odoo XML MUST take effect in jodoo on the next load without any jodoo-side JS registration, component class, route rewrite or configuration change. Record visibility, ordering and applicability MUST derive from Odoo's own `active`, `groups`, `sequence`, `priority`, `binding_model_id` and `postprocess` attributes. Only custom client-side interactions that have no Odoo XML representation MAY require a jodoo host extension point (Tier C).
