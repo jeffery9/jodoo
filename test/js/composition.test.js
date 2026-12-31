@@ -563,11 +563,14 @@ test("Runtime registries are canonical registry adapters with one source of trut
   const runtime = h.sandbox.jodooRuntime;
   assert.equal(runtime.formatterRegistry.canonical, sdk.registry.category("formatters"));
   assert.equal(runtime.fieldComponentRegistry.canonical, sdk.registry.category("fields"));
-  assert.equal(runtime.widgetRegistry.canonical, sdk.registry.category("fields"));
+  assert.equal(runtime.widgetRegistry, runtime.fieldComponentRegistry,
+    "JWC-FIELD-001: widgetRegistry and fieldComponentRegistry must be one canonical fields alias");
+  assert.equal(runtime.widgetRegistry.canonical, sdk.registry.fields);
   assert.equal(runtime.actionRegistry.canonical, sdk.registry.category("actions"));
   assert.equal(runtime.errorHandlerRegistry.canonical, sdk.registry.category("error_handlers"));
   assert.equal(runtime.shellSurfaceRegistry.canonical, sdk.registry.category("shell_surfaces"));
-  assert.equal(runtime.cogRegistry.canonical, sdk.registry.category("cog_actions"));
+  assert.equal(runtime.cogRegistry.canonical, sdk.registry.category("cogMenu"));
+  assert.equal(sdk.registry.favoriteMenu, sdk.registry.category("favoriteMenu"));
   const before = runtime.formatterRegistry.version;
   sdk.registry.category("formatters").add("custom_fmt", () => "CUSTOM", { sequence: 5 });
   assert.equal(runtime.formatterRegistry.find("custom_fmt")(), "CUSTOM");
@@ -608,7 +611,7 @@ test("JWC-COMP-003 canonical categories and getFieldFromRegistry prefix chain", 
   assert.equal(runtime.getFieldFromRegistry("ows.char", null, "kanban", "custom").component.id,
     "base-owschar");
   assert.equal(runtime.getFieldFromRegistry("ows.char", "badtype", "kanban", "custom").component.id,
-    "base-owschar", "supportedTypes mismatch warns and skips the widget");
+    "bad-type", "JWC-FIELD-002: supportedTypes mismatch warns and returns the resolved widget");
   assert.ok(runtime.getFieldFromRegistry("unknown.type", null, "kanban", "custom").component,
     "unresolved field type falls back to the default field component");
 });
@@ -626,14 +629,81 @@ test("JWC-CA-014 canonical component selector and Odoo widget adapter share the 
     + '<field name="other_id" widget="many2one_avatar"/></form>');
   const specs = sdk.ArchCompiler.layout(ir, "form").fields;
   assert.equal(specs[0].component, "canonical.PartnerPicker");
-  assert.equal(specs[0].widget, "canonical.PartnerPicker");
+  assert.equal(specs[0].widget, "", "canonical component and Odoo widget selectors stay distinct");
+  assert.equal(specs[1].component, "");
+  assert.equal(specs[1].widget, "many2one_avatar");
   assert.equal(runtime.widgets.get(Object.assign({ type: "ows.char" }, specs[0])).id, "canonical-picker");
   assert.equal(runtime.widgets.get(Object.assign({ type: "ows.char" }, specs[1])).id, "legacy-avatar");
 
   const both = sdk.ArchCompiler.compile('<form><field name="partner_id" widget="many2one_avatar"'
     + ' component="canonical.PartnerPicker"/></form>');
-  assert.equal(sdk.ArchCompiler.layout(both, "form").fields[0].widget, "canonical.PartnerPicker",
-    "canonical component takes precedence over the legacy widget adapter");
+  const bothSpec = sdk.ArchCompiler.layout(both, "form").fields[0];
+  assert.equal(bothSpec.component, "canonical.PartnerPicker");
+  assert.equal(bothSpec.widget, "many2one_avatar");
+  assert.equal(runtime.widgets.get(Object.assign({ type: "ows.char" }, bothSpec)).id,
+    "canonical-picker", "canonical component takes precedence over the legacy widget adapter");
+});
+
+test("JWC-FIELD-002 Odoo warning text, prefix chain and undefined field diagnosis", () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sdk;
+  const runtime = h.sandbox.jodooRuntime;
+  const warnings = [];
+  const warn = console.warn;
+  console.warn = (message) => warnings.push(String(message));
+  try {
+    const fields = sdk.registry.category("fields");
+    fields.add("ows.char", { component: { id: "base-owschar" } }, { force: true });
+    fields.add("mismatch", { component: { id: "mismatch" }, supportedTypes: ["many2one"] }, { force: true });
+    assert.equal(runtime.getFieldFromRegistry("ows.char", "mismatch", "list", "custom").component.id,
+      "mismatch");
+    assert.ok(warnings.includes("The widget: mismatch don't support the type ows.char"),
+      "Odoo 20.0 supportedTypes warning text is required: " + warnings.join(" | "));
+    assert.equal(runtime.getFieldFromRegistry("ows.char", "missing", "list", "custom").component.id,
+      "base-owschar");
+    assert.ok(warnings.includes("Missing widget: missing for field of type ows.char"));
+  } finally {
+    console.warn = warn;
+  }
+
+  const form = new runtime.FormView({
+    model: "res.partner", fields: { name: { name: "name", type: "char" } },
+    arch: '<form><field name="ghost"/></form>', dataset: null, client: null
+  }, {});
+  assert.throws(() => form.fieldMeta({ name: "ghost" }),
+    /"res\.partner"\."ghost" field is undefined\./);
+});
+
+test("JWC-SURF-001 ActionContainer subscribes to ACTION_MANAGER:UPDATE and JWC-SURF-004 cogMenu honours isDisplayed", () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sdk;
+  const runtime = h.sandbox.jodooRuntime;
+  const bus = new sdk.EventBus();
+  const store = new runtime.Store({ action: null, actionName: "" });
+  new runtime.ActionContainer({ store: store }, { bus: bus });
+  bus.emit("ACTION_MANAGER:UPDATE", { action: { name: "Partners" }, title: "Partners" });
+  assert.equal(store.get("action").name, "Partners");
+  assert.equal(store.get("actionName"), "Partners");
+
+  runtime.cogRegistry.add("tierA.hidden", {
+    label: "Hidden", sequence: 90, isDisplayed: () => false
+  }, { force: true });
+  runtime.cogRegistry.add("tierA.visible", {
+    label: "Visible", sequence: 91, contextAction: true,
+    isDisplayed: (env) => !!(env && env.allowed)
+  }, { force: true });
+  try {
+    const cog = new runtime.Cog({ model: "res.partner" }, { bus: bus, allowed: false });
+    const ids = cog.items(cog.context()).map((item) => item.id);
+    assert.equal(ids.includes("tierA.hidden"), false);
+    assert.equal(ids.includes("tierA.visible"), false);
+    const allowedCog = new runtime.Cog({ model: "res.partner" }, { bus: bus, allowed: true });
+    assert.equal(allowedCog.items(allowedCog.context()).map((item) => item.id).includes("tierA.visible"),
+      true);
+  } finally {
+    runtime.cogRegistry.remove("tierA.hidden");
+    runtime.cogRegistry.remove("tierA.visible");
+  }
 });
 
 test("CommandPalette ranks registered commands and executes selection", () => {

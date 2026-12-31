@@ -352,9 +352,10 @@
     }
 
     /** JWC-SERVICE-001: resolved scoped plugin instance for this component scope. */
-    usePlugin(PluginClass) {
+    usePlugin(PluginClass, options) {
       if (!PluginClass || typeof PluginClass !== "function")
         throw new Error("usePlugin requires a Plugin class");
+      const opts = options || {};
       if (this._plugins.has(PluginClass)) return this._plugins.get(PluginClass);
       const env = this.env || {};
       const manager = env.plugins || null;
@@ -372,7 +373,7 @@
         }
       }
       const scoped = PluginClass && typeof PluginClass.scoped === "function"
-        ? PluginClass.scoped(plugin, this) : plugin;
+        ? PluginClass.scoped(plugin, opts.scope || this) : plugin;
       this._plugins.set(PluginClass, scoped);
       if (scoped !== plugin && scoped && typeof scoped.dispose === "function")
         this._effects.push(() => scoped.dispose());
@@ -994,7 +995,10 @@
     const nextEnv = Object.assign({}, base, { config: pluginConfig });
     const manager = new sdk.PluginManager(nextEnv, pluginConfig);
     nextEnv.plugins = manager;
-    manager.startPlugins(list || []);
+    const sorted = (list || []).slice().sort((a, b) =>
+      (Number(a.sequence) || 50) - (Number(b.sequence) || 50));
+    for (const Ctor of sorted) manager.startPlugin(Ctor);
+    manager.ready = Promise.resolve(manager.plugins);
     if (component) component.env = nextEnv;
     return nextEnv;
   };

@@ -30,8 +30,11 @@ import jodoo.core.res.ResDefs;
 import java.io.UnsupportedEncodingException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -324,6 +327,8 @@ public final class WebClientProtocol {
         boolean system = superuser;
         boolean admin = superuser;
         boolean isPublic = false;
+        boolean isRegularUser = hasXmlid(root, "base.group_user_regular")
+                && GroupService.hasGroup(root, uid, "base.group_user_regular");
         Map<String, Object> groups = new LinkedHashMap<>();
         if (hasUser && !superuser) {
             boolean hasGroupXmlids = hasXmlid(root, "base.group_user");
@@ -349,6 +354,8 @@ public final class WebClientProtocol {
         groups.putIfAbsent("base.group_system", system);
         groups.putIfAbsent("base.group_erp_manager", admin);
         groups.putIfAbsent("base.group_public", isPublic);
+        groups.putIfAbsent("base.group_user_regular", isRegularUser);
+        groups.putIfAbsent("base.group_allow_export", internal && !isPublic);
         if ((companyId != null || !allowedCompanies.isEmpty())
                 && root.reg.model(ResDefs.RES_COMPANY) != null) {
             Integer effective = selectedCompany != null ? selectedCompany
@@ -388,6 +395,20 @@ public final class WebClientProtocol {
         out.put("is_admin", admin);
         out.put("is_public", isPublic);
         out.put("is_internal_user", internal);
+        out.put("is_regular_user", isRegularUser);
+        out.put("registry_hash", registryHash());
+        Map<String, Object> partnerInfo = partnerInfo(root, partnerId);
+        out.put("partner_display_name", partnerInfo.get("display_name"));
+        out.put("partner_write_date", partnerInfo.get("write_date"));
+        out.put("quick_login", false);
+        out.put("device_salt", sha256Hex("jodoo:" + out.get("db") + ":" + manager.generation()));
+        out.put("support_url", "https://www.jodoo.com/support");
+        out.put("web.base.url", "http://localhost:8080");
+        out.put("test_mode", false);
+        out.put("profile_session", null);
+        out.put("profile_collectors", Map.of());
+        out.put("profile_params", Map.of());
+        out.put("translation_hash", sha256Hex("jodoo:i18n:" + language).substring(0, 16));
         out.put("active_ids_limit", DEFAULT_ACTIVE_IDS_LIMIT);
         out.put("max_file_upload_size", DEFAULT_MAX_FILE_UPLOAD_SIZE);
         out.put("home_action_id", null);
@@ -399,9 +420,48 @@ public final class WebClientProtocol {
         bundle.put("lang", language);
         bundle.put("debug", "");
         out.put("bundle_params", bundle);
-        if (internal) out.put("user_companies",
-                userCompanies(root, uid, companyId, allowedCompanies));
+        if (internal) {
+            out.put("show_effect", true);
+            out.put("user_companies",
+                    userCompanies(root, uid, companyId, allowedCompanies));
+        }
         releaseFields(out);
+        return out;
+    }
+
+    private String registryHash() {
+        List<String> names = new ArrayList<>(manager.current().models.keySet());
+        Collections.sort(names);
+        StringBuilder seed = new StringBuilder().append(manager.generation()).append(':');
+        for (String name : names) seed.append(name).append(',');
+        return sha256Hex(seed.toString()).substring(0, 16);
+    }
+
+    private static String sha256Hex(String raw) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(raw.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte b : digest) hex.append(String.format(java.util.Locale.ROOT, "%02x", b & 0xff));
+            return hex.toString();
+        } catch (NoSuchAlgorithmException missing) {
+            return Integer.toHexString(raw.hashCode());
+        }
+    }
+
+    private static Map<String, Object> partnerInfo(Env root, Integer partnerId) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (partnerId == null || root.reg.model(ResDefs.RES_PARTNER) == null) return out;
+        List<String> fields = existingFields(root, ResDefs.RES_PARTNER,
+                "display_name", "name", "write_date");
+        for (Map<String, Object> row : root.searchRead(ResDefs.RES_PARTNER,
+                List.of(List.of("id", "=", partnerId)), fields)) {
+            Object display = row.get("display_name");
+            if (display == null) display = row.get("name");
+            out.put("display_name", display);
+            out.put("write_date", row.get("write_date"));
+            break;
+        }
         return out;
     }
 
@@ -452,44 +512,58 @@ public final class WebClientProtocol {
                                                      List<Integer> allowedIds) {
         Map<String, Object> out = new LinkedHashMap<>();
         Map<String, Object> allowed = new LinkedHashMap<>();
+        Map<Integer, Map<String, Object>> all = new LinkedHashMap<>();
         Set<Integer> allowedSet = new LinkedHashSet<>(allowedIds);
         if (root.reg.model(ResDefs.RES_COMPANY) != null) {
             List<String> fields = existingFields(root, ResDefs.RES_COMPANY,
-                    "name", "currency_id");
+                    "name", "currency_id", "sequence", "child_ids", "parent_id");
             for (Map<String, Object> row : root.searchRead(ResDefs.RES_COMPANY, List.of(), fields)) {
-                Object id = row.get("id");
-                if (!(id instanceof Number n) || !allowedSet.contains(n.intValue())) continue;
-                Map<String, Object> company = new LinkedHashMap<>();
-                company.put("id", id);
-                company.put("name", row.get("name"));
-                if (row.containsKey("currency_id")) company.put("currency_id", row.get("currency_id"));
-                allowed.put(String.valueOf(id), company);
+                if (!(row.get("id") instanceof Number n)) continue;
+                int id = n.intValue();
+                Map<String, Object> company = companyDescriptor(row, true);
+                all.put(id, company);
+                if (allowedSet.contains(id)) allowed.put(String.valueOf(id), company);
+            }
+        }
+        Map<String, Object> disallowedAncestors = new LinkedHashMap<>();
+        for (Integer id : allowedSet) {
+            Set<Integer> seen = new LinkedHashSet<>();
+            Integer cursor = id;
+            while (cursor != null && seen.add(cursor)) {
+                Map<String, Object> row = all.get(cursor);
+                if (row == null) break;
+                Object parent = row.get("parent_id");
+                cursor = parent instanceof Number n ? n.intValue()
+                        : (parent instanceof List<?> list && !list.isEmpty()
+                            && list.get(0) instanceof Number pn ? pn.intValue() : null);
+                if (cursor != null && !allowedSet.contains(cursor) && all.containsKey(cursor))
+                    disallowedAncestors.put(String.valueOf(cursor),
+                            companyDescriptor(all.get(cursor), false));
             }
         }
         out.put("current_company", currentCompanyId);
         out.put("allowed_company_ids", currentCompanyId == null ? List.of() : List.of(currentCompanyId));
         out.put("allowed_companies", allowed);
+        out.put("disallowed_ancestor_companies", disallowedAncestors);
         out.put("companies", allowed);
         return out;
     }
 
-    /** JWC-VIEW-001: open set built from the ir.ui.view type selection and installed views. */
+    private static Map<String, Object> companyDescriptor(Map<String, Object> row, boolean withCurrency) {
+        Map<String, Object> company = new LinkedHashMap<>();
+        company.put("id", row.get("id"));
+        company.put("name", row.get("name"));
+        company.put("sequence", row.get("sequence") != null ? row.get("sequence") : 10);
+        company.put("child_ids", row.get("child_ids") != null ? row.get("child_ids") : List.of());
+        company.put("parent_id", row.get("parent_id"));
+        if (withCurrency && row.containsKey("currency_id"))
+            company.put("currency_id", row.get("currency_id"));
+        return company;
+    }
+
+    /** JWC-VIEW-001: authoritative open view-type domain from ir.ui.view. */
     private Map<String, Object> viewInfo(Env root) {
-        Map<String, Object> info = new LinkedHashMap<>();
-        Model viewModel = root.reg.model(IrDefs.IR_UI_VIEW);
-        List<String> declared = viewModel != null && viewModel.fields.get("type") != null
-                ? viewModel.fields.get("type").selection : IrDefs.VIEW_TYPES;
-        for (String type : declared)
-            if (!"qweb".equals(type) && !"card".equals(type))
-                info.put(type, Map.of("multi_record", !"form".equals(type)));
-        if (viewModel != null)
-            for (Map<String, Object> row : root.searchRead(IrDefs.IR_UI_VIEW,
-                    List.of(), List.of("type"))) {
-                String type = String.valueOf(row.get("type"));
-                if (!"qweb".equals(type) && !"card".equals(type))
-                    info.putIfAbsent(type, Map.of("multi_record", !"form".equals(type)));
-            }
-        return info;
+        return ViewService.viewInfo(root);
     }
 
     // ---------- profile ----------

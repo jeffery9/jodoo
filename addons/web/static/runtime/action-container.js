@@ -16,6 +16,13 @@
       this.inlineForm = false;
       this.formResId = null;
       this.token = 0;
+      // JWC-SURF-001: subscribe to canonical action-manager update notifications.
+      this.on("ACTION_MANAGER:UPDATE", (payload) => {
+        if (payload && Object.prototype.hasOwnProperty.call(payload, "action")) {
+          this.setAction(payload.action, payload.title);
+          this.render();
+        }
+      });
     }
 
     /** Resolves the live [data-slot] hosts after each template patch. */

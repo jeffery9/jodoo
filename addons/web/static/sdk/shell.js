@@ -471,21 +471,31 @@
   class ServicesResource {
     constructor() { this.items = new Map(); }
 
-    add(PluginClass) {
+    add(PluginClass, options) {
       if (typeof PluginClass !== "function")
         throw new Error("services.add requires a Plugin subclass");
+      const opts = options || {};
       const id = PluginClass.id || PluginClass.name;
       checkName(id, "plugin id");
-      this.items.set(id, PluginClass);
-      return { __resourceItem: true, id: id, pluginClass: PluginClass };
+      const descriptor = {
+        __resourceItem: true, id: id, pluginClass: PluginClass,
+        sequence: Number.isFinite(opts.sequence) ? opts.sequence
+          : (Number(PluginClass.sequence) || 50),
+        scope: opts.scope || null
+      };
+      this.items.set(id, descriptor);
+      return descriptor;
     }
 
     has(id) { return this.items.has(id); }
-    get(id) { return this.items.get(id) || null; }
+    get(id) {
+      const entry = this.items.get(id);
+      return entry ? entry.pluginClass : null;
+    }
+    descriptor(id) { return this.items.get(id) || null; }
 
     plugins() {
-      return Array.from(this.items.values()).sort((a, b) =>
-        (Number(a.sequence) || 50) - (Number(b.sequence) || 50));
+      return Array.from(this.items.values()).sort((a, b) => a.sequence - b.sequence);
     }
   }
 
@@ -540,17 +550,30 @@
       return plugin;
     }
 
+    /** Instantiates plugins by ascending sequence and settles onWillStart per batch. */
     startPlugins(list) {
-      const sorted = (list || []).slice().sort((a, b) =>
-        (Number(a.sequence) || 50) - (Number(b.sequence) || 50));
-      const pending = [];
-      for (const Ctor of sorted) {
-        const value = this.startPlugin(Ctor);
-        if (isThenable(value)) pending.push(value);
+      const normalized = (list || []).map((entry) => {
+        if (entry && entry.__resourceItem)
+          return { Ctor: entry.pluginClass, sequence: entry.sequence };
+        return { Ctor: entry, sequence: Number(entry && entry.sequence) || 50 };
+      }).sort((a, b) => a.sequence - b.sequence);
+      const batches = [];
+      for (const item of normalized) {
+        if (!batches.length || batches[batches.length - 1].sequence !== item.sequence)
+          batches.push({ sequence: item.sequence, items: [] });
+        batches[batches.length - 1].items.push(item);
       }
-      this.ready = pending.length
-        ? Promise.all(pending).then(() => this.plugins)
-        : Promise.resolve(this.plugins);
+      for (const batch of batches)
+        for (const item of batch.items) this.startPlugin(item.Ctor);
+      let chain = Promise.resolve();
+      for (const batch of batches) {
+        chain = chain.then(() => Promise.all(batch.items.map((item) => {
+          const plugin = this.getPlugin(item.Ctor);
+          return plugin && typeof plugin.onWillStart === "function"
+            ? plugin.onWillStart() : undefined;
+        })));
+      }
+      this.ready = chain.then(() => this.plugins);
       return this.ready;
     }
   }

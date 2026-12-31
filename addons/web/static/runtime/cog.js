@@ -3,8 +3,8 @@
   const runtime = window.jodooRuntime = window.jodooRuntime || {};
   const escapeHtml = runtime.escapeHtml;
 
-  /** Ordered registry of cog menu items; addons contribute through sequence. */
-  runtime.cogRegistry = new runtime.RuntimeRegistry("cog action", "cog_actions");
+  /** Ordered canonical cogMenu registry; addons contribute through sequence. */
+  runtime.cogRegistry = new runtime.RuntimeRegistry("cogMenu", "cogMenu");
 
   /** Odoo archive/unarchive semantics: each action applies only when the selection's active states agree. */
   function selectionActive(ctx, expected) {
@@ -140,6 +140,8 @@
       }
       for (const [id, spec] of runtime.cogRegistry.getEntries()) {
         if (!spec || typeof spec !== "object") continue;
+        if (typeof spec.isDisplayed === "function"
+            && !spec.isDisplayed(ctx.env || ctx)) continue;
         const group = spec.group || (Array.isArray(spec.groups) ? spec.groups[0] : null) || "actions";
         const multi = spec.multi !== false;
         out.push({

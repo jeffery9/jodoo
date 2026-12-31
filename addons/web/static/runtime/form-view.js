@@ -162,19 +162,23 @@
     }
 
     fieldMeta(spec) {
-      const meta = this.fields[spec.name] || {};
-      const selector = spec && (spec.component || spec.widget);
-      return selector ? Object.assign({}, meta, { widget: selector }) : meta;
+      const name = spec && spec.name;
+      if (!name || !Object.prototype.hasOwnProperty.call(this.fields || {}, name))
+        throw new Error('"' + this.model + '"."' + name + '" field is undefined.');
+      const meta = this.fields[name] || {};
+      const component = spec && spec.component;
+      const widget = spec && spec.widget;
+      return (component || widget)
+        ? Object.assign({}, meta, { component: component || "", widget: widget || "" }) : meta;
     }
 
     /** Field metadata with arch selector overrides, used by the two-way binder. */
     binderFields() {
       const fields = Object.assign(Object.create(null), this.fields || {});
       for (const spec of (this.layout && this.layout.fields) || []) {
-        const selector = spec && (spec.component || spec.widget);
-        if (!selector) continue;
+        if (!spec || !(spec.component || spec.widget)) continue;
         fields[spec.name] = Object.assign({}, fields[spec.name] || {},
-          { widget: selector });
+          { component: spec.component || "", widget: spec.widget || "" });
       }
       return fields;
     }

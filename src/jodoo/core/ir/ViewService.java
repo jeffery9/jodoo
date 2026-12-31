@@ -1,6 +1,7 @@
 package jodoo.core.ir;
 
 import jodoo.core.expr.Values;
+import jodoo.core.meta.Model;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.XmlIds;
 
@@ -27,12 +28,16 @@ import org.xml.sax.InputSource;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Function;
 
 /**
  * Odoo ir.ui.view semantics: default view selection, arch validation and
@@ -41,6 +46,75 @@ import java.util.Set;
  */
 public final class ViewService {
     private ViewService() {}
+
+    /** Odoo 20 ir.ui.view._get_view_info() default set; installed modules may extend it. */
+    public static final List<String> DEFAULT_VIEW_INFO_TYPES = List.of(
+            "list", "form", "graph", "pivot", "kanban", "calendar", "search");
+
+    private static final CopyOnWriteArrayList<Function<Env, Collection<String>>> VIEW_INFO_PROVIDERS =
+            new CopyOnWriteArrayList<>();
+
+    /** Register an installed-module _get_view_info() provider. */
+    public static boolean registerViewInfoProvider(Function<Env, Collection<String>> provider) {
+        if (provider == null) return false;
+        VIEW_INFO_PROVIDERS.addIfAbsent(provider);
+        return true;
+    }
+
+    public static void unregisterViewInfoProvider(Function<Env, Collection<String>> provider) {
+        if (provider != null) VIEW_INFO_PROVIDERS.remove(provider);
+    }
+
+    /** JWC-VIEW-001: open set returned by ir.ui.view._get_view_info(). */
+    public static List<String> getViewInfoTypes(Env env) {
+        Set<String> types = new LinkedHashSet<>(DEFAULT_VIEW_INFO_TYPES);
+        for (Function<Env, Collection<String>> provider : VIEW_INFO_PROVIDERS) {
+            Collection<String> contributed = provider.apply(env);
+            if (contributed == null) continue;
+            for (String type : contributed)
+                if (type != null && !type.isBlank()) types.add(type);
+        }
+        return List.copyOf(types);
+    }
+
+    /** JWC-VIEW-001: session.view_info domain built from the type selection and _get_view_info(). */
+    public static Map<String, Object> viewInfo(Env env) {
+        Set<String> allowed = new LinkedHashSet<>(getViewInfoTypes(env));
+        Set<String> declared = new LinkedHashSet<>();
+        Model viewModel = env.reg.model(IrDefs.IR_UI_VIEW);
+        if (viewModel != null && viewModel.fields.get("type") != null)
+            declared.addAll(viewModel.fields.get("type").selection);
+        for (Map<String, Object> row : env.searchRead(IrDefs.IR_UI_VIEW, List.of(), List.of("type"))) {
+            Object value = row.get("type");
+            if (value != null) declared.add(str(value));
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (String type : declared) {
+            if ("qweb".equals(type) || !allowed.contains(type)) continue;
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("display_name", displayName(type));
+            entry.put("icon", "oi-view-" + ("tree".equals(type) ? "list" : type));
+            entry.put("multi_record", !"form".equals(type));
+            out.put(type, entry);
+        }
+        return out;
+    }
+
+    private static String displayName(String type) {
+        return switch (type) {
+            case "tree" -> "List";
+            case "list" -> "List";
+            case "form" -> "Form";
+            case "graph" -> "Graph";
+            case "pivot" -> "Pivot";
+            case "kanban" -> "Kanban";
+            case "calendar" -> "Calendar";
+            case "search" -> "Search";
+            case "card" -> "Card";
+            default -> type.substring(0, 1).toUpperCase(java.util.Locale.ROOT)
+                    + type.substring(1);
+        };
+    }
 
     /** Lowest-priority active primary view for (model, type), or 0 when none exists. */
     public static int defaultView(Env env, String model, String viewType) {

@@ -59,7 +59,21 @@
       this.isAdmin = false;
       this.isPublic = false;
       this.isInternalUser = false;
+      this.isRegularUser = false;
       this.partnerId = null;
+      this.partnerDisplayName = null;
+      this.partnerWriteDate = null;
+      this.registryHash = null;
+      this.quickLogin = false;
+      this.deviceSalt = null;
+      this.supportUrl = null;
+      this.webBaseUrl = null;
+      this.testMode = false;
+      this.profileSession = null;
+      this.profileCollectors = {};
+      this.profileParams = {};
+      this.translationHash = null;
+      this.showEffect = false;
       this.activeIdsLimit = 20000;
       this.maxFileUploadSize = null;
       this.homeActionId = null;
@@ -108,6 +122,7 @@
     _seedGroups(groups) {
       const seeded = new Map();
       if (this.isInternalUser) seeded.set("base.group_user", true);
+      if (this.isRegularUser) seeded.set("base.group_user_regular", true);
       if (this.isSystem) seeded.set("base.group_system", true);
       if (this.isAdmin) seeded.set("base.group_erp_manager", true);
       if (this.isPublic) seeded.set("base.group_public", true);
@@ -139,7 +154,25 @@
       if (info.is_admin !== undefined) this.isAdmin = info.is_admin === true;
       if (info.is_public !== undefined) this.isPublic = info.is_public === true;
       if (info.is_internal_user !== undefined) this.isInternalUser = info.is_internal_user === true;
+      if (info.is_regular_user !== undefined) this.isRegularUser = info.is_regular_user === true;
       if (info.partner_id !== undefined) this.partnerId = info.partner_id;
+      if (info.partner_display_name !== undefined) this.partnerDisplayName = info.partner_display_name;
+      if (info.partner_write_date !== undefined) this.partnerWriteDate = info.partner_write_date;
+      if (info.registry_hash !== undefined) this.registryHash = info.registry_hash;
+      if (info.quick_login !== undefined) this.quickLogin = info.quick_login === true;
+      if (info.device_salt !== undefined) this.deviceSalt = info.device_salt;
+      if (info.support_url !== undefined) this.supportUrl = info.support_url;
+      if (info["web.base.url"] !== undefined) this.webBaseUrl = info["web.base.url"];
+      if (info.test_mode !== undefined) this.testMode = info.test_mode === true;
+      if (info.profile_session !== undefined) this.profileSession = info.profile_session;
+      if (info.profile_collectors !== undefined)
+        this.profileCollectors = info.profile_collectors && typeof info.profile_collectors === "object"
+          ? info.profile_collectors : {};
+      if (info.profile_params !== undefined)
+        this.profileParams = info.profile_params && typeof info.profile_params === "object"
+          ? info.profile_params : {};
+      if (info.translation_hash !== undefined) this.translationHash = info.translation_hash;
+      if (info.show_effect !== undefined) this.showEffect = info.show_effect === true;
       if (info.active_ids_limit !== undefined)
         this.activeIdsLimit = Number(info.active_ids_limit) || 20000;
       if (info.max_file_upload_size !== undefined)
@@ -176,27 +209,22 @@
       return this;
     }
 
-    /** JWC-ORM-004: synchronous for pre-seeded groups, otherwise cached call_kw res.users.has_group. */
+    /** JWC-ORM-004: disk-cached call_kw res.users.has_group with callback, seeded from session flags. */
     hasGroup(group) {
       const name = String(group || "");
-      if (!name) return false;
+      if (!name || !this.uid) return false;
       if (this._seededGroups.has(name)) return !!this._seededGroups.get(name);
       if (this._groupCache.has(name)) return this._groupCache.get(name);
-      const cached = this._readStorage("jodoo_has_group:" + name);
-      if (cached && typeof cached === "object" && Number(cached.uid) === Number(this.uid)) {
-        const value = !!cached.value;
-        this._groupCache.set(name, value);
-        return value;
-      }
       if (!this.client || typeof this.client.callKw !== "function") return false;
       let pending;
       try {
         pending = Promise.resolve(this.client.callKw("res.users", "has_group",
-          [this.uid, name], { context: this.context() }))
+          [this.uid, name], { context: this.context() }, {
+            cache: { type: "disk", callback: (value) => { this._groupCache.set(name, !!value); } }
+          }))
           .then((value) => {
             const ok = !!value;
             this._groupCache.set(name, ok);
-            this._writeStorage("jodoo_has_group:" + name, { uid: this.uid, value: ok });
             return ok;
           })
           .catch(() => false);
@@ -205,18 +233,11 @@
       return pending;
     }
 
-    /** JWC-ORM-004: cached call_kw model.has_access keyed by [model, operation, ids]. */
+    /** JWC-ORM-004: in-memory only call_kw model.has_access keyed by [model, operation, ids]. */
     hasAccess(model, ids, operation) {
       const list = Array.isArray(ids) ? ids.slice() : (ids === undefined || ids === null ? [] : [ids]);
       const key = JSON.stringify([String(model || ""), String(operation || "read"), list]);
       if (this._accessCache.has(key)) return this._accessCache.get(key);
-      const stored = this._readStorage("jodoo_has_access");
-      const map = stored && typeof stored === "object" && !Array.isArray(stored) ? stored : {};
-      if (Object.prototype.hasOwnProperty.call(map, key)) {
-        const value = !!map[key];
-        this._accessCache.set(key, value);
-        return value;
-      }
       if (!this.client || typeof this.client.callKw !== "function") return Promise.resolve(false);
       let pending;
       try {
@@ -225,10 +246,6 @@
           .then((value) => {
             const ok = !!value;
             this._accessCache.set(key, ok);
-            const latest = this._readStorage("jodoo_has_access");
-            const latestMap = latest && typeof latest === "object" && !Array.isArray(latest) ? latest : {};
-            latestMap[key] = ok;
-            this._writeStorage("jodoo_has_access", latestMap);
             return ok;
           })
           .catch(() => false);

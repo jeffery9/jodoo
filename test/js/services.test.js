@@ -403,3 +403,43 @@ test("JWC-SERVICE-003 dialog rootRef resolves signal or function targets", () =>
   assert.equal(target.querySelector(".root-dialog") !== null, true);
   dialog.closeTop();
 });
+
+test("JWC-SERVICE-001 plugin startup batches equal sequences and settles onWillStart", async () => {
+  const h = createHarness({ deferApp: true });
+  try {
+    const sdk = h.sdk;
+    const order = [];
+  class Second {
+    static get sequence() { return 20; }
+    setup() { order.push("second:setup"); }
+    onWillStart() { order.push("second:willStart"); }
+  }
+  class FirstA {
+    static get sequence() { return 10; }
+    setup() { order.push("firstA:setup"); }
+    onWillStart() { return Promise.resolve().then(() => order.push("firstA:willStart")); }
+  }
+  class FirstB {
+    static get sequence() { return 10; }
+    setup() { order.push("firstB:setup"); }
+    onWillStart() { order.push("firstB:willStart"); }
+  }
+  const manager = new sdk.PluginManager({}, {});
+  await manager.startPlugins([Second, FirstA, FirstB]);
+  assert.ok(order.indexOf("firstA:setup") < order.indexOf("second:setup"));
+  assert.ok(order.indexOf("firstB:setup") < order.indexOf("second:setup"));
+  assert.ok(order.indexOf("firstA:willStart") < order.indexOf("second:willStart"),
+    "batch onWillStart must settle before the next sequence batch's onWillStart");
+  assert.ok(order.indexOf("firstB:willStart") < order.indexOf("second:willStart"),
+    "all plugins in the batch must settle before the next sequence batch");
+
+  const resource = new sdk.ServicesResource();
+  const descriptor = resource.add(Second, { sequence: 5, scope: "component" });
+  assert.equal(descriptor.sequence, 5);
+  assert.equal(descriptor.scope, "component");
+    assert.equal(resource.get(Second.id || Second.name), Second);
+    assert.equal(resource.plugins()[0], descriptor);
+  } finally {
+    await h.finishTimers();
+  }
+});

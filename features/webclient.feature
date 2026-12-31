@@ -695,8 +695,13 @@ Feature: Web application module and complete webclient protocol
   Scenario: Session info and version info endpoints expose the client data contract
     Given a full res-enabled runtime with the installed web application
     When I request GET /web/session/get_session_info and GET /web/webclient/version_info
-    Then the session payload carries capability flags, groups, view_info, companies, currencies and version fields
+    Then the session payload carries capability flags, is_regular_user, registry_hash, partner/profile fields, groups, view_info entries with display_name/icon/multi_record, companies with disallowed_ancestor_companies, currencies and version fields
     And the version payload carries server_version, server_version_info and server_serie
+
+  Scenario: view_info follows the open ir.ui.view _get_view_info hook
+    Given a full res-enabled runtime with the installed web application and a module hook adding card
+    When I request session_info and call ir.ui.view _get_view_info and get_view_info
+    Then view_info includes card with display_name, icon and multi_record and excludes qweb
 
   Scenario: Dataset call_kw path routes expose ORM web_* methods, capability queries and onchange
     Given a full res-enabled runtime with the installed web application
@@ -723,7 +728,7 @@ Feature: Web application module and complete webclient protocol
     Given act_window actions with view bindings and view_id, a form view and a model button
     When I load actions and call button methods
     Then descriptors carry full act_window fields and ordered views without executable flags, server action runs return cleaned descriptors or false, and call_button returns cleaned action descriptors or false
-    And load_views with toolbar and load_filters options exposes models, toolbar and irFilters, field metadata carries the full attribute family, and view_info excludes card and qweb
+    And load_views with toolbar and load_filters options exposes models, toolbar and irFilters, field metadata carries the full attribute family, and view_info entries expose display_name, icon and multi_record while excluding qweb
 
   Scenario: The client SDK implements menu loading, view descriptor normalization and call_button contracts
     Given the webclient source tree and the unified verification script

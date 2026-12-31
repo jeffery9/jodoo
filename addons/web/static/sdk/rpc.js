@@ -243,6 +243,12 @@
       || (cache ? cache.update : "once");
     let settled = false;
     let finish;
+    const cacheCallback = clean.cache && typeof clean.cache === "object"
+      ? clean.cache.callback : null;
+    const notifyCacheCallback = (value) => {
+      if (typeof cacheCallback !== "function") return;
+      try { cacheCallback(value); } catch (e) { /* cache callback is observational */ }
+    };
     const promise = new Promise((resolve, reject) => {
       finish = (error, result) => {
         if (settled) return;
@@ -252,6 +258,7 @@
           reject(error);
         } else {
           if (cache) Promise.resolve(cache.set(cacheKey, result)).catch(() => {});
+          notifyCacheCallback(result);
           emitResponse(data, clean, { result: result });
           resolve(result);
         }
@@ -364,7 +371,7 @@
 
     static list(value) { return Array.isArray(value) ? value.join(",") : value; }
 
-    async request(path, params, method) {
+    async request(path, params, method, settings) {
       const verb = String(method || "GET").toUpperCase();
       const clean = path.startsWith("/") ? path : "/" + path;
       let url = this.endpoint + clean, options;
@@ -378,6 +385,11 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(Object.assign({}, params || {}, { uid: this.uid }))
         };
+      }
+      if (settings && Object.keys(settings).length) {
+        const payload = verb === "GET" ? (params || {})
+          : Object.assign({}, params || {}, { uid: this.uid });
+        return rpc(url, payload, settings);
       }
       const data = { url: url, params: params || {} };
       emitRequest(data, {});
@@ -440,12 +452,12 @@
         domain: domain || [], aggregates: RPCClient.list(aggregates || []), uid: this.uid
       });
     }
-    callKw(model, method, args, kwargs) {
+    callKw(model, method, args, kwargs, settings) {
       const m = encodeURIComponent(String(model || ""));
       const name = encodeURIComponent(String(method || ""));
       return this.request("/web/dataset/call_kw/" + m + "/" + name, {
         model: model, method: method, args: args || [], kwargs: kwargs || {}, uid: this.uid
-      }, "POST");
+      }, "POST", settings);
     }
     callButton(model, method, args, kwargs) {
       const m = encodeURIComponent(String(model || ""));

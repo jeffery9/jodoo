@@ -29,6 +29,7 @@ import jodoo.core.ir.IrDefs;
 import jodoo.core.ir.MenuService;
 import jodoo.core.ir.PdfPageFormat;
 import jodoo.core.ir.PdfRenderer;
+import jodoo.core.ir.ViewService;
 import jodoo.core.ir.WkHtmlToPdfRenderer;
 import jodoo.core.integration.Neutralization;
 import jodoo.core.meta.MetaAdmin;
@@ -2963,35 +2964,65 @@ public class WebClientBddTest {
         isTrue(boot.get("qweb").equals(qweb), "bootstrap must advertise the same qweb route");
     }
 
-    @Test("Given a full res-enabled runtime with the installed web application; when I request GET /web/session/get_session_info and GET /web/webclient/version_info; then the session payload carries capability flags, groups, view_info, companies, currencies and version fields and the version payload carries server_version, server_version_info and server_serie")
+    @Test("Given a full res-enabled runtime with the installed web application; when I request GET /web/session/get_session_info and GET /web/webclient/version_info; then the session payload carries the JWC-DATA-001 capability flags, registry hash, partner/version/profile fields, view_info entries, companies, currencies and version fields and the version payload carries server_version, server_version_info and server_serie")
     @SuppressWarnings("unchecked")
     public void sessionInfoDataContract() throws Exception {
         WebApp.Response info = get("/web/session/get_session_info", "uid=1");
         eq(info.status(), 200);
         Map<String, Object> out = json(info);
         for (String key : List.of("uid", "is_system", "is_admin", "is_public", "is_internal_user",
-                "user_context", "db", "server_version", "server_version_info", "server_serie",
-                "name", "username", "partner_id", "avatar", "active_ids_limit", "max_file_upload_size",
-                "home_action_id", "view_info", "groups", "currencies", "user_settings",
-                "bundle_params", "user_companies"))
+                "is_regular_user", "registry_hash", "user_context", "db", "server_version",
+                "server_version_info", "server_serie", "name", "username", "partner_id",
+                "partner_display_name", "partner_write_date", "quick_login", "device_salt",
+                "support_url", "web.base.url", "active_ids_limit", "max_file_upload_size",
+                "home_action_id", "test_mode", "profile_session", "profile_collectors",
+                "profile_params", "translation_hash", "show_effect", "view_info", "groups",
+                "currencies", "user_settings", "bundle_params", "user_companies"))
             isTrue(out.containsKey(key), "missing session_info key: " + key);
         eq(out.get("is_system"), true);
         eq(out.get("is_admin"), true);
         eq(out.get("is_internal_user"), true);
-        eq(out.get("is_public"), false);
+        eq(out.get("is_regular_user"), false);
+        eq(out.get("show_effect"), true);
+        eq(out.get("test_mode"), false);
+        eq(out.get("quick_login"), false);
+        isTrue(out.get("registry_hash") instanceof String
+                && !((String) out.get("registry_hash")).isBlank(),
+                "registry_hash must be a stable non-empty string");
+        isTrue(out.get("support_url") instanceof String
+                && ((String) out.get("support_url")).startsWith("https://"),
+                "support_url must be an https URL");
+        isTrue(out.get("translation_hash") instanceof String, "translation_hash must be present");
         eq(((Number) out.get("active_ids_limit")).intValue(), 20000);
         Map<String, Object> groups = (Map<String, Object>) out.get("groups");
         eq(groups.get("base.group_user"), true);
         eq(groups.get("base.group_system"), true);
+        eq(groups.get("base.group_allow_export"), true);
+        isTrue(groups.containsKey("base.group_user_regular"),
+                "session_info.groups must carry base.group_user_regular");
         Map<String, Object> ctx = (Map<String, Object>) out.get("user_context");
         isTrue(ctx.get("lang") != null && ctx.get("uid") != null,
                 "user_context must carry lang and uid");
         Map<String, Object> viewInfo = (Map<String, Object>) out.get("view_info");
         isTrue(viewInfo.get("list") != null && viewInfo.get("form") != null,
                 "view_info must advertise installed view types");
+        eq(((Map<String, Object>) viewInfo.get("form")).get("display_name"), "Form");
+        eq(((Map<String, Object>) viewInfo.get("form")).get("icon"), "oi-view-form");
+        eq(((Map<String, Object>) viewInfo.get("form")).get("multi_record"), false);
+        eq(((Map<String, Object>) viewInfo.get("list")).get("multi_record"), true);
+        isTrue(!viewInfo.containsKey("qweb"), "qweb must be excluded from view_info");
         Map<String, Object> companies = (Map<String, Object>) out.get("user_companies");
         isTrue(companies != null && companies.containsKey("current_company"),
                 "internal users must receive user_companies");
+        isTrue(companies.containsKey("allowed_companies")
+                && companies.containsKey("disallowed_ancestor_companies"),
+                "user_companies must carry allowed_companies and disallowed_ancestor_companies");
+        Map<String, Object> allowed = (Map<String, Object>) companies.get("allowed_companies");
+        for (Object value : allowed.values()) {
+            Map<String, Object> entry = (Map<String, Object>) value;
+            for (String field : List.of("id", "name", "sequence", "child_ids", "parent_id", "currency_id"))
+                isTrue(entry.containsKey(field), "allowed_companies entry missing " + field);
+        }
         Map<String, Object> version = json(get("/web/webclient/version_info", null));
         eq(version.get("server_version"), out.get("server_version"));
         eq(version.get("server_serie"), "0.0");
@@ -3219,9 +3250,12 @@ public class WebClientBddTest {
             isTrue(orm.contains(token), "missing ORM contract capability: " + token);
         isTrue(!orm.contains("\"name_get\""), "the client must not depend on name_get");
         String session = Files.readString(Path.of("addons/web/static/sdk/session.js"));
-        for (String token : List.of("getSessionInfo", "is_internal_user", "odooInfo",
-                "hasGroup", "hasAccess", "jodoo_has_group", "jodoo_has_access", "pollVersion"))
+        for (String token : List.of("getSessionInfo", "is_internal_user", "is_regular_user",
+                "base.group_user_regular", "registry_hash", "odooInfo", "hasGroup", "hasAccess",
+                "type: \"disk\"", "callback", "pollVersion"))
             isTrue(session.contains(token), "missing session contract capability: " + token);
+        isTrue(!session.contains("jodoo_has_group") && !session.contains("jodoo_has_access"),
+                "access queries must not use legacy localStorage persistence");
         String onchange = Files.readString(Path.of("addons/web/static/sdk/onchange.js"));
         for (String token : List.of("onchange_batch", "mergeWarnings", "callKw("))
             isTrue(onchange.contains(token), "missing onchange contract capability: " + token);
@@ -3367,7 +3401,7 @@ public class WebClientBddTest {
                 Json.stringify(Map.of("args", List.of(List.of(1)), "uid", 1))).status(), 400);
     }
 
-    @Test("Given partner views and field metadata; when I request load_views with toolbar and load_filters options and a filtered context; then descriptors expose models, toolbar and irFilters, field metadata carries the full attribute family, and view_info excludes card and qweb")
+    @Test("Given partner views and field metadata; when I request load_views with toolbar and load_filters options and a filtered context; then descriptors expose models, toolbar and irFilters, field metadata carries the full attribute family, and view_info exposes display_name/icon/multi_record entries while excluding qweb")
     @SuppressWarnings("unchecked")
     public void viewDescriptorsToolbarFieldMetadataAndContext() throws Exception {
         installWeb();
@@ -3433,10 +3467,56 @@ public class WebClientBddTest {
 
         Map<String, Object> session = json(get("/web/session/get_session_info", "uid=1"));
         Map<String, Object> viewInfo = (Map<String, Object>) session.get("view_info");
-        isTrue(!viewInfo.containsKey("card") && !viewInfo.containsKey("qweb"),
-                "view_info must exclude card and qweb");
+        isTrue(!viewInfo.containsKey("qweb"), "view_info must exclude qweb");
+        for (String type : List.of("list", "form", "graph", "pivot", "kanban", "calendar", "search")) {
+            Map<String, Object> entry = (Map<String, Object>) viewInfo.get(type);
+            notNull("view_info missing " + type, entry);
+            isTrue(entry.get("display_name") instanceof String
+                    && !((String) entry.get("display_name")).isBlank(),
+                    "view_info entry needs display_name: " + type);
+            isTrue(entry.get("icon") instanceof String && !((String) entry.get("icon")).isBlank(),
+                    "view_info entry needs icon: " + type);
+            isTrue(entry.get("multi_record") instanceof Boolean,
+                    "view_info entry needs multi_record: " + type);
+        }
         eq(((Map<String, Object>) viewInfo.get("form")).get("multi_record"), false);
         eq(((Map<String, Object>) viewInfo.get("list")).get("multi_record"), true);
+    }
+
+    @Test("Given an installed module extending ir.ui.view._get_view_info with card; when I request session_info and call _get_view_info/get_view_info; then view_info is an open set driven by the hook and still excludes qweb")
+    @SuppressWarnings("unchecked")
+    public void viewInfoOpenSetFollowsGetViewInfoHook() throws Exception {
+        installWeb();
+        java.util.function.Function<jodoo.core.orm.Env, java.util.Collection<String>> provider =
+                env -> List.of("card");
+        try {
+            isTrue(ViewService.registerViewInfoProvider(provider),
+                    "view info provider must register");
+            Map<String, Object> out = json(get("/web/session/get_session_info", "uid=1"));
+            Map<String, Object> info = (Map<String, Object>) out.get("view_info");
+            Map<String, Object> card = (Map<String, Object>) info.get("card");
+            notNull(card);
+            eq(card.get("display_name"), "Card");
+            eq(card.get("icon"), "oi-view-card");
+            eq(card.get("multi_record"), true);
+            isTrue(!info.containsKey("qweb"), "qweb must remain excluded");
+
+            List<?> types = (List<?>) json(post("/web/dataset/call_kw/ir.ui.view/_get_view_info",
+                    Json.stringify(Map.of("args", List.of(), "kwargs", Map.of(), "uid", 1))))
+                    .get("result");
+            isTrue(types.contains("card") && types.contains("list"),
+                    "_get_view_info must return default plus contributed types");
+            Map<String, Object> methodInfo = (Map<String, Object>)
+                    json(post("/web/dataset/call_kw/ir.ui.view/get_view_info",
+                            Json.stringify(Map.of("args", List.of(), "kwargs", Map.of(), "uid", 1))))
+                            .get("result");
+            eq(((Map<String, Object>) methodInfo.get("card")).get("display_name"), "Card");
+        } finally {
+            ViewService.unregisterViewInfoProvider(provider);
+        }
+        Map<String, Object> restored = (Map<String, Object>)
+                json(get("/web/session/get_session_info", "uid=1")).get("view_info");
+        isTrue(!restored.containsKey("card"), "unregistering the provider must remove card");
     }
 
 
@@ -3606,21 +3686,33 @@ public class WebClientBddTest {
         for (String token : List.of("action_handlers: Registry.category(\"action_handlers\")",
                 "form_compilers: Registry.category(\"form_compilers\")",
                 "view_widgets: Registry.category(\"view_widgets\")",
+                "cogMenu: Registry.category(\"cogMenu\")",
+                "favoriteMenu: Registry.category(\"favoriteMenu\")",
                 "fields: Registry.category(\"fields\")"))
             isTrue(registry.contains(token), "missing canonical category: " + token);
         isTrue(!registry.contains("field_components") && !registry.contains("renderers")
                 && !registry.contains("actionHandlers"),
                 "canonical registry must not expose legacy categories");
         String fields = Files.readString(Path.of("addons/web/static/runtime/fields.js"));
-        for (String token : List.of("function getFieldFromRegistry(fieldType, widget, viewType, jsClass)",
-                "[jsClass, viewType, \"\"]", "Missing widget:",
+        for (String token : List.of("function getFieldFromRegistry(fieldType, widget, viewType, jsClass, component)",
+                ".filter((p) => typeof p === \"string\" && p)", "Missing widget:",
+                "\"The widget: \" + selector + \" don't support the type \" + type",
                 "supportedTypes", "{ component: FieldChar }"))
             isTrue(fields.contains(token), "missing getFieldFromRegistry contract: " + token);
         String runtimeRegistry = Files.readString(Path.of("addons/web/static/runtime/registry.js"));
         isTrue(runtimeRegistry.contains("new RuntimeRegistry(\"fieldComponent\", \"fields\")"),
                 "field components must share the canonical fields category");
+        isTrue(runtimeRegistry.contains("runtime.widgetRegistry = runtime.fieldComponentRegistry"),
+                "JWC-FIELD-001: widgetRegistry and fieldComponentRegistry must be one alias");
         isTrue(runtimeRegistry.contains("new RuntimeRegistry(\"formCompiler\", \"form_compilers\")"),
                 "form compilers must use the canonical form_compilers category");
+        String cog = Files.readString(Path.of("addons/web/static/runtime/cog.js"));
+        isTrue(cog.contains("new runtime.RuntimeRegistry(\"cogMenu\", \"cogMenu\")")
+                && cog.contains("spec.isDisplayed"),
+                "JWC-SURF-004: cog menu must use canonical cogMenu and isDisplayed");
+        String container = Files.readString(Path.of("addons/web/static/runtime/action-container.js"));
+        isTrue(container.contains("this.on(\"ACTION_MANAGER:UPDATE\""),
+                "JWC-SURF-001: action container must subscribe to ACTION_MANAGER:UPDATE");
         String suite = Files.readString(Path.of("test/js/composition.test.js"));
         isTrue(suite.contains("JWC-COMP-003 canonical categories and getFieldFromRegistry prefix chain"),
                 "executable suite must lock canonical category resolution");
@@ -3696,13 +3788,13 @@ public class WebClientBddTest {
     @Test("Given the webclient source tree and the unified verification script; when I inspect the arch compiler, form field binding and field resolution; then canonical component takes precedence over the widget compatibility adapter and both selector spellings resolve through getFieldFromRegistry on the canonical fields registry")
     public void clientCanonicalFieldComponentSelector() throws Exception {
         String arch = Files.readString(Path.of("addons/web/static/sdk/arch.js"));
-        isTrue(arch.contains("const selector = a.component || a.widget || \"\""),
-                "arch field spec must honour the canonical component selector");
+        for (String token : List.of("widget: a.widget || \"\"", "component: a.component || \"\""))
+            isTrue(arch.contains(token), "arch field spec must keep canonical component and widget selectors distinct: " + token);
         String form = Files.readString(Path.of("addons/web/static/runtime/form-view.js"));
-        for (String token : List.of("spec.component || spec.widget", "spec.component || spec.widget || \"\""))
-            isTrue(form.contains(token), "form field binding must honour the canonical component selector");
+        for (String token : List.of("\" field is undefined.", "spec.component || spec.widget"))
+            isTrue(form.contains(token), "form field binding must honour canonical selectors and undefined-field diagnosis: " + token);
         String widgets = Files.readString(Path.of("addons/web/static/runtime/widgets.js"));
-        isTrue(widgets.contains("fieldsApi.getFieldFromRegistry(type, selector, viewType, jsClass)"),
+        isTrue(widgets.contains("fieldsApi.getFieldFromRegistry(type,"),
                 "field widget resolution must go through getFieldFromRegistry");
         String suite = Files.readString(Path.of("test/js/composition.test.js"));
         isTrue(suite.contains("JWC-CA-014 canonical component selector and Odoo widget adapter share the fields registry"),

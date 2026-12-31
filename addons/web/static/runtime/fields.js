@@ -43,29 +43,30 @@
   }
   /**
    * Odoo 20 field widget resolution over the unified `fields` category.
-   * Prefix chain: [jsClass, viewType, '']; explicit widget keys precede field-type
-   * keys, `supportedTypes` mismatches warn, and the final fallback is DefaultField.
+   * Prefix chain: [jsClass, viewType, '']; explicit selectors (`component`
+   * takes precedence over `widget`) precede field-type keys; a `supportedTypes`
+   * mismatch warns and returns the resolved widget; missing selectors warn and
+   * fall through to the field-type entry, then to the default display component.
    */
-  function getFieldFromRegistry(fieldType, widget, viewType, jsClass) {
+  function getFieldFromRegistry(fieldType, widget, viewType, jsClass, component) {
     const registry = runtime.widgetRegistry || runtime.fieldComponentRegistry;
     const type = typeof fieldType === "string" && fieldType ? fieldType : "char";
-    const prefixes = [jsClass, viewType, ""].map((p) =>
-      typeof p === "string" && p ? p + "." : "");
+    const prefixes = [jsClass, viewType]
+      .filter((p) => typeof p === "string" && p)
+      .map((p) => p + ".").concat([""]);
     const find = registry && typeof registry.find === "function"
       ? (key) => registry.find(key) : () => null;
-    const requestedWidget = typeof widget === "string" && widget ? widget : null;
-    if (requestedWidget) {
-      let warned = false;
+    const selector = typeof component === "string" && component ? component
+      : (typeof widget === "string" && widget ? widget : null);
+    if (selector) {
       for (const prefix of prefixes) {
-        const entry = find(prefix + requestedWidget);
+        const entry = find(prefix + selector);
         if (!entry) continue;
-        if (entry.supportedTypes && !entry.supportedTypes.includes(type)) {
-          warnField("Unsupported widget " + requestedWidget + " for field of type " + type);
-          continue;
-        }
+        if (entry.supportedTypes && !entry.supportedTypes.includes(type))
+          warnField("The widget: " + selector + " don't support the type " + type);
         return fieldDescriptor(entry);
       }
-      warnField("Missing widget: " + requestedWidget + " for field of type " + type);
+      warnField("Missing widget: " + selector + " for field of type " + type);
     }
     for (const prefix of prefixes) {
       const entry = find(prefix + type);

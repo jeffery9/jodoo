@@ -27,12 +27,12 @@
    */
   function get(meta) {
     const type = meta && meta.type ? String(meta.type) : "char";
-    const selector = meta && (meta.component || meta.widget)
-      ? String(meta.component || meta.widget) : null;
     const viewType = meta && (meta.viewType || meta.view)
       ? String(meta.viewType || meta.view) : "";
     const jsClass = meta && meta.jsClass ? String(meta.jsClass) : "";
-    const resolved = fieldsApi.getFieldFromRegistry(type, selector, viewType, jsClass);
+    const resolved = fieldsApi.getFieldFromRegistry(type,
+      meta && meta.widget ? String(meta.widget) : null,
+      viewType, jsClass, meta && meta.component ? String(meta.component) : null);
     if (resolved && resolved.component) return resolved.component;
     const base = fieldsApi.get(type);
     if (base) return base;

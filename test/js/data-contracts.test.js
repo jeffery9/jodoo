@@ -88,6 +88,11 @@ test("WCR-ORM-001/002 rpc(url, params, settings) enforces settings, cache, abort
   await sdk.rpc(cachedUrl, cachedParams, { cache: { type: "ram" } });
   await sdk.rpc(cachedUrl, cachedParams, { cache: { type: "ram" } });
   assert.equal(fetchCount, 2, "a cached request must not hit fetch again");
+  const callbackValues = [];
+  await sdk.rpc(cachedUrl, cachedParams, {
+    cache: { type: "disk", callback: (value) => callbackValues.push(value) }
+  });
+  assert.equal(callbackValues.length, 1, "cache callback must receive the cached result");
   await sdk.rpc(cachedUrl, cachedParams, { cache: { type: "ram", update: "always" } });
   assert.equal(fetchCount, 3, "update=always must refresh the cache");
   sdk.router.cache = 0;
@@ -268,27 +273,40 @@ test("JWC-ORM-003 onchange uses the model onchange call surface and merges warni
   assert.ok(merged.message.includes("first") && merged.message.includes("second"));
 });
 
-test("JWC-DATA-001/002/004 SessionManager loads full session_info, derives odoo.info and caches capability queries", async () => {
+test("JWC-DATA-001/002 JWC-ORM-004 SessionManager loads full session_info, derives odoo.info and caches capability queries", async () => {
   const sdk = loadSdk();
   const calls = [];
   const client = {
     uid: 2,
     async getSessionInfo() {
       return {
-        uid: 2, is_system: false, is_admin: true, is_public: false, is_internal_user: true,
-        user_context: { lang: "en_US", tz: "UTC" }, db: "jodoo",
+        uid: 2, is_system: false, is_admin: false, is_public: false,
+        is_internal_user: true, is_regular_user: true,
+        registry_hash: "abc123", user_context: { lang: "en_US", tz: "UTC" }, db: "jodoo",
         server_version: "19.0", server_version_info: [19, 0, 0, "final", 0, "e"],
         server_serie: "19.0", name: "Ada", username: "ada", partner_id: 5,
+        partner_display_name: "Ada Lovelace", partner_write_date: "2026-01-01 00:00:00",
+        quick_login: false, device_salt: "salt", support_url: "https://www.jodoo.com/support",
+        "web.base.url": "http://localhost:8080", test_mode: false,
+        profile_session: null, profile_collectors: {}, profile_params: {},
+        translation_hash: "tr1", show_effect: true,
         active_ids_limit: 20000, max_file_upload_size: 134217728, home_action_id: 9,
-        view_info: { list: { multi_record: true } },
-        groups: { "base.group_user": true },
+        view_info: {
+          list: { display_name: "List", icon: "oi-view-list", multi_record: true },
+          form: { display_name: "Form", icon: "oi-view-form", multi_record: false }
+        },
+        groups: { "base.group_user": true, "base.group_allow_export": true },
         currencies: { 1: { symbol: "$" } }, user_settings: {},
         bundle_params: { lang: "en_US", debug: "" },
-        user_companies: { current_company: 1, allowed_companies: { 1: { name: "Acme" } } }
+        user_companies: {
+          current_company: 1,
+          allowed_companies: { 1: { id: 1, name: "Acme", sequence: 10, child_ids: [], parent_id: false } },
+          disallowed_ancestor_companies: { 9: { id: 9, name: "Group", sequence: 10, child_ids: [1], parent_id: false } }
+        }
       };
     },
-    async callKw(model, method, args, kwargs) {
-      calls.push({ model, method, args, kwargs });
+    async callKw(model, method, args, kwargs, settings) {
+      calls.push({ model, method, args, kwargs, settings });
       if (model === "res.users" && method === "has_group") return true;
       if (method === "has_access") return false;
       return true;
@@ -299,25 +317,45 @@ test("JWC-DATA-001/002/004 SessionManager loads full session_info, derives odoo.
   const session = new sdk.SessionManager(client, bus, { storage: global.localStorage });
   await session.load();
   assert.equal(session.uid, 2);
-  assert.equal(session.isAdmin, true);
+  assert.equal(session.isAdmin, false);
   assert.equal(session.isSystem, false);
   assert.equal(session.isPublic, false);
   assert.equal(session.isInternalUser, true);
+  assert.equal(session.isRegularUser, true);
+  assert.equal(session.registryHash, "abc123");
+  assert.equal(session.partnerDisplayName, "Ada Lovelace");
+  assert.equal(session.partnerWriteDate, "2026-01-01 00:00:00");
+  assert.equal(session.deviceSalt, "salt");
+  assert.equal(session.supportUrl, "https://www.jodoo.com/support");
+  assert.equal(session.webBaseUrl, "http://localhost:8080");
+  assert.equal(session.translationHash, "tr1");
+  assert.equal(session.showEffect, true);
   assert.equal(session.username, "ada");
   assert.equal(session.partnerId, 5);
+  assert.equal(session.viewInfo.list.display_name, "List");
+  assert.equal(session.viewInfo.list.icon, "oi-view-list");
+  assert.equal(session.viewInfo.form.multi_record, false);
   assert.equal(session.activeIdsLimit, 20000);
   assert.equal(session.maxFileUploadSize, 134217728);
   assert.equal(session.homeActionId, 9);
   assert.deepEqual(session.bundleParams, { lang: "en_US", debug: "" });
-  assert.deepEqual(session.userCompanies, { current_company: 1, allowed_companies: { 1: { name: "Acme" } } });
+  assert.deepEqual(session.userCompanies.disallowed_ancestor_companies, {
+    9: { id: 9, name: "Group", sequence: 10, child_ids: [1], parent_id: false }
+  });
   assert.equal(session.odooInfo.db, "jodoo");
   assert.equal(session.odooInfo.server_version, "19.0");
   assert.equal(session.odooInfo.isEnterprise, true);
   assert.deepEqual(session.odooInfo.server_version_info, [19, 0, 0, "final", 0, "e"]);
   assert.equal(sdk.versionInfo.isEnterprise([19, 0, 0, "final", 0]), false);
+  assert.equal(sdk.versionInfo.documentationUrl("user", {
+    server_version_info: [19, 0, 0, "final", 0, "e"]
+  }, "en_US"), "https://www.odoo.com/documentation/19.0/en/user");
+  assert.equal(sdk.versionInfo.documentationUrl("user", {
+    server_version_info: [20, 0, "~1", "alpha", 1]
+  }, "fr_FR"), "https://www.odoo.com/documentation/master/fr/user");
 
-  assert.equal(session.hasGroup("base.group_erp_manager"), true,
-    "admin flag must pre-seed base.group_erp_manager");
+  assert.equal(session.hasGroup("base.group_user_regular"), true,
+    "is_regular_user must pre-seed base.group_user_regular");
   assert.equal(session.hasGroup("base.group_user"), true,
     "internal flag and session_info.groups must pre-seed base.group_user");
   assert.equal(calls.length, 0);
@@ -327,6 +365,8 @@ test("JWC-DATA-001/002/004 SessionManager loads full session_info, derives odoo.
   assert.equal(calls[0].method, "has_group");
   assert.deepEqual(calls[0].args, [2, "sale.group_sale_manager"]);
   assert.equal(calls[0].kwargs.context.uid, 2);
+  assert.equal(calls[0].settings.cache.type, "disk");
+  assert.equal(typeof calls[0].settings.cache.callback, "function");
   await session.hasGroup("sale.group_sale_manager");
   assert.equal(calls.length, 1, "group capability results must be cached");
 
@@ -335,8 +375,9 @@ test("JWC-DATA-001/002/004 SessionManager loads full session_info, derives odoo.
   assert.equal(calls[1].model, "res.partner");
   assert.equal(calls[1].method, "has_access");
   assert.deepEqual(calls[1].args, [[1, 2], "write"]);
+  assert.equal(calls[1].settings, undefined, "has_access must not be disk-cached");
   await session.hasAccess("res.partner", [1, 2], "write");
-  assert.equal(calls.length, 2, "access capability results must be cached");
+  assert.equal(calls.length, 2, "access capability results must be cached in memory");
 
   let restarted = 0;
   bus.on("session:server-restarted", () => restarted++);

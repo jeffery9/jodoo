@@ -24,7 +24,11 @@
     error_handler: () => runtime.errorHandlerRegistry,
     errorHandler: () => runtime.errorHandlerRegistry,
     formatter: () => runtime.formatterRegistry,
-    formatters: () => runtime.formatterRegistry
+    formatters: () => runtime.formatterRegistry,
+    cog_menu: () => runtime.cogRegistry,
+    cogMenu: () => runtime.cogRegistry,
+    favorite_menu: () => sdk.registry.category("favoriteMenu"),
+    favoriteMenu: () => sdk.registry.category("favoriteMenu")
   };
 
   function dispatchRegister(kind, name, value, options) {

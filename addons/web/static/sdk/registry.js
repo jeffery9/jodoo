@@ -122,6 +122,8 @@
     services: Registry.category("services"),
     view_widgets: Registry.category("view_widgets"),
     formatters: Registry.category("formatters"),
-    form_compilers: Registry.category("form_compilers")
+    form_compilers: Registry.category("form_compilers"),
+    cogMenu: Registry.category("cogMenu"),
+    favoriteMenu: Registry.category("favoriteMenu")
   };
 })();
