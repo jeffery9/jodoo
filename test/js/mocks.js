@@ -91,7 +91,7 @@ function mockBackend(overrides) {
     "/web/dataset/call_kw": (entry) => {
       const body = entry.body || {};
       if (body.method === "onchange") {
-        const fieldName = body.args && Array.isArray(body.args[1]) ? body.args[1][0] : "";
+        const fieldName = body.args && Array.isArray(body.args[2]) ? body.args[2][0] : "";
         return { result: {
           value: fieldName === "name" ? { state: "done" } : {},
           warning: fieldName === "name" ? { title: "Changed", message: "State updated" } : null

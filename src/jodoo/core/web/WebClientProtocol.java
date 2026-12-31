@@ -1160,6 +1160,19 @@ public final class WebClientProtocol {
         Set<String> visible = visibleFields(env, model);
         boolean toolbar = flag(q, "toolbar");
         boolean loadFilters = flag(q, "load_filters");
+        boolean mobile = flag(q, "mobile");
+        boolean debug = flag(q, "debug");
+        Integer actionId = intOption(q, "action_id");
+        Integer embeddedActionId = intOption(q, "embedded_action_id");
+        Integer embeddedParentResId = intOption(q, "embedded_parent_res_id");
+        Map<String, Object> options = new LinkedHashMap<>();
+        options.put("toolbar", toolbar);
+        options.put("load_filters", loadFilters);
+        options.put("mobile", mobile);
+        options.put("debug", debug);
+        if (actionId != null) options.put("action_id", actionId);
+        if (embeddedActionId != null) options.put("embedded_action_id", embeddedActionId);
+        if (embeddedParentResId != null) options.put("embedded_parent_res_id", embeddedParentResId);
         Map<String, Object> views = new LinkedHashMap<>();
         Map<String, Object> models = new LinkedHashMap<>();
         models.put(model, Map.of("fields",
@@ -1181,7 +1194,8 @@ public final class WebClientProtocol {
             collectRelatedModels(env, model, visible, viewModels, models);
             desc.put("models", viewModels);
             if ("search".equals(type) && loadFilters) {
-                List<Map<String, Object>> ir = irFilters(env, model);
+                List<Map<String, Object>> ir = irFilters(env, model, actionId, embeddedActionId,
+                        embeddedParentResId);
                 desc.put("irFilters", ir);
                 desc.put("filters", ir);
             }
@@ -1192,6 +1206,7 @@ public final class WebClientProtocol {
         out.put("views", views);
         out.put("models", models);
         if (toolbar) out.put("toolbar", toolbar(env, model, views.keySet()));
+        out.put("options", options);
         out.put("fields", fields);
         out.put("generation", env.reg.generation);
         out.put("filters", defaultFilters(fields));
@@ -1219,6 +1234,15 @@ public final class WebClientProtocol {
         }
     }
 
+    private static Integer intOption(Map<String, String> q, String key) {
+        String raw = q.get(key);
+        if (raw == null || raw.isBlank()) return null;
+        try { return Integer.valueOf(raw.trim()); }
+        catch (NumberFormatException bad) {
+            throw new IllegalArgumentException("invalid " + key + ": " + raw);
+        }
+    }
+
     private static boolean flag(Map<String, String> q, String key) {
         String raw = q.get(key);
         if (raw == null) return false;
@@ -1241,7 +1265,8 @@ public final class WebClientProtocol {
     }
 
     /** JWC-VIEW-008: scoped ir.filters records for the search view when load_filters is set. */
-    private List<Map<String, Object>> irFilters(Env env, String model) {
+    private List<Map<String, Object>> irFilters(Env env, String model, Integer actionId,
+                                                Integer embeddedActionId, Integer embeddedParentResId) {
         if (env.reg.model("ir.filters") == null) return List.of();
         List<String> wanted = existingFields(env, "ir.filters", "name", "is_default", "domain",
                 "context", "sort", "user_ids", "action_id", "embedded_action_id",
@@ -1250,9 +1275,19 @@ public final class WebClientProtocol {
         for (Map<String, Object> row : env.searchRead("ir.filters", List.of(), wanted)) {
             if (row.get("model_id") != null && !model.equals(String.valueOf(row.get("model_id"))))
                 continue;
+            if (!matchesScope(row.get("action_id"), actionId)
+                    || !matchesScope(row.get("embedded_action_id"), embeddedActionId)
+                    || !matchesScope(row.get("embedded_parent_res_id"), embeddedParentResId))
+                continue;
             out.add(row);
         }
         return out;
+    }
+
+    private static boolean matchesScope(Object raw, Integer expected) {
+        if (expected == null || raw == null) return true;
+        try { return Integer.valueOf(String.valueOf(raw).trim()).equals(expected); }
+        catch (NumberFormatException ignored) { return false; }
     }
 
     private WebApp.Response readGroup(String query) throws Exception {

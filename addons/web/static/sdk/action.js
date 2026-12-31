@@ -12,7 +12,8 @@
     "ir.actions.report"
   ]);
   const BUILTIN_SET = new Set(BUILTIN_ACTION_TYPES);
-  const CTX_KEY_REGEX = /^(default_|search_default_|show_|.*_view_ref$|group_by$|active_ids?$|orderedBy$)/;
+  /** Odoo 20 JWC-ACTION-007 CTX_KEY_REGEX. */
+  const CTX_KEY_REGEX = /^(?:(?:default_|search_default_|show_).+|.+_view_ref|group_by|active_id|active_ids|orderedBy)$/;
   const EMBEDDED_CONTEXT_KEYS = [
     "current_embedded_action_id", "parent_action_embedded_actions",
     "parent_action_id", "from_embedded_action"

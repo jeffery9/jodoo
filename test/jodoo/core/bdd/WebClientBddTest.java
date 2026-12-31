@@ -895,8 +895,10 @@ public class WebClientBddTest {
         String sdk = Files.readString(Path.of("addons/web/static/sdk/onchange.js"));
         String runtime = Files.readString(Path.of("test/js/app-runtime.test.js"));
         String suite = Files.readString(Path.of("test/js/onchange.test.js"));
-        for (String token : List.of("callKw(", "onchange_batch", "setSilent", "warning", "stale"))
+        for (String token : List.of("callKw(", "resId ? [resId] : []", "setSilent", "warning", "stale"))
             isTrue(sdk.contains(token), "missing onchange SDK capability: " + token);
+        isTrue(!sdk.contains("onchange_batch") && !sdk.contains("mergeWarnings"),
+                "Odoo 20 onchange must not call onchange_batch or concatenate warnings");
         String app = WebBackend.js();
         String form = Files.readString(Path.of("addons/web/static/runtime/form-view.js"));
         isTrue(app.contains("onchangeManager"), "missing shell onchange integration");
@@ -3262,11 +3264,14 @@ public class WebClientBddTest {
         isTrue(!session.contains("jodoo_has_group") && !session.contains("jodoo_has_access"),
                 "access queries must not use legacy localStorage persistence");
         String onchange = Files.readString(Path.of("addons/web/static/sdk/onchange.js"));
-        for (String token : List.of("onchange_batch", "mergeWarnings", "callKw("))
+        for (String token : List.of("resId ? [resId] : []", "dispatchWarning", "ConnectionLostError", "callKw("))
             isTrue(onchange.contains(token), "missing onchange contract capability: " + token);
+        isTrue(!onchange.contains("onchange_batch") && !onchange.contains("mergeWarnings"),
+                "onchange must follow the Odoo 20 four-argument contract without warning concatenation");
         String shell = Files.readString(Path.of("addons/web/static/sdk/shell.js"));
-        for (String token : List.of("ErrorDispatcher", "error_notifications", "error_dialogs",
-                "defaultHandler", "rpcErrorHandler", "requestEntityTooLarge", "swallowAllVisitor"))
+        for (String token : List.of("ErrorDispatcher", "ErrorServicePlugin", "error_notifications", "error_dialogs",
+                "defaultHandler", "rpcErrorHandler", "requestEntityTooLargeHandler", "swallowAllVisitorErrors",
+                "odooExceptionTitleMap", "RPCErrorDialog", "SessionExpiredDialog", "Error504Dialog"))
             isTrue(shell.contains(token), "missing error dispatch capability: " + token);
         String suite = Files.readString(Path.of("test/js/data-contracts.test.js"));
         for (String token : List.of("RPCError", "web_save", "session_info",
@@ -3420,6 +3425,33 @@ public class WebClientBddTest {
                         + "&load_filters=1&context=" + context);
         eq("status " + r.body(), r.status(), 200);
         Map<String, Object> out = json(r);
+        Map<String, Object> viewOptions = (Map<String, Object>) out.get("options");
+        notNull(viewOptions);
+        eq(viewOptions.get("toolbar"), true);
+        eq(viewOptions.get("load_filters"), true);
+        eq(viewOptions.get("mobile"), false);
+        eq(viewOptions.get("debug"), false);
+        isTrue(!viewOptions.containsKey("action_id"),
+                "action_id must be omitted when not requested");
+
+        WebApp.Response optViews = get("/web/dataset/load_views",
+                "model=" + ResDefs.RES_PARTNER + "&views=search&uid=1&toolbar=1&load_filters=1"
+                        + "&mobile=1&debug=1&action_id=17&embedded_action_id=23"
+                        + "&embedded_parent_res_id=42&context=" + context);
+        eq("status " + optViews.body(), optViews.status(), 200);
+        Map<String, Object> opt = (Map<String, Object>) json(optViews).get("options");
+        notNull(opt);
+        eq(opt.get("toolbar"), true);
+        eq(opt.get("load_filters"), true);
+        eq(opt.get("mobile"), true);
+        eq(opt.get("debug"), true);
+        eq(((Number) opt.get("action_id")).intValue(), 17);
+        eq(((Number) opt.get("embedded_action_id")).intValue(), 23);
+        eq(((Number) opt.get("embedded_parent_res_id")).intValue(), 42);
+        eq(get("/web/dataset/load_views",
+                "model=" + ResDefs.RES_PARTNER + "&views=list&uid=1&action_id=not-a-number")
+                .status(), 400);
+
         Map<String, Object> views = (Map<String, Object>) out.get("views");
         for (String type : List.of("list", "form", "search")) {
             Map<String, Object> desc = (Map<String, Object>) views.get(type);

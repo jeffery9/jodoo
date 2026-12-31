@@ -830,3 +830,17 @@ Feature: Web application module and complete webclient protocol
     Given an installed web application
     When I request the built-in default app icon and a root menu without icon data
     Then the default icon is served as a PNG and used for root menus and addon rows
+
+  Scenario: Onchange, error dispatch and action context keys follow the Odoo 20 client contracts
+    Given the webclient source tree and the unified verification script
+    When I inspect the onchange manager, error dispatcher and action context forwarding
+    Then onchange uses the canonical four-argument model call with field context and dispatches dialog and notification warnings without concatenation
+    And ConnectionLostError requeues while other errors undo applied changes
+    And error dispatch uses Odoo 20 handler names and sequences, full dotted dialog keys and the global error service plugin
+    And action context forwarding applies the exact Odoo 20 CTX_KEY_REGEX and strips embedded-action keys
+
+  Scenario: load_views honours the Odoo 20 get_views options and scope
+    Given partner views and field metadata
+    When I request load_views with toolbar, load_filters, action_id, embedded_action_id, embedded_parent_res_id, mobile and debug options
+    Then the response options echo the requested flags and scoped identifiers
+    And invalid integer options are rejected and only context.lang and *_view_ref keys reach the view loader

@@ -170,7 +170,7 @@ test("form edits trigger onchange and update dependent controls without recursio
   const calls = h.calls.filter((c) => c.route.startsWith("/web/dataset/call_kw/")
     && c.body.method === "onchange");
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].body.args[1][0], "name");
+  assert.equal(calls[0].body.args[2][0], "name");
   assert.equal(h.byId("content").querySelector('[name="state"]').value, "done");
   assert.match(h.html("notifications"), /State updated/);
 });
@@ -565,7 +565,7 @@ test("computed fields are read-only and react to onchange", async () => {
   const baseCallKw = backend["/web/dataset/call_kw"];
   backend["/web/dataset/call_kw"] = (entry) => {
     if (entry.body.method === "onchange") return {
-      result: { value: { summary: entry.body.args[0].name + " (computed)" }, warning: null }, generation: 3
+      result: { value: { summary: entry.body.args[1].name + " (computed)" }, warning: null }, generation: 3
     };
     return baseCallKw(entry);
   };

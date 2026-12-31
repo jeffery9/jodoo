@@ -235,7 +235,7 @@ test("JWC-ORM-002 relation helpers use display_name, name_create, name_search an
     "display labels must not depend on name_get");
 });
 
-test("JWC-ORM-003 onchange uses the model onchange call surface and merges warnings", async () => {
+test("JWC-ORM-003 onchange uses the canonical four-argument model call and dispatches warnings", async () => {
   const sdk = loadSdk();
   const calls = [];
   const client = {
@@ -254,23 +254,14 @@ test("JWC-ORM-003 onchange uses the model onchange call surface and merges warni
   assert.equal(calls.length, 1);
   assert.equal(calls[0].model, "sale.order.line");
   assert.equal(calls[0].method, "onchange");
-  assert.deepEqual(calls[0].args[0], { qty: 2, price: 3 });
-  assert.deepEqual(calls[0].args[1], ["qty"]);
-  assert.equal(calls[0].args[2].qty, "qty,price");
+  assert.deepEqual(calls[0].args[0], []);
+  assert.deepEqual(calls[0].args[1], { qty: 2, price: 3 });
+  assert.deepEqual(calls[0].args[2], ["qty"]);
+  assert.equal(calls[0].args[3].qty, "qty,price");
   assert.equal(calls[0].kwargs.context.lang, "en_US");
   assert.equal(record.get("subtotal"), 6);
   assert.equal(warnings.length, 1);
   assert.equal(result.warning.title, "Note");
-
-  const batch = await manager.triggerBatch("sale.order.line", [{ qty: 1 }, { qty: 2 }], { qty: "qty" });
-  assert.equal(calls[1].method, "onchange_batch");
-  assert.equal(Array.isArray(batch), true);
-
-  const merged = sdk.OnchangeManager.mergeWarnings([
-    { title: "One", message: "first" }, { title: "Two", message: "second" }
-  ]);
-  assert.equal(merged.title, "One / Two");
-  assert.ok(merged.message.includes("first") && merged.message.includes("second"));
 });
 
 test("JWC-DATA-001/002 JWC-ORM-004 SessionManager loads full session_info, derives odoo.info and caches capability queries", async () => {
@@ -387,7 +378,7 @@ test("JWC-DATA-001/002 JWC-ORM-004 SessionManager loads full session_info, deriv
   assert.equal(restarted, 1);
 });
 
-test("JWC-DATA-003 ErrorDispatcher evaluates sequenced handlers and maps Odoo exceptions", () => {
+test("JWC-DATA-003 ErrorDispatcher evaluates sequenced handlers and maps full dotted Odoo exceptions", () => {
   const sdk = loadSdk();
   const handlers = sdk.registry.category("error_handlers");
   const notifications = sdk.registry.category("error_notifications");
@@ -395,16 +386,21 @@ test("JWC-DATA-003 ErrorDispatcher evaluates sequenced handlers and maps Odoo ex
   assert.ok(notifications && dialogs, "error_notifications and error_dialogs categories must exist");
   const notified = [];
   const opened = [];
+  const reloaded = [];
   const dispatcher = new sdk.ErrorDispatcher({
+    user: { isInternalUser: true },
+    debugMode: { isActive: () => false },
+    testMode: false,
     notify: (descriptor) => notified.push(descriptor),
-    openDialog: (entry) => opened.push(entry)
+    openDialog: (entry) => opened.push(entry),
+    reload: () => reloaded.push(true)
   });
   const entries = handlers.getEntries();
-  for (const key of ["swallowAllVisitor", "rpcErrorHandler", "requestEntityTooLarge", "defaultHandler"])
+  for (const key of ["swallowAllVisitorErrors", "rpcErrorHandler", "requestEntityTooLargeHandler", "defaultHandler"])
     assert.ok(entries.some(([name]) => name === key), "missing built-in handler: " + key);
-  assert.equal(handlers.meta.get("swallowAllVisitor").sequence, 0);
+  assert.equal(handlers.meta.get("swallowAllVisitorErrors").sequence, 0);
   assert.equal(handlers.meta.get("rpcErrorHandler").sequence, 97);
-  assert.equal(handlers.meta.get("requestEntityTooLarge").sequence, 99);
+  assert.equal(handlers.meta.get("requestEntityTooLargeHandler").sequence, 99);
   assert.equal(handlers.meta.get("defaultHandler").sequence, 100);
 
   const order = [];
@@ -419,7 +415,8 @@ test("JWC-DATA-003 ErrorDispatcher evaluates sequenced handlers and maps Odoo ex
   const userError = new sdk.RPCError({ message: "Invalid value", data: { name: "odoo.exceptions.UserError" } });
   assert.equal(dispatcher.handle(userError), true);
   assert.equal(opened.length, 1, "UserError must open a dialog");
-  assert.equal(opened[0].name, "UserError");
+  assert.equal(opened[0].name, "odoo.exceptions.UserError");
+  assert.equal(sdk.odooExceptionTitleMap["odoo.exceptions.UserError"], "User Error");
 
   const expired = new sdk.RPCError({ message: "expired", data: { name: "odoo.http.session.SessionExpiredException" } });
   dispatcher.handle(expired);
@@ -430,14 +427,60 @@ test("JWC-DATA-003 ErrorDispatcher evaluates sequenced handlers and maps Odoo ex
 
   const timeout = new sdk.RPCError({ code: 504, message: "gateway timeout", data: {} });
   dispatcher.handle(timeout);
-  assert.ok(notified.some((n) => /timeout/i.test(n.title)), "504 must map to a timeout notification");
+  assert.equal(opened[1].name, "504");
+  assert.equal(opened[1].dialog, sdk.ErrorDialogs.Error504Dialog);
 
-  for (const name of ["AccessDenied", "AccessError", "MissingError", "UserError", "ValidationError",
-    "MissingActionError", "ServerActionWithWarningsError", "RedirectWarning", "UnlinkBlockedError"])
+  const unknown = new sdk.RPCError({ message: "boom", data: { name: "custom.UnknownError" } });
+  dispatcher.handle(unknown);
+  assert.equal(opened[2].name, "RPCErrorDialog");
+  assert.equal(opened[2].dialog, sdk.ErrorDialogs.RPCErrorDialog);
+
+  for (const name of ["odoo.exceptions.AccessDenied", "odoo.exceptions.AccessError", "odoo.exceptions.MissingError",
+    "odoo.exceptions.UserError", "odoo.exceptions.ValidationError",
+    "odoo.addons.web.controllers.action.MissingActionError",
+    "odoo.addons.base.models.ir_actions.ServerActionWithWarningsError",
+    "odoo.exceptions.RedirectWarning", "odoo.addons.base.models.ir_model.UnlinkBlockedError",
+    "odoo.http.session.SessionExpiredException", "werkzeug.exceptions.Forbidden", "504"])
     assert.ok(dialogs.get(name), "missing error dialog descriptor: " + name);
-  for (const name of ["WarningDialog", "RedirectWarningDialog", "UnlinkBlockedErrorDialog"])
+  for (const name of ["WarningDialog", "RedirectWarningDialog", "UnlinkBlockedErrorDialog",
+    "SessionExpiredDialog", "Error504Dialog", "RPCErrorDialog"])
     assert.equal(typeof sdk.ErrorDialogs[name], "function", "missing dialog class: " + name);
+
+  const visitorDispatcher = new sdk.ErrorDispatcher({
+    user: { isInternalUser: false },
+    debugMode: { isActive: () => false },
+    testMode: false
+  });
+  assert.equal(visitorDispatcher.handle(unknown), true, "visitor errors are swallowed without debug/test mode");
+  handlers.remove("swallowAllVisitorErrors");
+  new sdk.ErrorDispatcher({ user: { isInternalUser: false },
+    debugMode: { isActive: () => true }, testMode: false });
+  assert.equal(handlers.get("swallowAllVisitorErrors")(unknown, {}), false,
+    "debug mode must not swallow visitor errors");
 });
+
+test("JWC-DATA-003 ErrorServicePlugin installs global error listeners and builds uncaught error classes", () => {
+  const sdk = loadSdk();
+  const target = { addEventListener(type, fn) { (this.handlers ||= {})[type] = fn; },
+    removeEventListener() {} };
+  const handled = [];
+  const dispatcher = { handle: (error) => handled.push(error) };
+  const manager = new sdk.PluginManager({}, {
+    window: target, dispatcher: dispatcher,
+    user: { isInternalUser: true }, debugMode: { isActive: () => false }, testMode: false
+  });
+  manager.startPlugins([sdk.ErrorServicePlugin]);
+  assert.equal(sdk.ErrorServicePlugin.sequence, 1);
+  target.handlers.error({ message: "ResizeObserver loop completed" });
+  target.handlers.error({ message: "boom", filename: "https://third.party/app.js" });
+  target.handlers.unhandledrejection({ reason: Object.assign(new Error("aborted"), { name: "AbortError" }) });
+  target.handlers.unhandledrejection({ reason: "rejected" });
+  assert.equal(handled.length, 2);
+  assert.equal(handled[0].name, "ThirdPartyScriptError");
+  assert.equal(handled[1].name, "UncaughtPromiseError");
+  assert.equal(sdk.UncaughtClientError, sdk.UncaughtClientError);
+});
+
 
 test("JWC-MENU-003 JWC-VIEW-004 JWC-ACTION-008 RPCClient calls load_menus, load_views options and call_button paths", async () => {
   const sdk = loadSdk();

@@ -55,12 +55,24 @@
   env.config.bus = bus;
   const pluginManager = new sdk.PluginManager(env, pluginConfig);
   env.plugins = pluginManager;
-  pluginManager.startPlugins([sdk.EnvBusBridgePlugin, sdk.GlobalBusPlugin,
+  pluginManager.startPlugins([sdk.ErrorServicePlugin, sdk.EnvBusBridgePlugin, sdk.GlobalBusPlugin,
     sdk.NotificationPlugin, sdk.DialogPlugin, runtime.OverlayPlugin,
     sdk.LegacyServiceStarterPlugin]);
   const notification = pluginManager.getPluginById("notification");
   const dialog = pluginManager.getPluginById("dialog");
+  onchangeManager.notify = (message, options) => notification.add(message,
+    Object.assign({ type: "warning" }, options || {}));
+  class FormWarningDialog extends sdk.ErrorDialogs.WarningDialog {
+    constructor(env, props) {
+      super({ message: props && props.message }, { title: props && props.title });
+    }
+  }
+  onchangeManager.openWarningDialog = (payload) => dialog.add(FormWarningDialog, payload);
+  const debugMode = { isActive: () => false };
   const errorDispatcher = new sdk.ErrorDispatcher({
+    user: { isInternalUser: session.isInternalUser },
+    debugMode: debugMode,
+    testMode: session.testMode,
     notify: (descriptor, error) => {
       const d = descriptor && typeof descriptor === "object" ? descriptor : {};
       const text = d.message && d.title ? d.title + ": " + d.message
@@ -77,6 +89,7 @@
       if (window.location && typeof window.location.reload === "function") window.location.reload();
     }
   });
+  pluginConfig.dispatcher = errorDispatcher;
   services.register("gate", () => gate);
   services.register("bus", () => bus);
   services.register("realtimeBus", () => realtimeBus);
@@ -508,8 +521,18 @@
       client.callKw(model, method, args || [], kwargs || {}),
     callButton: (model, method, args, kwargs) =>
       client.callButton(model, method, args || [], kwargs || {}),
-    loadViews: (model, views, options) =>
-      client.loadViews(model, views, options).then(watchGeneration),
+    loadViews: (model, views, options) => {
+      // JWC-VIEW-004: derive Odoo 20 get_views options from live shell/debug state.
+      const opt = Object.assign({
+        toolbar: true,
+        load_filters: true,
+        mobile: !!shellStore.get("isSmall"),
+        debug: debugMode.isActive()
+      }, options || {});
+      if (opt.action_id === undefined && /^\d+$/.test(String(state.action || "")))
+        opt.action_id = Number(state.action);
+      return client.loadViews(model, views, opt).then(watchGeneration);
+    },
     readGroup: (model, groupby, domain, aggregates) =>
       client.request("/web/dataset/read_group", {
         model: model, groupby: sdk.RPCClient.list(groupby), domain: domain || [],
@@ -926,6 +949,7 @@
       applySessionInfo(sess);
       state.apps = bootData.apps || [];
       const debug = new URLSearchParams(location.search).get("debug") || "";
+      debugMode.isActive = () => Boolean(debug);
       menuService = new runtime.MenuService({
         client: client, storage: localStorage, uid: session.uid, debug: debug
       });

@@ -281,13 +281,6 @@
       this.title = (descriptor && descriptor.title) || "Unlink Blocked";
     }
   }
-  const ErrorDialogs = {
-    ErrorDialog: WarningDialog,
-    WarningDialog: WarningDialog,
-    RedirectWarningDialog: RedirectWarningDialog,
-    UnlinkBlockedErrorDialog: UnlinkBlockedErrorDialog
-  };
-
   function errorTitle(name) {
     const text = String(name || "").split(".").pop().replace(/Exception$/, "");
     return text.replace(/([a-z0-9])([A-Z])/g, "$1 $2").trim() || "Error";
@@ -305,6 +298,46 @@
     message: "The server did not respond in time. Please try again.",
     type: "warning",
     sticky: true
+  };
+  class SessionExpiredDialog extends WarningDialog {
+    constructor(error, descriptor) {
+      super(error, descriptor);
+      this.name = "SessionExpiredDialog";
+      this.title = (descriptor && descriptor.title) || "Session Expired";
+      this.buttons = (descriptor && descriptor.buttons) || SESSION_EXPIRED.buttons;
+    }
+  }
+  class Error504Dialog extends WarningDialog {
+    constructor(error, descriptor) {
+      super(error, descriptor);
+      this.name = "Error504Dialog";
+      this.title = (descriptor && descriptor.title) || "Request Timeout";
+    }
+  }
+  class RPCErrorDialog extends WarningDialog {
+    constructor(error, descriptor) {
+      super(error, descriptor);
+      this.name = "RPCErrorDialog";
+    }
+  }
+  const odooExceptionTitleMap = {
+    "odoo.exceptions.AccessDenied": "Access Denied",
+    "odoo.exceptions.AccessError": "Access Error",
+    "odoo.exceptions.MissingError": "Missing Record",
+    "odoo.exceptions.UserError": "User Error",
+    "odoo.exceptions.ValidationError": "Validation Error",
+    "odoo.addons.web.controllers.action.MissingActionError": "Missing Action",
+    "odoo.addons.base.models.ir_actions.ServerActionWithWarningsError": "Warnings",
+    "odoo.exceptions.RedirectWarning": "Redirect Warning"
+  };
+  const ErrorDialogs = {
+    ErrorDialog: WarningDialog,
+    RPCErrorDialog: RPCErrorDialog,
+    WarningDialog: WarningDialog,
+    RedirectWarningDialog: RedirectWarningDialog,
+    UnlinkBlockedErrorDialog: UnlinkBlockedErrorDialog,
+    SessionExpiredDialog: SessionExpiredDialog,
+    Error504Dialog: Error504Dialog
   };
 
   /**
@@ -324,12 +357,17 @@
       const add = (key, fn, sequence) => {
         if (!handlers.contains(key)) handlers.add(key, fn, { sequence: sequence });
       };
-      add("swallowAllVisitor", () => false, 0);
+      const user = this.options.user;
+      const debugMode = this.options.debugMode || { isActive: () => false };
+      const testMode = Boolean(this.options.testMode);
+      if (user && user.isInternalUser !== undefined)
+        add("swallowAllVisitorErrors", () =>
+          !user.isInternalUser && !debugMode.isActive() && !testMode, 0);
       add("rpcErrorHandler", (error, context) => {
         const dispatcher = context && context.dispatcher;
         return dispatcher ? dispatcher._handleRpc(error, context) : false;
       }, 97);
-      add("requestEntityTooLarge", (error, context) => {
+      add("requestEntityTooLargeHandler", (error, context) => {
         const tooLarge = error && (error.status === 413 || error.code === 413
           || /request entity too large/i.test(String(error.message || "")));
         if (!tooLarge) return false;
@@ -358,17 +396,18 @@
 
       const dialogs = cats.category("error_dialogs");
       const specs = {
-        AccessDenied: { title: "Access Denied", dialog: ErrorDialogs.WarningDialog },
-        AccessError: { title: "Access Error", dialog: ErrorDialogs.WarningDialog },
-        MissingError: { title: "Missing Record", dialog: ErrorDialogs.WarningDialog },
-        UserError: { title: "User Error", dialog: ErrorDialogs.WarningDialog },
-        ValidationError: { title: "Validation Error", dialog: ErrorDialogs.WarningDialog },
-        MissingActionError: { title: "Missing Action", dialog: ErrorDialogs.WarningDialog },
-        ServerActionWithWarningsError: { title: "Warnings", dialog: ErrorDialogs.WarningDialog },
-        RedirectWarning: { title: "Redirect Warning", dialog: ErrorDialogs.RedirectWarningDialog },
-        UnlinkBlockedError: { title: "Unlink Blocked", dialog: ErrorDialogs.UnlinkBlockedErrorDialog },
-        SessionExpiredException: { title: "Session Expired", dialog: ErrorDialogs.WarningDialog },
-        RequestTimeout: { title: "Request Timeout", dialog: ErrorDialogs.WarningDialog }
+        "odoo.exceptions.AccessDenied": { title: "Access Denied", dialog: ErrorDialogs.WarningDialog },
+        "odoo.exceptions.AccessError": { title: "Access Error", dialog: ErrorDialogs.WarningDialog },
+        "odoo.exceptions.MissingError": { title: "Missing Record", dialog: ErrorDialogs.WarningDialog },
+        "odoo.exceptions.UserError": { title: "User Error", dialog: ErrorDialogs.WarningDialog },
+        "odoo.exceptions.ValidationError": { title: "Validation Error", dialog: ErrorDialogs.WarningDialog },
+        "odoo.addons.web.controllers.action.MissingActionError": { title: "Missing Action", dialog: ErrorDialogs.WarningDialog },
+        "odoo.addons.base.models.ir_actions.ServerActionWithWarningsError": { title: "Warnings", dialog: ErrorDialogs.WarningDialog },
+        "odoo.exceptions.RedirectWarning": { title: "Redirect Warning", dialog: ErrorDialogs.RedirectWarningDialog },
+        "odoo.addons.base.models.ir_model.UnlinkBlockedError": { title: "Unlink Blocked", dialog: ErrorDialogs.UnlinkBlockedErrorDialog },
+        "odoo.http.session.SessionExpiredException": { title: "Session Expired", dialog: ErrorDialogs.SessionExpiredDialog, message: SESSION_EXPIRED.message, buttons: SESSION_EXPIRED.buttons },
+        "werkzeug.exceptions.Forbidden": { title: "Session Expired", dialog: ErrorDialogs.SessionExpiredDialog, message: SESSION_EXPIRED.message, buttons: SESSION_EXPIRED.buttons },
+        "504": { title: "Request Timeout", dialog: ErrorDialogs.Error504Dialog, message: REQUEST_TIMEOUT.message }
       };
       for (const key of Object.keys(specs)) {
         if (dialogs.contains(key)) continue;
@@ -402,14 +441,14 @@
     dialogFor(error) {
       const dialogs = sdk.registry ? sdk.registry.category("error_dialogs") : null;
       if (!dialogs || !error) return null;
-      const candidates = [error.exceptionName, error.subType, error.name];
+      const candidates = [
+        error.exceptionName, error.subType, error.name,
+        error.code != null ? String(error.code) : null,
+        error.data && error.data.context ? error.data.context.exception_class : null
+      ];
       for (const candidate of candidates) {
         if (!candidate) continue;
-        const full = String(candidate);
-        const short = full.split(".").pop();
-        for (const key of [full, short]) {
-          if (dialogs.contains(key)) return dialogs.get(key);
-        }
+        if (dialogs.contains(String(candidate))) return dialogs.get(String(candidate));
       }
       return null;
     }
@@ -417,19 +456,16 @@
     _handleRpc(error, context) {
       if (!error || (error.name !== "RPC_ERROR" && !error.exceptionName && error.status === undefined))
         return false;
+      const original = error.originalError || error;
       const notifications = sdk.registry ? sdk.registry.category("error_notifications") : null;
-      let explicit = null;
-      if (notifications) {
-        for (const key of [error.exceptionName, error.subType, error.code != null ? String(error.code) : null]) {
-          if (!key || !notifications.contains(key)) continue;
-          const raw = notifications.get(key);
-          explicit = typeof raw === "function" ? raw(error) : raw;
-          if (explicit) break;
+      const exceptionName = original.exceptionName || error.exceptionName;
+      if (notifications && exceptionName && notifications.contains(exceptionName)) {
+        const raw = notifications.get(exceptionName);
+        const descriptor = typeof raw === "function" ? raw(error) : raw;
+        if (descriptor) {
+          context.notify(Object.assign({}, descriptor));
+          return true;
         }
-      }
-      if (explicit) {
-        context.notify(Object.assign({}, explicit));
-        return true;
       }
       const dialog = this.dialogFor(error);
       if (dialog) {
@@ -441,7 +477,9 @@
         context.notify(descriptor);
         return true;
       }
-      return false;
+      context.openDialog({ name: "RPCErrorDialog", title: errorTitle(exceptionName),
+        dialog: ErrorDialogs.RPCErrorDialog }, error);
+      return true;
     }
 
     handle(error, context) {
@@ -472,6 +510,29 @@
         if (handled) return true;
       }
       return false;
+    }
+  }
+
+  /** JWC-DATA-003: uncaught client/promise/third-party error classes and global errorService. */
+  class UncaughtClientError extends Error {
+    constructor(message, source) {
+      super(message || "Uncaught client error");
+      this.name = "UncaughtClientError";
+      this.source = source || null;
+    }
+  }
+  class UncaughtPromiseError extends Error {
+    constructor(message, reason) {
+      super(message || "Uncaught promise error");
+      this.name = "UncaughtPromiseError";
+      this.reason = reason || null;
+    }
+  }
+  class ThirdPartyScriptError extends Error {
+    constructor(message, source) {
+      super(message || "Third-party script error");
+      this.name = "ThirdPartyScriptError";
+      this.source = source || null;
     }
   }
 
@@ -517,6 +578,46 @@
     static scoped(plugin, scope) { return plugin; }
     static get id() { return null; }
     static get sequence() { return 50; }
+  }
+
+  class ErrorServicePlugin extends Plugin {
+    static get id() { return "error"; }
+    static get sequence() { return 1; }
+
+    setup() {
+      this.dispatcher = this.config.dispatcher || new ErrorDispatcher(this.config);
+      this.target = this.config.window || (typeof window !== "undefined" ? window : null);
+      this._handle = (error) => {
+        const dispatcher = this.config.dispatcher || this.dispatcher;
+        if (dispatcher) dispatcher.handle(error, this.config.errorContext || {});
+      };
+      this._onError = (event) => {
+        const message = event && event.message ? String(event.message) : "";
+        if (/ResizeObserver loop/i.test(message)) return;
+        const error = event && event.error instanceof Error ? event.error
+          : new (event && event.filename && !/^(\/web|localhost|127\.0\.0\.1)/.test(String(event.filename))
+            ? ThirdPartyScriptError : UncaughtClientError)(message, event && event.filename);
+        this._handle(error);
+      };
+      this._onUnhandled = (event) => {
+        const reason = event && event.reason;
+        if (reason && (reason.name === "AbortError" || /AbortError/.test(String(reason)))) return;
+        const error = reason instanceof Error ? reason
+          : new UncaughtPromiseError(String(reason == null ? "" : reason), reason);
+        this._handle(error);
+      };
+      if (this.target && typeof this.target.addEventListener === "function") {
+        this.target.addEventListener("error", this._onError);
+        this.target.addEventListener("unhandledrejection", this._onUnhandled);
+      }
+    }
+
+    destroy() {
+      if (this.target && typeof this.target.removeEventListener === "function") {
+        this.target.removeEventListener("error", this._onError);
+        this.target.removeEventListener("unhandledrejection", this._onUnhandled);
+      }
+    }
   }
 
   /** Starts service plugins once each, in ascending sequence order. */
@@ -879,6 +980,11 @@
     Skeleton: Skeleton,
     EmptyState: EmptyState,
     ErrorDispatcher: ErrorDispatcher,
+    ErrorServicePlugin: ErrorServicePlugin,
+    UncaughtClientError: UncaughtClientError,
+    UncaughtPromiseError: UncaughtPromiseError,
+    ThirdPartyScriptError: ThirdPartyScriptError,
+    odooExceptionTitleMap: odooExceptionTitleMap,
     ErrorDialogs: ErrorDialogs,
     SURFACES: SURFACES,
     escapeHtml: escapeHtml
@@ -895,6 +1001,11 @@
   sdk.instanceOf = instanceOf;
   sdk.globalBus = GlobalBusPlugin.bus;
   sdk.ErrorDispatcher = ErrorDispatcher;
+  sdk.ErrorServicePlugin = ErrorServicePlugin;
+  sdk.UncaughtClientError = UncaughtClientError;
+  sdk.UncaughtPromiseError = UncaughtPromiseError;
+  sdk.ThirdPartyScriptError = ThirdPartyScriptError;
+  sdk.odooExceptionTitleMap = odooExceptionTitleMap;
   sdk.ErrorDialogs = ErrorDialogs;
   sdk.services = new ServiceContainer();
   sdk.shell = new ShellRegistry();
