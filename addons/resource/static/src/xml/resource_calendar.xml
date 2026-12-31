@@ -1,0 +1,19 @@
+<templates>
+  <t t-name="resource.CalendarPanel">
+    <div class="o_resource_calendar_panel" t-att-data-tz="tz">
+      <div class="o_resource_calendar_header">
+        <span class="o_resource_calendar_title" t-esc="title"/>
+        <span class="o_resource_calendar_tz" t-esc="tz"/>
+      </div>
+      <div class="o_resource_calendar_grid">
+        <t t-foreach="days" t-as="day">
+          <div class="o_resource_calendar_day" t-att-data-day="day.key">
+            <span class="o_resource_calendar_day_label" t-esc="day.label"/>
+            <span class="o_resource_calendar_hours" t-esc="day.hours"/>
+          </div>
+        </t>
+      </div>
+    </div>
+  </t>
+  <t t-name="resource.FieldResourceCalendar"><div class="o_resource_calendar_field" data-slot="calendar"></div></t>
+</templates>

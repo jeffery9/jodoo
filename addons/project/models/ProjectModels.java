@@ -6,7 +6,9 @@ import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
 import jodoo.core.expr.Values;
 import jodoo.core.module.AddonCode;
+import jodoo.core.orm.Env;
 import jodoo.core.orm.Query;
+import jodoo.core.res.ResourceCalendarService;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
@@ -69,6 +71,10 @@ public final class ProjectModels implements AddonCode {
                                 .defaultValue("human").build(),
                         FieldDef.of("capacity", FieldType.FLOAT).label("Daily Capacity")
                                 .defaultValue(8.0).build(),
+                        FieldDef.of("calendar_id", FieldType.MANY2ONE).label("Working Calendar")
+                                .comodel(ResourceCalendarService.CALENDAR).ondelete("set_null").build(),
+                        FieldDef.of("resource_id", FieldType.MANY2ONE).label("Canonical Resource")
+                                .comodel(ResourceCalendarService.RESOURCE).ondelete("set_null").build(),
                         FieldDef.of("cost_rate", FieldType.FLOAT).label("Cost Rate")
                                 .defaultValue(0.0).build(),
                         FieldDef.of("service_ids", FieldType.MANY2MANY).label("Services")
@@ -194,13 +200,19 @@ public final class ProjectModels implements AddonCode {
                 new MethodSpec("project.resource", "action_archive", this::archiveResource),
                 new MethodSpec("project.resource", "action_restore", this::restoreResource),
                 new MethodSpec("project.resource", "workload_summary", this::workloadSummary),
+                new MethodSpec("project.resource", "get_working_intervals", this::resourceWorkingIntervals),
+                new MethodSpec("project.resource", "worked_hours", this::resourceWorkedHours),
+                new MethodSpec("project.resource", "worked_days", this::resourceWorkedDays),
+                new MethodSpec("project.resource", "next_working_moment", this::resourceNextWorkingMoment),
+                new MethodSpec("project.resource", "schedule_end", this::resourceScheduleEnd),
                 new MethodSpec("project.assignment", "create", this::createAssignment),
                 new MethodSpec("project.assignment", "write", this::writeAssignment),
                 new MethodSpec("project.assignment", "action_confirm", this::actionConfirmAssignment),
                 new MethodSpec("project.assignment", "action_done", this::actionDoneAssignment),
                 new MethodSpec("project.assignment", "action_cancel", this::actionCancelAssignment),
                 new MethodSpec("project.assignment", "action_reset", this::actionResetAssignment),
-                new MethodSpec("project.assignment", "action_reassign", this::actionReassignAssignment));
+                new MethodSpec("project.assignment", "action_reassign", this::actionReassignAssignment),
+                new MethodSpec("project.assignment", "planned_end", this::assignmentPlannedEnd));
     }
 
     /** CRUD override: trims task names on create before delegating to the base ORM layer. */
@@ -542,6 +554,78 @@ public final class ProjectModels implements AddonCode {
         out.put("assignment_count", count);
         out.put("resources", resources);
         return out;
+    }
+
+    private static Object argOrKw(Object[] args, int index, String key) {
+        if (args == null || args.length == 0) return null;
+        if (args.length == 1 && args[0] instanceof Map<?, ?> kw && kw.containsKey(key)) return kw.get(key);
+        if (args.length > index && args[index] != null) return args[index];
+        if (args[args.length - 1] instanceof Map<?, ?> kw) return kw.get(key);
+        return null;
+    }
+
+    /** Working intervals of a resource, delegated to the built-in resource calendar service. */
+    private Object resourceWorkingIntervals(Call call, Object... args) throws Exception {
+        if (call.ids.isEmpty()) throw new IllegalArgumentException("resource is required");
+        java.time.LocalDateTime start = ResourceCalendarService.parseUtc(argOrKw(args, 0, "date_from"));
+        java.time.LocalDateTime end = ResourceCalendarService.parseUtc(argOrKw(args, 1, "date_to"));
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (ResourceCalendarService.Interval iv : ResourceCalendarService.workingIntervalsFor(
+                Env.of(call.env), "project.resource", call.ids.get(0), start, end))
+            out.add(iv.toMap());
+        return out;
+    }
+
+    /** Worked hours of a resource, delegated to the built-in resource calendar service. */
+    private Object resourceWorkedHours(Call call, Object... args) throws Exception {
+        if (call.ids.isEmpty()) throw new IllegalArgumentException("resource is required");
+        java.time.LocalDateTime start = ResourceCalendarService.parseUtc(argOrKw(args, 0, "date_from"));
+        java.time.LocalDateTime end = ResourceCalendarService.parseUtc(argOrKw(args, 1, "date_to"));
+        return round2(ResourceCalendarService.workedHoursFor(
+                Env.of(call.env), "project.resource", call.ids.get(0), start, end));
+    }
+
+    /** Worked days of a resource, delegated to the built-in resource calendar service. */
+    private Object resourceWorkedDays(Call call, Object... args) throws Exception {
+        if (call.ids.isEmpty()) throw new IllegalArgumentException("resource is required");
+        java.time.LocalDateTime start = ResourceCalendarService.parseUtc(argOrKw(args, 0, "date_from"));
+        java.time.LocalDateTime end = ResourceCalendarService.parseUtc(argOrKw(args, 1, "date_to"));
+        return ResourceCalendarService.workedDaysFor(
+                Env.of(call.env), "project.resource", call.ids.get(0), start, end);
+    }
+
+    /** Next working moment of a resource, delegated to the built-in resource calendar service. */
+    private Object resourceNextWorkingMoment(Call call, Object... args) throws Exception {
+        if (call.ids.isEmpty()) throw new IllegalArgumentException("resource is required");
+        java.time.LocalDateTime from = ResourceCalendarService.parseUtc(argOrKw(args, 0, "date_from"));
+        return ResourceCalendarService.UTC_FORMAT.format(ResourceCalendarService.nextWorkingMomentFor(
+                Env.of(call.env), "project.resource", call.ids.get(0), from));
+    }
+
+    /** Date-plus-duration scheduling of a resource through its working calendar. */
+    private Object resourceScheduleEnd(Call call, Object... args) throws Exception {
+        if (call.ids.isEmpty()) throw new IllegalArgumentException("resource is required");
+        java.time.LocalDateTime start = ResourceCalendarService.parseUtc(argOrKw(args, 0, "date_from"));
+        Object rawMinutes = argOrKw(args, 1, "duration_minutes");
+        if (rawMinutes == null) throw new IllegalArgumentException("duration_minutes is required");
+        long minutes = Math.round(Values.num(rawMinutes));
+        return ResourceCalendarService.UTC_FORMAT.format(ResourceCalendarService.scheduleEndFor(
+                Env.of(call.env), "project.resource", call.ids.get(0), start, minutes));
+    }
+
+    /** Planned allocation end using the assigned resource's working calendar. */
+    private Object assignmentPlannedEnd(Call call, Object... args) throws Exception {
+        if (call.ids.isEmpty()) throw new IllegalArgumentException("assignment is required");
+        CallContext env = call.env;
+        int assignmentId = call.ids.get(0);
+        Object rawStart = env.read("project.assignment", assignmentId, "date_start");
+        java.time.LocalDate date = rawStart == null ? null : LocalDate.parse(String.valueOf(rawStart));
+        if (date == null) throw new IllegalArgumentException("assignment date_start is required");
+        int resourceId = relationId(env.read("project.assignment", assignmentId, "resource_id"),
+                "resource_id");
+        long minutes = Math.round(Values.num(env.read("project.assignment", assignmentId, "hours")) * 60);
+        return ResourceCalendarService.UTC_FORMAT.format(ResourceCalendarService.scheduleEndFor(
+                Env.of(env), "project.resource", resourceId, date.atStartOfDay(), minutes));
     }
 
     /** CRUD override: validates assignment relations, hours, dates and fills task derived links. */

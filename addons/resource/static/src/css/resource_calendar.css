@@ -1,0 +1,51 @@
+.o_resource_calendar_field {
+  grid-column: 1 / -1;
+  width: 100%;
+  box-sizing: border-box;
+}
+.o_resource_calendar_panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  padding: 16px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.o_resource_calendar_header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.o_resource_calendar_title {
+  font-weight: 600;
+  color: var(--ink);
+}
+.o_resource_calendar_tz {
+  color: var(--muted);
+  font-size: 12px;
+}
+.o_resource_calendar_grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.o_resource_calendar_day {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+  padding: 8px 6px;
+  text-align: center;
+}
+.o_resource_calendar_day_label {
+  display: block;
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+.o_resource_calendar_hours {
+  display: block;
+  color: var(--ink);
+  font-size: 11px;
+}

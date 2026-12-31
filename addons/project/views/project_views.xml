@@ -75,21 +75,21 @@
     <field name="model">project.resource</field>
     <field name="type">list</field>
     <field name="mode">primary</field>
-    <field name="arch"><list><field name="name"/><field name="code"/><field name="resource_type"/><field name="capacity"/><field name="cost_rate"/><field name="active"/><button type="object" name="action_archive" string="Archive"/></list></field>
+    <field name="arch"><list><field name="name"/><field name="code"/><field name="resource_type"/><field name="calendar_id"/><field name="resource_id"/><field name="capacity"/><field name="cost_rate"/><field name="active"/><button type="object" name="action_archive" string="Archive"/></list></field>
   </record>
   <record id="view_resource_form" model="ir.ui.view">
     <field name="name">Resources Form</field>
     <field name="model">project.resource</field>
     <field name="type">form</field>
     <field name="mode">primary</field>
-    <field name="arch"><form><field name="name"/><field name="code"/><field name="resource_type"/><field name="capacity"/><field name="cost_rate"/><field name="service_ids"/><field name="description"/><field name="active"/><button type="object" name="action_archive" string="Archive"/><button type="object" name="action_restore" string="Restore"/></form></field>
+    <field name="arch"><form><field name="name"/><field name="code"/><field name="resource_type"/><field name="calendar_id"/><field name="resource_id"/><field name="capacity"/><field name="cost_rate"/><field name="service_ids"/><field name="description"/><field name="active"/><button type="object" name="action_archive" string="Archive"/><button type="object" name="action_restore" string="Restore"/></form></field>
   </record>
   <record id="view_resource_search" model="ir.ui.view">
     <field name="name">Resources Search</field>
     <field name="model">project.resource</field>
     <field name="type">search</field>
     <field name="mode">primary</field>
-    <field name="arch"><search><field name="name"/><field name="code"/><field name="resource_type"/></search></field>
+    <field name="arch"><search><field name="name"/><field name="code"/><field name="resource_type"/><field name="calendar_id"/></search></field>
   </record>
   <record id="view_assignment_list" model="ir.ui.view">
     <field name="name">Allocations List</field>

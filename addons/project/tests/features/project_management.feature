@@ -25,3 +25,10 @@ Feature: Project management with service resource management
     When I call project, resource, service and allocation endpoints with valid and invalid callers
     Then authenticated mutations update assignment state and reject missing uid or archived resources
     And public summary endpoints return project, resource workload and service quote results
+
+  Scenario: Service resources and allocations adopt the built-in resource calendar
+    Given the project addon adopts the auto-installed built-in resource addon
+    When a service resource adopts a working calendar and an allocation is planned for it
+    Then working intervals, worked hours, worked days, next working moment and duration scheduling are delegated to ResourceCalendarService
+    And the allocation planned end uses the assigned resource calendar without duplicating scheduling rules
+    And a resource without a working calendar fails closed

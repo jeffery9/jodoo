@@ -127,3 +127,6 @@ Run `./run-tests.sh` before any UI commit. Capture screenshots from a real brows
 | `release-0.0.1-05-user-menu.png` | Frosted user dropdown |
 | `release-0.0.1-06-company-switch.png` | Frosted company switcher |
 | `release-0.0.1-07-command-palette.png` | Frosted command palette |
+| `resource-calendar-01-calendars.png` | Resource Calendar / Calendars list, seeded 40h UTC calendar |
+| `resource-calendar-02-calendar-form.png` | Calendar form with `resource.CalendarPanel` weekly attendance grid |
+| `resource-calendar-03-leaves.png` | Leaves & Holidays calendar view with a holiday event |

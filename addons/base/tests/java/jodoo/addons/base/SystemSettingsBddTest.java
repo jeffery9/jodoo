@@ -279,6 +279,8 @@ public class SystemSettingsBddTest {
                         String.valueOf(((Map<?, ?>) a).get("name")))),
                 "Meta Models root app remains listed beside Settings");
 
+        throwsOf(IllegalStateException.class, () -> rt.modules.uninstall("base"));
+        rt.modules.uninstall("resource");
         rt.modules.uninstall("base");
         Env after = new Env(rt.manager.current(), rt.memory);
         isNull("base settings view withdrawn on uninstall",

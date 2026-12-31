@@ -488,6 +488,73 @@ public class ProjectManagementBddTest {
         isNull(rt.router.dispatch("GET", "/project/ping", null, null));
     }
 
+    @Test("Given the project addon adopts the auto-installed built-in resource addon; when a service resource adopts a working calendar and an allocation is planned for it; then working intervals, worked hours, worked days, next working moment and duration scheduling are delegated to ResourceCalendarService; And the allocation planned end uses the assigned resource calendar without duplicating scheduling rules; And a resource without a working calendar fails closed")
+    public void projectResourceAdoptsResourceCalendar() throws Exception {
+        isTrue(AddonPackage.manifest("resource").autoInstall);
+        isTrue("resource.calendar".equals(AddonPackage.codeModels("project").stream()
+                .filter(d -> "project.resource".equals(d.name()))
+                .findFirst().orElseThrow().fields().stream()
+                .filter(f -> "calendar_id".equals(f.name))
+                .findFirst().orElseThrow().comodel));
+        Runtime rt = installProject();
+        Env env = rt.installed;
+        Map<String, Object> calVals = new LinkedHashMap<>();
+        calVals.put("name", "Project Team Calendar");
+        calVals.put("tz", "UTC");
+        int cal = env.create("resource.calendar", calVals);
+        for (int d = 0; d <= 4; d++) {
+            Map<String, Object> attendance = new LinkedHashMap<>();
+            attendance.put("calendar_id", cal);
+            attendance.put("name", "Weekday");
+            attendance.put("dayofweek", String.valueOf(d));
+            attendance.put("hour_from", 9.0);
+            attendance.put("hour_to", 17.0);
+            env.create("resource.calendar.attendance", attendance);
+        }
+        Map<String, Object> canonical = new LinkedHashMap<>();
+        canonical.put("name", "Canonical Developer");
+        canonical.put("calendar_id", cal);
+        int canonicalId = env.create("resource.resource", canonical);
+
+        Map<String, Object> vals = new LinkedHashMap<>();
+        vals.put("name", "Developer");
+        vals.put("calendar_id", cal);
+        vals.put("resource_id", canonicalId);
+        int resource = env.create("project.resource", vals);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> intervals = (List<Map<String, Object>>) env.invoke(
+                "project.resource", List.of(resource), "get_working_intervals",
+                "2026-01-05T00:00:00", "2026-01-10T00:00:00");
+        eq(5, intervals.size());
+        eq("2026-01-05T09:00:00", intervals.get(0).get("date_from"));
+        eq("2026-01-05T17:00:00", intervals.get(0).get("date_to"));
+        assertNumEq(env.invoke("project.resource", List.of(resource), "worked_hours",
+                "2026-01-05T00:00:00", "2026-01-10T00:00:00"), 40.0);
+        eq(env.invoke("project.resource", List.of(resource), "worked_days",
+                "2026-01-05T00:00:00", "2026-01-10T00:00:00"), 5);
+        eq(env.invoke("project.resource", List.of(resource), "next_working_moment",
+                "2026-01-05T00:00:00"), "2026-01-05T09:00:00");
+        eq(env.invoke("project.resource", List.of(resource), "schedule_end",
+                "2026-01-05T09:00:00", 480L), "2026-01-05T17:00:00");
+
+        int task = env.create("project.task", Map.of("name", "Calendar integration"));
+        Map<String, Object> assignmentVals = new LinkedHashMap<>();
+        assignmentVals.put("name", "Developer allocation");
+        assignmentVals.put("task_id", task);
+        assignmentVals.put("resource_id", resource);
+        assignmentVals.put("hours", 8.0);
+        assignmentVals.put("date_start", "2026-01-05");
+        int assignment = env.create("project.assignment", assignmentVals);
+        eq(env.invoke("project.assignment", List.of(assignment), "planned_end"),
+                "2026-01-05T17:00:00");
+
+        int plain = env.create("project.resource", Map.of("name", "Unscheduled"));
+        throwsOf(IllegalArgumentException.class, () -> env.invoke("project.resource",
+                List.of(plain), "get_working_intervals",
+                "2026-01-05T00:00:00", "2026-01-10T00:00:00"));
+    }
+
     private static Map<String, Object> resultOrMap(Object raw) {
         if (!(raw instanceof Map<?, ?> map)) throw new AssertionError("expected map: " + raw);
         @SuppressWarnings("unchecked")

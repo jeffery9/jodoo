@@ -7,9 +7,10 @@ Feature: System settings application
 
   Scenario: Base addon installs the Settings app with ir views, actions and nested menus
     Given the base addon package is installed with its data files and web
-    When I load the settings views, window actions and nested menus and uninstall the base addon
+    When I load the settings views, window actions and nested menus and uninstall the resource and base addons
     Then primary list, form and search views for res.config.settings and the ir.* models resolve with real fields
     And the Settings root menu is a top-level application with General Settings and ir action menu groups
+    And uninstalling base is rejected while the auto-installed resource addon depends on it
     And uninstalling the base addon withdraws the settings views, actions and menus
 
   Scenario: Settings views expose field metadata and stored ir records are queryable

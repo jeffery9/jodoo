@@ -147,15 +147,18 @@ public class AddonsBddTest {
     public void xmlReferencesAndTypesResolve() throws Exception {
         installProject();
         Env env = new Env(mgr.current(), store);
-        List<String> names = List.of("Project Management", "Task Board", "All Tasks",
+        List<Map<String, Object>> roots = env.searchRead("ir.ui.menu",
+                List.of(List.of("name", "=", "Project Management")),
+                List.of("id", "name", "sequence"));
+        eq(1, roots.size());
+        Map<String, Object> root = roots.get(0);
+        List<String> names = List.of("Task Board", "All Tasks",
                 "Projects", "Services", "Resources", "Allocations");
         List<Map<String, Object>> menus = env.searchRead("ir.ui.menu",
-                List.of(List.of("name", "in", names)),
+                List.of(List.of("parent_id", "=", root.get("id")),
+                        List.of("name", "in", names)),
                 List.of("name", "parent_id", "action", "sequence"));
-        eq(menus.size(), 7);
-        Map<String, Object> root = menus.stream()
-                .filter(m -> "Project Management".equals(m.get("name"))).findFirst().orElse(null);
-        notNull(root);
+        eq(menus.size(), 6);
         isTrue(root.get("sequence") instanceof Number);
         for (Map<String, Object> m : menus) {
             if (m == root) continue;
@@ -171,8 +174,14 @@ public class AddonsBddTest {
         eq(r.status(), 200);
         List<?> assets = (List<?>) json(r).get("assets");
         isTrue(assets.size() >= 2, Json.stringify(assets));
-        Map<?, ?> css = (Map<?, ?>) assets.get(0);
-        Map<?, ?> js = (Map<?, ?>) assets.get(1);
+        Map<?, ?> css = assets.stream()
+                .filter(a -> a instanceof Map<?, ?> m && BOARD_CSS.equals(m.get("path")))
+                .map(a -> (Map<?, ?>) a).findFirst().orElse(null);
+        Map<?, ?> js = assets.stream()
+                .filter(a -> a instanceof Map<?, ?> m && BOARD_JS.equals(m.get("path")))
+                .map(a -> (Map<?, ?>) a).findFirst().orElse(null);
+        notNull(css, Json.stringify(assets));
+        notNull(js, Json.stringify(assets));
         eq(css.get("addon"), "project");
         eq(css.get("kind"), "css");
         eq(css.get("path"), BOARD_CSS);
@@ -302,7 +311,9 @@ public class AddonsBddTest {
         isNull(XmlIds.find(env, "project.menu_project"));
         isNull(XmlIds.find(env, "project.action_project_board"));
         eq(app.handle("GET", BOARD_JS, null).status(), 404);
-        isTrue(((List<?>) json(app.handle("GET", "/web/bootstrap", null)).get("assets")).isEmpty());
+        isTrue(((List<?>) json(app.handle("GET", "/web/bootstrap", null)).get("assets"))
+                .stream().noneMatch(a -> a instanceof Map<?, ?> m
+                        && "project".equals(m.get("addon"))));
         isTrue(installedGeneration > 0);
     }
 
@@ -587,7 +598,7 @@ public class AddonsBddTest {
         eq(code.size(), 3);
         isTrue(code.stream().allMatch(c -> "project".equals(c.addon())));
         eq(AddonPackage.codeModels("project").size(), 5);
-        eq(AddonPackage.codeMethods("project").size(), 40);
+        eq(AddonPackage.codeMethods("project").size(), 46);
         eq(AddonPackage.codeServerActions("project").size(), 1);
         isTrue(mgr.current().serverActions.containsKey("project.archive_done"));
         for (String name : List.of("action_done", "action_postpone", "action_escalate_overdue")) {

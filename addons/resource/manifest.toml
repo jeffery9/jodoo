@@ -1,0 +1,25 @@
+# Built-in Odoo-style resource calendar Web Client views, actions and menus.
+# Core models and scheduling live in jodoo.core.res.ResourceCalendarDefs / ResourceCalendarService.
+name = "resource"
+version = "1.0"
+summary = "Resource calendars, attendances, leaves and working-interval scheduling"
+short_desc = "Resource Calendar"
+description = "Odoo-compatible resource.calendar, attendance, leaves and resource views with timezone-aware working-interval scheduling"
+author = "jodoo"
+license = "AGPL-3"
+category = "Resources"
+application = false
+installable = true
+auto_install = true
+depends = ["base"]
+data = ["views/resource_views.xml"]
+[assets]
+"web.assets_backend" = [
+    "static/src/css/resource_calendar.css",
+    "static/src/js/resource_calendar.js",
+    "static/src/xml/resource_calendar.xml",
+]
+[tests]
+java = ["tests/java/jodoo/addons/resource/ResourceCalendarWebBddTest.java"]
+js = ["tests/js/resource_calendar.test.js"]
+features = ["tests/features/resource_calendar_web.feature"]

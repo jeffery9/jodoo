@@ -13,6 +13,7 @@ import jodoo.core.meta.ModelDef;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.res.DecimalPrecisionDefs;
 import jodoo.core.res.ResDefs;
+import jodoo.core.res.ResourceCalendarDefs;
 import jodoo.core.worker.WorkerDefs;
 
 import java.util.ArrayList;
@@ -56,6 +57,7 @@ public final class RegistryPresets {
         all.addAll(AutomationDefs.defs());
         all.addAll(AgentDefs.defs());
         all.addAll(ResDefs.defs());
+        all.addAll(ResourceCalendarDefs.defs());
         all.addAll(DecimalPrecisionDefs.defs());
         all.addAll(AclDefs.defs());
         all.addAll(base);

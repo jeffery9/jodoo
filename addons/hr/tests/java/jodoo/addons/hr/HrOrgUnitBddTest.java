@@ -14,6 +14,7 @@ import jodoo.core.module.ModuleMetaAdmin;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.EnvRecordOps;
 import jodoo.core.orm.Query;
+import jodoo.core.res.ResourceCalendarDefs;
 import jodoo.core.res.ResDefs;
 import jodoo.core.store.MemoryStore;
 import jodoo.core.store.Store;
@@ -44,6 +45,7 @@ public class HrOrgUnitBddTest {
     public void setup() throws Exception {
         List<ModelDef> defs = new ArrayList<>(Fixtures.resCompatibleModels());
         defs.addAll(HrDefs.defs());
+        defs.addAll(ResourceCalendarDefs.defs());
         mgr = RegistryPresets.withResModels(defs);
         store = new MemoryStore();
         new MetaAdmin(mgr, store, EnvRecordOps.factory(mgr, store));
@@ -297,5 +299,65 @@ public class HrOrgUnitBddTest {
         eq(HrOrgService.headcount(env, deptB), 0);
         throwsOf(IllegalStateException.class,
                 () -> HrOrgService.endAssignment(env, third, "again"));
+    }
+
+    @Test("Given the hr addon adopts the auto-installed built-in resource addon; when an employee adopts a working calendar and a resource-specific leave; then working intervals, worked hours and schedule end are delegated to ResourceCalendarService without duplicating rules; And an employee without a calendar fails closed")
+    public void employeeAdoptsResourceCalendar() throws Exception {
+        isTrue(AddonPackage.manifest("resource").autoInstall);
+        isTrue("resource.calendar".equals(AddonPackage.codeModels("hr").stream()
+                .filter(d -> HrDefs.EMPLOYEE.equals(d.name()))
+                .findFirst().orElseThrow().fields().stream()
+                .filter(f -> "calendar_id".equals(f.name))
+                .findFirst().orElseThrow().comodel));
+        Map<String, Object> calVals = new LinkedHashMap<>();
+        calVals.put("name", "Employee Calendar");
+        calVals.put("tz", "UTC");
+        int cal = env.create(ResourceCalendarDefs.CALENDAR, calVals);
+        for (int d = 0; d <= 4; d++) {
+            Map<String, Object> attendance = new LinkedHashMap<>();
+            attendance.put("calendar_id", cal);
+            attendance.put("name", "Weekday");
+            attendance.put("dayofweek", String.valueOf(d));
+            attendance.put("hour_from", 9.0);
+            attendance.put("hour_to", 17.0);
+            env.create(ResourceCalendarDefs.ATTENDANCE, attendance);
+        }
+        Map<String, Object> canonical = new LinkedHashMap<>();
+        canonical.put("name", "Employee Resource");
+        canonical.put("calendar_id", cal);
+        int canonicalId = env.create(ResourceCalendarDefs.RESOURCE, canonical);
+        Map<String, Object> leave = new LinkedHashMap<>();
+        leave.put("calendar_id", cal);
+        leave.put("resource_id", canonicalId);
+        leave.put("name", "Afternoon off");
+        leave.put("date_from", "2026-01-05T12:00:00");
+        leave.put("date_to", "2026-01-05T13:00:00");
+        env.create(ResourceCalendarDefs.LEAVES, leave);
+
+        Map<String, Object> employeeVals = new LinkedHashMap<>();
+        employeeVals.put("name", "Alice");
+        employeeVals.put("employee_no", "E-CAL-1");
+        employeeVals.put("calendar_id", cal);
+        employeeVals.put("resource_id", canonicalId);
+        int employee = env.create(HrDefs.EMPLOYEE, employeeVals);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> intervals = (List<Map<String, Object>>) env.invoke(
+                HrDefs.EMPLOYEE, List.of(employee), "get_working_intervals",
+                "2026-01-05T00:00:00", "2026-01-06T00:00:00");
+        eq(2, intervals.size());
+        eq("2026-01-05T09:00:00", intervals.get(0).get("date_from"));
+        eq("2026-01-05T12:00:00", intervals.get(0).get("date_to"));
+        eq("2026-01-05T13:00:00", intervals.get(1).get("date_from"));
+        eq("2026-01-05T17:00:00", intervals.get(1).get("date_to"));
+        eq(env.invoke(HrDefs.EMPLOYEE, List.of(employee), "worked_hours",
+                "2026-01-05T00:00:00", "2026-01-06T00:00:00"), 7.0);
+        eq(env.invoke(HrDefs.EMPLOYEE, List.of(employee), "schedule_end",
+                "2026-01-05T09:00:00", 480L), "2026-01-06T10:00:00");
+
+        int plain = env.create(HrDefs.EMPLOYEE, Map.of("name", "Bob", "employee_no", "E-CAL-2"));
+        throwsOf(IllegalArgumentException.class, () -> env.invoke(HrDefs.EMPLOYEE,
+                List.of(plain), "get_working_intervals",
+                "2026-01-05T00:00:00", "2026-01-06T00:00:00"));
     }
 }

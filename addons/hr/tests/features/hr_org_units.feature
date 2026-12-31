@@ -42,3 +42,9 @@ Feature: HR organization units and business activities
     Then each transfer ends the previous assignment and creates a new active one with role inheritance
     And ending the last assignment leaves no active assignment or unit
     And repeated end or same-unit or archived-unit transfers are rejected
+
+  Scenario: Employees adopt the auto-installed built-in resource calendar
+    Given the hr addon adopts the auto-installed built-in resource addon
+    When an employee adopts a working calendar and a resource-specific leave
+    Then working intervals, worked hours and schedule end are delegated to ResourceCalendarService without duplicating rules
+    And an employee without a calendar fails closed
