@@ -390,13 +390,13 @@
 
     setup(props, env) {
       if (!props || typeof props.resModel !== "string" || !props.resModel)
-        throw new Error("View requires resModel");
+        throw new Error('View props should have a "resModel" key');
       if (typeof props.type !== "string" || !props.type)
-        throw new Error("View requires type");
-      if ((props.arch === undefined) !== (props.fields === undefined))
-        throw new Error("View requires arch and fields to be supplied together");
-      if ((props.searchViewArch === undefined) !== (props.searchViewFields === undefined))
-        throw new Error("View requires searchViewArch and searchViewFields to be supplied together");
+        throw new Error('View props should have a "type" key');
+      if ((props.arch && !props.fields) || (!props.arch && props.fields))
+        throw new Error('"arch" and "fields" props must be given together');
+      if ((props.searchViewArch && !props.searchViewFields) || (!props.searchViewArch && props.searchViewFields))
+        throw new Error('"searchViewArch" and "searchViewFields" props must be given together');
       this.props = props;
       this.env = env || {};
     }
@@ -516,10 +516,10 @@
         resModel: ctx.model,
         type: type,
         viewType: type,
-        arch: arch,
+        arch: arch || "<" + type + "/>",
         fields: ctx.fields || {},
-        searchViewArch: searchArch,
-        searchViewFields: searchArch !== undefined ? (ctx.fields || {}) : undefined,
+        searchViewArch: searchArch || undefined,
+        searchViewFields: searchArch ? (ctx.fields || {}) : undefined,
         js_class: archJsClass(arch) || undefined,
         env: this.env,
         builder: this,

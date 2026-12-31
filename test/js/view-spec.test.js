@@ -18,12 +18,14 @@ test("OWS WCR-VIEW-001 View validates the four prop requirements at setup", () =
   assert.equal(typeof View, "function");
   assert.throws(() => new View(Object.assign({}, baseProps(), { resModel: "" }), {}), /resModel/);
   assert.throws(() => new View(Object.assign({}, baseProps(), { type: "" }), {}), /type/);
-  assert.throws(() => new View(Object.assign({}, baseProps(), { fields: undefined }), {}), /arch and fields/);
-  assert.throws(() => new View(Object.assign({}, baseProps(), { arch: undefined }), {}), /arch and fields/);
+  assert.throws(() => new View(Object.assign({}, baseProps(), { fields: undefined }), {}),
+    /"arch" and "fields" props must be given together/);
+  assert.throws(() => new View(Object.assign({}, baseProps(), { arch: undefined }), {}),
+    /"arch" and "fields" props must be given together/);
   assert.throws(() => new View(baseProps({ searchViewArch: "<search/>" }), {}),
-    /searchViewArch and searchViewFields/);
+    /"searchViewArch" and "searchViewFields" props must be given together/);
   assert.throws(() => new View(baseProps({ searchViewFields: {} }), {}),
-    /searchViewArch and searchViewFields/);
+    /"searchViewArch" and "searchViewFields" props must be given together/);
   const ok = new View(baseProps({
     searchViewArch: "<search/>", searchViewFields: { name: { name: "name", type: "char" } }
   }), {});
