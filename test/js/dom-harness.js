@@ -532,7 +532,7 @@ function createHarness(options) {
       sandbox, { filename: name + ".js" });
   }
   for (const name of RUNTIME_ORDER) {
-    vm.runInContext(fs.readFileSync(path.join(STATIC, "runtime", name + ".js"), "utf8"),
+    vm.runInContext("{" + stripEsmSyntax(fs.readFileSync(path.join(STATIC, "runtime", name + ".js"), "utf8"), "runtime") + "}",
       sandbox, { filename: "runtime/" + name + ".js" });
   }
   const xmlDir = path.join(STATIC, "src", "xml");

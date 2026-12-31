@@ -890,7 +890,8 @@ test("fa-icon resolver is declared consistently across all asset order tables", 
   const harness = fs.readFileSync(path.join(root, "test/js/dom-harness.js"), "utf8");
   const helpers = fs.readFileSync(path.join(root, "test/js/helpers.js"), "utf8");
   for (const [name, content, token] of [["manifest", manifest, "runtime/icon.js"],
-    ["html", html, "/web/runtime/icon.js"], ["harness", harness, '"icon"'],
+    ["html", html, '<script type="module" src="/web/runtime/index.js"></script>'],
+    ["harness", harness, '"icon"'],
     ["helpers", helpers, '"icon"']]) {
     assert.ok(content.includes(token), name + " must declare runtime/icon.js");
   }
@@ -901,12 +902,16 @@ test("fa-icon resolver is declared consistently across all asset order tables", 
     .map(m => m[1]);
   assert.ok(declared.includes("sdk/index.js"), "manifest must declare the ES module SDK entry");
   const declaredRuntime = declared.filter(p => p.startsWith("runtime/"));
-  const htmlOrder = [...html.matchAll(/<script src="\/web\/((?:sdk|runtime)\/[^"]+\.js)" defer>/g)]
-    .map(m => m[1]);
+  const runtimeIndex = fs.readFileSync(path.join(root, "addons/web/static/runtime/index.js"), "utf8");
+  const htmlOrder = [...runtimeIndex.matchAll(/^import "\.\/([^"]+)\.js";$/gm)]
+    .map(m => "runtime/" + m[1] + ".js");
   assert.ok(html.indexOf('<script type="module" src="/web/sdk/index.js"></script>') > 0,
     "index.html must load the native ES module SDK entry");
-  assert.deepEqual(htmlOrder, declaredRuntime,
-    "index.html must load every declared runtime script in order");
+  assert.ok(html.indexOf('<script type="module" src="/web/runtime/index.js"></script>')
+    > html.indexOf('<script type="module" src="/web/sdk/index.js"></script>'),
+  "index.html must load the runtime entry after the SDK entry");
+  assert.deepEqual(htmlOrder, declaredRuntime.filter(p => p !== "runtime/index.js"),
+    "runtime module entry must import every declared runtime module in order");
   const orderFrom = (src) => {
     const sdk = /const SDK_ORDER = \[([\s\S]*?)\];/.exec(src)[1]
       .match(/"[^"]+"/g).map(s => s.slice(1, -1));

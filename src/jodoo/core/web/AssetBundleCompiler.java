@@ -30,7 +30,8 @@ public final class AssetBundleCompiler {
             out.append("/* ").append(asset.url()).append(" */\n");
             String source = AssetPipeline.source(asset);
             if ("scss".equals(asset.kind())) source = scss(source);
-            else source = stripEsmSyntax(source);
+            else source = stripEsmSyntax(source,
+                    asset.url().contains("/runtime/") ? "runtime" : "sdk");
             out.append("{\n").append(debugAssets ? source : minify(source, kind)).append("\n}\n");
         }
         return out.toString();
@@ -43,6 +44,12 @@ public final class AssetBundleCompiler {
      * the bundle's ordered module table; declarations stay in place.
      */
     public static String stripEsmSyntax(String source) {
+        return stripEsmSyntax(source, "sdk");
+    }
+
+    public static String stripEsmSyntax(String source, String namespace) {
+        String target = "runtime".equals(namespace)
+                ? "globalThis.jodooRuntime" : "globalThis.jodooSDK";
         StringBuilder out = new StringBuilder();
         boolean inImport = false;
         boolean inExportList = false;
@@ -56,17 +63,25 @@ public final class AssetBundleCompiler {
                 if (trimmed.endsWith(";") || trimmed.endsWith("from")) inImport = false;
                 continue;
             }
+            java.util.regex.Matcher ns = Pattern.compile(
+                    "^\\s*import\\s*\\*\\s*as\\s+([\\w$]+)\\s*from\\s*\"[^\"]+\";\\s*$").matcher(line);
+            if (ns.matches()) {
+                out.append("const ").append(ns.group(1)).append(" = globalThis.jodooSDK;\n");
+                continue;
+            }
             java.util.regex.Matcher imp = Pattern.compile(
-                    "^\\s*import\\s*\\{([^}]+)\\}\\s*from\\s*\"[^\"]+\";\\s*$").matcher(line);
+                    "^\\s*import\\s*\\{([^}]+)\\}\\s*from\\s*\"([^\"]+)\";\\s*$").matcher(line);
             if (imp.matches()) {
                 List<String> decls = new ArrayList<>();
                 for (String raw : imp.group(1).split(",")) {
                     String name = raw.trim();
-                    if (!name.isEmpty()) decls.add(name + " = globalThis.jodooSDK." + name);
+                    if (!name.isEmpty()) decls.add(name + " = " + target + "." + name);
                 }
                 if (!decls.isEmpty()) out.append("const ").append(String.join(", ", decls)).append(";\n");
                 continue;
             }
+            if (trimmed.startsWith("import ") && trimmed.endsWith(";") && !trimmed.contains("("))
+                continue;
             if (trimmed.startsWith("import ") && !trimmed.contains("(")) {
                 if (!trimmed.endsWith(";")) inImport = true;
                 continue;

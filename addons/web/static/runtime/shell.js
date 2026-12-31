@@ -1,7 +1,8 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
-  const sdk = window.jodooSDK;
+import * as sdk from "../sdk/index.js";
+import { Component } from "./component.js";
+import { RuntimeRegistry } from "./registry.js";
+
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   const escapeHtml = runtime.escapeHtml;
 
   /** Progressive shell surface identifiers modelled on apps/web-client. */
@@ -30,7 +31,7 @@
   const HANDOFF_GUARD_WINDOW_MS = 5000;
 
   /** Ordered shell surface registry; addons can override a surface with sequence. */
-  const shellSurfaceRegistry = new runtime.RuntimeRegistry("shell_surface", "shell_surfaces");
+  const shellSurfaceRegistry = new RuntimeRegistry("shell_surface", "shell_surfaces");
 
   function registerShellSurface(id, entry, options) {
     if (typeof id !== "string" || !id) return false;
@@ -209,7 +210,7 @@
    * leave the existing DOM untouched; addon surfaces take over the region;
    * missing surfaces render a fallback notice with a manual handoff link.
    */
-  class ShellOutlet extends runtime.Component {
+  class ShellOutlet extends Component {
     static get viewType() { return "shell-outlet"; }
     mount(container) {
       if (!container) throw new Error("mount container is required");
@@ -1122,4 +1123,4 @@
   runtime.Theme = Theme;
   runtime.ShellUi = ShellUi;
   runtime.enrichSearchSpec = enrichSearchSpec;
-})();
+export { OverlayPlugin, resolveRootRef, AboutDialog, SHELL_SURFACES, CORE_SHELL_SURFACES, FALLBACK_QUERY_PARAM, FALLBACK_QUERY_VALUE, FALLBACK_HEADER, HANDOFF_GUARD_PREFIX, HANDOFF_GUARD_WINDOW_MS, shellSurfaceRegistry, registerShellSurface, removeShellSurface, isShellSurfaceImplemented, missingCoreShellSurfaces, registerCoreShellSurfaces, resolveSurface, renderSurface, isSwitchableView, switchableViewModes, viewSurfaceId, actionSurfaceId, resolveViewSurface, resolveClientActionSurface, isFallbackRequested, buildFallbackUrl, handoffToFallback, fallbackNoticeHtml, fallbackNoticeElement, ShellOutlet, installShellOutlets, NotificationCenter, extractSessionState, CommandPalette, Drawer, Theme, ShellUi, enrichSearchSpec };

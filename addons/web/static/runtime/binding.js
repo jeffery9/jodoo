@@ -1,7 +1,6 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
-  const sdk = window.jodooSDK;
+import * as sdk from "../sdk/index.js";
+
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
   function sameValue(a, b) {
     if (a === b) return true;
@@ -165,4 +164,4 @@
 
   runtime.FieldBinder = FieldBinder;
   runtime.recordEnv = recordEnv;
-})();
+export { FieldBinder, recordEnv };

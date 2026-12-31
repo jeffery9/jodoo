@@ -1,7 +1,6 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
-  const sdk = window.jodooSDK;
+import * as sdk from "../sdk/index.js";
+
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
   /** Compatibility adapter over the canonical OWS Registry (single source of truth). */
   class RuntimeRegistry {
@@ -54,4 +53,4 @@
   runtime.errorNotificationRegistry = new RuntimeRegistry("errorNotification", "error_notifications");
   runtime.errorDialogRegistry = new RuntimeRegistry("errorDialog", "error_dialogs");
   runtime.formatterRegistry = new RuntimeRegistry("formatter", "formatters");
-})();
+export { RuntimeRegistry };

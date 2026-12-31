@@ -1,9 +1,9 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
+import { ViewComponent } from "./view.js";
+
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
   /** List component with sorting, paging, grouping, aggregates, selection and actions. */
-  class ListView extends runtime.ViewComponent {
+  class ListView extends ViewComponent {
     static get viewType() { return "list"; }
     static get template() { return "web.ListView"; }
 
@@ -229,4 +229,4 @@
 
   runtime.ListView = ListView;
   runtime.viewRegistry.add("list", ListView, { sequence: 10 });
-})();
+export { ListView };

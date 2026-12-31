@@ -411,13 +411,16 @@ public class QwebAssetsBddTest {
         }
         List<String> loaded = new ArrayList<>();
         java.util.regex.Matcher scripts = java.util.regex.Pattern
-                .compile("<script src=\"(/web/(?:sdk|runtime)/[^\"]+\\.js)\" defer></script>")
-                .matcher(AddonPackage.text("web", "static/index.html"));
-        while (scripts.find()) loaded.add(scripts.group(1));
-        eq("index.html must load every declared SDK and runtime script in order", declared, loaded);
+                .compile("^import \"\\./([^\"]+)\\.js\";$", java.util.regex.Pattern.MULTILINE)
+                .matcher(AddonPackage.text("web", "static/runtime/index.js"));
+        while (scripts.find()) loaded.add("/web/runtime/" + scripts.group(1) + ".js");
+        eq("runtime module entry must import every declared runtime script in order",
+                declared.subList(0, declared.size() - 1), loaded);
         isTrue(AddonPackage.text("web", "static/index.html")
-                        .contains("<script type=\"module\" src=\"/web/sdk/index.js\"></script>"),
-                "index.html must load the native ES module SDK entry");
+                        .contains("<script type=\"module\" src=\"/web/sdk/index.js\"></script>")
+                && AddonPackage.text("web", "static/index.html")
+                        .contains("<script type=\"module\" src=\"/web/runtime/index.js\"></script>"),
+                "index.html must load the native ES module SDK and runtime entries");
         isTrue(AddonPackage.text("web", "static/index.html").contains("/web/app.js"),
                 "index.html must load app.js last");
     }

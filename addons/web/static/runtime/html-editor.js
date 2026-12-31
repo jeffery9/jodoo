@@ -1,7 +1,7 @@
-(function () {
-  "use strict";
+import { Component } from "./component.js";
 
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
+
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   const escapeHtml = runtime.escapeHtml || ((value) => String(value == null ? "" : value)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;"));
@@ -262,7 +262,7 @@
    * First-class QWeb HTML editor component. Consumers mount it into a
    * [data-slot] host and optionally add child components into editor-actions.
    */
-  class HtmlEditorComponent extends runtime.Component {
+  class HtmlEditorComponent extends Component {
     static get template() { return "web.HtmlEditor"; }
 
     constructor(props, env) {
@@ -315,4 +315,4 @@
   runtime.safeHref = safeHref;
   runtime.HtmlEditor = HtmlEditor;
   runtime.HtmlEditorComponent = HtmlEditorComponent;
-})();
+export { sanitizeHtml, safeHref, HtmlEditor, HtmlEditorComponent };

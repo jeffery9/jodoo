@@ -1,6 +1,4 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
   /** Names backed by the locally bundled offline SVG glyphs in app.css. */
   const FA_ICON_NAMES = new Set([
@@ -51,4 +49,4 @@
   runtime.parseFaIcon = parseFaIcon;
   runtime.iconHtml = iconHtml;
   runtime.iconElement = iconElement;
-})();
+export { FA_ICON_NAMES, parseFaIcon, iconHtml, iconElement };

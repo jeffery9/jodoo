@@ -111,7 +111,8 @@ public final class EsModuleBundler {
             }
             out.append("]),\n")
                     .append("    execute() {\n")
-                    .append(e.source() == null ? "" : AssetBundleCompiler.stripEsmSyntax(e.source()))
+                    .append(e.source() == null ? "" : AssetBundleCompiler.stripEsmSyntax(e.source(),
+                            e.resource().contains("/runtime/") ? "runtime" : "sdk"))
                     .append("\n    }\n")
                     .append("  }");
             if (i + 1 < entries.size()) out.append(',');

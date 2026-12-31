@@ -1,6 +1,4 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   const escapeHtml = runtime.escapeHtml || ((v) => String(v == null ? "" : v)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;"));
@@ -411,4 +409,4 @@
     x2manyWrite: x2manyWrite,
     x2manyFlags: x2manyFlags
   };
-})();
+export { FieldComponent, getFieldFromRegistry };

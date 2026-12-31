@@ -1,10 +1,11 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
+import { Component } from "./component.js";
+import { RuntimeRegistry } from "./registry.js";
+
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   const escapeHtml = runtime.escapeHtml;
 
   /** Ordered canonical cogMenu registry; addons contribute through sequence. */
-  runtime.cogRegistry = new runtime.RuntimeRegistry("cogMenu", "cogMenu");
+  runtime.cogRegistry = new RuntimeRegistry("cogMenu", "cogMenu");
 
   /** Odoo archive/unarchive semantics: each action applies only when the selection's active states agree. */
   function selectionActive(ctx, expected) {
@@ -21,7 +22,7 @@
    * Odoo action menu (cog): two groups (Print, Actions), selection-aware
    * single/multi-record dispatch and context-bound actions from the backend.
    */
-  class Cog extends runtime.Component {
+  class Cog extends Component {
     static get template() { return "web.Cog"; }
     static get viewType() { return "cog"; }
 
@@ -257,4 +258,4 @@
   }
 
   runtime.Cog = Cog;
-})();
+export { Cog };

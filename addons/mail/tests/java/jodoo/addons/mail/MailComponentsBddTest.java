@@ -492,7 +492,7 @@ public class MailComponentsBddTest {
             isTrue(source.contains(token), "missing HTML composer component delegation: " + token);
         String editor = Files.readString(Path.of("addons/web/static/runtime/html-editor.js"));
         for (String token : List.of("function sanitizeHtml(", "function safeHref(",
-                "class HtmlEditor", "class HtmlEditorComponent extends runtime.Component",
+                "class HtmlEditor", "class HtmlEditorComponent extends Component",
                 "applyFormat(command)", "handleAction(action, event, target)",
                 "withDraft(callback)", "static read(el, meta)", "static write(el, value, meta)"))
             isTrue(editor.contains(token), "missing shared HTML editor capability: " + token);

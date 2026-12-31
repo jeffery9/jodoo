@@ -1,13 +1,13 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
-  const sdk = window.jodooSDK;
+import * as sdk from "../sdk/index.js";
+import { Component } from "./component.js";
+
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   if (!sdk || !sdk.registry) throw new Error("jodooSDK registry is required for NavBar");
   const systrayRegistry = sdk.registry.category("systray");
   const userMenuRegistry = sdk.registry.category("user_menuitems");
 
   /** Odoo web.MenuDropdown identity used by navbar menus and dropdowns. */
-  class MenuDropdown extends runtime.Component {
+  class MenuDropdown extends Component {
     static get template() { return "web.MenuDropdown"; }
   }
 
@@ -32,7 +32,7 @@
     return !!(companies && Object.keys(companies).length > 1);
   }
 
-  class CompanySwitcher extends runtime.Component {
+  class CompanySwitcher extends Component {
     static get template() { return "web.CompanySwitcher"; }
 
     companies() {
@@ -82,7 +82,7 @@
   /** Odoo web.UserMenu identity: consumes user_menuitems factories, filters
    * via show(), and sorts by sequence with Odoo's default of 100.
    */
-  class UserMenu extends runtime.Component {
+  class UserMenu extends Component {
     static get template() { return "web.UserMenu"; }
     static get components() { return { MenuDropdown: MenuDropdown }; }
 
@@ -138,7 +138,7 @@
    * OWS §8.1 NavBar identity: consumes registry.category("systray"),
    * guards each entry by isDisplayed(env) and reverses sequence order.
    */
-  class NavBar extends runtime.Component {
+  class NavBar extends Component {
     static get template() { return "web.NavBar"; }
     static get components() { return { MenuDropdown: MenuDropdown, UserMenu: UserMenu }; }
 
@@ -233,4 +233,4 @@
   runtime.systrayItem = systrayItem;
   if (window.odoo && typeof window.odoo === "object")
     Object.assign(window.odoo, { NavBar: NavBar, MenuDropdown: MenuDropdown, UserMenu: UserMenu });
-})();
+export { MenuDropdown, UserMenu, CompanySwitcher, NavBar, systrayItem };

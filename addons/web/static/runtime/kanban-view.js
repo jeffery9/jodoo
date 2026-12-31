@@ -1,10 +1,10 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
-  const sdk = window.jodooSDK;
+import * as sdk from "../sdk/index.js";
+import { ViewComponent } from "./view.js";
+
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
   /** Kanban component with grouped record cards and object buttons. */
-  class KanbanView extends runtime.ViewComponent {
+  class KanbanView extends ViewComponent {
     static get viewType() { return "kanban"; }
     static get template() { return "web.KanbanView"; }
 
@@ -130,4 +130,4 @@
 
   runtime.KanbanView = KanbanView;
   runtime.viewRegistry.add("kanban", KanbanView, { sequence: 30 });
-})();
+export { KanbanView };

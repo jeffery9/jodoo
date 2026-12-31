@@ -1,6 +1,6 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
+import { Component } from "./component.js";
+
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   const DEFAULT_APP_ICON = "/web/static/img/default_icon_app.png";
   const SAFE_ICON_DATA = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
   const SAFE_ICON_PATH = /^\/web\/(?:static\/img|content|image)\/[A-Za-z0-9._\/-]+$/;
@@ -15,7 +15,7 @@
   }
 
   /** Applications grid: Odoo-style app drawer with search filtering and selection. */
-  class AppsGrid extends runtime.Component {
+  class AppsGrid extends Component {
     static get template() { return "web.AppsGrid"; }
     static get viewType() { return "chrome-apps"; }
 
@@ -82,7 +82,7 @@
   }
 
   /** Hierarchical menu navigation rendered from the shell store with Odoo active state. */
-  class MenuNav extends runtime.Component {
+  class MenuNav extends Component {
     static get template() { return "web.MenuNav"; }
     static get viewType() { return "chrome-nav"; }
     static get MAX_TOP_SECTIONS() { return 7; }
@@ -363,7 +363,7 @@
   }
 
   /** Tab strip using declarative event delegation instead of per-render listeners. */
-  class TabBar extends runtime.Component {
+  class TabBar extends Component {
     static get template() { return "web.TabBar"; }
     static get viewType() { return "chrome-tabs"; }
 
@@ -402,7 +402,7 @@
     graph: "fa fa-bar-chart", pivot: "fa fa-table", calendar: "fa fa-calendar",
     dashboard: "fa fa-home"
   };
-  class ViewSwitcher extends runtime.Component {
+  class ViewSwitcher extends Component {
     static get template() { return "web.ViewSwitcher"; }
     static get viewType() { return "chrome-view-switcher"; }
 
@@ -473,7 +473,7 @@
    * Composition root for core shell chrome. Each region is a child component
    * mounted into the real DOM node; app.js only wires callbacks and calls refresh().
    */
-  class ShellChrome extends runtime.Component {
+  class ShellChrome extends Component {
     constructor(props, env) {
       super(props, env);
       this.regions = Object.create(null);
@@ -519,4 +519,4 @@
   runtime.TabBar = TabBar;
   runtime.ViewSwitcher = ViewSwitcher;
   runtime.ShellChrome = ShellChrome;
-})();
+export { AppsGrid, MenuNav, TabBar, ViewSwitcher, ShellChrome };

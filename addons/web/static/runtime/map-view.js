@@ -1,6 +1,6 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
+import { ViewComponent } from "./view.js";
+
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
   /** Offline-only tile sources: the CSP forbids external image references. */
   const TILE_SOURCES = Object.freeze({
@@ -67,7 +67,7 @@
   }
 
   /** Odoo-style map view: offline SVG projection with a controlled tile allowlist. */
-  class MapView extends runtime.ViewComponent {
+  class MapView extends ViewComponent {
     static get viewType() { return "map"; }
     static get template() { return "web.MapView"; }
     constructor(props, env) {
@@ -168,4 +168,4 @@
   runtime.MapView = MapView;
   (runtime.fieldComponentRegistry || runtime.widgetRegistry).add("geometry", FieldGeometry);
   runtime.viewRegistry.add("map", MapView, { sequence: 80 });
-})();
+export { TILE_SOURCES, parseWkt, MapView };

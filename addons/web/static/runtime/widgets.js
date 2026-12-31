@@ -1,6 +1,6 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
+import * as sdk from "../sdk/index.js";
+
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   const escapeHtml = runtime.escapeHtml || ((v) => String(v == null ? "" : v)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;"));
@@ -235,7 +235,6 @@
     return Number.isFinite(n) ? n : 0;
   }
   function decimal() {
-    const sdk = window.jodooSDK;
     return sdk && sdk.Decimal ? sdk.Decimal : null;
   }
   function fixed(value, digits) {
@@ -332,4 +331,4 @@
     register, registerWidget, registerFieldComponent, get, html, read, write,
     format, component
   };
-})();
+export { formatters };

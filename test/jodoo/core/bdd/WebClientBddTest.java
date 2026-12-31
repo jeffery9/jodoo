@@ -142,6 +142,17 @@ public class WebClientBddTest {
         return declared > 0 && entry > 0 ? entry : -1;
     }
 
+    private static final String RUNTIME_ENTRY =
+            "<script type=\"module\" src=\"/web/runtime/index.js\"></script>";
+
+    /** Native ESM runtime modules load through one entry in its static import order. */
+    private static int runtimeLoadPos(String html, String name) {
+        String indexJs = jodoo.core.module.AddonPackage.text("web", "static/runtime/index.js");
+        int declared = indexJs.indexOf("import \"./" + name + ".js\";");
+        int entry = html.indexOf(RUNTIME_ENTRY);
+        return declared > 0 && entry > 0 && html.indexOf("/web/app.js") > entry ? declared : -1;
+    }
+
     private WebApp.Response getUrl(String raw) {
         int q = raw.indexOf('?');
         return q < 0 ? get(raw, null) : get(raw.substring(0, q), raw.substring(q + 1));
@@ -925,13 +936,13 @@ public class WebClientBddTest {
     public void runtimeLayerOwnsComponentsAndViews() {
         String html = get("/web", null).body();
         int sdk = html.indexOf("<script type=\"module\" src=\"/web/sdk/index.js\"></script>");
-        int runtime = html.indexOf("/web/runtime/component.js");
-        int runtimeEnd = html.indexOf("/web/runtime/index.js");
+        int runtime = html.indexOf(RUNTIME_ENTRY);
         int app = html.indexOf("/web/app.js");
-        isTrue(sdk > 0 && runtime > sdk && runtimeEnd > runtime && app > runtimeEnd,
+        isTrue(sdk > 0 && runtime > sdk && app > runtime,
                 "shell must load the native ES module SDK entry, then runtime, then app.js");
-        isTrue(!html.contains("<script src=\"/web/sdk/bus.js\""),
-                "SDK sources must load through the native ES module entry");
+        isTrue(!html.contains("<script src=\"/web/sdk/bus.js\"")
+                && !html.contains("<script src=\"/web/runtime/component.js\""),
+                "SDK and runtime sources must load through their native ES module entries");
         String component = get("/web/runtime/component.js", null).body();
         String registry = get("/web/runtime/registry.js", null).body();
         String fields = get("/web/runtime/fields.js", null).body();
@@ -964,10 +975,10 @@ public class WebClientBddTest {
     @Test("Given the webclient source tree and the executable runtime tests; when I run the composition and shell chrome contracts; then the runtime provides composable stores, a per-view store and one scoped async generation gate")
     public void compositionLayerAndShellChrome() throws Exception {
         String html = get("/web", null).body();
-        isTrue(html.indexOf("/web/runtime/store.js") > html.indexOf("/web/runtime/registry.js")
-                && html.indexOf("/web/runtime/chrome.js") > html.indexOf("/web/runtime/menu.js")
-                && html.indexOf("/web/runtime/chrome.js") < html.indexOf("/web/app.js"),
-                "composition runtime modules must load before app.js");
+        isTrue(runtimeLoadPos(html, "store") > runtimeLoadPos(html, "registry")
+                && runtimeLoadPos(html, "chrome") > runtimeLoadPos(html, "menu")
+                && html.indexOf(RUNTIME_ENTRY) > 0,
+                "composition runtime modules must load through the ESM entry before app.js");
         String chrome = get("/web/runtime/chrome.js", null).body();
         for (String token : List.of("class AppsGrid", "class MenuNav", "class TabBar",
                 "class ViewSwitcher", "class ShellChrome", "delegate(", "mountInto"))
@@ -986,12 +997,12 @@ public class WebClientBddTest {
     @Test("Given a full res-enabled runtime; when I request the shell and runtime modules from GET /web; then hierarchical menus and progressive shell surfaces are available")
     public void hierarchicalMenusAndProgressiveShellSurfaces() throws Exception {
         String html = get("/web", null).body();
-        int shell = html.indexOf("/web/runtime/shell.js");
-        int menu = html.indexOf("/web/runtime/menu.js");
-        int bridge = html.indexOf("/web/runtime/bridge.js");
-        int index = html.indexOf("/web/runtime/index.js");
+        int shell = runtimeLoadPos(html, "shell");
+        int menu = runtimeLoadPos(html, "menu");
+        int bridge = runtimeLoadPos(html, "bridge");
+        int index = html.indexOf(RUNTIME_ENTRY);
         int app = html.indexOf("/web/app.js");
-        isTrue(shell > 0 && menu > shell && bridge > menu && index > bridge && app > index,
+        isTrue(shell > 0 && menu > shell && bridge > menu && index > 0 && app > index,
                 "shell must load shell.js, menu.js and bridge.js before index.js and app.js");
         String shellJs = get("/web/runtime/shell.js", null).body();
         String menuJs = get("/web/runtime/menu.js", null).body();
@@ -1412,12 +1423,12 @@ public class WebClientBddTest {
     @Test("Given the webclient source tree and the executable browser application harness; when I boot a model action in the real shell; then the action container owns the active action, view switching and view lifecycle")
     public void advancedShellComponentsComposeActionContainerControlPanelAndCog() throws Exception {
         String shell = get("/web", null).body();
-        int chrome = shell.indexOf("/web/runtime/chrome.js");
-        int cog = shell.indexOf("/web/runtime/cog.js");
-        int panel = shell.indexOf("/web/runtime/control-panel.js");
-        int container = shell.indexOf("/web/runtime/action-container.js");
-        int app = shell.indexOf("/web/app.js");
-        isTrue(chrome > 0 && cog > chrome && panel > cog && container > panel && app > container,
+        int chrome = runtimeLoadPos(shell, "chrome");
+        int cog = runtimeLoadPos(shell, "cog");
+        int panel = runtimeLoadPos(shell, "control-panel");
+        int container = runtimeLoadPos(shell, "action-container");
+        int app = shell.indexOf(RUNTIME_ENTRY);
+        isTrue(chrome > 0 && cog > chrome && panel > cog && container > panel && app > 0,
                 "advanced components must load after chrome.js and before app.js");
         String css = get("/web/app.css", null).body();
         for (String token : List.of(".o_action_container", ".o_control_panel_main",
@@ -3757,7 +3768,7 @@ public class WebClientBddTest {
         isTrue(runtimeRegistry.contains("new RuntimeRegistry(\"formCompiler\", \"form_compilers\")"),
                 "form compilers must use the canonical form_compilers category");
         String cog = Files.readString(Path.of("addons/web/static/runtime/cog.js"));
-        isTrue(cog.contains("new runtime.RuntimeRegistry(\"cogMenu\", \"cogMenu\")")
+        isTrue(cog.contains("new RuntimeRegistry(\"cogMenu\", \"cogMenu\")")
                 && cog.contains("spec.isDisplayed"),
                 "JWC-SURF-004: cog menu must use canonical cogMenu and isDisplayed");
         String container = Files.readString(Path.of("addons/web/static/runtime/action-container.js"));
@@ -3863,7 +3874,7 @@ public class WebClientBddTest {
     public void reusableHtmlEditorForFieldsAndComposer() throws Exception {
         String editor = Files.readString(Path.of("addons/web/static/runtime/html-editor.js"));
         for (String token : List.of("function sanitizeHtml(", "function safeHref(",
-                "class HtmlEditor", "class HtmlEditorComponent extends runtime.Component",
+                "class HtmlEditor", "class HtmlEditorComponent extends Component",
                 "static get template() { return \"web.HtmlEditor\"; }",
                 "handleAction(action, event, target)", "withDraft(callback)",
                 "static read(el, meta)", "static write(el, value, meta)"))
@@ -3899,7 +3910,7 @@ public class WebClientBddTest {
         isTrue(!panel.contains("this.render()"),
                 "JWC-SURF-003 control panel must stay effect-driven without manual render()");
         String chrome = Files.readString(Path.of("addons/web/static/runtime/chrome.js"));
-        for (String token : List.of("class ViewSwitcher extends runtime.Component",
+        for (String token : List.of("class ViewSwitcher extends Component",
                 "this._switcherState.version += 1", "onKeydown(event)",
                 "Alt+1..Alt+9", "void this._switcherState.version"))
             isTrue(chrome.contains(token), "JWC-SURF-003 view switcher coordination missing: " + token);

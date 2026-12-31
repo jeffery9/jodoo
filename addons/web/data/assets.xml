@@ -29,19 +29,19 @@
     <script src="/web/addons/web/static/runtime/widgets.js" data-module="runtime.widgets" data-deps="component,runtime.registry,runtime.fields"/>
     <script src="/web/addons/web/static/runtime/binding.js" data-module="runtime.binding" data-deps="widgets,sdk.reactive"/>
     <script src="/web/addons/web/static/runtime/view.js" data-module="runtime.view" data-deps="component,widgets"/>
-    <script src="/web/addons/web/static/runtime/shell.js" data-module="runtime.shell" data-deps="component,store"/>
+    <script src="/web/addons/web/static/runtime/shell.js" data-module="runtime.shell" data-deps="component,store,runtime.registry"/>
     <script src="/web/addons/web/static/runtime/menu.js" data-module="runtime.menu" data-deps="component"/>
     <script src="/web/addons/web/static/runtime/chrome.js" data-module="runtime.chrome" data-deps="component,menu"/>
     <script src="/web/addons/web/static/runtime/navbar.js" data-module="runtime.navbar" data-deps="component,sdk.registry"/>
-    <script src="/web/addons/web/static/runtime/cog.js" data-module="runtime.cog" data-deps="component"/>
+    <script src="/web/addons/web/static/runtime/cog.js" data-module="runtime.cog" data-deps="component,runtime.registry"/>
     <script src="/web/addons/web/static/runtime/control-panel.js" data-module="runtime.control-panel" data-deps="component"/>
     <script src="/web/addons/web/static/runtime/action-container.js" data-module="runtime.action-container" data-deps="component,control-panel,view"/>
-    <script src="/web/addons/web/static/runtime/search-view.js" data-module="runtime.search-view" data-deps="component,sdk.search"/>
-    <script src="/web/addons/web/static/runtime/list-view.js" data-module="runtime.list-view" data-deps="component,widgets"/>
-    <script src="/web/addons/web/static/runtime/form-view.js" data-module="runtime.form-view" data-deps="component,widgets"/>
-    <script src="/web/addons/web/static/runtime/kanban-view.js" data-module="runtime.kanban-view" data-deps="component,widgets"/>
-    <script src="/web/addons/web/static/runtime/chart-view.js" data-module="runtime.chart-view" data-deps="component"/>
-    <script src="/web/addons/web/static/runtime/map-view.js" data-module="runtime.map-view" data-deps="component"/>
+    <script src="/web/addons/web/static/runtime/search-view.js" data-module="runtime.search-view" data-deps="component,sdk.search,view"/>
+    <script src="/web/addons/web/static/runtime/list-view.js" data-module="runtime.list-view" data-deps="component,widgets,view"/>
+    <script src="/web/addons/web/static/runtime/form-view.js" data-module="runtime.form-view" data-deps="component,widgets,view"/>
+    <script src="/web/addons/web/static/runtime/kanban-view.js" data-module="runtime.kanban-view" data-deps="component,widgets,view"/>
+    <script src="/web/addons/web/static/runtime/chart-view.js" data-module="runtime.chart-view" data-deps="component,view"/>
+    <script src="/web/addons/web/static/runtime/map-view.js" data-module="runtime.map-view" data-deps="component,view"/>
     <script src="/web/addons/web/static/runtime/bridge.js" data-module="runtime.bridge" data-deps="component,runtime.registry"/>
     <script src="/web/addons/web/static/runtime/index.js" data-module="runtime.index" data-deps="component,bridge"/>
     <asset directive="include" path="web.assets_common"/>

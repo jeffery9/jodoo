@@ -1,7 +1,7 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
-  const sdk = window.jodooSDK;
+import * as sdk from "../sdk/index.js";
+import { ViewComponent } from "./view.js";
+
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
   /** JWC-SURF-002 canonical favoriteMenu extension entries. */
   const favoriteMenu = sdk.registry.category("favoriteMenu");
@@ -15,7 +15,7 @@
   }
 
   /** Control/search panel component backed by the SearchManager semantic SDK. */
-  class SearchView extends runtime.ViewComponent {
+  class SearchView extends ViewComponent {
     static get viewType() { return "search"; }
     static get template() { return "web.SearchView"; }
 
@@ -174,4 +174,4 @@
 
   runtime.SearchView = SearchView;
   runtime.viewRegistry.add("search", SearchView, { sequence: 5 });
-})();
+export { SearchView };

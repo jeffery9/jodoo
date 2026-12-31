@@ -1,6 +1,6 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
+import { ViewComponent } from "./view.js";
+
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
   function chartGroups(view) {
     const primary = view.search.groupby || ("id" in view.fields ? "id" : Object.keys(view.fields)[0] || "id");
@@ -9,7 +9,7 @@
   }
 
   /** Bar chart component driven by read_group aggregates. */
-  class GraphView extends runtime.ViewComponent {
+  class GraphView extends ViewComponent {
     static get viewType() { return "graph"; }
     static get template() { return "web.GraphView"; }
     constructor(props, env) {
@@ -56,7 +56,7 @@
   }
 
   /** Pivot table component driven by read_group aggregates. */
-  class PivotView extends runtime.ViewComponent {
+  class PivotView extends ViewComponent {
     static get viewType() { return "pivot"; }
     static get template() { return "web.PivotView"; }
     constructor(props, env) {
@@ -91,7 +91,7 @@
   }
 
   /** Month-based calendar component. */
-  class CalendarView extends runtime.ViewComponent {
+  class CalendarView extends ViewComponent {
     static get viewType() { return "calendar"; }
     static get template() { return "web.CalendarView"; }
     constructor(props, env) {
@@ -155,7 +155,7 @@
   }
 
   /** Dashboard summary component. */
-  class DashboardView extends runtime.ViewComponent {
+  class DashboardView extends ViewComponent {
     static get viewType() { return "dashboard"; }
     static get template() { return "web.DashboardView"; }
     constructor(props, env) {
@@ -190,4 +190,4 @@
   runtime.viewRegistry.add("pivot", PivotView, { sequence: 50 });
   runtime.viewRegistry.add("calendar", CalendarView, { sequence: 60 });
   runtime.viewRegistry.add("dashboard", DashboardView, { sequence: 70 });
-})();
+export { GraphView, PivotView, CalendarView, DashboardView };

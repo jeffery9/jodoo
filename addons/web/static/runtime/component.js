@@ -1,6 +1,6 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
+import * as sdk from "../sdk/index.js";
+
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
   function escapeHtml(v) {
     return String(v == null ? "" : v)
@@ -51,7 +51,6 @@
       }
     }
     if (env && env[name] !== undefined) return env[name];
-    const sdk = window.jodooSDK;
     const registry = sdk && sdk.registry && typeof sdk.registry.category === "function"
       ? sdk.registry.category("services") : null;
     const entry = registry && typeof registry.contains === "function"
@@ -414,7 +413,6 @@
 
     /** JWC-SERVICE-002: subscribes on mount and unsubscribes on unmount. */
     useBus(target, type, listener) {
-      const sdk = window.jodooSDK;
       const bus = target || (this.env && this.env.bus)
         || (sdk && sdk.GlobalBusPlugin ? sdk.GlobalBusPlugin.bus : null);
       if (!bus || typeof bus.on !== "function") throw new Error("invalid bus target");
@@ -989,7 +987,6 @@
   /** JWC-SERVICE-001: fresh plugin scope for the current component subtree. */
   runtime.providePlugins = function providePlugins(list, config) {
     const component = runtime.currentComponent;
-    const sdk = window.jodooSDK;
     const base = (component && component.env) || (sdk && sdk.env) || {};
     const pluginConfig = config || base.config || {};
     const nextEnv = Object.assign({}, base, { config: pluginConfig });
@@ -1005,4 +1002,4 @@
   runtime.findByAttr = findByAttr;
   runtime.dom = { text: domText, create: domCreate, append: domAppend,
     clear: domClear, replace: domReplace };
-})();
+export { Component, escapeHtml, patchElement, reconcileChildren, findByAttr };

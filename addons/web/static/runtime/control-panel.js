@@ -1,13 +1,13 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
+import { Component } from "./component.js";
+
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
   /**
    * Odoo control panel: breadcrumb and create/edit/save/discard buttons on the
    * left, cog and pager on the right, with the composed search view below.
    * Child components live in stable [data-slot] hosts.
    */
-  class ControlPanel extends runtime.Component {
+  class ControlPanel extends Component {
     static get viewType() { return "control-panel"; }
     static get template() { return "web.ControlPanel"; }
 
@@ -161,4 +161,4 @@
   }
 
   runtime.ControlPanel = ControlPanel;
-})();
+export { ControlPanel };

@@ -1,10 +1,10 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
-  const sdk = window.jodooSDK;
+import * as sdk from "../sdk/index.js";
+import { Component } from "./component.js";
+
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
   /** OWS view Controller identity: stable patch target for all built-in and custom views. */
-  class Controller extends runtime.Component {
+  class Controller extends Component {
     constructor(props, env) {
       super(props, env);
       this.viewType = this.constructor.viewType || (props && props.viewType) || "";
@@ -253,10 +253,10 @@
   }
 
   /** Presentation base class; safe to replace without touching view identity. */
-  class Renderer extends runtime.Component {}
+  class Renderer extends Component {}
 
   /** Fixed search layer component composing the descriptor's Controller. */
-  class WithSearch extends runtime.Component {
+  class WithSearch extends Component {
     static get viewType() { return "with-search"; }
     static get template() { return "web.WithSearch"; }
   }
@@ -575,4 +575,4 @@
   runtime.normalizeViewDescription = normalizeViewDescription;
   runtime.ViewBuilder = ViewBuilder;
   runtime.writeStore = writeStore;
-})();
+export { View, WithSearch, Controller, ViewComponent, Renderer, ArchParser, VIEW_TYPE_FAMILIES, viewTypeFamily, viewsRegistry, registerViewDescription, resolveViewDescription, normalizeViewDescription, ViewBuilder, writeStore };

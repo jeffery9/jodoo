@@ -1,6 +1,4 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
   /** Parses Odoo's flat menu map into hierarchical apps, sections and actionable items. */
   class MenuTree {
@@ -219,4 +217,4 @@
 
   runtime.MenuTree = MenuTree;
   runtime.MenuService = MenuService;
-})();
+export { MenuTree, MenuService };

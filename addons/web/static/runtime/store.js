@@ -1,6 +1,4 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
   /**
    * Minimal observable store: the composition primitive for shell and view state.
@@ -166,4 +164,4 @@
   runtime.ComposedStore = ComposedStore;
   runtime.ViewStore = ViewStore;
   runtime.AsyncGate = AsyncGate;
-})();
+export { Store, ComposedStore, ViewStore, AsyncGate };

@@ -1,7 +1,29 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime;
-  const sdk = window.jodooSDK;
+import * as sdk from "../sdk/index.js";
+import "./component.js";
+import "./registry.js";
+import "./icon.js";
+import "./store.js";
+import "./html-editor.js";
+import "./fields.js";
+import "./widgets.js";
+import "./binding.js";
+import "./view.js";
+import "./shell.js";
+import "./menu.js";
+import "./chrome.js";
+import "./navbar.js";
+import "./cog.js";
+import "./control-panel.js";
+import "./action-container.js";
+import "./search-view.js";
+import "./list-view.js";
+import "./form-view.js";
+import "./kanban-view.js";
+import "./chart-view.js";
+import "./map-view.js";
+import "./bridge.js";
+
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   if (!runtime || !sdk) throw new Error("jodoo runtime requires the semantic SDK");
 
   /** Runtime supplies browser DOM facilities to the DOM-free semantic SDK. */
@@ -408,7 +430,6 @@
   };
 
   runtime.invalidateTemplateCaches = function invalidateTemplateCaches() {
-    const sdk = window.jodooSDK;
     if (sdk && typeof sdk.invalidateDerivedCaches === "function") sdk.invalidateDerivedCaches();
   };
   runtime.templateCompiler = new runtime.QWebCompiler("default", runtime.OWL_DIRECTIVE_WHITELIST);
@@ -689,4 +710,4 @@
 
   if (typeof sdk.define === "function")
     sdk.define("web.runtime", [], () => runtime);
-})();
+export {};

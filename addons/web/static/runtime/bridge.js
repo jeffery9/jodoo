@@ -1,7 +1,6 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
-  const sdk = window.jodooSDK;
+import * as sdk from "../sdk/index.js";
+
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
   const REGISTRY_BY_KIND = {
     widget: () => runtime.widgetRegistry,
@@ -145,4 +144,4 @@
 
   runtime.installAddonBridge = installAddonBridge;
   runtime.dispatchRegister = dispatchRegister;
-})();
+export { installAddonBridge, dispatchRegister };

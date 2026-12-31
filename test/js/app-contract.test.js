@@ -55,13 +55,14 @@ test("Shell loads layered SDK, runtime and app in dependency order with strict C
   const appPos = html.indexOf("/web/app.js");
   assert.ok(appPos > 0);
   const sdkEntry = html.indexOf('<script type="module" src="/web/sdk/index.js"></script>');
-  assert.ok(sdkEntry > 0 && sdkEntry < appPos, "shell must load the native ES module SDK entry");
-  let prev = sdkEntry;
-  for (const name of RUNTIME_ORDER) {
-    const pos = html.indexOf("/web/runtime/" + name + ".js");
-    assert.ok(pos > prev && pos < appPos, "runtime order violation: " + name);
-    prev = pos;
-  }
+  const runtimeEntry = html.indexOf('<script type="module" src="/web/runtime/index.js"></script>');
+  assert.ok(sdkEntry > 0 && runtimeEntry > sdkEntry && runtimeEntry < appPos,
+    "shell must load the SDK entry before the runtime entry and both before app.js");
+  const runtimeIndex = readAsset("addons/web/static/runtime/index.js");
+  const imported = [...runtimeIndex.matchAll(/^import "\.\/([^"]+)\.js";$/gm)]
+    .map(m => m[1]);
+  assert.deepEqual(imported, RUNTIME_ORDER.filter(n => n !== "index"),
+    "runtime module entry must statically import every runtime module in order");
 });
 
 test("Shell keeps addon contracts while runtime owns components and view construction", () => {
@@ -167,21 +168,28 @@ test("escapeHtml neutralises markup payloads and fallback links reject dangerous
 test("widgets and map-view escape hostile values when loaded without component.js", () => {
   const sandbox = { window: {} };
   const registered = Object.create(null);
+  const registry = {
+    add(name, widget) { registered[name] = widget; },
+    find(type) { return registered[type] || null; },
+    get(name) { return registered[name] || null; }
+  };
   sandbox.window.jodooRuntime = {
-    widgetRegistry: {
-      add(name, widget) { registered[name] = widget; },
-      find(type) { return registered[type] || null; },
-      get(name) { return registered[name] || null; }
-    },
+    widgetRegistry: registry,
+    fieldComponentRegistry: registry,
     formatterRegistry: { add() {}, find() { return null; } },
     viewRegistry: { add() {} },
     ViewComponent: class {}
   };
+  sandbox.globalThis = sandbox;
+  sandbox.jodooRuntime = sandbox.window.jodooRuntime;
+  sandbox.window.globalThis = sandbox;
   vm.createContext(sandbox);
   const root = path.resolve(__dirname, "../..");
+  const { stripEsmSyntax } = require("./helpers");
   for (const name of ["fields", "widgets", "map-view"])
-    vm.runInContext(fs.readFileSync(path.join(root, "addons/web/static/runtime", name + ".js"), "utf8"),
-      sandbox, { filename: name + ".js" });
+    vm.runInContext("{" + stripEsmSyntax(
+      fs.readFileSync(path.join(root, "addons/web/static/runtime", name + ".js"), "utf8"),
+      "runtime") + "\n}", sandbox, { filename: name + ".js" });
   const payload = '"><img src=x onerror=alert(1)>';
   const charHtml = sandbox.window.jodooRuntime.widgets.html("name", { type: "char" }, payload);
   const geoHtml = registered.geometry.html("loc", {}, payload);

@@ -94,7 +94,8 @@ class MiniDOMParser {
 }
 
 /** Strips native ES module syntax to mirror the deterministic asset/bundle compiler. */
-function stripEsmSyntax(source) {
+function stripEsmSyntax(source, ns) {
+  const namespace = ns === "runtime" ? "globalThis.jodooRuntime" : "globalThis.jodooSDK";
   const out = [];
   let inImport = false;
   let inExportList = false;
@@ -108,13 +109,19 @@ function stripEsmSyntax(source) {
       if (trimmed.endsWith(";")) inImport = false;
       continue;
     }
-    const imp = /^\s*import\s*\{([^}]+)\}\s*from\s*"[^"]+";\s*$/.exec(line);
+    const ns = /^\s*import\s*\*\s*as\s*([\w$]+)\s*from\s*"[^"]+";\s*$/.exec(line);
+    if (ns) {
+      out.push("const " + ns[1] + " = globalThis.jodooSDK;");
+      continue;
+    }
+    const imp = /^\s*import\s*\{([^}]+)\}\s*from\s*"([^"]+)";\s*$/.exec(line);
     if (imp) {
       const decls = imp[1].split(",").map((s) => s.trim()).filter(Boolean)
-        .map((n) => n + " = globalThis.jodooSDK." + n);
+        .map((n) => n + " = " + namespace + "." + n);
       if (decls.length) out.push("const " + decls.join(", ") + ";");
       continue;
     }
+    if (trimmed.startsWith("import ") && trimmed.endsWith(";") && !trimmed.includes("(")) continue;
     if (trimmed.startsWith("import ") && !trimmed.includes("(")) {
       if (!trimmed.endsWith(";")) inImport = true;
       continue;
@@ -145,7 +152,7 @@ function loadSdk() {
   delete global.require;
   const bundled = SDK_ORDER.map((name) => {
     const file = path.join(SDK_DIR, name + ".js");
-    return "{\n" + stripEsmSyntax(fs.readFileSync(file, "utf8")) + "\n}";
+    return "{\n" + stripEsmSyntax(fs.readFileSync(file, "utf8"), "sdk") + "\n}";
   }).join("\n");
   vm.runInThisContext("{\n" + bundled + "\n}", { filename: "sdk.bundle.js" });
   // Mirror runtime/index.js DOM capability injection for the semantic SDK.

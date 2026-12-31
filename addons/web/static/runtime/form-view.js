@@ -1,12 +1,12 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
-  const sdk = window.jodooSDK;
+import * as sdk from "../sdk/index.js";
+import { ViewComponent } from "./view.js";
+
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   const escapeHtml = runtime.escapeHtml;
   const findByAttr = runtime.findByAttr;
 
   /** Form component: grouped arch layout, reactive modifiers, onchange and save. */
-  class FormView extends runtime.ViewComponent {
+  class FormView extends ViewComponent {
     static get viewType() { return "form"; }
     static get template() { return "web.FormView"; }
 
@@ -645,4 +645,4 @@
 
   runtime.FormView = FormView;
   runtime.viewRegistry.add("form", FormView, { sequence: 20 });
-})();
+export { FormView };

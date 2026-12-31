@@ -1,9 +1,10 @@
-(function () {
-  "use strict";
-  const runtime = window.jodooRuntime = window.jodooRuntime || {};
+import * as sdk from "../sdk/index.js";
+import { Component } from "./component.js";
+
+const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
   /** Odoo ActionContainer: owns the active action, control panel and view lifecycle. */
-  class ActionContainer extends runtime.Component {
+  class ActionContainer extends Component {
     static get viewType() { return "action-container"; }
     static get template() { return "web.ActionContainer"; }
 
@@ -307,4 +308,4 @@
   }
 
   runtime.ActionContainer = ActionContainer;
-})();
+export { ActionContainer };
