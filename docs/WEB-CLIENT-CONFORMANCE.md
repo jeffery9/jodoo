@@ -98,6 +98,8 @@ Per `docs/WEB-CLIENT-SPEC.md` §9.6 and §9.7, jodoo defines its own `runtime.Co
 
 Existing suites (`./run-tests.sh`, `./run-js-tests.sh`) pass for the current jodoo behaviour. They do not demonstrate Odoo conformance for any gap row above. Several JS/Java tests still assert legacy contracts that the revised specification supersedes (for example legacy `get_views`/`session_info` shapes and `filters`→`irFilters` client renaming); conformance work must be driven by Odoo 20-contract tests (OWS requirement IDs and the §13 data contracts in the revised spec) that fail until the gap is closed.
 
+The upstream OWS baseline is locked in `docs/WEB-CLIENT-SPEC.md` P7 at OWS commit `75dc107` (mirror `1505070`), including §16 Backend Contract Closure, §17 117 `OWS-*` contract bodies, §18 256 `SEM-*` clauses, §18.10 Boundary-Observed Register and `OWS/spec/types.ts` as the P6 implementation reference. Per spec §8.4, §9.2 and §9.7, those upstream bodies allocate no jodoo requirement IDs and are reference-only unless needed to realize the five binding layers; their `SPECIFIED/NOT_EXECUTED` status, §18.10 peripheral routes and §16.5/§16.6 edition/evidence boundaries are therefore not recorded as jodoo conformance gaps in §2.
+
 ## 4. Requirement coverage index
 
 ### 4.1 OWS requirements
