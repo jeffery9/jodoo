@@ -131,7 +131,7 @@ public final class Expr {
                     if (op.equals("+") && (a instanceof String || b instanceof String))
                         return String.valueOf(a) + String.valueOf(b);
                     double x = Values.num(a), y = Values.num(b);
-                    return op.equals("+") ? x + y : x - y;
+                    return op.equals("+") ? DecimalMath.add(x, y) : DecimalMath.subtract(x, y);
                 };
             }
             return left;
@@ -145,7 +145,7 @@ public final class Expr {
                 Node l = left;
                 left = (env, m, id) -> {
                     double x = Values.num(l.eval(env, m, id)), y = Values.num(r.eval(env, m, id));
-                    return op.equals("*") ? x * y : y == 0 ? 0.0 : x / y;
+                    return op.equals("*") ? DecimalMath.multiply(x, y) : DecimalMath.divide(x, y);
                 };
             }
             return left;
@@ -248,9 +248,14 @@ public final class Expr {
                 case "!=" -> a != b;
                 default -> false;
             };
-            int c = (a instanceof Number || b instanceof Number)
-                    ? Double.compare(Values.num(a), Values.num(b))
-                    : a.toString().compareTo(b.toString());
+            int c;
+            try {
+                c = (a instanceof Number || b instanceof Number)
+                        ? DecimalMath.compare(a, b)
+                        : a.toString().compareTo(b.toString());
+            } catch (IllegalArgumentException nonDecimal) {
+                c = Double.compare(Values.num(a), Values.num(b));
+            }
             return switch (op) {
                 case "==", "=" -> c == 0;
                 case "!=" -> c != 0;

@@ -42,6 +42,8 @@
       if (typeof right === "boolean" && typeof left === "number") return left === (right ? 1 : 0);
       return false;
     }
+    if (typeof left === "number" && typeof right === "number"
+        && sdk.Decimal && sdk.Decimal.equals(left, right)) return true;
     if (Array.isArray(left) && Array.isArray(right))
       return left.length === right.length && left.every((item, i) => pyEquals(item, right[i]));
     if (typeof left === "object" && typeof right === "object") {
@@ -68,7 +70,12 @@
     abs: (v) => Math.abs(Number(v) || 0),
     min: (...args) => Math.min(...(args.length === 1 && Array.isArray(args[0]) ? args[0] : args)),
     max: (...args) => Math.max(...(args.length === 1 && Array.isArray(args[0]) ? args[0] : args)),
-    sum: (v) => (Array.isArray(v) ? v.reduce((a, b) => a + Number(b || 0), 0) : 0),
+    sum: (v) => {
+      if (!Array.isArray(v)) return 0;
+      if (!sdk.Decimal) return v.reduce((a, b) => a + Number(b || 0), 0);
+      return sdk.Decimal.number(v.reduce((a, b) => sdk.Decimal.add(a, b || 0),
+        { coeff: 0n, scale: 0 }));
+    },
     sorted: (v) => (Array.isArray(v) ? v.slice().sort() : []),
     range: (a, b, c) => {
       const from = b === undefined ? 0 : Number(a), to = b === undefined ? Number(a) : Number(b);
@@ -82,7 +89,9 @@
       return out;
     },
     round: (v, d) => {
-      const f = 10 ** Number(d || 0);
+      const digits = Number(d || 0);
+      if (sdk.Decimal) return sdk.Decimal.number(sdk.Decimal.round(v, digits));
+      const f = 10 ** digits;
       return Math.round(Number(v) * f) / f;
     }
   };
@@ -328,9 +337,27 @@
     return object[property];
   }
 
+  function compareOp(op, left, right) {
+    if (sdk.Decimal && typeof left === "number" && typeof right === "number") {
+      const c = sdk.Decimal.compare(left, right);
+      if (c !== null)
+        return op === "<" ? c < 0 : op === "<=" ? c <= 0 : op === ">" ? c > 0 : c >= 0;
+    }
+    return op === "<" ? left < right : op === "<=" ? left <= right
+      : op === ">" ? left > right : left >= right;
+  }
+
   function arithmetic(op, left, right) {
     const a = isFormattedRef(left) ? left.raw_value : left;
     const b = isFormattedRef(right) ? right.raw_value : right;
+    if (sdk.Decimal && typeof a !== "string" && typeof b !== "string"
+        && !Array.isArray(a) && !Array.isArray(b)) {
+      const opName = { "+": "add", "-": "subtract", "*": "multiply", "/": "divide" }[op];
+      if (opName) {
+        const exact = sdk.Decimal[opName](a, b);
+        if (exact !== null) return sdk.Decimal.number(exact);
+      }
+    }
     switch (op) {
       case "+":
         if (typeof a === "string" || typeof b === "string") return String(a == null ? "" : a) + String(b == null ? "" : b);
@@ -391,10 +418,10 @@
         switch (node.operator) {
           case "==": return pyEquals(left, right);
           case "!=": return !pyEquals(left, right);
-          case "<": return left < right;
-          case "<=": return left <= right;
-          case ">": return left > right;
-          case ">=": return left >= right;
+          case "<": return compareOp("<", left, right);
+          case "<=": return compareOp("<=", left, right);
+          case ">": return compareOp(">", left, right);
+          case ">=": return compareOp(">=", left, right);
           default: return arithmetic(node.operator, left, right);
         }
       }
@@ -405,10 +432,10 @@
           let ok = false;
           if (op === "==") ok = pyEquals(left, right);
           else if (op === "!=") ok = !pyEquals(left, right);
-          else if (op === "<") ok = left < right;
-          else if (op === "<=") ok = left <= right;
-          else if (op === ">") ok = left > right;
-          else if (op === ">=") ok = left >= right;
+          else if (op === "<") ok = compareOp("<", left, right);
+          else if (op === "<=") ok = compareOp("<=", left, right);
+          else if (op === ">") ok = compareOp(">", left, right);
+          else if (op === ">=") ok = compareOp(">=", left, right);
           else if (op === "in") ok = pyContains(right, left);
           else if (op === "not in") ok = !pyContains(right, left);
           else if (op === "is" || op === "is not") {

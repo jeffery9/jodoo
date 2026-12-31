@@ -3,7 +3,8 @@
   <template id="web.assets_backend">
     <link rel="stylesheet" href="/web/addons/web/static/app.css"/>
     <script src="/web/addons/web/static/sdk/bus.js" data-module="sdk.bus"/>
-    <script src="/web/addons/web/static/sdk/expr.js" data-module="sdk.expr"/>
+    <script src="/web/addons/web/static/sdk/decimal.js" data-module="sdk.decimal"/>
+    <script src="/web/addons/web/static/sdk/expr.js" data-module="sdk.expr" data-deps="decimal"/>
     <script src="/web/addons/web/static/sdk/domain.js" data-module="sdk.domain" data-deps="expr"/>
     <script src="/web/addons/web/static/sdk/wasm.js" data-module="sdk.wasm"/>
     <script src="/web/addons/web/static/sdk/modifiers.js" data-module="sdk.modifiers" data-deps="expr,domain"/>

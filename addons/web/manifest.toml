@@ -19,6 +19,7 @@ data = ["data/web_views.xml", "data/assets.xml"]
 
     # SDK: no DOM, no rendering, no composition.
     "static/sdk/bus.js",
+    "static/sdk/decimal.js",
     "static/sdk/expr.js",
     "static/sdk/domain.js",
     "static/sdk/wasm.js",

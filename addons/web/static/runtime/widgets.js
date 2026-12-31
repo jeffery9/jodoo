@@ -235,7 +235,12 @@
     return Number.isFinite(n) ? n : 0;
   }
   function fixed(value, digits) {
-    return num(value).toFixed(Math.max(0, Math.min(10, Number(digits) || 2)));
+    const d = Math.max(0, Math.min(10, Number(digits) || 2));
+    if (window.jodooSDK && window.jodooSDK.Decimal) {
+      const text = window.jodooSDK.Decimal.format(value, d);
+      if (text !== "") return text;
+    }
+    return num(value).toFixed(d);
   }
 
   formatters.extractOptions = extractOptions;
@@ -276,7 +281,12 @@
     : (Array.isArray(v) ? String(v.length) : String(v));
   formatters.formatMonetary = (v, meta, opts) => isEmpty(v) ? ""
     : (opts && opts.symbol ? opts.symbol : "") + formatters.formatFloat(v, meta, opts);
-  formatters.formatPercentage = (v) => isEmpty(v) ? "" : fixed(num(v) * 100, 1) + "%";
+  formatters.formatPercentage = (v) => {
+    if (isEmpty(v)) return "";
+    const sdk = window.jodooSDK;
+    const scaled = sdk && sdk.Decimal ? sdk.Decimal.multiply(v, 100) : num(v) * 100;
+    return fixed(scaled, 1) + "%";
+  };
   formatters.formatReference = (v) => isEmpty(v) ? ""
     : (Array.isArray(v) ? String(v[1] || "") : String(v));
   formatters.formatMany2oneReference = (v) => isEmpty(v) ? "" : String(v);

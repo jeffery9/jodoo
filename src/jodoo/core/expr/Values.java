@@ -4,8 +4,6 @@ import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
 import jodoo.core.meta.Model;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -105,7 +103,7 @@ public final class Values {
             throw new IllegalArgumentException("digits out of range 0..18: " + digits);
         if (!Double.isFinite(value))
             throw new IllegalArgumentException("non-finite numeric value: " + value);
-        return BigDecimal.valueOf(value).setScale(digits, RoundingMode.HALF_UP).doubleValue();
+        return DecimalMath.round(value, digits);
     }
 
     public static Object coerce(FieldDef f, Object v) {

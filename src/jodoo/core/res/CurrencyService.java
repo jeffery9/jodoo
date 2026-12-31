@@ -1,10 +1,9 @@
 package jodoo.core.res;
 
+import jodoo.core.expr.DecimalMath;
 import jodoo.core.expr.Values;
 import jodoo.core.orm.Env;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -132,11 +131,7 @@ public final class CurrencyService {
     }
 
     private static double roundTo(double value, double quantum) {
-        BigDecimal q = BigDecimal.valueOf(quantum);
-        return BigDecimal.valueOf(value)
-                .divide(q, 0, RoundingMode.HALF_UP)
-                .multiply(q)
-                .doubleValue();
+        return DecimalMath.roundTo(value, quantum);
     }
 
     private static Integer companyOf(Map<String, Object> row) {

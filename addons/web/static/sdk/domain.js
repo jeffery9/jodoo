@@ -141,13 +141,15 @@
       const raw = node[2];
       const expected = typeof raw === "string" && raw.startsWith("$field:") ? read(raw.substring(7)) : raw;
       const equal = sdk.pyEquals(value, expected);
+      const exact = sdk.Decimal && typeof value === "number" && typeof expected === "number"
+        ? sdk.Decimal.compare(value, expected) : null;
       switch (node[1]) {
         case "=": return equal;
         case "!=": return !equal;
-        case ">": return value > expected;
-        case ">=": return value >= expected;
-        case "<": return value < expected;
-        case "<=": return value <= expected;
+        case ">": return exact !== null ? exact > 0 : value > expected;
+        case ">=": return exact !== null ? exact >= 0 : value >= expected;
+        case "<": return exact !== null ? exact < 0 : value < expected;
+        case "<=": return exact !== null ? exact <= 0 : value <= expected;
         case "in": return Array.isArray(expected) && expected.some((v) => sdk.pyEquals(value, v));
         case "not in": return !(Array.isArray(expected) && expected.some((v) => sdk.pyEquals(value, v)));
         case "like":

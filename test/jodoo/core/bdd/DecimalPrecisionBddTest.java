@@ -1,5 +1,7 @@
 package jodoo.core.bdd;
 
+import jodoo.core.expr.DecimalMath;
+import jodoo.core.expr.Expr;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
@@ -121,5 +123,64 @@ public class DecimalPrecisionBddTest {
         int c = env.create("dp.order", Map.of("currency_id", usd, "amount", 1.235));
         numEq(env.read("dp.order", c, "amount"), 1.24);
         numEq(env.read("dp.order", a, "amount"), 1.235);
+    }
+
+    @Test("Given the exact decimal wrapper; when I add, compare, round and format decimal values; then results stay exact with HALF_UP and expressions use the same arithmetic")
+    public void exactDecimalWrapperAndExpressionArithmetic() {
+        Fixtures.Runtime r = precision();
+        Env env = r.env();
+        numEq(DecimalMath.add(0.1, 0.2), 0.3);
+        isTrue(DecimalMath.equals(DecimalMath.add(0.1, 0.2), 0.3),
+                "0.1 + 0.2 must equal 0.3 in exact decimal arithmetic");
+        numEq(DecimalMath.subtract(1.0, 0.9), 0.1);
+        numEq(DecimalMath.multiply(1.1, 3.0), 3.3);
+        numEq(DecimalMath.divide(1.0, 3.0, 2), 0.33);
+        numEq(DecimalMath.round(1.005, 2), 1.01);
+        numEq(DecimalMath.round(-1.5, 0), -2.0);
+        numEq(DecimalMath.roundTo(1.255, 0.01), 1.26);
+        eq(DecimalMath.format(1.005, 2), "1.01");
+        eq(DecimalMath.format(-1.5, 0), "-2");
+        isTrue(DecimalMath.compare(0.1, 0.1) == 0);
+        throwsOf(IllegalArgumentException.class, () -> DecimalMath.of("abc"));
+        numEq(Expr.parse("0.1 + 0.2").eval(env, "dp.order", 0), 0.3);
+        eq(Expr.parse("0.1 + 0.2 == 0.3").eval(env, "dp.order", 0), Boolean.TRUE);
+        eq(Expr.parse("'abc' < 10").eval(env, "dp.order", 0), Boolean.TRUE);
+    }
+
+    @Test("Given the client exact decimal wrapper; when I inspect its load order and expression, domain and formatter call sites; then decimal.js loads before expr.js and all numeric operations delegate to BigInt HALF_UP decimals")
+    public void clientExactDecimalWiring() throws Exception {
+        String decimal = java.nio.file.Files.readString(java.nio.file.Path.of(
+                "addons/web/static/sdk/decimal.js"));
+        for (String token : List.of("typeof value.coeff === \"bigint\"", "function halveUp",
+                "MAX_SCALE", "DECIMAL_RE", "sdk.Decimal = {", "format: format"))
+            isTrue(decimal.contains(token), "missing decimal wrapper capability: " + token);
+        isTrue(decimal.contains("halveUp") && decimal.contains("10n ** BigInt(drop)"),
+                "decimal quantize must use exact BigInt HALF_UP");
+        for (String path : List.of("addons/web/data/assets.xml", "addons/web/manifest.toml",
+                "addons/web/static/index.html", "test/js/helpers.js", "test/js/dom-harness.js")) {
+            String source = java.nio.file.Files.readString(java.nio.file.Path.of(path));
+            isTrue(source.indexOf("decimal") > 0 && source.indexOf("decimal") < source.indexOf("expr"),
+                    path + " must load decimal.js before expr.js");
+        }
+        String expr = java.nio.file.Files.readString(java.nio.file.Path.of(
+                "addons/web/static/sdk/expr.js"));
+        for (String token : List.of("sdk.Decimal.equals(left, right)", "sdk.Decimal.round(v, digits)",
+                "sdk.Decimal[opName](a, b)", "function compareOp(op, left, right)",
+                "sdk.Decimal.compare(left, right)"))
+            isTrue(expr.contains(token), "expression must delegate to exact decimals: " + token);
+        String domain = java.nio.file.Files.readString(java.nio.file.Path.of(
+                "addons/web/static/sdk/domain.js"));
+        isTrue(domain.contains("sdk.Decimal.compare(value, expected)"),
+                "domain comparisons must delegate to exact decimals");
+        String widgets = java.nio.file.Files.readString(java.nio.file.Path.of(
+                "addons/web/static/runtime/widgets.js"));
+        isTrue(widgets.contains("Decimal.format(value, d)")
+                        && widgets.contains("Decimal.multiply(v, 100)"),
+                "display formatters must delegate to exact decimals");
+        String suite = java.nio.file.Files.readString(java.nio.file.Path.of("test/js/decimal.test.js"));
+        for (String token : List.of("sdk.Decimal provides exact HALF_UP",
+                "Expression and domain evaluation use exact decimal",
+                "formatters use exact HALF_UP"))
+            isTrue(suite.contains(token), "executable decimal suite missing: " + token);
     }
 }
