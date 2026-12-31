@@ -4,6 +4,7 @@ import jodoo.core.meta.Call;
 import jodoo.core.meta.CallContext;
 import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.FieldType;
+import jodoo.core.expr.DecimalMath;
 import jodoo.core.expr.Values;
 import jodoo.core.module.AddonCode;
 import jodoo.core.orm.Env;
@@ -370,7 +371,7 @@ public final class ProjectModels implements AddonCode {
             if ("cancelled".equals(env.read("project.task", id, "state")))
                 throw new IllegalArgumentException("cancelled task cannot log time");
             double current = Values.num(env.read("project.task", id, "effective_hours"));
-            double next = round2(current + hours);
+            double next = round2(DecimalMath.add(current, hours));
             env.write("project.task", List.of(id), Map.of("effective_hours", next));
             result = next;
         }
@@ -441,11 +442,12 @@ public final class ProjectModels implements AddonCode {
         double planned = 0;
         double effective = 0;
         for (Map<String, Object> row : taskRows) {
-            planned += Values.num(row.get("planned_hours"));
-            effective += Values.num(row.get("effective_hours"));
+            planned = DecimalMath.add(planned, Values.num(row.get("planned_hours")));
+            effective = DecimalMath.add(effective, Values.num(row.get("effective_hours")));
         }
         double allocated = 0;
-        for (Map<String, Object> row : assignmentRows) allocated += Values.num(row.get("hours"));
+        for (Map<String, Object> row : assignmentRows)
+            allocated = DecimalMath.add(allocated, Values.num(row.get("hours")));
         out.put("tasks_by_state", env.readGroup("project.task",
                 Query.of().domain(List.of(List.of("project_id", "in", call.ids))),
                 List.of("state"), List.of()));
@@ -484,7 +486,8 @@ public final class ProjectModels implements AddonCode {
         CallContext env = call.env;
         double total = 0;
         for (int id : call.ids)
-            total += Values.num(env.read("project.service", id, "rate")) * hours;
+            total = DecimalMath.add(total,
+                    DecimalMath.multiply(Values.num(env.read("project.service", id, "rate")), hours));
         return round2(total);
     }
 
@@ -538,7 +541,8 @@ public final class ProjectModels implements AddonCode {
                             List.of("state", "in", List.of("planned", "confirmed")))),
                     List.of("hours", "state"));
             double hours = 0;
-            for (Map<String, Object> row : rows) hours += Values.num(row.get("hours"));
+            for (Map<String, Object> row : rows)
+                hours = DecimalMath.add(hours, Values.num(row.get("hours")));
             Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("resource_id", id);
             entry.put("resource_name", env.read("project.resource", id, "name"));
@@ -546,7 +550,7 @@ public final class ProjectModels implements AddonCode {
             entry.put("capacity", Values.num(env.read("project.resource", id, "capacity")));
             entry.put("assignment_count", rows.size());
             resources.add(entry);
-            total += hours;
+            total = DecimalMath.add(total, hours);
             count += rows.size();
         }
         Map<String, Object> out = new LinkedHashMap<>();
@@ -608,7 +612,7 @@ public final class ProjectModels implements AddonCode {
         java.time.LocalDateTime start = ResourceCalendarService.parseUtc(argOrKw(args, 0, "date_from"));
         Object rawMinutes = argOrKw(args, 1, "duration_minutes");
         if (rawMinutes == null) throw new IllegalArgumentException("duration_minutes is required");
-        long minutes = Math.round(Values.num(rawMinutes));
+        long minutes = (long) DecimalMath.round(Values.num(rawMinutes), 0);
         return ResourceCalendarService.UTC_FORMAT.format(ResourceCalendarService.scheduleEndFor(
                 Env.of(call.env), "project.resource", call.ids.get(0), start, minutes));
     }
@@ -623,7 +627,8 @@ public final class ProjectModels implements AddonCode {
         if (date == null) throw new IllegalArgumentException("assignment date_start is required");
         int resourceId = relationId(env.read("project.assignment", assignmentId, "resource_id"),
                 "resource_id");
-        long minutes = Math.round(Values.num(env.read("project.assignment", assignmentId, "hours")) * 60);
+        long minutes = ResourceCalendarService.hoursToMinutes(
+                Values.num(env.read("project.assignment", assignmentId, "hours")));
         return ResourceCalendarService.UTC_FORMAT.format(ResourceCalendarService.scheduleEndFor(
                 Env.of(env), "project.resource", resourceId, date.atStartOfDay(), minutes));
     }
@@ -716,7 +721,7 @@ public final class ProjectModels implements AddonCode {
             double hours = Values.num(env.read("project.assignment", id, "hours"));
             double effective = Values.num(env.read("project.task", taskId, "effective_hours"));
             env.write("project.task", List.of(taskId),
-                    Map.of("effective_hours", round2(effective + hours)));
+                    Map.of("effective_hours", round2(DecimalMath.add(effective, hours))));
         }
         return Boolean.TRUE;
     }
@@ -863,7 +868,7 @@ public final class ProjectModels implements AddonCode {
     }
 
     private static double round2(double value) {
-        return Math.round(value * 100.0) / 100.0;
+        return DecimalMath.round(value, 2);
     }
 
     private static int relationId(Object raw, String label) {

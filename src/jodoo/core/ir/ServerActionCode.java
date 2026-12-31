@@ -1,5 +1,6 @@
 package jodoo.core.ir;
 
+import jodoo.core.expr.DecimalMath;
 import jodoo.core.expr.Values;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.Query;
@@ -755,9 +756,15 @@ public final class ServerActionCode {
             vars.put("float", (java.util.function.Function<Object, Object>) v -> Values.num(v));
             vars.put("len", (java.util.function.Function<Object, Object>) v -> length(v));
             vars.put("sum", (java.util.function.Function<Object, Object>) v -> {
-                double s = 0;
-                for (Object o : flatten(v)) s += Values.num(o);
-                return s == Math.rint(s) ? (Object) (int) s : s;
+                java.math.BigDecimal s = java.math.BigDecimal.ZERO;
+                for (Object o : flatten(v)) {
+                    try { s = s.add(DecimalMath.of(o)); }
+                    catch (IllegalArgumentException ignored) { /* non-numeric values sum as zero */ }
+                }
+                java.math.BigDecimal whole = s.stripTrailingZeros();
+                return whole.scale() <= 0
+                        && whole.abs().compareTo(java.math.BigDecimal.valueOf(Integer.MAX_VALUE)) <= 0
+                        ? (Object) whole.intValueExact() : s.doubleValue();
             });
             vars.put("abs", (java.util.function.Function<Object, Object>) v -> Math.abs(Values.num(v)));
             if (modelName != null && env.reg.model(modelName) != null) {
@@ -883,7 +890,8 @@ public final class ServerActionCode {
             }
             if (e instanceof Unary u) {
                 if (u.op().equals("not")) return !Values.bool(eval(u.operand()));
-                return -Values.num(eval(u.operand()));
+                try { return DecimalMath.of(eval(u.operand())).negate().doubleValue(); }
+                catch (IllegalArgumentException ignored) { return 0.0; }
             }
             if (e instanceof Binary b) {
                 if ("or".equals(b.op())) {
@@ -906,11 +914,19 @@ public final class ServerActionCode {
                     case "<=" -> cmp(a, c) <= 0;
                     case "in" -> contains(a, c);
                     case "+" -> (a instanceof String || c instanceof String)
-                            ? String.valueOf(a) + String.valueOf(c) : Values.num(a) + Values.num(c);
-                    case "-" -> Values.num(a) - Values.num(c);
-                    case "*" -> Values.num(a) * Values.num(c);
-                    case "/" -> Values.num(c) == 0 ? 0.0 : Values.num(a) / Values.num(c);
-                    case "%" -> Values.num(c) == 0 ? 0.0 : Values.num(a) % Values.num(c);
+                            ? String.valueOf(a) + String.valueOf(c)
+                            : DecimalMath.add(Values.num(a), Values.num(c));
+                    case "-" -> DecimalMath.subtract(Values.num(a), Values.num(c));
+                    case "*" -> DecimalMath.multiply(Values.num(a), Values.num(c));
+                    case "/" -> Values.num(c) == 0 ? 0.0 : DecimalMath.divide(Values.num(a), Values.num(c));
+                    case "%" -> {
+                        double right = Values.num(c);
+                        if (right == 0) yield 0.0;
+                        java.math.BigDecimal dividend = DecimalMath.of(Values.num(a)), divisor = DecimalMath.of(right);
+                        java.math.BigDecimal quotient = DecimalMath.of(dividend)
+                                .divide(divisor, 0, java.math.RoundingMode.FLOOR);
+                        yield dividend.subtract(divisor.multiply(quotient)).doubleValue();
+                    }
                     default -> throw new IllegalArgumentException("unknown operator: " + b.op());
                 };
             }
@@ -1076,13 +1092,13 @@ public final class ServerActionCode {
 
     private static boolean eq(Object a, Object b) {
         if (a == null || b == null) return a == b;
-        if (a instanceof Number || b instanceof Number) return Values.num(a) == Values.num(b);
+        if (a instanceof Number || b instanceof Number) return DecimalMath.equalsLoose(a, b);
         return a.equals(b);
     }
 
     private static int cmp(Object a, Object b) {
         if (a instanceof Number || b instanceof Number)
-            return Double.compare(Values.num(a), Values.num(b));
+            return DecimalMath.compareLoose(a, b);
         if (a == null || b == null) return a == b ? 0 : -1;
         return String.valueOf(a).compareTo(String.valueOf(b));
     }

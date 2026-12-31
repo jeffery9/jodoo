@@ -168,6 +168,22 @@ public class OrmTest {
                 () -> env.readGroup("sale.order", Query.of(), List.of("state"), List.of("name:median")));
     }
 
+    @Test("read_group sum and avg accumulate decimal fields without binary float drift")
+    public void readGroupDecimalAggregates() throws Exception {
+        Env env = rt.env();
+        int p = Fixtures.partner(env, "Precision");
+        int o = Fixtures.order(env, "SO-P", p);
+        env.create("sale.order.line", Map.of("order_id", o, "qty", 1, "price", 0.1));
+        env.create("sale.order.line", Map.of("order_id", o, "qty", 1, "price", 0.2));
+        List<Map<String, Object>> rows = env.readGroup("sale.order.line",
+                Query.of().domain(List.of(List.of("order_id", "=", o))),
+                List.of("order_id"), List.of("price:sum", "price:avg", "subtotal:sum"));
+        eq(rows.size(), 1);
+        numEq(rows.get(0).get("price:sum"), 0.3);
+        numEq(rows.get(0).get("price:avg"), 0.15);
+        numEq(rows.get(0).get("subtotal:sum"), 0.3);
+    }
+
     @Test("ondelete set null, cascade and restrict propagate with full rollback")
     public void ondeletePolicies() throws Exception {
         Env env = rt.env();

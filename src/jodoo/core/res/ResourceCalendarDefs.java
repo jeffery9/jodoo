@@ -69,7 +69,7 @@ public final class ResourceCalendarDefs {
                 .method("schedule_end", (c, a) -> ResourceCalendarService.UTC_FORMAT.format(
                         ResourceCalendarService.scheduleEnd(
                                 Env.of(c.env), firstId(c.ids), utc(arg(a, 0)),
-                                Math.round(num(arg(a, 1)) * 60), optionalId(arg(a, 2)))))
+                                ResourceCalendarService.hoursToMinutes(num(arg(a, 1))), optionalId(arg(a, 2)))))
                 .method("_check_tz", (c, a) -> {
                     ResourceCalendarService.validateTimezone(str(c.env.read(CALENDAR, firstId(c.ids), "tz")));
                     return true;
@@ -168,7 +168,7 @@ public final class ResourceCalendarDefs {
                     int calendarId = calendarForResource(c.env, firstId(c.ids));
                     return ResourceCalendarService.UTC_FORMAT.format(
                             ResourceCalendarService.scheduleEnd(Env.of(c.env), calendarId,
-                                    utc(arg(a, 0)), Math.round(num(arg(a, 1)) * 60), firstId(c.ids)));
+                                    utc(arg(a, 0)), ResourceCalendarService.hoursToMinutes(num(arg(a, 1))), firstId(c.ids)));
                 })
                 .build();
     }

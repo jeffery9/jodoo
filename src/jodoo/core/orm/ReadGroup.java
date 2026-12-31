@@ -1,5 +1,6 @@
 package jodoo.core.orm;
 
+import jodoo.core.expr.DecimalMath;
 import jodoo.core.expr.Domain;
 import jodoo.core.expr.Principal;
 import jodoo.core.expr.Temporal;
@@ -411,7 +412,7 @@ public final class ReadGroup {
             if (y == null) return -1;
             int c;
             if (x instanceof Number || y instanceof Number)
-                c = Double.compare(Values.num(x), Values.num(y));
+                c = DecimalMath.compareLoose(x, y);
             else if (x instanceof Comparable cx && x.getClass().isInstance(y)) c = cx.compareTo(y);
             else c = x.toString().compareTo(y.toString());
             if (c != 0) return c;
@@ -431,15 +432,16 @@ public final class ReadGroup {
             case "count" -> vals.size();
             case "bbox", "geo_bbox" -> boundingBox(f, vals);
             case "sum" -> {
-                double s = 0;
-                for (Object v : vals) s += Values.num(v);
-                yield s;
+                java.math.BigDecimal s = java.math.BigDecimal.ZERO;
+                for (Object v : vals) s = s.add(DecimalMath.of(v));
+                yield s.doubleValue();
             }
             case "avg" -> {
                 if (vals.isEmpty()) yield 0.0;
-                double s = 0;
-                for (Object v : vals) s += Values.num(v);
-                yield s / vals.size();
+                java.math.BigDecimal s = java.math.BigDecimal.ZERO;
+                for (Object v : vals) s = s.add(DecimalMath.of(v));
+                yield s.divide(java.math.BigDecimal.valueOf(vals.size()), DecimalMath.MAX_DIGITS,
+                        java.math.RoundingMode.HALF_UP).doubleValue();
             }
             case "min" -> minMax(vals, true);
             case "max" -> minMax(vals, false);
@@ -469,7 +471,7 @@ public final class ReadGroup {
             Object v = vals.get(i);
             int c;
             if (v instanceof Number || best instanceof Number)
-                c = Double.compare(Values.num(v), Values.num(best));
+                c = DecimalMath.compareLoose(v, best);
             else if (v instanceof Comparable cmp && v.getClass().isInstance(best)) c = cmp.compareTo(best);
             else c = v.toString().compareTo(best.toString());
             if (min ? c < 0 : c > 0) best = v;

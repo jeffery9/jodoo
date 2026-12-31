@@ -80,6 +80,18 @@ public final class DecimalMath {
         return compare(a, b) == 0;
     }
 
+    /** Exact decimal comparison with Odoo's loose coercion fallback for non-decimal text. */
+    public static int compareLoose(Object a, Object b) {
+        try { return compare(a, b); }
+        catch (IllegalArgumentException ignored) {
+            return Double.compare(Values.num(a), Values.num(b));
+        }
+    }
+
+    public static boolean equalsLoose(Object a, Object b) {
+        return compareLoose(a, b) == 0;
+    }
+
     /** Formats with fixed decimal digits as an exact plain string (no binary float formatting). */
     public static String format(Object value, int digits) {
         return of(value).setScale(checkDigits(digits), RoundingMode.HALF_UP).toPlainString();

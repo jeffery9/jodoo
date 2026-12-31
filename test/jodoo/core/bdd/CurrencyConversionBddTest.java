@@ -81,6 +81,8 @@ public class CurrencyConversionBddTest {
         e.write(ResDefs.RES_CURRENCY, List.of(eur), Map.of("rounding", 0.05));
         numEq(CurrencyService.convert(e, usd, eur, 10.03, "2026-01-01", company, true), 10.05);
         numEq(CurrencyService.convert(e, usd, eur, 10.03, "2026-01-01", company, false), 10.03);
+        rate(e, "2026-01-01", 1.1, eur, company);
+        numEq(CurrencyService.convert(e, eur, usd, 0.1, "2026-01-01", company, false), 0.11);
         rate(e, "2026-01-01", -1.0, eur, company);
         throwsOf(IllegalArgumentException.class,
                 () -> CurrencyService.convert(e, eur, usd, 10.0, "2026-02-01", company, true));

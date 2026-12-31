@@ -1,5 +1,6 @@
 package jodoo.core.orm;
 
+import jodoo.core.expr.DecimalMath;
 import jodoo.core.expr.Domain;
 import jodoo.core.meta.Model;
 import jodoo.core.meta.Registry;
@@ -112,7 +113,7 @@ public final class Query {
         if (a == null) return 1;  // nulls last, Odoo SQL NULLS LAST
         if (b == null) return -1;
         if (a instanceof Number || b instanceof Number || a instanceof Boolean || b instanceof Boolean)
-            return Double.compare(Values.num(a), Values.num(b));
+            return DecimalMath.compareLoose(a, b);
         if (a instanceof Comparable c && a.getClass().isInstance(b)) return c.compareTo(b);
         return a.toString().compareTo(b.toString());
     }

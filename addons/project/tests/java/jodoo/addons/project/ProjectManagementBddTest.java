@@ -555,6 +555,21 @@ public class ProjectManagementBddTest {
                 "2026-01-05T00:00:00", "2026-01-10T00:00:00"));
     }
 
+    @Test("Given decimal service rates and fractional task hours; when I calculate cost and summarize a project; then accumulation and rounding use exact decimal HALF_UP")
+    public void exactDecimalCostAndSummary() throws Exception {
+        Runtime rt = installProject();
+        Env env = rt.installed;
+        int service = intOf(env.invoke("project.service", List.of(), "create",
+                Map.of("name", "Precision", "code", "PREC", "rate", 1.005)));
+        assertNumEq(env.invoke("project.service", List.of(service), "calculate_cost", 1.0), 1.01);
+        int project = env.create("project.project", Map.of("name", "Exact", "budget", 100.0));
+        env.create("project.task", Map.of("name", "First", "project_id", project, "planned_hours", 0.1));
+        env.create("project.task", Map.of("name", "Second", "project_id", project, "planned_hours", 0.2));
+        Map<String, Object> summary = resultOrMap(env.invoke("project.project",
+                List.of(project), "project_summary"));
+        assertNumEq(summary.get("planned_hours"), 0.3);
+    }
+
     private static Map<String, Object> resultOrMap(Object raw) {
         if (!(raw instanceof Map<?, ?> map)) throw new AssertionError("expected map: " + raw);
         @SuppressWarnings("unchecked")

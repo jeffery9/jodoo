@@ -31,6 +31,9 @@ test("Expression and domain evaluation use exact decimal arithmetic", () => {
   assert.equal(evaluate("round(1.005, 2)"), 1.01);
   assert.equal(evaluate("round(-1.5, 0)"), -2);
   assert.equal(evaluate("sum([0.1, 0.2])"), 0.3);
+  assert.equal(evaluate("0.3 % 0.1"), 0);
+  assert.equal(evaluate("0.3 // 0.1"), 3);
+  assert.equal(evaluate("-0.1 + 0.4"), 0.3);
   const amount = evaluate("0.1 + 0.2");
   assert.equal(sdk.Domain.evaluate(["amount", ">", 0.3], { amount: amount }), false);
   assert.equal(sdk.Domain.evaluate(["amount", ">=", 0.3], { amount: amount }), true);
@@ -43,6 +46,10 @@ test("Float and monetary display formatters use exact HALF_UP quantization", asy
     assert.equal(formatters.find("float")(1.005), "1.01");
     assert.equal(formatters.find("monetary")(-1.5, {}, { symbol: "$" }), "$-1.50");
     assert.equal(formatters.find("percentage")(0.1005), "10.1%");
+    assert.equal(formatters.find("float_time")(0.1), "0:06");
+    assert.equal(formatters.find("float_time")(1.5), "1:30");
+    assert.equal(formatters.find("float_factor")(1.005, {}, { factor: 1 }), "1.01");
+    assert.equal(formatters.find("float_factor")(0.1, {}, { factor: 3 }), "0.30");
   } finally {
     await h.finishTimers();
   }

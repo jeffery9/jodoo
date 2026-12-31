@@ -95,7 +95,7 @@ public final class IiotService {
             int deviceId = requireByCode(env, IiotDefs.DEVICE, sample.deviceCode());
             int measureId = requireByCode(env, IiotDefs.MEASURE, sample.measureCode());
             double scale = Values.num(env.read(IiotDefs.MEASURE, measureId, "scale"));
-            double scaled = sample.value() * scale;
+            double scaled = jodoo.core.expr.DecimalMath.multiply(sample.value(), scale);
             int digits = ((Number) env.read(IiotDefs.MEASURE, measureId, "decimal_places")).intValue();
             double value = Values.round(scaled, Math.max(0, Math.min(18, digits)));
             String ts = TimeSeriesStore.parseTs(sample.ts()).toString();
@@ -213,11 +213,12 @@ public final class IiotService {
     }
 
     private static boolean triggers(String op, double value, double threshold) {
+        int c = jodoo.core.expr.DecimalMath.compare(value, threshold);
         return switch (op) {
-            case "gt" -> value > threshold;
-            case "ge" -> value >= threshold;
-            case "lt" -> value < threshold;
-            case "le" -> value <= threshold;
+            case "gt" -> c > 0;
+            case "ge" -> c >= 0;
+            case "lt" -> c < 0;
+            case "le" -> c <= 0;
             default -> false;
         };
     }

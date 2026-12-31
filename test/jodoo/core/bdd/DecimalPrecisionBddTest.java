@@ -164,19 +164,23 @@ public class DecimalPrecisionBddTest {
         }
         String expr = java.nio.file.Files.readString(java.nio.file.Path.of(
                 "addons/web/static/sdk/expr.js"));
-        for (String token : List.of("sdk.Decimal.equals(left, right)", "sdk.Decimal.round(v, digits)",
+        for (String token : List.of("sdk.Decimal.equals(left, right)", "sdk.Decimal.round(v, Number(d || 0))",
                 "sdk.Decimal[opName](a, b)", "function compareOp(op, left, right)",
                 "sdk.Decimal.compare(left, right)"))
             isTrue(expr.contains(token), "expression must delegate to exact decimals: " + token);
+        isFalse(expr.contains("Math.round"), "expr.js must not retain a raw Math.round fallback");
         String domain = java.nio.file.Files.readString(java.nio.file.Path.of(
                 "addons/web/static/sdk/domain.js"));
         isTrue(domain.contains("sdk.Decimal.compare(value, expected)"),
                 "domain comparisons must delegate to exact decimals");
         String widgets = java.nio.file.Files.readString(java.nio.file.Path.of(
                 "addons/web/static/runtime/widgets.js"));
-        isTrue(widgets.contains("Decimal.format(value, d)")
-                        && widgets.contains("Decimal.multiply(v, 100)"),
+        isTrue(widgets.contains("dec.format(value, d)")
+                        && widgets.contains("dec.multiply(v, 100)")
+                        && widgets.contains("dec.multiply(v, 60)"),
                 "display formatters must delegate to exact decimals");
+        isFalse(widgets.contains("num(value).toFixed"),
+                "display formatters must not fall back to binary float toFixed");
         String suite = java.nio.file.Files.readString(java.nio.file.Path.of("test/js/decimal.test.js"));
         for (String token : List.of("sdk.Decimal provides exact HALF_UP",
                 "Expression and domain evaluation use exact decimal",

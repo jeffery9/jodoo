@@ -162,4 +162,16 @@ public class ServerActionScriptBddTest {
         eq(run(braceAction("Whitelisted", "return env.model('res.partner')._name;")), "res.partner");
         size(env.ids("res.partner"), before);
     }
+
+    @Test("Given server action code with fractional decimals; when arithmetic, sum and comparisons run; then exact decimal HALF_UP semantics avoid binary float drift")
+    public void decimalArithmeticUsesExactValues() throws Exception {
+        setup();
+        numEq(run(braceAction("Add", "return 0.1 + 0.2;")), 0.3);
+        eq(run(braceAction("Eq", "return (0.1 + 0.2) == 0.3;")), Boolean.TRUE);
+        eq(run(braceAction("Cmp", "return (0.1 + 0.2) > 0.3;")), Boolean.FALSE);
+        numEq(run(braceAction("Sum", "return sum([0.1, 0.2]);")), 0.3);
+        numEq(run(braceAction("Mul", "return 1.005 * 1;")), 1.005);
+        numEq(run(braceAction("Div", "return 0.3 / 0.1;")), 3.0);
+        numEq(run(braceAction("Mod", "return 0.3 % 0.1;")), 0.0);
+    }
 }

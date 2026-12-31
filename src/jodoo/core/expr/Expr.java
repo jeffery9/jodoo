@@ -156,7 +156,10 @@ public final class Expr {
                 enter();
                 try {
                     Node inner = parseUnary();
-                    return (env, m, id) -> -Values.num(inner.eval(env, m, id));
+                    return (env, m, id) -> {
+                        try { return DecimalMath.of(inner.eval(env, m, id)).negate().doubleValue(); }
+                        catch (IllegalArgumentException ignored) { return 0.0; }
+                    };
                 } finally { exit(); }
             }
             return parsePrimary();
@@ -207,9 +210,12 @@ public final class Expr {
             return (env, m, id) -> {
                 switch (fn) {
                     case "sum": {
-                        double s = 0;
-                        for (Object v : flatten(args.get(0).eval(env, m, id))) s += Values.num(v);
-                        return s;
+                        java.math.BigDecimal s = java.math.BigDecimal.ZERO;
+                        for (Object v : flatten(args.get(0).eval(env, m, id))) {
+                            try { s = s.add(DecimalMath.of(v)); }
+                            catch (IllegalArgumentException ignored) { /* non-numeric values sum as zero */ }
+                        }
+                        return s.doubleValue();
                     }
                     case "count": return flatten(args.get(0).eval(env, m, id)).size();
                     case "len": {

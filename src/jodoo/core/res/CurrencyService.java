@@ -50,7 +50,7 @@ public final class CurrencyService {
                 : rate(env, fromId, fromRow, effective, company);
         double rateTo = toId == companyCurrency ? 1.0
                 : rate(env, toId, toRow, effective, company);
-        double value = amount * rateFrom / rateTo;
+        double value = DecimalMath.divide(DecimalMath.multiply(amount, rateFrom), rateTo);
         return round ? roundTo(value, roundingOf(toRow)) : value;
     }
 

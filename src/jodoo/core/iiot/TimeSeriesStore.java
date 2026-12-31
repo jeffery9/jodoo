@@ -1,5 +1,6 @@
 package jodoo.core.iiot;
 
+import jodoo.core.expr.DecimalMath;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.Query;
 import jodoo.core.store.Cursor;
@@ -110,10 +111,11 @@ public interface TimeSeriesStore {
             for (Map<String, Object> row : rows) rawIds.add(((Number) row.get("id")).intValue());
             env.unlink(IiotDefs.TELEMETRY, rawIds);
             for (Map.Entry<String, List<Double>> e : groups.entrySet()) {
-                double sum = 0;
-                for (double v : e.getValue()) sum += v;
-                append(env, deviceId, measureId, stamps.get(e.getKey()),
-                        sum / e.getValue().size(), "aggregated");
+                java.math.BigDecimal sum = java.math.BigDecimal.ZERO;
+                for (double v : e.getValue()) sum = sum.add(DecimalMath.of(v));
+                double avg = sum.divide(java.math.BigDecimal.valueOf(e.getValue().size()),
+                        DecimalMath.MAX_DIGITS, java.math.RoundingMode.HALF_UP).doubleValue();
+                append(env, deviceId, measureId, stamps.get(e.getKey()), avg, "aggregated");
             }
             return rawIds.size();
         }

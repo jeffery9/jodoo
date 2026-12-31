@@ -651,7 +651,7 @@ public final class Domain {
     private static boolean eq(Object a, Object b) {
         if (a == null || b == null) return a == b;
         if (a instanceof Number || b instanceof Number) {
-            try { return Double.compare(Values.num(a), Values.num(b)) == 0; }
+            try { return DecimalMath.equalsLoose(a, b); }
             catch (Exception ignored) {}
         }
         return a.equals(b);
@@ -660,7 +660,7 @@ public final class Domain {
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static int cmp(Object a, Object b) {
         if (a == null || b == null) return -1;
-        if (a instanceof Number || b instanceof Number) return Double.compare(Values.num(a), Values.num(b));
+        if (a instanceof Number || b instanceof Number) return DecimalMath.compareLoose(a, b);
         if (a instanceof Comparable c && a.getClass().isInstance(b)) return c.compareTo(b);
         return a.toString().compareTo(b.toString());
     }

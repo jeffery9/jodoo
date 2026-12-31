@@ -234,13 +234,14 @@
     const n = Number(value);
     return Number.isFinite(n) ? n : 0;
   }
+  function decimal() {
+    const sdk = window.jodooSDK;
+    return sdk && sdk.Decimal ? sdk.Decimal : null;
+  }
   function fixed(value, digits) {
     const d = Math.max(0, Math.min(10, Number(digits) || 2));
-    if (window.jodooSDK && window.jodooSDK.Decimal) {
-      const text = window.jodooSDK.Decimal.format(value, d);
-      if (text !== "") return text;
-    }
-    return num(value).toFixed(d);
+    const dec = decimal();
+    return dec ? dec.format(value, d) : "";
   }
 
   formatters.extractOptions = extractOptions;
@@ -255,11 +256,17 @@
   formatters.formatInteger = (v) => isEmpty(v) ? "" : String(Math.trunc(num(v)));
   formatters.formatFloat = (v, meta, opts) => isEmpty(v) ? ""
     : fixed(v, opts && opts.digits !== undefined ? opts.digits : (meta && meta.digits ? meta.digits[1] : 2));
-  formatters.formatFloatFactor = (v, meta, opts) => isEmpty(v) ? ""
-    : fixed(num(v) * (opts && opts.factor ? Number(opts.factor) : 1), 2);
+  formatters.formatFloatFactor = (v, meta, opts) => {
+    if (isEmpty(v)) return "";
+    const factor = opts && opts.factor ? Number(opts.factor) : 1;
+    const dec = decimal();
+    return fixed(dec ? dec.multiply(v, factor) : "", 2);
+  };
   formatters.formatDuration = (v) => {
     if (isEmpty(v)) return "";
-    const total = Math.round(num(v) * 60);
+    const dec = decimal();
+    if (!dec) return "";
+    const total = Number(dec.format(dec.multiply(v, 60), 0));
     const sign = total < 0 ? "-" : "";
     const abs = Math.abs(total);
     return sign + Math.floor(abs / 60) + ":" + String(abs % 60).padStart(2, "0");
@@ -283,8 +290,8 @@
     : (opts && opts.symbol ? opts.symbol : "") + formatters.formatFloat(v, meta, opts);
   formatters.formatPercentage = (v) => {
     if (isEmpty(v)) return "";
-    const sdk = window.jodooSDK;
-    const scaled = sdk && sdk.Decimal ? sdk.Decimal.multiply(v, 100) : num(v) * 100;
+    const dec = decimal();
+    const scaled = dec ? dec.multiply(v, 100) : "";
     return fixed(scaled, 1) + "%";
   };
   formatters.formatReference = (v) => isEmpty(v) ? ""

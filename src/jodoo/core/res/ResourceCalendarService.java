@@ -124,9 +124,9 @@ public final class ResourceCalendarService {
                 if (dateTo != null && day.isAfter(dateTo)) continue;
                 if (twoWeeks && weekType != null
                         && day.get(WeekFields.ISO.weekOfWeekBasedYear()) % 2 != weekType) continue;
-                LocalDateTime localStart = day.atStartOfDay().plusSeconds(Math.round(hourFrom * 3600));
+                LocalDateTime localStart = day.atStartOfDay().plusSeconds(hoursToSeconds(hourFrom));
                 LocalDateTime localEnd = (hourTo < hourFrom ? day.plusDays(1) : day)
-                        .atStartOfDay().plusSeconds(Math.round(hourTo * 3600));
+                        .atStartOfDay().plusSeconds(hoursToSeconds(hourTo));
                 Interval utc = new Interval(
                         localStart.atZone(zone).toInstant().atOffset(ZoneOffset.UTC).toLocalDateTime(),
                         localEnd.atZone(zone).toInstant().atOffset(ZoneOffset.UTC).toLocalDateTime());
@@ -168,7 +168,7 @@ public final class ResourceCalendarService {
         long seconds = 0;
         for (Interval iv : workingIntervals(env, calendarId, start, end, resourceId))
             seconds += iv.seconds();
-        return seconds / 3600.0;
+        return jodoo.core.expr.DecimalMath.divide(seconds, 3600);
     }
 
     /** Number of distinct calendar-local dates containing worked time. */
@@ -274,7 +274,7 @@ public final class ResourceCalendarService {
         long seconds = 0;
         for (Interval iv : workingIntervalsFor(env, model, recordId, start, end))
             seconds += iv.seconds();
-        return seconds / 3600.0;
+        return jodoo.core.expr.DecimalMath.divide(seconds, 3600);
     }
 
     /** Delegated worked-days calculation for an adopting business record. */
@@ -355,6 +355,18 @@ public final class ResourceCalendarService {
     private static double num(Object o) {
         if (o instanceof Number n) return n.doubleValue();
         return Double.parseDouble(str(o));
+    }
+
+    /** Exact decimal hours-to-seconds conversion with HALF_UP rounding. */
+    public static long hoursToSeconds(double hours) {
+        return (long) jodoo.core.expr.DecimalMath.round(
+                jodoo.core.expr.DecimalMath.multiply(hours, 3600), 0);
+    }
+
+    /** Exact decimal hours-to-minutes conversion with HALF_UP rounding. */
+    public static long hoursToMinutes(double hours) {
+        return (long) jodoo.core.expr.DecimalMath.round(
+                jodoo.core.expr.DecimalMath.multiply(hours, 60), 0);
     }
 
     private static boolean bool(Object o) {
