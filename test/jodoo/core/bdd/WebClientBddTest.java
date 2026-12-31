@@ -3836,7 +3836,9 @@ public class WebClientBddTest {
     @Test("Given the webclient source tree and the unified verification script; when I inspect the semantic SDK RPC module and its executable contract suite; then rpc(url, params, settings) restricts settings to cache, silent, xhr and headers and rejects cache with xhr, RPCError carries model from data.params.model while 413, 502, non-JSON and aborts map to typed connection errors, RPCCache supports RAM and IndexedDB storage with maxAge, update, CLEAR-CACHES and router cache disable, and RPC:REQUEST and RPC:RESPONSE broadcast data, settings and result or error")
     public void clientRpcSettingsCacheAbortAndErrors() throws Exception {
         String rpc = Files.readString(Path.of("addons/web/static/sdk/rpc.js"));
-        for (String token : List.of("ALLOWED_RPC_SETTINGS = [\"cache\", \"silent\", \"xhr\", \"headers\"]",
+        for (String token : List.of("ALLOWED_RPC_SETTINGS = [\"cache\", \"silent\", \"xhr\", \"headers\", \"method\"]",
+                "const UPDATE_METHODS =", "isViewCacheMutation(payload)",
+                "rpcBus.on(\"RPC:RESPONSE\"", "{ cache: { type: \"disk\" } }",
                 "RPC settings cache and xhr are mutually exclusive",
                 "this.model = params.model",
                 "class ConnectionAbortedError", "class RequestEntityTooLargeError",
@@ -3850,6 +3852,8 @@ public class WebClientBddTest {
         String suite = Files.readString(Path.of("test/js/data-contracts.test.js"));
         isTrue(suite.contains("WCR-ORM-001/002 rpc(url, params, settings) enforces settings, cache, abort and error mapping"),
                 "executable suite must lock RPC settings, cache, abort and error mapping");
+        isTrue(suite.contains("JWC-VIEW-003/004 loadViews uses disk cache and invalidates on ir.ui.view and ir.filters UPDATE_METHODS"),
+                "executable suite must lock get_views disk cache invalidation");
         for (String token : List.of("ConnectionAbortedError", "RequestEntityTooLargeError",
                 "error.model === \"res.partner\"", "CLEAR-CACHES", "sdk.router.cache = 0",
                 "RPC:REQUEST", "RPC:RESPONSE"))
@@ -3941,6 +3945,35 @@ public class WebClientBddTest {
                 "JWC-SURF-002 SearchModel composes query state",
                 "JWC-SURF-002 favoriteMenu exposes canonical entries"))
             isTrue(suite.contains(token), "executable suite must lock search surface semantics: " + token);
+    }
+
+    @Test("Given explicit view_id and cached view payloads; when I request load_views with a specific form view; then that view row is resolved, its descriptor carries custom_view_id, and top-level views/models plus search irFilters remain canonical")
+    @SuppressWarnings("unchecked")
+    public void viewDescriptorsCustomViewId() throws Exception {
+        installWeb();
+        BddSupport.irView(root, "Partner Form A", ResDefs.RES_PARTNER,
+                "form", "<form><field name=\"name\"/></form>");
+        int customForm = BddSupport.irView(root, "Partner Form B", ResDefs.RES_PARTNER,
+                "form", "<form string=\"Custom\"><field name=\"name\"/></form>");
+        partnerFixtures();
+        WebApp.Response r = get("/web/dataset/load_views",
+                "model=" + ResDefs.RES_PARTNER + "&views=form,search&uid=1&toolbar=1&load_filters=1"
+                        + "&view_id=" + customForm);
+        eq("status " + r.body(), r.status(), 200);
+        Map<String, Object> out = json(r);
+        Map<String, Object> views = (Map<String, Object>) out.get("views");
+        Map<String, Object> form = (Map<String, Object>) views.get("form");
+        notNull(form);
+        eq(((Number) form.get("id")).intValue(), customForm);
+        eq(((Number) form.get("custom_view_id")).intValue(), customForm);
+        isTrue(String.valueOf(form.get("arch")).contains("Custom"),
+                "explicit view_id arch must be resolved");
+        isTrue(out.get("models") instanceof Map<?, ?>, "models must remain top-level");
+        Map<String, Object> search = (Map<String, Object>) views.get("search");
+        isTrue(search.get("irFilters") instanceof List<?>,
+                "search descriptor must carry irFilters when load_filters is set");
+        eq(get("/web/dataset/load_views",
+                "model=" + ResDefs.RES_PARTNER + "&views=form&uid=1&view_id=999999").status(), 400);
     }
 
     private static String url(String raw) {

@@ -113,7 +113,15 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         runtime.patchElement(this.hosts.content, props.sdk.Shell.Skeleton.html(4));
       const requested = String(modes || "list,form,search").split(",")
         .map((m) => m.trim()).filter(Boolean);
-      return dataset.loadViews(model, requested).then((data) => {
+      const viewOptions = Object.create(null);
+      for (const key of ["toolbar", "load_filters", "mobile", "debug", "action_id",
+        "embedded_action_id", "embedded_parent_res_id", "view_id"])
+        if (opt[key] !== undefined && opt[key] !== null) viewOptions[key] = opt[key];
+      if (opt.embeddedActionId != null && viewOptions.embedded_action_id === undefined)
+        viewOptions.embedded_action_id = opt.embeddedActionId;
+      if (opt.embeddedParentResId != null && viewOptions.embedded_parent_res_id === undefined)
+        viewOptions.embedded_parent_res_id = opt.embeddedParentResId;
+      return dataset.loadViews(model, requested, viewOptions).then((data) => {
         if (gate && typeof gate.isCurrent === "function" && !gate.isCurrent("view", token))
           return null;
         const description = runtime.normalizeViewDescription(data);

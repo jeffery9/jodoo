@@ -518,3 +518,40 @@ test("JWC-MENU-003 JWC-VIEW-004 JWC-ACTION-008 RPCClient calls load_menus, load_
   assert.deepEqual(body.kwargs, { context: { lang: "fr_FR" } });
   assert.equal(body.uid, 3);
 });
+
+test("JWC-VIEW-003/004 loadViews uses disk cache and invalidates on ir.ui.view and ir.filters UPDATE_METHODS", async () => {
+  const sdk = loadSdk();
+  const client = new sdk.RPCClient({ uid: 1 });
+  assert.ok(Array.isArray(sdk.UPDATE_METHODS) && sdk.UPDATE_METHODS.includes("web_save"));
+  let fetches = 0;
+  const payload = { views: { list: { arch: "<list/>", id: 1, custom_view_id: 2 } }, models: {} };
+  global.fetch = async (url, options) => {
+    fetches++;
+    assert.equal(options.method, "GET", "cached loadViews must use GET");
+    return reply(payload);
+  };
+  const cache = new sdk.RPCCache({ storage: "ram", maxAge: 60000 });
+  sdk.rpc.setCache(cache);
+  await client.loadViews("todo.task", ["list"], { toolbar: true });
+  await client.loadViews("todo.task", ["list"], { toolbar: true });
+  assert.equal(fetches, 1, "cached loadViews must not refetch");
+  await client.loadViews("todo.task", ["form"], { toolbar: true });
+  assert.equal(fetches, 2, "distinct view requests must use distinct cache keys");
+  sdk.rpcBus.emit("RPC:RESPONSE", {
+    data: { url: "/web/dataset/call_kw/ir.ui.view/read", params: {} }, settings: {}, result: []
+  });
+  await client.loadViews("todo.task", ["list"], { toolbar: true });
+  assert.equal(fetches, 2, "read calls must not invalidate cached views");
+  sdk.rpcBus.emit("RPC:RESPONSE", {
+    data: { url: "/web/dataset/call_kw/ir.ui.view/write", params: {} }, settings: {}, result: true
+  });
+  await client.loadViews("todo.task", ["list"], { toolbar: true });
+  assert.equal(fetches, 3, "ir.ui.view UPDATE_METHODS must clear cached views");
+  sdk.rpcBus.emit("RPC:RESPONSE", {
+    data: { url: "/web/dataset/call_kw", params: { model: "ir.filters", method: "create" } },
+    settings: {}, result: 5
+  });
+  await client.loadViews("todo.task", ["list"], { toolbar: true });
+  assert.equal(fetches, 4, "ir.filters UPDATE_METHODS must clear cached views");
+  sdk.rpc.setCache(null);
+});

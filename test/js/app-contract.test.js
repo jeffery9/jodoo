@@ -251,3 +251,18 @@ test("JWC-SURF-002 composition root and SearchView bind canonical SearchModel", 
   assert.ok(actionContainer.includes("search.loadIrFilters(irFilters)"),
     "action container must load ACL-scoped ir.filters from the backend view descriptor");
 });
+
+test("JWC-VIEW-003/004 composition root configures disk cache and propagates embedded view options", () => {
+  const app = readAsset("addons/web/static/app.js");
+  assert.ok(app.includes("sdk.rpc.setCache(new sdk.RPCCache({ storage: \"indexedDB\" }))"),
+    "composition root must configure the disk RPC cache for get_views");
+  for (const token of ["embedded_action_id", "embedded_parent_res_id", "state.embeddedActionId"])
+    assert.ok(app.includes(token), "JWC-VIEW-004 app option missing: " + token);
+  const actionContainer = readAsset("addons/web/static/runtime/action-container.js");
+  assert.ok(actionContainer.includes("dataset.loadViews(model, requested, viewOptions)"),
+    "action container must propagate view load options to the dataset");
+  const rpc = readAsset("addons/web/static/sdk/rpc.js");
+  for (const token of ["UPDATE_METHODS", "isViewCacheMutation(payload)",
+    "{ cache: { type: \"disk\" } }", "view_id"])
+    assert.ok(rpc.includes(token), "JWC-VIEW-003/004 rpc contract missing: " + token);
+});

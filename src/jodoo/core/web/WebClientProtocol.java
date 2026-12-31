@@ -1165,6 +1165,23 @@ public final class WebClientProtocol {
         Integer actionId = intOption(q, "action_id");
         Integer embeddedActionId = intOption(q, "embedded_action_id");
         Integer embeddedParentResId = intOption(q, "embedded_parent_res_id");
+        Integer customViewId = intOption(q, "view_id");
+        Map<String, Integer> customByType = new LinkedHashMap<>();
+        if (customViewId != null) {
+            if (root.reg.model(IrDefs.IR_UI_VIEW) == null)
+                throw new IllegalArgumentException("missing view: " + customViewId);
+            Map<String, Object> row = root.store.get(IrDefs.IR_UI_VIEW, customViewId);
+            if (row == null)
+                throw new IllegalArgumentException("missing view: " + customViewId);
+            if (!model.equals(String.valueOf(row.get("model"))))
+                throw new IllegalArgumentException("view " + customViewId + " does not belong to " + model);
+            if ("extension".equals(String.valueOf(row.get("mode"))))
+                throw new IllegalArgumentException("view " + customViewId + " must be a primary view");
+            String customType = String.valueOf(row.get("type"));
+            if (!info.containsKey(customType))
+                throw new IllegalArgumentException("unknown view type: " + customType);
+            customByType.put(customType, customViewId);
+        }
         Map<String, Object> options = new LinkedHashMap<>();
         options.put("toolbar", toolbar);
         options.put("load_filters", loadFilters);
@@ -1177,18 +1194,23 @@ public final class WebClientProtocol {
         Map<String, Object> models = new LinkedHashMap<>();
         models.put(model, Map.of("fields",
                 filterFields(ModelIntrospector.fieldsGet(env.reg, model), visible)));
-        for (String type : csv(q.getOrDefault("views", "list,form,search"))) {
+        List<String> requestedTypes = new ArrayList<>(csv(q.getOrDefault("views", "list,form,search")));
+        for (String customType : customByType.keySet())
+            if (!requestedTypes.contains(customType)) requestedTypes.add(customType);
+        for (String type : requestedTypes) {
             if (!info.containsKey(type))
                 throw new IllegalArgumentException("unknown view type: " + type);
+            Integer explicitId = customByType.get(type);
             Map<String, Object> descriptor;
             try {
                 descriptor = root.reg.model(IrDefs.IR_UI_VIEW) != null
-                        ? ViewService.getView(root, model, type, null)
+                        ? ViewService.getView(root, model, type, explicitId)
                         : Map.of("id", 0, "model", model, "type", type, "arch", "");
             } catch (IllegalArgumentException noView) {
                 descriptor = Map.of("id", 0, "model", model, "type", type, "arch", "");
             }
             Map<String, Object> desc = new LinkedHashMap<>(descriptor);
+            if (explicitId != null) desc.put("custom_view_id", explicitId);
             Map<String, Object> viewModels = new LinkedHashMap<>();
             viewModels.put(model, new ArrayList<>(visible));
             collectRelatedModels(env, model, visible, viewModels, models);

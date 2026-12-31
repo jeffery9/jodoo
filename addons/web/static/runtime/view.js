@@ -348,6 +348,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         }
         delete view.models;
       }
+      delete view.model;
       if (view.toolbar !== undefined) {
         view.actionMenus = view.toolbar;
         delete view.toolbar;

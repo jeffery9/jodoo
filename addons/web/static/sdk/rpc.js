@@ -88,6 +88,41 @@ const sdk = { EventBus };
   const router = sdk.router || { cache: undefined };
   sdk.router = router;
 
+  /** OWS §13.4 JWC-ORM-001: mutating methods that invalidate cached view payloads. */
+  const UPDATE_METHODS = ["unlink", "web_unlink", "create", "write", "web_save",
+    "web_save_offline", "web_save_multi", "action_archive", "action_unarchive"];
+  const VIEW_CACHE_MODELS = ["ir.ui.view", "ir.filters"];
+
+  function serializeQuery(params) {
+    const q = new URLSearchParams();
+    for (const key of Object.keys(params || {})) {
+      const value = params[key];
+      if (value === undefined || value === null || value === "") continue;
+      q.set(key, typeof value === "object" ? JSON.stringify(value) : String(value));
+    }
+    return q.toString();
+  }
+
+  /** JWC-VIEW-003: clear cached get_views payloads on view/filter mutations. */
+  function isViewCacheMutation(payload) {
+    if (!payload || payload.error || !payload.data) return false;
+    const data = payload.data;
+    const url = String(data.url || "");
+    const params = data.params && typeof data.params === "object" ? data.params : {};
+    let model = params.model;
+    let method = params.method;
+    const path = url.split("?")[0];
+    const match = path.match(/^\/web\/dataset\/call_kw\/([^/]+)\/([^/]+)$/);
+    if (match) {
+      try { model = decodeURIComponent(match[1]); method = decodeURIComponent(match[2]); }
+      catch (e) { return false; }
+    } else if (path === "/web/dataset/call_kw") {
+      model = params.model;
+      method = params.method;
+    } else return false;
+    return VIEW_CACHE_MODELS.includes(String(model)) && UPDATE_METHODS.includes(String(method));
+  }
+
   function emitRequest(data, settings) {
     if (rpcBus) rpcBus.emit("RPC:REQUEST", { data: data, settings: settings });
   }
@@ -209,7 +244,7 @@ const sdk = { EventBus };
     }
   }
 
-  const ALLOWED_RPC_SETTINGS = ["cache", "silent", "xhr", "headers"];
+  const ALLOWED_RPC_SETTINGS = ["cache", "silent", "xhr", "headers", "method"];
 
   function checkSettings(settings) {
     const clean = {};
@@ -236,7 +271,13 @@ const sdk = { EventBus };
     } catch (error) {
       return Promise.reject(error);
     }
-    const data = { url: String(url), params: params && typeof params === "object" ? params : {} };
+    const verb = String(clean.method || "POST").toUpperCase();
+    if (verb !== "GET" && verb !== "POST")
+      return Promise.reject(new Error("Unsupported RPC method: " + verb));
+    const query = verb === "GET" ? serializeQuery(params) : "";
+    const fullUrl = query ? String(url) + (String(url).includes("?") ? "&" : "?") + query : String(url);
+    const data = { url: fullUrl,
+      params: verb === "GET" ? {} : (params && typeof params === "object" ? params : {}) };
     emitRequest(data, clean);
     const cache = clean.cache && !isRouterCacheDisabled() && rpc.cache ? rpc.cache : null;
     const cacheKey = cache ? RPCCache.key(data.url, data.params) : null;
@@ -287,11 +328,13 @@ const sdk = { EventBus };
       if (settled) return;
       if (clean.xhr) return sendXhr();
       let response;
-      Promise.resolve().then(() => fetch(data.url, {
-        method: "POST",
-        headers: Object.assign({ "Content-Type": "application/json" }, clean.headers || {}),
-        body: JSON.stringify(data.params)
-      })).then((res) => {
+      const headers = verb === "GET"
+        ? Object.assign({}, clean.headers || {})
+        : Object.assign({ "Content-Type": "application/json" }, clean.headers || {});
+      const options = verb === "GET"
+        ? { method: "GET", headers: headers }
+        : { method: "POST", headers: headers, body: JSON.stringify(data.params) };
+      Promise.resolve().then(() => fetch(data.url, options)).then((res) => {
         response = res;
         if (response.status === 413)
           throw new RequestEntityTooLargeError(undefined, data.url);
@@ -315,8 +358,8 @@ const sdk = { EventBus };
     function sendXhr() {
       const xhr = clean.xhr;
       try {
-        xhr.open("POST", data.url, true);
-        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.open(verb, data.url, true);
+        if (verb === "POST") xhr.setRequestHeader("Content-Type", "application/json");
         for (const key of Object.keys(clean.headers || {}))
           xhr.setRequestHeader(key, clean.headers[key]);
         xhr.onload = () => {
@@ -334,7 +377,7 @@ const sdk = { EventBus };
         };
         xhr.onerror = () => finish(networkError(null, data.url));
         xhr.onabort = () => {};
-        xhr.send(JSON.stringify(data.params));
+        xhr.send(verb === "GET" ? null : JSON.stringify(data.params));
       } catch (cause) {
         finish(networkError(cause, data.url));
       }
@@ -350,6 +393,10 @@ const sdk = { EventBus };
     rpcBus.on("CLEAR-CACHES", () => {
       if (rpc.cache) Promise.resolve(rpc.cache.clear()).catch(() => {});
     });
+    rpcBus.on("RPC:RESPONSE", (payload) => {
+      if (isViewCacheMutation(payload) && rpc.cache)
+        Promise.resolve(rpc.cache.clear()).catch(() => {});
+    });
   }
 
   class RPCClient {
@@ -360,15 +407,7 @@ const sdk = { EventBus };
       this.context = opt.context || {};
     }
 
-    static query(params) {
-      const q = new URLSearchParams();
-      for (const key of Object.keys(params || {})) {
-        const value = params[key];
-        if (value === undefined || value === null || value === "") continue;
-        q.set(key, typeof value === "object" ? JSON.stringify(value) : String(value));
-      }
-      return q.toString();
-    }
+    static query(params) { return serializeQuery(params); }
 
     static list(value) { return Array.isArray(value) ? value.join(",") : value; }
 
@@ -376,6 +415,15 @@ const sdk = { EventBus };
       const verb = String(method || "GET").toUpperCase();
       const clean = path.startsWith("/") ? path : "/" + path;
       let url = this.endpoint + clean, options;
+      if (settings && Object.keys(settings).length) {
+        if (verb === "GET") {
+          const query = RPCClient.query(params);
+          if (query) url += "?" + query;
+        }
+        const payload = verb === "GET" ? {}
+          : Object.assign({}, params || {}, { uid: this.uid });
+        return rpc(url, payload, Object.assign({}, settings, { method: verb }));
+      }
       if (verb === "GET") {
         const query = RPCClient.query(params);
         if (query) url += "?" + query;
@@ -386,11 +434,6 @@ const sdk = { EventBus };
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(Object.assign({}, params || {}, { uid: this.uid }))
         };
-      }
-      if (settings && Object.keys(settings).length) {
-        const payload = verb === "GET" ? (params || {})
-          : Object.assign({}, params || {}, { uid: this.uid });
-        return rpc(url, payload, settings);
       }
       const data = { url: url, params: params || {} };
       emitRequest(data, {});
@@ -432,14 +475,15 @@ const sdk = { EventBus };
     runAction(params) {
       return this.request("/web/action/run", Object.assign({ uid: this.uid }, params), "POST");
     }
-    loadViews(model, views, options) {
+    loadViews(model, views, options, settings) {
       const params = { model: model, views: RPCClient.list(views), uid: this.uid };
       const opt = options || {};
       for (const key of ["toolbar", "load_filters", "action_id", "embedded_action_id",
-        "embedded_parent_res_id", "mobile", "debug"])
+        "embedded_parent_res_id", "mobile", "debug", "view_id"])
         if (opt[key] !== undefined && opt[key] !== null && opt[key] !== "")
           params[key] = opt[key];
-      return this.request("/web/dataset/load_views", params);
+      const cache = settings === undefined ? { cache: { type: "disk" } } : settings;
+      return this.request("/web/dataset/load_views", params, "GET", cache);
     }
     searchRead(model, domain, fields, sort, limit, offset) {
       return this.request("/web/dataset/search_read", {
@@ -501,6 +545,7 @@ const sdk = { EventBus };
     }
   }
 
+  sdk.UPDATE_METHODS = UPDATE_METHODS;
   sdk.RPCClient = RPCClient;
   sdk.rpc = rpc;
   sdk.RPCCache = RPCCache;
@@ -512,7 +557,7 @@ const sdk = { EventBus };
   sdk.ConnectionAbortedError = ConnectionAbortedError;
   sdk.RequestEntityTooLargeError = RequestEntityTooLargeError;
 
-export { rpcBus, router, RPCClient, rpc, RPCCache, RPCError, JodooError,
+export { rpcBus, router, UPDATE_METHODS, RPCClient, rpc, RPCCache, RPCError, JodooError,
   JodooAccessError, JodooValidationError, ConnectionLostError,
   ConnectionAbortedError, RequestEntityTooLargeError };
 Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);

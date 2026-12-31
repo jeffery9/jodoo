@@ -15,6 +15,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   const env = { services: Object.create(null), config: Object.create(null), bus: bus };
   let realtimeBus = null;
   const client = new sdk.RPCClient({ uid: initialUid });
+  sdk.rpc.setCache(new sdk.RPCCache({ storage: "indexedDB" }));
   const session = new sdk.SessionManager(client, bus, { storage: localStorage });
   const actions = new sdk.ActionManager(client, { services: services, name: "jodoo" });
   const search = new sdk.SearchModel({ bus, uid: initialUid, storage: localStorage });
@@ -531,6 +532,10 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       }, options || {});
       if (opt.action_id === undefined && /^\d+$/.test(String(state.action || "")))
         opt.action_id = Number(state.action);
+      if (opt.embedded_action_id === undefined && state.embeddedActionId != null)
+        opt.embedded_action_id = state.embeddedActionId;
+      if (opt.embedded_parent_res_id === undefined && state.embeddedParentResId != null)
+        opt.embedded_parent_res_id = state.embeddedParentResId;
       return client.loadViews(model, views, opt).then(watchGeneration);
     },
     readGroup: (model, groupby, domain, aggregates) =>
@@ -717,12 +722,22 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       case "ir.actions.act_window": {
         state.action = act.xmlid || (act.id ? String(act.id) : null);
         state.actionName = act.name || act.res_model;
+        const embedded = ctx && (ctx.embeddedActionId !== undefined
+          ? ctx.embeddedActionId : ctx.embedded_action_id);
+        state.embeddedActionId = embedded !== undefined ? embedded
+          : (Array.isArray(act.embedded_action_ids) && act.embedded_action_ids.length
+            ? act.embedded_action_ids[0] : null);
+        const parentResId = ctx && (ctx.embeddedParentResId !== undefined
+          ? ctx.embeddedParentResId : ctx.embedded_parent_res_id);
+        state.embeddedParentResId = parentResId != null ? parentResId : null;
         const mobileViewMode = runtime.mobileViewMode
           ? runtime.mobileViewMode(act, shellStore.get("viewportSize") || 1280) : null;
         openTab(act.name || act.res_model,
           () => ui.openView(act.res_model, act.view_mode || "list,form,search",
             typeof act.domain === "string" ? sdk.Domain.parseString(act.domain) : (act.domain || []),
-            { resId: act.res_id, mobileViewMode: mobileViewMode }), act.icon);
+            { resId: act.res_id, mobileViewMode: mobileViewMode,
+              embeddedActionId: state.embeddedActionId,
+              embeddedParentResId: state.embeddedParentResId }), act.icon);
         break;
       }
       case "ir.actions.act_url":

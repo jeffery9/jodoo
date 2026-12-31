@@ -258,6 +258,14 @@ test("JWC-VIEW-003 view descriptions pop descriptor models and rename toolbar an
     views: { list: { arch: "<list/>" } }
   });
   assert.equal(fallback.fields.title.type, "char");
+  const explicit = runtime.normalizeViewDescription({
+    models: { "todo.task": { fields: { name: { type: "char" } } } },
+    views: { form: { arch: "<form/>", id: 12, custom_view_id: 12, model: "todo.task" } }
+  });
+  assert.equal(explicit.views.form.custom_view_id, 12,
+    "canonical view_description must retain custom_view_id");
+  assert.equal(explicit.views.form.model, undefined,
+    "canonical view_description descriptors must not carry backend model");
 });
 
 test("JWC-VIEW-002 built-in descriptions parse arch through their declared ArchParser and open archInfo", async () => {
