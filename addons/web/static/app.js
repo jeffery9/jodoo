@@ -853,6 +853,32 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       })), Promise.resolve()));
   }
 
+  /** JWC-VIEW-002: deferred js_class bundle resolution with dark/light scheme selection. */
+  env.isDarkTheme = () => typeof document.cookie === "string"
+    && /(?:^|;\s*)color_scheme=dark(?:;|$)/.test(document.cookie);
+  env.setDialogSize = (size) => { env.config.dialogSize = size; };
+  env.loadLazyBundle = (bundle, jsClass) => {
+    if (!env._lazyBundles) env._lazyBundles = new Set();
+    if (env._lazyBundles.has(bundle)) return Promise.resolve(false);
+    env._lazyBundles.add(bundle);
+    return fetch("/web/assets/" + encodeURIComponent(bundle) + "/manifest.json")
+      .then((res) => res.ok ? res.json() : null)
+      .then((descriptor) => {
+        if (!descriptor) return false;
+        const js = runtime.safeCompiledPath(descriptor.compiled && descriptor.compiled.js);
+        return loadAssets([], descriptor).then(() => {
+          if (!js) return false;
+          return new Promise((resolve) => {
+            const script = document.createElement("script");
+            script.src = js;
+            script.onload = () => resolve(true);
+            script.onerror = () => resolve(false);
+            document.body.appendChild(script);
+          });
+        });
+      }).catch(() => false);
+  };
+
   /** Islands handoff: only declared placeholder containers are taken over. */
   const islands = [];
   function mountIslands(payload) {

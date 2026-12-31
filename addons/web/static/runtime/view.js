@@ -261,6 +261,46 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     static get template() { return "web.WithSearch"; }
   }
 
+  const CONTEXT_ROOT_FLAGS = ["create", "edit", "delete", "group_create",
+    "group_delete", "group_edit"];
+  const DEFAULT_SEARCH_MENU_TYPES = ["filter", "groupBy", "favorite"];
+
+  function rootArchAttrs(arch) {
+    const out = {};
+    if (typeof arch !== "string") return out;
+    const open = arch.match(/^\s*<[A-Za-z][^>]*>/);
+    if (!open) return out;
+    const re = /([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+    let match;
+    while ((match = re.exec(open[0])) !== null)
+      out[match[1]] = match[2] !== undefined ? match[2] : match[3];
+    return out;
+  }
+
+  /** JWC-VIEW-002: false context action flags become zero-valued arch root attributes. */
+  function applyContextRootFlags(arch, context) {
+    if (typeof arch !== "string" || !context) return arch;
+    const attrs = rootArchAttrs(arch);
+    const extra = [];
+    for (const flag of CONTEXT_ROOT_FLAGS)
+      if (context[flag] === false && !(flag in attrs)) extra.push(flag + '="0"');
+    if (!extra.length) return arch;
+    return arch.replace(/^(\s*<[A-Za-z][^>]*?)(\s*\/?>)/, "$1 " + extra.join(" ") + "$2");
+  }
+
+  function evaluateSample(value) {
+    if (value === undefined || value === null || value === false) return false;
+    if (typeof value === "boolean") return value;
+    const text = String(value).trim().toLowerCase();
+    return text !== "" && text !== "0" && text !== "false" && text !== "none";
+  }
+
+  function resolveLazyBundle(env) {
+    const dark = env && typeof env.isDarkTheme === "function"
+      ? env.isDarkTheme() : env && env.colorScheme === "dark";
+    return dark ? "web.assets_backend_lazy_dark" : "web.assets_backend_lazy";
+  }
+
   function archJsClass(arch) {
     const match = String(arch || "").match(/<[^>]*\bjs_class\s*=\s*["']([^"']+)["']/);
     return match ? match[1] : null;
@@ -407,12 +447,53 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
     /** WCR-VIEW-004/005/006: descriptor props hook, descr.Controller and fixed WithSearch. */
     loadView(props) {
-      const descr = resolveViewDescription(props);
+      const jsClass = props && (props.js_class || archJsClass(props.arch));
+      let descr = jsClass && !viewsRegistry.contains(jsClass)
+        ? null : resolveViewDescription(props);
+      if (!descr && jsClass && !this._lazyLoaded) {
+        this._lazyLoaded = true;
+        const loader = this.env && this.env.loadLazyBundle;
+        if (typeof loader === "function")
+          return Promise.resolve(loader(resolveLazyBundle(this.env), jsClass))
+            .then(() => this._loadResolvedView(props, resolveViewDescription(props)));
+      }
+      return this._loadResolvedView(props, descr);
+    }
+
+    _loadResolvedView(props, descr) {
       if (!descr || typeof descr.Controller !== "function")
         throw new Error("unknown view type: " + (props && props.type));
+      const config = (this.env && this.env.config) || {};
+      const context = (props && props.context) || {};
+      const generic = Object.assign({}, props, {
+        arch: applyContextRootFlags(props && props.arch, context)
+      });
       const viewProps = typeof descr.props === "function"
-        ? descr.props(Object.assign({}, props), descr, this.env)
-        : Object.assign({}, props);
+        ? descr.props(generic, descr, config)
+        : generic;
+      const rootAttrs = rootArchAttrs(viewProps.arch);
+      const dialogSize = rootAttrs.dialog_size || config.dialog_size;
+      if (dialogSize && this.env && typeof this.env.setDialogSize === "function")
+        this.env.setDialogSize(dialogSize);
+      const sample = viewProps.sample !== undefined ? viewProps.sample
+        : (rootAttrs.sample !== undefined ? rootAttrs.sample : context.sample);
+      viewProps.useSampleModel = evaluateSample(sample);
+      const archInfoAttrs = viewProps.archInfo && viewProps.archInfo.attrs;
+      const defaultGroupBy = rootAttrs.default_group_by
+        || (archInfoAttrs && archInfoAttrs.default_group_by) || "";
+      const groupList = defaultGroupBy.split(",").map((s) => s.trim()).filter(Boolean);
+      if (groupList.length) {
+        viewProps.defaultGroupBy = groupList;
+        viewProps.searchProps = Object.assign({}, viewProps.searchProps,
+          { defaultGroupBy: defaultGroupBy });
+      }
+      viewProps.display = Object.assign({}, descr.display || {}, viewProps.display || {});
+      viewProps.searchMenuTypes = viewProps.searchMenuTypes || descr.searchMenuTypes
+        || DEFAULT_SEARCH_MENU_TYPES.slice();
+      if (viewProps.hideCustomGroupBy === undefined)
+        viewProps.hideCustomGroupBy = descr.hideCustomGroupBy === true;
+      if (viewProps.canOrderByCount === undefined)
+        viewProps.canOrderByCount = descr.canOrderByCount === true;
       const Ctor = descr.Controller;
       this.descr = descr;
       this.controllerProps = viewProps;

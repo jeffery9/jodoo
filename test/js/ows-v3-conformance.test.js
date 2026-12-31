@@ -227,7 +227,7 @@ test("CT-VIEW-004 / WCR-VIEW-004 descr.props hook computes final controller prop
   const v = new rt.View({ resModel: "sale.order", type: "ct.hook" }, env);
   v.willStart();
   assert.equal(hookArgs.d.type, "ct.hook");
-  assert.equal(hookArgs.c, env);
+  assert.equal(hookArgs.c, env.config);
   assert.equal(v.controllerProps.augmented, true);
   assert.equal(v.controller.props.augmented, true);
 });

@@ -3603,7 +3603,9 @@ public class WebClientBddTest {
         String view = Files.readString(Path.of("addons/web/static/runtime/view.js"));
         for (String token : List.of("archInfoFromParser", "ArchParser", "normalizeViewDescription",
                 "irFilters", "actionMenus", "delete view.models", "callButton", "openAction",
-                "viewTypeFamily", "VIEW_TYPE_FAMILIES"))
+                "viewTypeFamily", "VIEW_TYPE_FAMILIES", "applyContextRootFlags", "evaluateSample",
+                "resolveLazyBundle", "descr.display", "defaultGroupBy", "searchMenuTypes",
+                "setDialogSize"))
             isTrue(view.contains(token), "missing view descriptor contract capability: " + token);
         String rpc = Files.readString(Path.of("addons/web/static/sdk/rpc.js"));
         for (String token : List.of("loadMenus", "/web/webclient/load_menus", "callButton",

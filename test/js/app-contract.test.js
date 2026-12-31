@@ -280,3 +280,10 @@ test("JWC-MENU-003 composition root wires IndexedDB menu cache, change events an
     "getMenuAsTree()", "reload(options)"])
     assert.ok(menu.includes(token), "JWC-MENU-003 menu contract missing: " + token);
 });
+
+test("JWC-VIEW-002 composition root injects lazy bundle, dark scheme and dialog size hooks", () => {
+  const app = readAsset("addons/web/static/app.js");
+  for (const token of ["env.isDarkTheme", "env.setDialogSize", "env.loadLazyBundle",
+    "\"/web/assets/\" + encodeURIComponent(bundle)", "runtime.safeCompiledPath"])
+    assert.ok(app.includes(token), "JWC-VIEW-002 app hook missing: " + token);
+});

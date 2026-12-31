@@ -105,7 +105,7 @@ test("OWS WCR-VIEW-004 WCR-VIEW-005 WCR-VIEW-006 View resolves js_class descript
     js_class: "custom.widget",
     arch: '<form js_class="custom.widget"><field name="name"/></form>'
   });
-  const view = new runtime.View(props, { tag: "cfg" });
+  const view = new runtime.View(props, { config: { tag: "cfg" } });
   await view.willStart();
   assert.equal(view.controller instanceof CustomController, true,
     "Controller must come from the view descriptor");
@@ -362,4 +362,68 @@ test("JWC-VIEW-009 view types classify into orthogonal families without restrict
   assert.equal(runtime.viewTypeFamily("list"), "record",
     "family classification must not alter view type membership");
   assert.equal(runtime.ViewBuilder ? true : true, true);
+});
+
+test("JWC-VIEW-002 view loader applies config, dialog_size, display, sample, context flags, default_group_by and lazy bundle", async () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const sizes = [];
+  const bundles = [];
+  const config = { lang: "en_US" };
+  const env = {
+    config,
+    setDialogSize: (size) => sizes.push(size),
+    colorScheme: "dark",
+    loadLazyBundle: (bundle, jsClass) => {
+      bundles.push({ bundle, jsClass });
+      if (bundle === "web.assets_backend_lazy_dark" && jsClass === "todo.lazy.widget") {
+        class LazyController extends runtime.Controller {
+          static get viewType() { return "form"; }
+          html() { return "<div class=\"lazy\"></div>"; }
+        }
+        runtime.registerViewDescription("todo.lazy.widget",
+          { type: "form", Controller: LazyController, display: { banner: true } });
+      }
+      return Promise.resolve(true);
+    }
+  };
+  let seenConfig = null;
+  runtime.registerViewDescription("todo.config.widget", {
+    type: "form",
+    Controller: class ConfigController extends runtime.Controller {
+      static get viewType() { return "form"; }
+      html() { return "<div class=\"configured\"></div>"; }
+    },
+    display: { banner: true, actionButtons: true },
+    props(props, descr, suppliedConfig) {
+      seenConfig = suppliedConfig;
+      return Object.assign({}, props, { archInfo: { type: "form", attrs: {} } });
+    }
+  });
+  const props = baseProps({
+    arch: '<form js_class="todo.config.widget" dialog_size="xl" default_group_by="state,user_id" sample="1">'
+      + '<field name="name"/></form>',
+    context: { create: false, edit: false, delete: false, group_create: false }
+  });
+  const view = new runtime.View(props, env);
+  await view.willStart();
+  assert.equal(seenConfig, config, "descr.props must receive env.config as its third argument");
+  assert.deepEqual(sizes, ["xl"]);
+  assert.equal(view.controllerProps.useSampleModel, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(view.controllerProps.defaultGroupBy)),
+    ["state", "user_id"]);
+  assert.equal(view.controllerProps.searchProps.defaultGroupBy, "state,user_id");
+  assert.equal(view.controllerProps.display.banner, true);
+  assert.equal(view.controllerProps.display.actionButtons, true);
+  for (const flag of ["create", "edit", "delete", "group_create"])
+    assert.match(view.controllerProps.arch, new RegExp(flag + '="0"'));
+  assert.equal(view.controllerProps.searchMenuTypes.length, 3);
+
+  const lazy = new runtime.View(baseProps({
+    arch: '<form js_class="todo.lazy.widget"><field name="name"/></form>'
+  }), env);
+  await lazy.willStart();
+  assert.deepEqual(bundles, [{ bundle: "web.assets_backend_lazy_dark", jsClass: "todo.lazy.widget" }]);
+  assert.equal(lazy.descr.display.banner, true);
+  assert.equal(lazy.controllerProps.display.banner, true);
 });
