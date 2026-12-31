@@ -2,7 +2,7 @@
 
 **Status**: Design specification (no implementation yet)
 **Scope**: Separating the displayed author identity (`From`), the on-behalf-of agent (`Sender`), the reply destination (`Reply-To`), and the SMTP envelope sender (`MAIL FROM`, which determines `Return-Path`) for outbound email sent through `SmtpEmailChannel`.
-**Related documents**: `docs/ALERT-SYSTEM.md` (alert delivery rules), `docs/AI-NATIVE-UI-UX.md` (Operation Execution Protocol), `docs/WEB-DESIGN-SYSTEM.md` (UI tokens), `src/jodoo/core/message/MessageEnvelope.java`, `src/jodoo/core/message/SmtpEmailChannel.java`, `src/jodoo/core/message/MailTransportRegistry.java`, `src/jodoo/core/ir/IrDefs.java`.
+**Related documents**: `docs/EVENT-SYSTEM.md` (event delivery rules), `docs/AI-NATIVE-UI-UX.md` (Operation Execution Protocol), `docs/WEB-DESIGN-SYSTEM.md` (UI tokens), `src/jodoo/core/message/MessageEnvelope.java`, `src/jodoo/core/message/SmtpEmailChannel.java`, `src/jodoo/core/message/MailTransportRegistry.java`, `src/jodoo/core/ir/IrDefs.java`.
 
 ## 1. Problem and Normative Grounding
 
@@ -110,33 +110,33 @@ Content-Type: text/plain; charset=utf-8
 ## 7. Security, Audit and Failure Boundaries
 
 - `Neutralization.assertEgressAllowed(env, "message.email")` and `assertEgressAllowedConfig("message.email")` remain the mandatory egress gates; `TLS` requirement for AUTH PLAIN is unchanged.
-- Credentials stay read-masked (`Env.readRaw`) and are never written to `ir.message.delivery`, `alert.log`, `describe()` or error details.
-- `ir.message.delivery` and `alert.log` record the effective `from`, `sender`, `reply_to`, `envelope_from` and `channel_id` for every send so "who sent on behalf of whom" is auditable.
+- Credentials stay read-masked (`Env.readRaw`) and are never written to `ir.message.delivery`, `event.log`, `describe()` or error details.
+- `ir.message.delivery` and `event.log` record the effective `from`, `sender`, `reply_to`, `envelope_from` and `channel_id` for every send so "who sent on behalf of whom" is auditable.
 - `MessageService.send` idempotency by `(channel, idempotencyKey)` is unchanged; the idempotency key must include the resolved identity tuple so changing `From` or `Reply-To` produces a distinct logical message.
 - Denial or invalid identity fails that channel only, with a plain reason in the receipt; other channels and the caller's business transaction are unaffected.
 
-## 8. Integration with Alert Rules
+## 8. Integration with Event Rules
 
-`docs/ALERT-SYSTEM.md` defines `alert.rule.channels` as allowlisted `MessageService` channel ids and `alert.rule` templates as plain text. Outbound email identity composes as follows:
+`docs/EVENT-SYSTEM.md` defines `event.rule.channels` as allowlisted `MessageService` channel ids and `event.rule` templates as plain text. Outbound email identity composes as follows:
 
-- `alert.rule` gains optional `email_reply_to`, `email_from`, `email_sender` and `email_envelope_from` fields, consuming the same authorization policy as §4.
-- `alert.AlertPreviewPanel` dry-run shows the resolved identity tuple (`From`, `Sender`, `Reply-To`, `Mail From`) so an administrator can verify delegation before enabling a rule.
-- `alert.log` stores the effective identity tuple alongside `channel_id`, `envelope_id` and `approval_state`.
+- `event.rule` gains optional `email_reply_to`, `email_from`, `email_sender` and `email_envelope_from` fields, consuming the same authorization policy as §4.
+- `event.EventPreviewPanel` dry-run shows the resolved identity tuple (`From`, `Sender`, `Reply-To`, `Mail From`) so an administrator can verify delegation before enabling a rule.
+- `event.log` stores the effective identity tuple alongside `channel_id`, `envelope_id` and `approval_state`.
 - When `agent_mode = decide` (AI-assisted orchestration), the agent **never** supplies identity fields; identity comes only from the rule's declared configuration and human approval.
 
 ## 9. Web Client Configuration
 
 - `ir.mail_server` form/list gains `reply_to`, `envelope_from`, `sender_header`, `authorized_from_domains`, `allow_envelope_from_override`, grouped under an "Outbound Identity" section using `docs/WEB-DESIGN-SYSTEM.md` tokens and plain text labels for validation states.
-- `alert.rule` form gains an "Outbound Identity" section in `alert.AlertDeliverySection`, rendered only when an email channel is selected.
-- No new top-level menu or application; configuration stays inside the existing mail server and alert rule forms.
+- `event.rule` form gains an "Outbound Identity" section in `event.EventDeliverySection`, rendered only when an email channel is selected.
+- No new top-level menu or application; configuration stays inside the existing mail server and event rule forms.
 
 ## 10. Verification and Phases
 
 | Phase | Deliverables | Gate |
 | :--- | :--- | :--- |
 | **P1 — Wire contract** | `ir.mail_server` identity fields, `SmtpEmailChannel` resolved identity tuple, `MAIL FROM` / `From` / `Sender` / `Reply-To` emission, authorization checks, no `Return-Path:` header | `features/outbound_email_identity.feature` + Java BDD with scripted SMTP wire capture: default parity, `Reply-To`, on-behalf-of `Sender`, distinct `MAIL FROM`, invalid/header-injection address, unauthorized domain rejection, unprivileged metadata denial, no `Return-Path:` header; `./run-tests.sh` green |
-| **P2 — Alert integration** | `alert.rule` identity fields, dry-run preview, `alert.log` identity audit | Gherkin/BDD for rule-configured identity, agent cannot override identity, receipt audit; `./run-tests.sh` green |
-| **P3 — Web Client** | `ir.mail_server` and `alert.rule` form fields, composed sections, light/dark screenshots | JS tests for field visibility and escaping, browser screenshots, full suite green |
+| **P2 — Event rule integration** | `event.rule` identity fields, dry-run preview, `event.log` identity audit | Gherkin/BDD for rule-configured identity, agent cannot override identity, receipt audit; `./run-tests.sh` green |
+| **P3 — Web Client** | `ir.mail_server` and `event.rule` form fields, composed sections, light/dark screenshots | JS tests for field visibility and escaping, browser screenshots, full suite green |
 
 All tests use a scripted SMTP endpoint with no external network call. Every phase ships Gherkin scenarios, TDD red→green→refactor tests in the area's existing test files, an English Conventional Commit, and `./run-tests.sh` PASS.
 
