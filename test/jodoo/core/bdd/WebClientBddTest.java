@@ -3524,6 +3524,9 @@ public class WebClientBddTest {
         eq(nameMeta.get("type"), "char");
         eq(nameMeta.get("trim"), true);
         eq(nameMeta.get("required"), true);
+        eq(nameMeta.get("searchable"), true);
+        eq(nameMeta.get("sortable"), true);
+        eq(nameMeta.get("groupable"), true);
         Map<String, Object> companyMeta = (Map<String, Object>) docFields.get("company_id");
         eq(companyMeta.get("type"), "many2one");
         eq(companyMeta.get("relation"), "res.company");
