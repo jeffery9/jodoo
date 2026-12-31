@@ -1,21 +1,24 @@
 # Web Client Specification — Odoo 20.0 Compatibility Profile
 
-This document defines the normative contract of the browser web client as a 100% Odoo 20.0-compatible client. It adopts the Odoo Web Client Specification (OWS) requirement set and normative data contracts as the conformance target, and restates the Odoo menu, view-arch, component, shell and client-layout semantics that OWS carries in its grammar and data contracts. This document defines the contract only; implementation alignment and known deviations are tracked in `docs/WEB-CLIENT-CONFORMANCE.md`.
+This document defines the normative compatibility contract of the jodoo browser web client targeting Odoo 20.0. It is an **implementation-side projection of the Odoo Web Client Specification (OWS)** (`OWS/spec/SPECIFICATION.md`) plus an explicitly demarcated jodoo architecture baseline; it is not a byte-for-byte mirror or a complete substitute for OWS. The normative authority hierarchy, coverage boundary, shared-ID divergence register and baseline lock are defined in §9. This document defines the contract only; implementation alignment and known deviations are tracked in `docs/WEB-CLIENT-CONFORMANCE.md`.
 
 ## Preamble
 
-### P1. Scope and conformance target
+### P1. Scope, authority and conformance target
 
-The target is full compatibility with the Odoo 20.0 web client for both the browser client and the backend payloads it consumes. Conformance means all of the following hold at once:
+The compatibility target is Odoo 20.0 for both the browser client and the backend payloads it consumes. Authority is layered (§9.1): the OWS BNF instance and OWS §13 `data` layer govern data and semantics; OWS §17 (117 Catalog contracts with DIRECT source anchors) supplies the full contract baseline; OWS §1–§7 (45 `WCR-*`), §14 (52 `JWC-*`) and §15 (57 `CA-*`) supply the upstream requirement profiles. This document projects that baseline into a single implementable client specification and registers every place where its shared-ID text differs from OWS §13/§14 (§9.3).
 
-1. Every OWS requirement `WCR-MODULE-001…007`, `WCR-REGISTRY-001…008`, `WCR-PATCH-001…006`, `WCR-SERVICE-001…005`, `WCR-ENV-001`, `WCR-ACTION-001…006`, `WCR-VIEW-001…006`, `WCR-ORM-001…004`, and `WCR-EXT-001…002` is satisfied.
-2. Every Odoo 20.0 normative data contract in OWS §13.1–§13.5 is honoured, and the declarative call-surface grammar in OWS §12.2 is respected.
-3. The `JWC-*` requirements in this document, which decompose the Odoo menu, view-arch, client-application and ancillary data contracts into testable clauses, are satisfied.
+1. Every OWS requirement `WCR-MODULE-001…007`, `WCR-REGISTRY-001…008`, `WCR-PATCH-001…006`, `WCR-SERVICE-001…005`, `WCR-ENV-001`, `WCR-ACTION-001…006`, `WCR-VIEW-001…006`, `WCR-ORM-001…004`, and `WCR-EXT-001…002` is satisfied (45/45 inherited with identical obligation).
+2. Every Odoo 20.0 normative data contract referenced in §8.2 is honoured, and the declarative call-surface grammar in OWS §12.2 is respected. OWS §13 remains governing where a contract is not explicitly cited here (§9.2).
+3. The `JWC-*` requirements in this document are satisfied: the 52 IDs inherited from OWS §14 subject to the divergence register in §9.3, and the 23 jodoo-baseline extension IDs listed in §9.4.
 4. The compatibility boundaries of OWS §8.1–§8.3 hold: presentation may be replaced, the identity and extension surface may not.
+5. Clauses marked as jodoo baseline (§9.4) bind the jodoo implementation and MUST NOT be counted as Odoo 20.0 compatibility evidence or presented as Odoo 20.0 addressing points.
+
+This document does **not** replace OWS §12.1/§12.2 grammar definitions, §17's 117 Catalog contracts, the version-compatibility matrix, the evidence registers or the conformance-test specifications (§9.2). A claim of "100% Odoo 20.0 compatibility" therefore requires the full OWS baseline, not this projection alone.
 
 ### P2. Normative language
 
-`MUST`, `MUST NOT`, `SHOULD`, and `MAY` carry their RFC 2119/8174 meaning. `WCR-*` identifiers are OWS requirements reproduced here as mandatory; `JWC-*` identifiers are this document's requirements derived from the Odoo 20.0 grammar and data contracts. Requirement identifiers are stable and are defined once in the sections below and indexed in §8.
+`MUST`, `MUST NOT`, `SHOULD`, and `MAY` carry their RFC 2119/8174 meaning. `WCR-*` identifiers are OWS requirements reproduced here as mandatory (45/45, obligation-equivalent). `JWC-*` identifiers fall into two sets: 52 IDs inherited from OWS §14 (8 verbatim, 44 refined or corrected, all registered in §9.3) and 23 jodoo-baseline extension IDs (§9.4). Requirement identifiers are stable and are defined once in the sections below and indexed in §8; their OWS authority mapping is indexed in §9. Any difference between a shared-ID clause and OWS §13/§14 that is not registered in §9.3 is a drift defect and MUST be resolved before release.
 
 ### P3. Conformance and framework neutrality
 
@@ -23,7 +26,7 @@ A conforming client MUST satisfy this document regardless of its internal framew
 
 The component architecture foundation (`JWC-CA-001…014`, derived from `OWCS-CA-001`) is framework-neutral: it defines the logical Component Model, composition, behavior, state ownership, Controller, Hook, Service, runtime/rendering boundary, error classification, security contract and field-component selection that govern how the Odoo 20 addressing points and the jodoo baseline clauses are realized. These clauses are Core Contracts of this specification, not additional Odoo 20 addressing points and not a mandate for a separate Widget runtime, a JSON component-definition format or a replacement UI framework.
 
-In addition to the Odoo compatibility contract, this document defines the client architecture baseline: responsive layout and input modality (`JWC-LAYOUT-004`), templated componentization and composition (`JWC-COMP-004…006`), and effect-driven reactivity with keyed patching (`JWC-REACT-001…004`). These clauses are framework-neutral: they bind every implementation, including a replacement shell under `JWC-SHELL-001`, and do not alter OWS addressing points or the data contracts in §3–§7. Where a clause states a jodoo baseline requirement that is not an Odoo 20.0 requirement (for example external template files, `data-slot`/`patchHtml`, responsive breakpoints, or view-family classification), that clause MUST identify it as a jodoo baseline and MUST NOT present it as an Odoo 20.0 addressing point.
+In addition to the Odoo compatibility contract, this document defines the client architecture baseline: responsive layout and input modality (`JWC-LAYOUT-004`), templated componentization and composition (`JWC-COMP-004…006`), and effect-driven reactivity with keyed patching (`JWC-REACT-001…004`). These clauses are framework-neutral: they bind every implementation, including a replacement shell under `JWC-SHELL-001`, and do not alter OWS addressing points or the data contracts in §3–§7. Where a clause states a jodoo baseline requirement that is not an Odoo 20.0 requirement (for example external template files, `data-slot`/`patchHtml`, responsive breakpoints, or view-family classification), that clause MUST identify it as a jodoo baseline, MUST NOT present it as an Odoo 20.0 addressing point, and MUST be listed in §9.4.
 
 ### P4. Identity, presentation and extension mounts
 
@@ -31,7 +34,7 @@ A conforming client MUST preserve both Odoo extension mounts (OWS §8.2): append
 
 ### P5. Data contracts are normative
 
-The payloads of OWS §13.1–§13.4 are part of the contract, not descriptions: a client MUST read only those keys with those meanings, and a conforming backend MUST produce them. The contract names cited in this document are the traceability keys listed in §8.2; the field-level requirements in §3–§7 are the local acceptance surface. Unknown or renamed keys are non-conformances even when an implementation appears to work internally.
+The payloads of OWS §13.1–§13.4 are part of the contract, not descriptions: a client MUST read only those keys with those meanings, and a conforming backend MUST produce them. The contract names cited in this document are the traceability keys listed in §8.2; the field-level requirements in §3–§7 are the local acceptance surface. Unknown or renamed keys are non-conformances even when an implementation appears to work internally. Contract names are defined authoritatively in OWS §13; this document explicitly cites 47 of the 65 §13 contracts and lists the remaining 18 in §9.2, none of which are waived by omission.
 
 ### P6. Specification version versus implementation status
 
@@ -41,6 +44,19 @@ This document states the target contract only; it does not record implementation
 ./run-tests.sh
 ./run-js-tests.sh
 ```
+
+### P7. Baseline lock and drift control
+
+This projection is locked to the following baselines at revision time:
+
+| Baseline | Anchor |
+|---|---|
+| OWS normative specification | `OWS/spec/SPECIFICATION.md` at commit `531bb140e901cb92654f7390ba64c53c3914f54c` (2026-12-31): 45 `WCR-*`, 52 `JWC-*`, 57 `CA-*`, §13 = 65 `data` blocks, §17 = 117 `OWS-CATALOG-001` contracts; includes the 12 source-verified §14/BNF backfills registered in §9.3 |
+| OWS mirror | `webclient-next/docs/ows/spec/SPECIFICATION.md` at commit `c2a6555` (byte-identical to the OWS normative files at the locked baseline) |
+| Source evidence | Odoo 20.0 source anchors as registered in `OWS/catalog/source-evidence-register.md` (218 DIRECT entries) and `OWS/catalog/version-probe-evidence.md` (585 version cells) |
+| jodoo alignment register | `docs/WEB-CLIENT-CONFORMANCE.md`, measured against this specification |
+
+Any update to either OWS or this document MUST re-run the §9.5 drift checks and update §9.2–§9.4 and the locked OWS commit. The §9.3 register is the authoritative record of shared-ID divergence: the 12 original conflicts are `aligned` at the locked OWS commit, and the remaining upstream lag is recorded explicitly in §9.3 rather than left implicit.
 
 ---
 
@@ -236,7 +252,7 @@ This subsection states the framework-neutral component architecture contract der
 
 **JWC-ACTION-001 — `action_act_window` shape.** An `ir.actions.act_window` descriptor MUST carry `type` (`'ir.actions.act_window'`), `res_model` (required string), `view_mode` (required string, default `'list,form'`), `views` (computed ordered `[view_id, view_mode]` pairs), `target` (enum `current`, `new`, `fullscreen`, `main`; default `current`), `res_id`, `domain` (Python expression string), `context` (Python expression string, default `'{}'`), `search_view_id`, `limit` (default 80), `view_id`, `view_ids`, `mobile_view_mode` (default `'kanban'`), `group_ids`, `cache` (default true), `filter`, `usage`, and `embedded_action_ids`. `ir.actions.act_url` carries `url` and `target` (`new`, `self`, `download`); `ir.actions.client` carries `tag`, `target`, `res_model`, `context`, `params`; `ir.actions.server` carries server-action fields; `ir.actions.report` carries `report_name`, `report_type`, `print_report_name`, `attachment`, `attachment_use`, `multi` and binding fields.
 
-**JWC-ACTION-002 — `action_views_ordering`.** View ordering MUST be: explicit `view_ids` pairs sorted by sequence first; then missing `view_mode` entries appended as `[false, mode]`; then the `view_id`'s mode moved to the front of the resulting list. `view_mode` MUST NOT contain duplicate modes or spaces.
+**JWC-ACTION-002 — `action_views_ordering`.** View ordering MUST be: explicit `view_ids` pairs sorted by sequence first; then, only when `view_id.type` is among the missing `view_mode` entries, that pair `[view_id.id, view_id.type]` inserted immediately after the explicit pairs and before the remaining missing modes; then the remaining missing `view_mode` entries appended as `[false, mode]`. A `view_id` whose type is not among the missing modes MUST NOT appear in the resulting list, and when no mode is missing the result is exactly the explicit `view_ids` pairs. `view_mode` MUST NOT contain duplicate modes or spaces (the 20.0 constraint `' ' in modes` only rejects a standalone space mode, so this clause is stricter than the baseline implementation).
 
 **JWC-ACTION-003 — `action_type_union` open set.** The built-in action types (`ir.actions.act_url`, `ir.actions.act_window`, `ir.actions.act_window_close`, `ir.actions.client`, `ir.actions.server`, `ir.actions.report`) are fixed dispatch branches, not a closed allow-list. A client MUST accept any action type that has a handler registered in `registry.category('action_handlers')`; an unmatched type MUST error (WCR-ACTION-002). Adding an action type MUST require only one handler registration and no edit to the contract.
 
@@ -387,3 +403,70 @@ This subsection states the framework-neutral component architecture contract der
 | View data | `JWC-VIEW-001…010` (`view_type_domain`, `custom_arch`, `get_views_result`, `view_descriptor`, `get_views_options`, `view_description`, `field_metadata`, `field_format_registry`, `embedded_view_spec`, `search_view_result`, `view_type_family`) |
 | View arch | `JWC-ARCH-001…010` (`arch_field_expression`, `arch_form`, `arch_list`, `arch_graph`, `arch_pivot`, `arch_calendar`, `arch_search`, `arch_card`, `compiled_template`, `arch_form_template`, `qweb_template_host`, `search_panel_section`, `ir_filter_record`) |
 | ORM/RPC/session/errors | `JWC-ORM-001…004`, `JWC-DATA-001…003` (`orm_crud_payload`, `relation_label`, `onchange_result`, `access_query_result`, `session_info`, `version_info_payload`, `error_dispatch_payload`) |
+
+---
+
+## 9. OWS Authority Mapping, Divergence Register and Baseline Scope
+
+### 9.1 Authority hierarchy
+
+| Rank | Source | Scope |
+|---|---|---|
+| 1 | OWS BNF instance `odoo-webclient-spec.bnf` and OWS §13 `data` layer | Authoritative syntax, data shapes and semantic interpretation; governs where prose differs (OWS Preamble Authority, §13) |
+| 2 | OWS §17 (117 `OWS-CATALOG-001` contracts) | Complete contract normative body with DIRECT source anchors and version cells |
+| 3 | OWS §1–§7 (45 `WCR-*`), §14 (52 `JWC-*`), §15 (57 `CA-*`) | Upstream requirement profiles; §14 is a Phase 1–7 snapshot relative to §17 |
+| 4 | This document | jodoo implementation-side projection of ranks 1–3 plus the jodoo baseline in §9.4; all shared-ID divergences from rank 1/3 are registered in §9.3 |
+| 5 | `docs/WEB-CLIENT-CONFORMANCE.md` | Implementation alignment, deviations and open gaps; never a source of conformance claims for this document |
+
+Where rank 4 and rank 1/3 differ, the entry in §9.3 classifies the difference. `correction` entries are justified by Odoo 20.0 source evidence and/or OWS §17 and are backfilled into OWS §14/BNF at the locked commit (§9.3 `aligned`); `upstream lag` entries identify Odoo 20.0 addressing points present in this document but not yet registered in OWS, and remain visible rather than silent until OWS backfill.
+
+### 9.2 Coverage boundary
+
+| OWS surface | Coverage in this document |
+|---|---|
+| §1–§7 WCR | 45/45 IDs, obligation-equivalent (6 clauses carry additional 20.0 detail: `WCR-ACTION-003`, `WCR-ACTION-006`, `WCR-MODULE-006`, `WCR-ORM-001`, `WCR-ORM-002`, `WCR-REGISTRY-008`) |
+| §13 data contracts | 47/65 explicitly cited by contract name in §8.2. The 18 not explicitly cited are `asset_bundle_contract`, `currency_rate_payload`, `domain_validation_result`, `export_payload`, `field_translation_payload`, `module_loader_contract`, `module_substrate`, `patch_target_identity`, `replaceable_runtime_middle`, `runtime_identity`, `runtime_interface`, `runtime_lifecycle`, `search_item`, `search_item_type_domain`, `search_menu_types`, `search_query_state`, `subview_flags`, `translation_payload`. Omission is not a waiver; OWS §13 governs. |
+| §14 JWC | 52/52 IDs present; 8 verbatim, 44 refined or corrected (§9.3); the 12 original semantic conflicts are aligned at the locked OWS commit |
+| §15 CA | Summarized into 14 `JWC-CA-001…014` clauses; the 57 `CA-*` identifiers and `ADR-CA-001…012` are referenced by index only, not reproduced as individual clauses |
+| §12 grammars | §12.2 cited as authority; §12.1 OWSpec DSL grammar and the BNF machine-readable instance are not reproduced |
+| §17 Catalog contracts | Not mapped or reproduced (0/117). Notably absent: `OWS-BOOT-*`, `OWS-CORE-*`, `OWS-ASSET-*`, `OWS-LOADER-*`, `OWS-MODULE-*`, `OWS-SEC-*`, `OWS-BINARY-001`, `OWS-REPORT-*`, `OWS-REALTIME-*`, `OWS-MAIL-*`, `OWS-TEST-*` |
+| Companion governance | Version matrix, evidence registers, traceability matrix and conformance-test specifications remain external to this document |
+
+### 9.3 Shared-ID divergence register
+
+Twelve of the 44 rewritten shared-ID clauses changed observable semantics or interface names at the previous OWS baseline (`c432d96`). All twelve have been backfilled into OWS §13/§14 and the BNF instance at the locked baseline (`531bb14`); the table records their current OWS §14 anchors, governing §13/§17 anchors and alignment status. One additional Odoo 20.0 addressing point remains registered as upstream lag.
+
+| Shared clause | OWS §14 / §13 / §17 anchor | Original divergence | Class | Basis / disposition |
+|---|---|---|---|---|
+| `JWC-VIEW-001` | OWS §14.5:2455; §13.1 `view_type_domain`; §17.2.34 `OWS-VIEW-005` | `card`/`qweb` permanently excluded from `session.view_info` | aligned (backfilled) | `session.view_info` built from `ir.ui.view.type` plus module `_get_view_info()`; `qweb` excluded |
+| `JWC-VIEW-002` | OWS §14.5:2457; §13.1 `view_description` | `props.js_class` vs `props.jsClass` | aligned (backfilled) | arch `js_class`, else `props.jsClass`, else view type |
+| `JWC-VIEW-003` | OWS §14.5:2459; §13.1 `view_descriptor`; §17.1.4 `OWS-CORE-002` | per-descriptor `model`/`models` vs top-level `models` | aligned (backfilled) | backend `get_view()` descriptor distinguished from client-shaped `views` result |
+| `JWC-VIEW-008` | OWS §14.5:2469; §13.1 `search_view_result` | `filters`/`viewId` vs `irFilters`/`id` | aligned (backfilled) | `view_service` renaming from backend `filters` and `viewId`; `ir_filter_record` fields retained |
+| `JWC-VIEW-010` | OWS §14.5:2473; §13.5 registry categories | `renderers` and `actionHandlers` vs `action_handlers` | aligned (backfilled) | `renderers` is not a 20.0 category; canonical `action_handlers` reconciled |
+| `JWC-VIEW-010` (`form_compilers`) | OWS §14.5:2473; §13.5 canonical categories; Odoo 20.0 `addons/web/static/src/views/form/form_compiler.js:21`, `@types/registries/registries.d.ts:93` | `form_compilers` is a 20.0 registry category absent from OWS | upstream lag | Backfill OWS §13.5/§14/BNF; jodoo retains the 20.0 addressing point |
+| `JWC-ARCH-001` | OWS §14.6:2478; §13.1 `arch_view` | `mode` default `extension` vs `primary` | aligned (backfilled) | 20.0 `ir.ui.view` field default `primary` |
+| `JWC-ARCH-007` | OWS §14.6:2490; §13.1 `arch_graph`, `arch_pivot` | invisible graph/pivot fields skipped vs retained | aligned (backfilled) | `fieldAttrs[field].isInvisible = true`, field retained |
+| `JWC-ARCH-009` | OWS §14.6:2494; §13.1 `arch_form_template` | optional `buttonBox` sub-template vs `ButtonBox` component | aligned (backfilled) | `ButtonBox` component with `t-if="!__comp__.env.inDialog"` and per-child `t-set-slot` slots |
+| `JWC-ORM-003` | OWS §14.7:2505; §13.4 `onchange_result`; §17.3.3 `OWS-ORM-003` | client `onchange_batch` call and concatenated warnings | aligned (scope clarified) | backend-only batch entry; 20.0 client does not invoke it; warnings MUST NOT be concatenated |
+| `JWC-ORM-004` | OWS §14.7:2507; §13.4 `access_query_result`; §17.1.2 `OWS-BOOT-002` | `has_access` disk-cached vs in-memory only | aligned (backfilled) | `has_group` disk-cached by group xmlid; `has_access` in-memory only |
+| `JWC-DATA-003` | OWS §14.7:2513; §13.4 `error_dispatch_payload` | exception titles → sticky notifications vs dialog titles | aligned (backfilled) | `odooExceptionTitleMap` supplies dialog titles for full dotted keys; `SessionExpiredDialog` / `Error504Dialog` |
+| `JWC-COMP-001` | OWS §14.2:2402; §13.5 `runtime_substrate`; §15 CA-RT | OWL identity with `useState`/`useRef`/`useSubEnv` | aligned (backfilled) | OWL 3 exports `proxy`/`signal`/`computed`/`effect`; legacy aliases are compatibility shims |
+
+The remaining 32 rewritten shared-ID clauses are refinements rather than conflicts (for example `JWC-ARCH-004` `allowedFns` whitelist, `JWC-ARCH-002` `position="move"` and attribute separators, `JWC-VIEW-006` formatter canon, `JWC-SERVICE-003` non-consecutive notification deduplication, `JWC-DATA-002` offline semantics, `WCR-ORM-001` RPC cache settings). Their added obligations are jodoo-side elaborations of the OWS clause and MUST NOT weaken any OWS obligation. `JWC-ACTION-002` was corrected at this revision to match OWS §14.2:2436, §16.4.1 and Odoo 20.0 `ir_actions.py:260–280`: `view_id` is placed first among missing `view_mode` entries (after explicit `view_ids`), not at the front of the whole result list.
+
+### 9.4 jodoo-baseline-only requirements
+
+The following 23 identifiers have no counterpart in OWS §14 and are jodoo architecture-baseline requirements, not Odoo 20.0 addressing points and not Odoo compatibility evidence:
+
+- Component architecture summary: `JWC-CA-001…014` (derived from `OWCS-CA-001` and `ADR-CA-001…012`; `JWC-CA-014` explicitly marks `component` as a jodoo canonical selector rather than an Odoo 19/20 standard attribute).
+- Componentization and templates: `JWC-COMP-003…006` (external template files, `data-slot`/`patchHtml`, error boundaries).
+- Responsive layout: `JWC-LAYOUT-004`.
+- Reactivity: `JWC-REACT-001…004`.
+
+Additionally, jodoo-specific obligations embedded inside inherited-ID clauses (notably the offline IndexedDB/navigator.locks block of `JWC-DATA-002` and jodoo navigation details in `JWC-ACTION-009`) are measured as baseline alignment in `docs/WEB-CLIENT-CONFORMANCE.md`. To preserve downstream identifier stability, these clauses are not physically relocated in this revision; §9.4 is their canonical enumeration.
+
+### 9.5 Maintenance and drift protocol
+
+1. When OWS §13/§14/BNF is backfilled for an `upstream lag` entry in §9.3, change that entry's class to `aligned`, update the locked OWS commit in P7, and re-run the checks below.
+2. Before release, verify against the locked OWS baseline: (a) the 45 `WCR-*` ID sets match; (b) the 52 shared `JWC-*` ID sets match; (c) every shared-ID text difference is registered in §9.3; (d) every OWS §13/§17 anchor cited in §9.2–§9.3 still resolves; (e) no §9.4 clause is presented as an Odoo 20.0 addressing point.
+3. Single-clause multi-obligation entries (`JWC-ACTION-009`, `JWC-DATA-002`, `JWC-DATA-003`, `JWC-COMP-002`, `WCR-ORM-001`) are retained with stable IDs in this revision; splitting them requires a coordinated update of `docs/WEB-CLIENT-CONFORMANCE.md` and the other downstream documents citing `JWC-*`.
