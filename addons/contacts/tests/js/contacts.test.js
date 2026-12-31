@@ -94,7 +94,7 @@ test("contacts partner board decorates arch-driven kanban columns with escaped p
   }];
   const names = new sdk.DisplayNames({
     callKw: (model, method, args) => Promise.resolve(
-      ((args && args[0]) || []).map((id) => [id,
+      ((args && args[0] && args[0][0] && args[0][0][2]) || []).map((id) => [id,
         model === "res.partner.industry" ? "Aerospace & Defense"
           : model === "res.country" ? "Wonderland" : model + "#" + id]))
   });
@@ -210,7 +210,8 @@ test("contacts directory loads model counts and partner cards, escapes values an
         "res.partner.category": { 9: "VIP <tag>" },
         "res.partner.industry": { 10: "Aerospace & Defense" }
       };
-      return Promise.resolve(((args && args[0]) || []).map((id) => [id,
+      const ids = (args && args[0] && args[0][0] && args[0][0][2]) || (args && args[0]) || [];
+      return Promise.resolve(ids.map((id) => [id,
         (labels[model] && labels[model][id]) || model + "#" + id]));
     }
   });

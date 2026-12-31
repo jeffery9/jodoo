@@ -196,7 +196,7 @@ test("mail activity board decorates arch-driven kanban columns with metadata bad
   }];
   const names = new sdk.DisplayNames({
     callKw: (model, method, args) => Promise.resolve(
-      ((args && args[0]) || []).map((id) => [id,
+      ((args && args[0] && args[0][0] && args[0][0][2]) || []).map((id) => [id,
         model === "mail.activity.type" ? "Phone Call" : "Owner " + id]))
   });
   const store = new runtime.Store({});

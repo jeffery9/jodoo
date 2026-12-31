@@ -20,8 +20,8 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   const actions = new sdk.ActionManager(client, { services: services, name: "jodoo",
     storage: localStorage });
   const search = new sdk.SearchModel({ bus, uid: initialUid, storage: localStorage });
-  const names = new sdk.DisplayNames(client);
   const orm = new sdk.ORMManager(client, { context: () => session.context() });
+  const names = new sdk.DisplayNames(client, { orm: orm, bus: bus });
   const gate = new runtime.AsyncGate();
   const onchangeManager = new sdk.OnchangeManager(client, { bus, gate, context: () => session.context() });
   const wasmDomain = sdk.wasmDomain;

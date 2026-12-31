@@ -87,7 +87,7 @@ test("message inbox board decorates arch-driven kanban cards with metadata badge
   }];
   const names = new sdk.DisplayNames({
     callKw: (model, method, args) => Promise.resolve(
-      ((args && args[0]) || []).map((id) => [id,
+      ((args && args[0] && args[0][0] && args[0][0][2]) || []).map((id) => [id,
         model === "res.users" ? "Owner " + id : "Unit " + id]))
   });
   const store = new runtime.Store({});
@@ -201,7 +201,7 @@ test("message center inbox lists safe summaries, opens linked records and delega
   };
   const names = new sdk.DisplayNames({
     callKw: (model, method, args) => Promise.resolve(
-      ((args && args[0]) || []).map((id) => [id,
+      ((args && args[0] && args[0][0] && args[0][0][2]) || []).map((id) => [id,
         model === "res.users" ? "Owner " + id : "Unit " + id]))
   });
   const jodoo = {

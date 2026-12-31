@@ -329,6 +329,7 @@ const sdk = { EventBus, registry, Domain };
       if (requestId !== this.lastRequestId) return undefined;
       const index = this.stack.length;
       this.stack.push(action);
+      this.bus.emit("ACTION_MANAGER:UPDATE", { action: action, stack: this.stack.slice() });
       this.bus.emit("action:opened", { action: action, index: index });
       if (this.dispatcher) this.dispatcher(action, index, context || {});
       return action;

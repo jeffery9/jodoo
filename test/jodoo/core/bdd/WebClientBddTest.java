@@ -876,7 +876,7 @@ public class WebClientBddTest {
         Map<String, List<String>> expected = Map.of(
                 "search.test.js", List.of("SearchManager", "filter_domain", "separator", "restore"),
                 "arch.test.js", List.of("ArchCompiler.layout", "modifiers"),
-                "orm.test.js", List.of("DisplayNames", "web_read"),
+                "orm.test.js", List.of("DisplayNames", "web_search_read"),
                 "client.test.js", List.of("ActionManager", "ModuleLoader", "Modifier", "Domain"),
                 "app-contract.test.js", List.of("window.jodoo", "SearchModel"));
         for (Map.Entry<String, List<String>> e : expected.entrySet()) {
@@ -3278,7 +3278,11 @@ public class WebClientBddTest {
             isTrue(rpc.contains(token), "missing RPC contract capability: " + token);
         String orm = Files.readString(Path.of("addons/web/static/sdk/orm.js"));
         for (String token : List.of("ORMManager", "web_save", "web_read", "web_search_read",
-                "web_read_group", "display_name", "name_create", "name_search"))
+                "web_read_group", "display_name", "name_create", "name_search",
+                "x2ManyCommands", "UPDATE_METHODS", "ERROR_INACCESSIBLE_OR_MISSING",
+                "loadDisplayNames", "addDisplayNames", "clearCache", "ACTION_MANAGER:UPDATE",
+                "formattedReadGroup", "formattedReadGroupingSets", "webResequence",
+                "searchCount", "get silent", "cache(options)", "static scoped"))
             isTrue(orm.contains(token), "missing ORM contract capability: " + token);
         isTrue(!orm.contains("\"name_get\""), "the client must not depend on name_get");
         String session = Files.readString(Path.of("addons/web/static/sdk/session.js"));

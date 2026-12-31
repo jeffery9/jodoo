@@ -206,7 +206,7 @@ test("JWC-ORM-001 ORM service merges context and implements Odoo CRUD and web_* 
   assert.deepEqual(calls[10].args, [[], ["state"], ["__count"]]);
 });
 
-test("JWC-ORM-002 relation helpers use display_name, name_create, name_search and web_read", async () => {
+test("JWC-ORM-002 relation helpers use display_name, name_create, name_search and silent web_search_read", async () => {
   const sdk = loadSdk();
   const calls = [];
   const client = {
@@ -215,7 +215,7 @@ test("JWC-ORM-002 relation helpers use display_name, name_create, name_search an
       calls.push({ model, method, args });
       if (method === "name_create") return [8, "Beta"];
       if (method === "name_search") return [{ id: 3, name: "Alpha" }, [4, "Gamma"]];
-      if (method === "web_read") return [{ id: 1, display_name: "Partner A" }];
+      if (method === "web_search_read") return { records: [{ id: 1, display_name: "Partner A" }], length: 1 };
       return true;
     }
   };
@@ -228,8 +228,8 @@ test("JWC-ORM-002 relation helpers use display_name, name_create, name_search an
 
   const names = new sdk.DisplayNames(client);
   await names.load("res.partner", [1]);
-  assert.equal(calls[2].method, "web_read");
-  assert.equal(calls[2].args[0][0], 1);
+  assert.equal(calls[2].method, "web_search_read");
+  assert.deepEqual(calls[2].args[0], [["id", "in", [1]]]);
   assert.equal(names.get("res.partner", 1), "Partner A");
   assert.equal(calls.some((c) => c.method === "name_get"), false,
     "display labels must not depend on name_get");
@@ -554,4 +554,105 @@ test("JWC-VIEW-003/004 loadViews uses disk cache and invalidates on ir.ui.view a
   await client.loadViews("todo.task", ["list"], { toolbar: true });
   assert.equal(fetches, 4, "ir.filters UPDATE_METHODS must clear cached views");
   sdk.rpc.setCache(null);
+});
+
+test("JWC-ORM-001 ORM plugin exposes silent, cache, scoped, x2ManyCommands and full CRUD surface", async () => {
+  const sdk = loadSdk();
+  const calls = [];
+  const client = {
+    uid: 1,
+    async callKw(model, method, args, kwargs, settings) {
+      calls.push({ model, method, args, kwargs, settings });
+      if (method === "formatted_read_group")
+        return { groups: [{ state: "done", __extra_domain: [["state", "=", "done"]] }], length: 1 };
+      if (method === "formatted_read_grouping_sets")
+        return { sets: [{ groups: [{ state: "done", __extra_domain: [["state", "=", "done"]] }] }] };
+      if (method === "search") return [1, 2];
+      if (method === "search_read") return [{ id: 1, name: "A" }];
+      if (method === "search_count") return 2;
+      return true;
+    }
+  };
+  const orm = new sdk.ORMManager(client, { context: () => ({ uid: 1, lang: "en_US" }) });
+  assert.deepEqual(sdk.x2ManyCommands,
+    { CREATE: 0, UPDATE: 1, DELETE: 2, UNLINK: 3, LINK: 4, CLEAR: 5, SET: 6 });
+  for (const method of sdk.UPDATE_METHODS)
+    assert.ok(typeof method === "string");
+  assert.equal(sdk.UPDATE_METHODS.length, 9);
+
+  await orm.silent.call("res.partner", "write", [[1], { name: "A" }], { context: { lang: null } });
+  assert.deepEqual(calls[0].settings, { silent: true });
+  assert.deepEqual(calls[0].kwargs.context, { uid: 1 });
+  await orm.cache({ type: "disk" }).call("res.partner", "read", [[1], ["name"]]);
+  assert.deepEqual(calls[1].settings, { cache: { type: "disk" } });
+
+  const bus = new sdk.EventBus();
+  bus.on("ACTION_MANAGER:UPDATE", () => {});
+  const scoped = sdk.ORMManager.scoped(orm, { abort: () => false });
+  await scoped.silent.call("res.partner", "search", [[]]);
+  assert.deepEqual(calls[2].settings, { silent: true });
+  const aborted = sdk.ORMManager.scoped(orm, { abort: () => true });
+  await assert.rejects(() => aborted.call("res.partner", "search", [[]]), /aborted/);
+  assert.equal(calls.length, 3);
+
+  const grouped = await orm.formattedReadGroup("res.partner",
+    [["active", "=", true]], ["state"], ["__count"]);
+  assert.deepEqual(grouped.groups[0].__domain,
+    ["&", ["active", "=", true], ["state", "=", "done"]]);
+  assert.equal(calls[3].method, "formatted_read_group");
+  const sets = await orm.formattedReadGroupingSets("res.partner", [], [["state"]], ["__count"]);
+  assert.deepEqual(sets.sets[0].groups[0].__domain, [["state", "=", "done"]]);
+  assert.equal(calls[4].method, "formatted_read_grouping_sets");
+
+  await orm.webResequence("todo.task", [1, 2], "sequence", 1);
+  assert.equal(calls[5].method, "web_resequence");
+  assert.deepEqual(calls[5].args, [[1, 2], "sequence", 1]);
+  assert.deepEqual(calls[5].kwargs.specification, {});
+  assert.deepEqual(await orm.search("res.partner", [["name", "ilike", "a"]]), [1, 2]);
+  assert.equal(calls[6].method, "search");
+  assert.deepEqual(await orm.searchRead("res.partner", [["name", "ilike", "a"]], ["name"]),
+    [{ id: 1, name: "A" }]);
+  assert.equal(calls[7].method, "search_read");
+  assert.equal(await orm.searchCount("res.partner", [["name", "ilike", "a"]]), 2);
+  assert.equal(calls[8].method, "search_count");
+});
+
+test("JWC-ORM-002 DisplayNames implements Odoo 20 name_service batching, sentinel and invalidation", async () => {
+  const sdk = loadSdk();
+  const calls = [];
+  const client = {
+    uid: 1,
+    async callKw(model, method, args, kwargs, settings) {
+      calls.push({ model, method, args, kwargs, settings });
+      return { records: [{ id: 1, display_name: "Alpha" }, { id: 2, display_name: "Beta" }], length: 2 };
+    }
+  };
+  const orm = new sdk.ORMManager(client, { context: () => ({ uid: 1 }) });
+  const bus = new sdk.EventBus();
+  const names = new sdk.DisplayNames(client, { orm, bus });
+  const labels = await names.loadDisplayNames("res.partner", [1, 2, 1, "3"]);
+  assert.equal(labels[0], "Alpha");
+  assert.equal(labels[1], "Beta");
+  assert.equal(labels[2], "Alpha");
+  assert.equal(labels[3], sdk.ERROR_INACCESSIBLE_OR_MISSING);
+  assert.equal(calls.length, 1, "concurrent ids must batch into one silent web_search_read");
+  assert.equal(calls[0].method, "web_search_read");
+  assert.deepEqual(calls[0].settings, { silent: true });
+  assert.deepEqual(calls[0].args[0], [["id", "in", [1, 2, 3]]]);
+  assert.deepEqual(calls[0].kwargs.specification, { display_name: {} });
+  assert.deepEqual(calls[0].kwargs.context, { uid: 1, active_test: false });
+  assert.deepEqual(await names.loadDisplayNames("res.partner", [1, 2, 3]),
+    ["Alpha", "Beta", sdk.ERROR_INACCESSIBLE_OR_MISSING]);
+  assert.equal(calls.length, 1, "one Promise must be cached per (model, id)");
+  names.addDisplayNames("res.partner", [{ id: 7, display_name: "Seeded" }]);
+  assert.deepEqual(await names.loadDisplayNames("res.partner", [7]), ["Seeded"]);
+  assert.equal(calls.length, 1);
+  bus.emit("ACTION_MANAGER:UPDATE", {});
+  assert.equal(names.get("res.partner", 1), null, "ACTION_MANAGER:UPDATE clears the label cache");
+  await names.loadDisplayNames("res.partner", [1]);
+  assert.equal(calls.length, 2);
+  names.clearCache();
+  assert.equal(names.get("res.partner", 1), null);
+  await assert.rejects(() => names.loadDisplayNames("res.partner", [0]), /Invalid ID/);
+  await assert.rejects(() => names.loadDisplayNames("res.partner", ["bad"]), /Invalid ID/);
 });

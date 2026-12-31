@@ -9,12 +9,14 @@ function fakeClient() {
     calls,
     async callKw(model, method, args) {
       calls.push({ model, method, args });
-      return args[0].map((id) => [id, model + " #" + id]);
+      const ids = method === "web_search_read" && args[0] && args[0][0]
+        ? args[0][0][2] : (Array.isArray(args[0]) ? args[0] : []);
+      return { records: ids.map((id) => [id, model + " #" + id]), length: ids.length };
     }
   };
 }
 
-test("DisplayNames resolves web_read display_name in batches and caches results", async () => {
+test("DisplayNames resolves display_name in batches through silent web_search_read and caches results", async () => {
   const sdk = loadSdk();
   const client = fakeClient();
   const names = new sdk.DisplayNames(client);
@@ -23,7 +25,8 @@ test("DisplayNames resolves web_read display_name in batches and caches results"
   assert.equal(names.get("todo.project", 2), "todo.project #2");
   await names.load("todo.project", [1, 3]);
   assert.equal(client.calls.length, 2);
-  assert.deepEqual(client.calls[1].args[0], [3]);
+  assert.equal(client.calls[1].method, "web_search_read");
+  assert.deepEqual(client.calls[1].args[0], [["id", "in", [3]]]);
   assert.equal(names.get("todo.project", 3), "todo.project #3");
   names.clear("todo.project");
   assert.equal(names.get("todo.project", 1), null);
@@ -177,9 +180,10 @@ test("DisplayNames cache reacts to record changes and label invalidation", async
   let version = 1;
   let calls = 0;
   const client = {
-    async callKw(model, method, ids) {
+    async callKw(model, method, args) {
       calls++;
-      return ids[0].map((id) => [id, "Name v" + version]);
+      const ids = args[0] && args[0][0] ? args[0][0][2] : [];
+      return { records: ids.map((id) => ({ id, display_name: "Name v" + version })), length: ids.length };
     }
   };
   const names = new sdk.DisplayNames(client);
