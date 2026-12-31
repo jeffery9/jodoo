@@ -3588,7 +3588,10 @@ public class WebClientBddTest {
         String menu = Files.readString(Path.of("addons/web/static/runtime/menu.js"));
         for (String token : List.of("class MenuService", "actionID", "actionModel",
                 "actionPath", "selectMenu", "setCurrentMenu", "load_menus", "cacheKey",
-                "{ debug:", "JSON.stringify({ debug"))
+                "{ debug:", "JSON.stringify({ debug", "indexedDB.open(\"webclient_menu\"",
+                "objectStoreNames.contains(\"menu\")", "loadMenusPromise", "_background",
+                "MENUS:APP-CHANGED", "clearBreadcrumbs: true", "sessionStorage.setItem(\"menu_id\"",
+                "getMenuAsTree()", "reload(options)"))
             isTrue(menu.contains(token), "missing menu contract capability: " + token);
         String view = Files.readString(Path.of("addons/web/static/runtime/view.js"));
         for (String token : List.of("archInfoFromParser", "ArchParser", "normalizeViewDescription",

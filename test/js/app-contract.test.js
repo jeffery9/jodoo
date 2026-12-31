@@ -266,3 +266,17 @@ test("JWC-VIEW-003/004 composition root configures disk cache and propagates emb
     "{ cache: { type: \"disk\" } }", "view_id"])
     assert.ok(rpc.includes(token), "JWC-VIEW-003/004 rpc contract missing: " + token);
 });
+
+test("JWC-MENU-003 composition root wires IndexedDB menu cache, change events and selection side effects", () => {
+  const app = readAsset("addons/web/static/app.js");
+  for (const token of ["registryHash: session.registryHash", "debugMode: debugMode",
+    "sessionStorage:", "bus.on(\"MENUS:APP-CHANGED\"", "onActionReady",
+    "get loadMenusPromise()"])
+    assert.ok(app.includes(token), "JWC-MENU-003 app wiring missing: " + token);
+  const menu = readAsset("addons/web/static/runtime/menu.js");
+  for (const token of ["indexedDB.open(\"webclient_menu\"", "objectStoreNames.contains(\"menu\")",
+    "JSON.stringify({ debug: Boolean(active) })", "loadMenusPromise", "this._background",
+    "MENUS:APP-CHANGED", "clearBreadcrumbs: true", "sessionStorage.setItem(\"menu_id\"",
+    "getMenuAsTree()", "reload(options)"])
+    assert.ok(menu.includes(token), "JWC-MENU-003 menu contract missing: " + token);
+});

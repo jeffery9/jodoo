@@ -986,20 +986,92 @@ test("MenuService caches web_menus per user and debug flag and refetches when de
   assert.deepEqual(JSON.parse(JSON.stringify(calls[0].params)), { uid: 5 });
   assert.equal(tree.apps.length, 1);
   assert.ok(storage.values.has('jodoo.menus.5.{"debug":""}'));
-  await service.load();
-  assert.equal(calls.length, 1, "cached menus for the same user and debug flag must not refetch");
+  const hit = await service.load();
+  assert.equal(hit.apps[0].id, 1);
+  await service._background;
+  assert.equal(calls.length, 2, "cache hit renders immediately and refetches in background");
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[1].params)), { uid: 5 });
   await service.load({ debug: "1" });
-  assert.equal(calls.length, 2);
-  assert.deepEqual(JSON.parse(JSON.stringify(calls[1].params)), { uid: 5, debug: "1" });
+  assert.equal(calls.length, 3);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[2].params)), { uid: 5, debug: "1" });
   assert.ok(storage.values.has('jodoo.menus.5.{"debug":"1"}'));
   const cached = new MenuService({ client: client, storage: storage, uid: 5, debug: "1" });
   const fromCache = await cached.load();
-  assert.equal(calls.length, 2, "the {debug} cache entry must be reused");
+  await cached._background;
+  assert.equal(calls.length, 4, "the {debug} cache entry must be reused");
   assert.equal(fromCache.apps[0].id, 1);
   const otherUser = new MenuService({ client: client, storage: storage, uid: 6, debug: "" });
   await otherUser.load();
-  assert.equal(calls.length, 3);
-  assert.deepEqual(JSON.parse(JSON.stringify(calls[2].params)), { uid: 6 });
+  assert.equal(calls.length, 5);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[4].params)), { uid: 6 });
+});
+
+test("JWC-MENU-003 MenuService renders cached menus immediately, refetches in background and applies selection side effects", async () => {
+  const h = createHarness({ deferApp: true });
+  const { MenuService } = h.sandbox.jodooRuntime;
+  const sdk = h.sandbox.jodooSDK;
+  const base = {
+    root: { id: "root", name: "root", children: [1], appID: false },
+    1: { id: 1, name: "Todo", children: [], appID: 1,
+      actionID: 10, actionModel: "ir.actions.act_window", actionPath: false }
+  };
+  const refreshed = JSON.parse(JSON.stringify(base));
+  refreshed["1"].name = "Tasks";
+  let payload = base;
+  const calls = [];
+  const storage = {
+    values: new Map(),
+    getItem(k) { return this.values.has(k) ? this.values.get(k) : null; },
+    setItem(k, v) { this.values.set(k, String(v)); }
+  };
+  const sessionStorage = { values: new Map(),
+    getItem(k) { return this.values.get(k) || null; },
+    setItem(k, v) { this.values.set(k, String(v)); } };
+  const client = {
+    uid: 5,
+    async request(path, params) { calls.push({ path, params }); return payload; }
+  };
+  const events = [];
+  const bus = sdk.GlobalBusPlugin.bus;
+  bus.on("MENUS:APP-CHANGED", (e) => events.push(e));
+  const service = new MenuService({ client, storage, uid: 5, debug: "",
+    bus, sessionStorage, registryHash: "reg-42" });
+  const first = await service.load();
+  assert.equal(first.apps[0].name, "Todo");
+  assert.equal(calls.length, 1);
+  assert.equal(service.getApps().length, 1);
+  assert.equal(service.getAll().length, 1);
+  assert.equal(service.getMenuAsTree(), first);
+
+  const dispatched = [];
+  const action = service.selectMenu(service.menus["1"], {
+    doAction: (id, opts) => dispatched.push({ id, opts })
+  });
+  assert.equal(action.action_id, 10);
+  assert.equal(dispatched.length, 1);
+  assert.equal(dispatched[0].opts.clearBreadcrumbs, true);
+  dispatched[0].opts.onActionReady();
+  assert.equal(sessionStorage.getItem("menu_id"), "1");
+  assert.equal(service.getCurrentApp().name, "Todo");
+
+  payload = refreshed;
+  const cached = await service.load();
+  assert.equal(cached.apps[0].name, "Todo", "cached menus render immediately");
+  await service._background;
+  assert.equal(calls.length, 2, "cache hit must refetch in background");
+  assert.equal(service.tree.apps[0].name, "Tasks");
+  assert.ok(events.some((e) => e.registryHash === "reg-42"),
+    "background refetch must emit MENUS:APP-CHANGED when menus change");
+
+  const reloadEvents = events.length;
+  await service.reload();
+  assert.equal(calls.length, 3, "reload must refetch menus");
+  assert.equal(events.length, reloadEvents, "unchanged reload must not emit a change event");
+
+  const dedupe = Promise.all([service.load({ debug: "1" }), service.load({ debug: "1" })]);
+  assert.ok(service.loadMenusPromise, "loadMenusPromise deduplicates concurrent fetches");
+  await dedupe;
+  assert.equal(calls.length, 4, "two concurrent loads must issue one RPC");
 });
 
 test("Application boots menus through /web/webclient/load_menus", async () => {
