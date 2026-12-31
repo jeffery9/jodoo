@@ -5,7 +5,7 @@
 
   class DuplicatedKeyError extends Error {
     constructor(key, category) {
-      super("duplicated key: " + key + " in " + category);
+      super('Cannot add key "' + key + '" in the "' + category + '" registry: it already exists');
       this.name = "DuplicatedKeyError";
       this.key = key;
       this.category = category;
@@ -14,7 +14,7 @@
 
   class KeyNotFoundError extends Error {
     constructor(key, category) {
-      super("key not found: " + key + " in " + category);
+      super('Cannot find key "' + key + '" in the "' + category + '" registry');
       this.name = "KeyNotFoundError";
       this.key = key;
       this.category = category;
@@ -38,13 +38,12 @@
       const opts = options || {};
       const existing = this.meta.get(key);
       if (existing && !opts.force) throw new DuplicatedKeyError(key, this.category);
-      const previous = this.items.get(key);
       const sequence = typeof opts.sequence === "number" ? opts.sequence
         : (existing ? existing.sequence : 50);
       const order = existing ? existing.order : this._order++;
       this.items.set(key, value);
       this.meta.set(key, { sequence: sequence, order: order });
-      this._emit("UPDATE", { key: key, created: !existing, previous: previous });
+      this._emit("UPDATE", { operation: "add", key: key, value: value });
       return this;
     }
 
@@ -90,11 +89,10 @@
     getAll() { return this.getEntries().map(([, value]) => value); }
 
     remove(key) {
+      const value = this.items.get(key);
       const removed = this.items.delete(key);
-      if (removed) {
-        this.meta.delete(key);
-        this._emit("UPDATE", { key: key, created: false });
-      }
+      if (removed) this.meta.delete(key);
+      this._emit("UPDATE", { operation: "delete", key: key, value: value });
       return removed;
     }
   }
