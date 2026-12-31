@@ -130,6 +130,10 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         }
         store.set("ir", ir);
         search.setSearchIR(ir.search || null);
+        const irFilters = description.views && description.views.search
+          && description.views.search.irFilters;
+        if (Array.isArray(irFilters) && typeof search.loadIrFilters === "function")
+          search.loadIrFilters(irFilters);
         if (typeof props.enrichSearchSpec === "function")
           props.enrichSearchSpec(description.fields || {});
         if (opt.hash) search.restore(opt.hash);

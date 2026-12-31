@@ -144,7 +144,7 @@ test("JWC-SURF-002 SearchArchParser emits bounded search items, sections and sea
     </favorites>
   </search>`;
   const parsed = sdk.SearchArchParser.parse({ arch: xml }, [{ name: "name", filterDomain: "" }], {}, {});
-  assert.deepEqual(Object.keys(parsed).sort(), ["labels", "preSearchItems", "searchPanelInfo", "sections"]);
+  assert.deepEqual(Object.keys(parsed).sort(), ["fields", "labels", "preSearchItems", "searchPanelInfo", "sections"]);
   assert.deepEqual(parsed.sections.map((s) => s.name),
     ["filters", "groupBy", "searchPanel", "favorites"]);
   assert.deepEqual(parsed.preSearchItems.map((i) => i.type),
@@ -221,5 +221,76 @@ test("JWC-SURF-002 favoriteMenu exposes canonical entries honoring isDisplayed(e
     assert.deepEqual(names({ readonly: true, allowDefault: true }), ["favorite_default"]);
   } finally {
     await h.finishTimers();
+  }
+});
+
+test("JWC-SURF-002 SearchArchParser emits free-text fields and favorite arch items", () => {
+  const sdk = loadSdk();
+  const xml = `<search>
+    <field name="name"/>
+    <field name="note" filter_domain="['|', ('name','ilike',self), ('summary','ilike',self)]"/>
+    <filter name="done" string="Done" domain="[('state','=','done')]"/>
+    <separator/>
+    <filter name="mine" string="Mine" domain="[('user_id','=',uid)]"/>
+    <groupby name="stage_id" string="Stage"/>
+    <favorites><filter name="urgent" string="Urgent" domain="[('priority','=','high')]"/></favorites>
+  </search>`;
+  const parsed = sdk.SearchArchParser.parse({ arch: xml }, [], {}, {});
+  assert.deepEqual(parsed.fields.map((f) => f.name), ["name", "note"]);
+  assert.match(parsed.fields[1].filterDomain, /summary/);
+  assert.ok(parsed.preSearchItems.some((i) => i.id === "favorite:urgent" && i.type === "favorite"));
+  assert.equal(parsed.preSearchItems.find((i) => i.id === "filter:mine").separator, "/");
+});
+
+test("JWC-SURF-002 SearchModel owns canonical filter grouping, groupby2, aggregate and favorites", () => {
+  const sdk = loadSdk();
+  const storage = { data: {}, getItem(k) { return this.data[k] || null; }, setItem(k, v) { this.data[k] = String(v); } };
+  const model = new sdk.SearchModel({ uid: 2, storage: storage });
+  model.setModel("todo.task");
+  model.setSearchIR(sdk.ArchCompiler.compile(SEARCH_XML));
+  assert.ok(new sdk.SearchManager() instanceof sdk.SearchModel,
+    "legacy SearchManager must be a compatibility facade over canonical SearchModel");
+  assert.deepEqual(model.spec.fields.map((f) => f.name), ["name", "note"]);
+  assert.deepEqual(model.spec.filters.map((f) => f.name), ["done", "high", "mine", "archived"]);
+  model.toggleFilter("done");
+  model.toggleFilter("high");
+  model.toggleFilter("mine");
+  model.setText("report");
+  assert.ok(JSON.stringify(model.domain).includes('"|"'), "same-separator filters combine with OR");
+  assert.ok(JSON.stringify(model.domain).includes('"&"'), "separator change combines groups with AND");
+  model.setGroupBy("state");
+  model.setGroupBy2("project_id");
+  model.setAggregate("amount_total");
+  assert.deepEqual(model._groupBy, ["state", "project_id"]);
+  assert.equal(model.context.group_by, "state,project_id");
+  assert.equal(model.serialize().aggregate, "amount_total");
+  const id = model.saveFavorite("My Report");
+  assert.ok(id);
+  model.reset();
+  assert.equal(model.applyFavorite(id), true);
+  assert.equal(model.text, "report");
+  assert.equal(model.aggregate, "amount_total");
+  assert.deepEqual(model.activeFilters, ["high", "mine"]);
+  assert.equal(model.removeFavorite(id), true);
+});
+
+test("JWC-SURF-002 runtime SearchView renders from canonical SearchModel state", () => {
+  const h = createHarness({ deferApp: true });
+  try {
+    const sdk = h.sdk;
+    const runtime = h.sandbox.jodooRuntime;
+    const model = new sdk.SearchModel({ uid: 1, storage: h.sandbox.localStorage });
+    model.setModel("todo.task");
+    model.setSearchIR(sdk.ArchCompiler.compile(SEARCH_XML));
+    model.loadIrFilters([{ id: 7, name: "Shared", domain: "[('active','=',True)]", context: "{}", shared: true }]);
+    const view = new runtime.SearchView({ search: model, renderActiveView: () => view.render() }, {});
+    view.mount(h.byId("search-bar"));
+    assert.match(view.html(), /data-favorite="favorite:7"/);
+    assert.match(view.html(), /data-filter="done"/);
+    model.toggleFilter("high");
+    assert.equal(view.facets().some((f) => f.filter === "high"), true);
+    assert.equal(view.filterItems().find((f) => f.name === "high").active, true);
+  } finally {
+    h.finishTimers();
   }
 });

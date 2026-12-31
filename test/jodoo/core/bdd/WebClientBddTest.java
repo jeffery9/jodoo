@@ -716,7 +716,7 @@ public class WebClientBddTest {
         }
         for (String token : List.of("EventBus", "Expression", "Domain", "Modifier", "ArchCompiler",
                 "RPCClient", "SessionManager", "RecordProxy", "ActionManager", "Registry",
-                "SearchManager", "DisplayNames", "ModuleLoader", "globalThis.jodooSDK", "window.odoo"))
+                "SearchManager", "SearchModel", "DisplayNames", "ModuleLoader", "globalThis.jodooSDK", "window.odoo"))
             isTrue(all.toString().contains(token), "missing SDK export: " + token);
         String app = get("/web/app.js", null).body();
         isTrue(app.contains("import * as sdk from \"./sdk/index.js\""),
@@ -776,7 +776,7 @@ public class WebClientBddTest {
         WebApp.Response r = get("/web/sdk/search.js", null);
         eq(r.status(), 200);
         String js = r.body();
-        for (String token : List.of("SearchManager", "setSearchIR", "filterDomain", "serialize", "restore"))
+        for (String token : List.of("SearchModel", "SearchManager", "setSearchIR", "filterDomain", "serialize", "restore"))
             isTrue(js.contains(token), "missing SearchManager capability: " + token);
         isTrue(!js.contains("http://") && !js.contains("https://")
                 && !js.contains("eval(") && !js.contains("new Function"),
@@ -878,7 +878,7 @@ public class WebClientBddTest {
                 "arch.test.js", List.of("ArchCompiler.layout", "modifiers"),
                 "orm.test.js", List.of("DisplayNames", "web_read"),
                 "client.test.js", List.of("ActionManager", "ModuleLoader", "Modifier", "Domain"),
-                "app-contract.test.js", List.of("window.jodoo", "SearchManager"));
+                "app-contract.test.js", List.of("window.jodoo", "SearchModel"));
         for (Map.Entry<String, List<String>> e : expected.entrySet()) {
             String source = Files.readString(Path.of("test/js", e.getKey()));
             for (String token : e.getValue())

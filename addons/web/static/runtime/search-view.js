@@ -14,10 +14,11 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     if (!favoriteMenu.contains(entry.name)) favoriteMenu.add(entry.name, entry);
   }
 
-  /** Control/search panel component backed by the SearchManager semantic SDK. */
+  /** Control/search panel component backed by the canonical SearchModel semantic SDK. */
   class SearchView extends ViewComponent {
     static get viewType() { return "search"; }
     static get template() { return "web.SearchView"; }
+    static get modelClass() { return sdk.SearchModel; }
 
     groupByLabel(name) {
       const found = this.search.spec.groupbys.find((g) => g.name === name);

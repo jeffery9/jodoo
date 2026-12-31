@@ -17,7 +17,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   const client = new sdk.RPCClient({ uid: initialUid });
   const session = new sdk.SessionManager(client, bus, { storage: localStorage });
   const actions = new sdk.ActionManager(client, { services: services, name: "jodoo" });
-  const search = new sdk.SearchManager(bus, { uid: initialUid, storage: localStorage });
+  const search = new sdk.SearchModel({ bus, uid: initialUid, storage: localStorage });
   const names = new sdk.DisplayNames(client);
   const orm = new sdk.ORMManager(client, { context: () => session.context() });
   const gate = new runtime.AsyncGate();

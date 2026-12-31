@@ -35,8 +35,8 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   if (typeof localStorage !== "undefined") {
     if (sdk.SessionManager && typeof sdk.SessionManager.setStorage === "function")
       sdk.SessionManager.setStorage(localStorage);
-    if (sdk.SearchManager && typeof sdk.SearchManager.setStorage === "function")
-      sdk.SearchManager.setStorage(localStorage);
+    if (sdk.SearchModel && typeof sdk.SearchModel.setStorage === "function")
+      sdk.SearchModel.setStorage(localStorage);
   }
 
   /** Only same-origin addon static paths may be loaded as CSS, JS or QWeb templates. */

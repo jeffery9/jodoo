@@ -67,7 +67,7 @@ test("Shell loads layered SDK, runtime and app in dependency order with strict C
 
 test("Shell keeps addon contracts while runtime owns components and view construction", () => {
   const app = readAsset("addons/web/static/app.js");
-  for (const token of ["SearchManager", "DisplayNames", "search.setSearchIR",
+  for (const token of ["SearchModel", "DisplayNames", "search.setSearchIR",
     "history.replaceState", "AsyncGate", "ViewStore",
     "ShellChrome", "generation", "new runtime.ShellUi(",
     "session.load", "client.callKw", "new sdk.ORMManager(", "escapeHtml",
@@ -231,4 +231,23 @@ test("SDK, runtime and app sources are native ES modules loaded through one entr
   for (const entryPath of ["/web/sdk/index.js", "/web/runtime/index.js", "/web/app.js"])
     assert.ok(html.includes('<script type="module" src="' + entryPath + '"></script>'),
       "shell must load " + entryPath + " as a module script");
+});
+
+test("JWC-SURF-002 composition root and SearchView bind canonical SearchModel", () => {
+  const searchSdk = readAsset("addons/web/static/sdk/search.js");
+  assert.ok(searchSdk.includes("class SearchModel {"),
+    "canonical SearchModel must own search semantics");
+  assert.ok(searchSdk.includes("class SearchManager extends SearchModel"),
+    "legacy SearchManager must be a compatibility facade over SearchModel");
+  const app = readAsset("addons/web/static/app.js");
+  assert.ok(app.includes("new sdk.SearchModel("),
+    "app.js must instantiate the canonical SearchModel");
+  assert.equal(app.includes("new sdk.SearchManager("), false,
+    "app.js must not bind the legacy SearchManager constructor");
+  const searchView = readAsset("addons/web/static/runtime/search-view.js");
+  assert.ok(searchView.includes("static get modelClass() { return sdk.SearchModel; }"),
+    "SearchView must declare the canonical SearchModel binding");
+  const actionContainer = readAsset("addons/web/static/runtime/action-container.js");
+  assert.ok(actionContainer.includes("search.loadIrFilters(irFilters)"),
+    "action container must load ACL-scoped ir.filters from the backend view descriptor");
 });
