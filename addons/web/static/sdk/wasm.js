@@ -6,9 +6,13 @@
   const LEAF_OPS = { "=": 4, "!=": 5, "<": 6, "<=": 7, ">": 8, ">=": 9 };
   const LOGICAL_OPS = { "&": 1, "|": 2, "!": 3 };
 
+  const I32_MIN = -2147483648;
+  const I32_MAX = 2147483647;
+
   function numeric(value) {
     if (typeof value === "boolean") return value ? 1 : 0;
-    if (typeof value === "number" && Number.isFinite(value)) return Math.trunc(value);
+    if (typeof value === "number" && Number.isInteger(value)
+        && value >= I32_MIN && value <= I32_MAX) return value;
     return null;
   }
 
@@ -90,13 +94,15 @@
       }
       if (recWords.length > 2048) return null;
 
-      const mem = new Int32Array(this.exports.memory.buffer);
-      mem.set(words, DOMAIN_BASE / 4);
-      mem.set(recWords, RECORD_BASE / 4);
-      const result = this.exports.prefix_eval(DOMAIN_BASE, words.length,
-        RECORD_BASE, recWords.length);
-      if (result === 1) return true;
-      if (result === 0) return false;
+      try {
+        const mem = new Int32Array(this.exports.memory.buffer);
+        mem.set(words, DOMAIN_BASE / 4);
+        mem.set(recWords, RECORD_BASE / 4);
+        const result = this.exports.prefix_eval(DOMAIN_BASE, words.length,
+          RECORD_BASE, recWords.length);
+        if (result === 1) return true;
+        if (result === 0) return false;
+      } catch (e) { return null; }
       return null;
     }
   }

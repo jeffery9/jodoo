@@ -1117,10 +1117,15 @@ public class WebClientBddTest {
                 "static kernel binary must be checked in");
         String sdk = get("/web/sdk/wasm.js", null).body();
         String appJs = get("/web/app.js", null).body();
-        for (String token : List.of("WebAssembly.instantiate", "prefix_eval", "fallback", "eval_leaf"))
+        for (String token : List.of("WebAssembly.instantiate", "prefix_eval", "fallback", "eval_leaf",
+                "I32_MIN", "I32_MAX", "Number.isInteger(value)", "catch (e) { return null; }"))
             isTrue(sdk.contains(token), "missing WASM SDK capability: " + token);
         isTrue(appJs.contains("wasmDomain.load") && appJs.contains("web.wasm"),
                 "application must register and load the WASM kernel");
+        String wasmSuite = Files.readString(Path.of("test/js/wasm.test.js"));
+        for (String token : List.of("WasmDomain never truncates floats or out-of-range integers",
+                "WasmDomain falls back to JavaScript when the exported kernel traps"))
+            isTrue(wasmSuite.contains(token), "executable suite must lock WASM safety: " + token);
     }
 
     @Test("Given an installed web application; when I request GET /web with a model deep link; then SSR emits ACL-filtered first-screen HTML and hydration data")

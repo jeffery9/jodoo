@@ -318,6 +318,7 @@ Feature: Web application module and complete webclient protocol
     Then the shell loads wasm.js after domain.js and before app.js
     And the binary is a deterministic WebAssembly MVP kernel generated at build time
     And the SDK evaluates numeric prefix domains through the kernel and falls back to JavaScript
+    And non-i32 values and kernel traps always fall back to JavaScript
 
   Scenario: The server renders the first screen with an embedded hydration payload
     Given a full res-enabled runtime with the installed web application

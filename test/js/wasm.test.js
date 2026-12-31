@@ -40,6 +40,35 @@ test("WasmDomain evaluates numeric prefix domains in the kernel and agrees with 
   assert.equal(kernel.evaluate(["name", "=", 5], { state: 1 }, fields), null);
 });
 
+test("WasmDomain never truncates floats or out-of-range integers into wrong results", () => {
+  const sdk = loadSdk();
+  const kernel = new sdk.WasmDomain();
+  kernel.attach(new WebAssembly.Instance(new WebAssembly.Module(WASM_BYTES)).exports);
+  for (const value of [1.5, 1.1, 2147483648, -2147483649, NaN, Infinity]) {
+    assert.equal(kernel.evaluate(["amount", ">", 1], { amount: value }), null,
+      "non-i32 value must fall back to JS: " + value);
+    assert.equal(sdk.Domain.evaluate(["amount", ">", 1], { amount: value }), value > 1);
+  }
+  assert.equal(kernel.evaluate(["amount", ">", 1], { amount: 2147483647 }), true,
+    "maximum i32 stays in the kernel");
+  assert.equal(kernel.evaluate(["amount", ">=", -2147483648],
+    { amount: -2147483648 }), true, "minimum i32 stays in the kernel");
+  assert.equal(kernel.evaluate(["active", "=", true], { active: false }), false);
+});
+
+test("WasmDomain falls back to JavaScript when the exported kernel traps", () => {
+  const sdk = loadSdk();
+  const kernel = new sdk.WasmDomain();
+  kernel.attach({
+    prefix_eval: () => { throw new WebAssembly.RuntimeError("out of bounds memory access"); },
+    eval_leaf: () => 0,
+    combine: () => 0,
+    memory: new WebAssembly.Memory({ initial: 1 })
+  });
+  assert.equal(kernel.evaluate(["name", "=", 5], { name: 5 }), null);
+  assert.equal(sdk.Domain.evaluate(["name", "=", 5], { name: 5 }), true);
+});
+
 test("WasmDomain falls back to JavaScript for unsupported operators and missing kernels", async () => {
   const sdk = loadSdk();
   const kernel = new sdk.WasmDomain();
