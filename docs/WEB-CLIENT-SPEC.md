@@ -34,7 +34,7 @@ A conforming client MUST preserve both Odoo extension mounts (OWS §8.2): append
 
 ### P5. Data contracts are normative
 
-The payloads of OWS §13.1–§13.4 are part of the contract, not descriptions: a client MUST read only those keys with those meanings, and a conforming backend MUST produce them. The contract names cited in this document are the traceability keys listed in §8.2; the field-level requirements in §3–§7 are the local acceptance surface. Unknown or renamed keys are non-conformances even when an implementation appears to work internally. Contract names are defined authoritatively in OWS §13; this document explicitly cites 47 of the 65 §13 contracts and lists the remaining 18 in §9.2, none of which are waived by omission.
+The payloads of OWS §13.1–§13.4 are part of the contract, not descriptions: a client MUST read only those keys with those meanings, and a conforming backend MUST produce them. The contract names cited in this document are the traceability keys listed in §8.2; all 65 §13 contracts are explicitly cited there, and the field-level requirements in §3–§7 together with the local acceptance clauses in §8.3 are the local acceptance surface. Unknown or renamed keys are non-conformances even when an implementation appears to work internally. Contract names are defined authoritatively in OWS §13; this document cites 65 of the 65 §13 contracts, with local acceptance mapping for the 18 contracts that previously appeared only in the coverage boundary.
 
 ### P6. Specification version versus implementation status
 
@@ -395,14 +395,41 @@ This subsection states the framework-neutral component architecture contract der
 | Area | IDs / OWS contract |
 | :--- | :--- |
 | Component architecture | `JWC-CA-001…014` (`ADR-CA-001…012`; `OWCS-CA-001` Component Model, composition, behavior, field binding, runtime/rendering boundary, error categories, security contract and field component selection) |
+| Runtime substrate contracts | `module_substrate`, `module_loader_contract`, `patch_target_identity`, `runtime_identity`, `runtime_interface`, `runtime_lifecycle`, `replaceable_runtime_middle` (§8.3) |
+| Assets, translations and exchange payloads | `asset_bundle_contract`, `translation_payload`, `field_translation_payload`, `currency_rate_payload`, `domain_validation_result`, `export_payload` (§8.3) |
 | Services, plugins, bus | `JWC-SERVICE-001…003` (`plugin_service_resource`, `event_bus_payload`, `user_feedback_payload`) |
 | Components, composition and shell | `JWC-COMP-001…006`, `JWC-SHELL-001…003`, `JWC-LAYOUT-001…004` (`runtime_substrate`, `qweb_directive_set`, `shell_surface`, `extension_mount`, responsive layout) |
 | Reactivity | `JWC-REACT-001…004` (fine-grained state and derived values, batched scheduling and diagnostics, keyed reconciliation, record and label invalidation) |
 | Menu | `JWC-MENU-001…005` (`menu_payload`) |
 | Action data | `JWC-ACTION-001…009` (`action_act_window`, `action_views_ordering`, `action_type_union`, `action_load_result`, `action_run_result`, `action_breadcrumbs_result`, `action_context_keys`, `call_button_result`, target/navigation semantics) |
-| View data | `JWC-VIEW-001…010` (`view_type_domain`, `custom_arch`, `get_views_result`, `view_descriptor`, `get_views_options`, `view_description`, `field_metadata`, `field_format_registry`, `embedded_view_spec`, `search_view_result`, `view_type_family`) |
+| View data | `JWC-VIEW-001…010` (`view_type_domain`, `custom_arch`, `get_views_result`, `view_descriptor`, `get_views_options`, `view_description`, `field_metadata`, `field_format_registry`, `embedded_view_spec`, `search_view_result`, `view_type_family`, `search_item`, `search_item_type_domain`, `search_query_state`, `search_menu_types`, `subview_flags`) |
 | View arch | `JWC-ARCH-001…010` (`arch_field_expression`, `arch_form`, `arch_list`, `arch_graph`, `arch_pivot`, `arch_calendar`, `arch_search`, `arch_card`, `compiled_template`, `arch_form_template`, `qweb_template_host`, `search_panel_section`, `ir_filter_record`) |
 | ORM/RPC/session/errors | `JWC-ORM-001…004`, `JWC-DATA-001…003` (`orm_crud_payload`, `relation_label`, `onchange_result`, `access_query_result`, `session_info`, `version_info_payload`, `error_dispatch_payload`) |
+
+### 8.3 Local acceptance clauses for the 18 previously uncited §13 contracts
+
+OWS §13 governs these contracts (§9.1 rank 1); the clauses below bind their jodoo-side acceptance surface without weakening any OWS obligation. A conforming client and backend MUST preserve the contract keys, meanings and failure behaviour stated here; implementation alignment for each clause is measured in `docs/WEB-CLIENT-CONFORMANCE.md`.
+
+| §13 contract | Local clause / authority | Local acceptance obligation |
+|---|---|---|
+| `module_substrate` | §1.1, `WCR-MODULE-001…007` | Single page-lifetime `odoo.define` / `odoo.loader` binding; dependency-ready execution, duplicate-define ignored, singleton initialization, `module-started` only after loaded-map storage, cycle and classified error reporting, optional `lazy` flag from §12.2. |
+| `module_loader_contract` | §1.1, `WCR-MODULE-001…007` | Loader factory validation (`name` string, `deps` array, `factory` function), deterministic dependency order, and `failed`/`missing`/`cycle`/`unloaded` failure categories; no silent fallback to a second loader. |
+| `patch_target_identity` | §1.3, `WCR-PATCH-001…006`; §2.3, `JWC-SHELL-002` | `patch` targets are stable, actually-rendered class identities; invocation-order application, `super` resolution, non-enumerable prototype descriptors, `unpatch` restoration/replay and single original-descriptor recording. No shipped patch target may be renamed or removed. |
+| `runtime_identity` | §2.2, `JWC-COMP-001`; §2.3, `JWC-SHELL-002` | OWL component identity contract (`Component`, `proxy`, `signal`, `computed`, `effect`, lifecycle and hook identities), canonical registry category identities and the `patch`, `env.services`, bus and `call_kw` addressing points remain stable and addressable by identity. |
+| `runtime_interface` | §1.4, `JWC-SERVICE-001/002`; §2.2; §7.1 | Signatures of the preserved runtime interfaces (`start(env, dependencies)`, `usePlugin(Ctor)`, `useBus`, `notification.add`, `dialog.add`, `rpc(url, params, settings)`, `call_kw` URL contract) match the contract regardless of internal framework. |
+| `runtime_lifecycle` | §1.4, `JWC-SERVICE-001`; §2.1, `JWC-CA-001…014`; §2.2 | Component setup/mount/update/unmount lifecycle and error containment (`JWC-COMP-006`), plugin sequence-batched startup with `onWillStart` settlement, service dependency-topological startup and registry `UPDATE` capture during startup. |
+| `replaceable_runtime_middle` | §2.3, `JWC-SHELL-001/002/003` | The shell (chrome, layout/presentation markup, dialog framing, theming) is replaceable; the runtime substrate behind it is not. Extension mounts remain append via canonical `registry.add` and modify via `patch` on stable classes. |
+| `asset_bundle_contract` | §2.3, `JWC-SHELL-002`; §5.2, `JWC-VIEW-002`; §6.1 | Canonical bundle names (`web.assets_backend`, `web.assets_backend_lazy`, `web.assets_backend_lazy_dark` and their light/dark variants), deterministic directive ordering, checksum/attachment addressing and CSP-safe external assets; lazy `js_class` views re-resolve their bundle on description resolution. No inline styles or remote runtime dependencies. |
+| `translation_payload` | §6.1, `JWC-ARCH-001`; §5.2, `field_metadata` | Translation catalog payload keys and language direction are applied during arch postprocessing and view/form label resolution; source code remains English-only and localization flows through catalogs. Missing translation keys fall back to source strings without failing the view. |
+| `field_translation_payload` | §5.2, `field_metadata`; §6.1 | Per-field `string`/`help`/selection-label translations are carried in field metadata and invalidated with derived caches on language or registry change (`JWC-REACT-004`); selection values keep `[value, label]` shape with translated labels. |
+| `currency_rate_payload` | §5.2, `JWC-VIEW-006`; §7.3, `session_info` (`currencies`) | Monetary display uses rate, decimal precision and symbol from the authoritative currency payload carried by `session.currencies` and field metadata; the client MUST NOT invent or cache stale rates for formatting. |
+| `domain_validation_result` | §5.2, `JWC-ARCH-004`; §7.2, `WCR-ORM-002` | Domain literal validation returns a structured result distinguishing valid domains from malformed or unsupported expressions; invalid domains fail closed with a plain error, never via `safe_eval` or dynamic code, and never silently widen the record set. |
+| `export_payload` | §7.3, `JWC-DATA-001` (`base.group_allow_export`) | Export request/response carries model, fields, domain, context and format from the authoritative contract; eligibility is gated by `base.group_allow_export` plus ACL/record rules, and the returned rows obey the same access checks as `search_read`. |
+| `search_item` | §6.2, `JWC-ARCH-006` (`arch_search`); §5.2, `JWC-VIEW-008` | `SearchArchParser(searchViewDescription, fields, searchDefaults, searchPanelDefaults)` emits `{labels, preSearchItems, searchPanelInfo, sections}` with stable search item identity, type, label and domain. |
+| `search_item_type_domain` | §6.2, `JWC-ARCH-006`; §5.2, `JWC-VIEW-008` | Search item types (`filter`, `groupBy`, `searchPanel`, `favorite`) and their allowed domain/operator grammar are bounded by the contract; dynamic expression or arbitrary code in a search item is rejected. |
+| `search_query_state` | §5.2, `JWC-VIEW-008` | Query state serializes active filters, group-by, order, paging and search-panel selections in the canonical shape for deep links and reload, and restores them without duplicating items or losing ACL scoping. |
+| `search_menu_types` | §5.2, `JWC-VIEW-008`; §1.2 canonical categories | Favorite, filter and group-by menus follow the contract's menu types and `ir.filters` visibility scoping; the `favoriteMenu` registry category resolves user favorites without colliding with canonical category names. |
+| `subview_flags` | §5.2, `JWC-VIEW-007` (`embedded_view_spec`) | Embedded x2many subview flags (`readonly`, `create`, `delete`, `edit`, `limit`, `viewMode`) derive from parent field modifiers, child arch and `isSmall()`; per-subview `fieldInfo.views[viewType]` carries `archInfo` with `limit` defaulting to `40`, cloned child arch and `relatedFields`. |
 
 ---
 
@@ -425,7 +452,7 @@ Where rank 4 and rank 1/3 differ, the entry in §9.3 classifies the difference. 
 | OWS surface | Coverage in this document |
 |---|---|
 | §1–§7 WCR | 45/45 IDs, obligation-equivalent (6 clauses carry additional 20.0 detail: `WCR-ACTION-003`, `WCR-ACTION-006`, `WCR-MODULE-006`, `WCR-ORM-001`, `WCR-ORM-002`, `WCR-REGISTRY-008`) |
-| §13 data contracts | 47/65 explicitly cited by contract name in §8.2. The 18 not explicitly cited are `asset_bundle_contract`, `currency_rate_payload`, `domain_validation_result`, `export_payload`, `field_translation_payload`, `module_loader_contract`, `module_substrate`, `patch_target_identity`, `replaceable_runtime_middle`, `runtime_identity`, `runtime_interface`, `runtime_lifecycle`, `search_item`, `search_item_type_domain`, `search_menu_types`, `search_query_state`, `subview_flags`, `translation_payload`. Omission is not a waiver; OWS §13 governs. |
+| §13 data contracts | 65/65 explicitly cited by contract name in §8.2; §8.3 supplies local acceptance clauses for the 18 contracts that previously appeared only in this boundary row. OWS §13 remains governing. |
 | §14 JWC | 52/52 IDs present; 8 verbatim, 44 refined or corrected (§9.3); the 12 original semantic conflicts are aligned at the locked OWS commit |
 | §15 CA | Summarized into 14 `JWC-CA-001…014` clauses; the 57 `CA-*` identifiers and `ADR-CA-001…012` are referenced by index only, not reproduced as individual clauses |
 | §12 grammars | §12.2 cited as authority; §12.1 OWSpec DSL grammar and the BNF machine-readable instance are not reproduced |
@@ -434,7 +461,7 @@ Where rank 4 and rank 1/3 differ, the entry in §9.3 classifies the difference. 
 
 ### 9.3 Shared-ID divergence register
 
-Twelve of the 44 rewritten shared-ID clauses changed observable semantics or interface names at the previous OWS baseline (`c432d96`). All twelve have been backfilled into OWS §13/§14 and the BNF instance at the locked baseline (`531bb14`); the table records their current OWS §14 anchors, governing §13/§17 anchors and alignment status. One additional Odoo 20.0 addressing point remains registered as upstream lag.
+Twelve of the 44 rewritten shared-ID clauses changed observable semantics or interface names at the previous OWS baseline (`c432d96`). All twelve have been backfilled into OWS §13/§14 and the BNF instance at the locked baseline (`531bb14`); the table records their current OWS §14 anchors, governing §13/§17 anchors and alignment status. One additional Odoo 20.0 addressing point (`form_compilers`) is classified as an accepted, source-verified upstream lag with explicit Odoo 20.0 source anchors and a §9.5 backfill path; no OWS backfill is asserted at `531bb14`.
 
 | Shared clause | OWS §14 / §13 / §17 anchor | Original divergence | Class | Basis / disposition |
 |---|---|---|---|---|
@@ -443,7 +470,7 @@ Twelve of the 44 rewritten shared-ID clauses changed observable semantics or int
 | `JWC-VIEW-003` | OWS §14.5:2459; §13.1 `view_descriptor`; §17.1.4 `OWS-CORE-002` | per-descriptor `model`/`models` vs top-level `models` | aligned (backfilled) | backend `get_view()` descriptor distinguished from client-shaped `views` result |
 | `JWC-VIEW-008` | OWS §14.5:2469; §13.1 `search_view_result` | `filters`/`viewId` vs `irFilters`/`id` | aligned (backfilled) | `view_service` renaming from backend `filters` and `viewId`; `ir_filter_record` fields retained |
 | `JWC-VIEW-010` | OWS §14.5:2473; §13.5 registry categories | `renderers` and `actionHandlers` vs `action_handlers` | aligned (backfilled) | `renderers` is not a 20.0 category; canonical `action_handlers` reconciled |
-| `JWC-VIEW-010` (`form_compilers`) | OWS §14.5:2473; §13.5 canonical categories; Odoo 20.0 `addons/web/static/src/views/form/form_compiler.js:21`, `@types/registries/registries.d.ts:93` | `form_compilers` is a 20.0 registry category absent from OWS | upstream lag | Backfill OWS §13.5/§14/BNF; jodoo retains the 20.0 addressing point |
+| `JWC-VIEW-010` (`form_compilers`) | OWS §14.5:2473; §13.5 canonical categories; Odoo 20.0 `addons/web/static/src/views/form/form_compiler.js:21`, `@types/registries/registries.d.ts:93` | `form_compilers` is a 20.0 registry category absent from OWS | upstream lag (source-verified, accepted at locked baseline) | Retain the Odoo 20.0 addressing point under §1.2 and `JWC-SHELL-002`; conformance is measured directly against the cited Odoo 20.0 source anchors, not against an OWS clause. No OWS backfill is asserted at `531bb14`; §9.5 step 1 changes the class to `aligned` when OWS backfills §13.5/§14/BNF and updates the locked commit. |
 | `JWC-ARCH-001` | OWS §14.6:2478; §13.1 `arch_view` | `mode` default `extension` vs `primary` | aligned (backfilled) | 20.0 `ir.ui.view` field default `primary` |
 | `JWC-ARCH-007` | OWS §14.6:2490; §13.1 `arch_graph`, `arch_pivot` | invisible graph/pivot fields skipped vs retained | aligned (backfilled) | `fieldAttrs[field].isInvisible = true`, field retained |
 | `JWC-ARCH-009` | OWS §14.6:2494; §13.1 `arch_form_template` | optional `buttonBox` sub-template vs `ButtonBox` component | aligned (backfilled) | `ButtonBox` component with `t-if="!__comp__.env.inDialog"` and per-child `t-set-slot` slots |
