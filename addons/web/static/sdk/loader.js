@@ -388,6 +388,8 @@
     if (target == null || (typeof target !== "object" && typeof target !== "function"))
       throw new Error("invalid patch target");
     if (!Object.isExtensible(target)) throw new Error("cannot patch non-extensible target");
+    if (typeof patchObj === "string")
+      throw new Error('Patch "' + patchObj + '": Second argument is not the patch name anymore, it should be the object containing the patched properties');
     if (patchObj == null || typeof patchObj !== "object") throw new Error("invalid patch object");
     if (addon != null) assertAddon(addon);
     const keys = Object.keys(patchObj);
