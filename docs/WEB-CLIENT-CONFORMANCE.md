@@ -107,6 +107,8 @@ Existing suites (`./run-tests.sh`, `./run-js-tests.sh`) pass for the current jod
 | View | `WCR-VIEW-001…006` | Partial: `WCR-VIEW-001…005` conforming per `test/js/view-spec.test.js`; `WCR-VIEW-006` identity preserved with Odoo module-namespace addressing still a gap |
 | ORM / Extensions | `WCR-ORM-001…004`, `WCR-EXT-001…002` | Conforming per `test/js/data-contracts.test.js`; `WebClientBddTest.clientRpcSettingsCacheAbortAndErrors`, `callKwPathOrmContracts` |
 
+**OWS V3 CT execution findings (Batch 176–177, `OWS/conformance/ct-module-001-v3-execution-batch176.json`, `ct-registry-v3-execution-batch177.json`)**: `CT-MODULE-001` and 7/8 registry CT (`CT-REGISTRY-001…007`) executed against jws passed. `CT-REGISTRY-008` **FAILED**: OWS §17 `OWS-UI-006` requires UPDATE payload `{operation, key, value}` with `operation` = `add`/`delete`, whereas `addons/web/static/sdk/registry.js:_emit` emits `{type, registry, key, created, previous}` without `operation`/`value`. Additionally, `CT-REGISTRY-001`/`006` pass at CT level (error class name and key/category present) but jws error texts (`duplicated key: ...`, `key not found: ...`) do not reproduce the OWS §17 exact diagnostics (`Cannot add key "<key>" in the "<name>" registry: it already exists`, `Cannot find key "<key>" in the "<name>" registry`). These are **jws implementation divergences**, not OWS specification defects; OWS normative text is unchanged.
+
 ### 4.2 JWC requirements and data contracts
 
 | Area | IDs / OWS contract | Status in current jodoo |
