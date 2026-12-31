@@ -794,6 +794,13 @@ Feature: Web application module and complete webclient protocol
     Then canonical component takes precedence over the widget compatibility adapter
     And both selector spellings resolve through getFieldFromRegistry on the canonical fields registry
 
+  Scenario: Search arch and query state follow the Odoo search surface contract
+    Given the webclient source tree and the unified verification script
+    When I inspect the search arch parser, search model and favorite menu category
+    Then preSearchItems, sections and searchPanelInfo carry bounded search item types and reject dynamic code
+    And ACL-scoped ir.filters favorites and query state serialize and restore without duplicate items
+    And the canonical favoriteMenu category exposes entries honoring isDisplayed
+
   Scenario: Release identity is shared by Java Release, the version API and the client About dialog
     Given the checked-in Java Release class and the unified verification script
     When I request /web/webclient/version_info and /web/session/get_session_info

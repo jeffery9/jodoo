@@ -1,6 +1,18 @@
 (function () {
   "use strict";
   const runtime = window.jodooRuntime = window.jodooRuntime || {};
+  const sdk = window.jodooSDK;
+
+  /** JWC-SURF-002 canonical favoriteMenu extension entries. */
+  const favoriteMenu = sdk.registry.category("favoriteMenu");
+  for (const entry of [
+    { name: "favorite_save", label: "Save", sequence: 10,
+      isDisplayed: (env) => !(env && env.readonly) },
+    { name: "favorite_default", label: "Default?", sequence: 20,
+      isDisplayed: (env) => Boolean(env && env.allowDefault) }
+  ]) {
+    if (!favoriteMenu.contains(entry.name)) favoriteMenu.add(entry.name, entry);
+  }
 
   /** Control/search panel component backed by the SearchManager semantic SDK. */
   class SearchView extends runtime.ViewComponent {
@@ -59,6 +71,13 @@
         id: f.id, name: f.name, active: search.activeFavorite === f.id,
         removable: !f.arch
       }));
+    }
+
+    /** JWC-SURF-002 favoriteMenu entries in canonical sequence with isDisplayed(env). */
+    favoriteMenuItems(env) {
+      const ctx = env || this.env || {};
+      return favoriteMenu.getAll().filter((entry) =>
+        !entry || typeof entry.isDisplayed !== "function" || entry.isDisplayed(ctx));
     }
 
     pageSizeOptions() {

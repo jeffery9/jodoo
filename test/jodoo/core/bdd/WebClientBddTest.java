@@ -3839,6 +3839,28 @@ public class WebClientBddTest {
                 "executable suite must lock the first-class HTML editor component");
     }
 
+    @Test("Given the webclient source tree and the unified verification script; when I inspect the search arch parser, search model and favorite menu category; then preSearchItems, sections and searchPanelInfo carry bounded search item types and reject dynamic code, ACL-scoped ir.filters favorites and query state serialize and restore without duplicate items, and the canonical favoriteMenu category exposes entries honoring isDisplayed")
+    public void clientSearchSurfaceContracts() throws Exception {
+        String search = Files.readString(Path.of("addons/web/static/sdk/search.js"));
+        for (String token : List.of("SEARCH_ITEM_TYPES = new Set([\"filter\", \"groupBy\", \"searchPanel\", \"favorite\"])",
+                "SEARCH_MENU_TYPES = [\"filters\", \"groupBy\", \"searchPanel\", \"favorites\"]",
+                "dynamic code is not allowed", "const SearchArchParser = {",
+                "preSearchItems: [],", "searchPanelInfo: { sections: [], fields: [] },",
+                "sections: []", "class SearchModel", "get _groupBy()",
+                "loadIrFilters(records)", "get queryState()", "restore(state)"))
+            isTrue(search.contains(token), "missing search surface contract: " + token);
+        String view = Files.readString(Path.of("addons/web/static/runtime/search-view.js"));
+        isTrue(view.contains("sdk.registry.category(\"favoriteMenu\")")
+                        && view.contains("favoriteMenuItems(env)")
+                        && view.contains("entry.isDisplayed(ctx)"),
+                "JWC-SURF-002: search view must expose canonical favoriteMenu entries honoring isDisplayed");
+        String suite = Files.readString(Path.of("test/js/search.test.js"));
+        for (String token : List.of("JWC-SURF-002 SearchArchParser emits bounded search items",
+                "JWC-SURF-002 SearchModel composes query state",
+                "JWC-SURF-002 favoriteMenu exposes canonical entries"))
+            isTrue(suite.contains(token), "executable suite must lock search surface semantics: " + token);
+    }
+
     private static String url(String raw) {
         try {
             return java.net.URLEncoder.encode(raw, java.nio.charset.StandardCharsets.UTF_8.name());

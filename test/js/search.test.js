@@ -2,6 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { loadSdk } = require("./helpers");
+const { createHarness } = require("./dom-harness");
 
 const SEARCH_XML = `<search>
   <field name="name"/>
@@ -126,4 +127,97 @@ test("SearchManager ignores unknown filters and invalid domains without breaking
   assert.deepEqual(manager.activeFilters, ["done"]);
   assert.doesNotThrow(() => manager.setText("   "));
   assert.deepEqual(manager.domain, [["state", "=", "done"]]);
+});
+
+test("JWC-SURF-002 SearchArchParser emits bounded search items, sections and searchPanelInfo", () => {
+  const sdk = loadSdk();
+  const xml = `<search>
+    <field name="name"/>
+    <filter name="done" string="Done" domain="[('state','=','done')]" default="1"/>
+    <filter name="by_stage" string="By Stage" context="{'group_by': 'stage_id'}"/>
+    <separator/>
+    <searchpanel field="stage_id" string="Stage" color="success">
+      <field name="todo" string="Todo" domain="[('stage_id','=','todo')]"/>
+    </searchpanel>
+    <favorites>
+      <filter name="my_open" string="My Open" domain="[('user_id','=',uid)]" context="{'group_by':'stage_id'}"/>
+    </favorites>
+  </search>`;
+  const parsed = sdk.SearchArchParser.parse({ arch: xml }, [{ name: "name", filterDomain: "" }], {}, {});
+  assert.deepEqual(Object.keys(parsed).sort(), ["labels", "preSearchItems", "searchPanelInfo", "sections"]);
+  assert.deepEqual(parsed.sections.map((s) => s.name),
+    ["filters", "groupBy", "searchPanel", "favorites"]);
+  assert.deepEqual(parsed.preSearchItems.map((i) => i.type),
+    ["filter", "groupBy", "searchPanel", "favorite"]);
+  assert.equal(parsed.preSearchItems[0].id, "filter:done");
+  assert.equal(parsed.preSearchItems[1].id, "groupBy:by_stage");
+  assert.equal(parsed.preSearchItems[1].groupBy, "stage_id");
+  assert.equal(parsed.preSearchItems[2].id, "searchPanel:stage_id");
+  assert.equal(parsed.searchPanelInfo.sections[0].selection[0].value, "todo");
+  assert.deepEqual(parsed.searchPanelInfo.fields, ["stage_id"]);
+  assert.equal(parsed.preSearchItems[3].id, "favorite:my_open");
+  assert.throws(() => sdk.SearchArchParser.parse(
+    '<search><filter name="bad" domain="[(\'name\',\'=\',eval)]"/></search>'),
+    /dynamic code is not allowed/);
+});
+
+test("JWC-SURF-002 SearchModel composes query state, ACL-scoped ir.filters and stable restore", () => {
+  const sdk = loadSdk();
+  const xml = `<search>
+    <field name="name"/>
+    <filter name="done" string="Done" domain="[('state','=','done')]" default="1"/>
+    <filter name="by_stage" string="By Stage" context="{'group_by': 'stage_id'}"/>
+    <searchpanel field="stage_id" string="Stage">
+      <field name="todo" string="Todo" domain="[('stage_id','=','todo')]"/>
+    </searchpanel>
+  </search>`;
+  const model = new sdk.SearchModel({ uid: 2 });
+  model.loadArch({ arch: xml }, [{ name: "name", filterDomain: "" }], {}, {});
+  model.loadIrFilters([
+    { id: 11, name: "Shared", domain: "[('active','=',True)]", context: "{}", shared: true, is_default: true },
+    { id: 12, name: "Private 2", domain: "[('user_id','=',2)]", context: "{}", user_id: 2 },
+    { id: 13, name: "Private 7", domain: "[('secret','=',True)]", context: "{}", user_id: 7 }
+  ]);
+  assert.deepEqual(model.irFilters.map((f) => f.recordId), [11, 12],
+    "private ir.filters of other users must not be visible");
+  assert.ok(model.activeItems.some((i) => i.id === "favorite:11"));
+  model.toggleItem("groupBy:by_stage");
+  model.setFreeText("alpha");
+  model.setSearchPanelSelection("stage_id", ["todo"]);
+  assert.deepEqual(model._groupBy, ["stage_id"]);
+  assert.equal(model.context.group_by, "stage_id");
+  assert.ok(JSON.stringify(model.domain).includes('"stage_id","=","todo"'));
+  const state = model.serialize();
+  assert.deepEqual(state.items, ["filter:done", "favorite:11", "groupBy:by_stage"]);
+  assert.deepEqual(state._groupBy, ["stage_id"]);
+  const restored = new sdk.SearchModel({ uid: 2 });
+  restored.loadArch({ arch: xml }, [], {}, {});
+  restored.loadIrFilters([
+    { id: 11, name: "Shared", domain: "[('active','=',True)]", context: "{}", shared: true },
+    { id: 13, name: "Private 7", domain: "[('secret','=',True)]", context: "{}", user_id: 7 }
+  ]);
+  restored.restore(state);
+  assert.deepEqual(restored.serialize(), state, "restore must not duplicate items or lose ACL scoping");
+  assert.equal(restored.toggleItem("missing"), false);
+});
+
+test("JWC-SURF-002 favoriteMenu exposes canonical entries honoring isDisplayed(env)", async () => {
+  const h = createHarness({ deferApp: true });
+  try {
+    const sdk = h.sdk;
+    const runtime = h.sandbox.jodooRuntime;
+    const cat = sdk.registry.category("favoriteMenu");
+    assert.equal(cat, sdk.registry.favoriteMenu);
+    const view = Object.create(runtime.SearchView.prototype);
+    view.env = { allowDefault: false };
+    const names = (env) => {
+      view.env = env;
+      return Array.from(view.favoriteMenuItems().map((e) => e.name));
+    };
+    assert.deepEqual(names({ allowDefault: false }), ["favorite_save"]);
+    assert.deepEqual(names({ allowDefault: true }), ["favorite_save", "favorite_default"]);
+    assert.deepEqual(names({ readonly: true, allowDefault: true }), ["favorite_default"]);
+  } finally {
+    await h.finishTimers();
+  }
 });
