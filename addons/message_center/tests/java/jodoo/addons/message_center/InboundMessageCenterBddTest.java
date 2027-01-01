@@ -6,6 +6,7 @@ import jodoo.addons.mail.models.InboundMessageService;
 import jodoo.addons.mail.models.MailDefs;
 import jodoo.addons.mail.models.MailInboundRouter;
 import jodoo.addons.message_center.models.MessageCenterDefs;
+import jodoo.addons.message_center.models.MessageCenterModels;
 import jodoo.addons.message_center.models.MessageCenterService;
 import jodoo.core.bdd.BddSupport;
 import jodoo.core.http.RegistryPresets;
@@ -187,8 +188,7 @@ public class InboundMessageCenterBddTest {
     @Test("Given the message_center addon package is registered; when ModuleManager installs it and then uninstalls it; then mail.inbound.message exposes owner, unit and access scope fields while installed, the inbound access grant model and its single access row are live, and uninstall withdraws the extension fields and access rows while inbound messages survive")
     public void addonInstallsExtensionAndAccessModel() throws Exception {
         isTrue(AddonPackage.discover().contains("message_center"));
-        eq(AddonPackage.codeModels("message_center").size(), 1);
-        eq(AddonPackage.codeExtensions("message_center").size(), 1);
+        eq(AddonPackage.code("message_center").get(0).modelClasses(), MessageCenterModels.classes());
         eq(AddonPackage.accessCsv("message_center").size(), 1);
 
         RegistryManager manager = RegistryPresets.withResModels(List.of());
