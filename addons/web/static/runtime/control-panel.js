@@ -100,16 +100,19 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     /** Button descriptors consumed by the web.ControlPanel template. */
     panelButtons() {
       if (!this.props.model) return [];
+      const flags = this.props.activeActions || {};
+      const allowed = (key) => flags[key] !== false;
       if (this.mode === "edit") {
         return [
           { action: "cp-save", label: "Save" },
           { action: "cp-discard", label: "Discard" }
         ];
       }
-      return [
-        { action: "cp-create", label: "Create" },
-        { action: "cp-edit", label: "Edit", disabled: this.selectedIds().length !== 1 }
-      ];
+      const buttons = [];
+      if (allowed("create")) buttons.push({ action: "cp-create", label: "Create" });
+      if (allowed("edit"))
+        buttons.push({ action: "cp-edit", label: "Edit", disabled: this.selectedIds().length !== 1 });
+      return buttons;
     }
 
     /** Breadcrumb links and current segment consumed by the web.ControlPanel template. */

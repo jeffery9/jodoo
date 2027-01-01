@@ -400,6 +400,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     viewContext: () => viewContext(),
     syncSearchState: () => syncSearchState(),
     encodeHash: () => encodeHash(),
+    restoreSharedSearch: (hash) => restoreSharedSearch(hash),
     setBreadcrumb: () => syncNavbarTitle(),
     openForm: (model, id) => ui.openForm(model, id),
     enrichSearchSpec: (fields) => runtime.enrichSearchSpec(search, fields),
@@ -556,6 +557,8 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       model: state.model, env: env, state: viewStore.data, store: viewStore, gate,
       fields: state.fields, views: state.views,
       ir: state.ir, irByType: state.ir, domain: state.domain, viewType: state.viewType,
+      activeActions: sdk.ArchCompiler.activeActions(state.ir && state.ir[state.viewType]),
+      searchMenuTypes: state.searchMenuTypes || null,
       search, names, client, dataset, actions, session, notify, fail,
       forceEdit: state.forceEdit,
       openForm: (model, id) => ui.openForm(model, id),
@@ -654,6 +657,8 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       p.set("menu_id", String(appRootId(state.activeApp)));
     if (state.viewType) p.set("view", state.viewType);
     const s = search.serialize();
+    if (search.extraDomain && search.extraDomain.length)
+      p.set("domain", JSON.stringify(search.extraDomain));
     if (s.text) p.set("text", s.text);
     if (s.filters.length) p.set("filters", s.filters.join(","));
     if (s.groupby) p.set("groupby", s.groupby);
@@ -666,6 +671,31 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   }
   function readHash() {
     return Object.fromEntries(new URLSearchParams((location.hash || "").replace(/^#/, "")));
+  }
+
+  /** §10.4 search_url_sharing: apply URL-encoded domain/groupBy/order with fallback and diagnostics. */
+  function restoreSharedSearch(hash) {
+    const h = hash || {};
+    const shared = {};
+    for (const key of ["items", "filters", "text", "freeText", "groupby", "groupby2",
+      "order", "offset", "limit", "aggregate", "searchPanel"])
+      if (h[key] !== undefined) shared[key] = h[key];
+    if (typeof shared.filters === "string")
+      shared.filters = shared.filters.split(",").filter(Boolean);
+    if (h.domain !== undefined) {
+      try {
+        const parsed = JSON.parse(h.domain);
+        if (!Array.isArray(parsed)) throw new Error("shared domain must be an array");
+        shared.domain = sdk.Domain.toRPC(sdk.Domain.parse(parsed));
+      } catch (e) {
+        notify("Malformed shared search domain", "warn");
+      }
+    }
+    search.restore(shared);
+    if (search.lastRestoreSkipped.length)
+      notify("Some shared search filters were ignored", "warn");
+    syncSearchState();
+    return search;
   }
 
   function renderFallback(surface, reason) {
@@ -729,7 +759,9 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     switch (act.type) {
       case "ir.actions.act_window": {
         state.action = act.xmlid || (act.id ? String(act.id) : null);
+        search.setActionId(state.action);
         state.actionName = act.name || act.res_model;
+        state.searchMenuTypes = act.search_menu_types || null;
         const embedded = ctx && (ctx.embeddedActionId !== undefined
           ? ctx.embeddedActionId : ctx.embedded_action_id);
         state.embeddedActionId = embedded !== undefined ? embedded
@@ -974,10 +1006,9 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       ui.registerShellCommands();
       ui.bindHydratedDom();
       const hash = readHash();
-      if (payload.model && ["text", "filters", "groupby", "groupby2", "order", "offset", "limit", "aggregate"]
+      if (payload.model && ["text", "filters", "groupby", "groupby2", "order", "offset", "limit", "aggregate", "domain"]
           .some((key) => hash[key] !== undefined)) {
-        search.restore(hash);
-        syncSearchState();
+        restoreSharedSearch(hash);
         ui.renderActiveView(false);
       } else if (!payload.model) {
         applyHash();

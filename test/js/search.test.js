@@ -294,3 +294,30 @@ test("JWC-SURF-002 runtime SearchView renders from canonical SearchModel state",
     h.finishTimers();
   }
 });
+
+test("§10.4 favorite scope, facet contribution and clearFilters", () => {
+  const sdk = loadSdk();
+  const model = new sdk.SearchModel({ uid: 2 });
+  model.setModel("todo.task");
+  model.setActionId("todo.action");
+  model.setSearchIR(sdk.ArchCompiler.compile(SEARCH_XML));
+  model.loadIrFilters([
+    { id: 21, name: "Personal", domain: "[]", context: "{}", user_ids: [2] },
+    { id: 22, name: "Team", domain: "[]", context: "{}", user_ids: [2, 5] },
+    { id: 23, name: "Other action", domain: "[]", context: "{}", shared: true, action_id: "sale.action" },
+    { id: 24, name: "This action", domain: "[]", context: "{}", shared: true, action_id: "todo.action" }
+  ]);
+  assert.deepEqual(model.irFilters.map((f) => f.recordId), [21, 22, 24]);
+  assert.deepEqual(model.irFilters.map((f) => f.scope), ["private", "shared", "shared"]);
+  assert.deepEqual(model.irFilters.map((f) => f.groupNumber), [1, 2, 2]);
+  model.toggleFilter("high");
+  model.setGroupBy("state");
+  assert.ok(model.facetContribution().some((f) => f.filter === "high"));
+  model.clearFilters();
+  assert.deepEqual(Array.from(model.activeFilters), []);
+  assert.equal(model.groupby, "state", "clearFilters keeps groupBy facets");
+  const restored = new sdk.SearchModel({ uid: 2 });
+  restored.setSearchIR(sdk.ArchCompiler.compile(SEARCH_XML));
+  restored.restore({ filters: ["missing-filter"], text: "x" });
+  assert.ok(restored.lastRestoreSkipped.includes("missing-filter"));
+});

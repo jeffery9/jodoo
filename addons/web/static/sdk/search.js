@@ -62,6 +62,8 @@ const sdk = { EventBus, Expression, Domain, ArchCompiler };
       this.uid = Number(opt.uid) || 1;
       this.storage = opt.storage === undefined ? defaultStorage : opt.storage;
       this.model = "";
+      this.actionId = null;
+      this.lastRestoreSkipped = [];
       this.userFavorites = [];
       this.favoriteSeq = 0;
       this.parsed = {
@@ -135,6 +137,15 @@ const sdk = { EventBus, Expression, Domain, ArchCompiler };
       return this;
     }
 
+    /** §10.4 search_favorite_scope: favorites scoped to the active Odoo action. */
+    setActionId(actionId) {
+      const next = actionId == null || actionId === "" ? null : String(actionId);
+      if (next === this.actionId) return this;
+      this.actionId = next;
+      this.emit();
+      return this;
+    }
+
     loadArch(description, fields, searchDefaults, searchPanelDefaults) {
       this._fields = Array.isArray(fields) && fields.length ? fields : [];
       this.parsed = SearchArchParser.parse(description, this._fields, searchDefaults, searchPanelDefaults);
@@ -184,6 +195,9 @@ const sdk = { EventBus, Expression, Domain, ArchCompiler };
       const list = Array.isArray(records) ? records : [];
       this.irFilters = list.filter((r) => {
         if (!r || typeof r !== "object") return false;
+        const actionId = r.action_id == null || r.action_id === "" ? null
+          : String(typeof r.action_id === "object" ? r.action_id[0] : r.action_id);
+        if (actionId !== null && this.actionId !== null && actionId !== this.actionId) return false;
         if (r.shared === true || r.is_public === true || r.public === true) return true;
         const owner = r.user_id === undefined || r.user_id === null
           ? null : (typeof r.user_id === "object" ? r.user_id[0] : r.user_id);
@@ -192,14 +206,26 @@ const sdk = { EventBus, Expression, Domain, ArchCompiler };
         if (allowed.length)
           return allowed.some((u) => Number(typeof u === "object" && u !== null ? u[0] : u) === this.uid);
         return owner === null;
-      }).map((r) => ({
-        id: "favorite:" + r.id, recordId: r.id,
-        name: r.name || "", domain: boundedExpression(r.domain || "[]", "ir.filters domain"),
-        context: boundedExpression(r.context || "{}", "ir.filters context"),
-        sort: r.sort || "", isDefault: Boolean(r.is_default),
-        userId: r.user_id === undefined ? null : r.user_id,
-        shared: Boolean(r.shared || r.is_public || r.public)
-      }));
+      }).map((r) => {
+        const allowed = Array.isArray(r.user_ids) ? r.user_ids : [];
+        const ids = allowed.map((u) => Number(typeof u === "object" && u !== null ? u[0] : u));
+        const sharedFlag = Boolean(r.shared || r.is_public || r.public);
+        const owner = r.user_id === undefined || r.user_id === null ? null
+          : Number(typeof r.user_id === "object" ? r.user_id[0] : r.user_id);
+        const privateByUserIds = ids.length === 1 && ids[0] === this.uid;
+        const privateFavorite = !sharedFlag && (privateByUserIds || (ids.length === 0 && owner === this.uid));
+        return {
+          id: "favorite:" + r.id, recordId: r.id,
+          name: r.name || "", domain: boundedExpression(r.domain || "[]", "ir.filters domain"),
+          context: boundedExpression(r.context || "{}", "ir.filters context"),
+          sort: r.sort || "", isDefault: Boolean(r.is_default),
+          userId: r.user_id === undefined ? null : r.user_id,
+          shared: Boolean(sharedFlag || !privateFavorite),
+          scope: privateFavorite ? "private" : "shared",
+          groupNumber: privateFavorite ? 1 : 2,
+          actionId: r.action_id === undefined || r.action_id === null ? null : String(r.action_id)
+        };
+      });
       for (const fav of this.irFilters) {
         const existing = this.parsed.preSearchItems.find((i) => i.id === fav.id);
         if (existing) continue;
@@ -511,6 +537,7 @@ const sdk = { EventBus, Expression, Domain, ArchCompiler };
     restore(state) {
       const s = state && typeof state === "object" ? state : {};
       this.items.clear();
+      this.lastRestoreSkipped = [];
       this.freeText = "";
       this.order = "";
       this.offset = 0;
@@ -522,17 +549,22 @@ const sdk = { EventBus, Expression, Domain, ArchCompiler };
         for (const id of s.items) {
           const item = this.itemById(id);
           if (item && !this.items.has(id)) this.items.set(id, Object.assign({}, item));
+          else if (!item) this.lastRestoreSkipped.push(String(id));
         }
       } else if (Array.isArray(s.filters)) {
         for (const name of s.filters) {
           const item = this.itemById("filter:" + name);
           if (item && !this.items.has(item.id)) this.items.set(item.id, Object.assign({}, item));
+          else if (!item) this.lastRestoreSkipped.push(String(name));
         }
         if (s.groupby) {
           const item = this.itemById("groupBy:" + s.groupby);
           if (item) this.items.set(item.id, Object.assign({}, item));
+          else this.lastRestoreSkipped.push(String(s.groupby));
         }
       }
+      if (s.groupby && !this.groupby) this.setGroupBy(s.groupby);
+      if (Array.isArray(s.domain) && s.domain.length) this.extraDomain = s.domain.slice();
       if (Array.isArray(s._groupBy) && this._groupBy.length === 0) {
         for (const field of s._groupBy) {
           const item = this.parsed.preSearchItems.find((i) =>
@@ -568,6 +600,46 @@ const sdk = { EventBus, Expression, Domain, ArchCompiler };
       }
       this.emit();
       return this;
+    }
+
+    /** §10.4 search_facet_contribution: clearFilters removes all non-groupBy facets. */
+    clearFilters() {
+      for (const [id, item] of Array.from(this.items.entries()))
+        if (item.type !== "groupBy") this.items.delete(id);
+      this.freeText = "";
+      this.offset = 0;
+      this.activeFavorite = null;
+      this.extraDomain = [];
+      this.extraContext = {};
+      this.emit();
+      return this;
+    }
+
+    /** §10.4 search_facet_contribution: one facet per active query element. */
+    facetContribution() {
+      const out = [];
+      if (this.freeText)
+        out.push({ label: "Search", value: this.freeText, action: "clear-text",
+          filter: null, type: "field" });
+      for (const item of this.items.values()) {
+        if (item.type === "groupBy") {
+          const found = this.spec.groupbys.find((g) => g.name === item.groupBy);
+          out.push({ label: "Group By", value: found ? found.string : item.groupBy,
+            action: "clear-group-by", filter: null, type: "groupBy" });
+          continue;
+        }
+        if (item.type === "favorite") continue;
+        const label = item.string || item.name || item.label || item.id;
+        const value = item.period || item.interval || item.relative || item.value || label;
+        out.push({ label: label, value: String(value), action: "filter",
+          filter: item.name || String(item.id || "").split(":").pop(), type: item.type });
+      }
+      if (this.groupby2) {
+        const found = this.spec.groupbys.find((g) => g.name === this.groupby2);
+        out.push({ label: "Then By", value: found ? found.string : this.groupby2,
+          action: "clear-group-by", filter: null, type: "groupBy" });
+      }
+      return out;
     }
 
     emit() { this.bus.emit("search:changed", this.serialize()); }

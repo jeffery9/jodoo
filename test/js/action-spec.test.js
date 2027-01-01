@@ -154,6 +154,26 @@ test("ir.actions.client normalizes context and params dicts through the actions 
   assert.equal(JSON.stringify(calls[0].act.params), '{"panel":"sales"}');
 });
 
+test("§10.4 target=new forces client action mode and clearUncommittedChanges gates navigation", async () => {
+  const { sdk, manager, calls } = makeManager();
+  const component = { mount() {} };
+  sdk.registry.category("actions").add("web.popup", component);
+  await manager.doAction({ type: "ir.actions.client", tag: "web.popup",
+    name: "Popup", target: "new", mode: "current" });
+  assert.equal(calls[0].act.mode, "new", "target=new cannot be overridden by a client action");
+  let allow = false;
+  manager.setUncommittedChangesCheck(() => allow);
+  const blocked = await manager.doAction({ type: "ir.actions.act_window",
+    res_model: "todo.task", name: "Blocked", context: '{"active_id":7,"custom":"keep"}' });
+  assert.equal(blocked, null, "clearUncommittedChanges blocks non-new navigation");
+  allow = true;
+  const next = await manager.doAction({ type: "ir.actions.act_window",
+    res_model: "todo.task", name: "Allowed", context: '{"active_id":7,"custom":"keep"}' });
+  assert.equal(next.name, "Allowed");
+  assert.equal("active_id" in next.context, false, "forward_exclusion removes active_id");
+  assert.equal(next.context.custom, "keep");
+});
+
 test("OWS WCR-ACTION-006 extension action types route through actionHandlersRegistry", async () => {
   const { sdk, manager } = makeManager();
   const seen = [];

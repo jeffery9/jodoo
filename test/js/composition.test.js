@@ -502,6 +502,63 @@ test("FormView composes field components as mounted children in slot hosts", asy
     "composed field component templates render the form label");
 });
 
+test("§10.4 arch <widget name> renders via view_widgets and warns on missing widget", async () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sandbox.jodooSDK;
+  const runtime = h.sandbox.jodooRuntime;
+  const mounted = [];
+  class TestArchWidget extends runtime.Component {
+    static template = "web.EmptyState";
+    mountInto(host) {
+      host.textContent = "Custom widget ready";
+      mounted.push({ name: this.props.name, host: host });
+      this.el = host;
+      this.mounted = true;
+      return this;
+    }
+  }
+  sdk.registry.category("view_widgets").add("test.banner", TestArchWidget, { force: true });
+  sdk.registry.category("view_widgets").add("test.plain", {
+    mount: (host, props) => { host.textContent = "Plain " + props.name; return host; }
+  }, { force: true });
+  sdk.registry.category("view_widgets").add("test.render", {
+    render: () => "Rendered widget"
+  }, { force: true });
+  const warnings = [];
+  const originalWarn = h.sandbox.console.warn;
+  h.sandbox.console.warn = (msg) => warnings.push(String(msg));
+  const form = new runtime.FormView({
+    model: "todo.task", resId: 7, inline: true, dialog: false,
+    fields: { name: { type: "char", string: "Name" } },
+    irByType: { form: sdk.ArchCompiler.compile(
+      '<form><widget name="test.banner"/><widget name="test.plain"/>'
+        + '<widget name="test.render"/><widget name="missing.widget"/><field name="name"/></form>') },
+    dataset: { searchRead: () => Promise.resolve({ records: [{ id: 7, name: "Task A" }], total: 1 }) },
+    client: { callKw: () => Promise.resolve(true) }
+  }, { session: { uid: 1 }, onchange: { run: () => Promise.resolve(null) }, notify: () => {} });
+  form.mount(h.byId("content"));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  h.sandbox.console.warn = originalWarn;
+  const root = h.byId("content");
+  const partial = runtime.renderTemplate("web.FormArchWidgets", {
+    archWidgets: () => [
+      { name: "test.banner", missing: false, label: "Banner" },
+      { name: "missing.widget", missing: true, label: "missing.widget" }
+    ]
+  });
+  assert.match(partial, /data-widget="test.banner"/);
+  assert.match(partial, /o_arch_widget_missing/);
+  assert.equal(root.querySelector('[data-widget="test.banner"]').textContent, "Custom widget ready");
+  assert.equal(root.querySelector('[data-widget="test.plain"]').textContent, "Plain test.plain");
+  assert.equal(root.querySelector('[data-widget="test.render"]').textContent, "Rendered widget");
+  assert.equal(mounted.length, 1);
+  assert.equal(mounted[0].name, "test.banner");
+  assert.ok(root.querySelector('[data-widget="missing.widget"].o_arch_widget_missing'));
+  assert.ok(warnings.some((w) => w.includes("Missing arch widget: missing.widget")));
+  for (const name of ["test.banner", "test.plain", "test.render"])
+    sdk.registry.category("view_widgets").remove(name);
+});
+
 test("ActionContainer, ControlPanel and Cog compose the Odoo action chrome", () => {
   const h = createHarness({ deferApp: true });
   const runtime = h.sandbox.jodooRuntime;
@@ -2334,4 +2391,41 @@ test("Component subclasses mount directly as client action surfaces", () => {
   assert.equal(instance.props.jodoo.name, "jodoo");
   assert.equal(root.querySelector(".o_test_action").textContent, "Direct");
   instance.unmount();
+});
+
+test("§10.4 SearchView exposes clearFilters, private/shared favorite groups and compare extension", () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sdk;
+  const runtime = h.sandbox.jodooRuntime;
+  const menu = sdk.registry.category("favoriteMenu");
+  if (!menu.contains("compare_extension"))
+    menu.add("compare_extension", { name: "compare_extension", label: "Compare",
+      sequence: 30, section: "compare",
+      isDisplayed: (env) => Array.isArray(env.searchMenuTypes)
+        && env.searchMenuTypes.includes("compare") });
+  const model = new sdk.SearchModel({ uid: 2, storage: h.sandbox.localStorage });
+  model.setModel("todo.task");
+  model.setSearchIR(sdk.ArchCompiler.compile('<search>'
+    + '<filter name="done" string="Done" domain="[(\'state\',\'=\',\'done\')]"/>'
+    + '<groupby name="state" string="State"/><field name="name"/></search>'));
+  model.loadIrFilters([
+    { id: 31, name: "Personal", domain: "[]", context: "{}", user_ids: [2] },
+    { id: 32, name: "Team", domain: "[]", context: "{}", user_ids: [2, 5] }
+  ]);
+  const view = new runtime.SearchView({ search: model, renderActiveView: () => view.render() }, {});
+  view.mount(h.byId("search-bar"));
+  assert.match(view.html(), /o_favorite_group_private/);
+  assert.match(view.html(), /o_favorite_group_shared/);
+  model.toggleFilter("done");
+  model.setGroupBy("state");
+  view.render();
+  const clear = h.byId("search-bar").querySelector('[data-action="clear-filters"]');
+  assert.ok(clear, "clearFilters facet must render when non-groupBy facets are active");
+  view.onAction("clear-filters", {}, clear);
+  assert.deepEqual(Array.from(model.activeFilters), []);
+  assert.equal(model.groupby, "state");
+  view.env = { searchMenuTypes: ["compare"] };
+  view.render();
+  assert.match(view.html(), /o_compare_menu/);
+  assert.match(view.html(), /data-action="compare-menu"/);
 });

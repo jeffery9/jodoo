@@ -102,6 +102,68 @@ const sdk = { Modifier };
       cache.set(ir, compiled);
       return compiled;
     },
+    /** §10.4 semantic.active_actions: root create/edit/delete/duplicate flags (absent => true). */
+    activeActions(ir) {
+      const attrs = (ir && ir.attrs) || {};
+      const flag = (name) => {
+        const raw = attrs[name];
+        if (raw === undefined || raw === null || raw === "") return true;
+        const value = String(raw).trim().toLowerCase();
+        return !(value === "0" || value === "false" || value === "none");
+      };
+      return { create: flag("create"), edit: flag("edit"),
+        delete: flag("delete"), duplicate: flag("duplicate") };
+    },
+    /** §10.4 semantic.active_actions_in_embedded: subview flags ∩ field crudOptions. */
+    activeActionsInEmbedded(ir, crudOptions, options) {
+      const flags = this.activeActions(ir);
+      const opts = crudOptions || {};
+      const opt = options || {};
+      const isM2M = opt.fieldType === "many2many";
+      const readonly = Boolean(opt.readonly);
+      const crud = (name) => opts[name] === undefined ? true : Boolean(opts[name]);
+      return {
+        create: flags.create && crud("create") && !readonly,
+        edit: flags.edit && crud("write") && !(readonly && !isM2M),
+        delete: flags.delete && crud("delete") && !readonly,
+        duplicate: flags.duplicate && crud("create") && !readonly,
+        write: flags.edit && crud("write") && !(readonly && !isM2M),
+        link: isM2M && crud("link") && !readonly,
+        unlink: isM2M && crud("unlink"),
+        multi_edit: Boolean(flags.multi_edit && flags.edit),
+        export_xlsx: Boolean(flags.export_xlsx)
+      };
+    },
+    /** §10.4 behavior.resolve_active_actions_by_container: containment-dependent gating. */
+    resolveActiveActionsByContainer(ir, options) {
+      const opt = options || {};
+      const containment = opt.containment || "standalone";
+      if (containment === "embedded")
+        return this.activeActionsInEmbedded(ir, opt.crudOptions, opt);
+      const flags = this.activeActions(ir);
+      if (containment === "dialog") {
+        return { create: flags.create && !opt.preventCreate,
+          edit: flags.edit && !opt.preventEdit,
+          delete: flags.delete,
+          duplicate: flags.duplicate && !opt.preventCreate };
+      }
+      if (containment === "inline") {
+        const editable = opt.editable !== false;
+        return { create: false, edit: flags.edit && editable,
+          delete: false, duplicate: false };
+      }
+      return flags;
+    },
+    /** §10.4 polymorph.widget_component: arch <widget name="..."/> nodes in a separate key space. */
+    widgetNodes(ir, viewType) {
+      const out = [];
+      if (!ir || ir.tag !== viewType) return out;
+      walk(ir, (node) => {
+        if (node.tag === "widget" && node.attrs && node.attrs.name)
+          out.push({ name: String(node.attrs.name), attrs: node.attrs, modifiers: node.modifiers });
+      });
+      return out;
+    },
     cached: cache,
     buttons(ir, viewType) {
       const out = [];
@@ -109,23 +171,30 @@ const sdk = { Modifier };
       walk(ir, (node) => {
         if (node.tag !== "button") return;
         const a = node.attrs || {};
+        const special = a.special || "";
+        const base = { string: a.string || "", cls: a.class || "", icon: a.icon || "",
+          modifiers: node.modifiers, special: special, confirm: a.confirm || "" };
         const type = a.type || "object";
+        if (special === "cancel") {
+          out.push(Object.assign({ type: "special", name: "", special: "cancel" }, base));
+          return;
+        }
         if (type === "object") {
           const name = a.name;
-          if (!name || !/^[a-z][a-z0-9_]*$/.test(name)) return;
-          out.push({ type: "object", name: name, string: a.string || name,
-            cls: a.class || "", icon: a.icon || "", modifiers: node.modifiers, confirm: a.confirm || "" });
+          if (!name || !/^[a-z][a-z0-9_]*$/.test(name)) {
+            out.push(Object.assign({ type: "object", name: "", disabled: true }, base));
+            return;
+          }
+          out.push(Object.assign({ type: "object", name: name }, base));
         } else if (type === "action") {
           const name = a.name;
           if (!name || !/^[a-zA-Z0-9_.-]+$/.test(name)) return;
-          out.push({ type: "action", name: name, action: name, string: a.string || name,
-            cls: a.class || "", icon: a.icon || "", modifiers: node.modifiers, confirm: a.confirm || "" });
+          out.push(Object.assign({ type: "action", name: name, action: name }, base));
         } else if (type === "url") {
           const url = a.url;
           if (!url || !/^(https?:\/\/|\/)/i.test(url) || /^\/\//.test(url)) return;
-          out.push({ type: "url", name: a.name || "url", url: url,
-            target: a.target === "_self" ? "_self" : "_blank",
-            string: a.string || "Link", cls: a.class || "", icon: a.icon || "", modifiers: node.modifiers });
+          out.push(Object.assign({ type: "url", name: a.name || "url", url: url,
+            target: a.target === "_self" ? "_self" : "_blank" }, base));
         }
       });
       return out;

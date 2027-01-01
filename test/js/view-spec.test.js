@@ -2,6 +2,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createHarness } = require("./dom-harness");
+const { loadSdk } = require("./helpers");
 
 function baseProps(overrides) {
   return Object.assign({
@@ -426,4 +427,83 @@ test("JWC-VIEW-002 view loader applies config, dialog_size, display, sample, con
   assert.deepEqual(bundles, [{ bundle: "web.assets_backend_lazy_dark", jsClass: "todo.lazy.widget" }]);
   assert.equal(lazy.descr.display.banner, true);
   assert.equal(lazy.controllerProps.display.banner, true);
+});
+
+test("§10.4 arch activeActions and button clickParams gate rendering", () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = loadSdk();
+  const runtime = h.sandbox.jodooRuntime;
+  const ir = sdk.ArchCompiler.compile('<form create="0" edit="false" delete="0">'
+    + '<button type="object" name="act" string="Go"/>'
+    + '<button type="object" string="Broken"/></form>');
+  assert.deepEqual(sdk.ArchCompiler.activeActions(ir),
+    { create: false, edit: false, delete: false, duplicate: true });
+  const c = Object.create(runtime.Controller.prototype);
+  c.props = { activeActions: sdk.ArchCompiler.activeActions(ir) };
+  const broken = c.buttonElement({ type: "object", string: "Broken" }, 1);
+  assert.equal(broken.disabled, true, "button without clickParams is disabled");
+  const cancel = c.buttonElement({ special: "cancel", string: "Cancel" }, 1);
+  assert.equal(cancel.textContent, "Discard");
+  assert.equal(cancel.getAttribute("data-special"), "cancel");
+  const panel = Object.create(runtime.ControlPanel.prototype);
+  panel.props = { model: "todo.task", activeActions: { create: false, edit: true } };
+  Object.defineProperty(panel, "mode", { value: "read", configurable: true });
+  panel.selectedIds = () => [1];
+  assert.deepEqual(Array.from(panel.panelButtons().map((b) => b.action)), ["cp-edit"]);
+});
+
+test("§10.4 embedded activeActions intersect arch flags with field crudOptions", () => {
+  const sdk = loadSdk();
+  const ir = sdk.ArchCompiler.compile('<form create="1" edit="1" delete="1" duplicate="1">'
+    + '<field name="line_ids"/></form>');
+  const o2m = sdk.ArchCompiler.activeActionsInEmbedded(ir,
+    { create: false, delete: false, write: true }, { fieldType: "one2many", readonly: false });
+  assert.equal(o2m.create, false);
+  assert.equal(o2m.edit, true);
+  assert.equal(o2m.delete, false);
+  assert.equal(o2m.link, false, "link/unlink apply only to many2many");
+  assert.equal(o2m.unlink, false);
+  const m2mReadonly = sdk.ArchCompiler.activeActionsInEmbedded(ir,
+    { create: true, delete: true, write: true, link: true, unlink: true },
+    { fieldType: "many2many", readonly: true });
+  assert.equal(m2mReadonly.create, false);
+  assert.equal(m2mReadonly.delete, false);
+  assert.equal(m2mReadonly.edit, true, "write survives readonly for many2many");
+  assert.equal(m2mReadonly.link, false, "readonly negates link");
+  assert.equal(m2mReadonly.unlink, true);
+  const dialog = sdk.ArchCompiler.resolveActiveActionsByContainer(ir,
+    { containment: "dialog", preventCreate: true, preventEdit: true });
+  assert.equal(dialog.create, false);
+  assert.equal(dialog.edit, false);
+  const inline = sdk.ArchCompiler.resolveActiveActionsByContainer(ir,
+    { containment: "inline", editable: false });
+  assert.equal(inline.edit, false);
+});
+
+test("§10.4 embedded-extended records derive from extendRecord and validate before save", async () => {
+  const sdk = loadSdk();
+  const writes = [];
+  const client = {
+    callKw: (model, method, args) => {
+      writes.push([model, method, args]);
+      return Promise.resolve(args[0] && args[0][0] ? 7 : true);
+    }
+  };
+  const parent = new sdk.RecordProxy("sale.order", { id: 7, name: "SO7" }, client,
+    { name: { type: "char", string: "Name" } });
+  const child = parent.extendRecord({ note: { type: "char", string: "Note", required: true } });
+  assert.equal(child.id, 7);
+  assert.equal(child.model, "sale.order");
+  child.set("note", "");
+  assert.equal(parent.get("note"), "", "extended record shares parent changes");
+  const failed = sdk.validateExtendedRecord(child);
+  assert.equal(failed.valid, false);
+  assert.match(failed.errors[0], /note is required/);
+  await assert.rejects(() => child.save({}), /note is required/);
+  assert.equal(writes.length, 0, "invalid extended record must not write");
+  child.set("note", "rush");
+  assert.equal(sdk.validateExtendedRecord(child).valid, true);
+  await child.save({});
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0][1], "write");
 });

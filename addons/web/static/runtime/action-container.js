@@ -145,8 +145,11 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
           search.loadIrFilters(irFilters);
         if (typeof props.enrichSearchSpec === "function")
           props.enrichSearchSpec(description.fields || {});
-        if (opt.hash) search.restore(opt.hash);
-        else search.reset();
+        if (opt.hash) {
+          if (typeof props.restoreSharedSearch === "function")
+            props.restoreSharedSearch(opt.hash);
+          else search.restore(opt.hash);
+        } else search.reset();
         const keys = runtime.switchableViewModes(stateViews);
         const firstRequested = requested.find((mode) => keys.includes(mode));
         const mobilePreferred = opt.mobileViewMode && keys.includes(opt.mobileViewMode)
@@ -164,6 +167,8 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
           model: model,
           mode: "read",
           form: viewType === "form",
+          activeActions: sdk.ArchCompiler.activeActions(
+            (store.get("ir") || {})[viewType]),
           total: store.get("total")
         });
         if (opt.resId && props.openForm) props.openForm(model, opt.resId);
@@ -321,7 +326,8 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         content.dataset.shellActive = "native";
       }
       if (this.controlPanel) this.controlPanel.update({
-        total: store.get("total"), form: viewType === "form"
+        total: store.get("total"), form: viewType === "form",
+        activeActions: sdk.ArchCompiler.activeActions((store.get("ir") || {})[viewType])
       });
       if (renderSearch !== false && props.searchView) props.searchView.render();
       this.refreshCog();

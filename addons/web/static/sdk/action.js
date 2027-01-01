@@ -376,6 +376,7 @@ const sdk = { EventBus, registry, Domain };
         context: normalizeActionContext(parseClientDict(action.context), options),
         params: parseClientDict(action.params)
       });
+      if (action.target === "new") next.mode = "new";
       return this.open(next, options, requestId, {
         kind: "client", tag: tag, component: component, params: next.params
       });

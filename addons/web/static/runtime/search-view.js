@@ -27,23 +27,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
     /** Active search facets, filters and group-by chips rendered by the template. */
     facets() {
-      const search = this.search;
-      const filters = search.spec.filters;
-      const facets = [];
-      if (search.text)
-        facets.push({ label: "Search", value: search.text, action: "clear-text", filter: null });
-      for (const name of search.activeFilters) {
-        const found = filters.find((f) => f.name === name);
-        const label = found ? found.string : name;
-        facets.push({ label: label, value: label, action: "filter", filter: name });
-      }
-      if (search.groupby)
-        facets.push({ label: "Group By", value: this.groupByLabel(search.groupby),
-          action: "clear-group-by", filter: null });
-      if (search.groupby2)
-        facets.push({ label: "Then By", value: this.groupByLabel(search.groupby2),
-          action: "clear-group-by", filter: null });
-      return facets;
+      return this.search.facetContribution();
     }
 
     filterItems() {
@@ -68,10 +52,25 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
     favorites() {
       const search = this.search;
-      return search.favorites.map((f) => ({
-        id: f.id, name: f.name, active: search.activeFavorite === f.id,
-        removable: !f.arch
-      }));
+      return search.favorites.map((f) => {
+        const ir = search.irFilters.find((item) => item.id === f.id);
+        const scope = ir ? ir.scope : "private";
+        return {
+          id: f.id, name: f.name, active: search.activeFavorite === f.id,
+          removable: !f.arch, scope: scope, groupNumber: ir ? ir.groupNumber : 1
+        };
+      });
+    }
+
+    /** §10.4 search_favorite_scope: private (1) and shared (2) favorite groups. */
+    favoriteGroups() {
+      const all = this.favorites();
+      return [
+        { scope: "private", label: "Private",
+          entries: all.filter((f) => f.scope === "private") },
+        { scope: "shared", label: "Shared",
+          entries: all.filter((f) => f.scope === "shared") }
+      ].filter((group) => group.entries.length);
     }
 
     /** JWC-SURF-002 favoriteMenu entries in canonical sequence with isDisplayed(env). */
@@ -79,6 +78,15 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       const ctx = env || this.env || {};
       return favoriteMenu.getAll().filter((entry) =>
         !entry || typeof entry.isDisplayed !== "function" || entry.isDisplayed(ctx));
+    }
+
+    /** §10.4 fifth search sub-function: comparison extension point via favoriteMenu/searchMenuTypes. */
+    compareMenuItems(env) {
+      const ctx = env || this.env || this.props || {};
+      const types = ctx.searchMenuTypes || (this.props && this.props.searchMenuTypes) || [];
+      if (!Array.isArray(types) || (!types.includes("comparison") && !types.includes("compare")))
+        return [];
+      return this.favoriteMenuItems(ctx).filter((entry) => entry && entry.section === "compare");
     }
 
     pageSizeOptions() {
@@ -89,6 +97,12 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     hasClear() {
       const search = this.search;
       return Boolean(search.activeFilters.length || search.text || search.groupby);
+    }
+
+    /** §10.4 search_facet_contribution: clearFilters removes only non-groupBy facets. */
+    hasNonGroupByFacets() {
+      const search = this.search;
+      return Boolean(search.text || search.activeItems.some((i) => i.type !== "groupBy"));
     }
 
     menuValue(target) {
@@ -120,6 +134,19 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
           search.reset();
           this.refreshActiveView();
           break;
+        case "clear-filters":
+          search.clearFilters();
+          this.refreshActiveView();
+          break;
+        case "compare-menu": {
+          const name = target && target.dataset ? target.dataset.value : "";
+          const entry = this.compareMenuItems().find((item) => item.name === name);
+          if (entry && typeof entry.handler === "function") entry.handler(this);
+          else if (this.search && this.search.bus) this.search.bus.emit("search:compare", { name: name });
+          else this.notify("Compare extension " + name + " has no handler", "warn");
+          this.closeDropdown(target);
+          break;
+        }
         case "clear-group-by":
           search.setGroupBy(null);
           search.setGroupBy2(null);

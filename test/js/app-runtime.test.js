@@ -897,3 +897,20 @@ test("form pager steps through the current search results without showing the se
   assert.equal(h.html("search-bar").includes("o_searchview_facets"), false,
     "search view stays hidden while stepping through form records");
 });
+
+test("§10.4 search URL sharing applies domain and reports malformed parameters", async () => {
+  const domain = encodeURIComponent('[["state","=","done"]]');
+  const h = createHarness({
+    location: { hash: "model=todo.task&domain=" + domain + "&groupby=state" },
+    handlers: mockBackend()
+  });
+  await h.settle();
+  assert.equal(h.app.search.groupby, "state");
+  assert.ok(JSON.stringify(h.app.search.domain).includes('"state","=","done"'));
+  const bad = createHarness({
+    location: { hash: "model=todo.task&domain=" + encodeURIComponent("not-a-domain") },
+    handlers: mockBackend()
+  });
+  await bad.settle();
+  assert.match(bad.html("notifications"), /malformed/i);
+});

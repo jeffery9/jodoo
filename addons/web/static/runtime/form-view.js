@@ -21,6 +21,8 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       this.chatterEnabled = false;
       this._chatterSlot = null;
       this._fieldComponents = Object.create(null);
+      this._archWidgetSlots = Object.create(null);
+      this._archWidgetWarned = new Set();
       this.delegate("change", "[data-action='attachment-upload']", (e, target) =>
         this.onAttachmentUpload(e, target));
       this.delegate("click", "[data-action='chatter-post']", (e, target) =>
@@ -66,6 +68,11 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       this.unmountEmbeddedChatter();
       for (const name of Object.keys(this._fieldComponents || {}))
         delete this._fieldComponents[name];
+      for (const key of Object.keys(this._archWidgetSlots || {})) {
+        const child = this._archWidgetSlots[key];
+        if (child) child.unmount();
+        delete this._archWidgetSlots[key];
+      }
       if (this.binder) this.binder.dispose();
       this.binder = null;
       if (this._keyTarget && this._keydown)
@@ -134,6 +141,92 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       return (this.layout && this.layout.groups) || [];
     }
 
+    /** §10.4 semantic.active_actions: arch root create/edit/delete/duplicate flags. */
+    activeActions() {
+      if (this.props && this.props.activeActions) return this.props.activeActions;
+      return sdk.ArchCompiler.activeActions(this.props && this.props.irByType
+        ? this.props.irByType.form : this.ir);
+    }
+
+    /** §10.4 polymorph.widget_component: arch <widget name> resolves only view_widgets. */
+    archWidgets() {
+      const ir = this.props && this.props.irByType ? this.props.irByType.form : this.ir;
+      const nodes = sdk.ArchCompiler.widgetNodes(ir, "form");
+      const category = sdk.registry.category("view_widgets");
+      return nodes.map((node) => {
+        const entry = category.contains(node.name) ? category.get(node.name) : null;
+        if (!entry) {
+          if (!this._archWidgetWarned.has(node.name)) {
+            this._archWidgetWarned.add(node.name);
+            if (typeof console !== "undefined" && typeof console.warn === "function")
+              console.warn("Missing arch widget: " + node.name);
+          }
+          return { name: node.name, missing: true, label: node.name };
+        }
+        return { name: node.name, missing: false,
+          label: entry.displayName || node.label || node.name, entry: entry, attrs: node.attrs };
+      });
+    }
+
+    /** §10.4 polymorph.widget_component: mount registered view_widgets in their arch slots. */
+    mountArchWidgets() {
+      const descriptors = this.archWidgets();
+      const wanted = new Set(descriptors.filter((w) => !w.missing).map((w) => "arch-widget:" + w.name));
+      for (const key of Object.keys(this._archWidgetSlots || {})) {
+        if (!wanted.has(key)) {
+          const child = this._archWidgetSlots[key];
+          if (child) child.unmount();
+          this.children = this.children.filter((entry) => entry.child !== child);
+          delete this._archWidgetSlots[key];
+        }
+      }
+      for (const widget of descriptors) {
+        if (widget.missing || !widget.entry) continue;
+        const slot = "arch-widget:" + widget.name;
+        if (this._archWidgetSlots[slot]) continue;
+        const entry = widget.entry;
+        const props = { name: widget.name, attrs: widget.attrs || {},
+          record: this.record, env: this.env };
+        let child = null;
+        if (typeof entry === "function" && entry.prototype instanceof runtime.Component) {
+          child = new entry(props, this.env);
+        } else if (entry && typeof entry.mount === "function") {
+          child = {
+            mounted: false, el: null,
+            mount: (host) => child.mountInto(host),
+            mountInto: (host) => {
+              if (child.mounted) child.unmount();
+              child.el = entry.mount(host, props) || host;
+              child.mounted = true;
+            },
+            unmount: () => {
+              if (child.mounted && typeof entry.unmount === "function") entry.unmount();
+              child.mounted = false;
+              child.el = null;
+            }
+          };
+        } else if (entry && typeof (entry.render || entry.html) === "function") {
+          const paint = (host) => {
+            host.textContent = "";
+            const rendered = typeof entry.render === "function"
+              ? entry.render(props) : entry.html(props);
+            if (typeof rendered === "string") host.textContent = rendered;
+            else if (rendered && typeof rendered === "object") host.appendChild(rendered);
+          };
+          child = {
+            mounted: false, el: null,
+            mount: (host) => child.mountInto(host),
+            mountInto: (host) => { paint(host); child.el = host; child.mounted = true; },
+            unmount: () => { child.mounted = false; child.el = null; }
+          };
+        }
+        if (!child) continue;
+        this._archWidgetSlots[slot] = child;
+        this.add(child, slot);
+      }
+      this.mountChildren();
+    }
+
     get readonly() { return !!this.props.readonly; }
 
     // Record reads in html() must not install a render effect: FieldBinder and
@@ -152,6 +245,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         this._modifierDispose = null;
       }
       if (this.record && this.layout && this.el) this.bindModifiers();
+      this.mountArchWidgets();
       this.mountEmbeddedChatter();
     }
 
@@ -593,6 +687,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       if (action === "cancel") return this.close();
       if (action === "save") return this.save();
       if (action === "delete") {
+        if (this.activeActions().delete === false) return;
         this.dataset.callKw(this.model, "unlink", [[this.id]], {}).then(() => {
           this.close();
           this.notify("Deleted", "ok");

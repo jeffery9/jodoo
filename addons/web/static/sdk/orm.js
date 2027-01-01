@@ -209,8 +209,39 @@ const sdk = { Reactive, Domain, UPDATE_METHODS };
       });
     }
 
+    /**
+     * §10.4 polymorph.record_component: embedded-extended records derive from
+     * the parent record (list.extendRecord) and share its changes/observers.
+     */
+    extendRecord(extraFields, options) {
+      const fields = Object.assign(Object.create(null), this.fields || {}, extraFields || {});
+      const child = Object.create(RecordProxy.prototype);
+      child.model = this.model;
+      child._data = this._data;
+      child._changes = this._changes;
+      child.client = this.client;
+      child.fields = fields;
+      child.onchangeHandlers = this.onchangeHandlers;
+      child.observers = this.observers;
+      child._keys = this._keys;
+      child.triggering = false;
+      child._extended = true;
+      child._parent = this;
+      child._extendOptions = options || {};
+      return child;
+    }
+
+    /** §10.4 polymorph.record_component: validateExtendedRecord before saving. */
+    validateExtendedRecord(options) {
+      return validateExtendedRecord(this, options);
+    }
+
     async save(context) {
       if (!this.client) throw new Error("Cannot save without an RPC client");
+      if (this._extended) {
+        const validation = validateExtendedRecord(this);
+        if (!validation.valid) throw new Error(validation.errors.join("; "));
+      }
       const computed = new Set(this.computedFields());
       const changes = Object.assign({}, this._changes);
       for (const f of computed) delete changes[f];
@@ -689,14 +720,40 @@ const sdk = { Reactive, Domain, UPDATE_METHODS };
     }
   }
 
+  /** §10.4 polymorph.record_component: validateExtendedRecord on embedded-extended records. */
+  function validateExtendedRecord(record, options) {
+    const opt = options || {};
+    const errors = [];
+    if (!record || typeof record !== "object") return { valid: false, errors: ["Invalid record"] };
+    const fields = Object.assign(Object.create(null), record.fields || {}, opt.fields || {});
+    const values = typeof record.values === "function" ? record.values() : {};
+    for (const name of Object.keys(fields)) {
+      const meta = fields[name] || {};
+      const value = values[name];
+      if (meta.required
+          && (value === null || value === undefined || value === "" || value === false))
+        errors.push(name + " is required");
+      if (typeof meta.isValid === "function" && !meta.isValid(value, record))
+        errors.push(name + " is invalid");
+    }
+    const hook = opt.validate || record.validate;
+    if (typeof hook === "function") {
+      const result = hook(record);
+      if (result === false) errors.push("Invalid extended record");
+      else if (Array.isArray(result)) for (const item of result) errors.push(String(item));
+    }
+    return { valid: errors.length === 0, errors: errors };
+  }
+
   sdk.ORMManager = ORMManager;
   sdk.DisplayNames = DisplayNames;
   sdk.invalidateDerivedCaches = invalidateDerivedCaches;
   sdk.RecordProxy = RecordProxy;
+  sdk.validateExtendedRecord = validateExtendedRecord;
   sdk.ERROR_INACCESSIBLE_OR_MISSING = ERROR_INACCESSIBLE_OR_MISSING;
   sdk.x2ManyCommands = x2ManyCommands;
   sdk.UPDATE_METHODS = UPDATE_METHODS;
 
 export { ORMManager, DisplayNames, invalidateDerivedCaches, RecordProxy,
-  ERROR_INACCESSIBLE_OR_MISSING, x2ManyCommands, UPDATE_METHODS };
+  validateExtendedRecord, ERROR_INACCESSIBLE_OR_MISSING, x2ManyCommands, UPDATE_METHODS };
 Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);

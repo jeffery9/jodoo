@@ -56,6 +56,11 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       const index = a.indexOf(":");
       return index < 0 ? row.__count : row[a.slice(index + 1) + ":" + a.slice(0, index)];
     }
+    /** §10.4 semantic.active_actions: arch root flags default to allowed. */
+    activeActions() {
+      if (this.props && this.props.activeActions) return this.props.activeActions;
+      return sdk.ArchCompiler.activeActions(this.ir);
+    }
     visibleButtons(viewType, record) {
       const buttons = sdk.ArchCompiler.buttons(
         this.props.irByType ? this.props.irByType[viewType] : this.ir, viewType);
@@ -66,13 +71,18 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     buttonDescriptor(btn, id) {
       if (!btn || typeof btn !== "object") return null;
       const ids = id === undefined ? null : (id == null ? "[]" : "[" + Number(id) + "]");
+      const special = btn.special || (btn.type === "special" ? "cancel" : "");
+      const hasClickParams = Boolean(special || btn.name || btn.buttonType || btn.action);
       const descriptor = {
         cls: "object-button " + (btn.cls || ""),
         icon: runtime.markSafe(runtime.iconHtml(btn.icon, "")),
-        label: btn.string !== undefined && btn.string !== null && btn.string !== ""
-          ? String(btn.string) : "",
+        label: special === "cancel" ? "Discard"
+          : (btn.string !== undefined && btn.string !== null && btn.string !== ""
+            ? String(btn.string) : ""),
+        disabled: Boolean(btn.disabled || !hasClickParams),
         ids: ids
       };
+      if (special) descriptor.special = special;
       if (btn.type === "url") {
         const url = safeButtonUrl(btn.url);
         if (!url) return null;
@@ -96,8 +106,17 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     buttonElement(btn, id) {
       if (!btn || typeof btn !== "object") return null;
       const ids = id === undefined ? null : (id == null ? "[]" : "[" + Number(id) + "]");
+      const special = btn.special || (btn.type === "special" ? "cancel" : "");
+      const hasClickParams = Boolean(special || btn.name || btn.buttonType || btn.action);
       const button = runtime.dom.create("button", { type: "button",
         class: "object-button " + (btn.cls || "") });
+      if (btn.disabled || !hasClickParams) button.disabled = true;
+      if (special) button.setAttribute("data-special", special);
+      if (special === "cancel") {
+        button.setAttribute("data-action", "discard");
+        button.appendChild(runtime.dom.text("Discard"));
+        return button;
+      }
       if (btn.type === "url") {
         const url = safeButtonUrl(btn.url);
         if (!url) return null;
@@ -123,6 +142,16 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         .map((el) => Number(el.dataset.id));
     }
     invokeObjectButton(el, batchIds, closeModal) {
+      const now = typeof Date === "undefined" ? 0 : Date.now();
+      if (el._jodooLastClick != null && now - el._jodooLastClick < 250)
+        return Promise.resolve(null);
+      el._jodooLastClick = now;
+      if (el.dataset && el.dataset.special === "cancel") {
+        if (typeof this.props.onDiscard === "function") return Promise.resolve(this.props.onDiscard());
+        const discard = this.el && this.el.querySelector("[data-action='discard']");
+        if (discard && typeof discard.click === "function") discard.click();
+        return Promise.resolve(null);
+      }
       const ids = el.hasAttribute("data-ids")
         ? JSON.parse(el.dataset.ids || "[]") : (batchIds || []);
       const name = el.dataset.objectButton;
