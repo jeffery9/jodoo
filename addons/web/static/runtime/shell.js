@@ -693,6 +693,8 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         || tree.apps.find((a) => a.name === app.name);
       const chosen = item || tree.firstActionableItem(parsed);
       cfg.state.activeMenuId = String((chosen && chosen.id) || appId || "");
+      cfg.state.breadcrumbs = [];
+      cfg.state.activeBreadcrumb = null;
       this.$("apps").hidden = true;
       this.setAppDrawer(false);
       if (typeof cfg.setNavbarTitle === "function") cfg.setNavbarTitle();

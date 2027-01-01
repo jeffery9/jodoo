@@ -1067,6 +1067,13 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       }
     }
     if (!h.model) return false;
+    if (h.menu_id) {
+      const entry = menuTree.findMenuItemById(h.menu_id);
+      if (entry && entry.app) {
+        state.activeApp = entry.app;
+        state.activeMenuId = String(h.menu_id);
+      }
+    }
     state.action = h.action || null;
     const open = (title, act) => {
       state.actionName = title;

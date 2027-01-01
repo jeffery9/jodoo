@@ -44,7 +44,7 @@ button{cursor:pointer}
 .o_app_switcher_dots{display:block;width:16px;height:16px;background-image:radial-gradient(circle,#FFFFFF 1.7px,transparent 2px);background-size:6px 6px;background-position:0 0}
 .crumb{display:none;font-size:1.2em;font-weight:400;flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:rgba(255,255,255,.9)}
 .crumb[hidden]{display:none}
-.o_menu_brand{display:inline-flex;align-items:center;height:var(--topbar-h);max-width:260px;padding:0 9px 0 0;text-decoration:none;color:rgba(255,255,255,.9);cursor:pointer}
+.o_menu_brand{display:inline-flex;align-items:center;flex:0 0 auto;white-space:nowrap;height:var(--topbar-h);max-width:260px;padding:0 9px 0 0;text-decoration:none;color:rgba(255,255,255,.9);cursor:pointer}
 .o_menu_brand:hover{color:#FFFFFF;background:none}
 .o_navbar_breadcrumbs{display:inline-flex;align-items:center;gap:6px;color:rgba(255,255,255,.9);font-size:14px;white-space:nowrap}
 .o_navbar_breadcrumb_separator{opacity:.6}
