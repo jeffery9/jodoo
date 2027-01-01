@@ -1,34 +1,31 @@
 package jodoo.addons.document.models;
 
-import jodoo.core.meta.Method;
-import jodoo.core.meta.MethodKind;
-import jodoo.core.meta.ModelDef;
 import jodoo.core.module.AddonCode;
+import jodoo.core.orm.Record;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
-/** Compiled Java entry point for the {@code document} addon. */
+/** Compiled Java entry point for the {@code document} addon; models are JDM model classes. */
 public final class DocumentModels implements AddonCode {
     @Override
     public String addon() { return "document"; }
 
     @Override
-    public List<ModelSpec> models() {
-        List<ModelSpec> out = new ArrayList<>();
-        for (ModelDef d : DocumentDefs.defs())
-            out.add(new ModelSpec(d.name, d.recName, List.copyOf(d.fields), d.abstractModel));
-        return out;
+    public List<Class<? extends Record<?>>> modelClasses() {
+        return classes();
     }
 
-    @Override
-    public List<MethodSpec> methods() {
-        List<MethodSpec> out = new ArrayList<>();
-        for (ModelDef d : DocumentDefs.defs())
-            for (Map.Entry<String, Method> e : d.methods.entrySet())
-                out.add(new MethodSpec(d.name, e.getKey(), e.getValue(),
-                        d.methodKinds.getOrDefault(e.getKey(), MethodKind.UNDECLARED)));
-        return out;
+    public static List<Class<? extends Record<?>>> classes() {
+        return List.of(Document.class, DocumentVersion.class, DocumentShare.class,
+                DocumentAccess.class, DocumentReview.class, DocumentDistribution.class,
+                DocumentAudit.class, DocumentAttachment.class);
+    }
+
+    static int firstId(List<Integer> ids) {
+        return ids == null || ids.isEmpty() ? 0 : ids.get(0);
+    }
+
+    static String strArg(Object raw) {
+        return raw == null ? null : String.valueOf(raw);
     }
 }

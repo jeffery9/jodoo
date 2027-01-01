@@ -1,6 +1,7 @@
 package jodoo.addons.document;
 
 import jodoo.addons.document.models.DocumentDefs;
+import jodoo.addons.document.models.DocumentModels;
 import jodoo.addons.document.models.DocumentService;
 import jodoo.addons.hr.models.HrDefs;
 import jodoo.core.bdd.BddSupport;
@@ -71,12 +72,13 @@ public class DocumentBddTest {
     @Test("Given the document addon package is registered; when ModuleManager installs it and then uninstalls it; then the package depends on hr and document, version, share and official workflow models and their methods are live while installed, document management uses hr.org.unit instead of defining its own organization units or members, and the package declares eight access rows and owned rows are removed on uninstall")
     public void addonInstallsAndWithdrawsModels() throws Exception {
         isTrue(AddonPackage.discover().contains("document"));
-        eq(AddonPackage.codeModels("document").size(), 8);
+        eq(AddonPackage.code("document").get(0).modelClasses(), DocumentModels.classes());
+        eq(DocumentModels.classes().size(), 8);
         eq(AddonPackage.accessCsv("document").size(), 8);
         for (AddonPackage.AccessRow row : AddonPackage.accessCsv("document"))
             isFalse(row.modelRef().contains("document_org"), "document must not own org unit ACL rows");
-        for (jodoo.core.module.AddonCode.ModelSpec spec : AddonPackage.codeModels("document"))
-            isFalse(spec.name().startsWith("document.org."),
+        for (Class<?> cls : DocumentModels.classes())
+            isFalse(cls.getSimpleName().startsWith("DocumentOrg"),
                     "document must not declare its own org unit models");
 
         RegistryManager manager = RegistryPresets.withResModels(List.of());
@@ -344,7 +346,8 @@ public class DocumentBddTest {
                 "revoked flag must be set");
         eq(DocumentService.resolveShare(env, token1), 0);
 
-        int share2 = intOf(env.invoke(DocumentDefs.DOCUMENT, List.of(doc), "create_share", null));
+        int share2 = intOf(env.invoke(DocumentDefs.DOCUMENT, List.of(doc), "create_share",
+                (Object) null));
         String token2 = String.valueOf(env.read(DocumentDefs.SHARE, share2, "token"));
         isFalse(token2.equals(token1), "tokens must be unique");
         eq(DocumentService.resolveShare(env, token2), doc);
@@ -372,7 +375,7 @@ public class DocumentBddTest {
         throwsOf(IllegalStateException.class, () -> env.invoke(DocumentDefs.DOCUMENT,
                 List.of(doc), "add_version", base64("late"), "late.txt", "late"));
         throwsOf(IllegalStateException.class, () -> env.invoke(DocumentDefs.DOCUMENT,
-                List.of(doc), "create_share", null));
+                List.of(doc), "create_share", (Object) null));
         eq(env.read(DocumentDefs.DOCUMENT, doc, "state"), "archived");
         eq(env.read(DocumentDefs.DOCUMENT, doc, "version_no"), 0);
         eq(versionsOf(doc).size(), 0);
