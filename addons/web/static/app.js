@@ -115,6 +115,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     const value = services.get(name);
     if (value !== null && value !== undefined) serviceAliases.add(name, value, { force: true });
   }
+  serviceAliases.add("action", actions, { force: true });
   shell.register("controlPanel", "search", (ctx) => ctx.model ? "search:" + ctx.model : "");
   shell.register("workspace", "content", (ctx) => ctx.viewType || "apps");
   shell.register("statusBar", "generation", (ctx) => "generation:" + (ctx.generation || 0));
@@ -753,6 +754,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     state.actionName = title;
     syncNavbarTitle();
     const target = payload.target || "current";
+    const presentation = sdk.prepareTarget(payload, {});
     document.body.classList.remove("o_client_fullscreen");
     const mountContent = () => {
       const content = $("content");
@@ -763,12 +765,13 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       const modal = $("modal");
       if (!modal) return openTab(title, mountContent);
       const header = runtime.dom.create("div", { class: "o_dialog_header" }, [
-        runtime.dom.create("h3", { text: title }),
+        runtime.dom.create("h3", { text: presentation.header || title }),
         runtime.dom.create("button", { type: "button", class: "o_dialog_close",
           "aria-label": "Close", text: "\u00D7" })
       ]);
       const body = runtime.dom.create("div", { class: "o_dialog_body" });
-      runtime.dom.replace(modal, [runtime.dom.create("div", { class: "panel" }, [header, body])]);
+      runtime.dom.replace(modal, [runtime.dom.create("div",
+        { class: "panel o_dialog_size_" + presentation.dialogSize }, [header, body])]);
       const close = () => {
         modal.hidden = true;
         runtime.dom.clear(modal);
@@ -827,26 +830,32 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     if (!act) { closeTab(state.tabs.length - 1); return; }
     switch (act.type) {
       case "ir.actions.act_window": {
+        const presentation = (ctx && ctx.presentation) || sdk.prepareTarget(act, {});
         state.action = act.xmlid || (act.id ? String(act.id) : null);
         search.setActionId(state.action);
         state.actionName = act.name || act.res_model;
         state.searchMenuTypes = act.search_menu_types || null;
         const embedded = ctx && (ctx.embeddedActionId !== undefined
           ? ctx.embeddedActionId : ctx.embedded_action_id);
-        state.embeddedActionId = embedded !== undefined ? embedded
-          : (Array.isArray(act.embedded_action_ids) && act.embedded_action_ids.length
-            ? act.embedded_action_ids[0] : null);
+        const selectedEmbedded = sdk.selectEmbeddedAction(act, {
+          settings: (session.user && session.user.settings) || {}
+        });
+        state.embeddedActionId = embedded !== undefined ? embedded : selectedEmbedded;
         const parentResId = ctx && (ctx.embeddedParentResId !== undefined
           ? ctx.embeddedParentResId : ctx.embedded_parent_res_id);
         state.embeddedParentResId = parentResId != null ? parentResId : null;
         const mobileViewMode = runtime.mobileViewMode
           ? runtime.mobileViewMode(act, shellStore.get("viewportSize") || 1280) : null;
+        const modeOptions = { resId: act.res_id, mobileViewMode: mobileViewMode,
+          embeddedActionId: state.embeddedActionId,
+          embeddedParentResId: state.embeddedParentResId,
+          dialog: presentation.display.mode === "inDialog",
+          readonly: presentation.readonly,
+          noBreadcrumbs: presentation.noBreadcrumbs };
         openTab(act.name || act.res_model,
           () => ui.openView(act.res_model, act.view_mode || "list,form,search",
             typeof act.domain === "string" ? sdk.Domain.parseString(act.domain) : (act.domain || []),
-            { resId: act.res_id, mobileViewMode: mobileViewMode,
-              embeddedActionId: state.embeddedActionId,
-              embeddedParentResId: state.embeddedParentResId }), act.icon);
+            modeOptions), act.icon);
         break;
       }
       case "ir.actions.act_url":
@@ -905,7 +914,8 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     state.action = xmlid;
     actions.loadAction({ xmlid: xmlid, uid: session.uid, active_ids: ids || [] },
       { context: session.context() })
-      .then((act) => actions.doAction(act)).catch(fail);
+      .then((act) => actions.doAction(act))
+      .catch((err) => actions.recoverAction(err).catch(fail));
   }
 
   /**

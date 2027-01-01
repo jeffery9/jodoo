@@ -35,3 +35,23 @@ Feature: ir.ui.view
     Then the operation fails with "arch"
     And when I create an extension view inheriting itself
     Then the operation fails with "cyclic"
+
+  Scenario: Inheritance specs apply ancestor-to-descendant FIFO
+    Given root, parent and child extension views
+    When I combine
+    Then the child sees the node inserted by the parent
+
+  Scenario: Data wrapper specs expand FIFO and replace supports outer and inner
+    Given a data wrapper with FIFO specs and replace outer or inner
+    When I combine
+    Then $0 substitution and root replacement follow Odoo 20 semantics
+
+  Scenario: Move and attribute composition follow separator rules
+    Given a move spec and attribute add/remove with and or and comma separators
+    When I combine
+    Then composition follows Odoo 20 rules
+
+  Scenario: Invalid inheritance specs fail explicitly
+    Given invalid inheritance specs
+    When I validate or combine
+    Then missing locators, invalid xpath, bad separator and unknown position fail explicitly

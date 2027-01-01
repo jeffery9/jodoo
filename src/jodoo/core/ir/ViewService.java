@@ -138,41 +138,46 @@ public final class ViewService {
 
     /** Resolved arch of viewId with all active inheriting extension specs applied. */
     public static String combinedArch(Env env, int viewId) {
+        return combine(env, viewId, null);
+    }
+
+    private static String combine(Env env, int viewId, Map<String, Object> pending) {
         Map<String, Object> row = requireView(env, viewId);
         List<Integer> chain = chainToRoot(env, viewId);
         int rootId = chain.get(chain.size() - 1);
         Map<String, Object> root = requireView(env, rootId);
         Document doc = parseArch(archOf(root));
 
-        // All active extension views transitively inheriting from root, ordered by
-        // inheritance depth (root-level specs first), then priority, name and id.
-        Map<Integer, Integer> depth = new LinkedHashMap<>();
-        List<Map<String, Object>> specs = new ArrayList<>();
+        // JWC-ARCH-001 / §16.2.1: ancestor-to-descendant FIFO expansion of active
+        // inheriting views. Each ancestor's direct children are ordered by
+        // (priority, name, id); their specs are applied before those of descendants.
+        Map<Integer, List<Map<String, Object>>> children = new LinkedHashMap<>();
         for (Map<String, Object> cand : env.searchRead(IrDefs.IR_UI_VIEW, List.of(), List.of())) {
             int cid = num(cand.get("id"));
             if (cid == rootId || !Values.bool(cand.get("active"))) continue;
             if (!"extension".equals(str(cand.get("mode")))) continue;
-            if (cand.get("inherit_id") == null) continue;
-            int d = 1;
-            int cur = num(cand.get("inherit_id"));
-            Set<Integer> seen = new HashSet<>();
-            while (cur != rootId && seen.add(cur)) {
-                Integer up = inheritIdOf(env, cur);
-                if (up == null) break;
-                cur = up;
-                d++;
-            }
-            if (cur == rootId) {
-                depth.put(cid, d);
-                specs.add(cand);
+            Object parent = cand.get("inherit_id");
+            if (parent == null) continue;
+            children.computeIfAbsent(num(parent), k -> new ArrayList<>()).add(cand);
+        }
+        if (pending != null && pending.get("inherit_id") != null)
+            children.computeIfAbsent(num(pending.get("inherit_id")), k -> new ArrayList<>()).add(pending);
+        Comparator<Map<String, Object>> specOrder = Comparator
+                .comparingInt((Map<String, Object> c) -> num(c.get("priority")))
+                .thenComparing(c -> str(c.get("name")))
+                .thenComparingInt(c -> num(c.get("id")));
+        for (List<Map<String, Object>> list : children.values()) list.sort(specOrder);
+        java.util.ArrayDeque<Integer> queue = new java.util.ArrayDeque<>();
+        Set<Integer> visited = new HashSet<>();
+        queue.add(rootId);
+        while (!queue.isEmpty()) {
+            int current = queue.poll();
+            if (!visited.add(current)) continue;
+            for (Map<String, Object> spec : children.getOrDefault(current, List.of())) {
+                applySpecs(doc, archOf(spec));
+                queue.add(num(spec.get("id")));
             }
         }
-        specs.sort(Comparator
-                .comparingInt((Map<String, Object> c) -> depth.get(num(c.get("id"))))
-                .thenComparingInt(c -> num(c.get("priority")))
-                .thenComparing(c -> str(c.get("name")))
-                .thenComparingInt(c -> num(c.get("id"))));
-        for (Map<String, Object> spec : specs) applySpecs(doc, archOf(spec));
         // Odoo primary inheritance mode: resolve the closest primary view, then own specs.
         if (viewId != rootId && "primary".equals(str(row.get("mode"))))
             applySpecs(doc, archOf(row));
@@ -340,7 +345,21 @@ public final class ViewService {
         if (extension) {
             if (!hasSpec(root))
                 throw new IllegalArgumentException("extension arch requires xpath or position specs");
-            for (Element spec : specsOf(root)) checkXPath(exprOf(spec));
+            for (Element spec : specsOf(root)) {
+                checkXPath(exprOf(spec));
+                String position = spec.getAttribute("position");
+                if (!position.isEmpty() && !POSITIONS.contains(position))
+                    throw new IllegalArgumentException("invalid xpath position: " + position);
+                String mode = spec.getAttribute("mode");
+                if (!mode.isEmpty() && !"outer".equals(mode) && !"inner".equals(mode))
+                    throw new IllegalArgumentException("invalid replace mode: " + mode);
+                NodeList attrs = spec.getElementsByTagName("attribute");
+                for (int i = 0; i < attrs.getLength(); i++) {
+                    String sep = ((Element) attrs.item(i)).getAttribute("separator");
+                    if (!sep.isEmpty() && !SEPARATORS.contains(sep))
+                        throw new IllegalArgumentException("invalid attribute separator: " + sep);
+                }
+            }
             return;
         }
         Set<String> allowed = allowedRoots(viewType);
@@ -391,6 +410,16 @@ public final class ViewService {
         Object arch = archOf(effective);
         validateArch(arch == null ? null : String.valueOf(arch), type,
                 inheritId != null || "extension".equals(mode));
+        // §16.2.3: validate inheritance resolvability at write time as well as load time.
+        if (inheritId != null && selfId == null && arch != null && !String.valueOf(arch).isBlank()
+                && Values.bool(vals.containsKey("active") ? vals.get("active") : true)) {
+            effective.putIfAbsent("priority", 0);
+            effective.putIfAbsent("name", "");
+            effective.putIfAbsent("active", true);
+            effective.putIfAbsent("id", Integer.MAX_VALUE);
+            List<Integer> chain = chainToRoot(env, inheritId);
+            combine(env, chain.get(chain.size() - 1), effective);
+        }
     }
 
     private static List<Integer> chainToRoot(Env env, int viewId) {
@@ -435,7 +464,18 @@ public final class ViewService {
         };
     }
 
-    /** Applies all top-level xpath / position specs from an extension arch. */
+    private static final Set<String> PYTHON_ATTRIBUTES = Set.of(
+            "invisible", "readonly", "required", "column_invisible", "domain",
+            "context", "attrs", "states");
+    private static final Set<String> POSITIONS = Set.of(
+            "inside", "before", "after", "replace", "attributes", "move");
+    private static final Set<String> SEPARATORS = Set.of(",", "and", "or");
+
+    private static boolean isPythonAttribute(String name) {
+        return PYTHON_ATTRIBUTES.contains(name) || name.startsWith("decoration-");
+    }
+
+    /** Applies all spec nodes from an extension arch, expanding <data> wrappers FIFO. */
     private static void applySpecs(Document doc, String specArch) {
         if (specArch == null || specArch.isBlank()) return;
         Element root = parseArch(specArch).getDocumentElement();
@@ -449,40 +489,92 @@ public final class ViewService {
         checkXPath(expr);
         String position = spec.getAttribute("position");
         if (position.isEmpty()) position = "inside";
+        if (!POSITIONS.contains(position))
+            throw new IllegalArgumentException("invalid xpath position: " + position);
+        String mode = spec.getAttribute("mode");
+        if (!mode.isEmpty() && !"outer".equals(mode) && !"inner".equals(mode))
+            throw new IllegalArgumentException("invalid replace mode: " + mode);
         List<Node> targets = evaluate(doc, expr);
         if (targets.isEmpty())
             throw new IllegalArgumentException("view inheritance locator not found: " + expr);
         for (Node target : targets) {
             switch (position) {
                 case "attributes" -> applyAttributes(target, spec);
+                case "move" -> applyMove(doc, target, spec);
                 case "replace" -> {
-                    List<Node> children = importedChildren(doc, spec);
-                    Node parent = target.getParentNode();
-                    if (children.isEmpty()) parent.removeChild(target);
-                    else {
-                        for (Node child : children) parent.insertBefore(child, target);
-                        parent.removeChild(target);
+                    String targetXml = "outer".equals(mode) || mode.isEmpty()
+                            ? serializeNode(target) : null;
+                    List<Node> children = importedChildren(doc, spec, targetXml);
+                    if ("inner".equals(mode)) {
+                        if (target.getNodeType() != Node.ELEMENT_NODE)
+                            throw new IllegalArgumentException("inner replace requires an element target: " + expr);
+                        while (target.hasChildNodes()) target.removeChild(target.getFirstChild());
+                        for (Node child : children) target.appendChild(child);
+                    } else {
+                        Node parent = target.getParentNode();
+                        if (parent == null) {
+                            // Odoo allows replacing the root element of a view.
+                            if (children.size() != 1 || children.get(0).getNodeType() != Node.ELEMENT_NODE)
+                                throw new IllegalArgumentException("root replace requires one element");
+                            doc.replaceChild(children.get(0), target);
+                        } else {
+                            for (Node child : children) parent.insertBefore(child, target);
+                            parent.removeChild(target);
+                        }
                     }
                 }
                 case "inside" -> {
                     if (target.getNodeType() != Node.ELEMENT_NODE)
                         throw new IllegalArgumentException("inside requires an element target: " + expr);
-                    for (Node child : importedChildren(doc, spec)) target.appendChild(child);
+                    for (Node child : importedChildren(doc, spec, null)) target.appendChild(child);
                 }
                 case "before" -> {
                     Node parent = target.getParentNode();
-                    for (Node child : importedChildren(doc, spec)) parent.insertBefore(child, target);
+                    for (Node child : importedChildren(doc, spec, null)) parent.insertBefore(child, target);
                 }
                 case "after" -> {
                     Node parent = target.getParentNode();
                     Node next = target.getNextSibling();
-                    for (Node child : importedChildren(doc, spec)) parent.insertBefore(child, next);
+                    for (Node child : importedChildren(doc, spec, null)) parent.insertBefore(child, next);
                 }
                 default -> throw new IllegalArgumentException("invalid xpath position: " + position);
             }
         }
     }
 
+    /** Odoo position="move": relocate the target next to the move spec's sibling anchor. */
+    private static void applyMove(Document doc, Node target, Element spec) {
+        Node sibling = spec.getPreviousSibling();
+        while (sibling != null && !(sibling instanceof Element)) sibling = sibling.getPreviousSibling();
+        boolean after = sibling != null;
+        if (!after) {
+            sibling = spec.getNextSibling();
+            while (sibling != null && !(sibling instanceof Element)) sibling = sibling.getNextSibling();
+        }
+        if (!(sibling instanceof Element anchor))
+            throw new IllegalArgumentException("move requires a sibling anchor in its <data> wrapper");
+        String anchorExpr = anchor.getAttribute("expr");
+        if (anchorExpr.isEmpty()) anchorExpr = exprOf(anchor);
+        List<Node> anchors = evaluate(doc, anchorExpr);
+        if (anchors.isEmpty())
+            throw new IllegalArgumentException("move anchor not found: " + anchorExpr);
+        Node anchorNode = anchors.get(0);
+        Node destinationParent = after ? anchorNode.getParentNode() : anchorNode.getParentNode();
+        if (destinationParent == null || target == destinationParent
+                || isAncestor(target, destinationParent))
+            throw new IllegalArgumentException("move cannot relocate a node into its own subtree");
+        target.getParentNode().removeChild(target);
+        if (after) destinationParent.insertBefore(target, anchorNode.getNextSibling());
+        else destinationParent.insertBefore(target, anchorNode);
+    }
+
+    private static boolean isAncestor(Node candidate, Node node) {
+        for (Node cur = node; cur != null; cur = cur.getParentNode())
+            if (cur == candidate) return true;
+        return false;
+    }
+
+    /** Odoo §16.2.2 attribute composition with add/remove, separator and empty-result removal. */
     private static void applyAttributes(Node target, Element spec) {
         if (target.getNodeType() != Node.ELEMENT_NODE)
             throw new IllegalArgumentException("attributes requires an element target");
@@ -492,22 +584,83 @@ public final class ViewService {
             if (!(attrs.item(i) instanceof Element a) || !"attribute".equals(a.getTagName())) continue;
             String name = a.getAttribute("name");
             if (name.isEmpty()) throw new IllegalArgumentException("attribute requires name");
-            if (a.hasAttribute("value")) el.setAttribute(name, a.getAttribute("value"));
-            else if (!a.getTextContent().isBlank()) el.setAttribute(name, a.getTextContent().trim());
-            else el.removeAttribute(name);
+            String sep = a.getAttribute("separator");
+            if (!sep.isEmpty() && !SEPARATORS.contains(sep))
+                throw new IllegalArgumentException("invalid attribute separator: " + sep);
+            String effectiveSep = sep.isEmpty() ? (isPythonAttribute(name) ? "and" : ",") : sep;
+            String add = a.getAttribute("add").trim();
+            String remove = a.getAttribute("remove").trim();
+            String value = a.getAttribute("value");
+            String text = a.getTextContent() == null ? "" : a.getTextContent().trim();
+            if (add.isEmpty() && remove.isEmpty()) {
+                if (!value.isEmpty()) el.setAttribute(name, value);
+                else if (!text.isEmpty()) el.setAttribute(name, text);
+                else el.removeAttribute(name);
+                continue;
+            }
+            String old = el.hasAttribute(name) ? el.getAttribute(name) : "";
+            String composed;
+            if (isPythonAttribute(name) && !",".equals(effectiveSep)) {
+                List<String> parts = new ArrayList<>();
+                for (String part : old.split("\\s+(?:and|or)\\s+")) {
+                    String token = stripParens(part);
+                    if (!token.isEmpty()) parts.add(token);
+                }
+                if (!remove.isEmpty()) {
+                    Set<String> removeTokens = new HashSet<>(List.of(remove.split("\\s+")));
+                    parts.removeIf(removeTokens::contains);
+                }
+                String base = String.join(" " + effectiveSep + " ", parts);
+                if (add.isEmpty()) composed = base;
+                else composed = base.isEmpty() ? add
+                        : "(" + base + ") " + effectiveSep + " (" + add + ")";
+            } else {
+                List<String> parts = new ArrayList<>();
+                for (String part : old.split("[,\\s]+")) {
+                    String token = part.trim();
+                    if (!token.isEmpty()) parts.add(token);
+                }
+                if (!remove.isEmpty()) {
+                    Set<String> removeTokens = new HashSet<>(List.of(remove.split("\\s+")));
+                    parts.removeIf(removeTokens::contains);
+                }
+                if (!add.isEmpty()) {
+                    for (String token : add.split("\\s+")) {
+                        if (!token.isEmpty() && !parts.contains(token)) parts.add(token);
+                    }
+                }
+                composed = String.join(",", parts);
+            }
+            if (composed.isEmpty()) el.removeAttribute(name);
+            else el.setAttribute(name, composed);
         }
     }
 
-    private static List<Node> importedChildren(Document doc, Element spec) {
+    private static String stripParens(String value) {
+        String out = value.trim();
+        while (out.startsWith("(") && out.endsWith(")")) out = out.substring(1, out.length() - 1).trim();
+        return out;
+    }
+
+    private static List<Node> importedChildren(Document doc, Element spec, String placeholder) {
         List<Node> out = new ArrayList<>();
         NodeList children = spec.getChildNodes();
         for (int i = 0; i < children.getLength(); i++) {
             Node child = children.item(i);
             if (child.getNodeType() == Node.ELEMENT_NODE || child.getNodeType() == Node.TEXT_NODE
                     && !child.getTextContent().isBlank())
-                out.add(doc.importNode(child, true));
+                out.add(importWithPlaceholder(doc, child, placeholder));
         }
         return out;
+    }
+
+    private static Node importWithPlaceholder(Document doc, Node node, String placeholder) {
+        String xml = serializeNode(node);
+        if (placeholder == null || !xml.contains("$0")) return doc.importNode(node, true);
+        String expanded = xml.replace("$0", placeholder);
+        Document parsed = parseArch("<jodoo_spec_root>" + expanded + "</jodoo_spec_root>");
+        Node first = parsed.getDocumentElement().getFirstChild();
+        return doc.importNode(first == null ? parsed.getDocumentElement() : first, true);
     }
 
     private static boolean hasSpec(Element root) {
@@ -520,11 +673,25 @@ public final class ViewService {
             out.add(root);
             return out;
         }
-        NodeList children = root.getChildNodes();
+        java.util.ArrayDeque<Node> queue = new java.util.ArrayDeque<>();
+        for (Node child : childElements(root)) queue.add(child);
+        while (!queue.isEmpty()) {
+            Node node = queue.poll();
+            if (!(node instanceof Element el)) continue;
+            if ("data".equals(el.getTagName())) {
+                for (Node child : childElements(el)) queue.add(child);
+                continue;
+            }
+            if ("xpath".equals(el.getTagName()) || el.hasAttribute("position")) out.add(el);
+        }
+        return out;
+    }
+
+    private static List<Element> childElements(Element parent) {
+        List<Element> out = new ArrayList<>();
+        NodeList children = parent.getChildNodes();
         for (int i = 0; i < children.getLength(); i++)
-            if (children.item(i) instanceof Element el
-                    && ("xpath".equals(el.getTagName()) || el.hasAttribute("position")))
-                out.add(el);
+            if (children.item(i) instanceof Element el) out.add(el);
         return out;
     }
 

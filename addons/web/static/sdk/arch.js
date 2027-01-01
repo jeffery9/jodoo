@@ -77,6 +77,18 @@ const sdk = { Modifier };
     for (const child of node.children || []) walk(child, visit);
   }
 
+  /** Deep-clones a semantic IR subtree so embedded subviews are autonomous. */
+  function cloneIr(node) {
+    if (Array.isArray(node)) return node.map(cloneIr);
+    if (!node || typeof node !== "object") return node;
+    const out = {};
+    for (const key of Object.keys(node)) out[key] = cloneIr(node[key]);
+    return out;
+  }
+
+  const SUBVIEW_TAGS = new Set(["list", "tree", "form", "kanban", "graph",
+    "pivot", "calendar", "search", "card", "default"]);
+
   function walkScoped(node, visit, inButtonBox) {
     if (!node || typeof node !== "object") return;
     visit(node, !!inButtonBox);
@@ -161,6 +173,52 @@ const sdk = { Modifier };
           delete: false, duplicate: false };
       }
       return flags;
+    },
+    /** JWC-VIEW-007: embedded x2many/many2one subview specs and subview flags. */
+    embeddedSubviews(ir, viewType, options) {
+      const out = Object.create(null);
+      if (!ir || ir.tag !== viewType) return out;
+      const opt = options || {};
+      const isSmall = typeof opt.isSmall === "function" ? opt.isSmall : () => false;
+      const fieldsMeta = opt.fields || {};
+      const relatedFields = opt.relatedFields || {};
+      walk(ir, (node) => {
+        if (!node || node.tag !== "field" || !node.attrs || !node.attrs.name) return;
+        const children = (node.children || []).filter((c) => c
+          && typeof c.tag === "string" && SUBVIEW_TAGS.has(c.tag));
+        if (!children.length) return;
+        const name = node.attrs.name;
+        const meta = fieldsMeta[name] || {};
+        const useSubView = opt.useSubView !== undefined ? Boolean(opt.useSubView)
+          : (meta.useSubView !== undefined ? Boolean(meta.useSubView) : true);
+        const relationFields = Object.assign(Object.create(null), relatedFields);
+        const views = Object.create(null);
+        const fieldNodes = [];
+        for (const child of children) {
+          const cloned = cloneIr(child);
+          const type = child.tag === "tree" ? "list" : child.tag;
+          const childFields = this.fields(cloned);
+          for (const fn of childFields) if (!fieldNodes.includes(fn)) fieldNodes.push(fn);
+          const rawLimit = child.attrs && child.attrs.limit;
+          const parsedLimit = rawLimit == null ? NaN : parseInt(String(rawLimit), 10);
+          const limit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : 40;
+          views[type] = { archInfo: cloned, limit: limit, fields: childFields.slice() };
+        }
+        const modes = String(node.attrs.mode || "").split(",")
+          .map((s) => s.trim()).filter(Boolean);
+        let viewMode;
+        if (modes.length > 1) viewMode = isSmall() ? "kanban" : "list";
+        else if (modes.length === 1) viewMode = modes[0];
+        else if (views.list && !views.kanban) viewMode = "list";
+        else if (views.kanban && !views.list) viewMode = "kanban";
+        else viewMode = isSmall() ? "kanban" : "list";
+        out[name] = useSubView
+          ? { views: views, relatedFields: relationFields,
+              viewMode: viewMode, useSubView: true }
+          : { views: { default: { fieldNodes: fieldNodes, fields: relationFields } },
+              relatedFields: relationFields, viewMode: "default", useSubView: false };
+      });
+      return out;
     },
     /** §10.4 polymorph.widget_component: arch <widget name="..."/> nodes in a separate key space. */
     widgetNodes(ir, viewType) {
@@ -284,7 +342,7 @@ const sdk = { Modifier };
       visit(ir, false);
       return out;
     },
-    layout(ir, viewType) {
+    layout(ir, viewType, options) {
       const out = { groups: [], fields: [] };
       if (!ir || ir.tag !== viewType) return out;
       function fieldSpec(node) {
@@ -322,6 +380,9 @@ const sdk = { Modifier };
       collect(ir, null, false);
       if (viewType === "form" && !out.groups.length && out.fields.length)
         out.groups.push({ label: "", fields: out.fields.slice() });
+      const embedded = this.embeddedSubviews(ir, viewType, options);
+      for (const spec of out.fields)
+        if (embedded[spec.name]) spec.fieldInfo = embedded[spec.name];
       return out;
     },
     walk: walk,

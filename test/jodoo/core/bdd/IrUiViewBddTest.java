@@ -114,4 +114,100 @@ public class IrUiViewBddTest {
         });
         isTrue(err.getMessage().contains("cyclic"));
     }
+
+    @Test("Given root, parent and child extension views; when I combine; then specs are applied ancestor-to-descendant FIFO so the child sees the parent's inserted node")
+    public void irUiViewInheritanceIsAncestorToDescendantFifo() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        int root = irView(e, "Root", "res.partner", "form",
+                "<form><sheet><field name='name'/></sheet></form>");
+        int parent = IrAdmin.validateAndCreate(e, IrDefs.IR_UI_VIEW,
+                Map.of("name", "Parent", "inherit_id", root, "priority", 16,
+                        "arch", "<xpath expr='//sheet' position='inside'><field name='email'/></xpath>"));
+        IrAdmin.validateAndCreate(e, IrDefs.IR_UI_VIEW,
+                Map.of("name", "Child", "inherit_id", parent, "priority", 1,
+                        "arch", "<xpath expr='//field[@name=\"email\"]' position='attributes'>"
+                                + "<attribute name='required' value='1'/></xpath>"));
+        String arch = ViewService.combinedArch(e, root);
+        isTrue(arch.indexOf("name=\"email\"") < arch.indexOf("required=\"1\""), arch);
+        isTrue(arch.contains("required=\"1\""), arch);
+    }
+
+    @Test("Given a data wrapper with FIFO specs and replace outer or inner; when I combine; then $0 substitution and root replacement follow Odoo 20 semantics")
+    public void irUiViewDataFifoAndReplaceModes() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        int root = irView(e, "Root", "res.partner", "form",
+                "<form><sheet><field name='name'/></sheet></form>");
+        IrAdmin.validateAndCreate(e, IrDefs.IR_UI_VIEW,
+                Map.of("name", "Wrap", "inherit_id", root, "priority", 1,
+                        "arch", "<data>"
+                                + "<xpath expr='//sheet' position='replace' mode='outer'>"
+                                + "<group class='wrapped'>$0</group></xpath>"
+                                + "<field name='name' position='after'><field name='email'/></field>"
+                                + "</data>"));
+        String arch = ViewService.combinedArch(e, root);
+        isTrue(arch.contains("class=\"wrapped\""), arch);
+        isTrue(arch.contains("<sheet"), arch);
+        isTrue(arch.contains("name=\"email\""), arch);
+
+        IrAdmin.validateAndCreate(e, IrDefs.IR_UI_VIEW,
+                Map.of("name", "Inner", "inherit_id", root, "priority", 16,
+                        "arch", "<xpath expr='//sheet' position='replace' mode='inner'>"
+                                + "<field name='phone'/></xpath>"));
+        String inner = ViewService.combinedArch(e, root);
+        isTrue(inner.contains("<sheet") && inner.contains("name=\"phone\"")
+                && !inner.contains("name=\"name\""), inner);
+    }
+
+    @Test("Given a move spec and attribute add/remove with and or and comma separators; when I combine; then composition follows Odoo 20 rules")
+    public void irUiViewMoveAndAttributeSeparators() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        int root = irView(e, "Root", "res.partner", "form",
+                "<form><sheet><field name='name' class='a b' required='1'/>"
+                        + "<field name='email'/><field name='phone'/></sheet></form>");
+        IrAdmin.validateAndCreate(e, IrDefs.IR_UI_VIEW,
+                Map.of("name", "Attrs", "inherit_id", root,
+                        "arch", "<xpath expr='//field[@name=\"name\"]' position='attributes'>"
+                                + "<attribute name='class' add='c' remove='b'/>"
+                                + "<attribute name='required' add='invisible' separator='or'/>"
+                                + "<attribute name='decoration-danger' add=\"state == 'blocked'\" separator='and'/>"
+                                + "</xpath>"));
+        IrAdmin.validateAndCreate(e, IrDefs.IR_UI_VIEW,
+                Map.of("name", "Move", "inherit_id", root, "priority", 8,
+                        "arch", "<data><field name='email' position='move'/>"
+                                + "<field name='name'/></data>"));
+        String arch = ViewService.combinedArch(e, root);
+        isTrue(arch.contains("class=\"a,c\""), arch);
+        isTrue(arch.contains("required=\"(1) or (invisible)\""), arch);
+        isTrue(arch.contains("decoration-danger=\"state == 'blocked'\""), arch);
+        isTrue(arch.indexOf("name=\"email\"") < arch.indexOf("name=\"name\""), arch);
+    }
+
+    @Test("Given invalid inheritance specs; when I validate or combine; then missing locators, invalid xpath, bad separator and unknown position fail explicitly")
+    public void irUiViewInheritanceValidationErrors() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        int root = irView(e, "Root", "res.partner", "form",
+                "<form><sheet><field name='name'/></sheet></form>");
+        isTrue(throwsOf(IllegalArgumentException.class, () -> IrAdmin.validateAndCreate(e,
+                IrDefs.IR_UI_VIEW, Map.of("name", "Missing", "inherit_id", root,
+                        "arch", "<xpath expr='//field[@name=\"nope\"]' position='inside'>"
+                                + "<field name='x'/></xpath>")))
+                .getMessage().contains("locator"), "missing locator must fail");
+        isTrue(throwsOf(IllegalArgumentException.class, () -> IrAdmin.validateAndCreate(e,
+                IrDefs.IR_UI_VIEW, Map.of("name", "NoExpr", "inherit_id", root,
+                        "arch", "<xpath position='inside'><field name='x'/></xpath>")))
+                .getMessage().contains("expr"), "xpath without expr must fail");
+        isTrue(throwsOf(IllegalArgumentException.class, () -> IrAdmin.validateAndCreate(e,
+                IrDefs.IR_UI_VIEW, Map.of("name", "BadSep", "inherit_id", root,
+                        "arch", "<xpath expr='//field' position='attributes'>"
+                                + "<attribute name='required' add='1' separator='xor'/></xpath>")))
+                .getMessage().contains("separator"), "invalid separator must fail");
+        isTrue(throwsOf(IllegalArgumentException.class, () -> IrAdmin.validateAndCreate(e,
+                IrDefs.IR_UI_VIEW, Map.of("name", "BadPos", "inherit_id", root,
+                        "arch", "<xpath expr='//field' position='teleport'/>")))
+                .getMessage().contains("position"), "invalid position must fail");
+    }
 }

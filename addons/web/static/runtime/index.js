@@ -476,7 +476,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       TEMPLATE_EXPR_CACHE.set(text, ast);
     }
     try {
-      return sdk.Expression.evaluate(ast, scope);
+      return sdk.Expression.evaluate(ast, scope, { allowEnvFunctions: true });
     } catch (e) {
       throw new Error("template " + templateName + " expression '" + text + "': "
         + (e && e.message ? e.message : e));

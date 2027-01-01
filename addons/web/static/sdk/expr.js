@@ -11,6 +11,59 @@ const sdk = { Decimal };
   ]);
   const ESCAPES = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", "\\": "\\", "'": "'", '"': '"' };
 
+  class EvaluationError extends Error {
+    constructor(message) {
+      super(message);
+      this.name = "EvaluationError";
+    }
+  }
+
+  function pyDate(value) {
+    if (value && value.__pyType && value.date instanceof Date) return value.date;
+    if (value instanceof Date) return value;
+    if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value))
+      return new Date(value.slice(0, 10) + "T00:00:00Z");
+    return null;
+  }
+
+  function wrapDate(date, type) {
+    return { __pyType: type || "PyDate", date: date };
+  }
+
+  function strftime(fmt, value) {
+    const d = pyDate(value);
+    if (!d) return "";
+    const pad = (n) => String(n).padStart(2, "0");
+    return String(fmt).replace(/%([YmdHMSw])/g, (m, c) => ({
+      Y: String(d.getUTCFullYear()), m: pad(d.getUTCMonth() + 1),
+      d: pad(d.getUTCDate()), H: pad(d.getUTCHours()),
+      M: pad(d.getUTCMinutes()), S: pad(d.getUTCSeconds()),
+      w: String(d.getUTCDay())
+    })[c] || m);
+  }
+
+  const STRING_METHODS = new Set(["upper", "lower", "strip", "lstrip", "rstrip",
+    "startswith", "endswith", "replace", "split", "rsplit", "join", "find",
+    "rfind", "index", "count", "isdigit", "isalpha", "isalnum", "isspace",
+    "title", "capitalize", "format"]);
+  const SET_METHODS = new Set(["add", "discard", "remove", "union", "intersection",
+    "difference", "issubset", "issuperset", "copy", "pop", "clear"]);
+  const DICT_METHODS = new Set(["get", "keys", "values", "items", "copy",
+    "pop", "update", "setdefault"]);
+  const PYTYPE_METHODS = {
+    PyDate: new Set(["strftime", "year", "month", "day", "weekday",
+      "isoweekday", "replace", "today", "fromisoformat"]),
+    PyDateTime: new Set(["strftime", "date", "year", "month", "day", "hour",
+      "minute", "second", "weekday", "isoweekday", "replace", "now",
+      "combine", "fromisoformat"]),
+    PyTime: new Set(["hour", "minute", "second", "strftime", "fromisoformat"]),
+    PyRelativeDelta: new Set(["years", "months", "days"]),
+    PyTimeDelta: new Set(["days", "seconds", "total_seconds"])
+  };
+  const NAMESPACES = ["time", "datetime", "relativedelta", "timedelta",
+    "context_today", "context_now", "PyDate", "PyDateTime", "PyTime",
+    "PyRelativeDelta", "PyTimeDelta", "SET", "DICT", "STRING"];
+
   function pyTruthy(value) {
     if (value == null) return false;
     if (typeof value === "boolean") return value;
@@ -89,7 +142,90 @@ const sdk = { Decimal };
       }
       return out;
     },
-    round: (v, d) => sdk.Decimal.number(sdk.Decimal.round(v, Number(d || 0)))
+    round: (v, d) => sdk.Decimal.number(sdk.Decimal.round(v, Number(d || 0))),
+    set: (v) => {
+      const items = v == null ? [] : (Array.isArray(v) ? v : (v instanceof Set ? Array.from(v) : [v]));
+      const seen = new Set();
+      const out = [];
+      for (const item of items) {
+        const key = JSON.stringify(item);
+        if (!seen.has(key)) { seen.add(key); out.push(item); }
+      }
+      out.__pyType = "SET";
+      return out;
+    },
+    list: (v) => (v == null ? [] : Array.from(v)),
+    dict: (v) => (v && typeof v === "object" ? Object.assign({}, v) : {}),
+    any: (v) => (Array.isArray(v) ? v.some(pyTruthy) : false),
+    all: (v) => (Array.isArray(v) ? v.every(pyTruthy) : true)
+  };
+
+  const ALLOWED_FNS = Object.freeze([
+    ...Object.keys(BUILTINS), ...NAMESPACES,
+    "time.strftime", "datetime.datetime.now", "datetime.datetime.combine",
+    "datetime.date.today", "PyDate.strftime", "PyDateTime.strftime",
+    ...STRING_METHODS, ...SET_METHODS, ...DICT_METHODS
+  ]);
+
+  function ns(methods) {
+    const out = Object.create(null);
+    out.__ns = true;
+    out.__methods = new Set(Object.keys(methods));
+    for (const key of Object.keys(methods)) out[key] = methods[key];
+    return out;
+  }
+
+  const RELATIVEDELTA_FN = (args, kwargs) => {
+    const src = kwargs && Object.keys(kwargs).length ? kwargs : (args[0] || {});
+    return { __pyType: "PyRelativeDelta",
+      years: Number(src.years || 0), months: Number(src.months || 0),
+      days: Number(src.days || 0) };
+  };
+  const TIMEDELTA_FN = (args, kwargs) => {
+    const src = kwargs && Object.keys(kwargs).length ? kwargs : (args[0] || {});
+    return { __pyType: "PyTimeDelta", days: Number(src.days || 0),
+      seconds: Number(src.seconds || 0) };
+  };
+
+  const NAMESPACE_VALUES = {
+    time: ns({ strftime: strftime }),
+    datetime: ns({
+      date: ns({
+        today: () => wrapDate(new Date(), "PyDate"),
+        fromisoformat: (s) => wrapDate(pyDate(s), "PyDate")
+      }),
+      datetime: ns({
+        now: () => wrapDate(new Date(), "PyDateTime"),
+        combine: (d, t) => {
+          const base = pyDate(d);
+          const timeStr = typeof t === "string" ? t : "";
+          const match = /^(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(timeStr);
+          const out = base ? new Date(base.getTime()) : new Date();
+          if (match) out.setUTCHours(Number(match[1]), Number(match[2]), Number(match[3] || 0), 0);
+          return wrapDate(out, "PyDateTime");
+        },
+        fromisoformat: (s) => wrapDate(pyDate(s), "PyDateTime")
+      }),
+      time: ns({ fromisoformat: (s) => ({ __pyType: "PyTime", value: String(s) }) })
+    }),
+    relativedelta: RELATIVEDELTA_FN,
+    timedelta: TIMEDELTA_FN,
+    PyDate: ns({
+      today: () => wrapDate(new Date(), "PyDate"),
+      fromisoformat: (s) => wrapDate(pyDate(s), "PyDate")
+    }),
+    PyDateTime: ns({
+      now: () => wrapDate(new Date(), "PyDateTime"),
+      combine: (d, t) => NAMESPACE_VALUES.datetime.__methods.has("datetime")
+        ? NAMESPACE_VALUES.datetime.datetime.combine(d, t) : null,
+      fromisoformat: (s) => wrapDate(pyDate(s), "PyDateTime")
+    }),
+    PyTime: ns({ fromisoformat: (s) => ({ __pyType: "PyTime", value: String(s) }) }),
+    PyRelativeDelta: RELATIVEDELTA_FN,
+    PyTimeDelta: TIMEDELTA_FN,
+    SET: BUILTINS.set,
+    DICT: BUILTINS.dict,
+    STRING: BUILTINS.str
   };
 
   function tokenize(input) {
@@ -328,9 +464,169 @@ const sdk = { Decimal };
     }
   }
 
-  function member(object, property) {
-    if (object == null || BLOCKED_MEMBERS.has(property) || property.startsWith("__")) return undefined;
-    return object[property];
+  /** ObjLookup: attribute/item access on dicts, strings, sets and typed objects. */
+  function objLookup(object, key) {
+    if (object == null || BLOCKED_MEMBERS.has(String(key)) || String(key).startsWith("__"))
+      return undefined;
+    if (object.__pyType === "PyDate" || object.__pyType === "PyDateTime") {
+      const d = object.date;
+      switch (key) {
+        case "year": return d.getUTCFullYear();
+        case "month": return d.getUTCMonth() + 1;
+        case "day": return d.getUTCDate();
+        case "hour": return d.getUTCHours();
+        case "minute": return d.getUTCMinutes();
+        case "second": return d.getUTCSeconds();
+        case "weekday": return (d.getUTCDay() + 6) % 7;
+        case "isoweekday": return d.getUTCDay() || 7;
+        default: return undefined;
+      }
+    }
+    if (object.__pyType === "PyRelativeDelta" || object.__pyType === "PyTimeDelta")
+      return object[key];
+    return object[key];
+  }
+
+  function member(object, property) { return objLookup(object, property); }
+
+  function itemLookup(object, index) {
+    if (object == null) return undefined;
+    if (BLOCKED_MEMBERS.has(String(index)) || String(index).startsWith("__")) return undefined;
+    if (Array.isArray(object) || typeof object === "string") {
+      const i = Number(index);
+      if (!Number.isInteger(i)) return object[index];
+      const pos = i < 0 ? object.length + i : i;
+      return pos >= 0 && pos < object.length ? object[pos] : undefined;
+    }
+    return objLookup(object, String(index));
+  }
+
+  function setMethod(target, name, args) {
+    const items = Array.isArray(target) ? target.slice() : [];
+    const other = (v) => (v == null ? [] : (Array.isArray(v) ? v : (v instanceof Set ? Array.from(v) : [v])));
+    const key = (v) => JSON.stringify(v);
+    const unique = (list) => {
+      const seen = new Set(), out = [];
+      for (const v of list) if (!seen.has(key(v))) { seen.add(key(v)); out.push(v); }
+      return out;
+    };
+    if (name === "union") return unique(items.concat(other(args[0])));
+    if (name === "intersection") {
+      const keys = new Set(other(args[0]).map(key));
+      return unique(items.filter((v) => keys.has(key(v))));
+    }
+    if (name === "difference") {
+      const keys = new Set(other(args[0]).map(key));
+      return unique(items.filter((v) => !keys.has(key(v))));
+    }
+    if (name === "issubset") return other(args[0]).every((v) => items.some((u) => key(u) === key(v)));
+    if (name === "issuperset") return other(args[0]).every((v) => items.some((u) => key(u) === key(v)));
+    if (name === "copy") return unique(items);
+    if (name === "add") return unique(items.concat([args[0]]));
+    if (name === "discard" || name === "remove") return items.filter((v) => key(v) !== key(args[0]));
+    if (name === "pop") return items.length ? items[0] : undefined;
+    if (name === "clear") return [];
+    return undefined;
+  }
+
+  function stringMethod(target, name, args) {
+    const s = String(target);
+    const arg = (i) => (args[i] === undefined ? "" : String(args[i]));
+    switch (name) {
+      case "upper": return s.toUpperCase();
+      case "lower": return s.toLowerCase();
+      case "strip": return s.trim();
+      case "lstrip": return s.replace(/^\s+/, "");
+      case "rstrip": return s.replace(/\s+$/, "");
+      case "startswith": return s.startsWith(arg(0));
+      case "endswith": return s.endsWith(arg(0));
+      case "replace": return s.split(arg(0)).join(arg(1));
+      case "split": return args[0] === undefined ? s.trim().split(/\s+/) : s.split(arg(0));
+      case "rsplit": return args[0] === undefined ? s.trim().split(/\s+/)
+        : s.split(arg(0)).reverse().map((part, i) => (i === 0 ? part : part + arg(0))).reverse();
+      case "join": return (Array.isArray(args[0]) ? args[0] : []).map((v) => String(v)).join(s);
+      case "find": return s.indexOf(arg(0));
+      case "rfind": return s.lastIndexOf(arg(0));
+      case "index": {
+        const pos = s.indexOf(arg(0));
+        if (pos < 0) throw new EvaluationError("Invalid Function Call: index");
+        return pos;
+      }
+      case "count": return s.split(arg(0)).length - 1;
+      case "isdigit": return /^\d+$/.test(s);
+      case "isalpha": return /^[A-Za-z]+$/.test(s);
+      case "isalnum": return /^[A-Za-z0-9]+$/.test(s);
+      case "isspace": return /^\s+$/.test(s);
+      case "title": return s.replace(/\b\w/g, (c) => c.toUpperCase());
+      case "capitalize": return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+      case "format": return s.replace(/\{(\w*)\}/g, (m, key) => (
+        key === "" ? arg(0) : String(args[Number(key)] !== undefined ? args[Number(key)] : (args[0] && args[0][key])
+      )));
+      default: throw new EvaluationError("Invalid Function Call: " + name);
+    }
+  }
+
+  function dictMethod(target, name, args) {
+    const copy = Object.assign({}, target);
+    switch (name) {
+      case "get": return Object.prototype.hasOwnProperty.call(copy, String(args[0]))
+        ? copy[String(args[0])] : args[1];
+      case "keys": return Object.keys(copy);
+      case "values": return Object.values(copy);
+      case "items": return Object.keys(copy).map((k) => [k, copy[k]]);
+      case "copy": return copy;
+      case "pop": {
+        const key = String(args[0]);
+        const value = copy[key];
+        delete copy[key];
+        return value;
+      }
+      case "update": return Object.assign(copy, args[0] && typeof args[0] === "object" ? args[0] : {});
+      case "setdefault": {
+        const key = String(args[0]);
+        if (!Object.prototype.hasOwnProperty.call(copy, key)) copy[key] = args[1];
+        return copy[key];
+      }
+      default: throw new EvaluationError("Invalid Function Call: " + name);
+    }
+  }
+
+  function callMethod(target, property, args, kwargs) {
+    const type = target && target.__pyType;
+    if (type && PYTYPE_METHODS[type]) {
+      if (PYTYPE_METHODS[type].has(property)) {
+        if (type === "PyDate" || type === "PyDateTime") {
+          const d = target.date;
+          if (property === "strftime") return strftime(args[0], target);
+          if (property === "date") return wrapDate(new Date(d.getTime()), "PyDate");
+          if (property === "today") return wrapDate(new Date(), "PyDate");
+          if (property === "fromisoformat") return wrapDate(pyDate(args[0]), type);
+        }
+        return undefined;
+      }
+      throw new EvaluationError("Invalid Function Call: " + property);
+    }
+    if (target && target.__ns) {
+      if (!target.__methods.has(property))
+        throw new EvaluationError("Invalid Function Call: " + property);
+      const fn = target[property];
+      if (typeof fn === "function") return fn.apply(target, args.concat(kwargs && Object.keys(kwargs).length ? [kwargs] : []));
+      if (fn && fn.__ns) return fn;
+      return fn;
+    }
+    if (typeof target === "string") {
+      if (!STRING_METHODS.has(property)) throw new EvaluationError("Invalid Function Call: " + property);
+      return stringMethod(target, property, args);
+    }
+    if (type === "SET" || Array.isArray(target) && target.__pyType === "SET") {
+      if (!SET_METHODS.has(property)) throw new EvaluationError("Invalid Function Call: " + property);
+      return setMethod(target, property, args);
+    }
+    if (target && typeof target === "object") {
+      if (!DICT_METHODS.has(property)) throw new EvaluationError("Invalid Function Call: " + property);
+      return dictMethod(target, property, args);
+    }
+    throw new EvaluationError("Invalid Function Call: " + property);
   }
 
   function compareOp(op, left, right) {
@@ -343,9 +639,29 @@ const sdk = { Decimal };
       : op === ">" ? left > right : left >= right;
   }
 
+  function dateDelta(base, delta, sign) {
+    const d = pyDate(base);
+    if (!d || !delta || !delta.__pyType) return null;
+    const mult = sign < 0 ? -1 : 1;
+    const out = new Date(d.getTime());
+    if (delta.__pyType === "PyRelativeDelta") {
+      out.setUTCFullYear(out.getUTCFullYear() + mult * Number(delta.years || 0));
+      out.setUTCMonth(out.getUTCMonth() + mult * Number(delta.months || 0));
+      out.setUTCDate(out.getUTCDate() + mult * Number(delta.days || 0));
+    } else if (delta.__pyType === "PyTimeDelta") {
+      out.setUTCDate(out.getUTCDate() + mult * Number(delta.days || 0));
+      out.setUTCSeconds(out.getUTCSeconds() + mult * Number(delta.seconds || 0));
+    } else return null;
+    return wrapDate(out, base.__pyType || "PyDate");
+  }
+
   function arithmetic(op, left, right) {
     const a = isFormattedRef(left) ? left.raw_value : left;
     const b = isFormattedRef(right) ? right.raw_value : right;
+    if (op === "+" || op === "-") {
+      const shifted = dateDelta(a, b, op === "+" ? 1 : -1);
+      if (shifted) return shifted;
+    }
     if (typeof a !== "string" && typeof b !== "string"
         && !Array.isArray(a) && !Array.isArray(b)) {
       const opName = { "+": "add", "-": "subtract", "*": "multiply", "/": "divide" }[op];
@@ -379,49 +695,77 @@ const sdk = { Decimal };
     }
   }
 
-  function evaluate(node, env, depth) {
+  function evalNode(node, env, depth, options) {
     if (!node || typeof node !== "object") return undefined;
     const d = depth || 0;
     if (d > MAX_DEPTH) throw new Error("Expression depth limit exceeded");
+    const ev = (n) => evalNode(n, env, d + 1, options);
+    const allowEnvFunctions = Boolean(options && options.allowEnvFunctions);
     switch (node.type) {
       case "literal": return node.value;
       case "identifier": {
-        if (BLOCKED_PROPERTIES.has(node.name) || node.name.startsWith("__")) return undefined;
+        if (BLOCKED_PROPERTIES.has(node.name) || node.name.startsWith("__"))
+          throw new EvaluationError("Invalid Function Call: " + node.name);
         if (!(node.name in Object.prototype) && node.name in env) return env[node.name];
+        if (Object.prototype.hasOwnProperty.call(NAMESPACE_VALUES, node.name))
+          return NAMESPACE_VALUES[node.name];
         if (Object.prototype.hasOwnProperty.call(BUILTINS, node.name)) return BUILTINS[node.name];
         return undefined;
       }
-      case "member": return member(evaluate(node.object, env, d + 1), node.property);
+      case "member": return member(ev(node.object), node.property);
       case "index": {
-        const obj = evaluate(node.object, env, d + 1), idx = evaluate(node.index, env, d + 1);
-        return obj == null ? undefined : obj[idx];
+        const obj = ev(node.object), idx = ev(node.index);
+        return itemLookup(obj, idx);
       }
       case "call": {
-        const args = node.args.map((a) => evaluate(a, env, d + 1));
+        const args = node.args.map(ev);
+        const kwargs = {};
+        for (const key of Object.keys(node.kwargs)) kwargs[key] = ev(node.kwargs[key]);
+        const hasKw = Object.keys(kwargs).length > 0;
         if (node.callee.type === "member") {
-          const target = evaluate(node.callee.object, env, d + 1);
-          const fn = member(target, node.callee.property);
-          if (typeof fn === "function") return fn.apply(target, args);
-          return undefined;
+          const target = ev(node.callee.object);
+          const prop = node.callee.property;
+          if (allowEnvFunctions && !BLOCKED_MEMBERS.has(prop) && !prop.startsWith("__")
+              && target != null && typeof target[prop] === "function")
+            return target[prop].apply(target, args);
+          if (allowEnvFunctions) return undefined;
+          return callMethod(target, prop, args, kwargs);
         }
-        const fn = evaluate(node.callee, env, d + 1);
-        return typeof fn === "function" ? fn.apply(null, args) : undefined;
+        if (node.callee.type !== "identifier")
+          throw new EvaluationError("Invalid Function Call: expression");
+        const name = node.callee.name;
+        const allowed = allowEnvFunctions
+          ? !BLOCKED_PROPERTIES.has(name) && !name.startsWith("__")
+          : ALLOWED_FNS.includes(name);
+        if (!allowed) throw new EvaluationError("Invalid Function Call: " + name);
+        if (name === "context_today" || name === "context_now") {
+          const raw = env[name];
+          return wrapDate(pyDate(raw) || new Date(), name === "context_today" ? "PyDate" : "PyDateTime");
+        }
+        const fn = name === "relativedelta" || name === "timedelta"
+          ? NAMESPACE_VALUES[name] : (env[name] || BUILTINS[name]);
+        if (typeof fn !== "function") {
+          if (allowEnvFunctions) return undefined;
+          throw new EvaluationError("Invalid Function Call: " + name);
+        }
+        return fn.apply(null, (name === "relativedelta" || name === "timedelta") && hasKw
+          ? [args, kwargs] : args);
       }
       case "unary": {
-        const value = evaluate(node.operand, env, d + 1);
+        const value = ev(node.operand);
         if (node.operator === "not") return !pyTruthy(value);
         if (node.operator === "-") return sdk.Decimal.number(
           sdk.Decimal.subtract(0, value == null ? 0 : value));
         return Number(value) || 0;
       }
       case "logical": {
-        const left = evaluate(node.left, env, d + 1);
+        const left = ev(node.left);
         return node.operator === "and"
-          ? (pyTruthy(left) ? evaluate(node.right, env, d + 1) : left)
-          : (pyTruthy(left) ? left : evaluate(node.right, env, d + 1));
+          ? (pyTruthy(left) ? ev(node.right) : left)
+          : (pyTruthy(left) ? left : ev(node.right));
       }
       case "binary": {
-        const left = evaluate(node.left, env, d + 1), right = evaluate(node.right, env, d + 1);
+        const left = ev(node.left), right = ev(node.right);
         switch (node.operator) {
           case "==": return pyEquals(left, right);
           case "!=": return !pyEquals(left, right);
@@ -433,9 +777,9 @@ const sdk = { Decimal };
         }
       }
       case "compare": {
-        let left = evaluate(node.left, env, d + 1);
+        let left = ev(node.left);
         for (let i = 0; i < node.operators.length; i++) {
-          const right = evaluate(node.comparators[i], env, d + 1), op = node.operators[i];
+          const right = ev(node.comparators[i]), op = node.operators[i];
           let ok = false;
           if (op === "==") ok = pyEquals(left, right);
           else if (op === "!=") ok = !pyEquals(left, right);
@@ -455,30 +799,35 @@ const sdk = { Decimal };
         return true;
       }
       case "conditional":
-        return pyTruthy(evaluate(node.condition, env, d + 1))
-          ? evaluate(node.ifTrue, env, d + 1) : evaluate(node.ifFalse, env, d + 1);
+        return pyTruthy(ev(node.condition)) ? ev(node.ifTrue) : ev(node.ifFalse);
       case "dictionary": {
         const out = {};
         for (const key of Object.keys(node.properties))
-          Object.defineProperty(out, key, { value: evaluate(node.properties[key], env, d + 1), enumerable: true, writable: true });
+          Object.defineProperty(out, key, { value: ev(node.properties[key]), enumerable: true, writable: true });
         return out;
       }
-      case "array": return node.elements.map((e) => evaluate(e, env, d + 1));
+      case "array": return node.elements.map(ev);
       default: return undefined;
     }
   }
+
+  function evaluate(ast, env, options) { return evalNode(ast, env, 0, options); }
 
   const Expression = {
     parse(text) { return new Parser(tokenize(String(text == null ? "" : text))).parse(); },
     evaluate: evaluate,
     isTruthy: pyTruthy,
     equals: pyEquals,
-    tokenize: tokenize
+    tokenize: tokenize,
+    ALLOWED_FNS: ALLOWED_FNS,
+    ObjLookup: objLookup,
+    EvaluationError: EvaluationError
   };
 
   sdk.Expression = Expression;
+  sdk.EvaluationError = EvaluationError;
   sdk.pyTruthy = pyTruthy;
   sdk.pyEquals = pyEquals;
 
-export { Expression, pyTruthy, pyEquals };
+export { Expression, EvaluationError, pyTruthy, pyEquals };
 Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);

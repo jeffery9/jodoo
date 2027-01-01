@@ -54,3 +54,30 @@ test("Float and monetary display formatters use exact HALF_UP quantization", asy
     await h.finishTimers();
   }
 });
+
+test("JWC-ARCH-004 expression grammar restricts calls to allowedFns and supports ObjLookup", () => {
+  const sdk = loadSdk();
+  const E = sdk.Expression;
+  const evaluate = (src, env) => E.evaluate(E.parse(src), env || {});
+  for (const name of ["time.strftime", "context_today", "datetime.datetime.now",
+      "datetime.datetime.combine", "datetime.date.today", "relativedelta",
+      "PyDate", "PyDateTime", "PyTime", "PyRelativeDelta", "PyTimeDelta",
+      "SET", "DICT", "STRING"])
+    assert.ok(E.ALLOWED_FNS.includes(name), "allowedFns must include " + name);
+
+  assert.equal(evaluate('time.strftime("%Y-%m-%d", context_today())',
+    { context_today: "2026-03-10" }), "2026-03-10");
+  assert.equal(evaluate('"hello".upper()'), "HELLO");
+  assert.equal(evaluate('{"a": 1}.get("a")'), 1);
+  assert.equal(evaluate("set([1, 2]).union(set([2, 3]))").length, 3);
+  assert.equal(evaluate("record['partner_id']['name']",
+    { record: { partner_id: { name: "Acme" } } }), "Acme");
+  assert.equal(evaluate("context.uid + 1", { context: { uid: 6 } }), 7);
+  assert.equal(evaluate("(context_today() + relativedelta(days=1)).strftime('%Y-%m-%d')",
+    { context_today: "2026-03-10" }), "2026-03-11");
+  assert.throws(() => evaluate('eval("1+1")'), /Invalid Function Call/);
+  assert.throws(() => evaluate("context.fetch('x')", { context: { fetch: () => 1 } }),
+    /Invalid Function Call/);
+  assert.throws(() => evaluate("record.constructor()", { record: {} }),
+    /Invalid Function Call/);
+});

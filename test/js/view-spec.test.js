@@ -575,3 +575,51 @@ test("§10.4.5 View registers state recorders on mount, removes them on unmount 
   dialogView.unmount();
   assert.equal(vsm.callbacks("__beforeLeave__", { dialog: true }).length, 0);
 });
+
+test("JWC-VIEW-007 embedded x2many subviews parse per-subview limit, viewMode, relatedFields and useSubView", () => {
+  const sdk = loadSdk();
+  const xml = '<form><field name="order_line" mode="tree,form">'
+    + '<tree limit="25"><field name="product_id"/><field name="price_unit"/></tree>'
+    + '<form><field name="name"/></form>'
+    + '</field><field name="partner_id"><kanban><field name="display_name"/></kanban>'
+    + '</field><field name="tag_ids" mode="list"><tree><field name="name"/></tree></field>'
+    + '</form>';
+  const ir = sdk.ArchCompiler.compile(xml, null);
+  const fields = {
+    product_id: { name: "product_id", type: "many2one" },
+    price_unit: { name: "price_unit", type: "float" },
+    name: { name: "name", type: "char" },
+    display_name: { name: "display_name", type: "char" }
+  };
+  const desktop = sdk.ArchCompiler.embeddedSubviews(ir, "form",
+    { isSmall: () => false, fields: fields,
+      relatedFields: { product_id: { name: "product_id", type: "many2one" } } });
+  assert.equal(desktop.order_line.viewMode, "list");
+  assert.equal(desktop.order_line.useSubView, true);
+  assert.equal(desktop.order_line.views.list.limit, 25);
+  assert.equal(desktop.order_line.views.form.limit, 40);
+  assert.equal(JSON.stringify(desktop.order_line.views.list.fields),
+    JSON.stringify(["product_id", "price_unit"]));
+  assert.equal(Object.keys(desktop.order_line.relatedFields).length, 1,
+    "relatedFields is the relation's field map");
+  assert.notEqual(desktop.order_line.views.list.archInfo, ir.children[0].children[0],
+    "child arch must be cloned before parsing");
+  assert.equal(desktop.partner_id.viewMode, "kanban");
+  assert.equal(desktop.tag_ids.viewMode, "list");
+
+  const small = sdk.ArchCompiler.embeddedSubviews(ir, "form",
+    { isSmall: () => true, fields: fields });
+  assert.equal(small.order_line.viewMode, "kanban");
+  assert.equal(small.partner_id.viewMode, "kanban");
+
+  const noSub = sdk.ArchCompiler.embeddedSubviews(ir, "form",
+    { isSmall: () => false, fields: fields, useSubView: false });
+  assert.equal(noSub.order_line.viewMode, "default");
+  assert.equal(noSub.order_line.useSubView, false);
+  assert.equal(JSON.stringify(noSub.order_line.views.default.fieldNodes),
+    JSON.stringify(["product_id", "price_unit", "name"]));
+  assert.equal(noSub.order_line.views.default.fields, noSub.order_line.relatedFields);
+  assert.equal(Object.keys(noSub.order_line.views).length, 1);
+  const layout = sdk.ArchCompiler.layout(ir, "form", { isSmall: () => false, fields: fields });
+  assert.equal(layout.fields[0].fieldInfo.views.list.limit, 25);
+});

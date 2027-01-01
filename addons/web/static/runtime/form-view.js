@@ -40,7 +40,8 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         : Promise.resolve(this.defaultValues(fields));
       before.then((row) => {
         this.record = new sdk.RecordProxy(this.model, row, this.client, this.fields);
-        this.layout = sdk.ArchCompiler.layout(this.props.irByType.form, "form");
+        this.layout = sdk.ArchCompiler.layout(this.props.irByType.form, "form",
+          this._subviewOptions());
         this.binder = new runtime.FieldBinder(this.record, this.binderFields(), {
           onChange: () => this.refreshModifiers()
         });
@@ -346,17 +347,35 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
           name: spec.name, meta: meta, record: this.record,
           readonly: readonly, required: required,
           placeholder: spec.placeholder || null, options: options, label: label,
-          names: this.names
+          names: this.names, fieldInfo: spec.fieldInfo || null
         });
       }
       return { component: Boolean(Widget), invisible: invisible, readonly: readonly,
-        required: required, label: label, meta: meta, options: options };
+        required: required, label: label, meta: meta, options: options,
+        fieldInfo: spec.fieldInfo || null };
+    }
+
+    _subviewOptions() {
+      return { isSmall: () => runtime.isSmall(), fields: this.fields,
+        relatedFields: this.props.relatedFields || {} };
+    }
+
+    /** JWC-VIEW-007: embedded subview specs for relation fields in this form arch. */
+    embeddedSubviews() {
+      return sdk.ArchCompiler.embeddedSubviews(this.props.irByType.form, "form",
+        this._subviewOptions());
     }
 
     fallbackFieldHtml(spec) {
       const state = this.prepareField(spec);
+      const sub = state.fieldInfo;
+      const subview = sub && sub.useSubView
+        ? ' data-subview="' + escapeHtml(spec.name) + '" data-view-mode="'
+          + escapeHtml(sub.viewMode) + '" data-limit="'
+          + escapeHtml(String(sub.views[sub.viewMode] ? sub.views[sub.viewMode].limit : 40)) + '"'
+        : "";
       return runtime.markSafe('<div class="field' + (state.invisible ? " is-hidden" : "") + '" data-field-wrap="'
-        + escapeHtml(spec.name) + '"><label class="o_form_label">'
+        + escapeHtml(spec.name) + '"' + subview + '><label class="o_form_label">'
         + escapeHtml(state.label) + (state.required ? " *" : "") + "</label>"
         + runtime.widgets.html(spec.name, state.meta, this.record.get(spec.name), state.readonly,
           state.required, state.options)

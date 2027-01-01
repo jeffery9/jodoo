@@ -460,3 +460,103 @@ test("§10.4.5 view_state_mechanism_contract registry, lifecycle, dirty guards, 
   assert.equal(storage.getItem("current_action"), null);
   assert.equal(storage.getItem("current_state"), null);
 });
+
+test("JWC-ACTION-009 target drives dialog, fullscreen, main and newWindow presentation", async () => {
+  const { sdk, manager, calls } = makeManager();
+  const opened = [];
+  manager.bus.on("ACTION_MANAGER:UPDATE", (p) => opened.push(p));
+  let uiUpdated = 0;
+  manager.bus.on("ACTION_MANAGER:UI-UPDATED", () => uiUpdated++);
+
+  const dialog = sdk.prepareTarget({ type: "ir.actions.act_window", target: "new",
+    context: { dialog_size: "large", header: "Create", footer: true } }, {});
+  assert.equal(dialog.display.mode, "inDialog");
+  assert.equal(dialog.dialogSize, "lg");
+  assert.equal(dialog.noBreadcrumbs, true);
+  assert.equal(dialog.pushRouter, false);
+  assert.equal(dialog.readonly, false);
+  assert.equal(dialog.header, "Create");
+  assert.equal(dialog.footer, true);
+
+  assert.equal(sdk.prepareTarget({ target: "fullscreen" }, {}).fullscreen, true);
+  assert.equal(sdk.prepareTarget({ target: "main" }, {}).clearBreadcrumbs, true);
+  assert.equal(sdk.prepareTarget({ target: "current" }, {}).pushRouter, true);
+
+  const storage = new Map();
+  let winParams = null;
+  manager.setEnv({ newWindow: (url, params) => { winParams = { url, params }; },
+    storage: { getItem: (k) => storage.get(k) || null, setItem: (k, v) => storage.set(k, v) } });
+  const win = sdk.prepareTarget({ target: "newWindow", name: "Popup" }, { env: manager.env });
+  assert.equal(win.newWindow, true);
+  assert.equal(win.pushRouter, false);
+  let ready = 0;
+  await manager.doAction({ type: "ir.actions.act_window", name: "Main", target: "main" },
+    { onActionReady: () => ready++ });
+  assert.equal(ready, 1);
+  assert.ok(opened.length >= 1 && uiUpdated >= 1);
+  assert.equal(calls.length, 1);
+});
+
+test("JWC-ACTION-009 initial view precedence honours deep link, res_id, mobile_view_mode and modes", () => {
+  const { sdk } = makeManager();
+  const action = { view_mode: "list,kanban,form", views: [[false, "list"], [false, "kanban"], [false, "form"]] };
+  assert.equal(sdk.selectInitialView(action, { hash: { view: "kanban" } }), "kanban");
+  assert.equal(sdk.selectInitialView(action, { resId: 12 }), "form");
+  assert.equal(sdk.selectInitialView(action, { viewport: 500, availableViews: ["kanban", "list"] }), "kanban");
+  assert.equal(sdk.selectInitialView(action, { viewport: 500, availableViews: ["list"] }), "list");
+  assert.equal(sdk.selectInitialView(action, { viewport: 1280 }), "list");
+  assert.equal(sdk.selectInitialView({ view_mode: "kanban,form", mobile_view_mode: "form" },
+    { viewport: 500, availableViews: ["form", "kanban"] }), "form");
+});
+
+test("JWC-ACTION-009 stack transitions, MissingActionError fallback, error recovery and effects", async () => {
+  const { sdk, manager, calls } = makeManager();
+  const events = [];
+  sdk.rpcBus.on("WEBCLIENT:LOAD_DEFAULT_APP", () => events.push("default-app"));
+  manager.bus.on("action:error", () => events.push("error"));
+  await manager.doAction({ type: "ir.actions.act_window", name: "A" });
+  await manager.doAction({ type: "ir.actions.act_window", name: "B" });
+  await manager.doAction({ type: "ir.actions.act_window", name: "C" }, { clearBreadcrumbs: true });
+  assert.deepEqual(manager.breadcrumbs, ["C"]);
+  await manager.doAction({ type: "ir.actions.act_window", name: "D" }, { replaceCurrentAction: true });
+  assert.deepEqual(manager.breadcrumbs, ["D"]);
+  await manager.doAction({ type: "ir.actions.act_window", name: "E" });
+  await manager.doAction({ type: "ir.actions.act_window", name: "F" }, { replacePreviousAction: true });
+  assert.deepEqual(manager.breadcrumbs, ["F", "E"]);
+  await manager.doAction({ type: "ir.actions.act_window", name: "G" }, { stackIndex: 0 });
+  assert.equal(manager.stack[0].name, "G");
+  assert.ok(manager.stack.length > 0);
+
+  const before = manager.stack.slice();
+  const missing = new sdk.MissingActionError("unknown action type: ir.actions.missing");
+  assert.ok(missing instanceof Error);
+  await assert.rejects(() => manager.doAction({ type: "ir.actions.missing" }), sdk.MissingActionError);
+  await manager.recoverAction(missing, {});
+  assert.ok(events.includes("default-app") || manager.stack.length < before.length);
+
+  manager.registerActionHandler("custom.fail", () => { throw new Error("boom"); });
+  await assert.rejects(() => manager.doAction({ type: "custom.fail" }), /boom/);
+  await manager.recoverAction(new Error("boom"), {});
+  assert.ok(events.includes("error"));
+  await manager.runEffect({ effect: { type: "ir.actions.act_window", name: "Effect" } }, {});
+  assert.ok(manager.stack.some((a) => a.name === "Effect"));
+});
+
+test("JWC-ACTION-009 report types, embedded action selection and _getViewInfo flags", () => {
+  const { sdk, manager } = makeManager();
+  assert.equal(manager.reportRequest({ report_type: "qweb-html", id: 1 }).format, "html");
+  assert.equal(manager.reportRequest({ report_type: "qweb-pdf", id: 1 }).format, "pdf");
+  assert.equal(manager.reportRequest({ report_type: "qweb-pdf-weasyprint", id: 1 }).format, "pdf");
+  assert.equal(manager.reportRequest({ report_type: "qweb-pdf-weasyprint", id: 1 }).engine, "weasyprint");
+  assert.equal(manager.reportRequest({ report_type: "qweb-text", id: 1 }).format, "text");
+  assert.deepEqual(sdk.selectEmbeddedAction(
+    { embedded_action_ids: [11, 12] },
+    { settings: { embedded_actions_config_ids: [12] } }), 12);
+  assert.deepEqual(sdk.selectEmbeddedAction({ embedded_action_ids: [11] }, {}), 11);
+  assert.deepEqual(JSON.parse(JSON.stringify(sdk.getViewInfoFlags({ help: "<p>Help</p>", name: "List",
+    target: "new", context: { search_disable_custom_filters: true, sample: true } },
+    { limit: 80, count: 3 }))), {
+      noContentHelp: "<p>Help</p>", useSampleModel: true, limit: 80, count: 3,
+      disableFavorites: true, hideViewSwitcher: true
+    });
+});

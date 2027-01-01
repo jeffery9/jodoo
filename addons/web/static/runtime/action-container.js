@@ -215,9 +215,13 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         const firstRequested = requested.find((mode) => keys.includes(mode));
         const mobilePreferred = opt.mobileViewMode && keys.includes(opt.mobileViewMode)
           ? opt.mobileViewMode : null;
-        const viewType = opt.hash && opt.hash.view && keys.includes(opt.hash.view)
-          ? opt.hash.view
-          : (opt.resId ? "form" : (mobilePreferred || firstRequested || keys[0]));
+        const viewType = sdk.selectInitialView(
+          { view_mode: requested.join(","), views: requested.map((m) => [false, m]) },
+          { hash: opt.hash, resId: opt.resId, mobileViewMode: mobilePreferred,
+            viewport: opt.viewport != null ? opt.viewport
+              : (opt.mobileViewMode ? "SM" : "XL"),
+            availableViews: keys }) || (opt.hash && opt.hash.view && keys.includes(opt.hash.view)
+              ? opt.hash.view : (opt.resId ? "form" : (mobilePreferred || firstRequested || keys[0])));
         store.set("model", model);
         store.set("domain", domain || []);
         store.set("viewType", viewType);

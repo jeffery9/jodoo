@@ -125,6 +125,113 @@ const sdk = { EventBus, registry, Domain };
     return forwardActionContext(parsed, options);
   }
 
+  /** JWC-ACTION-009: raised when an action cannot be resolved; callers recover via recoverAction. */
+  class MissingActionError extends Error {
+    constructor(message, action) {
+      super(message);
+      this.name = "MissingActionError";
+      this.action = action || null;
+    }
+  }
+
+  const DIALOG_SIZES = Object.freeze({
+    extra_large: "xl", xl: "xl", large: "lg", lg: "lg",
+    medium: "md", md: "md", small: "sm", sm: "sm"
+  });
+
+  function isSmallViewport(viewport) {
+    const w = viewport && typeof viewport === "object"
+      ? (viewport.size !== undefined ? viewport.size : viewport.width) : viewport;
+    if (w === "XS" || w === "SM") return true;
+    if (w === "MD" || w === "LG" || w === "XL" || w === "XXL") return false;
+    const n = Number(w);
+    return Number.isFinite(n) && n > 0 && n < 768;
+  }
+
+  /** JWC-ACTION-009 / JWC-LAYOUT-004: mobile_view_mode override (default kanban). */
+  function mobileViewMode(action, viewport) {
+    if (!isSmallViewport(viewport)) return null;
+    const mobile = action && typeof action === "object" ? action.mobile_view_mode : null;
+    return typeof mobile === "string" && mobile ? mobile : "kanban";
+  }
+
+  /** JWC-ACTION-009: target enum to presentation flags and dialog parameters. */
+  function prepareTarget(action, options) {
+    const act = action || {};
+    const opt = options || {};
+    const ctx = Object.assign({}, act.context, opt.context);
+    const target = act.target || "current";
+    const rawSize = ctx.dialog_size || opt.dialog_size;
+    const sizeKey = typeof rawSize === "string" ? rawSize.toLowerCase() : "";
+    const mode = target === "new" ? "inDialog" : "content";
+    return {
+      target: target,
+      display: { mode: mode, header: ctx.header, footer: ctx.footer },
+      dialogSize: DIALOG_SIZES[sizeKey] || "md",
+      noBreadcrumbs: target === "new" || target === "main" || act._noBreadcrumbs === true
+        || ctx.no_breadcrumbs === true,
+      clearBreadcrumbs: target === "main",
+      pushRouter: target !== "new" && target !== "newWindow",
+      fullscreen: target === "fullscreen",
+      newWindow: target === "newWindow",
+      readonly: target === "new" ? false : act.readonly,
+      header: ctx.header,
+      footer: ctx.footer
+    };
+  }
+
+  /** JWC-ACTION-009: initial view precedence (deep link, res_id, mobile, view_mode). */
+  function selectInitialView(action, options) {
+    const act = action || {};
+    const opt = options || {};
+    const views = Array.isArray(act.views) ? act.views : [];
+    const modes = typeof act.view_mode === "string"
+      ? act.view_mode.split(",").map((s) => s.trim()).filter(Boolean)
+      : views.map((v) => (Array.isArray(v) ? v[1] : v && v.type)).filter(Boolean);
+    const available = Array.isArray(opt.availableViews) ? opt.availableViews : null;
+    const exists = (type) => !available || available.includes(type);
+    const deep = opt.hash && opt.hash.view;
+    if (typeof deep === "string" && deep && exists(deep) && modes.includes(deep)) return deep;
+    if (opt.viewType && exists(opt.viewType) && modes.includes(opt.viewType)) return opt.viewType;
+    if (opt.resId != null || act.res_id != null) {
+      if (exists("form") && modes.includes("form")) return "form";
+    }
+    const mobile = mobileViewMode(act, opt.viewport != null ? opt.viewport : opt.isSmall)
+      || opt.mobileViewMode;
+    if (mobile && exists(mobile) && modes.includes(mobile)) return mobile;
+    for (const mode of modes) if (exists(mode)) return mode;
+    return modes[0] || null;
+  }
+
+  /** JWC-ACTION-009: embedded action selection from user config. */
+  function selectEmbeddedAction(action, options) {
+    const ids = action && Array.isArray(action.embedded_action_ids)
+      ? action.embedded_action_ids : [];
+    if (!ids.length) return null;
+    const configured = options && options.settings
+      && Array.isArray(options.settings.embedded_actions_config_ids)
+      ? options.settings.embedded_actions_config_ids : [];
+    for (const id of configured) if (ids.includes(id)) return id;
+    return ids[0];
+  }
+
+  /** JWC-ACTION-009: _getViewInfo capability flags. */
+  function getViewInfoFlags(action, options) {
+    const act = action || {};
+    const opt = options || {};
+    const ctx = Object.assign({}, act.context, opt.context);
+    const help = act.help && typeof act.help === "object" && typeof act.help.toString === "function"
+      ? act.help.toString() : act.help;
+    return {
+      noContentHelp: help || null,
+      useSampleModel: Boolean(ctx.sample || act.sample),
+      limit: opt.limit != null ? opt.limit : (act.limit != null ? act.limit : null),
+      count: opt.count != null ? opt.count : (act.count != null ? act.count : null),
+      disableFavorites: Boolean(ctx.search_disable_custom_filters),
+      hideViewSwitcher: act.target === "new"
+    };
+  }
+
   /**
    * OWS Action System: last-request-wins dispatch, six built-in executors,
    * uncommitted-changes guard, actions/action_handlers registry identity.
@@ -188,12 +295,17 @@ const sdk = { EventBus, registry, Domain };
         || (opt.active_id != null ? [opt.active_id]
           : ctx.active_id != null ? [ctx.active_id] : []);
       const ids = Array.isArray(rawIds) ? rawIds : [rawIds];
-      return {
-        report_name: action.id != null ? null : (action.report_name || null),
-        report_type: action.report_type || null,
-        format: opt.format || (action.report_type === "qweb-html" ? "html"
-          : action.report_type === "qweb-text" ? "text"
-          : action.report_type === "qweb-pdf" ? "pdf" : null),
+    const pdfEngine = typeof action.report_type === "string"
+      && action.report_type.startsWith("qweb-pdf-")
+      ? action.report_type.slice("qweb-pdf-".length) : null;
+    return {
+      report_name: action.id != null ? null : (action.report_name || null),
+      report_type: action.report_type || null,
+      format: opt.format || (action.report_type === "qweb-html" ? "html"
+        : action.report_type === "qweb-text" ? "text"
+        : typeof action.report_type === "string" && action.report_type.startsWith("qweb-pdf")
+          ? "pdf" : null),
+      engine: pdfEngine,
         action_id: action.id != null ? action.id : null,
         xmlid: action.xmlid || null,
         active_ids: ids,
@@ -308,30 +420,105 @@ const sdk = { EventBus, registry, Domain };
       const opt = options || {};
       const requestId = ++this._seq;
       this.lastRequestId = requestId;
-      if (!action || typeof action !== "object" || typeof action.type !== "string" || !action.type)
-        throw new Error("unknown action type: " + (action && action.type));
-      const executor = this.executors[action.type];
-      if (executor) return executor(action, opt, requestId);
-      const handler = this.actionHandlersRegistry.get(action.type, null) || this.handlers.get(action.type);
-      if (typeof handler !== "function")
-        throw new Error("unknown action type: " + action.type);
-      const result = handler.length >= 2
-        ? await handler(action, this)
-        : await handler({ env: this.env, action: action, options: opt });
-      if (requestId !== this.lastRequestId) return undefined;
-      if (result && typeof result === "object" && typeof result.type === "string")
-        return this.doAction(result, opt);
-      return result;
+      try {
+        if (!action || typeof action !== "object" || typeof action.type !== "string" || !action.type)
+          throw new MissingActionError("unknown action type: " + (action && action.type), action);
+        const executor = this.executors[action.type];
+        let result;
+        if (executor) {
+          result = await executor(action, opt, requestId);
+        } else {
+          const handler = this.actionHandlersRegistry.get(action.type, null)
+            || this.handlers.get(action.type);
+          if (typeof handler !== "function")
+            throw new MissingActionError("unknown action type: " + action.type, action);
+          result = handler.length >= 2
+            ? await handler(action, this)
+            : await handler({ env: this.env, action: action, options: opt });
+          if (requestId !== this.lastRequestId) return undefined;
+          if (result && typeof result === "object" && typeof result.type === "string")
+            return this.doAction(result, opt);
+        }
+        if (requestId !== this.lastRequestId) return undefined;
+        if (typeof opt.onActionReady === "function") opt.onActionReady(action, result);
+        if (!opt.isEffect) await this.runEffect(action, opt);
+        return result;
+      } catch (error) {
+        this.bus.emit("action:error", { action: action, error: error, stack: this.stack.slice() });
+        throw error;
+      }
+    }
+
+    /** JWC-ACTION-009: run params.effect or action.effect after a successful dispatch. */
+    async runEffect(action, options) {
+      const act = action || {};
+      const params = act.params && typeof act.params === "object" ? act.params : {};
+      const effect = params.effect || act.effect;
+      if (!effect) return null;
+      const effects = Array.isArray(effect) ? effect : [effect];
+      const results = [];
+      for (const item of effects) {
+        if (!item) continue;
+        if (typeof item === "object" && typeof item.type === "string")
+          results.push(await this.doAction(item, Object.assign({}, options, { isEffect: true })));
+        else this.bus.emit("action:effect", { effect: item, action: act });
+      }
+      return results.length === 1 ? results[0] : results;
+    }
+
+    /** JWC-ACTION-009: restore previous controller or request the default app on missing actions. */
+    async recoverAction(error, options) {
+      const opt = options || {};
+      this.bus.emit("action:error", { error: error, stack: this.stack.slice() });
+      if (error instanceof MissingActionError) {
+        if (this.stack.length) {
+          const removed = this.close();
+          this.bus.emit("ACTION_MANAGER:UI-UPDATED", { stack: this.stack.slice() });
+          return removed;
+        }
+        this.bus.emit("WEBCLIENT:LOAD_DEFAULT_APP", { reason: error.message, options: opt });
+        return null;
+      }
+      if (this.stack.length) {
+        const failed = this.stack.pop();
+        this.bus.emit("action:closed", failed);
+        this.bus.emit("ACTION_MANAGER:UI-UPDATED", { stack: this.stack.slice() });
+        if (this.dispatcher) this.dispatcher(this.currentAction, this.stack.length - 1, { kind: "restore" });
+        return failed;
+      }
+      return null;
+    }
+
+    /** JWC-ACTION-009: explicit stack index, clearBreadcrumbs, replaceCurrent/PreviousAction. */
+    applyStackTransition(action, options) {
+      const opt = options || {};
+      const act = action || {};
+      if (opt.replacePreviousAction && this.stack.length > 1) {
+        this.stack[this.stack.length - 2] = act;
+        return { skipPush: true, stack: this.stack };
+      }
+      if (opt.stackIndex != null && Number.isInteger(opt.stackIndex)) {
+        const index = Math.max(0, Math.min(opt.stackIndex, this.stack.length));
+        this.stack = this.stack.slice(0, index);
+      } else if (opt.clearBreadcrumbs || act._noBreadcrumbs || opt.noBreadcrumbs) {
+        this.stack = [];
+      } else if (opt.replaceCurrentAction && this.stack.length) {
+        this.stack.pop();
+      }
+      return { skipPush: false, stack: this.stack };
     }
 
     /** Adopts an action only if it is still the most recent request. */
     open(action, options, requestId, context) {
       if (requestId !== this.lastRequestId) return undefined;
-      const index = this.stack.length;
-      this.stack.push(action);
+      const opt = options || {};
+      const transition = this.applyStackTransition(action, opt);
+      const index = transition.skipPush ? this.stack.length - 2 : this.stack.length;
+      if (!transition.skipPush) this.stack.push(action);
       this.bus.emit("ACTION_MANAGER:UPDATE", { action: action, stack: this.stack.slice() });
       this.bus.emit("action:opened", { action: action, index: index });
       if (this.dispatcher) this.dispatcher(action, index, context || {});
+      this.bus.emit("ACTION_MANAGER:UI-UPDATED", { action: action, stack: this.stack.slice() });
       return action;
     }
 
@@ -353,7 +540,32 @@ const sdk = { EventBus, registry, Domain };
       const next = action.context
         ? Object.assign({}, action, { context: normalizeActionContext(action.context, options) })
         : action;
-      return this.open(next, options, requestId, { kind: "act_window" });
+      const presentation = prepareTarget(next, options);
+      const withDialog = presentation.target === "new"
+        ? Object.assign({}, next, {
+            display: Object.assign({}, next.display, presentation.display),
+            dialog_size: presentation.dialogSize,
+            noBreadcrumbs: true
+          })
+        : next;
+      if (presentation.newWindow && this.env && typeof this.env.newWindow === "function") {
+        const storage = this.env.storage || null;
+        const saved = {};
+        if (storage) for (const key of SESSION_STATE_KEYS) saved[key] = storage.getItem(key);
+        try {
+          this.env.newWindow(presentation.url || "", Object.assign({}, withDialog, {
+            current_action: storage ? storage.getItem("current_action") : null,
+            current_state: storage ? storage.getItem("current_state") : null
+          }));
+        } finally {
+          if (storage) for (const key of SESSION_STATE_KEYS)
+            if (saved[key] != null) storage.setItem(key, saved[key]);
+        }
+        return withDialog;
+      }
+      return this.open(withDialog, options, requestId, {
+        kind: "act_window", presentation: presentation
+      });
     }
 
     executeActWindowClose(action, options) {
@@ -445,6 +657,7 @@ const sdk = { EventBus, registry, Domain };
       const removed = this.stack.pop();
       this.bus.emit("action:closed", removed);
       if (this.dispatcher) this.dispatcher(null, this.stack.length - 1, { kind: "close" });
+      this.bus.emit("ACTION_MANAGER:UI-UPDATED", { stack: this.stack.slice() });
       return removed;
     }
   }
@@ -865,9 +1078,16 @@ const sdk = { EventBus, registry, Domain };
   sdk.parseClientDict = parseClientDict;
   sdk.makeContext = makeContext;
   sdk.Markup = Markup;
+  sdk.MissingActionError = MissingActionError;
+  sdk.prepareTarget = prepareTarget;
+  sdk.selectInitialView = selectInitialView;
+  sdk.selectEmbeddedAction = selectEmbeddedAction;
+  sdk.getViewInfoFlags = getViewInfoFlags;
+  sdk.mobileViewMode = mobileViewMode;
   if (window.odoo && typeof window.odoo === "object")
     Object.assign(window.odoo, { ActionManager, BUILTIN_ACTION_TYPES, forwardActionContext, makeContext });
 
-export { ActionManager, ViewStateManager, STATE_CLASSES, STATE_CALLBACKS, SESSION_STATE_KEYS,
-  BUILTIN_ACTION_TYPES, forwardActionContext, parseClientDict, makeContext, Markup };
+export { ActionManager, ViewStateManager, MissingActionError, prepareTarget, selectInitialView,
+  selectEmbeddedAction, getViewInfoFlags, mobileViewMode, STATE_CLASSES, STATE_CALLBACKS,
+  SESSION_STATE_KEYS, BUILTIN_ACTION_TYPES, forwardActionContext, parseClientDict, makeContext, Markup };
 Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);
