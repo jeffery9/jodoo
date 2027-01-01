@@ -9,6 +9,7 @@ test("project addon declares and ships its own JavaScript test and js_class boar
   const manifest = fs.readFileSync(path.join(root, "manifest.toml"), "utf8");
   assert.ok(manifest.includes("[tests]") && manifest.includes("tests/js/project.test.js"));
   assert.ok(manifest.includes("tests/features/project_management.feature"));
+  assert.ok(manifest.includes("tests/features/project_scheduling.feature"));
   const board = fs.readFileSync(path.join(root, "static/src/js/project_board.js"), "utf8");
   assert.ok(board.includes('sdk.registry.category("views").add("project_board"'));
   assert.ok(board.includes("cardDecoration") && board.includes("service_id"));

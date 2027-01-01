@@ -25,4 +25,4 @@ code = ["jodoo.addons.project.models.ProjectModels", "jodoo.addons.project.contr
 [tests]
 java = ["tests/java/jodoo/addons/project/ProjectAddonTest.java", "tests/java/jodoo/addons/project/ProjectManagementBddTest.java"]
 js = ["tests/js/project.test.js"]
-features = ["tests/features/project_management.feature"]
+features = ["tests/features/project_management.feature", "tests/features/project_scheduling.feature"]

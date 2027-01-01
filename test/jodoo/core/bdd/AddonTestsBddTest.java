@@ -51,7 +51,8 @@ public class AddonTestsBddTest {
         eq(paths.java(), List.of("tests/java/jodoo/addons/project/ProjectAddonTest.java",
                 "tests/java/jodoo/addons/project/ProjectManagementBddTest.java"));
         eq(paths.js(), List.of("tests/js/project.test.js"));
-        eq(paths.features(), List.of("tests/features/project_management.feature"));
+        eq(paths.features(), List.of("tests/features/project_management.feature",
+                "tests/features/project_scheduling.feature"));
         isTrue(AddonPackage.testAddons().contains("project"), "project must contribute tests");
         isTrue(AddonPackage.testAddons().equals(
                 AddonPackage.testAddons().stream().sorted().toList()),
@@ -109,7 +110,8 @@ public class AddonTestsBddTest {
         expectedFeatures.put("mail", List.of("tests/features/inbound_messages.feature",
                 "tests/features/mail_components.feature"));
         expectedFeatures.put("message_center", List.of("tests/features/inbound_message_center.feature"));
-        expectedFeatures.put("project", List.of("tests/features/project_management.feature"));
+        expectedFeatures.put("project", List.of("tests/features/project_management.feature",
+                "tests/features/project_scheduling.feature"));
         for (Map.Entry<String, List<String>> entry : expectedFeatures.entrySet()) {
             String addon = entry.getKey();
             AddonPackage.TestPaths paths = AddonPackage.tests(addon);
