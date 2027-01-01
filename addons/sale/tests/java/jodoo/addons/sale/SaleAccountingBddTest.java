@@ -30,6 +30,7 @@ public class SaleAccountingBddTest {
     private int revenue;
     private int saleJournal;
     private int customerPrepayments;
+    private int downPaymentAccount;
     private int bankJournal;
 
     public SaleAccountingBddTest() throws Exception {
@@ -57,6 +58,9 @@ public class SaleAccountingBddTest {
                 "sequence_prefix", "SAL", "sequence_next", 1));
         customerPrepayments = env.create("account.account", Map.of(
                 "name", "Customer Prepayments", "code", "1030",
+                "account_type", "liability_current", "reconcile", true, "company_id", company));
+        downPaymentAccount = env.create("account.account", Map.of(
+                "name", "Customer Down Payments", "code", "1040",
                 "account_type", "liability_current", "reconcile", true, "company_id", company));
         int outstandingReceipt = env.create("account.account", Map.of(
                 "name", "Outstanding Receipts", "code", "1010",
@@ -158,5 +162,66 @@ public class SaleAccountingBddTest {
 
         throwsOf(IllegalArgumentException.class, () -> env.invoke(
                 "sale.order", List.of(id), "action_register_prepayment", Map.of("amount", 0.0d)));
+    }
+
+    @Test("Given a confirmed sales order of 100; when I create a 40 percent down payment invoice, create the final invoice and reconcile a 100 customer prepayment; then the down payment and final invoice both post and settle")
+    public void downPaymentInvoiceReducesFinalInvoice() throws Exception {
+        int draft = order(false);
+        throwsOf(IllegalArgumentException.class, () -> env.invoke(
+                "sale.order", List.of(draft), "action_create_down_payment_invoice",
+                Map.of("percent", 40.0d)));
+        int id = order(true);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> down = (Map<String, Object>) env.invoke(
+                "sale.order", List.of(id), "action_create_down_payment_invoice",
+                Map.of("percent", 40.0d, "date", "2026-03-02"));
+        int downInvoice = ((Number) down.get("invoice_id")).intValue();
+        eq(((Number) down.get("amount")).doubleValue(), 40.0d);
+        eq(env.read("account.move", downInvoice, "state"), "posted");
+        eq(env.read("account.move", downInvoice, "is_down_payment"), true);
+        eq(env.read("account.move", downInvoice, "amount_total"), 40.0d);
+        eq(env.read("account.move", downInvoice, "source_model"), "sale.order");
+        eq(((Number) env.read("account.move", downInvoice, "source_id")).intValue(), id);
+        for (Map<String, Object> l : env.searchRead("account.move.line",
+                List.of(List.of("move_id", "=", downInvoice)),
+                List.of("account_id", "debit", "credit"))) {
+            int account = ((Number) l.get("account_id")).intValue();
+            if (account == ar) eq(((Number) l.get("debit")).doubleValue(), 40.0d);
+            if (account == downPaymentAccount) eq(((Number) l.get("credit")).doubleValue(), 40.0d);
+        }
+        throwsOf(IllegalArgumentException.class, () -> env.invoke(
+                "sale.order", List.of(id), "action_create_down_payment_invoice",
+                Map.of("amount", 120.0d)));
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> created = (Map<String, Object>) env.invoke(
+                "sale.order", List.of(id), "action_create_invoice");
+        int invoiceId = ((Number) created.get("invoice_id")).intValue();
+        env.invoke("sale.order", List.of(id), "action_post_invoice");
+        eq(env.read("account.move", invoiceId, "is_down_payment"), false);
+        eq(env.read("account.move", invoiceId, "amount_total"), 60.0d);
+        for (Map<String, Object> l : env.searchRead("account.move.line",
+                List.of(List.of("move_id", "=", invoiceId)),
+                List.of("account_id", "debit", "credit"))) {
+            int account = ((Number) l.get("account_id")).intValue();
+            if (account == downPaymentAccount) eq(((Number) l.get("debit")).doubleValue(), 40.0d);
+            if (account == ar) eq(((Number) l.get("debit")).doubleValue(), 60.0d);
+            if (account == revenue) eq(((Number) l.get("credit")).doubleValue(), 100.0d);
+        }
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> prepayment = (Map<String, Object>) env.invoke(
+                "sale.order", List.of(id), "action_register_prepayment",
+                Map.of("amount", 100.0d, "date", "2026-03-05"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> reconciled = (Map<String, Object>) env.invoke(
+                "sale.order", List.of(id), "action_reconcile_payments",
+                Map.of("date", "2026-03-10"));
+        isTrue(((List<?>) reconciled.get("partial_ids")).size() >= 2,
+                "both the down payment and final invoice must be settled");
+        eq(env.read("account.move", downInvoice, "payment_state"), "paid");
+        eq(env.read("account.move", invoiceId, "payment_state"), "paid");
+        eq(((Number) env.read("account.payment",
+                ((Number) prepayment.get("payment_id")).intValue(), "residual")).doubleValue(), 0.0d);
     }
 }

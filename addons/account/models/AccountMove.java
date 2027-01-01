@@ -63,6 +63,8 @@ public class AccountMove extends Record<AccountMove> {
             .defaultValue(0.0d);
     public static final Field<String> source_model = fields.Char().label("Source Model");
     public static final Field<Integer> source_id = fields.Integer().label("Source ID");
+    public static final Field<Boolean> is_down_payment = fields.Boolean()
+            .label("Down Payment").defaultValue(false);
     public static final Field<Integer> reversed_id = fields.Many2one(AccountMove.class)
             .label("Reversed Entry");
     public static final Field<String> origin = fields.Char().label("Origin");

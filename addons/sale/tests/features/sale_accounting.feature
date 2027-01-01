@@ -17,3 +17,8 @@ Feature: sale order customer invoicing
     Given a company with a bank journal, customer prepayment account and a confirmed sales order
     When I register a customer prepayment, invoice the order and reconcile payments
     Then the prepayment is posted to Customer Prepayments and reduces the customer invoice residual
+
+  Scenario: Down payment invoice reduces the final invoice and both settle
+    Given a confirmed sales order of 100 with a down payment account
+    When I create a 40 percent down payment invoice, create the final invoice and reconcile a 100 customer prepayment
+    Then the down payment and final invoice both post and settle

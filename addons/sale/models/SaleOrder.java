@@ -120,6 +120,18 @@ public class SaleOrder extends Record<SaleOrder> {
                     ? ol.get("analytic_distribution") : order.get("analytic_distribution"));
             lines.add(line);
         }
+        Map<String, Object> downPayment = AccountInvoiceService.downPaymentTotals(
+                env, "sale.order", orderId);
+        double downPaymentAmount = AccountModels.asNum(downPayment.get("amount"));
+        if (DecimalMath.compare(downPaymentAmount, 0.0d) > 0) {
+            Map<String, Object> deduction = new LinkedHashMap<>();
+            deduction.put("name", "Down payment deduction");
+            deduction.put("account_id", downPayment.get("account_id"));
+            deduction.put("quantity", 1.0d);
+            deduction.put("price_unit", DecimalMath.round(-downPaymentAmount, 2));
+            deduction.put("tax_ids", List.of());
+            lines.add(deduction);
+        }
         int invoiceId = AccountInvoiceService.createFromOrder(env, "sale.order", orderId,
                 vals, lines);
         env.write("sale.order", List.of(orderId), Map.of(
@@ -144,6 +156,59 @@ public class SaleOrder extends Record<SaleOrder> {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("invoice_ids", List.of(invoiceId));
         out.put("invoice_id", invoiceId);
+        return out;
+    }
+
+    /** Creates and posts a customer down payment invoice for this confirmed sales order. */
+    public Map<String, Object> action_create_down_payment_invoice(Map<String, Object> vals)
+            throws Exception {
+        Env env = env();
+        int orderId = id();
+        Map<String, Object> order = AccountBridgeSupport.row(env, "sale.order", orderId,
+                List.of("name", "partner_id", "company_id", "currency_id", "date", "state"));
+        if (order.isEmpty()) throw new IllegalArgumentException("unknown sale.order #" + orderId);
+        if (!"confirmed".equals(order.get("state")) && !"done".equals(order.get("state")))
+            throw new IllegalArgumentException("sales order must be confirmed before creating a down payment");
+        Map<String, Object> options = vals == null ? Map.of() : vals;
+        double orderTotal = 0.0d;
+        for (Map<String, Object> ol : env.searchRead("sale.order.line",
+                List.of(List.of("order_id", "=", orderId)),
+                List.of("quantity", "price_unit"))) {
+            orderTotal = DecimalMath.add(orderTotal, DecimalMath.multiply(
+                    AccountModels.asNum(ol.get("quantity")),
+                    AccountModels.asNum(ol.get("price_unit"))));
+        }
+        orderTotal = AccountModels.roundMoney(orderTotal);
+        double amount;
+        if (options.get("amount") != null) {
+            amount = AccountModels.roundMoney(options.get("amount"));
+        } else if (options.get("percent") != null) {
+            double percent = AccountModels.num(options.get("percent"), "down payment percent");
+            amount = AccountModels.roundMoney(DecimalMath.multiply(
+                    orderTotal, DecimalMath.divide(percent, 100.0d)));
+        } else {
+            throw new IllegalArgumentException("down payment requires amount or percent");
+        }
+        if (DecimalMath.compare(amount, 0.0d) <= 0 || DecimalMath.compare(amount, orderTotal) > 0)
+            throw new IllegalArgumentException("down payment amount exceeds the order total");
+        int company = AccountBridgeSupport.companyOf(env,
+                AccountBridgeSupport.asId(order.get("company_id")));
+        Map<String, Object> journal = AccountBridgeSupport.findJournal(env, "sale", company);
+        Map<String, Object> invoiceVals = new LinkedHashMap<>();
+        invoiceVals.put("journal_id", journal.get("id"));
+        invoiceVals.put("company_id", company);
+        invoiceVals.put("currency_id", order.get("currency_id"));
+        invoiceVals.put("partner_id", order.get("partner_id"));
+        invoiceVals.put("date", options.get("date") == null ? order.get("date") : options.get("date"));
+        invoiceVals.put("ref", options.get("ref") == null
+                ? "Down payment " + AccountBridgeSupport.asText(order.get("name"))
+                : options.get("ref"));
+        invoiceVals.put("origin", order.get("name"));
+        int invoiceId = AccountInvoiceService.createDownPayment(
+                env, "sale.order", orderId, invoiceVals, amount);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("invoice_id", invoiceId);
+        out.put("amount", amount);
         return out;
     }
 

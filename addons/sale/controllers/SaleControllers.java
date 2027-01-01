@@ -20,6 +20,9 @@ public final class SaleControllers implements AddonCode {
                 AddonController.code("sale", "/sale/order/<int:id>/post_invoice", List.of("POST"),
                         "user", "json", null, (env, req) ->
                                 invoke(env, req, "action_post_invoice")),
+                AddonController.code("sale", "/sale/order/<int:id>/create_down_payment",
+                        List.of("POST"), "user", "json", null, (env, req) ->
+                                invoke(env, req, "action_create_down_payment_invoice", body(req))),
                 AddonController.code("sale", "/sale/order/<int:id>/register_prepayment",
                         List.of("POST"), "user", "json", null, (env, req) ->
                                 invoke(env, req, "action_register_prepayment", body(req))),

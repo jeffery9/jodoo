@@ -332,4 +332,126 @@ public final class AccountInvoiceService {
         }
         return out;
     }
+
+    /** Creates and posts a customer down payment invoice for a business order. */
+    public static int createDownPayment(Env env, String sourceModel, int sourceId,
+                                        Map<String, Object> vals, double amount) throws Exception {
+        amount = AccountModels.roundMoney(amount);
+        if (DecimalMath.compare(amount, 0.0d) <= 0)
+            throw new IllegalArgumentException("down payment amount must be positive");
+        Map<String, Object> v = vals == null ? Map.of() : vals;
+        int journalId = AccountModels.relationId(v.get("journal_id"), "down payment journal_id");
+        Map<String, Object> journal = AccountModels.row(env, "account.journal", journalId,
+                List.of("company_id", "currency_id", "active"));
+        if (journal.isEmpty() || !AccountModels.asBool(journal.get("active")))
+            throw new IllegalArgumentException("unknown or inactive down payment journal #" + journalId);
+        int company = AccountModels.companyOf(env, AccountModels.asId(v.get("company_id")));
+        Integer journalCompany = AccountModels.asId(journal.get("company_id"));
+        if (journalCompany != null && journalCompany != company)
+            throw new IllegalArgumentException("down payment journal company differs from move company");
+        int companyCurrency = AccountPostingService.companyCurrency(env, company);
+        int currency = AccountModels.asId(v.get("currency_id")) != null
+                ? AccountModels.asId(v.get("currency_id"))
+                : AccountModels.asId(journal.get("currency_id")) != null
+                ? AccountModels.asId(journal.get("currency_id")) : companyCurrency;
+        String date = AccountModels.requiredDate(v.get("date"), "down payment date");
+        double companyAmount = CurrencyService.convert(env, currency, companyCurrency,
+                amount, date, company, true);
+        int receivable = resolvePartnerAccount(env, company, true);
+        int downPaymentAccount = resolveDownPaymentAccount(env, company);
+        Map<String, Object> move = new LinkedHashMap<>();
+        move.put("journal_id", journalId);
+        move.put("company_id", company);
+        move.put("currency_id", currency);
+        move.put("company_currency_id", companyCurrency);
+        move.put("date", date);
+        move.put("invoice_date", date);
+        move.put("invoice_date_due", date);
+        move.put("move_type", "out_invoice");
+        move.put("is_down_payment", true);
+        move.put("partner_id", v.get("partner_id"));
+        move.put("ref", v.get("ref"));
+        move.put("origin", v.get("origin"));
+        move.put("source_model", sourceModel);
+        move.put("source_id", sourceId);
+        move.put("amount_untaxed", companyAmount);
+        move.put("amount_tax", 0.0d);
+        move.put("amount_total", companyAmount);
+        move.put("amount_residual", companyAmount);
+        move.put("amount_paid", 0.0d);
+        move.put("payment_state", "not_paid");
+        move.put("state", "draft");
+        move.put("name", "");
+        Map<String, Object> debit = new LinkedHashMap<>();
+        debit.put("account_id", receivable);
+        debit.put("partner_id", v.get("partner_id"));
+        debit.put("name", "Customer down payment");
+        debit.put("date", date);
+        debit.put("date_maturity", date);
+        debit.put("balance", companyAmount);
+        debit.put("amount_currency", amount);
+        Map<String, Object> credit = new LinkedHashMap<>();
+        credit.put("account_id", downPaymentAccount);
+        credit.put("partner_id", v.get("partner_id"));
+        credit.put("name", "Customer down payment");
+        credit.put("date", date);
+        credit.put("date_maturity", date);
+        credit.put("balance", DecimalMath.round(-companyAmount, 2));
+        credit.put("amount_currency", DecimalMath.round(-amount, 2));
+        int id = AccountPostingService.createMove(env, move, List.of(debit, credit));
+        AccountPostingService.post(env, List.of(id));
+        return id;
+    }
+
+    /** Returns the posted down payment total and credit account for one business order. */
+    public static Map<String, Object> downPaymentTotals(Env env, String sourceModel, int sourceId)
+            throws Exception {
+        List<Map<String, Object>> moves = env.searchRead("account.move", List.of(
+                List.of("source_model", "=", sourceModel),
+                List.of("source_id", "=", sourceId),
+                List.of("is_down_payment", "=", true),
+                List.of("state", "=", "posted"),
+                List.of("move_type", "=", "out_invoice")),
+                List.of("id", "amount_total"));
+        double total = 0.0d;
+        Integer account = null;
+        for (Map<String, Object> m : moves) {
+            total = DecimalMath.add(total, AccountModels.asNum(m.get("amount_total")));
+            if (account == null) {
+                for (Map<String, Object> l : AccountPostingService.moveLines(env,
+                        ((Number) m.get("id")).intValue())) {
+                    if (AccountModels.asNum(l.get("credit")) > 0) {
+                        account = AccountModels.asId(l.get("account_id"));
+                        break;
+                    }
+                }
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("amount", AccountModels.roundMoney(total));
+        out.put("account_id", account);
+        return out;
+    }
+
+    private static int resolveDownPaymentAccount(Env env, int company) throws Exception {
+        List<Map<String, Object>> accounts = env.searchRead("account.account", List.of(),
+                List.of("id", "company_id", "account_type", "name", "reconcile", "active"));
+        for (String hint : List.of("customer down payment", "down payment", "customer prepayment")) {
+            for (Map<String, Object> a : accounts) {
+                Integer c = AccountModels.asId(a.get("company_id"));
+                if (c != null && c != company || !AccountModels.asBool(a.get("active"))) continue;
+                if (AccountModels.asText(a.get("name")).toLowerCase().contains(hint)
+                        && AccountModels.asBool(a.get("reconcile")))
+                    return ((Number) a.get("id")).intValue();
+            }
+        }
+        for (Map<String, Object> a : accounts) {
+            Integer c = AccountModels.asId(a.get("company_id"));
+            if (c != null && c != company || !AccountModels.asBool(a.get("active"))) continue;
+            if ("liability_current".equals(a.get("account_type"))
+                    && AccountModels.asBool(a.get("reconcile")))
+                return ((Number) a.get("id")).intValue();
+        }
+        throw new IllegalArgumentException("no customer down payment account configured for company #" + company);
+    }
 }

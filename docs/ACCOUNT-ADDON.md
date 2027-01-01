@@ -189,3 +189,36 @@ payment's destination line. HTTP routes:
 `/sale/order/<id>/register_prepayment`, `/sale/order/<id>/reconcile_payments`,
 `/purchase/order/<id>/register_payment`, `/purchase/order/<id>/reconcile_payments`.
 
+## 8. Sale Down Payment Invoices
+
+A sale down payment is a **posted customer invoice** (`account.move` with
+`move_type = out_invoice` and `is_down_payment = true`), distinct from a customer
+prepayment (`account.payment`, §7). Both mechanisms coexist on the same sales order:
+
+| Mechanism | Record | Account effect | Settlement |
+| :--- | :--- | :--- | :--- |
+| Customer prepayment | `account.payment`, `inbound`, `is_prepayment = true` | Dr Bank / Cr `Customer Prepayments` (`liability_current`) | Reconciled onto order invoices by `action_reconcile_payments` |
+| Sale down payment | `account.move`, `out_invoice`, `is_down_payment = true` | Dr `Accounts Receivable` / Cr `Customer Down Payments` (`liability_current`) | Reconciled like any other AR invoice; its amount is deducted from the final invoice |
+
+`sale.order.action_create_down_payment_invoice` is available on `confirmed` / `done`
+orders and takes either an absolute `amount` or a `percent` of the order total:
+
+- `amount` or `percent = order_total * percent / 100`, rounded with `DecimalMath`;
+- must be strictly positive and not greater than the order total;
+- optional `date` and `ref`, defaulting to the order date and `"Down payment <order name>"`;
+- resolves the sale journal and a reconciliable customer down payment account
+  (hints: `Customer Down Payment`, `Down Payment`, `Customer Prepayments`, then any
+  active reconciliable `liability_current` account for the company);
+- creates and immediately posts the down payment invoice, returning `invoice_id` and `amount`.
+
+When `sale.order.action_create_invoice` builds the final customer invoice, it sums all
+posted down payment invoices with matching `source_model` / `source_id` through
+`AccountInvoiceService.downPaymentTotals` and appends a negative `Down payment deduction`
+line on the down payment credit account. Revenue is therefore recognised once on the
+full order value, while the final AR invoice only bills the remaining balance.
+`AccountPostingService.syncMoveTotals` computes invoice totals from AR/AP lines only,
+so the down payment liability line is not counted twice.
+
+HTTP route: `POST /sale/order/<int:id>/create_down_payment` with a JSON body containing
+`amount` or `percent`. Form button: `Create Down Payment`.
+

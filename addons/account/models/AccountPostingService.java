@@ -196,12 +196,15 @@ public final class AccountPostingService {
                 List.of("debit", "credit", "balance", "tax_line_id", "account_id", "reconciled"));
         double tax = 0.0d;
         double total = 0.0d;
+        boolean invoice = List.of("out_invoice", "in_invoice", "out_refund", "in_refund")
+                .contains(AccountModels.asText(move.get("move_type")));
         for (Map<String, Object> line : lines) {
             double balance = AccountModels.asNum(line.get("balance"));
             if (line.get("tax_line_id") != null) tax = DecimalMath.add(tax, Math.abs(balance));
             Integer accountId = AccountModels.asId(line.get("account_id"));
-            if (accountId != null && isReceivableOrPayable(env, accountId))
-                total = DecimalMath.add(total, Math.abs(balance));
+            if (accountId == null) continue;
+            boolean counted = invoice ? isArAp(env, accountId) : isReceivableOrPayable(env, accountId);
+            if (counted) total = DecimalMath.add(total, Math.abs(balance));
         }
         double declaredTotal = AccountModels.asNum(move.get("amount_total"));
         if (declaredTotal > 0 && total == 0) total = declaredTotal;
@@ -212,6 +215,14 @@ public final class AccountPostingService {
         update.put("amount_untaxed", untaxed);
         update.put("amount_residual", AccountModels.roundMoney(total - AccountModels.asNum(move.get("amount_paid"))));
         env.write("account.move", List.of(moveId), update);
+    }
+
+    private static boolean isArAp(Env env, int accountId) throws Exception {
+        Map<String, Object> a = AccountModels.row(env, "account.account", accountId,
+                List.of("account_type", "reconcile"));
+        String type = AccountModels.asText(a.get("account_type"));
+        return ("asset_receivable".equals(type) || "liability_payable".equals(type))
+                && AccountModels.asBool(a.get("reconcile"));
     }
 
     private static boolean isReceivableOrPayable(Env env, int accountId) {
