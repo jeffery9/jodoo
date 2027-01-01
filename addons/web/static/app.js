@@ -355,20 +355,6 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         uiConfig.onFormClose();
         return;
       }
-      if (index === -1) {
-        state.breadcrumbs = [];
-        state.activeBreadcrumb = null;
-        actionContainer.close();
-        state.activeApp = null;
-        ui.setFormMode("read");
-        showApps();
-        return;
-      }
-      if (index === -2) {
-        if (state.breadcrumbs.length) activateBreadcrumb(0);
-        else if (state.activeApp) ui.selectApp(state.activeApp);
-        return;
-      }
       activateBreadcrumb(index);
     },
     onFormNavigate: (index) => actionContainer && actionContainer.navigateForm(index),

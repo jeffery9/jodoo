@@ -115,12 +115,10 @@ test("ShellChrome child components render and drive core shell regions from the 
 
   assert.equal(h.app.state.breadcrumbs.length, 1);
   const crumbs = h.byId("search-bar").querySelectorAll(".o_breadcrumb_link");
-  assert.ok(crumbs.length >= 2, "breadcrumb trail must expose Home and the active application");
+  assert.equal(crumbs.length, 0, "a single opened action has no parent breadcrumb link");
+  assert.equal(h.byId("search-bar").querySelector(".o_breadcrumb_current").textContent.trim(), "Tasks",
+    "breadcrumb trail must not include Home or the top menu");
   assert.equal(h.sandbox.document.querySelector("#tabs"), null, "multi-tab strip must be removed");
-  crumbs[0].click();
-  assert.equal(h.app.state.breadcrumbs.length, 0);
-  assert.equal(h.app.viewBuilder.current(), null);
-  assert.equal(h.byId("apps").hidden, false);
 });
 
 test("Chrome region components render from QWeb templates with escaped store data", () => {
@@ -167,12 +165,9 @@ test("Chrome region components render from QWeb templates with escaped store dat
   const trail = runtime.ControlPanel.prototype.breadcrumbLinks.call({
     props: { store: store, state: store.data, title: "Second" }
   });
-  assert.equal(trail.links[0].label, "Home");
-  assert.equal(trail.links[0].index, -1);
-  assert.equal(trail.links[1].label, "Apps");
-  assert.equal(trail.links[1].index, -2);
-  assert.equal(trail.links[2].label, "<b>Tasks</b>");
-  assert.equal(trail.links[2].index, 0);
+  assert.equal(trail.links.length, 1);
+  assert.equal(trail.links[0].label, "<b>Tasks</b>");
+  assert.equal(trail.links[0].index, 0);
   assert.equal(trail.current, "Second");
 
   const switcher = new runtime.ViewSwitcher({ store: store, onSwitchView: () => {} }, {});

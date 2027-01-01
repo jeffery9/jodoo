@@ -115,14 +115,12 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       return buttons;
     }
 
-    /** Clickable Odoo breadcrumb trail: Home / app / opened actions / current. */
+    /** Clickable Odoo breadcrumb trail over opened actions only (no Home or app segment). */
     breadcrumbLinks() {
       const state = this.props.state || {};
       const trail = state.breadcrumbs
         || (this.props.store && this.props.store.get("breadcrumbs")) || [];
-      const links = [{ label: "Home", index: -1 }];
-      const app = state.activeApp || (this.props.store && this.props.store.get("activeApp"));
-      if (app) links.push({ label: app.shortDesc || app.name || "App", index: -2 });
+      const links = [];
       for (let i = 0; i < trail.length; i++)
         links.push({ label: trail[i].title, index: i });
       const parts = String(this.props.title || "").split(" / ").filter(Boolean);
