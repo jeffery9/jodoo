@@ -45,6 +45,10 @@ public final class CreditControlService {
         out.put("company_currency_id", companyCurrency);
         out.put("credit_limit", 0.0d);
         out.put("open_ar", 0.0d);
+        out.put("open_orders", 0.0d);
+        out.put("credit_balance", 0.0d);
+        out.put("projected_balance", 0.0d);
+        out.put("balance_gap", 0.0d);
         out.put("available_credit", 0.0d);
         out.put("required_amount", 0.0d);
         out.put("secured_amount", 0.0d);
@@ -62,8 +66,12 @@ public final class CreditControlService {
         if (enforcement.isEmpty()) enforcement = "block";
         double openAr = openReceivables(env, company, companyCurrency,
                 AccountModels.asId(order.get("partner_id")));
+        double openOrders = openOrders(env, company, companyCurrency,
+                AccountModels.asId(order.get("partner_id")));
+        double creditBalance = DecimalMath.subtract(
+                DecimalMath.subtract(creditLimit, openAr), openOrders);
         double availableCredit = Math.max(0.0d, DecimalMath.subtract(creditLimit, openAr));
-        double required = percent <= 0.0d ? 0.0d
+        double percentAmount = percent <= 0.0d ? 0.0d
                 : AccountModels.roundMoney(DecimalMath.multiply(orderTotal,
                         DecimalMath.divide(percent, 100.0d)));
         double secured = 0.0d;
@@ -74,12 +82,19 @@ public final class CreditControlService {
             secured = DecimalMath.add(secured, customerPrepaymentTotal(env, orderId,
                     companyCurrency, AccountModels.asText(order.get("date")), company));
         secured = AccountModels.roundMoney(secured);
+        double balanceGap = Math.max(0.0d, DecimalMath.subtract(0.0d, creditBalance));
+        double required = Math.max(percentAmount, balanceGap);
+        double projectedBalance = DecimalMath.add(creditBalance, secured);
         double shortfall = Math.max(0.0d, DecimalMath.subtract(required, secured));
         boolean allowed = DecimalMath.compare(shortfall, 0.0d) <= 0 || "warn".equals(enforcement);
         String state = DecimalMath.compare(shortfall, 0.0d) <= 0 ? "pass"
                 : "warn".equals(enforcement) ? "warn" : "prepayment_required";
         out.put("credit_limit", creditLimit);
         out.put("open_ar", openAr);
+        out.put("open_orders", openOrders);
+        out.put("credit_balance", creditBalance);
+        out.put("projected_balance", projectedBalance);
+        out.put("balance_gap", balanceGap);
         out.put("available_credit", availableCredit);
         out.put("required_amount", required);
         out.put("secured_amount", secured);
@@ -130,6 +145,38 @@ public final class CreditControlService {
                     AccountModels.asNum(move.get("amount_residual")),
                     currency == null ? companyCurrency : currency,
                     companyCurrency, AccountModels.asText(move.get("date")), company));
+        }
+        return AccountModels.roundMoney(total);
+    }
+
+    /** Remaining unfulfilled amount of confirmed/done orders that will continue fulfillment. */
+    private static double openOrders(Env env, int company, int companyCurrency,
+                                     Integer partner) throws Exception {
+        if (partner == null) return 0.0d;
+        double total = 0.0d;
+        for (Map<String, Object> order : env.searchRead("sale.order",
+                List.of(
+                        List.of("partner_id", "=", partner),
+                        List.of("company_id", "=", company),
+                        List.of("state", "in", List.of("confirmed", "done"))),
+                List.of("id", "currency_id", "date"))) {
+            int orderId = ((Number) order.get("id")).intValue();
+            Integer currency = AccountModels.asId(order.get("currency_id"));
+            int fromCurrency = currency == null ? companyCurrency : currency;
+            String date = AccountModels.asText(order.get("date"));
+            for (Map<String, Object> line : env.searchRead("sale.order.line",
+                    List.of(List.of("order_id", "=", orderId)),
+                    List.of("quantity", "price_unit", "qty_delivered", "will_fulfill"))) {
+                if (!AccountModels.asBool(line.get("will_fulfill"))) continue;
+                double remaining = DecimalMath.subtract(
+                        AccountModels.asNum(line.get("quantity")),
+                        AccountModels.asNum(line.get("qty_delivered")));
+                if (DecimalMath.compare(remaining, 0.0d) <= 0) continue;
+                double amount = DecimalMath.multiply(remaining,
+                        AccountModels.asNum(line.get("price_unit")));
+                total = DecimalMath.add(total, convert(env, amount, fromCurrency,
+                        companyCurrency, date, company));
+            }
         }
         return AccountModels.roundMoney(total);
     }

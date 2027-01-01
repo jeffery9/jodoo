@@ -12,6 +12,7 @@ public final class CreditControlModels implements AddonCode {
 
     @Override
     public List<Class<? extends Record<?>>> modelClasses() {
-        return List.of(CreditControlPolicy.class, SaleOrderCreditControl.class);
+        return List.of(CreditControlPolicy.class, SaleOrderCreditControl.class,
+                SaleOrderLineCreditControl.class);
     }
 }

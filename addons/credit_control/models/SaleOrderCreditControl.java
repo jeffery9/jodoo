@@ -24,6 +24,12 @@ public class SaleOrderCreditControl extends SaleOrder {
             .label("Credit Required").defaultValue(0.0d);
     public static final Field<Double> credit_secured_amount = fields.Float()
             .label("Credit Secured").defaultValue(0.0d);
+    public static final Field<Double> credit_open_orders = fields.Float()
+            .label("Open Orders").defaultValue(0.0d);
+    public static final Field<Double> credit_balance = fields.Float()
+            .label("Credit Balance").defaultValue(0.0d);
+    public static final Field<Double> credit_projected_balance = fields.Float()
+            .label("Projected Balance").defaultValue(0.0d);
     public static final Field<Double> credit_shortfall = fields.Float()
             .label("Credit Shortfall").defaultValue(0.0d);
 
@@ -53,6 +59,9 @@ public class SaleOrderCreditControl extends SaleOrder {
         diagnostics.put("credit_state", decision.get("state"));
         diagnostics.put("credit_required_amount", decision.get("required_amount"));
         diagnostics.put("credit_secured_amount", decision.get("secured_amount"));
+        diagnostics.put("credit_open_orders", decision.get("open_orders"));
+        diagnostics.put("credit_balance", decision.get("credit_balance"));
+        diagnostics.put("credit_projected_balance", decision.get("projected_balance"));
         diagnostics.put("credit_shortfall", decision.get("shortfall"));
         env.write("sale.order", List.of(orderId), diagnostics);
     }

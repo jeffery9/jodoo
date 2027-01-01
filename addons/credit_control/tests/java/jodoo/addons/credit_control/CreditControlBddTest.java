@@ -120,23 +120,25 @@ public class CreditControlBddTest {
     @Test("Given a company with credit control policies for the company and for a customer; when I evaluate credit control on a confirmed sales order of 100 for that customer; then the customer policy is selected with its credit limit and prepayment percent")
     public void policyResolutionPrefersCustomerPolicy() throws Exception {
         int fallback = policy("Company Default", null, 500.0d, 10.0d, "either", "block");
-        int specific = policy("Acme Terms", partner, 80.0d, 40.0d, "either", "block");
+        int specific = policy("Acme Terms", partner, 200.0d, 40.0d, "either", "block");
         int order = order(100.0d, true);
         Map<String, Object> decision = CreditControlService.evaluate(env, order);
         eq(decision.get("policy_id"), specific);
-        eq(num(decision.get("credit_limit")), 80.0d);
+        eq(num(decision.get("credit_limit")), 200.0d);
         eq(num(decision.get("order_total")), 100.0d);
         eq(num(decision.get("open_ar")), 0.0d);
-        eq(num(decision.get("available_credit")), 80.0d);
+        eq(num(decision.get("open_orders")), 100.0d);
+        eq(num(decision.get("credit_balance")), 100.0d);
+        eq(num(decision.get("available_credit")), 200.0d);
         eq(num(decision.get("required_amount")), 40.0d);
         eq(num(decision.get("shortfall")), 40.0d);
         eq(decision.get("allowed"), false);
         isTrue(fallback > 0, "company fallback policy exists");
     }
 
-    @Test("Given an active credit policy with a 40 percent prepayment ratio and a credit limit of 50; when I create a 40 percent down payment invoice on the confirmed 100 sales order and create the final invoice; then the down payment invoice posts for 40 with is_down_payment true")
+    @Test("Given an active credit policy with a 40 percent prepayment ratio and a credit limit of 200; when I create a 40 percent down payment invoice on the confirmed 100 sales order and create the final invoice; then the down payment invoice posts for 40 with is_down_payment true")
     public void downPaymentInvoiceSatisfiesRatio() throws Exception {
-        policy("Acme 40%", partner, 50.0d, 40.0d, "either", "block");
+        policy("Acme 40%", partner, 200.0d, 40.0d, "either", "block");
         int order = order(100.0d, true);
         Map<String, Object> down = downPayment(order, 40.0d);
         int downInvoice = ((Number) down.get("invoice_id")).intValue();
@@ -152,7 +154,7 @@ public class CreditControlBddTest {
 
     @Test("Given an active credit policy with a 30 percent prepayment ratio and a confirmed 100 sales order; when I register a 30 customer prepayment and create the final invoice; then the customer prepayment posts with is_prepayment true")
     public void customerPrepaymentSatisfiesRatio() throws Exception {
-        policy("Acme 30%", partner, 50.0d, 30.0d, "either", "block");
+        policy("Acme 30%", partner, 200.0d, 30.0d, "either", "block");
         int order = order(100.0d, true);
         int payment = ((Number) prepayment(order, 30.0d).get("payment_id")).intValue();
         eq(env.read("account.payment", payment, "is_prepayment"), true);
@@ -166,7 +168,7 @@ public class CreditControlBddTest {
 
     @Test("Given an active credit policy with a 50 percent prepayment ratio on a confirmed 100 sales order; when I create a 20 down payment invoice and register a 30 customer prepayment; then the credit decision reports a secured amount of 50 and no shortfall")
     public void instrumentsCombineTowardRatio() throws Exception {
-        policy("Acme 50%", partner, 50.0d, 50.0d, "either", "block");
+        policy("Acme 50%", partner, 200.0d, 50.0d, "either", "block");
         int order = order(100.0d, true);
         downPayment(order, 20.0d);
         prepayment(order, 30.0d);
@@ -181,7 +183,7 @@ public class CreditControlBddTest {
 
     @Test("Given an active credit policy with a 40 percent prepayment ratio on a confirmed 100 sales order; when I create a 10 down payment invoice and attempt to create or post the final invoice; then both attempts fail with a credit control error naming the required amount")
     public void shortfallBlocksInvoicingAndPosting() throws Exception {
-        policy("Acme 40%", partner, 50.0d, 40.0d, "either", "block");
+        policy("Acme 40%", partner, 200.0d, 40.0d, "either", "block");
         int order = order(100.0d, true);
         int downInvoice = ((Number) downPayment(order, 10.0d).get("invoice_id")).intValue();
         Map<String, Object> before = CreditControlService.evaluate(env, order);
@@ -197,7 +199,7 @@ public class CreditControlBddTest {
 
     @Test("Given an active credit policy with warn enforcement and a 40 percent prepayment ratio; when I create the invoice for a confirmed 100 sales order without any prepayment; then the invoice is created with credit state warn and a shortfall of 40")
     public void warnEnforcementAllowsInvoicing() throws Exception {
-        policy("Acme Warn", partner, 50.0d, 40.0d, "either", "warn");
+        policy("Acme Warn", partner, 200.0d, 40.0d, "either", "warn");
         int order = order(100.0d, true);
         createInvoice(order);
         eq(env.read("sale.order", order, "credit_state"), "warn");
@@ -220,7 +222,7 @@ public class CreditControlBddTest {
 
     @Test("Given an active credit policy with customer_prepayment mode and a 40 percent ratio; when I create a 40 down payment invoice and attempt to create the final invoice; then the down payment invoice does not count toward the secured amount")
     public void prepaymentModeRestrictsInstrument() throws Exception {
-        policy("Cash Only", partner, 50.0d, 40.0d, "customer_prepayment", "block");
+        policy("Cash Only", partner, 200.0d, 40.0d, "customer_prepayment", "block");
         int order = order(100.0d, true);
         downPayment(order, 40.0d);
         Map<String, Object> decision = CreditControlService.evaluate(env, order);
@@ -231,7 +233,7 @@ public class CreditControlBddTest {
 
     @Test("Given an active credit policy with a 25 percent ratio and a customer with posted, draft and cancelled invoices; when I evaluate credit control on a new confirmed sales order; then only posted out_invoice residuals including down payment invoices reduce available credit")
     public void openReceivablesUsePostedInvoicesOnly() throws Exception {
-        policy("Acme 25%", partner, 100.0d, 25.0d, "either", "block");
+        policy("Acme 25%", partner, 300.0d, 25.0d, "either", "block");
         int earlier = order(50.0d, true);
         downPayment(earlier, 12.5d);
         Map<String, Object> earlierInvoice = createInvoice(earlier);
@@ -248,7 +250,7 @@ public class CreditControlBddTest {
         int current = order(100.0d, true);
         Map<String, Object> decision = CreditControlService.evaluate(env, current);
         eq(num(decision.get("open_ar")), 50.0d);
-        eq(num(decision.get("available_credit")), 50.0d);
+        eq(num(decision.get("available_credit")), 250.0d);
         eq(num(decision.get("required_amount")), 25.0d);
         isTrue(posted > 0 && draft > 0 && cancelled > 0, "fixture moves exist");
     }
@@ -259,7 +261,7 @@ public class CreditControlBddTest {
                 "decimal_places", 2, "rounding", 0.01));
         env.create("res.currency.rate", Map.of("currency_id", eur, "company_rate", 2.0d,
                 "name", "2026-03-01", "company_id", company));
-        policy("Acme Export", partner, 100.0d, 40.0d, "either", "block");
+        policy("Acme Export", partner, 200.0d, 40.0d, "either", "block");
         int order = env.create("sale.order", Map.of("name", "SO-CC-EUR", "partner_id", partner,
                 "company_id", company, "currency_id", eur, "date", "2026-03-01"));
         env.create("sale.order.line", Map.of("order_id", order, "name", "Consulting",
@@ -275,6 +277,94 @@ public class CreditControlBddTest {
         eq(num(after.get("shortfall")), 0.0d);
         eq(after.get("allowed"), true);
         createInvoice(order);
+        eq(env.read("sale.order", order, "credit_state"), "pass");
+    }
+
+    @Test("Given an active credit policy with a 100 credit limit and 10 percent prepayment ratio and an earlier open order of 80; when I evaluate a 60 confirmed order and register a prepayment covering the credit balance gap; then the credit balance is minus 40 and the required prepayment is the gap of 40")
+    public void creditBalanceGapControlsRequiredPrepayment() throws Exception {
+        policy("Acme Balance", partner, 100.0d, 10.0d, "either", "block");
+        order(80.0d, true);
+        int order = order(60.0d, true);
+        Map<String, Object> before = CreditControlService.evaluate(env, order);
+        eq(num(before.get("open_orders")), 140.0d);
+        eq(num(before.get("credit_balance")), -40.0d);
+        eq(num(before.get("balance_gap")), 40.0d);
+        eq(num(before.get("required_amount")), 40.0d);
+        eq(num(before.get("shortfall")), 40.0d);
+        eq(before.get("allowed"), false);
+        throwsOf(IllegalArgumentException.class, () -> createInvoice(order));
+        prepayment(order, 40.0d);
+        Map<String, Object> after = CreditControlService.evaluate(env, order);
+        eq(num(after.get("projected_balance")), 0.0d);
+        eq(num(after.get("shortfall")), 0.0d);
+        eq(after.get("allowed"), true);
+        createInvoice(order);
+        eq(env.read("sale.order", order, "credit_state"), "pass");
+        eq(num(env.read("sale.order", order, "credit_balance")), -40.0d);
+        eq(num(env.read("sale.order", order, "credit_projected_balance")), 0.0d);
+    }
+
+    @Test("Given an active credit policy with a 100 credit limit and 10 percent ratio and a partially fulfilled earlier order; when I evaluate a new fully fulfilled 50 sales order and register the 5 ratio prepayment; then only the undelivered quantity of the earlier order counts as open orders")
+    public void partialFulfillmentReducesOpenOrders() throws Exception {
+        policy("Acme Partial", partner, 100.0d, 10.0d, "either", "block");
+        int earlier = order(100.0d, true);
+        int earlierLine = ((Number) env.searchRead("sale.order.line",
+                List.of(List.of("order_id", "=", earlier)), List.of("id"))
+                .get(0).get("id")).intValue();
+        env.write("sale.order.line", List.of(earlierLine),
+                Map.of("quantity", 10.0d, "price_unit", 10.0d, "qty_delivered", 6.0d));
+        int order = order(50.0d, true);
+        for (Map<String, Object> line : env.searchRead("sale.order.line",
+                List.of(List.of("order_id", "=", order)), List.of("id"))) {
+            env.write("sale.order.line", List.of(((Number) line.get("id")).intValue()),
+                    Map.of("qty_delivered", 1.0d));
+        }
+        Map<String, Object> before = CreditControlService.evaluate(env, order);
+        eq(num(before.get("open_orders")), 40.0d);
+        eq(num(before.get("credit_balance")), 60.0d);
+        eq(num(before.get("required_amount")), 5.0d);
+        prepayment(order, 5.0d);
+        createInvoice(order);
+        eq(env.read("sale.order", order, "credit_state"), "pass");
+        eq(num(env.read("sale.order", order, "credit_open_orders")), 40.0d);
+        throwsOf(IllegalArgumentException.class, () -> env.write("sale.order.line",
+                env.searchRead("sale.order.line",
+                        List.of(List.of("order_id", "=", earlier)), List.of("id"))
+                        .stream().map(l -> ((Number) l.get("id")).intValue()).toList(),
+                Map.of("qty_delivered", 11.0d)));
+    }
+
+    @Test("Given an active credit policy with a 100 credit limit and 10 percent ratio and an earlier order with continuing and cancelled lines; when I evaluate a new 40 sales order and attempt to deliver more than ordered on a line; then only the continuing line of the earlier order counts as open orders")
+    public void cancelledFulfillmentLinesExcludedFromOpenOrders() throws Exception {
+        policy("Acme Cancelled Lines", partner, 100.0d, 10.0d, "either", "block");
+        int earlier = order(50.0d, true);
+        int line = ((Number) env.searchRead("sale.order.line",
+                List.of(List.of("order_id", "=", earlier)), List.of("id")).get(0).get("id")).intValue();
+        env.write("sale.order.line", List.of(line), Map.of("quantity", 5.0d, "price_unit", 10.0d));
+        int cancelledLine = env.create("sale.order.line", Map.of("order_id", earlier,
+                "name", "Not Continuing", "account_code", "4000", "quantity", 5.0d,
+                "price_unit", 10.0d, "will_fulfill", false));
+        int order = order(40.0d, true);
+        Map<String, Object> decision = CreditControlService.evaluate(env, order);
+        eq(num(decision.get("open_orders")), 90.0d);
+        eq(num(decision.get("credit_balance")), 10.0d);
+        eq(num(decision.get("required_amount")), 4.0d);
+        throwsOf(IllegalArgumentException.class, () -> env.write("sale.order.line",
+                List.of(line), Map.of("qty_delivered", 6.0d)));
+        isTrue(cancelledLine > 0, "cancelled fulfillment line exists");
+    }
+
+    @Test("Given an active credit policy with a 120 credit limit and 20 percent prepayment ratio; when I register a 20 customer prepayment on a 100 confirmed order and create the final invoice; then the order records an open orders amount of 100, a credit balance of 20 and a projected balance of 40")
+    public void expectedBalanceDiagnosticsAreRecorded() throws Exception {
+        policy("Acme Expected", partner, 120.0d, 20.0d, "either", "block");
+        int order = order(100.0d, true);
+        prepayment(order, 20.0d);
+        createInvoice(order);
+        eq(num(env.read("sale.order", order, "credit_open_orders")), 100.0d);
+        eq(num(env.read("sale.order", order, "credit_balance")), 20.0d);
+        eq(num(env.read("sale.order", order, "credit_projected_balance")), 40.0d);
+        eq(num(env.read("sale.order", order, "credit_required_amount")), 20.0d);
+        eq(num(env.read("sale.order", order, "credit_shortfall")), 0.0d);
         eq(env.read("sale.order", order, "credit_state"), "pass");
     }
 }

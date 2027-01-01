@@ -1,5 +1,6 @@
 # credit_control: credit control policies requiring prepayment by exact percentage of order total
-# Installed as a separate addon extending sale.order through _inherit.
+# plus credit balance control (limit - open receivables - open orders) and partial fulfillment
+# Installed as a separate addon extending sale.order and sale.order.line through _inherit.
 
 Feature: sales order credit control prepayment and ratio
 
@@ -10,7 +11,7 @@ Feature: sales order credit control prepayment and ratio
     And the decision reports order total, open receivables, available credit and required prepayment
 
   Scenario: A 40 percent down payment invoice satisfies the required ratio and unblocks invoicing
-    Given an active credit policy with a 40 percent prepayment ratio and a credit limit of 50
+    Given an active credit policy with a 40 percent prepayment ratio and a credit limit of 200
     When I create a 40 percent down payment invoice on the confirmed 100 sales order and create the final invoice
     Then the down payment invoice posts for 40 with is_down_payment true
     And the final invoice is created with credit state pass and zero shortfall
@@ -61,3 +62,26 @@ Feature: sales order credit control prepayment and ratio
     When I evaluate credit control and register a prepayment in EUR
     Then the order total, required prepayment and secured amount are converted to USD with exact decimal arithmetic
     And the final shortfall is zero in USD
+
+  Scenario: Credit balance equals limit minus open receivables minus open orders and a prepayment covering the gap unblocks invoicing
+    Given an active credit policy with a 100 credit limit and 10 percent prepayment ratio and an earlier open order of 80
+    When I evaluate a 60 confirmed order and register a prepayment covering the credit balance gap
+    Then the credit balance is minus 40 and the required prepayment is the gap of 40
+    And the projected balance reaches zero and the final invoice is created
+
+  Scenario: Partial fulfillment reduces the open order amount through delivered quantity
+    Given an active credit policy with a 100 credit limit and 10 percent ratio and a partially fulfilled earlier order
+    When I evaluate a new fully fulfilled 50 sales order and register the 5 ratio prepayment
+    Then only the undelivered quantity of the earlier order counts as open orders
+    And the new order invoices with credit state pass
+
+  Scenario: Lines marked as not continuing fulfillment are excluded from open orders
+    Given an active credit policy with a 100 credit limit and 10 percent ratio and an earlier order with continuing and cancelled lines
+    When I evaluate a new 40 sales order and attempt to deliver more than ordered on a line
+    Then only the continuing line of the earlier order counts as open orders
+    And delivering more than the ordered quantity fails closed
+
+  Scenario: Expected balance diagnostics report credit balance and projected balance after prepayment
+    Given an active credit policy with a 120 credit limit and 20 percent prepayment ratio
+    When I register a 20 customer prepayment on a 100 confirmed order and create the final invoice
+    Then the order records an open orders amount of 100, a credit balance of 20 and a projected balance of 40

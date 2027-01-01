@@ -20,7 +20,15 @@
     <field name="type">form</field>
     <field name="mode">extension</field>
     <field name="inherit_id" ref="sale.view_sale_order_form"/>
-    <field name="arch"><xpath expr="//field[@name='amount_total']" position="after"><field name="credit_state"/><field name="credit_required_amount"/><field name="credit_secured_amount"/><field name="credit_shortfall"/></xpath></field>
+    <field name="arch"><xpath expr="//field[@name='amount_total']" position="after"><field name="credit_state"/><field name="credit_required_amount"/><field name="credit_secured_amount"/><field name="credit_open_orders"/><field name="credit_balance"/><field name="credit_projected_balance"/><field name="credit_shortfall"/></xpath></field>
+  </record>
+  <record id="view_sale_order_line_list_credit_control" model="ir.ui.view">
+    <field name="name">Sales Order Lines List Credit Control</field>
+    <field name="model">sale.order.line</field>
+    <field name="type">list</field>
+    <field name="mode">extension</field>
+    <field name="inherit_id" ref="sale.view_sale_order_line_list"/>
+    <field name="arch"><xpath expr="//field[@name='price_unit']" position="after"><field name="qty_delivered"/><field name="will_fulfill"/></xpath></field>
   </record>
   <record id="action_credit_control_policy" model="ir.actions.act_window">
     <field name="name">Credit Control Policies</field>
