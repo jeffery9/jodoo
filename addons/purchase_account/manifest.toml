@@ -1,0 +1,17 @@
+name = "purchase_account"
+version = "1.0"
+summary = "Purchase to accounting bridge"
+short_desc = "Purchase Accounting"
+description = "P2P integration: creates vendor bills from confirmed purchase orders through the account posting engine"
+author = "jodoo"
+license = "AGPL-3"
+category = "Accounting"
+application = false
+installable = true
+sequence = 140
+auto_install = false
+depends = ["purchase", "account"]
+code = ["jodoo.addons.purchase_account.models.PurchaseAccountBridge"]
+[tests]
+java = ["tests/java/jodoo/addons/purchase_account/PurchaseAccountBridgeBddTest.java"]
+features = ["tests/features/purchase_account_bridge.feature"]

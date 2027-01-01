@@ -1,0 +1,18 @@
+name = "sale"
+version = "1.0"
+summary = "Minimal sales orders"
+short_desc = "Sales"
+description = "Minimal sales order documents without accounting dependency; integrated through sale_account"
+author = "jodoo"
+license = "AGPL-3"
+category = "Sales"
+application = true
+installable = true
+sequence = 110
+auto_install = false
+depends = ["web"]
+data = ["views/sale_views.xml"]
+code = ["jodoo.addons.sale.models.SaleModels"]
+[tests]
+java = []
+features = []

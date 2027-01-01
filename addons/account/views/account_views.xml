@@ -1,0 +1,255 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+  <record id="view_account_list" model="ir.ui.view">
+    <field name="name">Chart of Accounts List</field>
+    <field name="model">account.account</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="code"/><field name="name"/><field name="account_type"/><field name="reconcile"/><field name="company_id"/><field name="active"/></list></field>
+  </record>
+  <record id="view_account_form" model="ir.ui.view">
+    <field name="name">Chart of Accounts Form</field>
+    <field name="model">account.account</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><field name="code"/><field name="name"/><field name="account_type"/><field name="reconcile"/><field name="company_id"/><field name="group_id"/><field name="active"/><field name="deprecated"/></form></field>
+  </record>
+  <record id="view_journal_list" model="ir.ui.view">
+    <field name="name">Journals List</field>
+    <field name="model">account.journal</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="code"/><field name="name"/><field name="type"/><field name="currency_id"/><field name="company_id"/><field name="active"/></list></field>
+  </record>
+  <record id="view_journal_form" model="ir.ui.view">
+    <field name="name">Journals Form</field>
+    <field name="model">account.journal</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><field name="code"/><field name="name"/><field name="type"/><field name="currency_id"/><field name="company_id"/><field name="default_account_id"/><field name="outstanding_receipt_account_id"/><field name="outstanding_payment_account_id"/><field name="sequence_prefix"/><field name="active"/></form></field>
+  </record>
+  <record id="view_tax_list" model="ir.ui.view">
+    <field name="name">Taxes List</field>
+    <field name="model">account.tax</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="amount"/><field name="amount_type"/><field name="type_tax_use"/><field name="price_include"/><field name="account_id"/><field name="active"/></list></field>
+  </record>
+  <record id="view_tax_form" model="ir.ui.view">
+    <field name="name">Taxes Form</field>
+    <field name="model">account.tax</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><field name="name"/><field name="amount"/><field name="amount_type"/><field name="type_tax_use"/><field name="price_include"/><field name="account_id"/><field name="company_id"/><field name="active"/></form></field>
+  </record>
+  <record id="view_move_list" model="ir.ui.view">
+    <field name="name">Journal Entries List</field>
+    <field name="model">account.move</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="date"/><field name="move_type"/><field name="partner_id"/><field name="journal_id"/><field name="amount_total"/><field name="amount_residual"/><field name="state"/><field name="payment_state"/><button type="object" name="action_post" string="Post"/><button type="object" name="action_cancel" string="Cancel"/></list></field>
+  </record>
+  <record id="view_move_form" model="ir.ui.view">
+    <field name="name">Journal Entries Form</field>
+    <field name="model">account.move</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><field name="name"/><field name="date"/><field name="invoice_date_due"/><field name="move_type"/><field name="journal_id"/><field name="partner_id"/><field name="currency_id"/><field name="amount_untaxed"/><field name="amount_tax"/><field name="amount_total"/><field name="amount_residual"/><field name="state"/><field name="payment_state"/><field name="ref"/><field name="narration"/><button type="object" name="action_post" string="Post" class="btn-primary"/><button type="object" name="action_reverse" string="Reverse"/></form></field>
+  </record>
+  <record id="view_move_search" model="ir.ui.view">
+    <field name="name">Journal Entries Search</field>
+    <field name="model">account.move</field>
+    <field name="type">search</field>
+    <field name="mode">primary</field>
+    <field name="arch"><search><field name="name"/><field name="partner_id"/><field name="journal_id"/><field name="state"/><field name="payment_state"/><field name="date"/></search></field>
+  </record>
+  <record id="view_move_line_list" model="ir.ui.view">
+    <field name="name">Journal Items List</field>
+    <field name="model">account.move.line</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="date"/><field name="move_id"/><field name="account_id"/><field name="partner_id"/><field name="debit"/><field name="credit"/><field name="balance"/><field name="amount_residual"/><field name="reconciled"/></list></field>
+  </record>
+  <record id="view_payment_list" model="ir.ui.view">
+    <field name="name">Payments List</field>
+    <field name="model">account.payment</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="date"/><field name="payment_type"/><field name="partner_id"/><field name="amount"/><field name="currency_id"/><field name="state"/><field name="residual"/><button type="object" name="action_post" string="Post"/></list></field>
+  </record>
+  <record id="view_payment_form" model="ir.ui.view">
+    <field name="name">Payments Form</field>
+    <field name="model">account.payment</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><field name="name"/><field name="date"/><field name="payment_type"/><field name="partner_type"/><field name="partner_id"/><field name="amount"/><field name="currency_id"/><field name="journal_id"/><field name="payment_method_id"/><field name="payment_reference"/><field name="state"/><button type="object" name="action_post" string="Post" class="btn-primary"/><button type="object" name="action_reverse" string="Reverse"/></form></field>
+  </record>
+  <record id="view_bank_statement_list" model="ir.ui.view">
+    <field name="name">Bank Statements List</field>
+    <field name="model">account.bank.statement</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="journal_id"/><field name="date"/><field name="balance_start"/><field name="balance_end"/><field name="state"/></list></field>
+  </record>
+  <record id="view_bank_statement_line_list" model="ir.ui.view">
+    <field name="name">Bank Statement Lines List</field>
+    <field name="model">account.bank.statement.line</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="date"/><field name="payment_ref"/><field name="amount"/><field name="partner_id"/><field name="external_reference"/><field name="state"/><field name="is_duplicate"/></list></field>
+  </record>
+  <record id="view_analytic_plan_list" model="ir.ui.view">
+    <field name="name">Analytic Plans List</field>
+    <field name="model">account.analytic.plan</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="code"/><field name="required"/><field name="company_id"/><field name="active"/></list></field>
+  </record>
+  <record id="view_analytic_account_list" model="ir.ui.view">
+    <field name="name">Analytic Accounts List</field>
+    <field name="model">account.analytic.account</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="code"/><field name="name"/><field name="plan_id"/><field name="company_id"/><field name="active"/></list></field>
+  </record>
+  <record id="view_analytic_line_list" model="ir.ui.view">
+    <field name="name">Analytic Lines List</field>
+    <field name="model">account.analytic.line</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="date"/><field name="name"/><field name="account_id"/><field name="plan_id"/><field name="amount"/><field name="percentage"/><field name="move_line_id"/></list></field>
+  </record>
+
+  <record id="action_account_account" model="ir.actions.act_window">
+    <field name="name">Chart of Accounts</field>
+    <field name="res_model">account.account</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <record id="action_account_journal" model="ir.actions.act_window">
+    <field name="name">Journals</field>
+    <field name="res_model">account.journal</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <record id="action_account_tax" model="ir.actions.act_window">
+    <field name="name">Taxes</field>
+    <field name="res_model">account.tax</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <record id="action_account_move" model="ir.actions.act_window">
+    <field name="name">Journal Entries</field>
+    <field name="res_model">account.move</field>
+    <field name="view_mode">list,form,search</field>
+  </record>
+  <record id="action_account_move_line" model="ir.actions.act_window">
+    <field name="name">Journal Items</field>
+    <field name="res_model">account.move.line</field>
+    <field name="view_mode">list</field>
+  </record>
+  <record id="action_account_payment" model="ir.actions.act_window">
+    <field name="name">Payments</field>
+    <field name="res_model">account.payment</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <record id="action_account_bank_statement" model="ir.actions.act_window">
+    <field name="name">Bank Statements</field>
+    <field name="res_model">account.bank.statement</field>
+    <field name="view_mode">list</field>
+  </record>
+  <record id="action_account_bank_statement_line" model="ir.actions.act_window">
+    <field name="name">Bank Statement Lines</field>
+    <field name="res_model">account.bank.statement.line</field>
+    <field name="view_mode">list</field>
+  </record>
+  <record id="action_account_analytic_plan" model="ir.actions.act_window">
+    <field name="name">Analytic Plans</field>
+    <field name="res_model">account.analytic.plan</field>
+    <field name="view_mode">list</field>
+  </record>
+  <record id="action_account_analytic_account" model="ir.actions.act_window">
+    <field name="name">Analytic Accounts</field>
+    <field name="res_model">account.analytic.account</field>
+    <field name="view_mode">list</field>
+  </record>
+  <record id="action_account_analytic_line" model="ir.actions.act_window">
+    <field name="name">Analytic Lines</field>
+    <field name="res_model">account.analytic.line</field>
+    <field name="view_mode">list</field>
+  </record>
+
+  <record id="menu_account" model="ir.ui.menu">
+    <field name="name">Accounting</field>
+    <field name="web_icon">lucide:book-open</field>
+    <field name="sequence">30</field>
+  </record>
+  <record id="menu_account_configuration" model="ir.ui.menu">
+    <field name="name">Configuration</field>
+    <field name="parent_id" ref=".menu_account"/>
+    <field name="sequence">90</field>
+  </record>
+  <record id="menu_account_account" model="ir.ui.menu">
+    <field name="name">Chart of Accounts</field>
+    <field name="parent_id" ref=".menu_account_configuration"/>
+    <field name="sequence">10</field>
+    <field name="action" ref=".action_account_account"/>
+  </record>
+  <record id="menu_account_journal" model="ir.ui.menu">
+    <field name="name">Journals</field>
+    <field name="parent_id" ref=".menu_account_configuration"/>
+    <field name="sequence">20</field>
+    <field name="action" ref=".action_account_journal"/>
+  </record>
+  <record id="menu_account_tax" model="ir.ui.menu">
+    <field name="name">Taxes</field>
+    <field name="parent_id" ref=".menu_account_configuration"/>
+    <field name="sequence">30</field>
+    <field name="action" ref=".action_account_tax"/>
+  </record>
+  <record id="menu_account_move" model="ir.ui.menu">
+    <field name="name">Journal Entries</field>
+    <field name="parent_id" ref=".menu_account"/>
+    <field name="sequence">10</field>
+    <field name="action" ref=".action_account_move"/>
+  </record>
+  <record id="menu_account_move_line" model="ir.ui.menu">
+    <field name="name">Journal Items</field>
+    <field name="parent_id" ref=".menu_account"/>
+    <field name="sequence">20</field>
+    <field name="action" ref=".action_account_move_line"/>
+  </record>
+  <record id="menu_account_payment" model="ir.ui.menu">
+    <field name="name">Payments</field>
+    <field name="parent_id" ref=".menu_account"/>
+    <field name="sequence">30</field>
+    <field name="action" ref=".action_account_payment"/>
+  </record>
+  <record id="menu_account_bank_statement" model="ir.ui.menu">
+    <field name="name">Bank Statements</field>
+    <field name="parent_id" ref=".menu_account"/>
+    <field name="sequence">40</field>
+    <field name="action" ref=".action_account_bank_statement"/>
+  </record>
+  <record id="menu_account_bank_statement_line" model="ir.ui.menu">
+    <field name="name">Bank Statement Lines</field>
+    <field name="parent_id" ref=".menu_account"/>
+    <field name="sequence">50</field>
+    <field name="action" ref=".action_account_bank_statement_line"/>
+  </record>
+  <record id="menu_account_analytic_plan" model="ir.ui.menu">
+    <field name="name">Analytic Plans</field>
+    <field name="parent_id" ref=".menu_account"/>
+    <field name="sequence">60</field>
+    <field name="action" ref=".action_account_analytic_plan"/>
+  </record>
+  <record id="menu_account_analytic_account" model="ir.ui.menu">
+    <field name="name">Analytic Accounts</field>
+    <field name="parent_id" ref=".menu_account"/>
+    <field name="sequence">70</field>
+    <field name="action" ref=".action_account_analytic_account"/>
+  </record>
+  <record id="menu_account_analytic_line" model="ir.ui.menu">
+    <field name="name">Analytic Lines</field>
+    <field name="parent_id" ref=".menu_account"/>
+    <field name="sequence">80</field>
+    <field name="action" ref=".action_account_analytic_line"/>
+  </record>
+</odoo>

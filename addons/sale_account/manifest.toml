@@ -1,0 +1,17 @@
+name = "sale_account"
+version = "1.0"
+summary = "Sales to accounting bridge"
+short_desc = "Sales Accounting"
+description = "O2C integration: creates customer invoices from confirmed sales orders through the account posting engine"
+author = "jodoo"
+license = "AGPL-3"
+category = "Accounting"
+application = false
+installable = true
+sequence = 130
+auto_install = false
+depends = ["sale", "account"]
+code = ["jodoo.addons.sale_account.models.SaleAccountBridge"]
+[tests]
+java = ["tests/java/jodoo/addons/sale_account/SaleAccountBridgeBddTest.java"]
+features = ["tests/features/sale_account_bridge.feature"]

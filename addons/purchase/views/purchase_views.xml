@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+  <record id="view_purchase_order_list" model="ir.ui.view">
+    <field name="name">Purchase Orders List</field>
+    <field name="model">purchase.order</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="name"/><field name="partner_id"/><field name="date"/><field name="amount_total"/><field name="state"/><field name="invoice_state"/><button type="object" name="action_confirm" string="Confirm"/></list></field>
+  </record>
+  <record id="view_purchase_order_form" model="ir.ui.view">
+    <field name="name">Purchase Orders Form</field>
+    <field name="model">purchase.order</field>
+    <field name="type">form</field>
+    <field name="mode">primary</field>
+    <field name="arch"><form><field name="name"/><field name="partner_id"/><field name="date"/><field name="currency_id"/><field name="amount_untaxed"/><field name="amount_tax"/><field name="amount_total"/><field name="state"/><field name="invoice_state"/><field name="analytic_distribution"/><button type="object" name="action_confirm" string="Confirm" class="btn-primary"/></form></field>
+  </record>
+  <record id="view_purchase_order_line_list" model="ir.ui.view">
+    <field name="name">Purchase Order Lines List</field>
+    <field name="model">purchase.order.line</field>
+    <field name="type">list</field>
+    <field name="mode">primary</field>
+    <field name="arch"><list><field name="order_id"/><field name="name"/><field name="quantity"/><field name="price_unit"/><field name="amount"/><field name="tax_id"/><field name="analytic_distribution"/></list></field>
+  </record>
+  <record id="action_purchase_order" model="ir.actions.act_window">
+    <field name="name">Purchase Orders</field>
+    <field name="res_model">purchase.order</field>
+    <field name="view_mode">list,form</field>
+  </record>
+  <record id="menu_purchase" model="ir.ui.menu">
+    <field name="name">Purchase</field>
+    <field name="web_icon">lucide:package</field>
+    <field name="sequence">50</field>
+  </record>
+  <record id="menu_purchase_order" model="ir.ui.menu">
+    <field name="name">Orders</field>
+    <field name="parent_id" ref=".menu_purchase"/>
+    <field name="sequence">10</field>
+    <field name="action" ref=".action_purchase_order"/>
+  </record>
+</odoo>

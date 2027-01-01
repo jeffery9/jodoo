@@ -48,8 +48,8 @@ public final class ModuleManagerTest {
     }
 
     private static ModuleManifest saleModule() {
-        return ModuleManifest.builder("sale").version("1.0").depends("base")
-                .model(ModelDef.define("sale", "x.order")
+        return ModuleManifest.builder("demo_sale").version("1.0").depends("base")
+                .model(ModelDef.define("demo_sale", "x.order")
                         .field(FieldDef.of("name", FieldType.CHAR).build())
                         .field(FieldDef.of("item_id", FieldType.MANY2ONE).comodel("x.item").build())
                         .build())
@@ -78,7 +78,7 @@ public final class ModuleManagerTest {
     @Test("install resolves dependencies topologically in one generation")
     public void dependencyTopology() throws Exception {
         modules.register(baseModule()).register(saleModule());
-        eq(modules.install("sale"), List.of("base", "sale"));
+        eq(modules.install("demo_sale"), List.of("base", "demo_sale"));
         eq(mgr.generation(), 2L);
         Env env = new Env(mgr.current(), store);
         isTrue(env.reg.model("x.order") != null);
@@ -99,11 +99,11 @@ public final class ModuleManagerTest {
     @Test("installation data is written once and install is idempotent")
     public void initDataAndIdempotency() throws Exception {
         modules.register(baseModule()).register(saleModule());
-        modules.install("sale");
+        modules.install("demo_sale");
         Env env = new Env(mgr.current(), store);
         eq(env.searchRead("x.item", List.of(), List.of("name")).get(0).get("name"), "Default Item");
         long gen = mgr.generation();
-        eq(modules.install("base", "sale"), List.of());
+        eq(modules.install("base", "demo_sale"), List.of());
         eq(mgr.generation(), gen);
         eq(env.searchRead("x.item", List.of(), List.of("name")).size(), 1);
     }
@@ -111,11 +111,11 @@ public final class ModuleManagerTest {
     @Test("uninstall rejects reverse dependencies and removes data in order")
     public void uninstallOrder() throws Exception {
         modules.register(baseModule()).register(saleModule());
-        modules.install("sale");
+        modules.install("demo_sale");
         long gen = mgr.generation();
         throwsOf(IllegalStateException.class, () -> modules.uninstall("base"));
         eq(mgr.generation(), gen);
-        modules.uninstall("sale");
+        modules.uninstall("demo_sale");
         isNull(mgr.current().model("x.order"));
         isTrue(mgr.current().model("x.item") != null);
         eq(new Env(mgr.current(), store).searchRead("x.item", List.of(), List.of("name")).size(), 0);

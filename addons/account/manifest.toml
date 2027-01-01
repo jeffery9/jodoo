@@ -1,0 +1,19 @@
+name = "account"
+version = "1.0"
+summary = "Financial and analytic accounting MVP"
+short_desc = "Accounting"
+description = "Double-entry journal engine, invoices, payments, bank statements, reconciliation, analytic accounting and financial reports"
+author = "jodoo"
+license = "AGPL-3"
+category = "Accounting"
+application = true
+installable = true
+sequence = 90
+icon = "icons/icon.png"
+auto_install = false
+depends = ["web"]
+data = ["views/account_views.xml"]
+code = ["jodoo.addons.account.models.AccountModels", "jodoo.addons.account.controllers.AccountControllers"]
+[tests]
+java = ["tests/java/jodoo/addons/account/AccountMvpBddTest.java"]
+features = ["tests/features/account_mvp.feature"]
