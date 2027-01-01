@@ -80,16 +80,6 @@ body.o_is_superuser .o_menu_systray{border-image:repeating-linear-gradient(135de
 .o_user_menu_menu .status{display:flex;align-items:center;gap:7px;margin-top:6px;padding:8px 14px;border-top:1px solid var(--border);background:var(--glass-bg);color:var(--muted);font-size:11px;font-weight:600;letter-spacing:.02em;border-radius:0 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px)}
 .o_user_menu_menu .status::before{content:"";flex:0 0 auto;width:6px;height:6px;border-radius:50%;background:var(--odoo-green);box-shadow:0 0 0 3px var(--ok-bg)}
 
-/* Action tabs strip (hidden for a single action, like Odoo's breadcrumb history) */
-.tabs{display:flex;align-items:stretch;gap:2px;min-height:28px;padding:0 10px;border-bottom:1px solid var(--border);background:var(--surface-alt);overflow-x:auto}
-.tabs:has(.tab:only-child){display:none}
-.tabs:empty{display:none}
-.tab{display:inline-flex;align-items:center;gap:8px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--muted);padding:5px 12px;font-size:12px;white-space:nowrap}
-.tab:hover{color:var(--ink)}
-.tab.active{color:var(--accent);border-bottom-color:var(--accent);font-weight:700}
-.tab .close{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:3px;color:var(--muted);font-size:11px}
-.tab .close:hover{background:var(--border);color:var(--ink)}
-
 /* Layout */
 .layout{display:flex;min-height:calc(100vh - var(--topbar-h) - 32px)}
 .workspace{flex:1;padding:0 0 24px;min-width:0;background:var(--bg)}
@@ -367,7 +357,7 @@ th[data-sort]:hover{color:var(--accent-ink)}
 .o_form_view .field .o_x2many,.o_form_view .field textarea{align-self:start}
 .o_form_sheet_title{margin:0 0 14px;padding-bottom:10px;border-bottom:1px solid var(--border)}
 .o_form_sheet_title h2{margin:0;font-size:19px;font-weight:700;color:var(--ink)}
-.o_control_panel_breadcrumb{display:flex;align-items:center;gap:6px;min-width:0}
+.o_control_panel_breadcrumb{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
 .o_breadcrumb_link{color:var(--muted);font-size:13px;background:transparent;border:0;padding:0;cursor:pointer}
 .o_breadcrumb_link:hover{color:var(--accent);text-decoration:underline}
 .o_breadcrumb_separator{color:var(--muted);font-size:12px}
@@ -479,14 +469,13 @@ th[data-sort]:hover{color:var(--accent-ink)}
 .o_chatter_composer textarea{width:100%;box-sizing:border-box;padding:7px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--panel);color:var(--ink);font:inherit;font-size:13px;transition:border-color .16s,box-shadow .16s}
 .o_chatter_composer textarea:focus{border-color:var(--odoo-purple);box-shadow:0 0 0 3px var(--ring);outline:none}
 .o_chatter_composer button{padding:5px 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--primary);color:#fff;font-size:12px;font-weight:600;cursor:pointer}
-body.o_client_fullscreen .topbar,body.o_client_fullscreen .tabs,body.o_client_fullscreen .search-bar,body.o_client_fullscreen .view-switcher{display:none}
+body.o_client_fullscreen .topbar,body.o_client_fullscreen .search-bar,body.o_client_fullscreen .view-switcher{display:none}
 .hidden-sm{display:inline}
 /* JWC-LAYOUT-004 responsive layout: compact < 600px, medium 600-1023px, wide >= 1024px.
    Viewport queries plus container queries reflow surfaces without document overflow. */
 .workspace,.o_action_container{container-type:inline-size}
 html,body{max-width:100%;overflow-x:clip}
 .o_control_panel_main{min-width:0}
-.tabs{max-width:100%}
 .content{max-width:100%;overflow-x:auto}
 .o_list_view{max-width:100%}
 .kanban,.o_kanban_view{max-width:100%;overflow-x:auto}
@@ -532,8 +521,6 @@ html,body{max-width:100%;overflow-x:clip}
   #search-input{min-width:0;flex:1 1 100%;width:100%}
   .o_search_options{flex-wrap:wrap;margin-left:0}
   .view-switcher{grid-column:1/-1;padding:0;flex-wrap:wrap}
-  .tabs{overflow-x:auto;padding:0 4px}
-  .tab{padding:5px 10px}
   .o_form_view{max-width:100%;width:100%}
   .o_form_view .field{grid-template-columns:minmax(0,1fr);gap:3px}
   .o_form_view .field label{text-align:left}
@@ -570,7 +557,7 @@ html,body{max-width:100%;overflow-x:clip}
   .o_data_row .o_list_record_actions,.o_data_row:hover .o_list_record_actions,
   .o_data_row:focus-within .o_list_record_actions{opacity:1}
   .o_list_record_actions button{min-width:44px;min-height:44px}
-  .o_control_panel_button,.o_pager_button,.tab,.command-trigger,.theme-toggle,
+  .o_control_panel_button,.o_pager_button,.command-trigger,.theme-toggle,
   .brand,.o_user_avatar,.o_menu_section_link,.o_dropdown summary,.o_cog_button,
   .kanban-card,.o_kanban_card,.o_priority_star,.o_color_dot{min-width:44px;min-height:44px}
   .o_list_table th,.o_list_table td{padding:10px}

@@ -89,7 +89,7 @@ test("ShellChrome child components render and drive core shell regions from the 
   await h.settle();
   const chrome = h.app.chrome;
   assert.equal(chrome.mounted, true);
-  assert.equal(chrome.children.length, 4);
+  assert.equal(chrome.children.length, 3);
   assert.match(h.html("apps"), /Todo/);
   assert.equal(h.byId("nav").querySelector("[data-menu]"), null,
     "home has no navbar sections before an application is selected");
@@ -113,17 +113,21 @@ test("ShellChrome child components render and drive core shell regions from the 
   assert.equal(h.app.state.viewType, "list");
   assert.match(h.html("content"), /Task A/);
 
-  const tabsBefore = h.app.state.tabs.length;
-  h.byId("tabs").querySelector('.close[data-close="0"]').click();
-  assert.equal(h.app.state.tabs.length, tabsBefore - 1);
+  assert.equal(h.app.state.breadcrumbs.length, 1);
+  const crumbs = h.byId("search-bar").querySelectorAll(".o_breadcrumb_link");
+  assert.ok(crumbs.length >= 2, "breadcrumb trail must expose Home and the active application");
+  assert.equal(h.sandbox.document.querySelector("#tabs"), null, "multi-tab strip must be removed");
+  crumbs[0].click();
+  assert.equal(h.app.state.breadcrumbs.length, 0);
   assert.equal(h.app.viewBuilder.current(), null);
+  assert.equal(h.byId("apps").hidden, false);
 });
 
 test("Chrome region components render from QWeb templates with escaped store data", () => {
   const h = createHarness({ deferApp: true });
   const runtime = h.sandbox.jodooRuntime;
   for (const [name, template] of [
-    ["AppsGrid", "web.AppsGrid"], ["TabBar", "web.TabBar"], ["ViewSwitcher", "web.ViewSwitcher"]
+    ["AppsGrid", "web.AppsGrid"], ["ViewSwitcher", "web.ViewSwitcher"]
   ]) {
     assert.ok(runtime.templates[template], template + " template must be registered");
     assert.equal(Object.prototype.hasOwnProperty.call(runtime[name].prototype, "html"), false,
@@ -144,8 +148,8 @@ test("Chrome region components render from QWeb templates with escaped store dat
         webIcon: "fa-database" },
       { id: "4", name: "Sales", summary: "Orders" }
     ],
-    tabs: [{ title: "<b>Tasks</b>", icon: "" }, { title: "Second", icon: "fa fa-list" }],
-    activeTab: 1,
+    breadcrumbs: [{ title: "<b>Tasks</b>", icon: "" }, { title: "Second", icon: "fa fa-list" }],
+    activeBreadcrumb: 1,
     views: { list: {}, form: {} }, viewType: "list"
   });
   const apps = new runtime.AppsGrid({ store: store, onSelectApp: () => {} }, {});
@@ -160,15 +164,16 @@ test("Chrome region components render from QWeb templates with escaped store dat
   assert.match(appsMarkup, /data-menu-xmlid="todo.menu_root"/);
   assert.match(appsMarkup, /data-section="3"/);
 
-  const tabs = new runtime.TabBar({ store: store, onActivateTab: () => {} }, {});
-  const tabsMarkup = tabs.html();
-  assert.match(tabsMarkup, /data-region="tabs"/);
-  assert.match(tabsMarkup, /data-tab="0"/);
-  assert.match(tabsMarkup, /data-tab="1"/);
-  assert.match(tabsMarkup, /class="tab active" data-tab="1"/);
-  assert.match(tabsMarkup, /&lt;b&gt;Tasks&lt;\/b&gt;/);
-  assert.match(tabsMarkup, /data-close="1"/);
-  assert.match(tabsMarkup, /<i class="fa fa-list" aria-hidden="true"><\/i>/);
+  const trail = runtime.ControlPanel.prototype.breadcrumbLinks.call({
+    props: { store: store, state: store.data, title: "Second" }
+  });
+  assert.equal(trail.links[0].label, "Home");
+  assert.equal(trail.links[0].index, -1);
+  assert.equal(trail.links[1].label, "Apps");
+  assert.equal(trail.links[1].index, -2);
+  assert.equal(trail.links[2].label, "<b>Tasks</b>");
+  assert.equal(trail.links[2].index, 0);
+  assert.equal(trail.current, "Second");
 
   const switcher = new runtime.ViewSwitcher({ store: store, onSwitchView: () => {} }, {});
   const switcherMarkup = switcher.html();
@@ -1043,10 +1048,11 @@ test("Odoo UX semantics: Archived filter, breadcrumb return and select-all indet
     onBreadcrumb: (index) => calls.push(["breadcrumb", index])
   }, { bus: { emit: () => {}, on: () => () => {} } });
   panel.mount(h.byId("content"));
-  const parent = h.byId("content").querySelector('[data-action="cp-breadcrumb"]');
+  const crumbs = h.byId("content").querySelectorAll('[data-action="cp-breadcrumb"]');
+  const parent = crumbs[crumbs.length - 1];
   assert.ok(parent, "breadcrumb parents are navigable");
   panel.onAction("cp-breadcrumb", {}, parent);
-  assert.deepEqual(calls, [["breadcrumb", 0]]);
+  assert.deepEqual(calls, [["breadcrumb", -2]]);
 
   const records = [{ id: 1, name: "Task A" }, { id: 2, name: "Task B" }, { id: 3, name: "Task C" }];
   const list = new runtime.ListView({

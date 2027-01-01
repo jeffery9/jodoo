@@ -59,7 +59,7 @@ contracts. `runtime/index.js` injects `DOMParser` and `localStorage` into the SD
 | `view.js` | `View` / `WithSearch` / `Controller` / `ViewBuilder`: OWS view identity stack, IR fields, modifiers, object buttons |
 | `shell.js` | `SHELL_SURFACES`, `CORE_SHELL_SURFACES`, `missingCoreShellSurfaces`, `ShellOutlet` / `installShellOutlets`, `resolveViewSurface` / `resolveClientActionSurface`, `buildFallbackUrl` / `handoffToFallback`, `NotificationCenter`, `extractSessionState`, `CommandPalette`, `Drawer`, `Theme`, `ShellUi`, `enrichSearchSpec` |
 | `menu.js` | `MenuTree`: flat Odoo menu map -> apps, subsections, actionable items, action-id lookup |
-| `chrome.js` | `AppsGrid`, `MenuNav`, `TabBar`, `ViewSwitcher`, `ShellChrome`: composable shell chrome child components |
+| `chrome.js` | `AppsGrid`, `MenuNav`, `ViewSwitcher`, `ShellChrome`: composable shell chrome child components |
 | `search-view.js`, `list-view.js`, `form-view.js`, `kanban-view.js`, `chart-view.js` | Concrete view components (`search`, `list`, `form`, `kanban`, `graph`, `pivot`, `calendar`, `dashboard`) |
 | `bridge.js` | `installAddonBridge`: `window.jodooBridge` with `_queue` flush, registration, bus and action APIs |
 | `index.js` | `createViewBuilder` + `sdk.define("web.runtime", ...)` |
@@ -115,7 +115,7 @@ template file, never from JS-built structural HTML.
   (component slots are DOM `data-slot` hosts, not template `t-slot`).
 - **Migration debt**: views, field components and widgets already follow this
   convention; `runtime/shell.js` (`ShellOutlet`), `runtime/chrome.js` (`AppsGrid`,
-  `MenuNav`, `TabBar`, `ViewSwitcher`), `runtime/cog.js` and
+  `MenuNav`, `ViewSwitcher`), `runtime/cog.js` and
   `addons/mail/static/src/js/mail_components.js` (`MailChatter`, `MailActivities`,
   `MailDiscuss`) still render JS-built HTML and must be moved to template files
   plus child-component composition when touched.

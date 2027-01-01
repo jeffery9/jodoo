@@ -14,13 +14,6 @@
       </t>
     </div>
   </t>
-  <t t-name="web.TabBar">
-    <div data-region="tabs">
-      <t t-foreach="tabs()" t-as="tab">
-        <button type="button" t-att-class="'tab' + (' active' if tab.active else '')" t-att-data-tab="tab.index"><t t-out="tabIconMarkup(tab.icon)"></t><t t-esc="tab.title"></t><span class="close" t-att-data-close="tab.index">x</span></button>
-      </t>
-    </div>
-  </t>
   <t t-name="web.ViewSwitcher">
     <div data-region="view-switcher" class="o_view_switcher_buttons">
       <t t-foreach="viewModes()" t-as="mode">

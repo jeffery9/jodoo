@@ -344,36 +344,6 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     }
   }
 
-  /** Tab strip using declarative event delegation instead of per-render listeners. */
-  class TabBar extends Component {
-    static get template() { return "web.TabBar"; }
-    static get viewType() { return "chrome-tabs"; }
-
-    constructor(props, env) {
-      super(props, env);
-      this.delegate("click", "button[data-tab]", (event, button) => {
-        if (!this.props.onActivateTab) return;
-        if (event.target && event.target.dataset && event.target.dataset.close !== undefined)
-          this.props.onActivateTab("close", Number(event.target.dataset.close));
-        else this.props.onActivateTab("activate", Number(button.dataset.tab));
-      });
-    }
-
-    tabs() {
-      const store = this.props.store;
-      const tabs = (store && store.get("tabs")) || [];
-      const active = store && store.get("activeTab");
-      return tabs.map((tab, index) => ({
-        index: index, title: tab.title, icon: tab.icon, active: active === index
-      }));
-    }
-
-    tabIconMarkup(icon) {
-      const markup = runtime.iconHtml(icon, "");
-      return runtime.markSafe ? runtime.markSafe(markup) : markup;
-    }
-  }
-
   /** Icon view switcher matching Odoo's control-panel view buttons. */
   const VIEW_ICONS = {
     list: "\u2630", form: "\u25A4", kanban: "\u25A6", graph: "\u25B7",
@@ -461,7 +431,6 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       this.regions = Object.create(null);
       this.add(this.regions.apps = new AppsGrid(props, env));
       this.add(this.regions.nav = new MenuNav(props, env));
-      this.add(this.regions.tabs = new TabBar(props, env));
       this.add(this.regions.viewSwitcher = new ViewSwitcher(props, env));
     }
 
@@ -470,7 +439,6 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       this.mounted = true;
       if (hosts.apps) this.regions.apps.mountInto(hosts.apps);
       if (hosts.nav) this.regions.nav.mountInto(hosts.nav);
-      if (hosts.tabs) this.regions.tabs.mountInto(hosts.tabs);
       if (hosts.viewSwitcher) this.regions.viewSwitcher.mountInto(hosts.viewSwitcher);
       this.onMounted();
       return this;
@@ -498,7 +466,6 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
   runtime.AppsGrid = AppsGrid;
   runtime.MenuNav = MenuNav;
-  runtime.TabBar = TabBar;
   runtime.ViewSwitcher = ViewSwitcher;
   runtime.ShellChrome = ShellChrome;
-export { AppsGrid, MenuNav, TabBar, ViewSwitcher, ShellChrome };
+export { AppsGrid, MenuNav, ViewSwitcher, ShellChrome };

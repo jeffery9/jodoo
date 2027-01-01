@@ -11,10 +11,11 @@ test("Shell loads layered SDK, runtime and app in dependency order with strict C
   const html = readAsset("addons/web/static/index.html");
   assert.ok(html.includes("Content-Security-Policy"));
   assert.ok(html.includes('href="/web/app.css"') && html.includes('data-theme="light"'));
-  for (const id of ["tabs", "notifications", "notification-open", "notification-count",
+  for (const id of ["notifications", "notification-open", "notification-count",
     "view-switcher", "content", "modal", "command-palette", "drawer",
     "theme-toggle", "command-open"])
     assert.ok(html.includes('id="' + id + '"'), "missing shell region: " + id);
+  assert.ok(!html.includes('id="tabs"'), "shell must not render a multi-tab strip");
   for (const surface of ["chrome.navbar", "chrome.app_switcher", "chrome.control_panel",
     "chrome.workspace", "chrome.dialogs", "chrome.status_bar",
     "chrome.command_palette", "chrome.drawer"])
@@ -94,7 +95,7 @@ test("Shell keeps addon contracts while runtime owns components and view constru
   const list = readAsset("addons/web/static/runtime/list-view.js");
   assert.ok(store.includes("class Store") && store.includes("class AsyncGate")
     && store.includes("class ViewStore"), "runtime must provide composable store primitives");
-  assert.ok(chrome.includes("class ShellChrome") && chrome.includes("class TabBar")
+  assert.ok(chrome.includes("class ShellChrome") && chrome.includes("class MenuNav")
     && chrome.includes("delegate("), "runtime must own composable shell chrome");
   assert.ok(view.includes("renderToken") && view.includes("gate"),
     "runtime must own async generation tokens");

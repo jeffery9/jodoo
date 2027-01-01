@@ -111,11 +111,11 @@ replacements.
 
 `addons/web/static/index.html` declares CSP `default-src 'self'; style-src 'self';
 script-src 'self'; img-src 'self' data:; connect-src 'self'`, an opaque white
-background, and the `tabs`, `notifications`, `view-switcher`, `search-bar`,
+background, and the `notifications`, `view-switcher`, `search-bar`,
 `nav`, and `content` regions. `static/app.js` is a thin shell assembly layer:
 it launches the application, registers DI services and shell surfaces, installs
 `window.jodooBridge`, constructs `MenuTree`, routes hash links (including
-`menu_id`), manages tabs, notifications, debounced search and CSV downloads, and
+`menu_id`), manages the clickable breadcrumb navigation stack, notifications, debounced search and CSV downloads, and
 mounts views through `runtime.ViewBuilder`. All view rendering lives in
 `static/runtime/`. `SearchManager` evaluates search
 view filters (Odoo flat prefix domains, `<separator>` groups OR-ed within a
@@ -233,7 +233,7 @@ addons/web/static/
 │   ├── view.js                # View / WithSearch / Controller / ViewBuilder, view descriptions
 │   ├── shell.js               # SHELL_SURFACES, takeover gate, ShellOutlet, CommandPalette, Drawer, Theme, ShellUi
 │   ├── menu.js                # MenuTree: flat menu map -> apps, subsections and actionable items
-│   ├── chrome.js              # AppsGrid, MenuNav, TabBar, ViewSwitcher, ShellChrome
+│   ├── chrome.js              # AppsGrid, MenuNav, ViewSwitcher, ShellChrome
 │   ├── navbar.js              # NavBar, MenuDropdown, UserMenu: systray + user_menuitems identity
 │   ├── cog.js                 # Cog: Print / Actions groups, multi-record and bound actions
 │   ├── control-panel.js       # ControlPanel: breadcrumb, create/edit/save/discard, pager, cog, search
@@ -405,7 +405,7 @@ class Card extends runtime.Component {
 ```
 
 Current migration debt: views, field components and widgets, `AppsGrid`,
-`MenuNav`, `TabBar`, `ViewSwitcher`, `UserMenu`, `Cog`, `ActionContainer`,
+`MenuNav`, `ViewSwitcher`, `UserMenu`, `Cog`, `ActionContainer`,
 `MailActivities`, `MailDiscuss` and `MailChatter`
 (`addons/mail/static/src/xml/mail_views.xml`) render from template files;
 `runtime/shell.js` (`ShellOutlet`) still produces markup inside JS `html()`
@@ -768,9 +768,9 @@ view render tokens and `/web/dataset/onchange` stale-response protection.
 `runtime/component.js` adds child component composition (`add` / `mountInto` /
 `mountChildren`), declarative event delegation (`delegate`) and region-wise
 `patchHtml` that updates `[data-region]` blocks without clobbering `[data-slot]`
-child hosts. `runtime/chrome.js` composes `AppsGrid`, `MenuNav`, `TabBar` and
+child hosts. `runtime/chrome.js` composes `AppsGrid`, `MenuNav` and
 `ViewSwitcher` as child components under `ShellChrome`, so `app.js` no longer
-renders shell chrome with `innerHTML` or rebinds tab and switcher listeners.
+renders shell chrome with `innerHTML` or rebinds switcher listeners.
 `runtime/fields.js` accepts `options.action` in `componentProps` so form controls
 declare their `data-action` natively instead of relying on regex patching in
 `FormView`.
@@ -828,6 +828,6 @@ the tag through `registry.category("actions")` (`contains`/`get`, OWS WCR-ACTION
 normalizes `context` and parses bounded `params` (dropping prototype keys), and passes
 the resolved component through the dispatcher context. `app.js` mounts registered
 components (`window.jodooComponents.register`) with the normalized dicts and honours
-Odoo `target`: `current` (tab), `new` (Odoo dialog in `#modal`), `fullscreen` (hides
-navbar/tabs/control panel via `o_client_fullscreen`) and `main` (replaces the tab
-stack); unknown tags hand off to the shell fallback surface.
+Odoo `target`: `current` (pushes a breadcrumb entry), `new` (Odoo dialog in `#modal`), `fullscreen` (hides
+navbar/control panel via `o_client_fullscreen`) and `main` (clears the breadcrumb
+stack before pushing); unknown tags hand off to the shell fallback surface.

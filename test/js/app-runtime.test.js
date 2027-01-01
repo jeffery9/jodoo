@@ -108,7 +108,7 @@ test("app mounts ir.actions.client by tag with dict params and Odoo target seman
   await h.app.actions.doAction({ type: "ir.actions.client", tag: "web.client_test",
     name: "Main Test", target: "main", params: { panel: "main" } });
   assert.equal(h.sandbox.document.body.classList.contains("o_client_fullscreen"), false);
-  assert.equal(h.app.state.tabs.length, 1);
+  assert.equal(h.app.state.breadcrumbs.length, 1);
   assert.match(h.html("content"), /Client main/);
 });
 

@@ -670,11 +670,12 @@ public class WebClientBddTest {
         eq(((Number) first.get("__count")).intValue(), 3);
     }
 
-    @Test("Given the installed web application; when I request GET /web; then the tabbed shell is returned")
-    public void tabbedShell() {
+    @Test("Given the installed web application; when I request GET /web; then the breadcrumb shell is returned")
+    public void breadcrumbShell() {
         String html = get("/web", null).body();
         isTrue(html.contains("Content-Security-Policy"));
-        isTrue(html.contains("id=\"tabs\""));
+        isTrue(!html.contains("id=\"tabs\"") && !html.contains("o_action_tabs"),
+                "multi-tab strip must be removed in favour of breadcrumbs");
         isTrue(html.contains("id=\"notifications\""));
         isTrue(html.contains("id=\"view-switcher\""));
         isTrue(html.contains("href=\"/web/app.css\""));
@@ -982,7 +983,7 @@ public class WebClientBddTest {
                 && html.indexOf(RUNTIME_ENTRY) > 0,
                 "composition runtime modules must load through the ESM entry before app.js");
         String chrome = get("/web/runtime/chrome.js", null).body();
-        for (String token : List.of("class AppsGrid", "class MenuNav", "class TabBar",
+        for (String token : List.of("class AppsGrid", "class MenuNav",
                 "class ViewSwitcher", "class ShellChrome", "delegate(", "mountInto"))
             isTrue(chrome.contains(token), "missing composable shell chrome: " + token);
         String app = WebBackend.js();
@@ -1379,14 +1380,15 @@ public class WebClientBddTest {
     public void odooConsistentShellAndViews() throws Exception {
         String shell = get("/web", null).body();
         for (String token : List.of("o_main_navbar", "o_app_switcher", "o_app_switcher_dots",
-                "o_breadcrumb", "o_action_tabs", "o_web_client", "o_menu_sections",
+                "o_breadcrumb", "o_navbar_breadcrumbs", "o_web_client", "o_menu_sections",
                 "o_menu_sections_list", "o_action_manager", "o_app_drawer", "o_control_panel",
                 "o_view_switcher", "o_content", "o_dialog"))
             isTrue(shell.contains(token), "missing Odoo shell class: " + token);
         isTrue(shell.indexOf("o_main_navbar") < shell.indexOf("id=\"nav\""),
                 "application menus must be placed inside the navbar");
-        isTrue(!shell.contains("id=\"sidebar\""),
-                "app menus must not be rendered in a sidebar popup");
+        isTrue(!shell.contains("id=\"sidebar\"") && !shell.contains("id=\"tabs\"")
+                && !shell.contains("o_action_tabs"),
+                "app menus must not be rendered in a sidebar popup and multi-tab strip must be absent");
         String css = get("/web/app.css", null).body();
         for (String token : List.of("--odoo-purple:#71639E", ".o_app_switcher_dots",
                 ".o_app_drawer_open", ".o_app_icon", ".o_menu_section",
@@ -2239,8 +2241,8 @@ public class WebClientBddTest {
                 && controlPanel.contains("props.onBreadcrumb"),
                 "breadcrumb parents must be navigable");
         String app = WebBackend.js();
-        isTrue(app.contains("onBreadcrumb: () => uiConfig.onFormClose()"),
-                "breadcrumb navigation must return to the action");
+        isTrue(app.contains("onBreadcrumb: (index) =>") && app.contains("activateBreadcrumb(index);"),
+                "clickable breadcrumbs must navigate back through the action stack");
         String form = get("/web/runtime/form-view.js", null).body();
         String formTemplate = AddonPackage.text("web", "static/src/xml/web_views.xml");
         String formViewTemplate = formTemplate.substring(

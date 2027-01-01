@@ -659,6 +659,10 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       this.setFormMode("read");
       this.$("apps").hidden = false;
       this.setAppDrawer(true);
+      if (cfg.state) {
+        cfg.state.breadcrumbs = [];
+        cfg.state.activeBreadcrumb = null;
+      }
       cfg.actionContainer.setAction(null, "Home");
       cfg.chrome.refresh();
       cfg.history.replaceState(null, "", cfg.location.pathname + cfg.location.search);

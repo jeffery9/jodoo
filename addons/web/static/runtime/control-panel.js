@@ -115,15 +115,24 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       return buttons;
     }
 
-    /** Breadcrumb links and current segment consumed by the web.ControlPanel template. */
+    /** Clickable Odoo breadcrumb trail: Home / app / opened actions / current. */
     breadcrumbLinks() {
-      const parts = String(this.panelTitle() || "").split(" / ").filter(Boolean);
-      if (parts.length < 2)
-        return { links: [], current: parts[0] || "" };
-      return {
-        links: parts.slice(0, -1).map((label, index) => ({ label: label, index: index })),
-        current: parts[parts.length - 1]
-      };
+      const state = this.props.state || {};
+      const trail = state.breadcrumbs
+        || (this.props.store && this.props.store.get("breadcrumbs")) || [];
+      const links = [{ label: "Home", index: -1 }];
+      const app = state.activeApp || (this.props.store && this.props.store.get("activeApp"));
+      if (app) links.push({ label: app.shortDesc || app.name || "App", index: -2 });
+      for (let i = 0; i < trail.length; i++)
+        links.push({ label: trail[i].title, index: i });
+      const parts = String(this.props.title || "").split(" / ").filter(Boolean);
+      if (parts.length > 1) {
+        if (trail.length) links[links.length - 1] = { label: parts[0], index: trail.length - 1 };
+        else links.push({ label: parts[0], index: -2 });
+        return { links: links, current: parts.slice(1).join(" / ") };
+      }
+      const current = links.pop();
+      return { links: links, current: (current && current.label) || parts[0] || "" };
     }
 
     panelTitle() {

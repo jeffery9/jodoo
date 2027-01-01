@@ -282,7 +282,7 @@ public class AddonsBddTest {
         isTrue(client.contains("window.jodooComponents") && client.contains("register(tag, component)"));
         isTrue(client.contains("loadAssets(bootData.assets, bootData)"));
         isTrue(client.contains("components[act.tag]") && client.contains("ir.actions.client"));
-        isTrue(client.contains("state.tabs[state.activeTab].render()"));
+        isTrue(client.contains("renderActiveBreadcrumb()"));
         isTrue(board.contains("class ProjectKanbanView extends runtime.KanbanView")
                 && board.contains("sdk.registry.category(\"views\").add(\"project_board\""),
                 "project must extend the generic kanban view through a js_class view description");

@@ -124,7 +124,8 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   const state = shellStore.data;
   Object.assign(state, {
     session: {}, menus: {}, apps: [], generation: 0,
-    activeApp: null, activeMenuId: null, tabs: [], activeTab: null, action: null, actionName: null,
+    activeApp: null, activeMenuId: null, breadcrumbs: [], activeBreadcrumb: null,
+    action: null, actionName: null,
     model: null, fields: {}, views: {}, ir: {}, viewType: "list",
     domain: [], filters: [], groupby: [], order: "", limit: 20, offset: 0,
     groupbyField: null, search: search, names: names
@@ -305,20 +306,10 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       syncNavbarTitle();
       chrome.refresh();
     },
-    onActivateTab: (kind, index) => {
-      if (kind === "close") return closeTab(index);
-      state.activeTab = index;
-      ui.setAppDrawer(false);
-      chrome.refresh();
-      const tab = state.tabs[state.activeTab];
-      if (tab) actionContainer.setAction(state.action, tab.title);
-      syncNavbarTitle();
-      state.tabs[state.activeTab].render();
-    },
     onSwitchView: (mode) => actionContainer.switchView(mode)
   }, env);
   chrome.mount({
-    apps: $("apps"), nav: $("nav"), tabs: $("tabs"), viewSwitcher: $("view-switcher")
+    apps: $("apps"), nav: $("nav"), viewSwitcher: $("view-switcher")
   });
   uiConfig.chrome = chrome;
 
@@ -359,7 +350,27 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         state.forceEdit = false;
       }
     },
-    onBreadcrumb: () => uiConfig.onFormClose(),
+    onBreadcrumb: (index) => {
+      if (actionContainer && actionContainer.inlineForm) {
+        uiConfig.onFormClose();
+        return;
+      }
+      if (index === -1) {
+        state.breadcrumbs = [];
+        state.activeBreadcrumb = null;
+        actionContainer.close();
+        state.activeApp = null;
+        ui.setFormMode("read");
+        showApps();
+        return;
+      }
+      if (index === -2) {
+        if (state.breadcrumbs.length) activateBreadcrumb(0);
+        else if (state.activeApp) ui.selectApp(state.activeApp);
+        return;
+      }
+      activateBreadcrumb(index);
+    },
     onFormNavigate: (index) => actionContainer && actionContainer.navigateForm(index),
     onSave: () => {
       const form = formBuilder.current();
@@ -648,32 +659,60 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   sdk.define("web.core", [], () => ({ bus, client, session, actions, registry: sdk.registry }));
   sdk.define("web.app", [], () => window.jodoo);
 
-  /* --- Routing and action dispatch --- */
-  function closeTab(index) {
-    if (index < 0 || index >= state.tabs.length) return;
-    state.tabs.splice(index, 1);
-    state.activeTab = state.tabs.length ? Math.min(index, state.tabs.length - 1) : null;
-    document.body.classList.remove("o_client_fullscreen");
-    chrome.refresh();
-    if (state.activeTab == null) {
-      actionContainer.close();
-      state.activeApp = null;
-      ui.setFormMode("read");
-      ui.setAppDrawer(true);
-    } else {
-      const tab = state.tabs[state.activeTab];
-      actionContainer.setAction(state.action, tab.title);
-      tab.render();
-    }
-    syncNavbarTitle();
+  /* --- Routing and Odoo-style clickable action breadcrumbs --- */
+  function captureActionState() {
+    return {
+      action: state.action, actionName: state.actionName,
+      searchMenuTypes: state.searchMenuTypes,
+      embeddedActionId: state.embeddedActionId,
+      embeddedParentResId: state.embeddedParentResId,
+      activeApp: state.activeApp, activeMenuId: state.activeMenuId
+    };
   }
-  function openTab(title, renderer, icon) {
-    const index = state.tabs.length;
-    state.tabs.push({ title: title, render: renderer, icon: icon || "" });
-    state.activeTab = index;
+  function renderActiveBreadcrumb() {
+    const entry = state.breadcrumbs[state.activeBreadcrumb];
+    if (!entry) return;
+    Object.assign(state, entry.actionState);
+    actionContainer.setAction(state.action, entry.title);
+    syncNavbarTitle();
     chrome.refresh();
+    if (controlPanel) controlPanel.render();
+    entry.render();
+  }
+  function activateBreadcrumb(index) {
+    if (index < 0 || index >= state.breadcrumbs.length) return;
+    state.breadcrumbs = state.breadcrumbs.slice(0, index + 1);
+    state.activeBreadcrumb = index;
+    ui.setAppDrawer(false);
+    renderActiveBreadcrumb();
+  }
+  function closeAction() {
+    document.body.classList.remove("o_client_fullscreen");
+    if (state.breadcrumbs.length > 1) {
+      state.breadcrumbs.pop();
+      state.activeBreadcrumb = state.breadcrumbs.length - 1;
+      renderActiveBreadcrumb();
+      return;
+    }
+    state.breadcrumbs = [];
+    state.activeBreadcrumb = null;
+    actionContainer.close();
+    state.activeApp = null;
+    ui.setFormMode("read");
+    ui.showApps();
+  }
+  function openAction(title, renderer, icon) {
+    const entry = {
+      title: title, render: renderer, icon: icon || "",
+      actionState: captureActionState()
+    };
+    state.breadcrumbs.push(entry);
+    state.activeBreadcrumb = state.breadcrumbs.length - 1;
+    ui.setAppDrawer(false);
+    chrome.refresh();
+    if (controlPanel) controlPanel.render();
     renderer();
-    return index;
+    return state.activeBreadcrumb;
   }
   function syncSearchState() {
     state.domain = search.domain;
@@ -763,7 +802,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     };
     if (target === "new") {
       const modal = $("modal");
-      if (!modal) return openTab(title, mountContent);
+      if (!modal) return openAction(title, mountContent, payload.icon);
       const header = runtime.dom.create("div", { class: "o_dialog_header" }, [
         runtime.dom.create("h3", { text: presentation.header || title }),
         runtime.dom.create("button", { type: "button", class: "o_dialog_close",
@@ -775,7 +814,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       const close = () => {
         modal.hidden = true;
         runtime.dom.clear(modal);
-        if (state.activeTab != null) state.tabs[state.activeTab].render();
+        if (state.activeBreadcrumb != null) renderActiveBreadcrumb();
       };
       modal.querySelector(".o_dialog_close").addEventListener("click", close);
       modal.hidden = false;
@@ -784,10 +823,10 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     }
     if (target === "fullscreen") document.body.classList.add("o_client_fullscreen");
     if (target === "main") {
-      state.tabs = [];
-      state.activeTab = null;
+      state.breadcrumbs = [];
+      state.activeBreadcrumb = null;
     }
-    return openTab(title, mountContent);
+    return openAction(title, mountContent, payload.icon);
   }
 
   actions.setUncommittedChangesCheck((action, options) => {
@@ -827,7 +866,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     });
   }
   actions.setDispatcher((act, index, ctx) => {
-    if (!act) { closeTab(state.tabs.length - 1); return; }
+    if (!act) { closeAction(); return; }
     switch (act.type) {
       case "ir.actions.act_window": {
         const presentation = (ctx && ctx.presentation) || sdk.prepareTarget(act, {});
@@ -852,10 +891,18 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
           dialog: presentation.display.mode === "inDialog",
           readonly: presentation.readonly,
           noBreadcrumbs: presentation.noBreadcrumbs };
-        openTab(act.name || act.res_model,
-          () => ui.openView(act.res_model, act.view_mode || "list,form,search",
-            typeof act.domain === "string" ? sdk.Domain.parseString(act.domain) : (act.domain || []),
-            modeOptions), act.icon);
+        const render = () => ui.openView(act.res_model, act.view_mode || "list,form,search",
+          typeof act.domain === "string" ? sdk.Domain.parseString(act.domain) : (act.domain || []),
+          modeOptions);
+        if (presentation.display.mode === "inDialog") {
+          render();
+          break;
+        }
+        if (presentation.clearBreadcrumbs) {
+          state.breadcrumbs = [];
+          state.activeBreadcrumb = null;
+        }
+        openAction(act.name || act.res_model, render, act.icon);
         break;
       }
       case "ir.actions.act_url":
@@ -1023,7 +1070,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     state.action = h.action || null;
     const open = (title, act) => {
       state.actionName = title;
-      openTab(title, () => ui.openView(h.model,
+      openAction(title, () => ui.openView(h.model,
         (act && act.view_mode) || "list,form,search,kanban,graph,pivot,calendar", [], { hash: h }),
         act && act.icon);
     };
