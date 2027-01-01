@@ -62,6 +62,44 @@ public class DeclarativeModelDefCodecTest {
         isTrue(d.methods.isEmpty());
     }
 
+    @Test("Extended field attributes round-trip through the JSON codec")
+    public void extendedFieldAttributesRoundTrip() {
+        ModelDef def = ModelDef.define("dyn_mod", "sync.extended")
+                .field(FieldDef.of("amount", FieldType.MONETARY).digits(2)
+                        .currencyField("currency_id").groups("base.group_user").track(true).build())
+                .field(FieldDef.of("code", FieldType.CHAR).companyDependent(true)
+                        .translate(true).mask("email", "base.group_system")
+                        .protect("encrypt", "sync.key").build())
+                .field(FieldDef.of("total", FieldType.FLOAT)
+                        .computeMethod("_compute_total", "amount").computeVoid(true).build())
+                .field(FieldDef.of("geom", FieldType.GEOMETRY).srid(3857)
+                        .geometryType("POINT").build())
+                .build();
+        List<ModelDef> decoded = DeclarativeModelDefCodec.decode(
+                DeclarativeModelDefCodec.encode(List.of(def)));
+        eq(decoded.size(), 1);
+        eq(decoded.get(0).fields.size(), 4);
+        FieldDef amount = decoded.get(0).fields.get(0);
+        eq(amount.digits, 2);
+        eq(amount.currencyField, "currency_id");
+        eq(amount.groups, List.of("base.group_user"));
+        isTrue(amount.track);
+        FieldDef code = decoded.get(0).fields.get(1);
+        isTrue(code.companyDependent);
+        isTrue(code.translate);
+        eq(code.maskPolicy, "email");
+        eq(code.revealGroups, List.of("base.group_system"));
+        eq(code.protectMode, "encrypt");
+        eq(code.keyId, "sync.key");
+        FieldDef total = decoded.get(0).fields.get(2);
+        eq(total.computeMethod, "_compute_total");
+        isTrue(total.computeVoid);
+        eq(total.depends, List.of("amount"));
+        FieldDef geom = decoded.get(0).fields.get(3);
+        eq(geom.srid, 3857);
+        eq(geom.geometryType, "POINT");
+    }
+
     @Test("Invalid payloads are rejected with descriptive errors")
     public void invalidPayloads() {
         Throwable badRoot = throwsOf(IllegalArgumentException.class,

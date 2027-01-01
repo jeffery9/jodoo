@@ -71,6 +71,7 @@ public final class TestSuite {
             jodoo.core.bdd.AddonExtensionBddTest.class,
             jodoo.core.bdd.DeveloperModelApiBddTest.class,
             jodoo.core.bdd.DeveloperModelApiParityBddTest.class,
+            jodoo.core.bdd.JdmModelClassConverterBddTest.class,
             jodoo.core.bdd.FaIconBddTest.class,
             jodoo.core.bdd.AddonTestsBddTest.class,
             jodoo.core.bdd.AgentSessionBddTest.class,
@@ -115,6 +116,7 @@ public final class TestSuite {
             jodoo.core.module.AddonPackageTest.class,
             jodoo.core.module.AddonExtensionsTest.class,
             jodoo.core.module.AddonCodeTest.class,
+            jodoo.core.module.JdmModelClassGeneratorTest.class,
             RpcServerTest.class
     );
 }

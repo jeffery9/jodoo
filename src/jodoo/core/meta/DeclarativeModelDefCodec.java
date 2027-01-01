@@ -108,9 +108,24 @@ public final class DeclarativeModelDefCodec {
             fm.put("selectionLabels", f.selectionLabels);
             fm.put("default", f.defaultValue);
             fm.put("compute", f.compute);
+            fm.put("computeMethod", f.computeMethod);
+            fm.put("computeVoid", f.computeVoid);
             fm.put("depends", f.depends);
             fm.put("store", f.store);
             fm.put("ondelete", f.ondelete == null ? null : f.ondelete.name());
+            fm.put("digits", f.digits >= 0 ? f.digits : null);
+            fm.put("precision", f.precision);
+            fm.put("currencyField", f.currencyField);
+            fm.put("groups", f.groups);
+            fm.put("companyDependent", f.companyDependent);
+            fm.put("translate", f.translate);
+            fm.put("maskPolicy", f.maskPolicy);
+            fm.put("revealGroups", f.revealGroups);
+            fm.put("protectMode", f.protectMode);
+            fm.put("keyId", f.keyId);
+            fm.put("srid", f.srid);
+            fm.put("geometryType", f.geometryType);
+            fm.put("track", f.track);
             fm.put("help", f.help);
             fm.put("index", f.index);
             fm.put("copy", f.copy);
@@ -233,7 +248,22 @@ public final class DeclarativeModelDefCodec {
         if (fm.containsKey("default")) b.defaultValue(fm.get("default"));
         if (fm.get("compute") != null)
             b.compute(str(fm.get("compute")), strs(fm.get("depends")).toArray(String[]::new));
+        if (fm.get("computeMethod") != null)
+            b.computeMethod(str(fm.get("computeMethod")), strs(fm.get("depends")).toArray(String[]::new));
+        if (Boolean.TRUE.equals(fm.get("computeVoid"))) b.computeVoid(true);
         if (fm.get("ondelete") != null) b.ondelete(OnDelete.parse(str(fm.get("ondelete"))));
+        if (fm.get("digits") instanceof Number n && n.intValue() >= 0) b.digits(n.intValue());
+        if (fm.get("precision") != null) b.precision(str(fm.get("precision")));
+        if (fm.get("currencyField") != null) b.currencyField(str(fm.get("currencyField")));
+        if (fm.get("groups") != null) b.groups(strs(fm.get("groups")).toArray(String[]::new));
+        if (Boolean.TRUE.equals(fm.get("companyDependent"))) b.companyDependent(true);
+        if (Boolean.TRUE.equals(fm.get("translate"))) b.translate(true);
+        if (fm.get("maskPolicy") != null)
+            b.mask(str(fm.get("maskPolicy")), strs(fm.get("revealGroups")).toArray(String[]::new));
+        if (fm.get("protectMode") != null) b.protect(str(fm.get("protectMode")), str(fm.get("keyId")));
+        if (fm.get("srid") instanceof Number n) b.srid(n.intValue());
+        if (fm.get("geometryType") != null) b.geometryType(str(fm.get("geometryType")));
+        if (Boolean.TRUE.equals(fm.get("track"))) b.track(true);
         if (fm.get("help") != null) b.help(str(fm.get("help")));
         if (Boolean.TRUE.equals(fm.get("index"))) b.index(true);
         if (fm.containsKey("copy") && fm.get("copy") != null)

@@ -1488,3 +1488,56 @@ Each row states one normative requirement. Requirements MUST preserve the perman
 7. **Odoo 20 value and field-class boundaries**: Odoo 20 ORM values (Python `date`/naive-UTC `datetime`, recordsets for relational/reference fields, `list[dict]` for `Properties`, `BinaryValue` for binary/image, `Command` tuples) are adapted to JDM Java representations (`LocalDate`/`Instant`, `Record`/`ModelSet` or ids, JSON maps/lists, `"model,id"` strings, typed `Command` factories); field classes absent from Odoo 20 (`Priority`) or absent from JDM (`Many2oneReference`, `PropertiesDefinition`, `Id`, `Image`) and server-side field options (`Char.size`/`trim`, `Html.sanitize`, `Float.digits` total/min_display_digits, dynamic `Selection`/`selection_add`/`ondelete`, `Many2one`/`One2many`/`Many2many` Odoo-specific options) are documented boundaries (§6.2, §9.2), not silent parity gaps.
 8. **Legacy API aliases**: Odoo ≤18 APIs (`name_get`/`nameGet`, three-argument `onchange`, `_sql_constraints`, `create_multi`) remain documented compatibility aliases only; the Odoo 20 canonical paths are `display_name`/`_compute_display_name`/`_search_display_name`, four-argument `onchange`, `models.Constraint` (out of scope) and `create` decorated with `@api.model_create_multi` (`createMulti`/`create_multi` JDM alias).
 9. **Extension immutability and `_parent_name`**: extensions MAY add non-structural attributes (`_rec_name`, `_description`, `_order`, `_log_access`, `_rec_names_search`, `_transient_max_hours`/`_transient_max_count` only when the target is already transient, `_immutable`, `_parent_store`, `_sql_constraints`) and MUST NOT change `_abstract`, `_transient`, `_table` or `_parent_name` (Odoo 20 `_check_model_extension`); `_parent_name` is a supported model attribute defaulting to `parent_id` (`JDM-PARITY-DECL-006`).
+
+## 10. Declarative ModelDef to JDM model class converter
+
+`jodoo.core.module.JdmModelClassGenerator` projects declarative `ModelDef`
+contributions — including JSON arrays encoded by `DeclarativeModelDefCodec` —
+into compilable JDM model class Java source. It is an offline developer tool:
+it never touches a `Registry`, `Store`, `Env`, or running addon, and `ModelDef`
+remains the single IR (§1).
+
+- `generate(ModelDef, Options)` and `generate(List<ModelDef>, Options)` return
+  `GeneratedClass(modelName, className, source, warnings)`. Batch conversion
+  assigns consistent class names and resolves intra-batch relations to typed
+  `Class` references.
+- `generateJson(String, Options)` decodes `DeclarativeModelDefCodec.encode` JSON
+  and converts every entry.
+- `Options` controls `packageName` (default `jodoo.addons.generated.models`),
+  `comodelClasses` (model name → fully qualified Java class), `emitMethodStubs`
+  (default `true`), and `strict` (default `false`: reject instead of warning).
+- Static model attributes (`_name`, `_inherit`, `_inherits`, `_abstract`,
+  `_transient`, `_transient_max_hours`, `_transient_max_count`, `_immutable`,
+  `_rec_name`, `_rec_names_search`, `_description`, `_order`, `_parent_store`,
+  `_parent_name`, `_log_access`, `_sql_constraints`) and every `FieldDef`
+  modifier are emitted through the `fields.*` descriptor API. String-based
+  relation factories (`fields.Many2one(String)`, `fields.One2many(String, String)`,
+  `fields.Many2many(String)`) handle comodels without a Java class; mapped
+  comodels emit typed `Class` references and imports.
+- Declarative method metadata becomes annotated Java method stubs carrying
+  `@Onchange`, `@depends`, `@depends_context`, `@Constraint`, `@Private`,
+  `@Readonly`, `@ondelete(at_uninstall = ...)`, `@Kwargs`, and required
+  compute/default/inverse/search method signatures. Stubs throw
+  `UnsupportedOperationException` until the developer implements their bodies.
+- Non-projectable metadata (Java method bodies, `annotations`,
+  `annotation_sources`, `computeVoid`, canonical CRUD override bodies, invalid
+  or unmapped comodel references) is reported in `warnings`, or fails conversion
+  in strict mode. Compiling generated source through `ModelClassCompiler` yields
+  an equivalent declarative `ModelDef` contribution.
+
+Host CLI (Java habit, no Python runtime):
+
+```bash
+./run-tests.sh --quiet
+# Encode declarative defs to JSON, then generate JDM model class sources:
+./scripts/convert_model_def_to_jdm.sh \
+    --input out/converted/defs.json --output out/converted/models \
+    --package jodoo.addons.generated.models \
+    --comodel res.partner=jodoo.addons.demo.models.DemoPartner
+```
+
+Use `--input -` to read JSON from stdin, `--no-stubs` to omit method stubs, and
+`--strict` to fail on any diagnostic. Gherkin scenarios
+`features/jdm_model_class_converter.feature` and BDD/unit tests verify the
+source round-trip by compiling generated classes with `javac` and passing them
+to `ModelClassCompiler.compile`.

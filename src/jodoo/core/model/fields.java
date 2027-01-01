@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
  */
 public final class fields {
     private static final Pattern FIELD_NAME = Pattern.compile("[a-z][a-z0-9_]*");
+    private static final Pattern MODEL_NAME = Pattern.compile("[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*");
 
     private fields() {}
 
@@ -41,6 +42,11 @@ public final class fields {
                 .withComodelClass(comodel);
     }
 
+    /** Relational descriptor addressing a comodel by model name (no Java comodel class required). */
+    public static Field<Integer> Many2one(String comodel) {
+        return Field.<Integer>of(FieldType.MANY2ONE).withComodel(requireComodelName(comodel, "Many2one"));
+    }
+
     public static Field<List<Integer>> One2many(Class<?> comodel, String inverse) {
         if (inverse == null || !FIELD_NAME.matcher(inverse).matches())
             throw new IllegalArgumentException("invalid inverse field name: " + inverse);
@@ -50,10 +56,25 @@ public final class fields {
                 .withComodelClass(comodel);
     }
 
+    /** Relational descriptor addressing a comodel by model name (no Java comodel class required). */
+    public static Field<List<Integer>> One2many(String comodel, String inverse) {
+        if (inverse == null || !FIELD_NAME.matcher(inverse).matches())
+            throw new IllegalArgumentException("invalid inverse field name: " + inverse);
+        return Field.<List<Integer>>of(FieldType.ONE2MANY)
+                .withComodel(requireComodelName(comodel, "One2many"))
+                .withInverse(inverse);
+    }
+
     public static Field<List<Integer>> Many2many(Class<?> comodel) {
         return Field.<List<Integer>>of(FieldType.MANY2MANY)
                 .withComodel(comodelName(comodel, "Many2many"))
                 .withComodelClass(comodel);
+    }
+
+    /** Relational descriptor addressing a comodel by model name (no Java comodel class required). */
+    public static Field<List<Integer>> Many2many(String comodel) {
+        return Field.<List<Integer>>of(FieldType.MANY2MANY)
+                .withComodel(requireComodelName(comodel, "Many2many"));
     }
 
     public static Field<String> Binary() { return Field.of(FieldType.BINARY); }
@@ -87,9 +108,12 @@ public final class fields {
         if (comodel == null)
             throw new IllegalArgumentException(factory + " comodel is required");
         String name = ModelAttributes.modelName(comodel);
-        if (name == null)
-            throw new IllegalArgumentException(factory + " comodel is not a model class: "
-                    + comodel.getName());
+        return requireComodelName(name, factory);
+    }
+
+    private static String requireComodelName(String name, String factory) {
+        if (name == null || !MODEL_NAME.matcher(name).matches())
+            throw new IllegalArgumentException(factory + " comodel is not a valid model name: " + name);
         return name;
     }
 }
