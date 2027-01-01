@@ -2551,3 +2551,42 @@ test("selectApp resolves the exact menu id before app name when duplicate apps e
   assert.match(h.html("nav"), /data-menu="187"/);
   assert.doesNotMatch(h.html("nav"), /data-menu="42"/);
 });
+
+test("applyHash opens the exact deep-linked child menu action", async () => {
+  const menus = {
+    root: { children: ["41"] },
+    41: { id: "41", name: "Projects App", appID: "41", children: ["42", "45"] },
+    42: { id: "42", name: "Board", parent_id: 41, appID: "41",
+      action_model: "ir.actions.act_window", action_id: 37, children: [] },
+    45: { id: "45", name: "Projects", parent_id: 41, appID: "41",
+      action_model: "ir.actions.act_window", action_id: 40, children: [] }
+  };
+  const apps = [{ id: "41", menuId: "41", name: "Projects App" }];
+  const loads = [];
+  const backend = mockBackend({
+    "/web/bootstrap": { menus: menus, apps: apps, assets: [], generation: 3 },
+    "/web/action/load": (entry) => {
+      loads.push(entry.params && entry.params.action_id);
+      return { type: "ir.actions.act_window", name: "Projects",
+        res_model: "project.project", view_mode: "list,form,search" };
+    }
+  });
+  const h = createHarness({ handlers: backend, location: { hash: "menu_id=45" } });
+  await h.settle();
+  assert.ok(loads.includes("40") || loads.includes(40),
+    "deep link #menu_id=45 must load its own action 40, not the app's first action 37: " + loads);
+  assert.equal(h.app.state.activeMenuId, "45");
+});
+
+test("MENUS:APP-CHANGED background refresh updates the Home applications list", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  const tree = await h.app.loadMenusPromise;
+  const flat = tree.raw;
+  flat["77"] = { id: "77", name: "New App", appID: "77", actionID: false,
+    actionModel: false, children: [], xmlid: "test.menu_new_app", webIcon: "", webIconData: "" };
+  flat.root.children.push("77");
+  h.app.bus.emit("MENUS:APP-CHANGED", { reason: "background" });
+  assert.ok(h.app.state.apps.some((a) => String(a.menuId) === "77" || String(a.id) === "77"),
+    "Home applications must reflect refreshed web_menus root children");
+});

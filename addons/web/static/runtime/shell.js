@@ -680,21 +680,21 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       else this.showApps();
     }
 
-    selectApp(app) {
+    selectApp(app, item) {
       const cfg = this.cfg;
       cfg.state.activeApp = app;
       const appId = app.menuId != null ? app.menuId : app.id;
       const tree = cfg.menuTree();
       const parsed = tree.apps.find((a) => String(a.id) === String(appId))
         || tree.apps.find((a) => a.name === app.name);
-      const item = tree.firstActionableItem(parsed);
-      cfg.state.activeMenuId = String((item && item.id) || appId || "");
+      const chosen = item || tree.firstActionableItem(parsed);
+      cfg.state.activeMenuId = String((chosen && chosen.id) || appId || "");
       this.$("apps").hidden = true;
       this.setAppDrawer(false);
       if (typeof cfg.setNavbarTitle === "function") cfg.setNavbarTitle();
       cfg.actionContainer.setAction(null, app.shortDesc || app.name);
       cfg.chrome.refresh();
-      if (item && item.action) this.openMenuAction(item.action, item.name);
+      if (chosen && chosen.action) this.openMenuAction(chosen.action, chosen.name);
     }
 
     openMenuAction(action, label) {

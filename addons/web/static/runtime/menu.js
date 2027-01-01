@@ -62,17 +62,15 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     parse() {
       const raw = this.raw;
       const node = (id) => raw[String(id)];
-      const collect = (ids, seen) => {
+      const collect = (ids) => {
         const items = [];
         for (const id of ids || []) {
           const current = node(id);
           if (!current) continue;
           const action = MenuTree.actionOf(current);
-          if (action && !seen.has(action.action_id)) {
-            seen.add(action.action_id);
-            items.push({ id: current.id ?? Number(id), name: current.name, action: action });
-          }
-          items.push(...collect(current.children || [], seen));
+          if (action) items.push({ id: current.id ?? Number(id), name: current.name,
+            xmlid: current.xmlid, action: action });
+          items.push(...collect(current.children || []));
         }
         return items;
       };
@@ -81,15 +79,14 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       for (const mid of roots) {
         const app = node(mid);
         if (!app) continue;
-        const seen = new Set();
         const subsections = (app.children || []).map((cid) => {
           const sub = node(cid);
           if (!sub) return null;
-          const items = collect(sub.children || [], seen);
+          const items = collect(sub.children || []);
           const action = MenuTree.actionOf(sub);
           if (!items.length && !action) return null;
-          if (!items.length && action) seen.add(action.action_id);
-          return { id: sub.id ?? Number(cid), title: sub.name, action: action, items: items };
+          return { id: sub.id ?? Number(cid), title: sub.name, xmlid: sub.xmlid,
+            action: action, items: items };
         }).filter(Boolean);
         const appAction = MenuTree.actionOf(app)
           || (subsections.find((s) => s.items.length) || {}).items?.[0]?.action

@@ -1015,7 +1015,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     if (h.menu_id && !h.model) {
       const entry = menuTree.findMenuItemById(h.menu_id);
       if (entry && entry.item.action) {
-        ui.selectApp(entry.app);
+        ui.selectApp(entry.app, entry.item);
         return true;
       }
     }
@@ -1048,6 +1048,15 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   function setMenus(raw) {
     state.menus = runtime.MenuTree.normalize(raw);
     menuTree = new runtime.MenuTree(state.menus);
+  }
+  function appsFromMenus(raw) {
+    const flat = runtime.MenuTree.normalize(raw) || {};
+    const ids = (flat.root && flat.root.children) || [];
+    return ids.map((id) => flat[String(id)]).filter(Boolean).map((n) => ({
+      id: n.id, menuId: n.id, name: n.name, xmlid: n.xmlid,
+      actionModel: n.actionModel, actionId: n.actionID,
+      webIcon: n.webIcon, webIconData: n.webIconData
+    }));
   }
   function hydrate(payload) {
     applySessionInfo(payload.session || { uid: payload.uid, generation: payload.generation });
@@ -1145,8 +1154,10 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       });
       bus.on("MENUS:APP-CHANGED", (payload) => {
         if (payload && (payload.reason === "background" || payload.reason === "reload")
-            && menuService && menuService.menus)
+            && menuService && menuService.menus) {
           setMenus(menuService.menus);
+          state.apps = appsFromMenus(menuService.menus);
+        }
         chrome.refresh();
       });
       return menuService.load()

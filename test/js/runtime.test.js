@@ -1651,3 +1651,22 @@ test("web.HtmlEditor is a first-class component with formatting, slot and draft 
   editor.clear();
   assert.equal(editor.value(), "");
 });
+
+test("MenuTree preserves nested entries that reuse an action id and their xmlids", () => {
+  const h = createHarness({ deferApp: true });
+  const MenuTree = h.sandbox.jodooRuntime.MenuTree;
+  const tree = new MenuTree({
+    root: { children: [1] },
+    1: { id: 1, name: "App", children: [2] },
+    2: { id: 2, name: "Reports", children: [3, 4] },
+    3: { id: 3, name: "First", xmlid: "demo.menu_first",
+      action_model: "ir.actions.act_window", action_id: 10, children: [] },
+    4: { id: 4, name: "Second", xmlid: "demo.menu_second",
+      action_model: "ir.actions.act_window", action_id: 10, children: [] }
+  });
+  const items = tree.apps[0].subsections[0].items;
+  assert.equal(items.length, 2, "shared action ids must not hide sibling menu entries");
+  assert.equal(items[0].name, "First");
+  assert.equal(items[1].name, "Second");
+  assert.equal(items[1].xmlid, "demo.menu_second");
+});
