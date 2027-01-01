@@ -119,6 +119,9 @@ const sdk = { EventBus };
     } else if (path === "/web/dataset/call_kw") {
       model = params.model;
       method = params.method;
+    } else if (path === "/jsonrpc" && params.params && typeof params.params === "object") {
+      model = params.params.model;
+      method = params.params.method;
     } else return false;
     return VIEW_CACHE_MODELS.includes(String(model)) && UPDATE_METHODS.includes(String(method));
   }

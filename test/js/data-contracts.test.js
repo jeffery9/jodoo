@@ -553,6 +553,14 @@ test("JWC-VIEW-003/004 loadViews uses disk cache and invalidates on ir.ui.view a
   });
   await client.loadViews("todo.task", ["list"], { toolbar: true });
   assert.equal(fetches, 4, "ir.filters UPDATE_METHODS must clear cached views");
+  sdk.rpcBus.emit("RPC:RESPONSE", {
+    data: { url: "/jsonrpc", params: {
+      jsonrpc: "2.0", method: "call",
+      params: { model: "ir.ui.view", method: "create", args: [], kwargs: {} }
+    } }, settings: {}, result: 5
+  });
+  await client.loadViews("todo.task", ["list"], { toolbar: true });
+  assert.equal(fetches, 5, "/jsonrpc ir.ui.view mutations must clear cached views");
   sdk.rpc.setCache(null);
 });
 
