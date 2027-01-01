@@ -1,8 +1,8 @@
-# sale_account: O2C bridge from minimal sales documents to accounting entries
+# sale: O2C sales orders creating customer invoices directly in account
 
-Feature: sale_account sales-to-accounting bridge
+Feature: sale order customer invoicing
 
-  Scenario: Confirmed sales order creates and posts one customer invoice through the MethodSpec layer
+  Scenario: Confirmed sales order creates and posts one customer invoice
     Given a company with a sale journal, accounts receivable and a confirmed sales order
     When I invoke action_create_invoice and action_post_invoice on the sales order
     Then a posted customer invoice debits accounts receivable and credits revenue

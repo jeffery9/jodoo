@@ -1,14 +1,20 @@
 package jodoo.addons.sale.models;
 
+import jodoo.addons.account.models.AccountBridgeSupport;
+import jodoo.addons.account.models.AccountInvoiceService;
+import jodoo.addons.account.models.AccountPostingService;
 import jodoo.core.model.Constraint;
 import jodoo.core.model.Field;
 import jodoo.core.model.fields;
+import jodoo.core.orm.Env;
 import jodoo.core.orm.Record;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Minimal sales order document (O2C-001); accounting integration lives in {@code sale_account}. */
+/** Sales order document (O2C-001); invoicing uses the {@code account} addon directly. */
 public class SaleOrder extends Record<SaleOrder> {
     public static final String _name = "sale.order";
     public static final String _rec_name = "name";
@@ -62,6 +68,80 @@ public class SaleOrder extends Record<SaleOrder> {
 
     public boolean action_cancel() throws Exception {
         return setState("cancel");
+    }
+
+    /** Creates one draft customer invoice from this confirmed sales order. */
+    public Map<String, Object> action_create_invoice() throws Exception {
+        Env env = env();
+        int orderId = id();
+        Map<String, Object> order = AccountBridgeSupport.row(env, "sale.order", orderId,
+                List.of("name", "partner_id", "company_id", "currency_id", "date",
+                        "state", "invoice_id", "analytic_distribution", "client_order_ref"));
+        if (order.isEmpty()) throw new IllegalArgumentException("unknown sale.order #" + orderId);
+        if (!"confirmed".equals(order.get("state")))
+            throw new IllegalArgumentException("sales order must be confirmed before invoicing");
+        Integer existing = AccountBridgeSupport.asId(order.get("invoice_id"));
+        if (existing != null && existing > 0)
+            throw new IllegalArgumentException("sales order already has invoice #" + existing);
+        int company = AccountBridgeSupport.companyOf(env,
+                AccountBridgeSupport.asId(order.get("company_id")));
+        Map<String, Object> journal = AccountBridgeSupport.findJournal(env, "sale", company);
+        Map<String, Object> vals = new LinkedHashMap<>();
+        vals.put("move_type", "out_invoice");
+        vals.put("journal_id", journal.get("id"));
+        vals.put("company_id", company);
+        vals.put("currency_id", order.get("currency_id"));
+        vals.put("partner_id", order.get("partner_id"));
+        vals.put("date", order.get("date"));
+        vals.put("ref", AccountBridgeSupport.asText(order.get("client_order_ref")));
+        vals.put("origin", order.get("name"));
+        List<Map<String, Object>> lines = new ArrayList<>();
+        List<Map<String, Object>> orderLines = env.searchRead("sale.order.line",
+                List.of(List.of("order_id", "=", orderId)),
+                List.of("name", "account_id", "account_code", "quantity", "price_unit",
+                        "tax_id", "analytic_distribution"));
+        for (Map<String, Object> ol : orderLines) {
+            Map<String, Object> line = new LinkedHashMap<>();
+            line.put("name", ol.get("name"));
+            Integer account = AccountBridgeSupport.asId(ol.get("account_id"));
+            if (account == null) {
+                account = AccountBridgeSupport.findAccountByCode(env, company,
+                        AccountBridgeSupport.asText(ol.get("account_code")));
+            }
+            line.put("account_id", account);
+            line.put("quantity", ol.get("quantity"));
+            line.put("price_unit", ol.get("price_unit"));
+            Integer tax = AccountBridgeSupport.asId(ol.get("tax_id"));
+            line.put("tax_ids", tax == null ? List.of() : List.of(tax));
+            line.put("analytic_distribution", ol.get("analytic_distribution") != null
+                    ? ol.get("analytic_distribution") : order.get("analytic_distribution"));
+            lines.add(line);
+        }
+        int invoiceId = AccountInvoiceService.createFromOrder(env, "sale.order", orderId,
+                vals, lines);
+        env.write("sale.order", List.of(orderId), Map.of(
+                "invoice_id", invoiceId, "invoice_state", "draft"));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("invoice_ids", List.of(invoiceId));
+        out.put("invoice_id", invoiceId);
+        return out;
+    }
+
+    /** Posts the customer invoice linked to this sales order. */
+    public Map<String, Object> action_post_invoice() throws Exception {
+        Env env = env();
+        int orderId = id();
+        Map<String, Object> order = AccountBridgeSupport.row(env, "sale.order", orderId,
+                List.of("invoice_id"));
+        Integer invoiceId = AccountBridgeSupport.asId(order.get("invoice_id"));
+        if (invoiceId == null || invoiceId <= 0)
+            throw new IllegalArgumentException("sales order #" + orderId + " has no invoice");
+        AccountPostingService.post(env, List.of(invoiceId));
+        env.write("sale.order", List.of(orderId), Map.of("invoice_state", "posted"));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("invoice_ids", List.of(invoiceId));
+        out.put("invoice_id", invoiceId);
+        return out;
     }
 
     private boolean setState(String value) throws Exception {

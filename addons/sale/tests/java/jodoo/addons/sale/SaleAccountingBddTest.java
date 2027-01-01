@@ -1,4 +1,4 @@
-package jodoo.addons.sale_account;
+package jodoo.addons.sale;
 
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.meta.MetaAdmin;
@@ -21,8 +21,8 @@ import static jodoo.core.test.Assert.eq;
 import static jodoo.core.test.Assert.isTrue;
 import static jodoo.core.test.Assert.throwsOf;
 
-/** Gherkin BDD scenarios from addons/sale_account/tests/features/sale_account_bridge.feature. */
-public class SaleAccountBridgeBddTest {
+/** Gherkin BDD scenarios from addons/sale/tests/features/sale_accounting.feature. */
+public class SaleAccountingBddTest {
     private final Env env;
     private int company;
     private int partner;
@@ -30,7 +30,7 @@ public class SaleAccountBridgeBddTest {
     private int revenue;
     private int saleJournal;
 
-    public SaleAccountBridgeBddTest() throws Exception {
+    public SaleAccountingBddTest() throws Exception {
         RegistryManager manager = RegistryPresets.withResModels(WorkerDefs.defs());
         Store memory = new MemoryStore();
         new MetaAdmin(manager, memory, EnvRecordOps.factory(manager, memory));
@@ -38,7 +38,7 @@ public class SaleAccountBridgeBddTest {
         new ModuleMetaAdmin(manager, memory, modules);
         WebBackend.installAuto(modules);
         AddonPackage.registerAll(modules);
-        modules.install("account", "sale", "sale_account");
+        modules.install("account", "sale");
         env = new Env(manager.current(), memory);
         int usd = env.create("res.currency", Map.of("name", "USD", "symbol", "$",
                 "decimal_places", 2, "rounding", 0.01));

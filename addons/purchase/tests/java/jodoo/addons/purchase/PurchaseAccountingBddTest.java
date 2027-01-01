@@ -1,4 +1,4 @@
-package jodoo.addons.purchase_account;
+package jodoo.addons.purchase;
 
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.meta.MetaAdmin;
@@ -21,8 +21,8 @@ import static jodoo.core.test.Assert.eq;
 import static jodoo.core.test.Assert.isTrue;
 import static jodoo.core.test.Assert.throwsOf;
 
-/** Gherkin BDD scenarios from addons/purchase_account/tests/features/purchase_account_bridge.feature. */
-public class PurchaseAccountBridgeBddTest {
+/** Gherkin BDD scenarios from addons/purchase/tests/features/purchase_accounting.feature. */
+public class PurchaseAccountingBddTest {
     private final Env env;
     private int company;
     private int partner;
@@ -30,7 +30,7 @@ public class PurchaseAccountBridgeBddTest {
     private int expense;
     private int purchaseJournal;
 
-    public PurchaseAccountBridgeBddTest() throws Exception {
+    public PurchaseAccountingBddTest() throws Exception {
         RegistryManager manager = RegistryPresets.withResModels(WorkerDefs.defs());
         Store memory = new MemoryStore();
         new MetaAdmin(manager, memory, EnvRecordOps.factory(manager, memory));
@@ -38,7 +38,7 @@ public class PurchaseAccountBridgeBddTest {
         new ModuleMetaAdmin(manager, memory, modules);
         WebBackend.installAuto(modules);
         AddonPackage.registerAll(modules);
-        modules.install("account", "purchase", "purchase_account");
+        modules.install("account", "purchase");
         env = new Env(manager.current(), memory);
         int usd = env.create("res.currency", Map.of("name", "USD", "symbol", "$",
                 "decimal_places", 2, "rounding", 0.01));

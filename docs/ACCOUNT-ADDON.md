@@ -30,24 +30,17 @@ accounting fact rows (`account.move.line`), reconciliation links or analytic lin
 ## 2. Addon Dependency Direction
 
 ```text
-base + web
-    |                 |
-    v                 v
- account            sale, purchase       (independent: none depends on the other)
-    ^                 ^
-    |                 |
-    +--- sale_account ---+        depends = ["sale", "account"]
-    +--- purchase_account-+       depends = ["purchase", "account"]
+base + web -> account -> sale, purchase
 ```
 
-`account`, `sale`, `purchase`, `sale_account` and `purchase_account` are opt-in
-(`auto_install = false`) so existing addon test runtimes are unaffected. Business
-documents live in `sale` and `purchase` with no accounting dependency; the bridge
-addons inject `action_create_invoice` / `action_post_invoice` onto `sale.order` and
-`action_create_bill` / `action_post_bill` onto `purchase.order` via Odoo-style
-`AddonCode.MethodSpec`, plus HTTP routes under `/sale_account/` and `/purchase_account/`.
-Integration always flows from the business document into `account.move`;
-`account` never reads `sale.order` or `purchase.order` models (ACC-SPEC-001 §13.1).
+`account`, `sale` and `purchase` are opt-in (`auto_install = false`) so existing
+addon test runtimes are unaffected. `sale` and `purchase` depend directly on
+`account`: `sale.order` declares `action_create_invoice` / `action_post_invoice`,
+and `purchase.order` declares `action_create_bill` / `action_post_bill`, both
+calling `AccountInvoiceService.createFromOrder` and `AccountPostingService.post`
+plus HTTP routes under `/sale/` and `/purchase/`. Integration always flows from
+the business document into `account.move`; `account` never reads `sale.order` or
+`purchase.order` models (ACC-SPEC-001 §13.1).
 
 ## 3. Model Inventory
 
@@ -73,20 +66,17 @@ Integration always flows from the business document into `account.move`;
 | `account.analytic.account` | Analytic accounts per plan | ANA-002 |
 | `account.audit.log` | Append-only posting, reversal and reconciliation audit trail | §12.3 |
 
-### `sale` / `purchase` and bridge addons
+### `sale` / `purchase` addons
 
-`sale` provides minimal `sale.order` / `sale.order.line` and `purchase` provides
-`purchase.order` / `purchase.order.line` with partner, currency, lines
-(description, account, quantity, unit price, tax, analytic distribution) and
-`action_confirm` / `action_done` / `action_cancel`. Neither depends on `account`.
-
-`sale_account` (`depends = ["sale", "account"]`) and `purchase_account`
-(`depends = ["purchase", "account"]`) are pure integration bridges: they add
-`action_create_invoice` / `action_post_invoice` and `action_create_bill` /
-`action_post_bill` to the order models via `AddonCode.MethodSpec`, expose HTTP
-routes, and call `AccountInvoiceService.createFromOrder` and
-`AccountPostingService.post`. Traceability uses `source_model` / `source_id` on
-`account.move` and `account.move.line`.
+`sale` (`depends = ["account"]`) provides `sale.order` / `sale.order.line` and
+`purchase` (`depends = ["account"]`) provides `purchase.order` /
+`purchase.order.line` with partner, currency, lines (description, account,
+quantity, unit price, tax, analytic distribution) and
+`action_confirm` / `action_done` / `action_cancel`. Their invoicing methods
+create draft customer invoices or vendor bills in `account.move`, post them
+through the accounting engine, and write back `invoice_id` / `invoice_state`.
+Traceability uses `source_model` / `source_id` on `account.move` and
+`account.move.line`.
 
 ## 4. Accounting Invariants
 
@@ -118,10 +108,10 @@ routes, and call `AccountInvoiceService.createFromOrder` and
 
 Feature files:
 `addons/account/tests/features/account_mvp.feature`,
-`addons/sale_account/tests/features/sale_account_bridge.feature`,
-`addons/purchase_account/tests/features/purchase_account_bridge.feature`.
+`addons/sale/tests/features/sale_accounting.feature`,
+`addons/purchase/tests/features/purchase_accounting.feature`.
 
 BDD Java suites:
 `addons/account/tests/java/jodoo/addons/account/AccountMvpBddTest.java`,
-`addons/sale_account/tests/java/jodoo/addons/sale_account/SaleAccountBridgeBddTest.java`,
-`addons/purchase_account/tests/java/jodoo/addons/purchase_account/PurchaseAccountBridgeBddTest.java`.
+`addons/sale/tests/java/jodoo/addons/sale/SaleAccountingBddTest.java`,
+`addons/purchase/tests/java/jodoo/addons/purchase/PurchaseAccountingBddTest.java`.

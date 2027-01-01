@@ -1,8 +1,8 @@
-# purchase_account: P2P bridge from minimal purchase documents to accounting entries
+# purchase: P2P purchase orders creating vendor bills directly in account
 
-Feature: purchase_account purchase-to-accounting bridge
+Feature: purchase order vendor billing
 
-  Scenario: Confirmed purchase order creates and posts one vendor bill through the MethodSpec layer
+  Scenario: Confirmed purchase order creates and posts one vendor bill
     Given a company with a purchase journal, accounts payable and a confirmed purchase order
     When I invoke action_create_bill and action_post_bill on the purchase order
     Then a posted vendor bill debits expense and credits accounts payable

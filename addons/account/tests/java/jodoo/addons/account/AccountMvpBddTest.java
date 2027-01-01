@@ -8,8 +8,6 @@ import jodoo.addons.account.models.AccountPaymentService;
 import jodoo.addons.account.models.AccountPostingService;
 import jodoo.addons.account.models.AccountReconcileService;
 import jodoo.addons.account.models.AccountReportService;
-import jodoo.addons.purchase_account.models.PurchaseAccountBridge;
-import jodoo.addons.sale_account.models.SaleAccountBridge;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.RegistryManager;
@@ -77,7 +75,7 @@ public class AccountMvpBddTest {
         new ModuleMetaAdmin(manager, memory, modules);
         WebBackend.installAuto(modules);
         AddonPackage.registerAll(modules);
-        for (String addon : List.of("account", "sale", "purchase", "sale_account", "purchase_account"))
+        for (String addon : List.of("account", "sale", "purchase"))
             modules.install(addon);
         env = new Env(manager.current(), memory);
         seed();
@@ -243,9 +241,10 @@ public class AccountMvpBddTest {
     @Test("Given an accounting runtime with a confirmed sales order; when I create and post its customer invoice; then the posted entry debits accounts receivable and credits revenue and output tax")
     public void salesOrderToCustomerInvoice() throws Exception {
         int order = confirmedSaleOrder("SO-001", 100.0, outTax);
-        Map<String, Object> result = SaleAccountBridge.createInvoice(env, List.of(order));
+        Map<String, Object> result = (Map<String, Object>) env.invoke(
+                "sale.order", List.of(order), "action_create_invoice");
         int invoice = ((Number) result.get("invoice_id")).intValue();
-        SaleAccountBridge.postInvoice(env, List.of(order));
+        env.invoke("sale.order", List.of(order), "action_post_invoice");
         Map<String, Object> move = row(invoice);
         eq(move.get("move_type"), "out_invoice");
         eq(move.get("state"), "posted");
@@ -272,7 +271,8 @@ public class AccountMvpBddTest {
     @Test("Given an accounting runtime with a confirmed purchase order; when I create and post its vendor bill; then the posted entry debits expense and input tax and credits accounts payable")
     public void purchaseOrderToVendorBill() throws Exception {
         int order = confirmedPurchaseOrder("PO-001", 200.0, inTax);
-        Map<String, Object> result = PurchaseAccountBridge.createBill(env, List.of(order));
+        Map<String, Object> result = (Map<String, Object>) env.invoke(
+                "purchase.order", List.of(order), "action_create_bill");
         int bill = ((Number) result.get("invoice_id")).intValue();
         AccountPostingService.post(env, List.of(bill));
         Map<String, Object> move = row(bill);
@@ -476,8 +476,9 @@ public class AccountMvpBddTest {
                 List.of(List.of("order_id", "=", order)), List.of("id")).stream()
                 .map(r -> ((Number) r.get("id")).intValue()).toList(),
                 Map.of("analytic_distribution", distribution));
-        int invoice = ((Number) SaleAccountBridge.createInvoice(env,
-                List.of(order)).get("invoice_id")).intValue();
+        int invoice = ((Number) ((Map<String, Object>) env.invoke(
+                "sale.order", List.of(order), "action_create_invoice"))
+                .get("invoice_id")).intValue();
         AccountPostingService.post(env, List.of(invoice));
         List<Map<String, Object>> analytic = AccountAnalyticService.analyticLines(env,
                 costCenterPlan, null);

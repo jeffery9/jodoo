@@ -8,9 +8,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Shared lookup helpers for business-to-accounting bridge addons.
- * Lives in {@code account} so neither {@code sale_account} nor
- * {@code purchase_account} needs to depend on the other.
+ * Shared lookup helpers for business documents that integrate with {@code account}.
+ * Lives in {@code account} so {@code sale} and {@code purchase} share the same
+ * journal and chart-of-account resolution without depending on each other.
  */
 public final class AccountBridgeSupport {
     private AccountBridgeSupport() {}
