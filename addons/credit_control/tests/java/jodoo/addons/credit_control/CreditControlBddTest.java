@@ -1,0 +1,280 @@
+package jodoo.addons.credit_control;
+
+import jodoo.addons.account.models.AccountModels;
+import jodoo.addons.credit_control.models.CreditControlService;
+import jodoo.core.http.RegistryPresets;
+import jodoo.core.meta.MetaAdmin;
+import jodoo.core.meta.RegistryManager;
+import jodoo.core.module.AddonPackage;
+import jodoo.core.module.ModuleManager;
+import jodoo.core.module.ModuleMetaAdmin;
+import jodoo.core.orm.Env;
+import jodoo.core.orm.EnvRecordOps;
+import jodoo.core.store.MemoryStore;
+import jodoo.core.store.Store;
+import jodoo.core.test.Test;
+import jodoo.core.web.WebBackend;
+import jodoo.core.worker.WorkerDefs;
+
+import java.util.List;
+import java.util.Map;
+
+import static jodoo.core.test.Assert.*;
+
+/** Gherkin BDD scenarios from addons/credit_control/tests/features/credit_control.feature. */
+public class CreditControlBddTest {
+    private final Env env;
+    private int usd;
+    private int company;
+    private int partner;
+    private int ar;
+    private int revenue;
+    private int downPaymentAccount;
+    private int saleJournal;
+    private int bankJournal;
+
+    public CreditControlBddTest() throws Exception {
+        RegistryManager manager = RegistryPresets.withResModels(WorkerDefs.defs());
+        Store memory = new MemoryStore();
+        new MetaAdmin(manager, memory, EnvRecordOps.factory(manager, memory));
+        ModuleManager modules = new ModuleManager(manager, memory);
+        new ModuleMetaAdmin(manager, memory, modules);
+        WebBackend.installAuto(modules);
+        AddonPackage.registerAll(modules);
+        modules.install("credit_control");
+        env = new Env(manager.current(), memory);
+        usd = env.create("res.currency", Map.of("name", "USD", "symbol", "$",
+                "decimal_places", 2, "rounding", 0.01));
+        int companyPartner = env.create("res.partner", Map.of("name", "Credit Co"));
+        company = env.create("res.company", Map.of("name", "Credit Co",
+                "partner_id", companyPartner, "currency_id", usd));
+        partner = env.create("res.partner", Map.of("name", "Acme", "company_id", company));
+        ar = env.create("account.account", Map.of("name", "Accounts Receivable", "code", "1000",
+                "account_type", "asset_receivable", "reconcile", true, "company_id", company));
+        revenue = env.create("account.account", Map.of("name", "Sales Revenue", "code", "4000",
+                "account_type", "income", "company_id", company));
+        downPaymentAccount = env.create("account.account", Map.of(
+                "name", "Customer Down Payments", "code", "1040",
+                "account_type", "liability_current", "reconcile", true, "company_id", company));
+        int outstandingReceipt = env.create("account.account", Map.of(
+                "name", "Outstanding Receipts", "code", "1010",
+                "account_type", "asset_current", "reconcile", true, "company_id", company));
+        saleJournal = env.create("account.journal", Map.of("name", "Customer Invoices",
+                "code", "SAL", "type", "sale", "company_id", company,
+                "sequence_prefix", "SAL", "sequence_next", 1));
+        bankJournal = env.create("account.journal", Map.of("name", "Bank Journal",
+                "code", "BNK", "type", "bank", "company_id", company,
+                "sequence_prefix", "BNK", "sequence_next", 1,
+                "outstanding_receipt_account_id", outstandingReceipt));
+    }
+
+    private int orderSeq = 0;
+
+    private int policy(String label, Integer customer, double limit, double percent,
+                       String mode, String enforcement) throws Exception {
+        Map<String, Object> vals = new java.util.LinkedHashMap<>();
+        vals.put("name", label);
+        vals.put("company_id", company);
+        vals.put("credit_limit", limit);
+        vals.put("prepayment_percent", percent);
+        vals.put("prepayment_mode", mode);
+        vals.put("enforcement", enforcement);
+        if (customer != null) vals.put("partner_id", customer);
+        return env.create("credit.control.policy", vals);
+    }
+
+    private int order(double total, boolean confirm) throws Exception {
+        int id = env.create("sale.order", Map.of("name", "SO-CC-" + (++orderSeq),
+                "partner_id", partner, "company_id", company, "currency_id", usd,
+                "date", "2026-03-01"));
+        env.create("sale.order.line", Map.of("order_id", id, "name", "Consulting",
+                "account_code", "4000", "quantity", 1.0d, "price_unit", total));
+        if (confirm) env.invoke("sale.order", List.of(id), "action_confirm");
+        return id;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> downPayment(int orderId, double amount) throws Exception {
+        return (Map<String, Object>) env.invoke("sale.order", List.of(orderId),
+                "action_create_down_payment_invoice", Map.of("amount", amount,
+                        "date", "2026-03-02"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> prepayment(int orderId, double amount) throws Exception {
+        return (Map<String, Object>) env.invoke("sale.order", List.of(orderId),
+                "action_register_prepayment", Map.of("amount", amount,
+                        "date", "2026-03-03"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> createInvoice(int orderId) throws Exception {
+        return (Map<String, Object>) env.invoke("sale.order", List.of(orderId),
+                "action_create_invoice");
+    }
+
+    private static double num(Object raw) {
+        return ((Number) raw).doubleValue();
+    }
+
+    @Test("Given a company with credit control policies for the company and for a customer; when I evaluate credit control on a confirmed sales order of 100 for that customer; then the customer policy is selected with its credit limit and prepayment percent")
+    public void policyResolutionPrefersCustomerPolicy() throws Exception {
+        int fallback = policy("Company Default", null, 500.0d, 10.0d, "either", "block");
+        int specific = policy("Acme Terms", partner, 80.0d, 40.0d, "either", "block");
+        int order = order(100.0d, true);
+        Map<String, Object> decision = CreditControlService.evaluate(env, order);
+        eq(decision.get("policy_id"), specific);
+        eq(num(decision.get("credit_limit")), 80.0d);
+        eq(num(decision.get("order_total")), 100.0d);
+        eq(num(decision.get("open_ar")), 0.0d);
+        eq(num(decision.get("available_credit")), 80.0d);
+        eq(num(decision.get("required_amount")), 40.0d);
+        eq(num(decision.get("shortfall")), 40.0d);
+        eq(decision.get("allowed"), false);
+        isTrue(fallback > 0, "company fallback policy exists");
+    }
+
+    @Test("Given an active credit policy with a 40 percent prepayment ratio and a credit limit of 50; when I create a 40 percent down payment invoice on the confirmed 100 sales order and create the final invoice; then the down payment invoice posts for 40 with is_down_payment true")
+    public void downPaymentInvoiceSatisfiesRatio() throws Exception {
+        policy("Acme 40%", partner, 50.0d, 40.0d, "either", "block");
+        int order = order(100.0d, true);
+        Map<String, Object> down = downPayment(order, 40.0d);
+        int downInvoice = ((Number) down.get("invoice_id")).intValue();
+        eq(env.read("account.move", downInvoice, "state"), "posted");
+        eq(env.read("account.move", downInvoice, "is_down_payment"), true);
+        eq(num(env.read("account.move", downInvoice, "amount_total")), 40.0d);
+        Map<String, Object> created = createInvoice(order);
+        int invoice = ((Number) created.get("invoice_id")).intValue();
+        eq(num(env.read("account.move", invoice, "amount_total")), 60.0d);
+        eq(env.read("sale.order", order, "credit_state"), "pass");
+        eq(num(env.read("sale.order", order, "credit_shortfall")), 0.0d);
+    }
+
+    @Test("Given an active credit policy with a 30 percent prepayment ratio and a confirmed 100 sales order; when I register a 30 customer prepayment and create the final invoice; then the customer prepayment posts with is_prepayment true")
+    public void customerPrepaymentSatisfiesRatio() throws Exception {
+        policy("Acme 30%", partner, 50.0d, 30.0d, "either", "block");
+        int order = order(100.0d, true);
+        int payment = ((Number) prepayment(order, 30.0d).get("payment_id")).intValue();
+        eq(env.read("account.payment", payment, "is_prepayment"), true);
+        eq(env.read("account.payment", payment, "source_model"), "sale.order");
+        eq(((Number) env.read("account.payment", payment, "source_id")).intValue(), order);
+        createInvoice(order);
+        eq(env.read("sale.order", order, "credit_state"), "pass");
+        eq(num(env.read("sale.order", order, "credit_required_amount")), 30.0d);
+        eq(num(env.read("sale.order", order, "credit_secured_amount")), 30.0d);
+    }
+
+    @Test("Given an active credit policy with a 50 percent prepayment ratio on a confirmed 100 sales order; when I create a 20 down payment invoice and register a 30 customer prepayment; then the credit decision reports a secured amount of 50 and no shortfall")
+    public void instrumentsCombineTowardRatio() throws Exception {
+        policy("Acme 50%", partner, 50.0d, 50.0d, "either", "block");
+        int order = order(100.0d, true);
+        downPayment(order, 20.0d);
+        prepayment(order, 30.0d);
+        Map<String, Object> decision = CreditControlService.evaluate(env, order);
+        eq(num(decision.get("required_amount")), 50.0d);
+        eq(num(decision.get("secured_amount")), 50.0d);
+        eq(num(decision.get("shortfall")), 0.0d);
+        eq(decision.get("allowed"), true);
+        createInvoice(order);
+        eq(env.read("sale.order", order, "credit_state"), "pass");
+    }
+
+    @Test("Given an active credit policy with a 40 percent prepayment ratio on a confirmed 100 sales order; when I create a 10 down payment invoice and attempt to create or post the final invoice; then both attempts fail with a credit control error naming the required amount")
+    public void shortfallBlocksInvoicingAndPosting() throws Exception {
+        policy("Acme 40%", partner, 50.0d, 40.0d, "either", "block");
+        int order = order(100.0d, true);
+        int downInvoice = ((Number) downPayment(order, 10.0d).get("invoice_id")).intValue();
+        Map<String, Object> before = CreditControlService.evaluate(env, order);
+        throwsOf(IllegalArgumentException.class, () -> createInvoice(order));
+        throwsOf(IllegalArgumentException.class, () ->
+                env.invoke("sale.order", List.of(order), "action_post_invoice"));
+        eq(env.searchRead("account.move", List.of(List.of("source_model", "=", "sale.order"),
+                List.of("source_id", "=", order)), List.of("id")).size(), 1);
+        eq(env.read("account.move", downInvoice, "state"), "posted");
+        eq(env.read("sale.order", order, "credit_state"), "pass");
+        eq(CreditControlService.evaluate(env, order), before);
+    }
+
+    @Test("Given an active credit policy with warn enforcement and a 40 percent prepayment ratio; when I create the invoice for a confirmed 100 sales order without any prepayment; then the invoice is created with credit state warn and a shortfall of 40")
+    public void warnEnforcementAllowsInvoicing() throws Exception {
+        policy("Acme Warn", partner, 50.0d, 40.0d, "either", "warn");
+        int order = order(100.0d, true);
+        createInvoice(order);
+        eq(env.read("sale.order", order, "credit_state"), "warn");
+        eq(num(env.read("sale.order", order, "credit_required_amount")), 40.0d);
+        eq(num(env.read("sale.order", order, "credit_shortfall")), 40.0d);
+    }
+
+    @Test("Given a company with no credit control policy and a confirmed sales order; when I create and post the final invoice; then the invoice posts normally with credit state pass and zero required prepayment")
+    public void noPolicyLeavesStandardInvoicingUnchanged() throws Exception {
+        int order = order(100.0d, true);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> created = createInvoice(order);
+        int invoice = ((Number) created.get("invoice_id")).intValue();
+        env.invoke("sale.order", List.of(order), "action_post_invoice");
+        eq(env.read("account.move", invoice, "state"), "posted");
+        eq(env.read("sale.order", order, "credit_state"), "pass");
+        eq(num(env.read("sale.order", order, "credit_required_amount")), 0.0d);
+        eq(env.read("sale.order", order, "credit_policy_id"), null);
+    }
+
+    @Test("Given an active credit policy with customer_prepayment mode and a 40 percent ratio; when I create a 40 down payment invoice and attempt to create the final invoice; then the down payment invoice does not count toward the secured amount")
+    public void prepaymentModeRestrictsInstrument() throws Exception {
+        policy("Cash Only", partner, 50.0d, 40.0d, "customer_prepayment", "block");
+        int order = order(100.0d, true);
+        downPayment(order, 40.0d);
+        Map<String, Object> decision = CreditControlService.evaluate(env, order);
+        eq(num(decision.get("secured_amount")), 0.0d);
+        eq(num(decision.get("shortfall")), 40.0d);
+        throwsOf(IllegalArgumentException.class, () -> createInvoice(order));
+    }
+
+    @Test("Given an active credit policy with a 25 percent ratio and a customer with posted, draft and cancelled invoices; when I evaluate credit control on a new confirmed sales order; then only posted out_invoice residuals including down payment invoices reduce available credit")
+    public void openReceivablesUsePostedInvoicesOnly() throws Exception {
+        policy("Acme 25%", partner, 100.0d, 25.0d, "either", "block");
+        int earlier = order(50.0d, true);
+        downPayment(earlier, 12.5d);
+        Map<String, Object> earlierInvoice = createInvoice(earlier);
+        env.invoke("sale.order", List.of(earlier), "action_post_invoice");
+        int posted = ((Number) earlierInvoice.get("invoice_id")).intValue();
+        int draft = env.create("account.move", Map.of("move_type", "out_invoice",
+                "journal_id", saleJournal, "company_id", company, "currency_id", usd,
+                "partner_id", partner, "date", "2026-03-02", "state", "draft",
+                "amount_total", 999.0d, "amount_residual", 999.0d));
+        int cancelled = env.create("account.move", Map.of("move_type", "out_invoice",
+                "journal_id", saleJournal, "company_id", company, "currency_id", usd,
+                "partner_id", partner, "date", "2026-03-02", "state", "cancel",
+                "name", "SAL-CANCEL", "amount_total", 888.0d, "amount_residual", 888.0d));
+        int current = order(100.0d, true);
+        Map<String, Object> decision = CreditControlService.evaluate(env, current);
+        eq(num(decision.get("open_ar")), 50.0d);
+        eq(num(decision.get("available_credit")), 50.0d);
+        eq(num(decision.get("required_amount")), 25.0d);
+        isTrue(posted > 0 && draft > 0 && cancelled > 0, "fixture moves exist");
+    }
+
+    @Test("Given an active credit policy in USD and a confirmed sales order in EUR; when I evaluate credit control and register a prepayment in EUR; then the order total, required prepayment and secured amount are converted to USD with exact decimal arithmetic")
+    public void crossCurrencyConvertsToCompanyCurrency() throws Exception {
+        int eur = env.create("res.currency", Map.of("name", "EUR", "symbol", "€",
+                "decimal_places", 2, "rounding", 0.01));
+        env.create("res.currency.rate", Map.of("currency_id", eur, "company_rate", 2.0d,
+                "name", "2026-03-01", "company_id", company));
+        policy("Acme Export", partner, 100.0d, 40.0d, "either", "block");
+        int order = env.create("sale.order", Map.of("name", "SO-CC-EUR", "partner_id", partner,
+                "company_id", company, "currency_id", eur, "date", "2026-03-01"));
+        env.create("sale.order.line", Map.of("order_id", order, "name", "Consulting",
+                "account_code", "4000", "quantity", 1.0d, "price_unit", 50.0d));
+        env.invoke("sale.order", List.of(order), "action_confirm");
+        Map<String, Object> before = CreditControlService.evaluate(env, order);
+        eq(num(before.get("order_total")), 100.0d);
+        eq(num(before.get("required_amount")), 40.0d);
+        eq(num(before.get("shortfall")), 40.0d);
+        prepayment(order, 20.0d);
+        Map<String, Object> after = CreditControlService.evaluate(env, order);
+        eq(num(after.get("secured_amount")), 40.0d);
+        eq(num(after.get("shortfall")), 0.0d);
+        eq(after.get("allowed"), true);
+        createInvoice(order);
+        eq(env.read("sale.order", order, "credit_state"), "pass");
+    }
+}

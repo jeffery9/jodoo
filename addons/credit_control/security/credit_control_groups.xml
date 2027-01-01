@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+  <data noupdate="1">
+    <record id="privilege_credit_control_readonly" model="res.groups.privilege">
+      <field name="name">Credit Control Read-only</field>
+      <field name="description">View credit control policies and diagnostics</field>
+      <field name="sequence">10</field>
+    </record>
+    <record id="privilege_credit_control_user" model="res.groups.privilege">
+      <field name="name">Credit Controller</field>
+      <field name="description">Maintain credit policies and review prepayment requirements</field>
+      <field name="sequence">20</field>
+    </record>
+    <record id="privilege_credit_control_manager" model="res.groups.privilege">
+      <field name="name">Credit Control Manager</field>
+      <field name="description">Configure credit limits and prepayment ratios</field>
+      <field name="sequence">30</field>
+    </record>
+    <record id="group_credit_control_readonly" model="res.groups">
+      <field name="name">Credit Control Read-only</field>
+      <field name="privilege_id" ref=".privilege_credit_control_readonly"/>
+      <field name="sequence">10</field>
+      <field name="comment">Read credit control policies and sales order credit diagnostics.</field>
+    </record>
+    <record id="group_credit_control_user" model="res.groups">
+      <field name="name">Credit Controller</field>
+      <field name="privilege_id" ref=".privilege_credit_control_user"/>
+      <field name="sequence">20</field>
+      <field name="comment">Maintain credit control policies and review prepayment shortfalls.</field>
+      <field name="implied_ids" ref=".group_credit_control_readonly"/>
+    </record>
+    <record id="group_credit_control_manager" model="res.groups">
+      <field name="name">Credit Control Manager</field>
+      <field name="privilege_id" ref=".privilege_credit_control_manager"/>
+      <field name="sequence">30</field>
+      <field name="comment">Full credit control configuration; implies Credit Controller.</field>
+      <field name="implied_ids" ref=".group_credit_control_user"/>
+    </record>
+  </data>
+</odoo>
