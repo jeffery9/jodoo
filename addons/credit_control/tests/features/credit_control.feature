@@ -124,3 +124,8 @@ Feature: sales order credit control prepayment and ratio
     Given an active credit policy with a 40 percent prepayment ratio and a 200 credit limit
     When I secure 40, deliver a confirmed 100 order and then a posted invoice becomes 10 days overdue
     Then delivery already succeeded but final invoice creation fails with overdue_blocked
+
+  Scenario: Non-finite line quantities or prices cannot corrupt credit evaluation
+    Given an active credit policy and a confirmed 100 order
+    When I write a non-finite quantity or unit price on its line
+    Then the write is rejected and credit evaluation stays finite and allowed

@@ -22,3 +22,8 @@ Feature: sale order customer invoicing
     Given a confirmed sales order of 100 with a down payment account
     When I create a 40 percent down payment invoice, create the final invoice and reconcile a 100 customer prepayment
     Then the down payment and final invoice both post and settle
+
+  Scenario: Non-finite line quantity or unit price is rejected
+    Given a confirmed sales order
+    When I create a line with a non-finite quantity or unit price
+    Then both hostile lines are rejected

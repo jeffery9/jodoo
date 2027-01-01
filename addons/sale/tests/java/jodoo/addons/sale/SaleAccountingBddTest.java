@@ -224,4 +224,22 @@ public class SaleAccountingBddTest {
         eq(((Number) env.read("account.payment",
                 ((Number) prepayment.get("payment_id")).intValue(), "residual")).doubleValue(), 0.0d);
     }
+
+    @Test("Given a confirmed sales order; when I create a line with a non-finite quantity or unit price; then both hostile lines are rejected")
+    public void nonFiniteLineQuantityAndPriceAreRejected() throws Exception {
+        int id = order(true);
+        for (String field : List.of("quantity", "price_unit")) {
+            for (double hostile : List.of(Double.NaN,
+                    Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
+                Map<String, Object> vals = new java.util.LinkedHashMap<>();
+                vals.put("order_id", id);
+                vals.put("name", "Hostile line");
+                vals.put("account_code", "4000");
+                vals.put("quantity", 1.0d);
+                vals.put("price_unit", 10.0d);
+                vals.put(field, hostile);
+                throwsOf(IllegalArgumentException.class, () -> env.create("sale.order.line", vals));
+            }
+        }
+    }
 }

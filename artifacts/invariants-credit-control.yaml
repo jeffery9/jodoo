@@ -1,0 +1,187 @@
+project: jodoo-credit-control
+version: 1
+source_revision: 799b7ca1701266e7f7a30fb9b95e607be0d4d6d4
+toolchain: {lean: "4.37.1", lake: "5.0.0-src+6be762c", mathlib: "none (Std/Init only)"}
+approved_by: Jeffery
+invariants:
+  - id: INV-CC-001
+    name: prepayment_sufficiency_implies_nonnegative_projected_balance
+    statement: "If the prepayment shortfall is zero, the secured amount covers the balance gap and therefore credit_balance + secured_amount >= 0."
+    classification: safety
+    severity: critical
+    scope: {entities: [credit.control.policy, sale.order, account.move, account.payment], variables: [creditLimit, openAr, openOrders, percentAmount, securedAmount, requiredAmount, shortfall, projectedBalance]}
+    assumptions:
+      - id: ASSUME-CC-DECIMAL
+        statement: "Amounts are exact decimals (modelled as integer cents) and DecimalMath uses exact BigDecimal with HALF_UP rounding."
+        owner: Jeffery (system owner)
+        holds_in_production: confirmed (DecimalMath + AccountModels.roundMoney)
+    methods:
+      architecture: {status: NOT_APPLICABLE, rationale: ""}
+      bdd: {status: REQUIRED, rationale: "credit_control.feature scenarios 11, 14, 16"}
+      lean: {status: REQUIRED, rationale: "LEAN-CC-001 proves shortfall_zero_implies_projected_nonneg"}
+      tla: {status: NOT_APPLICABLE, rationale: ""}
+      tdd: {status: REQUIRED, rationale: ""}
+      property: {status: OPTIONAL, rationale: ""}
+      database: {status: OPTIONAL, rationale: ""}
+      conformance: {status: REQUIRED, rationale: "CreditControlService.evaluate numeric core audited against the pure model"}
+      e2e: {status: OPTIONAL, rationale: ""}
+      uat: {status: REQUIRED, rationale: ""}
+    assurance_level: A2
+    unverified: ["production currency conversion and rounding error bounds beyond the exact-cents model"]
+    links: {requirements: [CC-014, CC-019], lean: [LEAN-CC-001], tla: [], code: [addons/credit_control/models/CreditControlService.java], tests: [addons/credit_control/tests/java/jodoo/addons/credit_control/CreditControlBddTest.java], e2e: [], acceptance: []}
+
+  - id: INV-CC-002
+    name: no_silent_pass_or_missing_reason
+    statement: "allowed is true iff no blocking gate fires; a blocked decision always has a reason and can never report state pass or warn."
+    classification: safety
+    severity: critical
+    scope: {entities: [sale.order, credit.control.policy], variables: [allowed, hasReason, state, prepaymentBlocking, balanceBlocking, overdueBlocking]}
+    assumptions:
+      - id: ASSUME-CC-EVAL-PURE
+        statement: "CreditControlService.evaluate is a pure snapshot over posted accounting facts and order-line fulfillment facts."
+        owner: Jeffery (system owner)
+        holds_in_production: confirmed (no writes in evaluate)
+    methods:
+      architecture: {status: NOT_APPLICABLE, rationale: ""}
+      bdd: {status: REQUIRED, rationale: "credit_control.feature scenarios 5, 6, 17, 19"}
+      lean: {status: REQUIRED, rationale: "LEAN-CC-002 proves allowed_iff_gates, blocked_iff_reason, blocked_implies_reason_and_not_pass"}
+      tla: {status: NOT_APPLICABLE, rationale: ""}
+      tdd: {status: REQUIRED, rationale: ""}
+      property: {status: OPTIONAL, rationale: ""}
+      database: {status: OPTIONAL, rationale: ""}
+      conformance: {status: REQUIRED, rationale: "SaleOrderCreditControl.checkCredit fails closed on allowed != true"}
+      e2e: {status: OPTIONAL, rationale: ""}
+      uat: {status: REQUIRED, rationale: ""}
+    assurance_level: A2
+    unverified: ["reason text formatting"]
+    links: {requirements: [CC-006, CC-020], lean: [LEAN-CC-002], tla: [], code: [addons/credit_control/models/CreditControlService.java, addons/credit_control/models/SaleOrderCreditControl.java], tests: [addons/credit_control/tests/java/jodoo/addons/credit_control/CreditControlBddTest.java], e2e: [], acceptance: []}
+
+  - id: INV-CC-003
+    name: state_precedence_and_gate_consistency
+    statement: "Decision state precedence is prepayment_required > balance_exceeded > overdue_blocked > warn > pass; state pass implies allowed and non-blocking gate states, and overdue_blocked implies overdue > 0 with overdue_action = block."
+    classification: safety
+    severity: critical
+    scope: {entities: [sale.order, credit.control.policy], variables: [state, prepaymentState, balanceState, overdueState, overdue, overdueAction, enforcement]}
+    assumptions:
+      - id: ASSUME-CC-STATE-ENUM
+        statement: "Policy enums are restricted to the declared selections and overdue_amount is zero iff no overdue trade receivable exists."
+        owner: Jeffery (system owner)
+        holds_in_production: confirmed (CreditControlPolicy._check_policy)
+    methods:
+      architecture: {status: NOT_APPLICABLE, rationale: ""}
+      bdd: {status: REQUIRED, rationale: "credit_control.feature scenarios 6, 17, 18, 19"}
+      lean: {status: REQUIRED, rationale: "LEAN-CC-003 proves pass_implies_all_gates_pass and overdueBlocked_implies_overdue_and_action"}
+      tla: {status: NOT_APPLICABLE, rationale: ""}
+      tdd: {status: REQUIRED, rationale: ""}
+      property: {status: OPTIONAL, rationale: ""}
+      database: {status: OPTIONAL, rationale: ""}
+      conformance: {status: REQUIRED, rationale: "decisionState if/else order mirrors CreditControlService.evaluate"}
+      e2e: {status: OPTIONAL, rationale: ""}
+      uat: {status: REQUIRED, rationale: ""}
+    assurance_level: A2
+    unverified: ["LocalDate.now() clock stability in overdue cutoffs"]
+    links: {requirements: [CC-020, CC-021, CC-022], lean: [LEAN-CC-003], tla: [], code: [addons/credit_control/models/CreditControlService.java], tests: [addons/credit_control/tests/java/jodoo/addons/credit_control/CreditControlBddTest.java], e2e: [], acceptance: []}
+
+  - id: INV-CC-004
+    name: payment_preserves_allowed
+    statement: "Increasing the secured amount while holding all other facts fixed weakly decreases shortfall, weakly increases projected balance, and never turns an allowed decision into a blocked one."
+    classification: safety
+    severity: critical
+    scope: {entities: [account.move, account.payment, sale.order], variables: [securedAmount, shortfall, projectedBalance, allowed, blocked]}
+    assumptions:
+      - id: ASSUME-CC-ROUND
+        statement: "Monetary rounding is monotone and applied once to the secured total; no float accumulation occurs."
+        owner: Jeffery (system owner)
+        holds_in_production: confirmed (DecimalMath + AccountModels.roundMoney)
+    methods:
+      architecture: {status: NOT_APPLICABLE, rationale: ""}
+      bdd: {status: REQUIRED, rationale: "credit_control.feature scenarios 2, 3, 4, 15, 16"}
+      lean: {status: REQUIRED, rationale: "LEAN-CC-004 proves secured_monotone_reduces_shortfall and payment_preserves_allowed"}
+      tla: {status: NOT_APPLICABLE, rationale: ""}
+      tdd: {status: REQUIRED, rationale: ""}
+      property: {status: OPTIONAL, rationale: ""}
+      database: {status: OPTIONAL, rationale: ""}
+      conformance: {status: REQUIRED, rationale: "downPaymentTotal + customerPrepaymentTotal feed secured monotonically"}
+      e2e: {status: OPTIONAL, rationale: ""}
+      uat: {status: REQUIRED, rationale: ""}
+    assurance_level: A2
+    unverified: ["concurrent posting of two prepayments (requires database concurrency verification)"]
+    links: {requirements: [CC-003, CC-004, CC-005, CC-018], lean: [LEAN-CC-004], tla: [], code: [addons/credit_control/models/CreditControlService.java], tests: [addons/credit_control/tests/java/jodoo/addons/credit_control/CreditControlBddTest.java], e2e: [], acceptance: []}
+
+  - id: INV-CC-005
+    name: bounded_line_open_exposure
+    statement: "For a valid order line, open exposure is non-negative, bounded by the line total, and weakly decreases when delivered quantity increases; the same holds for a list of lines."
+    classification: safety
+    severity: high
+    scope: {entities: [sale.order.line], variables: [quantity, qtyDelivered, willFulfill, priceUnit, lineOpenAmount, linesOpenAmount]}
+    assumptions:
+      - id: ASSUME-CC-LINE-VALID
+        statement: "Every persisted sale.order.line has finite positive quantity, finite non-negative price_unit, and finite qty_delivered in [0, quantity]."
+        owner: Jeffery (system owner)
+        holds_in_production: confirmed after fix (SaleOrderLine._check_line + SaleOrderLineCreditControl._check_fulfillment)
+    methods:
+      architecture: {status: NOT_APPLICABLE, rationale: ""}
+      bdd: {status: REQUIRED, rationale: "credit_control.feature scenarios 12, 13; sale_accounting.feature hostile line scenario"}
+      lean: {status: REQUIRED, rationale: "LEAN-CC-005 proves lineOpenAmount_nonneg, lineOpenAmount_le_total, lineOpenAmount_mono_delivered, linesOpenAmount_nonneg, linesOpenAmount_le_total"}
+      tla: {status: NOT_APPLICABLE, rationale: ""}
+      tdd: {status: REQUIRED, rationale: ""}
+      property: {status: OPTIONAL, rationale: ""}
+      database: {status: OPTIONAL, rationale: ""}
+      conformance: {status: REQUIRED, rationale: "openOrders sums max(0, quantity - qty_delivered) * price_unit for will_fulfill lines"}
+      e2e: {status: OPTIONAL, rationale: ""}
+      uat: {status: REQUIRED, rationale: ""}
+    assurance_level: A2
+    unverified: ["external import paths that bypass model constraints"]
+    links: {requirements: [CC-014, CC-015, CC-016], lean: [LEAN-CC-005], tla: [], code: [addons/credit_control/models/CreditControlService.java, addons/credit_control/models/SaleOrderLineCreditControl.java, addons/sale/models/SaleOrderLine.java], tests: [addons/credit_control/tests/java/jodoo/addons/credit_control/CreditControlBddTest.java, addons/sale/tests/java/jodoo/addons/sale/SaleAccountingBddTest.java], e2e: [], acceptance: []}
+
+  - id: INV-CC-006
+    name: open_orders_monotone_required_prepayment
+    statement: "Holding open AR, percent amount and policy fixed, increasing open orders weakly decreases credit balance and weakly increases balance gap and required prepayment."
+    classification: safety
+    severity: high
+    scope: {entities: [sale.order, sale.order.line], variables: [openOrders, creditBalance, balanceGap, requiredAmount, percentAmount]}
+    assumptions:
+      - id: ASSUME-CC-OPEN-EXPOSURE
+        statement: "open_orders is the exact sum of continuing line exposures in company currency and includes the evaluated order."
+        owner: Jeffery (system owner)
+        holds_in_production: confirmed (CreditControlService.openOrders)
+    methods:
+      architecture: {status: NOT_APPLICABLE, rationale: ""}
+      bdd: {status: REQUIRED, rationale: "credit_control.feature scenarios 11, 12, 13, 14"}
+      lean: {status: REQUIRED, rationale: "LEAN-CC-006 proves openOrders_monotone_required"}
+      tla: {status: NOT_APPLICABLE, rationale: ""}
+      tdd: {status: REQUIRED, rationale: ""}
+      property: {status: OPTIONAL, rationale: ""}
+      database: {status: OPTIONAL, rationale: ""}
+      conformance: {status: REQUIRED, rationale: "creditBalance, balanceGap and requiredAmount definitions match"}
+      e2e: {status: OPTIONAL, rationale: ""}
+      uat: {status: REQUIRED, rationale: ""}
+    assurance_level: A2
+    unverified: ["exchange-rate movements between order and invoice dates"]
+    links: {requirements: [CC-014, CC-017], lean: [LEAN-CC-006], tla: [], code: [addons/credit_control/models/CreditControlService.java], tests: [addons/credit_control/tests/java/jodoo/addons/credit_control/CreditControlBddTest.java], e2e: [], acceptance: []}
+
+  - id: INV-CC-007
+    name: exact_policy_precedes_fallback
+    statement: "For one company, the first active exact (company, partner) policy wins over any company fallback, and the fallback applies only when no exact active policy exists."
+    classification: authorization
+    severity: high
+    scope: {entities: [credit.control.policy], variables: [company_id, partner_id, active]}
+    assumptions:
+      - id: ASSUME-CC-UNIQUE-POLICY
+        statement: "At most one active policy exists per (company_id, partner_id), enforced by CreditControlPolicy._check_unique_active."
+        owner: Jeffery (system owner)
+        holds_in_production: confirmed (constraint)
+    methods:
+      architecture: {status: NOT_APPLICABLE, rationale: ""}
+      bdd: {status: REQUIRED, rationale: "credit_control.feature scenario 1"}
+      lean: {status: REQUIRED, rationale: "LEAN-CC-007 proves resolvePolicy_exact_beats_fallback, resolvePolicy_fallback_when_no_exact, resolvePolicy_first_exact_wins"}
+      tla: {status: NOT_APPLICABLE, rationale: ""}
+      tdd: {status: REQUIRED, rationale: ""}
+      property: {status: OPTIONAL, rationale: ""}
+      database: {status: REQUIRED, rationale: "constraint enforces active uniqueness"}
+      conformance: {status: REQUIRED, rationale: "CreditControlService.resolvePolicy returns first exact match before fallback"}
+      e2e: {status: OPTIONAL, rationale: ""}
+      uat: {status: REQUIRED, rationale: ""}
+    assurance_level: A2
+    unverified: ["concurrent policy creation racing the uniqueness constraint"]
+    links: {requirements: [CC-001], lean: [LEAN-CC-007], tla: [], code: [addons/credit_control/models/CreditControlService.java, addons/credit_control/models/CreditControlPolicy.java], tests: [addons/credit_control/tests/java/jodoo/addons/credit_control/CreditControlBddTest.java], e2e: [], acceptance: []}

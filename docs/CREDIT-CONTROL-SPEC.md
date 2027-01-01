@@ -157,3 +157,9 @@ Gherkin scenarios correspond 1:1 to `@Test` methods in `CreditControlBddTest`; i
 - Down payment invoices are excluded from `overdue_amount` to avoid blocking delivery on the deposit instrument itself, while remaining in `open_ar` and `credit_balance`.
 - Existing `sale` and `account` BDD expectations remain valid: installing `credit_control` without any policy leaves all prior workflows unchanged; uninstalling `credit_control` withdraws its extension fields, method layers, policy model, views and groups while `sale.order` and `sale.order.line` records survive.
 - Remaining open decision: partner-level prepayments — strict order-source linking (this spec) vs. consuming any unreconciled customer prepayment.
+
+## 8. Formal verification boundary
+
+`LEAN-CC-001` (`artifacts/lean-LEAN-CC-001.lean`, report `artifacts/lean-LEAN-CC-001.md`, invariant registry `artifacts/invariants-credit-control.yaml`) proves `INV-CC-001..007` over a pure exact-cents model of §4 (`Policy`, `Facts`, `OrderLine`, `resolvePolicy`, `baseDecision`, `decisionState`, `evaluate`). Lean 4.37.1 / Lake 5.0.0-src+6be762c, Std/Init only, exit 0, no `sorry`/`admit`/`unsafe`/custom axioms, `#print axioms` standard-only. The proof covers prepayment sufficiency, gate/no-silent-pass consistency, state precedence, payment monotonicity, bounded line exposure, open-order monotonicity, and exact-over-fallback policy resolution.
+
+Conformance with the Java path is an audit plus BDD evidence, not a proof that the Java program is correct: currency conversion and rounding error bounds, concurrent posting/policy races, `LocalDate.now()` clock behavior, liveness, and crash recovery remain unverified. The formal preconditions `ASSUME-CC-LINE-VALID` / `ValidLine` / `ValidFacts` are enforced by finite and range checks in `SaleOrderLine._check_line` and `SaleOrderLineCreditControl._check_fulfillment`, with hostile-input regressions in `SaleAccountingBddTest` and `CreditControlBddTest`.

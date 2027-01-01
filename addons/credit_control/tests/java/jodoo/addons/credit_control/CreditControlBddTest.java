@@ -518,4 +518,21 @@ public class CreditControlBddTest {
         throwsOf(IllegalArgumentException.class, () -> createInvoice(order));
         eq(env.read("sale.order", order, "credit_state"), "pass");
     }
+
+    @Test("Given an active credit policy and a confirmed 100 order; when I write a non-finite quantity or unit price on its line; then the write is rejected and credit evaluation stays finite and allowed")
+    public void hostileLineAmountsCannotCorruptCreditEvaluation() throws Exception {
+        policy("Acme Hostile", partner, 200.0d, 0.0d, "either", "block");
+        int order = order(100.0d, true);
+        int line = firstLine(order);
+        for (String field : List.of("quantity", "price_unit")) {
+            for (double hostile : List.of(Double.NaN, Double.POSITIVE_INFINITY)) {
+                throwsOf(IllegalArgumentException.class, () ->
+                        env.write("sale.order.line", List.of(line), Map.of(field, hostile)));
+            }
+        }
+        Map<String, Object> decision = CreditControlService.evaluate(env, order);
+        eq(num(decision.get("order_total")), 100.0d);
+        eq(num(decision.get("open_orders")), 100.0d);
+        eq(decision.get("allowed"), true);
+    }
 }

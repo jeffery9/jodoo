@@ -20,7 +20,9 @@ public class SaleOrderLineCreditControl extends Record<SaleOrderLineCreditContro
         if (!Double.isFinite(delivered) || delivered < 0)
             throw new IllegalArgumentException("delivered quantity must be finite and non-negative");
         Object ordered = env().read("sale.order.line", id(), "quantity");
-        double orderedQty = ordered == null ? 0.0d : ((Number) ordered).doubleValue();
+        double orderedQty = ordered instanceof Number n ? n.doubleValue() : Double.NaN;
+        if (!Double.isFinite(orderedQty) || orderedQty <= 0)
+            throw new IllegalArgumentException("ordered quantity must be finite and positive");
         if (delivered > orderedQty)
             throw new IllegalArgumentException("delivered quantity cannot exceed ordered quantity");
     }

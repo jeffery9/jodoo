@@ -33,10 +33,10 @@ public class SaleOrderLine extends Record<SaleOrderLine> {
         if (get(name) == null || get(name).trim().isEmpty())
             throw new IllegalArgumentException("line description is required");
         Double qty = get(quantity);
-        if (qty != null && qty <= 0)
-            throw new IllegalArgumentException("quantity must be positive");
+        if (qty == null || !Double.isFinite(qty) || qty <= 0)
+            throw new IllegalArgumentException("quantity must be finite and positive");
         Double price = get(price_unit);
-        if (price != null && price < 0)
-            throw new IllegalArgumentException("price_unit must be non-negative");
+        if (price == null || !Double.isFinite(price) || price < 0)
+            throw new IllegalArgumentException("price_unit must be finite and non-negative");
     }
 }
