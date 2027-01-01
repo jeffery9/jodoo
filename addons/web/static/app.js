@@ -155,7 +155,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         return;
       }
       $("modal").hidden = true;
-      if (controlPanel) controlPanel.update({ mode: "read", form: false });
+      if (controlPanel) controlPanel.update({ mode: "read", form: false, formIndex: null });
     },
     setNavbarTitle: () => syncNavbarTitle()
   };
@@ -327,6 +327,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       }
     },
     onBreadcrumb: () => uiConfig.onFormClose(),
+    onFormNavigate: (index) => actionContainer && actionContainer.navigateForm(index),
     onSave: () => {
       const form = formBuilder.current();
       if (form && typeof form.save === "function") form.save();

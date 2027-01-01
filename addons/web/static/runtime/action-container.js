@@ -16,6 +16,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       this.action = null;
       this.inlineForm = false;
       this.formResId = null;
+      this.formIndex = null;
       this.token = 0;
       // JWC-SURF-001: subscribe to canonical action-manager update notifications.
       this.on("ACTION_MANAGER:UPDATE", (payload) => {
@@ -192,7 +193,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     }
 
     /** Odoo inline form sheet: existing records open readonly, new records open editable. */
-    openForm(model, id) {
+    openForm(model, id, index) {
       const props = this.props;
       const content = this.hosts.content;
       if (!content || !props.formBuilder) return null;
@@ -215,6 +216,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       if (props.viewBuilder) props.viewBuilder.destroy();
       this.inlineForm = true;
       this.formResId = id == null || id === "" ? null : Number(id);
+      this.formIndex = index == null ? this.indexOfRecord(model, this.formResId) : index;
       if (store) {
         store.set("formMode", readonly ? "read" : "edit");
         store.set("formResId", this.formResId);
@@ -222,9 +224,40 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       if (this.controlPanel) this.controlPanel.update({
         mode: readonly ? "read" : "edit",
         form: true,
+        formIndex: this.formIndex,
         title: (store && store.get("actionName")) || ctx.model || ""
       });
       return props.formBuilder.mount("form", ctx, content);
+    }
+
+    /** Position of a opened record inside the current search result set, or null. */
+    indexOfRecord(model, id) {
+      if (id == null || !Number.isSafeInteger(Number(id))) return null;
+      const props = this.props;
+      const records = (props.viewStore && props.viewStore.get("records")) || [];
+      const pos = records.findIndex((r) => Number(r.id) === Number(id));
+      if (pos < 0) return null;
+      return (Number(props.search && props.search.offset) || 0) + pos;
+    }
+
+    /** Navigates to an absolute index within the current search results. */
+    navigateForm(index) {
+      if (!this.inlineForm || this.formIndex == null) return null;
+      const props = this.props;
+      const store = props.store;
+      const search = props.search;
+      const total = Number(store && store.get("total") || 0) || 0;
+      if (total <= 0) return null;
+      const target = Math.max(0, Math.min(total - 1, Number(index) || 0));
+      if (target === this.formIndex) return null;
+      const model = store.get("model");
+      return props.dataset.searchRead(model, search ? search.domain : [], ["id"],
+        search ? search.order : "", 1, target).then((data) => {
+        const row = data && data.records && data.records[0];
+        if (!row || row.id == null) return null;
+        if (store) store.set("total", Number(data.total) || total);
+        return this.openForm(model, row.id, target);
+      });
     }
 
     /** Switches an open inline form from Odoo readonly mode into edit mode. */
@@ -243,6 +276,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       if (!this.inlineForm) return null;
       this.inlineForm = false;
       this.formResId = null;
+      this.formIndex = null;
       if (this.props.formBuilder) this.props.formBuilder.destroy();
       if (this.hosts.content) this.hosts.content.classList.remove("o_form_sheet_container");
       const store = this.props.store;
@@ -263,7 +297,9 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       const store = props.store;
       if (!store || !store.get("model")) return null;
       if (this.inlineForm) {
-        if (this.controlPanel) this.controlPanel.update({ total: store.get("total") });
+        if (this.controlPanel) this.controlPanel.update({
+          total: store.get("total"), form: true, formIndex: this.formIndex
+        });
         if (renderSearch !== false && props.searchView) props.searchView.render();
         this.refreshCog();
         return props.formBuilder ? props.formBuilder.current() : null;
@@ -311,7 +347,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       }
       if (this.controlPanel) {
         this.controlPanel.update({ title: "", actionName: "", model: "", mode: "read",
-          form: false, total: 0 });
+          form: false, formIndex: null, total: 0 });
         this.refreshCog();
       }
       this.action = null;

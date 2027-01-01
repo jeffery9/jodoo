@@ -861,3 +861,39 @@ test("JWC-LAYOUT-004 app boot publishes viewport mode and pointer modality", asy
   assert.equal(compact.document.documentElement.getAttribute("data-viewport"), "compact");
   assert.equal(compact.document.documentElement.getAttribute("data-pointer"), "coarse");
 });
+
+test("form pager steps through the current search results without showing the search view", async () => {
+  const rows = [
+    { id: 1, name: "Task A", state: "todo" },
+    { id: 2, name: "Task B", state: "done" },
+    { id: 3, name: "Task C", state: "todo" }
+  ];
+  const backend = mockBackend({
+    "/web/dataset/search_read": (entry) => {
+      const body = entry.body || {};
+      const offset = Number(body.offset) || 0;
+      const limit = Number(body.limit) || rows.length;
+      return { records: rows.slice(offset, offset + limit), total: rows.length, generation: 3 };
+    }
+  });
+  const h = createHarness({ handlers: backend });
+  await h.settle();
+  h.openApp();
+  await h.settle();
+  assert.match(h.html("content"), /Task C/);
+  h.byId("content").querySelector('tr[data-action="edit"][data-id="2"]').click();
+  await h.settle();
+  assert.match(h.html("content"), /o_form_view/);
+  assert.equal(h.byId("search-bar").querySelector(".o_pager_value").textContent.trim(), "2 / 3");
+  assert.equal(h.byId("search-bar").querySelector('[data-action="cp-page-prev"]').disabled, false);
+  h.byId("search-bar").querySelector('[data-action="cp-page-next"]').click();
+  await h.settle();
+  assert.match(h.html("content"), /Task C/);
+  assert.equal(h.byId("search-bar").querySelector(".o_pager_value").textContent.trim(), "3 / 3");
+  assert.equal(h.byId("search-bar").querySelector('[data-action="cp-page-next"]').disabled, true);
+  h.byId("search-bar").querySelector('[data-action="cp-page-prev"]').click();
+  await h.settle();
+  assert.match(h.html("content"), /Task B/);
+  assert.equal(h.html("search-bar").includes("o_searchview_facets"), false,
+    "search view stays hidden while stepping through form records");
+});

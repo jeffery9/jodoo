@@ -1585,7 +1585,7 @@ public class WebClientBddTest {
         String actionContainer = get("/web/runtime/action-container.js", null).body();
         String form = get("/web/runtime/form-view.js", null).body();
         String formTemplate = AddonPackage.text("web", "static/src/xml/web_views.xml");
-        for (String token : List.of("o_form_sheet_container", "openForm(model, id)", "closeForm(rerender)"))
+        for (String token : List.of("o_form_sheet_container", "openForm(model, id, index)", "closeForm(rerender)"))
             isTrue(actionContainer.contains(token), "missing inline form ownership: " + token);
         for (String token : List.of("o_form_sheet_bg", "o_form_sheet_title", "o_form_editable"))
             isTrue(formTemplate.contains(token), "missing Odoo inline form sheet template: " + token);

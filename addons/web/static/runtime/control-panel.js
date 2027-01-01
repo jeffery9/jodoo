@@ -72,8 +72,18 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       void this._panelState.sync;
       const store = this.props.store;
       const search = this.props.search;
-      if (!search || !store || this.props.form) return null;
-      const total = Number(store.get ? store.get("total") : 0) || 0;
+      const total = Number(store && store.get ? store.get("total") : 0) || 0;
+      if (this.props.form) {
+        const index = this.props.formIndex;
+        if (index == null || index < 0 || total <= 0) return null;
+        return {
+          from: index + 1, to: index + 1, total: total,
+          firstDisabled: index <= 0,
+          nextDisabled: index + 1 >= total,
+          lastDisabled: index + 1 >= total
+        };
+      }
+      if (!search || !store) return null;
       const limit = Number(search.limit) || 20;
       const offset = Number(search.offset) || 0;
       const from = total ? offset + 1 : 0;
@@ -142,6 +152,18 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       }
       if (action === "cp-switch-view" && target && target.dataset && target.dataset.view) {
         if (this.props.onSwitchView) this.props.onSwitchView(target.dataset.view);
+        return;
+      }
+      if (this.props.form) {
+        if (typeof this.props.onFormNavigate !== "function") return;
+        const index = this.props.formIndex;
+        const total = Number(this.props.store && this.props.store.get
+          ? this.props.store.get("total") : 0) || 0;
+        if (index == null || index < 0) return;
+        if (action === "cp-page-first") this.props.onFormNavigate(0);
+        else if (action === "cp-page-prev") this.props.onFormNavigate(index - 1);
+        else if (action === "cp-page-next") this.props.onFormNavigate(index + 1);
+        else if (action === "cp-page-last") this.props.onFormNavigate(total - 1);
         return;
       }
       const search = this.props.search;
