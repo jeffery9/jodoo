@@ -1,5 +1,6 @@
 package jodoo.addons.project;
 
+import jodoo.addons.project.models.ProjectDefs;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.ir.AclDefs;
 import jodoo.core.ir.AclService;
@@ -123,7 +124,7 @@ public class ProjectManagementBddTest {
         eq(manifest.version, "2.0");
         eq(manifest.shortDesc, "Projects");
         eq(manifest.sequence, 100);
-        eq(AddonPackage.codeModels("project").size(), 5);
+        eq(ProjectDefs.defs().size(), 5);
         eq(AddonPackage.controllers("project").size(), 22);
 
         for (String xmlid : List.of(
@@ -491,9 +492,9 @@ public class ProjectManagementBddTest {
     @Test("Given the project addon adopts the auto-installed built-in resource addon; when a service resource adopts a working calendar and an allocation is planned for it; then working intervals, worked hours, worked days, next working moment and duration scheduling are delegated to ResourceCalendarService; And the allocation planned end uses the assigned resource calendar without duplicating scheduling rules; And a resource without a working calendar fails closed")
     public void projectResourceAdoptsResourceCalendar() throws Exception {
         isTrue(AddonPackage.manifest("resource").autoInstall);
-        isTrue("resource.calendar".equals(AddonPackage.codeModels("project").stream()
-                .filter(d -> "project.resource".equals(d.name()))
-                .findFirst().orElseThrow().fields().stream()
+        isTrue("resource.calendar".equals(ProjectDefs.defs().stream()
+                .filter(d -> "project.resource".equals(d.name))
+                .findFirst().orElseThrow().fields.stream()
                 .filter(f -> "calendar_id".equals(f.name))
                 .findFirst().orElseThrow().comodel));
         Runtime rt = installProject();

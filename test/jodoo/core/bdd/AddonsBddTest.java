@@ -2,6 +2,7 @@ package jodoo.core.bdd;
 
 import jodoo.core.orm.CrudMethods;
 import jodoo.core.meta.FieldType;
+import jodoo.core.meta.ModelDef;
 import jodoo.core.store.Json;
 import jodoo.core.store.MemoryStore;
 import jodoo.core.meta.RegistryManager;
@@ -28,6 +29,7 @@ import jodoo.core.test.Test;
 import jodoo.core.web.WebApp;
 import jodoo.core.web.WebBackend;
 import jodoo.core.worker.WorkerDefs;
+import jodoo.addons.project.models.ProjectDefs;
 import jodoo.core.http.RegistryPresets;
 
 import java.nio.file.Files;
@@ -113,7 +115,7 @@ public class AddonsBddTest {
         isTrue(m.autoInstall);
         eq(m.depends, List.of("web"));
         eq(m.models.size(), 0);
-        eq(AddonPackage.codeModels("project").size(), 5);
+        eq(ProjectDefs.defs().size(), 5);
         isTrue(m.data.size() >= 10);
         isTrue(AddonPackage.assets("project").stream().anyMatch(a -> a.kind().equals("js")
                 && a.path().equals("static/src/js/project_board.js")));
@@ -320,9 +322,9 @@ public class AddonsBddTest {
     @Test("Given a runtime with the project addon installed; when I inspect the Java model declarations and the project.task and project.project definitions; then both models and their typed fields are contributed by the project addon Java code, every method layer is implemented in Java, and no JSON model or controller declaration file is required by the project addon")
     public void javaDeclaresModelsFieldsAndMethods() {
         installProject();
-        List<AddonCode.ModelSpec> specs = AddonPackage.codeModels("project");
+        List<ModelDef> specs = ProjectDefs.defs();
         eq(specs.size(), 5);
-        eq(specs.stream().map(AddonCode.ModelSpec::name).collect(Collectors.toSet()),
+        eq(specs.stream().map(d -> d.name).collect(Collectors.toSet()),
                 Set.of("project.project", "project.task", "project.service", "project.resource",
                         "project.assignment"));
         eq(AddonPackage.manifest("project").models.size(), 0);
@@ -343,8 +345,8 @@ public class AddonsBddTest {
         notNull(project);
         eq(project.fields.get("active").defaultValue, Boolean.TRUE);
 
-        List<String> javaMethods = AddonPackage.codeMethods("project").stream()
-                .map(AddonCode.MethodSpec::name).toList();
+        List<String> javaMethods = ProjectDefs.defs().stream()
+                .flatMap(d -> d.methods.keySet().stream()).distinct().toList();
         for (String name : List.of("create", "write", "unlink", "search_read",
                 "action_start", "action_done", "action_cancel", "action_reset",
                 "action_toggle_star", "action_set_priority", "action_mark_high",
@@ -597,8 +599,8 @@ public class AddonsBddTest {
         List<AddonCode> code = AddonPackage.code("project");
         eq(code.size(), 3);
         isTrue(code.stream().allMatch(c -> "project".equals(c.addon())));
-        eq(AddonPackage.codeModels("project").size(), 5);
-        eq(AddonPackage.codeMethods("project").size(), 46);
+        eq(ProjectDefs.defs().size(), 5);
+        eq(ProjectDefs.defs().stream().mapToInt(d -> d.methods.size()).sum(), 46);
         eq(AddonPackage.codeServerActions("project").size(), 1);
         isTrue(mgr.current().serverActions.containsKey("project.archive_done"));
         for (String name : List.of("action_done", "action_postpone", "action_escalate_overdue")) {
@@ -957,7 +959,7 @@ public class AddonsBddTest {
                 "jodoo.addons.project.controllers.ProjectControllers",
                 "jodoo.addons.project.actions.ProjectServerActions"));
         eq(AddonPackage.manifest("project").models.size(), 0);
-        eq(AddonPackage.codeModels("project").size(), 5);
+        eq(ProjectDefs.defs().size(), 5);
         eq(AddonPackage.codeServerActions("project").size(), 1);
     }
 

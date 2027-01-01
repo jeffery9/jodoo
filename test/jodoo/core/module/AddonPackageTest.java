@@ -23,7 +23,7 @@ public class AddonPackageTest {
         eq(m.name, "project");
         eq(m.depends, List.of("web"));
         eq(m.models.size(), 0);
-        eq(AddonPackage.codeModels("project").size(), 5);
+        eq(AddonPackage.modelClasses("project").size(), 5);
         eq(AddonPackage.controllers("project").size(), 22);
         isTrue(!AddonPackage.exists("project", "models/project.json"));
         isTrue(!AddonPackage.exists("project", "controllers/project.json"));

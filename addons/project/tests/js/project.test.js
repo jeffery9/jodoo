@@ -15,7 +15,11 @@ test("project addon declares and ships its own JavaScript test and js_class boar
   const feature = fs.readFileSync(
     path.join(root, "tests/features/project_management.feature"), "utf8");
   assert.ok(feature.includes("service resource"));
-  const models = fs.readFileSync(path.join(root, "models/ProjectModels.java"), "utf8");
+  const modelsDir = path.join(root, "models");
+  const models = fs.readdirSync(modelsDir)
+    .filter((name) => name.endsWith(".java"))
+    .map((name) => fs.readFileSync(path.join(modelsDir, name), "utf8"))
+    .join("\n");
   for (const name of ["project.service", "project.resource", "project.assignment",
     "calculate_cost", "workload_summary"]) {
     assert.ok(models.includes(name), "missing model capability: " + name);
