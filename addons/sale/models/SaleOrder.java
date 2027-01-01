@@ -2,7 +2,10 @@ package jodoo.addons.sale.models;
 
 import jodoo.addons.account.models.AccountBridgeSupport;
 import jodoo.addons.account.models.AccountInvoiceService;
+import jodoo.addons.account.models.AccountModels;
+import jodoo.addons.account.models.AccountPaymentService;
 import jodoo.addons.account.models.AccountPostingService;
+import jodoo.core.expr.DecimalMath;
 import jodoo.core.model.Constraint;
 import jodoo.core.model.Field;
 import jodoo.core.model.fields;
@@ -142,6 +145,51 @@ public class SaleOrder extends Record<SaleOrder> {
         out.put("invoice_ids", List.of(invoiceId));
         out.put("invoice_id", invoiceId);
         return out;
+    }
+
+    /** Registers a customer prepayment from this confirmed sales order. */
+    public Map<String, Object> action_register_prepayment(Map<String, Object> vals)
+            throws Exception {
+        Env env = env();
+        int orderId = id();
+        Map<String, Object> order = AccountBridgeSupport.row(env, "sale.order", orderId,
+                List.of("partner_id", "company_id", "currency_id", "date", "state"));
+        if (order.isEmpty()) throw new IllegalArgumentException("unknown sale.order #" + orderId);
+        if (!"confirmed".equals(order.get("state")) && !"done".equals(order.get("state")))
+            throw new IllegalArgumentException("sales order must be confirmed before registering a prepayment");
+        Map<String, Object> options = vals == null ? Map.of() : vals;
+        double amount = AccountModels.roundMoney(options.get("amount"));
+        if (DecimalMath.compare(amount, 0.0d) <= 0)
+            throw new IllegalArgumentException("prepayment amount must be positive");
+        int company = AccountBridgeSupport.companyOf(env,
+                AccountBridgeSupport.asId(order.get("company_id")));
+        Map<String, Object> journal = AccountBridgeSupport.findJournal(env, "bank", company);
+        Map<String, Object> paymentVals = new LinkedHashMap<>();
+        paymentVals.put("payment_type", "inbound");
+        paymentVals.put("partner_type", "customer");
+        paymentVals.put("partner_id", order.get("partner_id"));
+        paymentVals.put("company_id", company);
+        paymentVals.put("currency_id", order.get("currency_id"));
+        paymentVals.put("journal_id", journal.get("id"));
+        paymentVals.put("amount", amount);
+        paymentVals.put("date", options.get("date") == null ? order.get("date") : options.get("date"));
+        paymentVals.put("payment_reference", options.get("payment_reference"));
+        paymentVals.put("is_prepayment", true);
+        paymentVals.put("source_model", "sale.order");
+        paymentVals.put("source_id", orderId);
+        int paymentId = AccountPaymentService.create(env, paymentVals);
+        AccountPaymentService.post(env, List.of(paymentId));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("payment_id", paymentId);
+        out.put("move_id", AccountBridgeSupport.asId(AccountBridgeSupport.row(env,
+                "account.payment", paymentId, List.of("move_id")).get("move_id")));
+        return out;
+    }
+
+    /** Reconciles open customer prepayments against this order's posted invoices. */
+    public Map<String, Object> action_reconcile_payments(Map<String, Object> options)
+            throws Exception {
+        return AccountBridgeSupport.reconcileOrderPayments(env(), "sale.order", id(), options);
     }
 
     private boolean setState(String value) throws Exception {

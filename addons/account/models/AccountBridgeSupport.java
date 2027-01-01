@@ -4,6 +4,8 @@ import jodoo.core.expr.Values;
 import jodoo.core.orm.Env;
 import jodoo.core.res.CompanyService;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -57,5 +59,52 @@ public final class AccountBridgeSupport {
                 return ((Number) a.get("id")).intValue();
         }
         throw new IllegalArgumentException("unknown account code " + code + " in company #" + company);
+    }
+
+    /**
+     * Settles open payments sourced from one business order against its posted
+     * invoices or bills. Returns the reconciled payment and partial ids.
+     */
+    public static Map<String, Object> reconcileOrderPayments(
+            Env env, String model, int orderId, Map<String, Object> options) throws Exception {
+        List<Map<String, Object>> payments = env.searchRead("account.payment", List.of(
+                List.of("source_model", "=", model),
+                List.of("source_id", "=", orderId),
+                List.of("state", "=", "posted")),
+                List.of("id", "residual"));
+        List<Integer> paymentIds = new ArrayList<>();
+        List<Integer> moveIds = new ArrayList<>();
+        for (Map<String, Object> p : payments) {
+            if (AccountModels.asNum(p.get("residual")) <= 0.005d) continue;
+            paymentIds.add(((Number) p.get("id")).intValue());
+        }
+        if (paymentIds.isEmpty())
+            throw new IllegalArgumentException("no open payment for " + model + " #" + orderId);
+        List<Map<String, Object>> moves = env.searchRead("account.move", List.of(
+                List.of("source_model", "=", model),
+                List.of("source_id", "=", orderId),
+                List.of("state", "=", "posted")),
+                List.of("id", "amount_residual"));
+        for (Map<String, Object> m : moves) {
+            if (AccountModels.asNum(m.get("amount_residual")) > 0.005d)
+                moveIds.add(((Number) m.get("id")).intValue());
+        }
+        if (moveIds.isEmpty())
+            throw new IllegalArgumentException("no open invoice or bill for " + model + " #" + orderId);
+        Map<String, Object> kw = options == null ? new LinkedHashMap<>() : new LinkedHashMap<>(options);
+        kw.putIfAbsent("date", java.time.LocalDate.now().toString());
+        List<Integer> partialIds = new ArrayList<>();
+        for (int pid : paymentIds) {
+            Map<String, Object> result = AccountPaymentService.reconcileInvoices(env, pid, moveIds, kw);
+            Object partials = result.get("partial_ids");
+            if (partials instanceof List<?> list) {
+                for (Object o : list) if (o instanceof Number n) partialIds.add(n.intValue());
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("payment_ids", paymentIds);
+        out.put("move_ids", moveIds);
+        out.put("partial_ids", partialIds);
+        return out;
     }
 }

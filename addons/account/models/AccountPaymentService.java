@@ -136,7 +136,7 @@ public final class AccountPaymentService {
         List<Map<String, Object>> accounts = env.searchRead("account.account", List.of(),
                 List.of("id", "company_id", "account_type", "name", "reconcile", "active"));
         String wanted = prepayment
-                ? (inbound ? "asset_current" : "liability_current")
+                ? (inbound ? "liability_current" : "asset_current")
                 : (inbound ? "asset_receivable" : "liability_payable");
         Integer partner = AccountModels.asId(payment.get("partner_id"));
         if (partner != null && !prepayment) {

@@ -475,13 +475,17 @@ public final class AccountReconcileService {
                     "amount_residual", residual,
                     "payment_state", paymentState));
             List<Map<String, Object>> payments = env.searchRead("account.payment",
-                    List.of(List.of("move_id", "=", moveId)), List.of("id", "amount"));
+                    List.of(List.of("move_id", "=", moveId)),
+                    List.of("id", "amount", "destination_account_id"));
             for (Map<String, Object> payment : payments) {
                 int pid = ((Number) payment.get("id")).intValue();
                 double paymentAmount = AccountModels.asNum(payment.get("amount"));
+                Integer destination = AccountModels.asId(payment.get("destination_account_id"));
                 double paymentResidual = 0.0d;
                 for (Map<String, Object> line : AccountPostingService.moveLines(env, moveId)) {
-                    if (!isReconcilable(env, AccountModels.asId(line.get("account_id")))) continue;
+                    if (destination == null
+                            ? !isReconcilable(env, AccountModels.asId(line.get("account_id")))
+                            : !destination.equals(AccountModels.asId(line.get("account_id")))) continue;
                     paymentResidual = DecimalMath.add(paymentResidual,
                             AccountModels.asNum(line.get("amount_residual")));
                 }

@@ -75,8 +75,12 @@ quantity, unit price, tax, analytic distribution) and
 `action_confirm` / `action_done` / `action_cancel`. Their invoicing methods
 create draft customer invoices or vendor bills in `account.move`, post them
 through the accounting engine, and write back `invoice_id` / `invoice_state`.
-Traceability uses `source_model` / `source_id` on `account.move` and
-`account.move.line`.
+`sale.order` also registers customer prepayments (`inbound`, `is_prepayment = true`)
+and `purchase.order` registers supplier payments or prepayments (`outbound`,
+`is_prepayment` optional); both expose `action_reconcile_payments` to settle open
+payments against their posted invoices or bills. Traceability uses
+`source_model` / `source_id` on `account.move`, `account.move.line` and
+`account.payment`.
 
 ## 4. Accounting Invariants
 
@@ -151,9 +155,10 @@ Role boundaries:
   are enforced for every non-superuser regardless of group membership.
 - **Accounting Manager**: configure accounts, journals, taxes, fiscal positions,
   payment terms, analytic plans and lock dates; implies Accountant.
-- **Salesperson / Purchaser**: create, confirm and complete orders and create draft
-  customer invoices or vendor bills; posting the resulting accounting entry is an
-  accounting duty and requires `account.group_account_user`.
+- **Salesperson / Purchaser**: create, confirm and complete orders, create draft
+  customer invoices or vendor bills, and register customer prepayments or supplier
+  payments; posting accounting entries is an accounting duty and requires
+  `account.group_account_user`.
 - **Sales / Purchase Manager**: full order management; implies the corresponding user
   group. Cross-module roles are composed explicitly on the user to preserve separation
   of duties between ordering and posting.
@@ -165,3 +170,22 @@ model-level ACL enforcement can later bind those rows to these groups without
 renaming any group or xmlid.
 
 Feature file: `addons/account/tests/features/account_roles.feature`.
+
+## 7. Customer Prepayments and Supplier Payments
+
+Both order addons register posted `account.payment` rows on the company's bank journal
+and link them back through `source_model` / `source_id`:
+
+| Order method | Order state | `payment_type` | `is_prepayment` | Destination account |
+| :--- | :--- | :--- | :--- | :--- |
+| `sale.order.action_register_prepayment` | confirmed / done | `inbound` | `true` | `Customer Prepayments` (`liability_current`) |
+| `purchase.order.action_register_payment` | confirmed / done | `outbound` | `false` by default | `Accounts Payable` (`liability_payable`) |
+| `purchase.order.action_register_payment` with `is_prepayment = true` | confirmed / done | `outbound` | `true` | `Vendor Prepayments` (`asset_current`) |
+
+`action_reconcile_payments` settles all open payments sourced from the order against
+all posted invoices or bills sourced from the same order, creating
+`account.partial.reconcile` links and updating `account.payment.residual` from the
+payment's destination line. HTTP routes:
+`/sale/order/<id>/register_prepayment`, `/sale/order/<id>/reconcile_payments`,
+`/purchase/order/<id>/register_payment`, `/purchase/order/<id>/reconcile_payments`.
+

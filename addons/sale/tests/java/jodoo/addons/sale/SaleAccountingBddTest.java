@@ -29,6 +29,8 @@ public class SaleAccountingBddTest {
     private int ar;
     private int revenue;
     private int saleJournal;
+    private int customerPrepayments;
+    private int bankJournal;
 
     public SaleAccountingBddTest() throws Exception {
         RegistryManager manager = RegistryPresets.withResModels(WorkerDefs.defs());
@@ -53,6 +55,16 @@ public class SaleAccountingBddTest {
         saleJournal = env.create("account.journal", Map.of("name", "Customer Invoices",
                 "code", "SAL", "type", "sale", "company_id", company,
                 "sequence_prefix", "SAL", "sequence_next", 1));
+        customerPrepayments = env.create("account.account", Map.of(
+                "name", "Customer Prepayments", "code", "1030",
+                "account_type", "liability_current", "reconcile", true, "company_id", company));
+        int outstandingReceipt = env.create("account.account", Map.of(
+                "name", "Outstanding Receipts", "code", "1010",
+                "account_type", "asset_current", "reconcile", true, "company_id", company));
+        bankJournal = env.create("account.journal", Map.of("name", "Bank Journal",
+                "code", "BNK", "type", "bank", "company_id", company,
+                "sequence_prefix", "BNK", "sequence_next", 1,
+                "outstanding_receipt_account_id", outstandingReceipt));
     }
 
     private int order(boolean confirm) throws Exception {
@@ -107,5 +119,44 @@ public class SaleAccountingBddTest {
         throwsOf(IllegalArgumentException.class,
                 () -> env.invoke("sale.order", List.of(confirmed), "action_create_invoice"));
         eq(env.search("account.move", List.of()).size(), before);
+    }
+
+    @Test("Given a confirmed sales order with a bank journal and customer prepayment account; when I register a customer prepayment, invoice the order and reconcile payments; then the prepayment is posted to Customer Prepayments and settles the customer invoice")
+    public void customerPrepaymentSettlesInvoice() throws Exception {
+        int id = order(true);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> prepayment = (Map<String, Object>) env.invoke(
+                "sale.order", List.of(id), "action_register_prepayment",
+                Map.of("amount", 40.0d, "date", "2026-03-05",
+                        "payment_reference", "PREPAY-SO-1"));
+        int paymentId = ((Number) prepayment.get("payment_id")).intValue();
+        eq(env.read("account.payment", paymentId, "payment_type"), "inbound");
+        eq(env.read("account.payment", paymentId, "is_prepayment"), true);
+        eq(env.read("account.payment", paymentId, "state"), "posted");
+        eq(env.read("account.payment", paymentId, "source_model"), "sale.order");
+        eq(((Number) env.read("account.payment", paymentId, "source_id")).intValue(), id);
+        eq(((Number) env.read("account.payment", paymentId, "destination_account_id")).intValue(),
+                customerPrepayments);
+        eq(((Number) env.read("account.payment", paymentId, "journal_id")).intValue(), bankJournal);
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> created = (Map<String, Object>) env.invoke(
+                "sale.order", List.of(id), "action_create_invoice");
+        int invoiceId = ((Number) created.get("invoice_id")).intValue();
+        env.invoke("sale.order", List.of(id), "action_post_invoice");
+        eq(env.read("account.move", invoiceId, "payment_state"), "not_paid");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> reconciled = (Map<String, Object>) env.invoke(
+                "sale.order", List.of(id), "action_reconcile_payments",
+                Map.of("date", "2026-03-10"));
+        isTrue(!((List<?>) reconciled.get("partial_ids")).isEmpty(),
+                "prepayment must create a reconciliation link");
+        eq(env.read("account.move", invoiceId, "payment_state"), "partial");
+        eq(((Number) env.read("account.move", invoiceId, "amount_residual")).doubleValue(), 60.0d);
+        eq(((Number) env.read("account.payment", paymentId, "residual")).doubleValue(), 0.0d);
+
+        throwsOf(IllegalArgumentException.class, () -> env.invoke(
+                "sale.order", List.of(id), "action_register_prepayment", Map.of("amount", 0.0d)));
     }
 }

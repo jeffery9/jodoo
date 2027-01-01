@@ -12,3 +12,8 @@ Feature: sale order customer invoicing
     Given a company with a sale journal, accounts receivable and a draft sales order
     When I attempt to invoice the draft order or invoice a confirmed order twice
     Then no additional account move is created
+
+  Scenario: Customer prepayment partially settles the later customer invoice
+    Given a company with a bank journal, customer prepayment account and a confirmed sales order
+    When I register a customer prepayment, invoice the order and reconcile payments
+    Then the prepayment is posted to Customer Prepayments and reduces the customer invoice residual

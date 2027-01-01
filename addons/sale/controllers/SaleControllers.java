@@ -19,12 +19,22 @@ public final class SaleControllers implements AddonCode {
                                 invoke(env, req, "action_create_invoice")),
                 AddonController.code("sale", "/sale/order/<int:id>/post_invoice", List.of("POST"),
                         "user", "json", null, (env, req) ->
-                                invoke(env, req, "action_post_invoice")));
+                                invoke(env, req, "action_post_invoice")),
+                AddonController.code("sale", "/sale/order/<int:id>/register_prepayment",
+                        List.of("POST"), "user", "json", null, (env, req) ->
+                                invoke(env, req, "action_register_prepayment", body(req))),
+                AddonController.code("sale", "/sale/order/<int:id>/reconcile_payments",
+                        List.of("POST"), "user", "json", null, (env, req) ->
+                                invoke(env, req, "action_reconcile_payments", body(req))));
     }
 
-    private static Object invoke(Env env, AddonController.Request req, String method)
-            throws Exception {
+    private static Object invoke(Env env, AddonController.Request req, String method,
+                                 Object... args) throws Exception {
         int id = ((Number) req.path().get("id")).intValue();
-        return env.invoke("sale.order", List.of(id), method);
+        return env.invoke("sale.order", List.of(id), method, args);
+    }
+
+    private static java.util.Map<String, Object> body(AddonController.Request req) {
+        return req.body() == null ? java.util.Map.of() : req.body();
     }
 }

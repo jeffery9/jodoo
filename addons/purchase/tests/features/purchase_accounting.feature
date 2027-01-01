@@ -12,3 +12,8 @@ Feature: purchase order vendor billing
     Given a company with a purchase journal, accounts payable and a draft purchase order
     When I attempt to bill the draft order or bill a confirmed order twice
     Then no additional account move is created
+
+  Scenario: Supplier payment and prepayment settle the vendor bill
+    Given a company with a bank journal, vendor prepayment account and a confirmed purchase order
+    When I register a supplier payment and a prepayment, bill the order and reconcile payments
+    Then both payments settle the vendor bill
