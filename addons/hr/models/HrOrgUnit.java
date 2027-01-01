@@ -5,6 +5,8 @@ import jodoo.core.model.Field;
 import jodoo.core.model.fields;
 import jodoo.core.orm.Record;
 
+import java.util.List;
+
 /** Organization unit tree declared through the JDM developer model API. */
 public class HrOrgUnit extends Record<HrOrgUnit> {
     public static final String _name = "hr.org.unit";
@@ -14,6 +16,7 @@ public class HrOrgUnit extends Record<HrOrgUnit> {
     public static final Field<String> code = fields.Char().required();
     public static final Field<Integer> parent_id = fields.Many2one(HrOrgUnit.class)
             .ondelete(OnDelete.SET_NULL);
+    public static final Field<List<Integer>> child_ids = fields.One2many(HrOrgUnit.class, "parent_id");
     public static final Field<Integer> manager_id = fields.Many2one(HrEmployee.class)
             .ondelete(OnDelete.SET_NULL);
     public static final Field<Boolean> active = fields.Boolean().defaultValue(true);

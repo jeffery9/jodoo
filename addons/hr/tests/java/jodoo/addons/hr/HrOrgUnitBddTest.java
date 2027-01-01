@@ -121,6 +121,8 @@ public class HrOrgUnitBddTest {
         int teamA1 = unit("Team A1", "TEAM-A1", deptA);
         eq(intOf(env.read(HrDefs.ORG_UNIT, deptA, "parent_id")), hq);
         eq(intOf(env.read(HrDefs.ORG_UNIT, teamA1, "parent_id")), deptA);
+        eq(Values.idsOf(env.read(HrDefs.ORG_UNIT, hq, "child_ids")), List.of(deptA));
+        eq(Values.idsOf(env.read(HrDefs.ORG_UNIT, deptA, "child_ids")), List.of(teamA1));
         eq(HrOrgService.unitPath(env, teamA1), List.of("Head Office", "Dept A", "Team A1"));
         eq(HrOrgService.unitPath(env, hq), List.of("Head Office"));
 
