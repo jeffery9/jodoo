@@ -49,7 +49,7 @@ public final class ViewService {
 
     /** Odoo 20 ir.ui.view._get_view_info() default set; installed modules may extend it. */
     public static final List<String> DEFAULT_VIEW_INFO_TYPES = List.of(
-            "list", "form", "graph", "pivot", "kanban", "calendar", "search");
+            "list", "form", "graph", "pivot", "kanban", "calendar", "search", "gantt");
 
     private static final CopyOnWriteArrayList<Function<Env, Collection<String>>> VIEW_INFO_PROVIDERS =
             new CopyOnWriteArrayList<>();

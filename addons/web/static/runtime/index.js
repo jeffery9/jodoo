@@ -21,6 +21,7 @@ import "./form-view.js";
 import "./kanban-view.js";
 import "./chart-view.js";
 import "./map-view.js";
+import "./gantt-view.js";
 import "./bridge.js";
 
 const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
@@ -690,7 +691,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   // Materialize canonical OWS view descriptions for all built-in view types.
   if (typeof runtime.resolveViewDescription === "function")
     for (const type of ["search", "list", "form", "kanban", "graph", "pivot",
-      "calendar", "dashboard", "map"])
+      "calendar", "dashboard", "map", "gantt"])
       runtime.resolveViewDescription(type);
 
   // Registry changes invalidate derived caches (labels, compiled templates).

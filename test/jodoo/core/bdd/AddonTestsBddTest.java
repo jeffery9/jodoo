@@ -49,7 +49,8 @@ public class AddonTestsBddTest {
     public void manifestDeclaresAddonTests() {
         AddonPackage.TestPaths paths = AddonPackage.tests("project");
         eq(paths.java(), List.of("tests/java/jodoo/addons/project/ProjectAddonTest.java",
-                "tests/java/jodoo/addons/project/ProjectManagementBddTest.java"));
+                "tests/java/jodoo/addons/project/ProjectManagementBddTest.java",
+                "tests/java/jodoo/addons/project/ProjectSchedulingBddTest.java"));
         eq(paths.js(), List.of("tests/js/project.test.js"));
         eq(paths.features(), List.of("tests/features/project_management.feature",
                 "tests/features/project_scheduling.feature"));

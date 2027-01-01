@@ -23,16 +23,17 @@ public class AddonPackageTest {
         eq(m.name, "project");
         eq(m.depends, List.of("web"));
         eq(m.models.size(), 0);
-        eq(AddonPackage.modelClasses("project").size(), 5);
-        eq(AddonPackage.controllers("project").size(), 22);
+        eq(AddonPackage.modelClasses("project").size(), 8);
+        eq(AddonPackage.controllers("project").size(), 27);
         isTrue(!AddonPackage.exists("project", "models/project.json"));
         isTrue(!AddonPackage.exists("project", "controllers/project.json"));
         List<AddonPackage.Asset> assets = AddonPackage.assets("project");
-        eq(assets.size(), 4);
+        eq(assets.size(), 5);
         eq(assets.get(0).kind(), "css");
         eq(assets.get(1).kind(), "scss");
         eq(assets.get(2).kind(), "js");
-        eq(assets.get(3).kind(), "xml");
+        eq(assets.get(3).kind(), "js");
+        eq(assets.get(4).kind(), "xml");
         isTrue(assets.stream().allMatch(a -> "web.assets_backend".equals(a.bundle())
                 && "append".equals(a.directive()) && a.target().isEmpty()),
                 "plain paths are append directives of their bundle");

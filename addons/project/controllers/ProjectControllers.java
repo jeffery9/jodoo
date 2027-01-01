@@ -66,7 +66,19 @@ public final class ProjectControllers implements AddonCode {
                 AddonController.code("project", "/project/assignment/<int:id>/cancel", List.of("POST"),
                         "user", "json", null, (env, req) -> invokeAssignment(env, req, "action_cancel")),
                 AddonController.code("project", "/project/assignment/<int:id>/reassign", List.of("POST"),
-                        "user", "json", null, this::reassignEndpoint));
+                        "user", "json", null, this::reassignEndpoint),
+                AddonController.code("project", "/project/schedule/gantt", List.of("GET"),
+                        "user", "json", null, ProjectControllers::ganttEndpoint),
+                AddonController.code("project", "/project/schedule/validate", List.of("POST"),
+                        "user", "json", null, (env, req) -> env.invoke("project.task",
+                                List.of(), "validate_schedule", scheduleDomain(req))),
+                AddonController.code("project", "/project/schedule/run", List.of("POST"),
+                        "user", "json", null, (env, req) -> env.invoke("project.task",
+                                List.of(), "action_schedule", scheduleDomain(req))),
+                AddonController.code("project", "/project/schedule/level", List.of("POST"),
+                        "user", "json", null, (env, req) -> levelEndpoint(env, req, "action_level_resources")),
+                AddonController.code("project", "/project/schedule/smooth", List.of("POST"),
+                        "user", "json", null, (env, req) -> levelEndpoint(env, req, "action_smooth_resources")));
     }
 
     private static Object invokeTask(Env env, AddonController.Request req,
@@ -124,6 +136,30 @@ public final class ProjectControllers implements AddonCode {
         int id = ((Number) req.path().get("id")).intValue();
         return env.invoke("project.service", List.of(id), "calculate_cost",
                 requestValue(req, "hours"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Object> scheduleDomain(AddonController.Request req) {
+        Object raw = requestValue(req, "domain");
+        return raw instanceof List<?> list ? (List<Object>) list : List.of();
+    }
+
+    private static Object ganttEndpoint(Env env, AddonController.Request req) throws Exception {
+        Object scale = requestValue(req, "scale");
+        Map<String, Object> kw = scale == null ? Map.of() : Map.of("scale", String.valueOf(scale));
+        return env.invoke("project.task", List.of(), "gantt_data", scheduleDomain(req), kw);
+    }
+
+    private static Object levelEndpoint(Env env, AddonController.Request req,
+                                        String method) throws Exception {
+        Object raw = requestValue(req, "project_id");
+        int projectId = raw instanceof Number n ? n.intValue() : 0;
+        if (projectId <= 0) {
+            List<Integer> projects = env.search("project.project", List.of());
+            if (projects.isEmpty()) throw new IllegalArgumentException("no project available");
+            projectId = projects.get(0);
+        }
+        return env.invoke("project.project", List.of(projectId), method);
     }
 
     private Object reassignEndpoint(Env env, AddonController.Request req) throws Exception {

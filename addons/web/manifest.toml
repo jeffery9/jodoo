@@ -61,6 +61,7 @@ data = ["data/web_views.xml", "data/assets.xml"]
     "static/runtime/kanban-view.js",
     "static/runtime/chart-view.js",
     "static/runtime/map-view.js",
+    "static/runtime/gantt-view.js",
     "static/runtime/bridge.js",
     "static/runtime/index.js",
 

@@ -20,9 +20,10 @@ code = ["jodoo.addons.project.models.ProjectModels", "jodoo.addons.project.contr
     "static/src/css/*.css",
     "static/src/scss/project_board.scss",
     "static/src/js/project_board.js",
+    "static/src/js/project_gantt.js",
     "static/src/xml/*.xml",
 ]
 [tests]
-java = ["tests/java/jodoo/addons/project/ProjectAddonTest.java", "tests/java/jodoo/addons/project/ProjectManagementBddTest.java"]
+java = ["tests/java/jodoo/addons/project/ProjectAddonTest.java", "tests/java/jodoo/addons/project/ProjectManagementBddTest.java", "tests/java/jodoo/addons/project/ProjectSchedulingBddTest.java"]
 js = ["tests/js/project.test.js"]
 features = ["tests/features/project_management.feature", "tests/features/project_scheduling.feature"]

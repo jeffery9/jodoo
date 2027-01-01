@@ -135,12 +135,13 @@ syntax. Two additions make Odoo-style data files work with jodoo's typed fields:
 - XML text values are coerced to the target `FieldDef`'s `INTEGER`, `FLOAT`,
   `BOOLEAN`, or `MANY2ONE` type before `Env.create`/`Env.write` validation.
 
-The views file registers sixteen primary views (`list`, `form` and `search` for
-project, task, service, resource and assignment, plus the `kanban` view for
-tasks), six `ir.actions.act_window` actions (`project.action_project_board` with
-`view_mode="kanban,list,form"`, `project.action_project_task`,
+The views file registers seventeen primary views (`list`, `form` and `search` for
+project, task, service, resource and assignment, plus `kanban` and `gantt` views for
+tasks), seven `ir.actions.act_window` actions (`project.action_project_board` with
+`view_mode="kanban,list,form"`, `project.action_project_gantt` with
+`view_mode="gantt,list,form"`, `project.action_project_task`,
 `project.action_project_project`, `project.action_project_service`,
-`project.action_project_resource` and `project.action_project_assignment`), and seven menus
+`project.action_project_resource` and `project.action_project_assignment`), and eight menus
 chained by `parent_id` and `action` references under the `Project Management` root
 application menu (`web_icon` `lucide:briefcase`). Each row receives a
 `project.<xmlid>` external identifier. `data/project_demo.xml` holds nine sample
@@ -304,7 +305,7 @@ declarative addons, though the `project` addon does not use them.
   `http` returns a string result directly with `content_type` (default
   `text/html; charset=utf-8`).
 
-`project` exposes twenty-two Java handlers:
+`project` exposes twenty-seven Java handlers:
 
 | Route | Auth | Type | Behavior |
 | :--- | :--- | :--- | :--- |
@@ -330,6 +331,11 @@ declarative addons, though the `project` addon does not use them.
 | `/project/assignment/<int:id>/cancel` | `user` | `json` | Invokes `action_cancel` |
 | `/project/assignment/<int:id>/reassign` | `user` | `json` | Invokes `action_reassign` with `resource_id` |
 | `/project/code/info` | `none` | `json` | Returns `{"addon":"project","engine":"java"}` |
+| `/project/schedule/gantt` | `user` | `json` | Invokes `gantt_data` with `domain` and `scale` |
+| `/project/schedule/validate` | `user` | `json` | Invokes `validate_schedule` |
+| `/project/schedule/run` | `user` | `json` | Invokes `action_schedule` |
+| `/project/schedule/level` | `user` | `json` | Invokes `action_level_resources` |
+| `/project/schedule/smooth` | `user` | `json` | Invokes `action_smooth_resources` |
 
 `RpcServer.start` and `JodooServer` register a root context so these endpoints
 are served on the same port as `/web`, `/jsonrpc`, and `/admin`.
@@ -398,6 +404,23 @@ due-date and project badges. The webclient view stack owns the page:
 with fallbacks and system fonts; `static/src/scss/project_board.scss` styles the
 board container and compiles into the CSS bundle. No external URL or third-party
 library appears in any addon asset.
+
+The Gantt view follows the same view-stack composition contract. Generic
+`runtime.GanttView` (`addons/web/static/runtime/gantt-view.js`, template
+`web.GanttView`) calls `project.task.gantt_data`, renders a CSS-class-only
+timeline with no inline styles under the strict `style-src` CSP, and exposes
+`Validate`, `Schedule`, `Level`, `Smooth` and Day/Week/Month controls. The addon
+`project_gantt` `js_class` (`static/src/js/project_gantt.js`) extends
+`runtime.GanttView` to add PMP decorations (critical path, total float, date
+constraint and conflict badges) and composes the external QWeb partial
+`project.GanttSummary` (`static/src/xml/project_gantt.xml`) through the
+`ganttFooterMarkup` hook. `view_task_gantt` declares `js_class="project_gantt"`
+and `default_scale="week"`; `project.action_project_gantt` opens it with
+`view_mode="gantt,list,form"` from the `Gantt` menu under `Project Management`.
+All dates, dependency edges, date bounds, resource load and diagnostics are
+computed server-side by `ProjectScheduleService` from `ResourceCalendarService`
+working days and `DecimalMath` hour sums; the browser never computes dates or
+float. See `docs/PROJECT-SCHEDULING-SPEC.md` for the full constraint contract.
 
 ## 7. CRUD Overrides and View Object Buttons
 

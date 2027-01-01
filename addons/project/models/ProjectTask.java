@@ -2,6 +2,8 @@ package jodoo.addons.project.models;
 
 import jodoo.core.expr.DecimalMath;
 import jodoo.core.expr.Values;
+import jodoo.core.model.Constraint;
+import jodoo.core.model.Kwargs;
 import jodoo.core.model.Field;
 import jodoo.core.model.fields;
 import jodoo.core.orm.Env;
@@ -52,6 +54,67 @@ public class ProjectTask extends Record<ProjectTask> {
     public static final Field<Double> effective_hours = fields.Float()
             .label("Effective Hours")
             .defaultValue(0.0d);
+    public static final Field<String> date_start = fields.Date()
+            .label("Planned Start Date");
+    public static final Field<String> date_end = fields.Date()
+            .label("Planned End Date");
+    public static final Field<Integer> duration_days = fields.Integer()
+            .label("Duration (Working Days)");
+    public static final Field<Boolean> milestone = fields.Boolean()
+            .label("Milestone")
+            .defaultValue(false);
+    public static final Field<String> date_constraint = fields
+            .Selection("none", "must_start_on", "must_finish_on",
+                    "start_no_earlier_than", "start_no_later_than",
+                    "finish_no_earlier_than", "finish_no_later_than")
+            .label("Date Constraint")
+            .defaultValue("none");
+    public static final Field<String> constraint_date = fields.Date()
+            .label("Constraint Date");
+    public static final Field<String> schedule_mode = fields.Selection("asap", "alap")
+            .label("Schedule Mode")
+            .defaultValue("asap");
+    public static final Field<Integer> float_total_days = fields.Integer()
+            .label("Total Float (Days)");
+    public static final Field<Integer> float_free_days = fields.Integer()
+            .label("Free Float (Days)");
+    public static final Field<Boolean> is_critical = fields.Boolean()
+            .label("Critical")
+            .defaultValue(false);
+    public static final Field<String> schedule_state = fields
+            .Selection("unscheduled", "scheduled", "constraint_violation", "resource_conflict")
+            .label("Schedule State")
+            .defaultValue("unscheduled");
+
+    @Constraint({"date_start", "date_end", "duration_days", "date_constraint",
+            "constraint_date", "milestone"})
+    public void _check_schedule_fields() {
+        String start = get(date_start);
+        String end = get(date_end);
+        Integer duration = get(duration_days);
+        String constraint = get(date_constraint);
+        String constraintDate = get(constraint_date);
+        Boolean milestoneFlag = get(milestone);
+        if (duration != null && (duration < 0 || duration > 3650))
+            throw new IllegalArgumentException("duration_days must be between 0 and 3650");
+        if (start != null && end != null && end.compareTo(start) < 0)
+            throw new IllegalArgumentException("date_end cannot be before date_start");
+        if (Boolean.TRUE.equals(milestoneFlag)) {
+            if (start != null && end != null && !start.equals(end))
+                throw new IllegalArgumentException("milestone date_start and date_end must match");
+            if (duration != null && duration != 0)
+                throw new IllegalArgumentException("milestone duration_days must be zero");
+        } else if (duration != null && duration == 0)
+            throw new IllegalArgumentException("duration_days must be positive");
+        if (constraint != null && !"none".equals(constraint) && constraintDate == null)
+            throw new IllegalArgumentException("constraint_date is required for " + constraint);
+    }
+
+    @Constraint({"date_start", "date_end", "date_constraint", "constraint_date", "due_date"})
+    public void _check_date_bounds() throws Exception {
+        for (int id : ids())
+            ProjectScheduleService.validateTaskEdit(env(), id, Map.of());
+    }
 
     /** CRUD override: trims task names on create before delegating to the base ORM layer. */
     public int create(Map<String, Object> vals) throws Exception {
@@ -65,6 +128,11 @@ public class ProjectTask extends Record<ProjectTask> {
         vals = new LinkedHashMap<>(vals);
         if (vals.containsKey("name"))
             vals.put("name", ProjectModels.cleanName(vals.get("name")));
+        boolean dates = vals.containsKey("date_start") || vals.containsKey("date_end")
+                || vals.containsKey("date_constraint") || vals.containsKey("constraint_date")
+                || vals.containsKey("due_date");
+        if (dates && ids != null)
+            for (int id : ids) ProjectScheduleService.validateTaskEdit(env(), id, vals);
         return Boolean.TRUE.equals(invokeSuper(ids, vals));
     }
 
@@ -220,6 +288,24 @@ public class ProjectTask extends Record<ProjectTask> {
     private boolean setState(String state) throws Exception {
         write(Map.of("state", state));
         return Boolean.TRUE;
+    }
+
+    /** Dry-run validation of task constraints, critical path and resource load. */
+    public static Map<String, Object> validate_schedule(Env env, List<Object> domain)
+            throws Exception {
+        return ProjectScheduleService.loadAndCompute(env, domain).toMap();
+    }
+
+    /** Computes and persists the schedule for the matching active tasks. */
+    public static Map<String, Object> action_schedule(Env env, List<Object> domain)
+            throws Exception {
+        return ProjectScheduleService.apply(env, domain).toMap();
+    }
+
+    /** Read projection consumed by the Gantt view under the caller's ACLs. */
+    public static Map<String, Object> gantt_data(Env env, List<Object> domain,
+                                                 @Kwargs Map<String, Object> kw) throws Exception {
+        return ProjectScheduleService.ganttData(env, domain, kw);
     }
 
     private boolean setStatePriority(String priority) throws Exception {

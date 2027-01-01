@@ -2,6 +2,7 @@ package jodoo.addons.project.models;
 
 import jodoo.core.expr.DecimalMath;
 import jodoo.core.expr.Values;
+import jodoo.core.model.Constraint;
 import jodoo.core.model.Field;
 import jodoo.core.model.fields;
 import jodoo.core.orm.Query;
@@ -44,6 +45,26 @@ public class ProjectProject extends Record<ProjectProject> {
     public static final Field<Boolean> active = fields.Boolean()
             .label("Active")
             .defaultValue(true);
+    public static final Field<Integer> calendar_id = fields.Many2one("resource.calendar")
+            .label("Schedule Calendar");
+    public static final Field<String> deadline = fields.Date()
+            .label("Deadline");
+    public static final Field<String> resource_policy = fields
+            .Selection("none", "leveling", "smoothing").label("Resource Policy")
+            .defaultValue("none");
+
+    @Constraint({"date_start", "date_end", "deadline"})
+    public void _check_schedule_bounds() {
+        String start = get(date_start);
+        String end = get(date_end);
+        String deadlineDate = get(deadline);
+        if (start != null && end != null && end.compareTo(start) < 0)
+            throw new IllegalArgumentException("date_end cannot be before date_start");
+        if (start != null && deadlineDate != null && deadlineDate.compareTo(start) < 0)
+            throw new IllegalArgumentException("deadline cannot be before date_start");
+        if (end != null && deadlineDate != null && deadlineDate.compareTo(end) < 0)
+            throw new IllegalArgumentException("deadline cannot be before date_end");
+    }
 
     /** Archives every task belonging to the selected projects. */
     public boolean action_archive_tasks() throws Exception {
@@ -127,5 +148,15 @@ public class ProjectProject extends Record<ProjectProject> {
     private boolean setState(String state) throws Exception {
         write(Map.of("state", state));
         return Boolean.TRUE;
+    }
+
+    /** Resolves resource overloads by shifting tasks; may extend the project finish date. */
+    public Map<String, Object> action_level_resources() throws Exception {
+        return ProjectScheduleService.level(env(), ids().get(0)).toMap();
+    }
+
+    /** Resolves resource overloads within positive float; critical path stays unchanged. */
+    public Map<String, Object> action_smooth_resources() throws Exception {
+        return ProjectScheduleService.smooth(env(), ids().get(0)).toMap();
     }
 }

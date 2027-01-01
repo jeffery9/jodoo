@@ -4,3 +4,6 @@ access_project_project,project.project.access,project.model_project_project,,1,0
 access_project_service,project.service.access,project.model_project_service,,1,0,0,0
 access_project_resource,project.resource.access,project.model_project_resource,,1,0,0,0
 access_project_assignment,project.assignment.access,project.model_project_assignment,,1,0,0,0
+access_project_dependency,project.task.dependency.access,project.model_project_task_dependency,,1,0,0,0
+access_project_resource_availability,project.resource.availability.access,project.model_project_resource_availability,,1,0,0,0
+access_project_environment_constraint,project.environment.constraint.access,project.model_project_environment_constraint,,1,0,0,0

@@ -1,0 +1,6 @@
+.o_project_gantt_summary{display:flex;flex-wrap:wrap;gap:12px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-alt);font-size:12px;color:var(--ink)}
+.o_project_gantt_stat{font-weight:600}
+.o_project_gantt_badges{display:inline-flex;flex-wrap:wrap;gap:3px;margin-left:4px}
+.o_project_gantt_badge{padding:0 5px;border-radius:3px;background:var(--odoo-purple-soft);color:var(--accent-ink);font-size:10px;font-weight:700}
+.o_project_gantt_critical{border-left:3px solid var(--danger)}
+.o_project_gantt_violation .o_gantt_task_cell{background:var(--error-bg)}

@@ -28,6 +28,13 @@
     <field name="mode">primary</field>
     <field name="arch"><kanban js_class="project_board" default_group_by="state"><field name="name"/><field name="state"/><field name="priority"/><field name="due_date"/><field name="project_id"/><field name="service_id"/><field name="is_starred"/><button type="object" name="action_toggle_star" string="Star"/><button type="object" name="action_start" string="Start"/><button type="object" name="action_done" string="Complete"/><button type="object" name="action_reset" string="Reopen"/></kanban></field>
   </record>
+  <record id="view_task_gantt" model="ir.ui.view">
+    <field name="name">Tasks Gantt</field>
+    <field name="model">project.task</field>
+    <field name="type">gantt</field>
+    <field name="mode">primary</field>
+    <field name="arch"><gantt js_class="project_gantt" default_scale="week"><field name="name"/><field name="project_id"/><field name="date_start"/><field name="date_end"/><field name="duration_days"/><field name="milestone"/><field name="date_constraint"/><field name="constraint_date"/><field name="schedule_mode"/><field name="float_total_days"/><field name="float_free_days"/><field name="is_critical"/><field name="schedule_state"/></gantt></field>
+  </record>
   <record id="view_project_list" model="ir.ui.view">
     <field name="name">Projects List</field>
     <field name="model">project.project</field>
@@ -118,6 +125,11 @@
     <field name="res_model">project.task</field>
     <field name="view_mode">kanban,list,form</field>
   </record>
+  <record id="action_project_gantt" model="ir.actions.act_window">
+    <field name="name">Gantt</field>
+    <field name="res_model">project.task</field>
+    <field name="view_mode">gantt,list,form</field>
+  </record>
   <record id="action_project_task" model="ir.actions.act_window">
     <field name="name">Tasks</field>
     <field name="res_model">project.task</field>
@@ -154,6 +166,12 @@
     <field name="parent_id" ref=".menu_project"/>
     <field name="sequence">10</field>
     <field name="action" ref=".action_project_board"/>
+  </record>
+  <record id="menu_project_gantt" model="ir.ui.menu">
+    <field name="name">Gantt</field>
+    <field name="parent_id" ref=".menu_project"/>
+    <field name="sequence">15</field>
+    <field name="action" ref=".action_project_gantt"/>
   </record>
   <record id="menu_project_task" model="ir.ui.menu">
     <field name="name">All Tasks</field>

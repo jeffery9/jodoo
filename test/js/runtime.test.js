@@ -628,7 +628,7 @@ test("all view types render from registered templates", () => {
   const h = createHarness({ deferApp: true });
   const runtime = h.sandbox.jodooRuntime;
   const types = ["search", "list", "form", "kanban", "graph", "pivot", "calendar",
-    "dashboard", "map"];
+    "dashboard", "map", "gantt"];
   for (const type of types) {
     const Ctor = runtime.viewRegistry.find(type);
     assert.equal(typeof Ctor, "function", "view type must register a controller: " + type);

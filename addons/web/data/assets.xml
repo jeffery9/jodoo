@@ -42,6 +42,7 @@
     <script src="/web/addons/web/static/runtime/kanban-view.js" data-module="runtime.kanban-view" data-deps="component,widgets,view"/>
     <script src="/web/addons/web/static/runtime/chart-view.js" data-module="runtime.chart-view" data-deps="component,view"/>
     <script src="/web/addons/web/static/runtime/map-view.js" data-module="runtime.map-view" data-deps="component,view"/>
+    <script src="/web/addons/web/static/runtime/gantt-view.js" data-module="runtime.gantt-view" data-deps="component,view"/>
     <script src="/web/addons/web/static/runtime/bridge.js" data-module="runtime.bridge" data-deps="component,runtime.registry"/>
     <script src="/web/addons/web/static/runtime/index.js" data-module="runtime.index" data-deps="component,bridge"/>
     <asset directive="include" path="web.assets_common"/>

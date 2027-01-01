@@ -10,7 +10,7 @@ const SDK_ORDER = ["bus", "decimal", "reactive", "registry", "loader", "attachme
   "search", "shell"];
 const RUNTIME_ORDER = ["component", "registry", "icon", "store", "html-editor", "fields", "widgets", "binding", "view", "shell", "menu", "chrome",
   "navbar", "cog", "control-panel", "action-container", "search-view", "list-view", "form-view",
-  "kanban-view", "chart-view", "map-view", "bridge", "index"];
+  "kanban-view", "chart-view", "map-view", "gantt-view", "bridge", "index"];
 
 function decodeEntities(text) {
   return String(text).replace(/&(lt|gt|amp|quot|apos|#39);/g, (_, e) => ({

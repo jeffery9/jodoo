@@ -26,7 +26,8 @@ public final class ProjectModels implements AddonCode {
 
     public static List<Class<? extends Record<?>>> classes() {
         return List.of(ProjectService.class, ProjectResource.class, ProjectProject.class,
-                ProjectTask.class, ProjectAssignment.class);
+                ProjectTask.class, ProjectAssignment.class, ProjectDependency.class,
+                ProjectResourceAvailability.class, ProjectEnvironmentConstraint.class);
     }
 
     static String cleanName(Object raw) {

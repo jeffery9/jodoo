@@ -120,7 +120,7 @@ Reverse topological order; project finish ceiling = `min(project.deadline, max(E
 ### 3.5 Resource feasibility, leveling and smoothing
 
 For each `project.resource` and working day in the schedule horizon:
-- Effective daily capacity = `resource.capacity`, overridden by the innermost applicable `ProjectResourceAvailability` row (`unavailable` => `0`; `available` with `capacity_override` => `min(capacity, capacity_override)`), and further bounded by `ResourceCalendarService` working hours for that day.
+- Effective daily capacity = `resource.capacity`, overridden by the innermost applicable `ProjectResourceAvailability` row (`unavailable` => `0`; `available` with `capacity_override` => that override value, otherwise the base capacity), bounded by `ResourceCalendarService` working days for that day.
 - Allocated hours = `DecimalMath` sum of `confirmed`/`planned` `project.assignment` hours distributed evenly over the assignment's working days. Overload = allocated > effective capacity; emit `resource_conflict` with resource id, day, allocated and capacity.
 - `resource_policy = "none"`: report conflicts without moving tasks.
 - `resource_policy = "leveling"`: shift offending tasks (preferring largest `float_total_days`, then smallest `sequence`, then smallest `id`) to the earliest feasible later slots; this MAY move critical tasks and extend the project finish date. Report the new finish date and any remaining hard-constraint conflict.
@@ -147,7 +147,7 @@ All methods take the caller's `Env`; `AccessError` maps to `403` on controller r
 2. Addon `ProjectGanttView extends runtime.GanttView` with `static get viewType() { return "gantt"; }`, registered as `js_class="project_gantt"` via `runtime.resolveViewDescription("gantt")` + `sdk.registry.category("views").add("project_gantt", descr, { force: true })`, overriding only domain-specific decoration (critical path highlight, dependency arrows, constraint/resource markers).
 3. Templates registered through declared `web.assets_qweb` / `web.assets_backend` bundle assets: `web.GanttView` owns timeline header, rows, bars, dependency SVG layer and control-panel overlays; `project.ProjectGanttBar` composes bar label, constraint badge and resource-load badge. All structural markup lives in QWeb templates; JS uses `Component.add(child, "slot")` and `escapeHtml`. No inline `style` attributes (CSP-safe classes only), no external chart library, and timeline geometry arithmetic goes through `sdk.Decimal` (no raw JS float arithmetic).
 
-`views/project_views.xml` adds `view_task_gantt` (`type="gantt"`, `js_class="project_gantt"`, `default_scale="week"`) and `project.action_project_gantt` (`view_mode="gantt,list,form"`) plus a root menu entry under `Project Management`. The arch declares `date_start`, `date_end`, `duration_days`, `project_id`, `resource_policy`, `is_critical`, `float_total_days` and `<field name="dependency_ids"/>`.
+`views/project_views.xml` adds `view_task_gantt` (`type="gantt"`, `js_class="project_gantt"`, `default_scale="week"`) and `project.action_project_gantt` (`view_mode="gantt,list,form"`) plus a root menu entry under `Project Management`. The arch declares `name`, `project_id`, `date_start`, `date_end`, `duration_days`, `milestone`, `date_constraint`, `constraint_date`, `schedule_mode`, `float_total_days`, `float_free_days`, `is_critical` and `schedule_state`; dependency and resource overlays arrive through `gantt_data` rather than task arch fields.
 
 ### 4.2 Data and interaction contract
 

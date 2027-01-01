@@ -1,0 +1,3 @@
+<templates>
+  <t t-name="project.GanttSummary"><div class="o_project_gantt_summary"><span class="o_project_gantt_stat">Critical: <t t-esc="critical"></t></span><span class="o_project_gantt_stat">Constraints: <t t-esc="constraints"></t></span><span class="o_project_gantt_stat">Dependencies: <t t-esc="dependencies"></t></span><span class="o_project_gantt_stat">Finish: <t t-esc="finish"></t></span></div></t>
+</templates>

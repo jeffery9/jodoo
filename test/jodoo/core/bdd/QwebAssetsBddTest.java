@@ -113,6 +113,8 @@ public class QwebAssetsBddTest {
                 "addon component template XML must be discovered");
         isTrue(installed.xml().contains("/web/addons/project/static/src/xml/project_board.xml"),
                 "bundle descriptor must expose component templates");
+        isTrue(installed.xml().contains("/web/addons/project/static/src/xml/project_gantt.xml"),
+                "bundle descriptor must expose gantt templates");
         isTrue(!installed.tags().contains("project_board.xml"),
                 "QWeb templates are not executable script tags");
         for (AssetPipeline.Asset asset : declared)
@@ -321,7 +323,7 @@ public class QwebAssetsBddTest {
         org.w3c.dom.NodeList nodes = qwebDoc.getElementsByTagName("t");
         for (int i = 0; i < nodes.getLength(); i++)
             if (((org.w3c.dom.Element) nodes.item(i)).hasAttribute("t-name")) named++;
-        eq("all named addon templates must be merged", named, 55);
+        eq("all named addon templates must be merged", named, 57);
         isTrue(qweb.body().contains("t-name=\"web.FormView\"")
                         && qweb.body().contains("t-name=\"web.ListView\"")
                         && qweb.body().contains("t-name=\"web.KanbanView\"")

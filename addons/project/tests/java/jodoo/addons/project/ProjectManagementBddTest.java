@@ -124,27 +124,29 @@ public class ProjectManagementBddTest {
         eq(manifest.version, "2.0");
         eq(manifest.shortDesc, "Projects");
         eq(manifest.sequence, 100);
-        eq(ProjectDefs.defs().size(), 5);
-        eq(AddonPackage.controllers("project").size(), 22);
+        eq(ProjectDefs.defs().size(), 8);
+        eq(AddonPackage.controllers("project").size(), 27);
 
         for (String xmlid : List.of(
                 "project.view_project_list", "project.view_project_form", "project.view_project_search",
                 "project.view_task_list", "project.view_task_form", "project.view_task_search",
-                "project.view_task_kanban",
+                "project.view_task_kanban", "project.view_task_gantt",
                 "project.view_service_list", "project.view_service_form", "project.view_service_search",
                 "project.view_resource_list", "project.view_resource_form", "project.view_resource_search",
                 "project.view_assignment_list", "project.view_assignment_form",
                 "project.view_assignment_search",
-                "project.action_project_board", "project.action_project_task", "project.action_project_project",
+                "project.action_project_board", "project.action_project_gantt", "project.action_project_task",
+                "project.action_project_project",
                 "project.action_project_service", "project.action_project_resource", "project.action_project_assignment",
-                "project.menu_project", "project.menu_project_board", "project.menu_project_task",
+                "project.menu_project", "project.menu_project_board", "project.menu_project_gantt",
+                "project.menu_project_task",
                 "project.menu_project_project", "project.menu_project_service", "project.menu_project_resource",
                 "project.menu_project_assignment"))
             notNull(XmlIds.find(env, xmlid), "missing project xmlid: " + xmlid);
 
         Map<String, String> models = new LinkedHashMap<>();
         models.put("project.project", "list,form,search");
-        models.put("project.task", "kanban,list,form,search");
+        models.put("project.task", "gantt,kanban,list,form,search");
         models.put("project.service", "list,form,search");
         models.put("project.resource", "list,form,search");
         models.put("project.assignment", "list,form,search");
@@ -172,7 +174,8 @@ public class ProjectManagementBddTest {
         for (Object node : menus.values())
             byXmlid.put(String.valueOf(((Map<?, ?>) node).get("xmlid")), (Map<?, ?>) node);
         for (String xmlid : List.of(
-                "project.menu_project", "project.menu_project_board", "project.menu_project_task",
+                "project.menu_project", "project.menu_project_board", "project.menu_project_gantt",
+                "project.menu_project_task",
                 "project.menu_project_project", "project.menu_project_service",
                 "project.menu_project_resource", "project.menu_project_assignment"))
             isTrue(byXmlid.containsKey(xmlid), "missing menu: " + xmlid);
@@ -185,9 +188,15 @@ public class ProjectManagementBddTest {
         List<?> assets = (List<?>) Json.object(bootstrap.body()).get("assets");
         for (String path : List.of(
                 "/web/addons/project/static/src/css/project_board.css",
-                "/web/addons/project/static/src/js/project_board.js"))
+                "/web/addons/project/static/src/js/project_board.js",
+                "/web/addons/project/static/src/js/project_gantt.js",
+                "/web/addons/project/static/src/css/project_gantt.css"))
             isTrue(assets.stream().anyMatch(a -> path.equals(((Map<?, ?>) a).get("path"))),
                     "bootstrap must advertise " + path);
+        isTrue(app.handle("GET", "/web/addons/project/static/src/js/project_gantt.js", null)
+                .body().contains("project_gantt"));
+        isTrue(app.handle("GET", "/web/addons/project/static/src/xml/project_gantt.xml", null)
+                .body().contains("project.GanttSummary"));
         WebApp.Response js = app.handle("GET",
                 "/web/addons/project/static/src/js/project_board.js", null);
         eq(js.status(), 200);
@@ -372,7 +381,7 @@ public class ProjectManagementBddTest {
     public void endpointsAndAccessRules() throws Exception {
         Runtime rt = installProject();
         Env env = rt.installed;
-        eq(rt.router.routes().size(), 22);
+        eq(rt.router.routes().size(), 27);
 
         int service = env.create("project.service", Map.of("name", "Implementation",
                 "code", "IMPL", "rate", 100.0));

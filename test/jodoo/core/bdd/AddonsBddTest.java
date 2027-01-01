@@ -115,16 +115,16 @@ public class AddonsBddTest {
         isTrue(m.autoInstall);
         eq(m.depends, List.of("web"));
         eq(m.models.size(), 0);
-        eq(ProjectDefs.defs().size(), 5);
+        eq(ProjectDefs.defs().size(), 8);
         isTrue(m.data.size() >= 10);
         isTrue(AddonPackage.assets("project").stream().anyMatch(a -> a.kind().equals("js")
                 && a.path().equals("static/src/js/project_board.js")));
         isTrue(AddonPackage.assets("project").stream().anyMatch(a -> a.kind().equals("css")
                 && a.path().equals("static/src/css/*.css")), "manifest assets support globs");
         eq(AddonPackage.expandStatic("project", "static/src/css/*.css", "css"),
-                List.of("static/src/css/project_board.css"));
+                List.of("static/src/css/project_board.css", "static/src/css/project_gantt.css"));
         eq(AddonPackage.expandStatic("project", "static/src/**/*.xml", "xml"),
-                List.of("static/src/xml/project_board.xml"));
+                List.of("static/src/xml/project_board.xml", "static/src/xml/project_gantt.xml"));
     }
 
     @Test("Given a full res-enabled runtime with web installed; when I install the project addon; then project.task and project.project are present and xmlids are registered")
@@ -323,10 +323,11 @@ public class AddonsBddTest {
     public void javaDeclaresModelsFieldsAndMethods() {
         installProject();
         List<ModelDef> specs = ProjectDefs.defs();
-        eq(specs.size(), 5);
+        eq(specs.size(), 8);
         eq(specs.stream().map(d -> d.name).collect(Collectors.toSet()),
                 Set.of("project.project", "project.task", "project.service", "project.resource",
-                        "project.assignment"));
+                        "project.assignment", "project.task.dependency",
+                        "project.resource.availability", "project.environment.constraint"));
         eq(AddonPackage.manifest("project").models.size(), 0);
         isTrue(!AddonPackage.exists("project", "models/project.json"));
         isTrue(!AddonPackage.exists("project", "controllers/project.json"));
@@ -365,7 +366,7 @@ public class AddonsBddTest {
     public void javaControllerHandlersServeAllEndpoints() throws Exception {
         installProject();
         List<AddonController> routes = AddonPackage.controllers("project");
-        eq(routes.size(), 22);
+        eq(routes.size(), 27);
         isTrue(routes.stream().allMatch(c -> c.handler != null));
         Map<String, AddonController> byPath = routes.stream()
                 .collect(Collectors.toMap(c -> c.route, c -> c, (a, b) -> a));
@@ -409,7 +410,7 @@ public class AddonsBddTest {
         installProject();
         eq(modules.info("project").state(), ModuleState.INSTALLED);
         notNull(mgr.current().model("project.task"));
-        eq(router.routes().size(), 22);
+        eq(router.routes().size(), 27);
         long before = mgr.generation();
         modules.uninstall("project");
         isTrue(mgr.generation() > before);
@@ -599,8 +600,8 @@ public class AddonsBddTest {
         List<AddonCode> code = AddonPackage.code("project");
         eq(code.size(), 3);
         isTrue(code.stream().allMatch(c -> "project".equals(c.addon())));
-        eq(ProjectDefs.defs().size(), 5);
-        eq(ProjectDefs.defs().stream().mapToInt(d -> d.methods.size()).sum(), 46);
+        eq(ProjectDefs.defs().size(), 8);
+        eq(ProjectDefs.defs().stream().mapToInt(d -> d.methods.size()).sum(), 63);
         eq(AddonPackage.codeServerActions("project").size(), 1);
         isTrue(mgr.current().serverActions.containsKey("project.archive_done"));
         for (String name : List.of("action_done", "action_postpone", "action_escalate_overdue")) {
@@ -675,14 +676,14 @@ public class AddonsBddTest {
     public void codeControllersFollowLifecycle() {
         installProject();
         List<AddonController> codeRoutes = AddonPackage.codeControllers("project");
-        eq(codeRoutes.size(), 22);
+        eq(codeRoutes.size(), 27);
         isTrue(codeRoutes.stream().allMatch(c -> c.handler != null));
         isTrue(codeRoutes.stream().anyMatch(c -> "/project/code/info".equals(c.route)
                 && "none".equals(c.auth) && c.methods().contains("GET")));
         isTrue(codeRoutes.stream().anyMatch(c -> "/project/task/<int:id>/postpone".equals(c.route)
                 && "user".equals(c.auth) && c.methods().contains("POST")));
         isTrue(codeRoutes.stream().anyMatch(c -> "/project/task/escalate_overdue".equals(c.route)));
-        eq(router.routes().size(), 22);
+        eq(router.routes().size(), 27);
         eq(json(router.dispatch("GET", "/project/code/info", null, null)).get("result"),
                 Map.of("addon", "project", "engine", "java"));
         modules.uninstall("project");
@@ -951,7 +952,8 @@ public class AddonsBddTest {
                 "views/project_views.xml", "data/project_demo.xml", "data/project_server_actions.xml",
                 "security/ir.model.access.csv", "security/project_security.xml",
                 "i18n/project.pot", "static/description/index.html",
-                "static/src/js/project_board.js", "static/src/css/project_board.css"))
+                "static/src/js/project_board.js", "static/src/css/project_board.css",
+                "static/src/js/project_gantt.js", "static/src/css/project_gantt.css"))
             isTrue(Files.isRegularFile(Path.of("addons/project", path)), path);
         List<String> classes = AddonPackage.code("project").stream()
                 .map(c -> c.getClass().getName()).toList();
@@ -959,7 +961,7 @@ public class AddonsBddTest {
                 "jodoo.addons.project.controllers.ProjectControllers",
                 "jodoo.addons.project.actions.ProjectServerActions"));
         eq(AddonPackage.manifest("project").models.size(), 0);
-        eq(ProjectDefs.defs().size(), 5);
+        eq(ProjectDefs.defs().size(), 8);
         eq(AddonPackage.codeServerActions("project").size(), 1);
     }
 
@@ -984,7 +986,7 @@ public class AddonsBddTest {
     public void securityTranslationsAndDescription() {
         installProject();
         List<AddonPackage.AccessRow> rows = AddonPackage.accessCsv("project");
-        eq(rows.size(), 5);
+        eq(rows.size(), 8);
         AddonPackage.AccessRow task = rows.stream()
                 .filter(r -> "access_project_task".equals(r.id())).findFirst().orElse(null);
         notNull(task);

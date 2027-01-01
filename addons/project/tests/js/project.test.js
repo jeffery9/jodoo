@@ -25,6 +25,18 @@ test("project addon declares and ships its own JavaScript test and js_class boar
     "calculate_cost", "workload_summary"]) {
     assert.ok(models.includes(name), "missing model capability: " + name);
   }
+  const gantt = fs.readFileSync(path.join(root, "static/src/js/project_gantt.js"), "utf8");
+  assert.ok(gantt.includes('views").add("project_gantt"'));
+  assert.ok(gantt.includes("extends runtime.GanttView") && gantt.includes("project.GanttSummary"));
+  const ganttTemplate = fs.readFileSync(path.join(root, "static/src/xml/project_gantt.xml"), "utf8");
+  assert.ok(ganttTemplate.includes('t-name="project.GanttSummary"'));
+  const runtimeGantt = fs.readFileSync(
+    path.join(__dirname, "../../../web/static/runtime/gantt-view.js"), "utf8");
+  assert.ok(runtimeGantt.includes('static get template() { return "web.GanttView"; }'));
+  assert.ok(runtimeGantt.includes("gantt_data") && !runtimeGantt.includes(' style="'));
+  assert.ok(manifest.includes("static/src/js/project_gantt.js"));
   const views = fs.readFileSync(path.join(root, "views/project_views.xml"), "utf8");
+  assert.ok(views.includes('js_class="project_gantt"') && views.includes(">gantt<"));
+  assert.ok(views.includes("action_project_gantt") && views.includes("menu_project_gantt"));
   assert.ok(views.includes("Project Management") && views.includes("lucide:briefcase"));
 });

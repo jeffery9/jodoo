@@ -12,7 +12,7 @@ const SDK_ORDER = ["bus", "decimal", "reactive", "registry", "loader", "attachme
   "search", "shell"];
 const RUNTIME_ORDER = ["component", "registry", "icon", "store", "html-editor", "fields", "widgets", "binding", "view", "shell", "menu", "chrome",
   "navbar", "cog", "control-panel", "action-container", "search-view", "list-view", "form-view",
-  "kanban-view", "chart-view", "map-view", "bridge", "index"];
+  "kanban-view", "chart-view", "map-view", "gantt-view", "bridge", "index"];
 const VOID_TAGS = new Set(["meta", "link", "input", "br", "img", "hr", "source", "area", "base", "col"]);
 const AUTO_CLOSE = {
   p: new Set(["p", "div", "table", "h3", "h4"]),
