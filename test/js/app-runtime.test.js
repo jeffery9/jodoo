@@ -419,6 +419,10 @@ test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets 
   assert.match(h.html("search-bar"), /data-action="cp-edit"/);
   assert.equal(h.html("search-bar").includes("o_control_panel_pager_value"), false,
     "pager is hidden while the inline form sheet is active");
+  assert.equal(h.html("search-bar").includes("o_searchview_facets"), false,
+    "search view is hidden while the inline form sheet is active");
+  assert.equal(h.html("search-bar").includes("o_favorites_menu"), false,
+    "search filters and favorites are hidden while the inline form sheet is active");
   h.byId("search-bar").querySelector('[data-action="cp-edit"]').click();
   assert.match(h.html("content"), /o_form_view o_form_editable/);
   assert.equal(h.byId("content").querySelector('[name="state"]').disabled, false);
@@ -428,11 +432,20 @@ test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets 
   h.byId("search-bar").querySelector('[data-action="cp-discard"]').click();
   await h.settle();
   assert.match(h.html("content"), /o_list_view/);
+  assert.match(h.html("search-bar"), /o_searchview_facets/,
+    "search view returns after leaving the form sheet");
 
   h.byId("view-switcher").querySelector('[data-view="kanban"]').click();
   await h.settle();
   assert.match(h.html("content"), /o_kanban_view/);
   assert.match(h.html("content"), /o_kanban_card/);
+  assert.match(h.html("search-bar"), /o_searchview_facets/);
+  assert.ok(h.byId("view-switcher").querySelector('[data-view="form"]'));
+  h.byId("view-switcher").querySelector('[data-view="form"]').click();
+  await h.settle();
+  assert.match(h.html("content"), /o_form_view/);
+  assert.equal(h.html("search-bar").includes("o_searchview_facets"), false,
+    "search view is hidden in form view mode");
 });
 
 test("control panel derives Odoo-style filters and group-bys from field metadata", async () => {

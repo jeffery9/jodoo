@@ -162,6 +162,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
           title: store.get("actionName") || model,
           model: model,
           mode: "read",
+          form: viewType === "form",
           total: store.get("total")
         });
         if (opt.resId && props.openForm) props.openForm(model, opt.resId);
@@ -283,7 +284,9 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         props.viewBuilder.mount(surface.viewType, props.viewContext(), content);
         content.dataset.shellActive = "native";
       }
-      if (this.controlPanel) this.controlPanel.update({ total: store.get("total") });
+      if (this.controlPanel) this.controlPanel.update({
+        total: store.get("total"), form: viewType === "form"
+      });
       if (renderSearch !== false && props.searchView) props.searchView.render();
       this.refreshCog();
       return props.viewBuilder.current();
@@ -307,7 +310,8 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         delete this.hosts.content.dataset.shellActive;
       }
       if (this.controlPanel) {
-        this.controlPanel.update({ title: "", actionName: "", model: "", mode: "read", total: 0 });
+        this.controlPanel.update({ title: "", actionName: "", model: "", mode: "read",
+          form: false, total: 0 });
         this.refreshCog();
       }
       this.action = null;

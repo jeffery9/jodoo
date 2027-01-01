@@ -46,6 +46,9 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
     get mode() { return this.props.mode === "edit" ? "edit" : "read"; }
 
+    /** Single-record form sheets do not display a search view. */
+    showSearch() { return !this.props.form; }
+
     update(patch) {
       const next = Object.assign({}, this.props, patch || {});
       if (patch && patch.model !== undefined) {
