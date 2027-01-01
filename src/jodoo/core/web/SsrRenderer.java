@@ -34,7 +34,6 @@ public final class SsrRenderer {
     private static final String APPS_OPEN = "<div id=\"apps\" class=\"apps o_app_drawer\" aria-label=\"Home\" data-shell-surface=\"chrome.app_switcher\"></div>";
     private static final String NAV_OPEN = "<nav id=\"nav\" class=\"o_menu_sections_list\" aria-label=\"Application menus\"></nav>";
     private static final String CONTENT_OPEN = "<div id=\"content\" class=\"content o_content\" aria-live=\"polite\" data-shell-surface=\"chrome.workspace\" data-slot=\"content\"></div>";
-    private static final String CRUMB = "<a id=\"crumb\" class=\"crumb o_breadcrumb o_menu_brand\" href=\"#menu_id=1\" data-menu=\"1\" title=\"Home\">Home</a>";
     private static final String STATUS = "<span id=\"status\" class=\"status\" role=\"status\" aria-live=\"polite\" data-shell-surface=\"chrome.status_bar\"></span>";
     private static final String ISLANDS_OPEN = "<div id=\"islands\" class=\"o_islands\" aria-live=\"polite\"></div>";
     private static final String ISLAND_PLACEHOLDER =
@@ -109,7 +108,6 @@ public final class SsrRenderer {
                 payload.put("records", records);
                 payload.put("total", total);
                 payload.put("views", mergedViews(root, model));
-                html = inject(html, "crumb", "Web");
                 html = inject(html, "status", escape("UID " + uid + " / generation " + app.manager.generation()));
                 html = inject(html, "apps", renderApps(payload.get("apps"), true));
                 html = inject(html, "nav", renderNav(payload.get("menus"), true));
@@ -163,10 +161,6 @@ public final class SsrRenderer {
             case "nav" -> injectRegion(html, NAV_OPEN, fragment, "</nav>");
             case "content" -> injectRegion(html, CONTENT_OPEN, fragment, "</div>");
             case "islands" -> injectRegion(html, ISLANDS_OPEN, fragment, "</div>");
-            case "crumb" -> html.replace(CRUMB,
-                    "<a id=\"crumb\" class=\"crumb o_breadcrumb o_menu_brand\""
-                            + " href=\"#menu_id=1\" data-menu=\"1\" title=\"Home\">"
-                            + fragment + "</a>");
             case "status" -> html.replace(STATUS,
                     "<span id=\"status\" class=\"status\" role=\"status\" aria-live=\"polite\""
                             + " data-shell-surface=\"chrome.status_bar\">" + fragment + "</span>");

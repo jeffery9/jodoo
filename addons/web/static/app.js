@@ -177,68 +177,11 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       }
       $("modal").hidden = true;
       if (controlPanel) controlPanel.update({ mode: "read", form: false, formIndex: null });
-    },
-    setNavbarTitle: () => syncNavbarTitle()
+    }
   };
-  /** Odoo navbar shows the active application; the action title lives in the control panel. */
+  /** Root application menu id for an app descriptor. */
   function appRootId(app) {
     return app && (app.menuId != null ? app.menuId : app.id);
-  }
-  function syncNavbarTitle() {
-    const app = state.activeApp;
-    const appId = appRootId(app);
-    const crumb = $("crumb");
-    const label = (app && (app.shortDesc || app.name || app.summary)) || "Home";
-    if (crumb) {
-      crumb.hidden = !app;
-      crumb.textContent = label;
-      crumb.setAttribute("href", "#menu_id=" + (appId != null ? appId : 1));
-      crumb.setAttribute("data-menu", String(appId != null ? appId : 1));
-      crumb.setAttribute("title", label);
-      const root = appId != null && state.menus[String(appId)];
-      if (root && root.xmlid) crumb.setAttribute("data-menu-xmlid", root.xmlid);
-      else crumb.removeAttribute("data-menu-xmlid");
-      if (root) crumb.setAttribute("data-section", String(root.id));
-      else crumb.removeAttribute("data-section");
-    }
-    const bc = $("navbar-breadcrumbs");
-    if (bc) {
-      const menu = state.activeMenuId && state.menus[String(state.activeMenuId)];
-      const root = appId != null && state.menus[String(appId)];
-      const parentApp = menu && menu.appID !== undefined && menu.appID !== false
-        ? menu.appID : (menu && menu.parent_id);
-      const show = menu && root && String(parentApp) === String(root.id)
-        && String(menu.id) !== String(root.id);
-      bc.textContent = "";
-      if (show) {
-        const sep = document.createElement("span");
-        sep.className = "o_navbar_breadcrumb_separator";
-        sep.textContent = "/";
-        const item = document.createElement("button");
-        item.setAttribute("type", "button");
-        item.className = "o_navbar_breadcrumb_item";
-        item.textContent = String(menu.name);
-        bc.appendChild(sep);
-        bc.appendChild(item);
-      }
-    }
-  }
-  if ($("crumb")) {
-    $("crumb").addEventListener("click", (event) => {
-      event.preventDefault();
-      const root = appRootId(state.activeApp) != null
-        && state.menus[String(appRootId(state.activeApp))];
-      if (root && chrome) chrome.props.onOpenMenu(root);
-      else ui.showApps();
-    });
-  }
-  if ($("navbar-breadcrumbs")) {
-    $("navbar-breadcrumbs").addEventListener("click", (event) => {
-      event.preventDefault();
-      const root = appRootId(state.activeApp) != null
-        && state.menus[String(appRootId(state.activeApp))];
-      if (root && chrome) chrome.props.onOpenMenu(root);
-    });
   }
   const ui = new runtime.ShellUi(uiConfig);
   const notify = (m, l) => ui.notify(m, l);
@@ -303,7 +246,6 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         state.activeMenuId = menu.id;
       }
       ui.openMenu(menu);
-      syncNavbarTitle();
       chrome.refresh();
     },
     onSwitchView: (mode) => actionContainer.switchView(mode)
@@ -431,7 +373,6 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     syncSearchState: () => syncSearchState(),
     encodeHash: () => encodeHash(),
     restoreSharedSearch: (hash) => restoreSharedSearch(hash),
-    setBreadcrumb: () => syncNavbarTitle(),
     openForm: (model, id) => ui.openForm(model, id),
     enrichSearchSpec: (fields) => runtime.enrichSearchSpec(search, fields),
     fallback: (surface, reason) => renderFallback(surface, reason),
@@ -660,7 +601,6 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     if (!entry) return;
     Object.assign(state, entry.actionState);
     actionContainer.setAction(state.action, entry.title);
-    syncNavbarTitle();
     chrome.refresh();
     if (controlPanel) controlPanel.render();
     entry.render();
@@ -777,7 +717,6 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     const title = payload.name || payload.tag;
     state.action = payload.xmlid || (payload.id ? String(payload.id) : payload.tag);
     state.actionName = title;
-    syncNavbarTitle();
     const target = payload.target || "current";
     const presentation = sdk.prepareTarget(payload, {});
     document.body.classList.remove("o_client_fullscreen");
@@ -1105,7 +1044,6 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     shellStore.set("generation", Number(payload.generation) || 0);
     session.generation = state.generation;
     $("status").textContent = "UID " + session.uid + " / generation " + state.generation;
-    syncNavbarTitle();
     if (payload.model) {
       ui.setAppDrawer(false);
       $("apps").hidden = true;
@@ -1212,7 +1150,6 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
           return loadAssets(bootData.assets, bootData).then(() => {
             ui.setAppDrawer(true);
             $("apps").hidden = false;
-            syncNavbarTitle();
             chrome.refresh();
             ui.registerShellCommands();
             bus.emit("shell:ready", state);

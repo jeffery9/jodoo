@@ -35,7 +35,7 @@ test("an app deep link activates its root menu as the current app", async () => 
   const h = createHarness({ handlers: backend, location: { hash: "menu_id=2" } });
   await h.settle();
   assert.equal(h.app.state.activeApp.name, "Meta Models");
-  assert.equal(h.byId("crumb").textContent, "Meta Models");
+  assert.equal(h.byId("crumb"), null, "navbar must omit the redundant app title");
   assert.equal(h.byId("apps").hidden, true, "Odoo closes the home menu after app selection");
   assert.match(h.html("nav"), /data-menu="3"/);
 });
@@ -66,7 +66,7 @@ test("the app switcher lists top-level menus and selecting a card activates that
   await h.settle();
   assert.equal(h.app.state.activeApp.name, "Meta Models");
   assert.equal(String(h.app.state.activeApp.menuId), "2");
-  assert.equal(h.byId("crumb").textContent, "Meta Models");
+  assert.equal(h.byId("crumb"), null, "navbar must omit the redundant app title");
 });
 
 test("app mounts ir.actions.client by tag with dict params and Odoo target semantics", async () => {
@@ -345,11 +345,10 @@ test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets 
   await h.settle();
   const doc = h.document;
   assert.ok(doc.querySelector(".o_main_navbar .o_app_switcher_dots"));
-  assert.ok(doc.querySelector("#crumb.o_menu_brand"));
+  assert.ok(!doc.querySelector("#crumb") && !doc.querySelector("#navbar-breadcrumbs"));
   const navbarOrder = doc.querySelector(".o_main_navbar").children.map((el) => el.id);
-  assert.ok(navbarOrder.indexOf("apps-toggle") < navbarOrder.indexOf("crumb")
-    && navbarOrder.indexOf("crumb") < navbarOrder.indexOf("nav"),
-    "the active application title must sit between the grid switcher and menu sections");
+  assert.ok(navbarOrder.indexOf("apps-toggle") < navbarOrder.indexOf("nav"),
+    "the Home Menu switcher must precede menu sections without a redundant app title");
   assert.ok(doc.querySelector("#apps.o_app_drawer"));
   assert.ok(doc.querySelector("#apps input.o_app_drawer_search"));
   assert.ok(doc.querySelector(".o_main_navbar > #nav.o_menu_sections_list"));
@@ -368,7 +367,7 @@ test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets 
     "Home keeps the systray while hiding navbar menus");
   assert.equal(h.byId("apps-toggle").getAttribute("aria-expanded"), "true");
   assert.equal(h.byId("apps-toggle").getAttribute("data-hotkey"), "h");
-  assert.equal(h.byId("crumb").hidden, true, "Odoo CE hides the brand on Home");
+  assert.equal(h.byId("crumb"), null, "navbar must omit the redundant app title");
   h.byId("apps-toggle").click();
   assert.equal(doc.querySelector(".o_web_client.o_app_drawer_open"), null,
     "Home Menu toggle closes the app drawer like Odoo CE");
@@ -384,9 +383,8 @@ test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets 
   await h.settle();
   assert.equal(doc.querySelector(".o_web_client.o_app_drawer_open"), null);
   assert.equal(h.byId("apps-toggle").getAttribute("aria-expanded"), "false");
-  assert.equal(h.byId("crumb").hidden, false);
-  assert.equal(h.byId("crumb").textContent, "Todo",
-    "navbar must show the active application, not the action title");
+  assert.equal(h.byId("crumb"), null,
+    "navbar must omit the redundant application title");
   assert.ok(h.byId("nav").querySelector('button[data-menu="1"].active[aria-current="page"]'),
     "active menu section must be marked like Odoo");
   assert.equal(h.byId("search-bar").contains(h.byId("view-switcher")), true,

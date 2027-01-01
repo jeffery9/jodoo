@@ -42,14 +42,6 @@ button{cursor:pointer}
 .brand{display:inline-flex;align-items:center;justify-content:center;width:42px;height:var(--topbar-h);border:0;background:transparent;color:#FFFFFF;padding:0 12px 0 14px}
 .brand:hover{background:rgba(0,0,0,.08)}
 .o_app_switcher_dots{display:block;width:16px;height:16px;background-image:radial-gradient(circle,#FFFFFF 1.7px,transparent 2px);background-size:6px 6px;background-position:0 0}
-.crumb{display:none;font-size:1.2em;font-weight:400;flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:rgba(255,255,255,.9)}
-.crumb[hidden]{display:none}
-.o_menu_brand{display:inline-flex;align-items:center;flex:0 0 auto;white-space:nowrap;height:var(--topbar-h);max-width:260px;padding:0 9px 0 0;text-decoration:none;color:rgba(255,255,255,.9);cursor:pointer}
-.o_menu_brand:hover{color:#FFFFFF;background:none}
-.o_navbar_breadcrumbs{display:inline-flex;align-items:center;gap:6px;color:rgba(255,255,255,.9);font-size:14px;white-space:nowrap}
-.o_navbar_breadcrumb_separator{opacity:.6}
-.o_navbar_breadcrumb_item{border:0;background:inherit;color:inherit;font:inherit;padding:0 .3em;cursor:pointer}
-.o_navbar_breadcrumb_item:hover{background:rgba(0,0,0,.08);color:#FFFFFF}
 .status{font-size:11px;color:var(--muted);padding:4px 10px}
 .o_menu_systray{display:flex;align-items:center;gap:2px;flex-shrink:0;margin-left:auto;height:var(--topbar-h);background:inherit}
 body.o_is_superuser .o_menu_systray{border-image:repeating-linear-gradient(135deg,#d9b904,#d9b904 10px,#373435 10px,#373435 20px) 2;border-image-width:2px}
@@ -93,7 +85,7 @@ body.o_is_superuser .o_menu_systray{border-image:repeating-linear-gradient(135de
 .o_app_drawer_open .workspace > :not(#apps){display:none}
 body.o_home_menu{background:radial-gradient(circle at 18% 18%,rgba(113,99,158,.26),transparent 36%),radial-gradient(circle at 84% 26%,rgba(91,79,128,.2),transparent 40%),radial-gradient(circle at 52% 86%,rgba(113,99,158,.12),transparent 44%),var(--bg)}
 [data-theme="dark"] body.o_home_menu{background:radial-gradient(circle at 18% 18%,rgba(169,156,212,.16),transparent 36%),radial-gradient(circle at 84% 26%,rgba(113,99,158,.14),transparent 40%),var(--bg)}
-body.o_home_menu .o_main_navbar #crumb,body.o_home_menu .o_main_navbar #navbar-breadcrumbs,body.o_home_menu .o_main_navbar #nav{display:none}
+body.o_home_menu .o_main_navbar #nav{display:none}
 body.o_home_menu .o_main_navbar #apps-toggle{display:none}
 body.o_home_menu .o_menu_systray{display:flex}
 .o_app_drawer_open .apps{background:var(--surface);border-top:1px solid var(--border)}

@@ -254,8 +254,8 @@ test("MenuTree normalizes Odoo load_menus envelopes for shell navigation", async
   assert.match(h.html("content"), /Task A/);
   assert.match(h.html("nav"), /data-menu="4"/,
     "selecting a child menu must keep the active app's navbar sections");
-  assert.equal(h.byId("crumb").textContent, "To-Do",
-    "selecting a child menu must keep the active app brand");
+  assert.equal(h.byId("crumb"), null,
+    "navbar must omit the redundant app brand breadcrumb");
 });
 
 test("Shell surfaces use progressive takeover gate and addon bridge flushes queued registrations", () => {

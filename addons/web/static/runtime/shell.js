@@ -697,7 +697,6 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       cfg.state.activeBreadcrumb = null;
       this.$("apps").hidden = true;
       this.setAppDrawer(false);
-      if (typeof cfg.setNavbarTitle === "function") cfg.setNavbarTitle();
       cfg.actionContainer.setAction(null, app.shortDesc || app.name);
       cfg.chrome.refresh();
       if (chosen && chosen.action) this.openMenuAction(chosen.action, chosen.name);
@@ -710,7 +709,6 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         cfg.state.actionName = label;
         cfg.actionContainer.setAction(null, label);
       }
-      if (typeof cfg.setNavbarTitle === "function") cfg.setNavbarTitle();
       cfg.state.action = null;
       const params = {
         action_model: action.action_model, action_id: action.action_id, uid: cfg.session.uid

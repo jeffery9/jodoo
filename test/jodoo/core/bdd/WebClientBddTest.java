@@ -1172,7 +1172,7 @@ public class WebClientBddTest {
                 "id=\"islands\"", "Alpha", "Beta", "Gamma"))
             isTrue(html.contains(token), "missing SSR markup: " + token);
         isTrue(!html.contains("<script>"), "SSR must not contain inline JavaScript");
-        isTrue(html.contains("data-menu=\""), "SSR must render server menus in the navigation");
+        isTrue(html.contains("data-region=\"nav\""), "SSR must render the navigation region");
         int start = html.indexOf("<script type=\"application/json\" id=\"jodoo-hydration\">");
         int end = html.indexOf("</script>", start);
         isTrue(start > 0 && end > start, "missing hydration payload block");
@@ -1380,7 +1380,7 @@ public class WebClientBddTest {
     public void odooConsistentShellAndViews() throws Exception {
         String shell = get("/web", null).body();
         for (String token : List.of("o_main_navbar", "o_app_switcher", "o_app_switcher_dots",
-                "o_breadcrumb", "o_navbar_breadcrumbs", "o_web_client", "o_menu_sections",
+                "o_web_client", "o_menu_sections",
                 "o_menu_sections_list", "o_action_manager", "o_app_drawer", "o_control_panel",
                 "o_view_switcher", "o_content", "o_dialog"))
             isTrue(shell.contains(token), "missing Odoo shell class: " + token);
@@ -1420,8 +1420,8 @@ public class WebClientBddTest {
             isTrue(ssr.contains(token), "missing Odoo SSR markup: " + token);
         isTrue(!ssr.contains("</div data-ssr=") && !ssr.contains("</nav data-ssr="),
                 "SSR must inject data-ssr into the opening tag");
-        isTrue(ssr.contains("id=\"crumb\" class=\"crumb o_breadcrumb o_menu_brand\""),
-                "SSR crumb must keep the Odoo app brand identity");
+        isTrue(!ssr.contains("id=\"crumb\"") && !ssr.contains("o_menu_brand"),
+                "SSR shell must omit the redundant navbar app title");
     }
 
     @Test("Given the webclient source tree and the executable browser application harness; when I boot a model action in the real shell; then the action container owns the active action, view switching and view lifecycle")
@@ -1571,7 +1571,7 @@ public class WebClientBddTest {
                 "o_view_switcher_button", "o_view_switcher_label"))
             isTrue(chrome.contains(token), "missing Odoo chrome alignment: " + token);
         String app = WebBackend.js();
-        for (String token : List.of("syncNavbarTitle()", "appendChild(viewSwitcherHost)",
+        for (String token : List.of("appRootId", "appendChild(viewSwitcherHost)",
                 "loadAction({ xmlid: h.action"))
             isTrue(app.contains(token), "missing Odoo navbar or view switcher wiring: " + token);
         String list = get("/web/runtime/list-view.js", null).body();
@@ -1793,12 +1793,11 @@ public class WebClientBddTest {
         String ssr = Files.readString(Path.of("src/jodoo/core/web/SsrRenderer.java"));
         isTrue(shell.contains("aria-label=\"Home\"") && shell.contains("title=\"Home Menu\""),
                 "Odoo calls the app switcher screen Home");
-        isTrue(ssr.contains("aria-label=\\\"Home\\\"") && ssr.contains("title=\\\"Home\\\""),
+        isTrue(ssr.contains("aria-label=\\\"Home\\\"") && ssr.contains("o_menu_sections_list"),
                 "SSR shell must use the same Home labels");
         isTrue(ui.contains("classList.toggle(\"o_home_menu\"") && ui.contains("o_app_drawer_open"),
                 "opening Home must set the home-menu state");
-        for (String token : List.of("body.o_home_menu .o_main_navbar #crumb",
-                "body.o_home_menu .o_main_navbar #navbar-breadcrumbs",
+        for (String token : List.of(
                 "body.o_home_menu .o_main_navbar #nav",
                 "body.o_home_menu .o_menu_systray{display:flex}"))
             isTrue(css.contains(token), "Home must hide the navbar menus but keep the systray: " + token);
@@ -2327,14 +2326,14 @@ public class WebClientBddTest {
                 "form sheet must use Odoo CE white card and horizontal label grid");
     }
 
-    @Test("Given the webclient source tree and the executable browser application harness; when I render the navbar, hierarchical menus and the application drawer; then the navbar shows the active application as o_menu_brand beside the nine-dot app switcher, menu sections mark the active item with aria-current and render nested submenus that keep ancestor sections open and close on Escape, and the app drawer provides a search filter over applications")
+    @Test("Given the webclient source tree and the executable browser application harness; when I render the navbar, hierarchical menus and the application drawer; then the navbar shows only the nine-dot app switcher and menu sections without a redundant app title breadcrumb, menu sections mark the active item with aria-current and render nested submenus that keep ancestor sections open and close on Escape, and the app drawer provides a search filter over applications")
     public void odooShellAndNavigationSemantics() throws Exception {
         String shell = get("/web", null).body();
-        isTrue(shell.contains("id=\"crumb\" class=\"crumb o_breadcrumb o_menu_brand\""),
-                "navbar must expose Odoo's o_menu_brand active application title");
-        isTrue(shell.indexOf("id=\"apps-toggle\"") < shell.indexOf("id=\"crumb\"")
-                && shell.indexOf("id=\"crumb\"") < shell.indexOf("id=\"nav\""),
-                "the active application title must follow the grid and precede menu sections");
+        isTrue(!shell.contains("id=\"crumb\"") && !shell.contains("id=\"navbar-breadcrumbs\"")
+                && !shell.contains("o_menu_brand"),
+                "navbar must omit the redundant application title breadcrumb");
+        isTrue(shell.indexOf("id=\"apps-toggle\"") < shell.indexOf("id=\"nav\""),
+                "the nine-dot Home Menu switcher must precede menu sections");
         isTrue(shell.contains("o_app_switcher_dots") && shell.contains("id=\"nav\"")
                 && shell.contains("aria-controls=\"apps\""),
                 "navbar must keep the nine-dot switcher and menu sections");
@@ -2349,10 +2348,10 @@ public class WebClientBddTest {
         String app = WebBackend.js();
         isTrue(app.contains("state.activeMenuId = menu.id") && app.contains("chrome.refresh()"),
                 "app must publish the active menu id to the navbar menu sections");
-        isTrue(app.contains("app.shortDesc || app.name"),
-                "navbar brand must show the Odoo application display name");
+        isTrue(app.contains("appRootId") && app.contains("encodeHash"),
+                "app must still track the root application menu for hash routing");
         String css = get("/web/app.css", null).body();
-        for (String token : List.of(".o_menu_brand{", ".o_app_drawer_search{",
+        for (String token : List.of(".o_app_switcher_dots{", ".o_app_drawer_search{",
                 ".o_menu_section_link.active{", ".o_menu_section_dropdown .o_menu_section_dropdown{",
                 "details.o_dropdown:not([open])>.o_dropdown_menu,"))
             isTrue(css.contains(token), "missing Odoo shell navigation style: " + token);
@@ -2363,24 +2362,23 @@ public class WebClientBddTest {
                 "browser suite must lock Odoo shell navigation semantics");
         String runtime = Files.readString(Path.of("test/js/app-runtime.test.js"));
         isTrue(runtime.contains("active menu section must be marked like Odoo")
-                && runtime.contains("#crumb.o_menu_brand"),
-                "browser suite must lock active menu and brand in the booted shell");
+                && runtime.contains("apps-toggle"),
+                "browser suite must lock active menu and Home Menu switcher in the booted shell");
         // Odoo CE navbar.xml: home has no app sections, brand is a clickable
         // DropdownItem, and the current app's children become the sections.
-        isTrue(shell.contains("id=\"navbar-breadcrumbs\" class=\"o_navbar_breadcrumbs\"")
-                && shell.contains("class=\"o_menu_systray\"")
-                && shell.contains("<a id=\"crumb\" class=\"crumb o_breadcrumb o_menu_brand\""),
-                "shell must provide Odoo CE brand anchor, breadcrumbs and systray");
+        isTrue(shell.contains("class=\"o_menu_systray\"")
+                && !shell.contains("id=\"navbar-breadcrumbs\"")
+                && !shell.contains("id=\"crumb\""),
+                "shell must keep the systray without a redundant navbar breadcrumb");
         for (String token : List.of("MAX_TOP_SECTIONS", "o_menu_sections_more",
                 "dropdown-menu_group dropdown-header", "data-hotkey", "data-menu-xmlid",
                 "chosenKids", "o_nav_entry"))
             isTrue(chrome.contains(token), "missing Odoo CE navbar menu semantics: " + token);
-        isTrue(app.contains("appRootId") && app.contains("data-menu-xmlid")
-                && app.contains("o_navbar_breadcrumb_item"),
-                "app must maintain Odoo CE brand metadata and navbar breadcrumbs");
+        isTrue(app.contains("appRootId") && chrome.contains("data-menu-xmlid"),
+                "app must maintain Odoo CE navbar menu metadata");
         for (String token : List.of(".o_menu_systray{", "body.o_is_superuser .o_menu_systray{",
-                "rgba(0,0,0,.08)",                 "body.o_home_menu .o_main_navbar #crumb",
-                "body.o_home_menu .o_menu_systray{", ".o_navbar_breadcrumb_item",
+                "rgba(0,0,0,.08)",                 "body.o_home_menu .o_main_navbar #nav",
+                "body.o_home_menu .o_menu_systray{", ".o_menu_systray{",
                 "#nav.o_menu_sections_list{max-width:100%;overflow:visible;white-space:normal}"))
             isTrue(css.contains(token), "missing Odoo CE navbar style: " + token);
         String ssr = Files.readString(Path.of("src/jodoo/core/web/SsrRenderer.java"));
@@ -2399,9 +2397,9 @@ public class WebClientBddTest {
         for (String token : List.of("moreOpen", "o_app_card' + (' focus' if current else '')",
                 "mouseover", "data-menu-xmlid", "data-section"))
             isTrue(chrome.contains(token), "missing Odoo CE Home/Menu metadata: " + token);
-        isTrue(app.contains("crumb.hidden = !app"),
-                "Odoo CE brand must be hidden without an active application");
-        for (String token : List.of(".crumb[hidden]{display:none}", ".o_app_card.focus{",
+        isTrue(app.contains("ui.showApps()"),
+                "Odoo CE Home Menu must return to the application list");
+        for (String token : List.of("body.o_home_menu .o_main_navbar #nav{display:none}", ".o_app_card.focus{",
                 "body.o_alt_hotkeys [data-hotkey]", ".o_menu_section_item.open>.o_menu_section_link{"))
             isTrue(css.contains(token), "missing Odoo CE Home/Menu style: " + token);
     }

@@ -373,11 +373,11 @@ test("Odoo CE Home Menu toggles and restores app state, exposes hotkeys, active 
   await h.settle();
   const doc = h.document;
   assert.equal(h.byId("apps-toggle").getAttribute("data-hotkey"), "h");
-  assert.equal(h.byId("crumb").hidden, true, "brand is hidden on Home");
+  assert.equal(h.byId("crumb"), null, "brand breadcrumb is removed");
 
   h.openApp();
   await h.settle();
-  assert.equal(h.byId("crumb").hidden, false);
+  assert.equal(h.byId("crumb"), null, "no redundant brand breadcrumb after opening an app");
   assert.equal(h.app.state.model, "todo.task");
 
   h.byId("apps-toggle").click();
@@ -390,7 +390,6 @@ test("Odoo CE Home Menu toggles and restores app state, exposes hotkeys, active 
   assert.equal(doc.querySelector(".o_web_client.o_app_drawer_open"), null,
     "Escape closes the Home Menu like Odoo CE");
   assert.equal(h.app.state.model, "todo.task", "closing Home Menu restores the active action");
-  assert.equal(h.byId("crumb").hidden, false);
 
   h.sandbox.document.dispatch("keydown", { altKey: true, key: "Alt" });
   assert.equal(doc.body.classList.contains("o_alt_hotkeys"), true);
