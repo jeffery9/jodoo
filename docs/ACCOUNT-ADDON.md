@@ -113,5 +113,55 @@ Feature files:
 
 BDD Java suites:
 `addons/account/tests/java/jodoo/addons/account/AccountMvpBddTest.java`,
+`addons/account/tests/java/jodoo/addons/account/AccountRolesBddTest.java`,
 `addons/sale/tests/java/jodoo/addons/sale/SaleAccountingBddTest.java`,
 `addons/purchase/tests/java/jodoo/addons/purchase/PurchaseAccountingBddTest.java`.
+
+## 6. User Roles and Groups
+
+Each addon declares three `res.groups.privilege` entries and three `res.groups` entries
+in `security/<addon>_groups.xml` (Odoo 19 privilege binding via `privilege_id` and
+`sequence`; no `category_id` on `res.groups`). The `ir.module.category` rows
+(Accounting / Sales / Purchase) come from the addon manifests.
+
+| Addon | Group (`xmlid`) | Implies |
+| :--- | :--- | :--- |
+| `account` | `account.group_account_readonly` — Financial Read-only | — |
+| `account` | `account.group_account_user` — Accountant | `group_account_readonly` |
+| `account` | `account.group_account_manager` — Accounting Manager | `group_account_user` |
+| `sale` | `sale.group_sale_readonly` — Sales Read-only | — |
+| `sale` | `sale.group_sale_user` — Salesperson | `group_sale_readonly` |
+| `sale` | `sale.group_sale_manager` — Sales Manager | `group_sale_user` |
+| `purchase` | `purchase.group_purchase_readonly` — Purchase Read-only | — |
+| `purchase` | `purchase.group_purchase_user` — Purchaser | `group_purchase_readonly` |
+| `purchase` | `purchase.group_purchase_manager` — Purchase Manager | `group_purchase_user` |
+
+```text
+manager -> user -> readonly      (within each addon, via implied_ids)
+sale / purchase groups  -/->     account groups   (no automatic implication)
+account manager         -/->     sale / purchase groups
+```
+
+Role boundaries:
+
+- **Financial Read-only**: read chart of accounts, journals, taxes, entries, payments,
+  bank statements, analytic data and financial reports; no posting or reconciliation.
+- **Accountant**: draft/post/cancel/reverse moves, register payments, import bank
+  statements and reconcile or write off lines. Lock dates and posted-move immutability
+  are enforced for every non-superuser regardless of group membership.
+- **Accounting Manager**: configure accounts, journals, taxes, fiscal positions,
+  payment terms, analytic plans and lock dates; implies Accountant.
+- **Salesperson / Purchaser**: create, confirm and complete orders and create draft
+  customer invoices or vendor bills; posting the resulting accounting entry is an
+  accounting duty and requires `account.group_account_user`.
+- **Sales / Purchase Manager**: full order management; implies the corresponding user
+  group. Cross-module roles are composed explicitly on the user to preserve separation
+  of duties between ordering and posting.
+
+`res.groups.implied_ids` provides transitive `all_implied_ids`, user `all_group_ids`
+and `session_info.groups` publication through `GroupService`. Current
+`security/ir.model.access.csv` files still carry global (empty `group_id`) rows, so
+model-level ACL enforcement can later bind those rows to these groups without
+renaming any group or xmlid.
+
+Feature file: `addons/account/tests/features/account_roles.feature`.

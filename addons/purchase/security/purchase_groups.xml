@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+  <data noupdate="1">
+    <record id="privilege_purchase_readonly" model="res.groups.privilege">
+      <field name="name">Purchase Read-only</field>
+      <field name="description">View purchase orders</field>
+      <field name="sequence">10</field>
+    </record>
+    <record id="privilege_purchase_user" model="res.groups.privilege">
+      <field name="name">Purchaser</field>
+      <field name="description">Manage purchase orders and request vendor bills</field>
+      <field name="sequence">20</field>
+    </record>
+    <record id="privilege_purchase_manager" model="res.groups.privilege">
+      <field name="name">Purchase Manager</field>
+      <field name="description">Oversee purchase orders and vendor billing</field>
+      <field name="sequence">30</field>
+    </record>
+    <record id="group_purchase_readonly" model="res.groups">
+      <field name="name">Purchase Read-only</field>
+      <field name="privilege_id" ref=".privilege_purchase_readonly"/>
+      <field name="sequence">10</field>
+      <field name="comment">Read purchase orders and order lines.</field>
+    </record>
+    <record id="group_purchase_user" model="res.groups">
+      <field name="name">Purchaser</field>
+      <field name="privilege_id" ref=".privilege_purchase_user"/>
+      <field name="sequence">20</field>
+      <field name="comment">Create, confirm and complete purchase orders and create draft vendor bills. Posting bills requires the Accountant group.</field>
+      <field name="implied_ids" ref=".group_purchase_readonly"/>
+    </record>
+    <record id="group_purchase_manager" model="res.groups">
+      <field name="name">Purchase Manager</field>
+      <field name="privilege_id" ref=".privilege_purchase_manager"/>
+      <field name="sequence">30</field>
+      <field name="comment">Full purchase order management; implies Purchaser.</field>
+      <field name="implied_ids" ref=".group_purchase_user"/>
+    </record>
+  </data>
+</odoo>

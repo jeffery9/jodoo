@@ -11,7 +11,7 @@ installable = true
 sequence = 110
 auto_install = false
 depends = ["account"]
-data = ["views/sale_views.xml"]
+data = ["views/sale_views.xml", "security/sale_groups.xml"]
 code = ["jodoo.addons.sale.models.SaleModels", "jodoo.addons.sale.controllers.SaleControllers"]
 [tests]
 java = ["tests/java/jodoo/addons/sale/SaleAccountingBddTest.java"]

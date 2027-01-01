@@ -12,8 +12,8 @@ sequence = 90
 icon = "icons/icon.png"
 auto_install = false
 depends = ["web"]
-data = ["views/account_views.xml"]
+data = ["views/account_views.xml", "security/account_groups.xml"]
 code = ["jodoo.addons.account.models.AccountModels", "jodoo.addons.account.controllers.AccountControllers"]
 [tests]
-java = ["tests/java/jodoo/addons/account/AccountMvpBddTest.java"]
-features = ["tests/features/account_mvp.feature"]
+java = ["tests/java/jodoo/addons/account/AccountMvpBddTest.java", "tests/java/jodoo/addons/account/AccountRolesBddTest.java"]
+features = ["tests/features/account_mvp.feature", "tests/features/account_roles.feature"]

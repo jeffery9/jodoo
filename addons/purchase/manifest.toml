@@ -11,7 +11,7 @@ installable = true
 sequence = 120
 auto_install = false
 depends = ["account"]
-data = ["views/purchase_views.xml"]
+data = ["views/purchase_views.xml", "security/purchase_groups.xml"]
 code = ["jodoo.addons.purchase.models.PurchaseModels", "jodoo.addons.purchase.controllers.PurchaseControllers"]
 [tests]
 java = ["tests/java/jodoo/addons/purchase/PurchaseAccountingBddTest.java"]
