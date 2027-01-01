@@ -238,7 +238,7 @@ This subsection states the framework-neutral component architecture contract der
 
 **JWC-MENU-004 — actionable hierarchy.** An application node's action is its own `actionID` when present, otherwise the first actionable child/descendant's action; each menu entry MUST preserve its action model/id pair, xmlid and children; a section without a direct action MUST render as a dropdown/grouping container whose entries are actionable children; a click on an actionable entry MUST load and dispatch its action through the action system (§4). No menu entry may require a client-specific payload conversion to be usable.
 
-**JWC-MENU-005 — Home, app switcher and menu visibility.** Home (`webclient` home screen) MUST show apps and keep the systray; the navbar MUST show the active app's top-level menus as dropdown sections (nested entries in submenus), with accessible roles/attributes and keyboard dismissal. A menu click MUST open the corresponding action target; menu visibility MUST remain driven by the `web_menus` payload, not by a client-side copy of the menu model.
+**JWC-MENU-005 — Home, app switcher and menu visibility.** Home (`webclient` home screen) MUST show apps and keep the systray; the navbar MUST show the active app's second-level menus flattened directly in the navbar (wrapping as needed, never hidden behind a `More` overflow), third-level entries nested under their second-level parent, and fourth-level entries nested under their third-level parent, with accessible roles/attributes, visible dropdown overflow and keyboard dismissal. A menu click MUST open the corresponding action target; menu visibility MUST remain driven by the `web_menus` payload, not by a client-side copy of the menu model.
 
 ---
 

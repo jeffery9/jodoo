@@ -200,16 +200,10 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     topEntries() {
       const state = this.navState();
       state.openIds = this.openPath();
-      const visible = state.list;
-      const limit = this.maxTopSections();
-      const more = visible.length > limit;
-      const shown = more ? visible.slice(0, limit - 1) : visible;
       return {
-        shown: shown.map((m, i) => this.menuEntry(m, state, 0, i, state.section)),
-        more: more,
-        extra: more
-          ? visible.slice(shown.length).map((m) => this.menuEntry(m, state, 1, 0, state.section))
-          : []
+        shown: state.list.map((m, i) => this.menuEntry(m, state, 0, i, state.section)),
+        more: false,
+        extra: []
       };
     }
 
@@ -218,22 +212,10 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       const state = { menus: menus, activeId: entry.activeId,
         section: entry.sectionValue, openIds: entry.openIds };
       const m = entry.menu;
-      const subs = (m.children || []).filter((cid) => menus[cid]);
-      const nodes = [];
-      for (const cid of subs) {
-        const child = menus[cid];
-        if (!child) continue;
-        const childSubs = (child.children || []).filter((gid) => menus[gid]);
-        if (childSubs.length && entry.depth > 0) {
-          nodes.push({ group: true, label: child.name,
-            depth: String(Math.min(entry.depth + 1, MenuNav.MAX_MENU_INDENT)),
-            xmlid: child.xmlid ? String(child.xmlid) : null });
-        }
-        const childSection = entry.sectionValue != null ? entry.sectionValue
-          : (m.app_id || (m.appID !== undefined && m.appID !== false ? m.appID : m.id));
-        nodes.push({ entry: this.menuEntry(child, state, entry.depth + 1, 0, childSection) });
-      }
-      return nodes;
+      const subs = (m.children || []).map((cid) => menus[cid]).filter(Boolean);
+      const childSection = entry.sectionValue != null ? entry.sectionValue
+        : (m.app_id || (m.appID !== undefined && m.appID !== false ? m.appID : m.id));
+      return subs.map((child) => ({ entry: this.menuEntry(child, state, entry.depth + 1, 0, childSection) }));
     }
 
     cancelClose() {

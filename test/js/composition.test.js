@@ -411,15 +411,10 @@ test("Odoo CE Home Menu toggles and restores app state, exposes hotkeys, active 
       {}), onOpenMenu: () => {}
   }, {});
   nav.mount(h.byId("content"));
-  const more = h.byId("content").querySelector('button[data-action="toggle-more"]');
-  assert.ok(more, "More Menu folds sections beyond the Odoo CE limit");
-  more.click();
-  assert.equal(h.byId("content").querySelector(".o_menu_sections_more.open") !== null, true);
-  nav.render();
-  assert.equal(h.byId("content").querySelector(".o_menu_sections_more.open") !== null, true,
-    "More Menu state survives chrome re-renders");
-  assert.equal(h.byId("content")
-    .querySelector('button[data-action="toggle-more"]').getAttribute("aria-expanded"), "true");
+  const entries = h.byId("content").querySelectorAll(".o_menu_section_entries > .o_menu_section_item > .o_nav_entry");
+  assert.equal(entries.length, 12, "all second-level menu sections must be flattened in the navbar");
+  assert.equal(h.byId("content").querySelector('button[data-action="toggle-more"]'), null,
+    "second-level menu sections must not be hidden behind More Menu");
 });
 
 test("ViewBuilder isolates per-view records and shares one async gate with onchange", async () => {
@@ -2589,4 +2584,39 @@ test("MENUS:APP-CHANGED background refresh updates the Home applications list", 
   h.app.bus.emit("MENUS:APP-CHANGED", { reason: "background" });
   assert.ok(h.app.state.apps.some((a) => String(a.menuId) === "77" || String(a.id) === "77"),
     "Home applications must reflect refreshed web_menus root children");
+});
+
+test("MenuNav nests third-level entries under second-level and fourth-level under third-level", () => {
+  const h = createHarness({ deferApp: true });
+  const runtime = h.sandbox.jodooRuntime;
+  const menus = {
+    root: { children: ["100"] },
+    100: { id: "100", name: "App", children: ["101", "102"] },
+    101: { id: "101", name: "Second A", parent_id: 100, appID: "100", children: ["201"] },
+    102: { id: "102", name: "Second B", parent_id: 100, appID: "100",
+      action_model: "ir.actions.act_window", action_id: 10, children: [] },
+    201: { id: "201", name: "Third A", parent_id: 101, appID: "100", children: ["301"] },
+    301: { id: "301", name: "Fourth A", parent_id: 201, appID: "100",
+      action_model: "ir.actions.act_window", action_id: 11, children: [] }
+  };
+  const nav = new runtime.MenuNav({
+    store: new runtime.Store({ menus: menus, activeApp: { id: "100", menuId: "100" } }, {}),
+    onOpenMenu: () => {}
+  }, {});
+  nav.mount(h.byId("content"));
+  const top = h.byId("content").querySelectorAll(".o_menu_section_entries > .o_menu_section_item > .o_nav_entry");
+  assert.equal(top.length, 2, "second-level sections must be flat");
+  assert.equal(top[0].textContent.trim(), "Second A");
+  assert.equal(top[0].dataset.action, "toggle-menu");
+  const third = h.byId("content").querySelector('[data-menu="201"]');
+  assert.ok(third, "third-level entry must render inside the second-level dropdown");
+  assert.equal(third.dataset.action, "toggle-menu");
+  assert.equal(third.closest(".o_menu_section_dropdown").parentNode, top[0].parentNode,
+    "third-level entry must render inside the second-level dropdown");
+  const fourth = h.byId("content").querySelector('[data-menu="301"]');
+  assert.ok(fourth, "fourth-level entry must render under the third-level entry");
+  assert.equal(fourth.dataset.action, "open-menu");
+  assert.equal(fourth.closest(".o_menu_section_dropdown").parentNode, third.parentNode,
+    "fourth-level dropdown must be nested inside the third-level item, not flattened as a group header");
+  assert.equal(third.parentNode.querySelector('[data-menu="301"]'), fourth);
 });

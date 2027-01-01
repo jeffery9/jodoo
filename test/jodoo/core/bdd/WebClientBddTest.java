@@ -2377,8 +2377,9 @@ public class WebClientBddTest {
                 && app.contains("o_navbar_breadcrumb_item"),
                 "app must maintain Odoo CE brand metadata and navbar breadcrumbs");
         for (String token : List.of(".o_menu_systray{", "body.o_is_superuser .o_menu_systray{",
-                "rgba(0,0,0,.08)", "body.o_home_menu .o_main_navbar #crumb",
-                "body.o_home_menu .o_menu_systray{", ".o_navbar_breadcrumb_item"))
+                "rgba(0,0,0,.08)",                 "body.o_home_menu .o_main_navbar #crumb",
+                "body.o_home_menu .o_menu_systray{", ".o_navbar_breadcrumb_item",
+                "#nav.o_menu_sections_list{max-width:100%;overflow:visible;white-space:normal}"))
             isTrue(css.contains(token), "missing Odoo CE navbar style: " + token);
         String ssr = Files.readString(Path.of("src/jodoo/core/web/SsrRenderer.java"));
         isTrue(ssr.contains("Odoo CE home has no app sections in the navbar"),
