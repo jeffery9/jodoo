@@ -4023,6 +4023,7 @@ public class WebClientBddTest {
                 ".o_statusbar_pill.active::before",
                 ".o_statusbar_pill.active.o_state_done{background:var(--odoo-green)",
                 ".o_statusbar_pill.active.o_state_cancelled{background:var(--odoo-red)",
+                ".o_statusbar_buttons{margin-right:auto",
                 ".o_form_statusbar .object-button{",
                 ".o_user_menu_menu .status{display:flex",
                 ".o_user_menu_menu .status::before",
@@ -4036,6 +4037,10 @@ public class WebClientBddTest {
         String templates = AddonPackage.text("web", "static/src/xml/web_views.xml");
         isTrue(templates.contains("<t t-name=\"web.FormStatusbar\">"),
                 "form statusbar must render from its QWeb partial");
+        int buttons = templates.indexOf("<div class=\"o_statusbar_buttons\"></div>");
+        int status = templates.indexOf("<div class=\"o_statusbar_status\">");
+        isTrue(buttons > 0 && status > buttons,
+                "form header buttons must sit on the left of the status bar");
     }
 
     private static String url(String raw) {

@@ -1985,6 +1985,9 @@ test("FormView renders statusbar, buttons, groups, attachments and chatter from 
       stateClass: " o_state_done", active: true }]
   });
   assert.match(statusbar, /class="o_form_statusbar"/);
+  assert.ok(statusbar.indexOf('class="o_statusbar_buttons"')
+    < statusbar.indexOf('class="o_statusbar_status"'),
+    "form header buttons must precede the status bar");
   assert.match(statusbar, /data-action="statusbar"/);
   assert.match(statusbar, /class="o_statusbar_pill active o_state_done"/);
   assert.match(statusbar, /data-field="state" data-value="done"/);

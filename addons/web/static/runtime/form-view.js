@@ -615,11 +615,8 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
           control || { name: field, value: value });
         const bar = this.el.querySelector(".o_form_statusbar");
         if (bar) {
-          runtime.dom.replace(bar, [
-            runtime.dom.create("div", { class: "o_statusbar_status" },
-              this.statusbarPillElements()),
-            runtime.dom.create("div", { class: "o_statusbar_buttons" })
-          ]);
+          const status = bar.querySelector(".o_statusbar_status");
+          if (status) runtime.dom.replace(status, this.statusbarPillElements());
           this.refreshModifiers();
         }
         return;
