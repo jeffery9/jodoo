@@ -1,6 +1,7 @@
 package jodoo.addons.hr;
 
 import jodoo.addons.hr.models.HrDefs;
+import jodoo.addons.hr.models.HrModels;
 import jodoo.addons.hr.models.HrOrgService;
 import jodoo.core.bdd.BddSupport;
 import jodoo.core.expr.Values;
@@ -76,7 +77,7 @@ public class HrOrgUnitBddTest {
     @Test("Given the hr addon package is registered; when ModuleManager installs it and then uninstalls it; then org unit, employee and assignment models and their methods are live while installed and the package declares three access rows and owned rows are removed on uninstall")
     public void addonInstallsAndWithdrawsModels() throws Exception {
         isTrue(AddonPackage.discover().contains("hr"));
-        eq(AddonPackage.codeModels("hr").size(), 3);
+        eq(AddonPackage.code("hr").get(0).modelClasses(), HrModels.classes());
         eq(AddonPackage.accessCsv("hr").size(), 3);
 
         RegistryManager manager = RegistryPresets.withResModels(List.of());
@@ -304,9 +305,9 @@ public class HrOrgUnitBddTest {
     @Test("Given the hr addon adopts the auto-installed built-in resource addon; when an employee adopts a working calendar and a resource-specific leave; then working intervals, worked hours and schedule end are delegated to ResourceCalendarService without duplicating rules; And an employee without a calendar fails closed")
     public void employeeAdoptsResourceCalendar() throws Exception {
         isTrue(AddonPackage.manifest("resource").autoInstall);
-        isTrue("resource.calendar".equals(AddonPackage.codeModels("hr").stream()
-                .filter(d -> HrDefs.EMPLOYEE.equals(d.name()))
-                .findFirst().orElseThrow().fields().stream()
+        isTrue("resource.calendar".equals(HrDefs.defs().stream()
+                .filter(d -> HrDefs.EMPLOYEE.equals(d.name))
+                .findFirst().orElseThrow().fields.stream()
                 .filter(f -> "calendar_id".equals(f.name))
                 .findFirst().orElseThrow().comodel));
         Map<String, Object> calVals = new LinkedHashMap<>();
