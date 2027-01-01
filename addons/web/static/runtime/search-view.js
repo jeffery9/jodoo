@@ -25,6 +25,13 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       return found ? found.string : name;
     }
 
+    /** Attributes alone do not reset a user-edited input value; sync on render. */
+    afterRender() {
+      const input = this.el && this.el.querySelector && this.el.querySelector("#search-input");
+      if (input && input.value !== (this.search.text || ""))
+        input.value = this.search.text || "";
+    }
+
     /** Active search facets, filters and group-by chips rendered by the template. */
     facets() {
       return this.search.facetContribution();

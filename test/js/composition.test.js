@@ -2600,6 +2600,29 @@ test("applyHash opens the exact deep-linked child menu action", async () => {
   assert.equal(h.app.state.activeMenuId, "45");
 });
 
+test("encodeHash preserves the active child menu id for reload", async () => {
+  const menus = {
+    root: { children: ["41"] },
+    41: { id: "41", name: "Projects App", appID: "41", children: ["42", "45"] },
+    42: { id: "42", name: "Board", parent_id: 41, appID: "41",
+      action_model: "ir.actions.act_window", action_id: 37, children: [] },
+    45: { id: "45", name: "Tasks", parent_id: 41, appID: "41",
+      action_model: "ir.actions.act_window", action_id: 40, children: [] }
+  };
+  const apps = [{ id: "41", menuId: "41", name: "Projects App" }];
+  const backend = mockBackend({
+    "/web/bootstrap": { menus: menus, apps: apps, assets: [], generation: 3 },
+    "/web/action/load": () => ({ type: "ir.actions.act_window", name: "Tasks",
+      res_model: "project.task", view_mode: "list,form,search" })
+  });
+  const h = createHarness({ handlers: backend, location: { hash: "menu_id=45" } });
+  await h.settle();
+  const params = new URLSearchParams(h.sandbox.location.hash.replace(/^#/, ""));
+  assert.equal(params.get("menu_id"), "45",
+    "a child menu deep link must not be rewritten to the application root menu id");
+  assert.equal(h.app.state.activeMenuId, "45");
+});
+
 test("hash deep links reset the breadcrumb stack and restore the app context", async () => {
   const menus = {
     root: { children: ["41", "7"] },
@@ -2644,6 +2667,42 @@ test("hash deep links reset the breadcrumb stack and restore the app context", a
   assert.equal(h.app.state.activeApp && h.app.state.activeApp.name, "Settings",
     "a model hash carrying menu_id must restore the active application on reload");
   assert.equal(h.app.state.breadcrumbs.length, 1);
+});
+
+test("breadcrumbs do not duplicate the same action and clear across app hash switches", async () => {
+  const menus = {
+    root: { children: ["41", "7"] },
+    41: { id: "41", name: "Projects", appID: "41", children: ["42", "45"] },
+    42: { id: "42", name: "Board", parent_id: 41, appID: "41",
+      action_model: "ir.actions.act_window", action_id: 37, children: [] },
+    45: { id: "45", name: "Tasks", parent_id: 41, appID: "41",
+      action_model: "ir.actions.act_window", action_id: 40, children: [] },
+    7: { id: "7", name: "Settings", appID: "7", children: ["8"] },
+    8: { id: "8", name: "General Settings", parent_id: 7, appID: "7",
+      action_model: "ir.actions.act_window", action_id: 11, children: [] }
+  };
+  const apps = [
+    { id: "41", menuId: "41", name: "Projects" },
+    { id: "7", menuId: "7", name: "Settings" }
+  ];
+  const backend = mockBackend({
+    "/web/bootstrap": { menus: menus, apps: apps, assets: [], generation: 3 },
+    "/web/action/load": (entry) => ({ type: "ir.actions.act_window",
+      name: entry.params && entry.params.action_id ? "General Settings" : "Tasks",
+      res_model: "project.task", view_mode: "list,form,search" })
+  });
+  const h = createHarness({ handlers: backend, location: { hash: "menu_id=8" } });
+  await h.settle();
+  const nav = () => h.byId("nav").querySelector('[data-menu="8"]');
+  nav().click();
+  await h.settle();
+  assert.equal(JSON.stringify(h.app.state.breadcrumbs.map((b) => b.title)), '["General Settings"]',
+    "reopening the active menu must not push a duplicate breadcrumb");
+  h.sandbox.location.hash = "action=project.action_project_task&model=project.task&menu_id=45";
+  h.sandbox.document.dispatch("hashchange");
+  await h.settle();
+  assert.equal(JSON.stringify(h.app.state.breadcrumbs.map((b) => b.title)), '["Tasks"]',
+    "switching to another application through a hash must drop stale breadcrumbs");
 });
 
 test("MENUS:APP-CHANGED background refresh updates the Home applications list", async () => {

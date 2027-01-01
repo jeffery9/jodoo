@@ -104,7 +104,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       if (!this.props.model) return [];
       const flags = this.props.activeActions || {};
       const allowed = (key) => flags[key] !== false;
-      if (this.mode === "edit") {
+      if (this.mode === "edit" || this.props.formEditable) {
         return [
           { action: "cp-save", label: "Save" },
           { action: "cp-discard", label: "Discard" }

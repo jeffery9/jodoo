@@ -306,12 +306,14 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     },
     onFormNavigate: (index) => actionContainer && actionContainer.navigateForm(index),
     onSave: () => {
-      const form = formBuilder.current();
+      const form = actionContainer && actionContainer.inlineForm
+        ? formBuilder.current() : viewBuilder.current();
       if (form && typeof form.save === "function") form.save();
       else notify("No active form to save", "warn");
     },
     onDiscard: () => {
-      const form = formBuilder.current();
+      const form = actionContainer && actionContainer.inlineForm
+        ? formBuilder.current() : viewBuilder.current();
       if (form && typeof form.close === "function") form.close();
       else uiConfig.onFormClose();
     },
@@ -474,7 +476,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     if (session.generation && Number(gen) !== Number(session.generation)) {
       session.generation = Number(gen);
       shellStore.set("generation", session.generation);
-      $("status").textContent = "UID " + session.uid + " / generation " + session.generation;
+      $("status").textContent = "Active";
       notify("Registry generation " + session.generation + " is now active", "info");
     }
   }
@@ -539,7 +541,9 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       forceEdit: state.forceEdit,
       openForm: (model, id) => ui.openForm(model, id),
       onFormClose: () => uiConfig.onFormClose(),
-      openAction: loadAction, renderActiveView: () => ui.renderActiveView(), notifications
+      openAction: loadAction,
+      renderActiveView: () => actionContainer.inlineForm
+        ? actionContainer.refreshInlineForm() : ui.renderActiveView(), notifications
     };
   }
 
@@ -633,8 +637,14 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       title: title, render: renderer, icon: icon || "",
       actionState: captureActionState()
     };
-    state.breadcrumbs.push(entry);
-    state.activeBreadcrumb = state.breadcrumbs.length - 1;
+    const last = state.breadcrumbs[state.breadcrumbs.length - 1];
+    if (last && last.actionState && last.actionState.action === entry.actionState.action
+        && last.title === title) {
+      state.activeBreadcrumb = state.breadcrumbs.length - 1;
+    } else {
+      state.breadcrumbs.push(entry);
+      state.activeBreadcrumb = state.breadcrumbs.length - 1;
+    }
     ui.setAppDrawer(false);
     chrome.refresh();
     if (controlPanel) controlPanel.render();
@@ -656,8 +666,9 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     const p = new URLSearchParams();
     if (state.action) p.set("action", state.action);
     if (state.model) p.set("model", state.model);
-    if (appRootId(state.activeApp) != null)
-      p.set("menu_id", String(appRootId(state.activeApp)));
+    const menuId = state.activeMenuId != null && state.activeMenuId !== ""
+      ? state.activeMenuId : appRootId(state.activeApp);
+    if (menuId != null) p.set("menu_id", String(menuId));
     if (state.viewType) p.set("view", state.viewType);
     const s = search.serialize();
     if (search.extraDomain && search.extraDomain.length)
@@ -1066,6 +1077,11 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     if (h.menu_id) {
       const entry = menuTree.findMenuItemById(h.menu_id);
       if (entry && entry.app) {
+        if (state.activeApp
+            && String(appRootId(state.activeApp)) !== String(appRootId(entry.app))) {
+          state.breadcrumbs = [];
+          state.activeBreadcrumb = null;
+        }
         state.activeApp = entry.app;
         state.activeMenuId = String(h.menu_id);
       }
@@ -1114,7 +1130,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     state.apps = payload.apps || [];
     shellStore.set("generation", Number(payload.generation) || 0);
     session.generation = state.generation;
-    $("status").textContent = "UID " + session.uid + " / generation " + state.generation;
+    $("status").textContent = "Active";
     if (payload.model) {
       ui.setAppDrawer(false);
       $("apps").hidden = true;
@@ -1216,7 +1232,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
           setMenus(rawMenus);
           shellStore.set("generation", bootData.generation || sess.generation || 0);
           session.generation = state.generation;
-          $("status").textContent = "UID " + session.uid + " / generation " + state.generation;
+          $("status").textContent = "Active";
           if (typeof session.pingVersion === "function") session.pingVersion().catch(() => {});
           return loadAssets(bootData.assets, bootData).then(() => {
             ui.setAppDrawer(true);

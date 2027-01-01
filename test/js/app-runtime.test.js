@@ -8,7 +8,7 @@ test("app boots from the real index.html shell and renders applications", async 
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();
   assert.equal(h.app.state.generation, 3);
-  assert.equal(h.byId("status").textContent, "UID 1 / generation 3");
+  assert.equal(h.byId("status").textContent, "Active");
   assert.match(h.html("apps"), /Todo/);
   assert.equal(h.byId("nav").querySelector("[data-menu]"), null,
     "Odoo CE home shows no root application sections in the navbar");
@@ -1094,4 +1094,102 @@ test("§10.4.5 persisted view state is cleared when the session language changes
   assert.equal(h.sandbox.sessionStorage.getItem("current_state"), null);
   assert.equal(h.sandbox.sessionStorage.getItem("current_action"), null);
   assert.equal(h.sandbox.sessionStorage.getItem("current_lang"), "en_US");
+});
+
+test("inline form object buttons reload the record after a successful call", async () => {
+  const overrides = mockBackend({
+    "/web/dataset/load_views": () => ({
+      views: {
+        list: { arch: '<list><field name="name"/><field name="state"/></list>',
+          ir: { tag: "list", attrs: {}, children: [
+            { tag: "field", attrs: { name: "name" } }, { tag: "field", attrs: { name: "state" } }
+          ] } },
+        form: { arch: '<form><header><button name="action_done" string="Done" type="object"/></header>'
+          + '<group><field name="name"/><field name="state"/></group></form>',
+          ir: { tag: "form", attrs: {}, children: [
+            { tag: "header", attrs: {}, children: [
+              { tag: "button", attrs: { name: "action_done", string: "Done", type: "object" } }
+            ] },
+            { tag: "group", attrs: {}, children: [
+              { tag: "field", attrs: { name: "name" } }, { tag: "field", attrs: { name: "state" } }
+            ] }
+          ] } },
+        search: { arch: "<search/>", ir: { tag: "search", attrs: {}, children: [] } }
+      },
+      fields: {
+        name: { type: "char", string: "Name", required: true },
+        state: { type: "selection", string: "Status", selection: [["todo", "Todo"], ["done", "Done"]] }
+      },
+      generation: 3
+    }),
+    "/web/dataset/call_button/todo.task/action_done": () => false
+  });
+  const formReads = [];
+  const original = overrides["/web/dataset/search_read"];
+  overrides["/web/dataset/search_read"] = (entry) => {
+    const raw = entry.params && entry.params.domain
+      ? entry.params.domain : (entry.body && entry.body.domain ? entry.body.domain : []);
+    const domain = typeof raw === "string" ? JSON.parse(raw) : raw;
+    if (JSON.stringify(domain).includes('"id","=",1'))
+      formReads.push(entry);
+    const result = typeof original === "function" ? original(entry) : original;
+    return formReads.length > 1
+      ? Object.assign({}, result, { records: [{ id: 1, name: "Task A", state: "done" }] })
+      : result;
+  };
+  const h = createHarness({ handlers: overrides });
+  await h.settle();
+  h.openApp();
+  await h.settle();
+  h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
+  await h.settle();
+  assert.equal(formReads.length, 1);
+  assert.equal(h.app.actionContainer.inlineForm, true);
+  h.byId("content").querySelector('[data-object-button="action_done"]').click();
+  await h.settle();
+  assert.equal(formReads.length, 2,
+    "a successful inline form object button must reload the opened record");
+  assert.match(h.html("content"), /value="done"/,
+    "the reloaded form must display the updated record state");
+});
+
+test("direct form actions show Save/Discard and save through the live form", async () => {
+  const backend = mockBackend({
+    "/web/action/load": () => ({ type: "ir.actions.act_window", name: "General Settings",
+      res_model: "res.config.settings", view_mode: "form" })
+  });
+  const h = createHarness({ handlers: backend,
+    location: { hash: "action=base.action_res_config_settings&model=res.config.settings&view=form" } });
+  await h.settle();
+  assert.match(h.html("content"), /o_form_editable/,
+    "a direct form-only action renders an editable form");
+  assert.ok(h.byId("search-bar").querySelector('[data-action="cp-save"]'),
+    "an editable direct form must offer Save in the control panel");
+  assert.ok(h.byId("search-bar").querySelector('[data-action="cp-discard"]'),
+    "an editable direct form must offer Discard in the control panel");
+  assert.equal(h.byId("search-bar").querySelector('[data-action="cp-create"]'), null,
+    "Create must not appear while the sheet is directly editable");
+  h.byId("search-bar").querySelector('[data-action="cp-save"]').click();
+  await h.settle();
+  assert.equal(h.html("notifications").includes("No active form to save"), false,
+    "Save must reach the active form view, not report that no form exists");
+  assert.equal(h.calls.some((c) => c.route.startsWith("/web/dataset/call_kw/")), true,
+    "Save on a direct form must persist through the dataset");
+});
+
+test("search Clear resets the visible input value along with the domain", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  h.openApp();
+  await h.settle();
+  const input = h.byId("search-bar").querySelector("#search-input");
+  input.value = "zzz-no-match";
+  input.dispatch("input", { bubbles: true });
+  await h.finishTimers();
+  assert.equal(h.app.search.text, "zzz-no-match");
+  h.byId("search-bar").querySelector("#clear-search").click();
+  await h.settle();
+  assert.equal(h.app.search.text, "");
+  assert.equal(h.byId("search-bar").querySelector("#search-input").value, "",
+    "Clear must empty the visible search input, not only the underlying search model");
 });

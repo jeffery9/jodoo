@@ -294,6 +294,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       if (this.controlPanel) this.controlPanel.update({
         mode: readonly ? "read" : "edit",
         form: true,
+        formEditable: false,
         formIndex: this.formIndex,
         title: (store && store.get("actionName")) || ctx.model || ""
       });
@@ -330,6 +331,14 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       });
     }
 
+    /** Reloads the open inline form after an object button mutates the record. */
+    refreshInlineForm() {
+      if (!this.inlineForm || this.formResId == null) return null;
+      const store = this.props.store;
+      const model = store && store.get("model");
+      return this.openForm(model, this.formResId, this.formIndex);
+    }
+
     /** Switches an open inline form from Odoo readonly mode into edit mode. */
     editForm() {
       if (!this.inlineForm) return null;
@@ -357,6 +366,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       if (this.controlPanel) this.controlPanel.update({
         mode: "read",
         form: false,
+        formEditable: false,
         title: (store && (store.get("actionName") || store.get("model"))) || ""
       });
       return rerender === false ? null : this.renderActiveView();
@@ -368,7 +378,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       if (!store || !store.get("model")) return null;
       if (this.inlineForm) {
         if (this.controlPanel) this.controlPanel.update({
-          total: store.get("total"), form: true, formIndex: this.formIndex
+          total: store.get("total"), form: true, formEditable: false, formIndex: this.formIndex
         });
         if (renderSearch !== false && props.searchView) props.searchView.render();
         this.refreshCog();
@@ -398,6 +408,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       }
       if (this.controlPanel) this.controlPanel.update({
         total: store.get("total"), form: viewType === "form",
+        formEditable: viewType === "form" && !this.inlineForm,
         activeActions: sdk.ArchCompiler.activeActions((store.get("ir") || {})[viewType])
       });
       if (renderSearch !== false && props.searchView) props.searchView.render();
