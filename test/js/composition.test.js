@@ -121,6 +121,33 @@ test("ShellChrome child components render and drive core shell regions from the 
   assert.equal(h.sandbox.document.querySelector("#tabs"), null, "multi-tab strip must be removed");
 });
 
+test("ViewSwitcher stays mounted inside the control panel across renders and view switches", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  const switcher = h.app.chrome.regions.viewSwitcher;
+  assert.equal(h.byId("view-switcher").querySelectorAll("[data-view]").length, 0,
+    "Home has no view modes to switch before an action is open");
+  assert.equal(h.byId("search-bar").querySelectorAll("#view-switcher").length, 1,
+    "control panel must have a single view switcher host");
+  h.app.controlPanel.render();
+  h.app.chrome.refresh();
+  assert.equal(h.byId("view-switcher").querySelectorAll("[data-view]").length, 0,
+    "re-rendering the control panel must not duplicate the view switcher");
+  assert.equal(h.byId("search-bar").querySelectorAll("#view-switcher").length, 1,
+    "re-rendering the control panel must keep a single view switcher host");
+  assert.equal(switcher.el, h.byId("view-switcher"),
+    "view switcher component must stay bound to the live control panel host");
+  h.openApp();
+  await h.settle();
+  assert.equal(h.byId("view-switcher").querySelectorAll("[data-view]").length, 2,
+    "opening an action renders the switchable view modes");
+  assert.equal(switcher.el, h.byId("view-switcher"),
+    "switching applications must preserve the view switcher binding");
+  h.byId("view-switcher").querySelector('[data-view="list"]').click();
+  assert.equal(h.app.state.viewType, "list");
+  assert.equal(h.byId("view-switcher").querySelector('[data-view="list"]').classList.contains("active"), true);
+});
+
 test("Chrome region components render from QWeb templates with escaped store data", () => {
   const h = createHarness({ deferApp: true });
   const runtime = h.sandbox.jodooRuntime;

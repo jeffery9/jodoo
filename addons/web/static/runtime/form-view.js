@@ -336,7 +336,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       const mods = sdk.Modifier.evaluate(spec.modifiers, this.record, this.modifierEnv(this.record));
       const readonly = Boolean(this.readonly || mods.readonly || spec.readonly || meta.readonly
         || (meta.compute && !meta.inverse));
-      const required = Boolean(mods.required || spec.required);
+      const required = Boolean(mods.required || spec.required || (meta && meta.required)) && !readonly;
       const invisible = Boolean(mods.invisible || spec.invisible);
       const label = spec.string || this.fieldLabel(spec.name);
       const options = { placeholder: spec.placeholder, action: "field-change",
@@ -414,7 +414,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
           if (el) {
             el.disabled = !!(this.readonly || mods.readonly || spec.readonly || meta.readonly
               || (meta.compute && !meta.inverse));
-            el.required = !!(mods.required || spec.required) && !el.disabled;
+            el.required = !!(mods.required || spec.required || meta.required) && !el.disabled;
           }
         }
         const bar = this.el.querySelector(this.props.dialog ? ".actions" : ".o_statusbar_buttons");
@@ -672,6 +672,8 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         const spec = this.layout.fields.find((f) => f.name === target.name);
         const meta = spec ? this.fieldMeta(spec) : (this.fields[target.name] || {});
         this.record.set(target.name, runtime.widgets.read(target, meta));
+        if (target.getAttribute("aria-invalid") === "true")
+          this.clearFieldError(target.name);
         return;
       }
       if (action === "x2many-add" || action === "x2many-remove") {
@@ -745,8 +747,36 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       }
     }
 
+    /** Required-field validation marks the offending control and focuses it. */
+    clearFieldError(name) {
+      if (!this.el) return;
+      const wrap = findByAttr(this.el, "data-field-wrap", name);
+      const targets = wrap ? [wrap].concat(Array.from(wrap.querySelectorAll("[name]"))) : [];
+      for (const el of targets) {
+        el.classList.remove("o_field_invalid");
+        el.removeAttribute("aria-invalid");
+      }
+    }
+    clearFieldErrors() {
+      if (!this.el) return;
+      this.el.querySelectorAll("[data-field-wrap].o_field_invalid").forEach((wrap) =>
+        this.clearFieldError(wrap.getAttribute("data-field-wrap")));
+    }
+    markFieldError(name) {
+      const wrap = findByAttr(this.el, "data-field-wrap", name);
+      if (!wrap) return null;
+      wrap.classList.add("o_field_invalid");
+      const control = wrap.querySelector("[name]");
+      if (control) {
+        control.classList.add("o_field_invalid");
+        control.setAttribute("aria-invalid", "true");
+      }
+      return control;
+    }
+
     save() {
       if (!this.record) return;
+      this.clearFieldErrors();
       this.el.querySelectorAll("[data-field-wrap] [name]").forEach((el) => {
         const spec = this.layout.fields.find((f) => f.name === el.name);
         const meta = spec ? this.fieldMeta(spec) : (this.fields[el.name] || {});
@@ -758,8 +788,12 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         if (!wrap || wrap.classList.contains("is-hidden")) continue;
         const el = wrap.querySelector("[name]");
         const v = this.record.get(spec.name);
-        if (el && el.required && !el.disabled && (v === null || v === undefined || v === "" || v === false))
-          return this.notify((spec.string || this.fieldLabel(spec.name)) + " is required", "warn");
+        if (el && el.required && !el.disabled && (v === null || v === undefined || v === "" || v === false)) {
+          const message = (spec.string || this.fieldLabel(spec.name)) + " is required";
+          const control = this.markFieldError(spec.name);
+          if (control && typeof control.focus === "function") control.focus();
+          return this.notify(message, "warn");
+        }
       }
       this.record.save(this.service("session").context()).then(() => {
         this.syncControls();

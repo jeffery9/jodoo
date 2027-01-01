@@ -12,9 +12,14 @@ test("Shell loads layered SDK, runtime and app in dependency order with strict C
   assert.ok(html.includes("Content-Security-Policy"));
   assert.ok(html.includes('href="/web/app.css"') && html.includes('data-theme="light"'));
   for (const id of ["notifications", "notification-open", "notification-count",
-    "view-switcher", "content", "modal", "command-palette", "drawer",
+    "content", "modal", "command-palette", "drawer",
     "theme-toggle", "command-open"])
     assert.ok(html.includes('id="' + id + '"'), "missing shell region: " + id);
+  assert.ok(!html.includes('id="view-switcher"'),
+    "the view switcher must have a single host inside the control panel template");
+  const templates = readAsset("addons/web/static/src/xml/web_views.xml");
+  assert.ok(templates.includes('id="view-switcher"') && templates.includes('data-slot="viewSwitcher"'),
+    "control panel template must provide the single view switcher host");
   assert.ok(!html.includes('id="tabs"'), "shell must not render a multi-tab strip");
   for (const surface of ["chrome.navbar", "chrome.app_switcher", "chrome.control_panel",
     "chrome.workspace", "chrome.dialogs", "chrome.status_bar",

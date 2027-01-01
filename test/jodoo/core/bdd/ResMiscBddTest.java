@@ -75,6 +75,37 @@ public class ResMiscBddTest {
         eq(e.read(ResDefs.RES_USERS_APIKEYS, key, "name"), "cli");
     }
 
+    @Test("Given a res-enabled server; when I inspect core field metadata; then every core field has a human-readable label")
+    public void resFieldLabels() {
+        for (jodoo.core.meta.ModelDef def : ResDefs.defs()) {
+            for (jodoo.core.meta.FieldDef f : def.fields) {
+                isTrue(f.label != null && !f.label.equals(f.name) && !f.label.contains("_"),
+                        "technical label for " + def.name + "." + f.name + ": " + f.label);
+            }
+        }
+        jodoo.core.meta.ModelDef partner = ResDefs.defs().stream()
+                .filter(d -> ResDefs.RES_PARTNER.equals(d.name)).findFirst().orElse(null);
+        notNull("res.partner definition", partner);
+        eq(partner.fields.stream().filter(f -> "name".equals(f.name)).findFirst().orElseThrow().label, "Name");
+        eq(partner.fields.stream().filter(f -> "complete_name".equals(f.name)).findFirst().orElseThrow().label,
+                "Complete Name");
+        eq(partner.fields.stream().filter(f -> "parent_name".equals(f.name)).findFirst().orElseThrow().label,
+                "Parent Name");
+        eq(partner.fields.stream().filter(f -> "company_id".equals(f.name)).findFirst().orElseThrow().label,
+                "Company");
+        eq(partner.fields.stream().filter(f -> "ref".equals(f.name)).findFirst().orElseThrow().label,
+                "Reference");
+        eq(partner.fields.stream().filter(f -> "lang".equals(f.name)).findFirst().orElseThrow().label,
+                "Language");
+        eq(partner.fields.stream().filter(f -> "tz".equals(f.name)).findFirst().orElseThrow().label,
+                "Time Zone");
+        jodoo.core.meta.ModelDef settings = ResDefs.defs().stream()
+                .filter(d -> ResDefs.RES_CONFIG_SETTINGS.equals(d.name)).findFirst().orElse(null);
+        notNull("res.config.settings definition", settings);
+        eq(settings.fields.stream().filter(f -> "currency_id".equals(f.name)).findFirst().orElseThrow().label,
+                "Currency");
+    }
+
     @Test("Given a res-enabled server; when I post get_res_models to /admin; then the inventory lists core res models")
     public void rpcResModelsInventory() throws Exception {
         Fixtures.Runtime r = res();

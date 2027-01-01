@@ -17,6 +17,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       this.cog = props.cog || new runtime.Cog(props, env);
       this.add(this.cog, "cog");
       if (props.searchView) this.add(props.searchView, "search");
+      if (props.viewSwitcher) this.add(props.viewSwitcher, "viewSwitcher");
       // Select -> Act: reactive selection state drives Edit and cog templates.
       this.on("selection-change", (payload) => {
         this._panelState.selectedIds = payload && Array.isArray(payload.ids)
@@ -62,8 +63,9 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     }
 
     selectedIds() {
-      if (this._panelState && this._panelState.selection > 0)
-        return (this._panelState.selectedIds || []).map(Number);
+      if (this._panelState && this._panelState.selection > 0
+          && (this._panelState.selectedIds || []).length)
+        return this._panelState.selectedIds.map(Number);
       return typeof this.props.getSelectedIds === "function"
         ? (this.props.getSelectedIds() || []).map(Number) : [];
     }

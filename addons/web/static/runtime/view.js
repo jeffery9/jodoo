@@ -635,8 +635,15 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     }
 
     mount(container) {
-      if (!this.withSearch) this.willStart();
-      this.withSearch.mount(container);
+      if (!this.withSearch) {
+        const started = this.willStart();
+        if (!this.withSearch && started && typeof started.then === "function")
+          return started.then(() => {
+            if (this.withSearch) this.withSearch.mount(container);
+            return this;
+          });
+      }
+      if (this.withSearch) this.withSearch.mount(container);
       return this;
     }
     unmount() {
@@ -730,13 +737,19 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         globalState: viewState ? viewState.globalState : null
       });
       const view = new View(viewProps, this.env);
-      view.willStart();
-      const instance = view.controller;
-      instance.renderToken = token;
-      view.mount(container);
-      this.currentView = instance;
-      this.currentOWSView = view;
-      return instance;
+      const started = view.willStart();
+      const finish = () => {
+        if (token !== this.token) return null;
+        const instance = view.controller;
+        if (!instance) return null;
+        instance.renderToken = token;
+        view.mount(container);
+        this.currentView = instance;
+        this.currentOWSView = view;
+        return instance;
+      };
+      if (view.controller) return finish();
+      return Promise.resolve(started).then(finish);
     }
     destroy() {
       if (this.currentOWSView) this.currentOWSView.unmount();

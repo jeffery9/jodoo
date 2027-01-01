@@ -452,6 +452,8 @@ test("Application boot gate, view fallback and notification center actions respo
   assert.equal(h.byId("notification-count").textContent, "0");
   h.byId("drawer").querySelector('[data-action="clear-notifications"]').click();
   assert.match(h.html("drawer"), /No notifications/);
+  assert.equal(h.byId("drawer").querySelector('[data-action="mark-read"]'), null,
+    "empty notification center shows only the empty state, not bulk actions");
 });
 
 test("Missing core shell surfaces block application takeover with a handoff notice", () => {

@@ -656,6 +656,15 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
     showApps() {
       const cfg = this.cfg;
+      const leave = typeof cfg.confirmLeaveDirty === "function" ? cfg.confirmLeaveDirty() : true;
+      if (leave && typeof leave.then === "function")
+        return leave.then((allowed) => { if (allowed) this._showAppsNow(); return allowed; });
+      if (leave === false) return false;
+      return this._showAppsNow();
+    }
+
+    _showAppsNow() {
+      const cfg = this.cfg;
       this.setFormMode("read");
       this.$("apps").hidden = false;
       this.setAppDrawer(true);
@@ -823,13 +832,14 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
     showNotifications() {
       const entries = this.notifications.entries();
-      const body = [runtime.dom.create("div", { class: "o_notification_actions" }, [
-        runtime.dom.create("button",
-          { type: "button", "data-action": "mark-read", text: "Mark all as read" }),
-        runtime.dom.create("button",
-          { type: "button", "data-action": "clear-notifications", text: "Clear all" })
-      ])];
+      const body = [];
       if (entries.length) {
+        body.push(runtime.dom.create("div", { class: "o_notification_actions" }, [
+          runtime.dom.create("button",
+            { type: "button", "data-action": "mark-read", text: "Mark all as read" }),
+          runtime.dom.create("button",
+            { type: "button", "data-action": "clear-notifications", text: "Clear all" })
+        ]));
         for (const n of entries.slice().reverse()) {
           const toast = runtime.dom.create("div",
             { class: "toast " + String(n.level == null ? "" : n.level),

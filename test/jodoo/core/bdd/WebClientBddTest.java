@@ -677,7 +677,9 @@ public class WebClientBddTest {
         isTrue(!html.contains("id=\"tabs\"") && !html.contains("o_action_tabs"),
                 "multi-tab strip must be removed in favour of breadcrumbs");
         isTrue(html.contains("id=\"notifications\""));
-        isTrue(html.contains("id=\"view-switcher\""));
+        isTrue(!html.contains("id=\"view-switcher\""),
+                "the control panel template owns the single view switcher host");
+        isTrue(AddonPackage.text("web", "static/src/xml/web_views.xml").contains("id=\"view-switcher\""));
         isTrue(html.contains("href=\"/web/app.css\""));
         isTrue(html.contains("data-theme=\"light\""));
     }
@@ -1382,8 +1384,11 @@ public class WebClientBddTest {
         for (String token : List.of("o_main_navbar", "o_app_switcher", "o_app_switcher_dots",
                 "o_web_client", "o_menu_sections",
                 "o_menu_sections_list", "o_action_manager", "o_app_drawer", "o_control_panel",
-                "o_view_switcher", "o_content", "o_dialog"))
+                "o_content", "o_dialog"))
             isTrue(shell.contains(token), "missing Odoo shell class: " + token);
+        isTrue(AddonPackage.text("web", "static/src/xml/web_views.xml")
+                .contains("id=\"view-switcher\" class=\"view-switcher o_view_switcher\""),
+                "control panel template must provide the Odoo view switcher host");
         isTrue(shell.indexOf("o_main_navbar") < shell.indexOf("id=\"nav\""),
                 "application menus must be placed inside the navbar");
         isTrue(!shell.contains("id=\"sidebar\"") && !shell.contains("id=\"tabs\"")
@@ -1571,7 +1576,8 @@ public class WebClientBddTest {
                 "o_view_switcher_button", "o_view_switcher_label"))
             isTrue(chrome.contains(token), "missing Odoo chrome alignment: " + token);
         String app = WebBackend.js();
-        for (String token : List.of("appRootId", "appendChild(viewSwitcherHost)",
+        for (String token : List.of("appRootId",
+                "viewSwitcher: chrome.regions.viewSwitcher",
                 "loadAction({ xmlid: h.action"))
             isTrue(app.contains(token), "missing Odoo navbar or view switcher wiring: " + token);
         String list = get("/web/runtime/list-view.js", null).body();
@@ -2381,6 +2387,8 @@ public class WebClientBddTest {
                 "body.o_home_menu .o_menu_systray{", ".o_menu_systray{",
                 "#nav.o_menu_sections_list{max-width:100%;overflow:visible;white-space:normal}"))
             isTrue(css.contains(token), "missing Odoo CE navbar style: " + token);
+        isTrue(!css.contains("border-image:repeating-linear-gradient"),
+                "superuser indicator must not use debug-style diagonal stripes");
         String ssr = Files.readString(Path.of("src/jodoo/core/web/SsrRenderer.java"));
         isTrue(ssr.contains("Odoo CE home has no app sections in the navbar"),
                 "SSR home navbar must keep sections empty like Odoo CE");
@@ -3435,6 +3443,12 @@ public class WebClientBddTest {
                 "cleaned call_button descriptors must carry defaults");
         isTrue(action.get("views") instanceof List<?> && ((List<?>) action.get("views")).isEmpty(),
                 "cleaned call_button descriptors without a row must default views to an empty list");
+        WebApp.Response withContext = post("/web/dataset/call_button/wc.doc/open_doc",
+                Json.stringify(Map.of("args", List.of(List.of(1)),
+                        "kwargs", Map.of("context", Map.of("default_type", "opportunity")), "uid", 1)));
+        eq("status " + withContext.body(), withContext.status(), 200);
+        eq("Odoo stat button context is env metadata, not a method keyword argument",
+                json(withContext).get("type"), IrDefs.IR_ACTIONS_ACT_WINDOW);
         eq(post("/web/dataset/call_button/wc.doc/no_action",
                 Json.stringify(Map.of("args", List.of(List.of(1)), "uid", 1))).body(), "false");
         eq(post("/web/dataset/call_button/no.such.model/open_doc",

@@ -1048,10 +1048,11 @@ public final class WebClientProtocol {
                 throw new IllegalArgumentException("unknown model: " + model);
             List<?> args = req.get("args") instanceof List<?> l ? l : List.of();
             Map<String, Object> kwargs = req.get("kwargs") instanceof Map<?, ?> m
-                    ? Json.object(Json.stringify(m)) : Map.of();
+                    ? new LinkedHashMap<>(Json.object(Json.stringify(m))) : new LinkedHashMap<>();
             int uid = uidOf(req.get("uid"));
+            // Odoo RPC context is environment metadata, never a method keyword argument.
             Object rawContext = kwargs.containsKey("context")
-                    ? kwargs.get("context") : req.get("context");
+                    ? kwargs.remove("context") : req.get("context");
             Env env = env(uid, rawContext);
             Object moduleResult = moduleRpc(env, model, method, args);
             Object result = moduleResult != null ? moduleResult
@@ -1085,10 +1086,10 @@ public final class WebClientProtocol {
                 throw new IllegalArgumentException("unknown model: " + model);
             List<?> args = req.get("args") instanceof List<?> l ? l : List.of();
             Map<String, Object> kwargs = req.get("kwargs") instanceof Map<?, ?> m
-                    ? Json.object(Json.stringify(m)) : Map.of();
+                    ? new LinkedHashMap<>(Json.object(Json.stringify(m))) : new LinkedHashMap<>();
             int uid = uidOf(req.get("uid"));
             Object rawContext = kwargs.containsKey("context")
-                    ? kwargs.get("context") : req.get("context");
+                    ? kwargs.remove("context") : req.get("context");
             Env env = env(uid, rawContext);
             if (metaAdmin != null && MetaModelDefs.isDeclarationModel(model)) {
                 String mode = switch (method) {

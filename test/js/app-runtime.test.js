@@ -205,6 +205,87 @@ test("form fields are two-way bound between DOM controls and the record proxy", 
   await h.settle();
 });
 
+test("unsaved edits prompt consistently on action, Home and breadcrumb navigation", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  h.openApp();
+  await h.settle();
+  h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
+  await h.settle();
+  h.byId("search-bar").querySelector('[data-action="cp-edit"]').click();
+  const name = h.byId("content").querySelector('[name="name"]');
+  name.value = "Unsaved draft";
+  name.fireInput();
+  assert.equal(h.app.formBuilder.current().record.isDirty, true);
+
+  h.app.actions.doAction({ type: "ir.actions.act_window", res_model: "todo.task", name: "Tasks" });
+  await h.settle();
+  assert.equal(h.byId("modal").hidden, false, "dirty guard must show a confirmation dialog");
+  assert.match(h.html("modal"), /Unsaved changes/);
+  assert.ok(h.byId("modal").querySelector('[data-leave="save"]'));
+  assert.ok(h.byId("modal").querySelector('[data-leave="discard"]'));
+  h.byId("modal").querySelector('[data-leave="cancel"]').click();
+  await h.settle();
+  assert.equal(h.byId("modal").hidden, true);
+  assert.equal(h.app.formBuilder.current().record.isDirty, true, "Stay keeps the unsaved record");
+  assert.match(h.html("content"), /o_form_view o_form_editable/);
+
+  const crumb = h.byId("search-bar").querySelector('[data-action="cp-breadcrumb"]');
+  assert.ok(crumb, "inline form exposes a clickable breadcrumb");
+  crumb.click();
+  await h.settle();
+  assert.equal(h.byId("modal").hidden, false, "breadcrumb navigation must use the same dirty guard");
+  assert.match(h.html("content"), /o_form_view o_form_editable/);
+  h.byId("modal").querySelector('[data-leave="cancel"]').click();
+  await h.settle();
+
+  h.byId("apps-toggle").click();
+  await h.settle();
+  assert.equal(h.byId("modal").hidden, false, "Home navigation must use the same dirty guard");
+  assert.equal(h.byId("apps").hidden, true,
+    "Home must not open while the confirmation is pending");
+  h.byId("modal").querySelector('[data-leave="discard"]').click();
+  await h.settle();
+  assert.equal(h.byId("apps").hidden, false, "Discard lets Home navigation proceed");
+  assert.equal(h.app.state.breadcrumbs.length, 0);
+});
+
+test("leaving an inline form through the breadcrumb restores the active list instead of blank content", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  h.openApp();
+  await h.settle();
+  h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
+  await h.settle();
+  h.byId("search-bar").querySelector('[data-action="cp-edit"]').click();
+  const name = h.byId("content").querySelector('[name="name"]');
+  name.value = "Unsaved draft";
+  name.fireInput();
+  h.byId("search-bar").querySelector('[data-action="cp-breadcrumb"]').click();
+  await h.settle();
+  assert.equal(h.byId("modal").hidden, false, "leaving a dirty form asks for confirmation");
+  h.byId("modal").querySelector('[data-leave="discard"]').click();
+  await h.settle();
+  assert.equal(h.app.actionContainer.inlineForm, false);
+  assert.match(h.html("content"), /o_list_view/, "content must be restored after closing the inline form");
+  assert.match(h.html("content"), /o_data_row/);
+  assert.equal(h.byId("content").classList.contains("o_form_sheet_container"), false);
+  assert.equal(h.app.viewStore.get("total"), 2);
+});
+
+test("rapid view switching leaves the active view rendered without stale async overwrites", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  h.openApp();
+  await h.settle();
+  h.byId("view-switcher").querySelector('[data-view="form"]').click();
+  h.byId("view-switcher").querySelector('[data-view="list"]').click();
+  await h.settle();
+  assert.equal(h.app.state.viewType, "list");
+  assert.match(h.html("content"), /o_list_view/);
+  assert.equal(h.html("content").includes("skeleton"), false);
+});
+
 test("form modifiers invalidate automatically from record changes without manual refresh", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();
@@ -332,6 +413,54 @@ test("app applies field defaults when opening a new record form", async () => {
   h.byId("search-bar").querySelector('[data-action="cp-create"]').click();
   await h.settle();
   assert.equal(h.byId("content").querySelector('[name="state"]').value, "done");
+});
+
+test("required field validation marks the invalid control and clears on input", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  h.openApp();
+  await h.settle();
+  const createsBefore = h.calls.filter((c) => c.body && c.body.method === "create").length;
+  h.byId("search-bar").querySelector('[data-action="cp-create"]').click();
+  await h.settle();
+  h.byId("search-bar").querySelector('[data-action="cp-save"]').click();
+  await h.settle();
+  const wrap = h.byId("content").querySelector('[data-field-wrap="name"]');
+  assert.ok(wrap && wrap.classList.contains("o_field_invalid"),
+    "missing required field must be marked at the field level");
+  const input = wrap.querySelector('[name="name"]');
+  assert.equal(input.getAttribute("aria-invalid"), "true");
+  assert.equal(h.calls.filter((c) => c.body && c.body.method === "create").length, createsBefore,
+    "invalid required field must not be sent to the backend");
+  assert.match(h.html("notifications"), /is required/);
+  input.value = "Valid task";
+  input.fireInput();
+  await h.settle();
+  assert.equal(input.getAttribute("aria-invalid"), null, "field error clears when the value is entered");
+  assert.equal(wrap.classList.contains("o_field_invalid"), false);
+  h.byId("search-bar").querySelector('[data-action="cp-save"]').click();
+  await h.settle();
+  assert.equal(h.calls.filter((c) => c.body && c.body.method === "create").length, createsBefore + 1);
+});
+
+test("deep link to a menu without an action informs the user and highlights the section", async () => {
+  const backend = mockBackend({
+    "/web/bootstrap": {
+      generation: 3,
+      menus: {
+        root: { children: [77] },
+        77: { id: 77, name: "Technical", children: [1] },
+        1: { id: 1, name: "Settings", children: [] }
+      },
+      apps: [{ id: "77", name: "Technical", menuId: 77 }]
+    }
+  });
+  const h = createHarness({ handlers: backend, location: { hash: "menu_id=77" } });
+  await h.settle();
+  assert.equal(h.app.state.activeMenuId, "77");
+  assert.equal(h.app.state.breadcrumbs.length, 0, "no action must be opened for a section menu");
+  assert.match(h.html("notifications"), /has no direct action/);
+  assert.equal(h.calls.some((c) => c.route === "/web/action/load"), false);
 });
 
 test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets and view sheets", async () => {
@@ -492,7 +621,7 @@ test("app routes actions through the action container, control panel and cog men
   assert.match(h.html("search-bar"), /o_control_panel_breadcrumb/);
   assert.match(h.html("search-bar"), /o_control_panel_pager/);
   assert.match(h.html("search-bar"), /o_cog_button/);
-  assert.equal(controlPanel.children.length, 2, "control panel composes cog and search");
+  assert.equal(controlPanel.children.length, 3, "control panel composes cog, search and view switcher");
 
   const calls = [];
   runtime.cogRegistry.add("custom:smoke", { label: "Smoke", sequence: 80,

@@ -166,17 +166,19 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     sdk, runtime, bus, env, notifications, notification, dialog, theme, palette, drawer,
     session, search, names, orm, client, actions, gate, services, errorDispatcher,
     viewState, state, shellStore, viewStore,
+    confirmLeaveDirty: null,
     menuTree: () => menuTree,
     menuService: () => menuService,
     viewContext: () => viewContext(),
     onHashChange: () => applyHash(),
     onFormClose: () => {
       if (actionContainer && actionContainer.inlineForm) {
-        actionContainer.closeForm(false);
+        actionContainer.closeForm();
         return;
       }
       $("modal").hidden = true;
       if (controlPanel) controlPanel.update({ mode: "read", form: false, formIndex: null });
+      ui.renderActiveView();
     }
   };
   /** Root application menu id for an app descriptor. */
@@ -251,7 +253,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     onSwitchView: (mode) => actionContainer.switchView(mode)
   }, env);
   chrome.mount({
-    apps: $("apps"), nav: $("nav"), viewSwitcher: $("view-switcher")
+    apps: $("apps"), nav: $("nav")
   });
   uiConfig.chrome = chrome;
 
@@ -278,7 +280,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   /** Odoo control panel: breadcrumb, pager, cog action menu and search view slots. */
   const controlPanel = new runtime.ControlPanel({
     store: shellStore, search, env: env, state, client, dataset,
-    searchView: searchView,
+    searchView: searchView, viewSwitcher: chrome.regions.viewSwitcher,
     getSelectedIds: () => actionContainer
       ? (actionContainer.inlineForm
         ? (actionContainer.formResId ? [actionContainer.formResId] : []) : actionContainer.selectedIds())
@@ -294,7 +296,10 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     },
     onBreadcrumb: (index) => {
       if (actionContainer && actionContainer.inlineForm) {
-        uiConfig.onFormClose();
+        const leave = confirmLeaveDirty();
+        if (leave && typeof leave.then === "function")
+          leave.then((allowed) => { if (allowed) uiConfig.onFormClose(); });
+        else if (leave !== false) uiConfig.onFormClose();
         return;
       }
       activateBreadcrumb(index);
@@ -355,10 +360,6 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     onRefresh: () => ui.renderActiveView(),
     renderActiveView: () => ui.renderActiveView()
   }, env);
-  controlPanel.mount($("search-bar"));
-  // Odoo places the view switcher at the right end of the control panel row.
-  const viewSwitcherHost = $("view-switcher");
-  if (viewSwitcherHost) $("search-bar").appendChild(viewSwitcherHost);
   const cog = controlPanel.cog;
   uiConfig.controlPanel = controlPanel;
 
@@ -754,9 +755,59 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     return openAction(title, mountContent, payload.icon);
   }
 
+  /** Unified dirty-leave prompt shared by action manager, breadcrumbs and Home. */
+  function confirmLeaveDirty() {
+    const root = activeFormRoot();
+    const dirty = Boolean(root && (root.isDirty || (root.record && root.record.isDirty)));
+    if (!dirty) return true;
+    const modal = $("modal");
+    if (!modal) return false;
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (allowed) => {
+        if (settled) return;
+        settled = true;
+        modal.hidden = true;
+        runtime.dom.clear(modal);
+        resolve(allowed);
+      };
+      const header = runtime.dom.create("div", { class: "o_dialog_header" }, [
+        runtime.dom.create("h3", { text: "Unsaved changes" }),
+        runtime.dom.create("button", { type: "button", class: "o_dialog_close",
+          "aria-label": "Close", text: "\u00D7" })
+      ]);
+      const body = runtime.dom.create("div", { class: "o_dialog_body" }, [
+        runtime.dom.create("p", { class: "o_leave_confirm_message",
+          text: "This record has been modified. Your changes will be discarded if you leave." })
+      ]);
+      const footer = runtime.dom.create("div", { class: "actions o_leave_confirm_actions" }, [
+        runtime.dom.create("button", { type: "button", "data-leave": "cancel", text: "Stay" }),
+        runtime.dom.create("button", { type: "button", "data-leave": "discard", text: "Discard changes" }),
+        runtime.dom.create("button", { type: "button", class: "primary",
+          "data-leave": "save", text: "Save and leave" })
+      ]);
+      runtime.dom.replace(modal, [runtime.dom.create("div",
+        { class: "panel o_leave_confirm" }, [header, body, footer])]);
+      modal.querySelector('[data-leave="cancel"]').addEventListener("click", () => finish(false));
+      modal.querySelector('[data-leave="discard"]').addEventListener("click", () => finish(true));
+      modal.querySelector('[data-leave="save"]').addEventListener("click", () => {
+        const saved = typeof root.save === "function" ? root.save({ reload: false }) : false;
+        Promise.resolve(saved).then((result) => finish(result !== false), () => finish(false));
+      });
+      modal.querySelector(".o_dialog_close").addEventListener("click", () => finish(false));
+      modal.hidden = false;
+    });
+  }
+  uiConfig.confirmLeaveDirty = confirmLeaveDirty;
   actions.setUncommittedChangesCheck((action, options) => {
-    const root = formBuilder.current() || viewBuilder.current();
-    return viewState.beforeLeave(action, Object.assign({ root: root }, options || {}));
+    if (options && options.forceLeave) return true;
+    return viewState.beforeLeave(action,
+      Object.assign({ root: activeFormRoot() }, options || {}))
+      .then((allowed) => allowed === false ? confirmLeaveDirty() : allowed);
+  });
+  bus.on("action:blocked", (payload) => {
+    if (payload && payload.reason === "uncommitted_changes" && $("modal").hidden)
+      notify("Unsaved changes prevented leaving the record", "warn");
   });
   function activeFormRoot() {
     return formBuilder.current() || viewBuilder.current() || null;
@@ -990,6 +1041,26 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         ui.selectApp(entry.app, entry.item);
         return true;
       }
+      if (entry) {
+        state.activeApp = entry.app;
+        state.activeMenuId = String(h.menu_id);
+        state.breadcrumbs = [];
+        state.activeBreadcrumb = null;
+        ui.setAppDrawer(false);
+        if (actionContainer) actionContainer.setAction(null, entry.item.name || "Home");
+        chrome.refresh();
+        notify("Menu \"" + (entry.item.name || h.menu_id)
+          + "\" has no direct action; select a submenu", "info");
+        return true;
+      }
+      const rawMenu = state.menus && state.menus[String(h.menu_id)];
+      if (rawMenu) {
+        state.activeMenuId = String(h.menu_id);
+        notify("Menu \"" + (rawMenu.name || h.menu_id)
+          + "\" has no direct action; select a submenu", "info");
+        return true;
+      }
+      notify("Unknown menu id: " + h.menu_id, "warn");
     }
     if (!h.model) return false;
     if (h.menu_id) {
