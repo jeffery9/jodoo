@@ -131,6 +131,34 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
           "data-value": pill.code }, String(pill.label)));
     }
 
+    /** §10.4.3 form button_box stat buttons and nested statinfo fields. */
+    buttonBoxButtons() {
+      if (this.props.dialog || !this.record) return [];
+      const ir = this.props && this.props.irByType ? this.props.irByType.form : this.ir;
+      const box = sdk.ArchCompiler.buttonBox(ir);
+      if (!box) return [];
+      const id = this.record.id;
+      return box.buttons.map((b) => {
+        const meta = b.stat ? (this.fields[b.stat.name] || {}) : {};
+        const value = b.stat ? this.record.get(b.stat.name) : null;
+        return {
+          cls: "o_stat_button " + b.cls,
+          disabled: Boolean(b.disabled),
+          icon: b.icon,
+          action: b.type === "url" ? "url-button" : "object-button",
+          objectButton: b.type === "object" ? b.name : "",
+          buttonType: b.type,
+          buttonAction: b.action,
+          url: b.url,
+          context: b.context,
+          ids: id == null ? "[]" : "[" + Number(id) + "]",
+          string: b.string || (b.stat ? (b.stat.string || meta.string || "") : ""),
+          statValue: b.stat ? runtime.widgets.format(value, meta) : "",
+          statLabel: b.stat ? (b.stat.string || meta.string || b.stat.name) : b.string
+        };
+      });
+    }
+
     formTitle() {
       const singular = String(this.model).split(".").pop().replace(/_/g, " ");
       return (this.id && (this.record.get("name") || this.record.get("display_name")))

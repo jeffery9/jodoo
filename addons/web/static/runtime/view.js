@@ -126,9 +126,10 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       } else {
         button.setAttribute("data-action", "object-button");
         button.setAttribute("data-object-button", btn.name == null ? "" : String(btn.name));
-        if (btn.type) button.setAttribute("data-button-type", String(btn.type));
-        if (btn.action) button.setAttribute("data-button-action", String(btn.action));
-      }
+      if (btn.type) button.setAttribute("data-button-type", String(btn.type));
+      if (btn.action) button.setAttribute("data-button-action", String(btn.action));
+      if (btn.context) button.setAttribute("data-button-context", String(btn.context));
+    }
       if (ids !== null) button.setAttribute("data-ids", ids);
       const icon = runtime.iconElement ? runtime.iconElement(btn.icon) : null;
       if (icon) button.appendChild(icon);
@@ -161,11 +162,27 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         else this.notify("Action button " + name + " has no action", "warn");
         return Promise.resolve();
       }
+      const baseContext = this.search ? this.search.context : {};
+      const evalEnv = Object.assign({}, baseContext, {
+        active_id: ids.length === 1 ? ids[0] : false,
+        active_ids: ids,
+        active_model: this.model,
+        record: this.record ? this.record.data : {}
+      });
+      let context = Object.assign({}, baseContext);
+      const rawContext = el.dataset && el.dataset.buttonContext;
+      if (rawContext) {
+        try {
+          const extra = sdk.Expression.evaluate(sdk.Expression.parse(rawContext), evalEnv);
+          if (extra && typeof extra === "object") context = Object.assign(context, extra);
+        } catch (e) {
+          this.notify("Invalid button context: " + rawContext, "warn");
+          return Promise.resolve(null);
+        }
+      }
       const buttonCall = typeof this.dataset.callButton === "function"
-        ? this.dataset.callButton(this.model, name, [ids],
-          { context: this.search ? this.search.context : {} })
-        : this.dataset.callKw(this.model, name, [ids],
-          { context: this.search ? this.search.context : {} });
+        ? this.dataset.callButton(this.model, name, [ids], { context: context })
+        : this.dataset.callKw(this.model, name, [ids], { context: context });
       return buttonCall.then((result) => {
         if (closeModal) closeModal.hidden = true;
         if (result && typeof result === "object" && typeof result.type === "string"

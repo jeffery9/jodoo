@@ -299,6 +299,14 @@ th[data-sort]:hover{color:var(--accent-ink)}
 .o_statusbar_buttons{margin-right:auto;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .o_form_statusbar .object-button{padding:6px 14px;font-weight:600;margin-left:0;box-shadow:var(--shadow)}
 .o_form_statusbar .object-button:disabled{opacity:.55;cursor:default;transform:none;box-shadow:none}
+.o_form_button_box{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.oe_stat_button.o_stat_button{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-alt);color:var(--ink);font-size:12px;font-weight:600;box-shadow:var(--shadow);transition:background .16s,border-color .16s,box-shadow .16s}
+.oe_stat_button.o_stat_button:hover{background:var(--surface);border-color:var(--odoo-purple);box-shadow:0 2px 8px var(--ring)}
+.oe_stat_button.o_stat_button:disabled{opacity:.55;cursor:default;transform:none;box-shadow:none}
+.o_stat_icon{color:var(--odoo-purple);font-size:15px}
+.o_stat_info{display:inline-flex;flex-direction:column;align-items:flex-start;line-height:1.25}
+.o_stat_value{font-size:15px;font-weight:700;color:var(--ink)}
+.o_stat_text{font-size:11px;color:var(--muted)}
 .form-group{margin-bottom:18px}
 .group-label{margin:0 0 12px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);border-bottom:1px solid var(--border);padding-bottom:5px}
 .field{display:flex;flex-direction:column;gap:4px;margin-bottom:12px}

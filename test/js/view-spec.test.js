@@ -507,3 +507,30 @@ test("§10.4 embedded-extended records derive from extendRecord and validate bef
   assert.equal(writes.length, 1);
   assert.equal(writes[0][1], "write");
 });
+
+test("§10.4.3 form button_box stat buttons are separated from header buttons and editable fields", () => {
+  const sdk = loadSdk();
+  const ir = sdk.ArchCompiler.compile(
+    '<form><div name="button_box" class="oe_button_box">'
+      + '<button class="oe_stat_button o_res_partner_tip_opp" type="object" name="action_view_opportunity"'
+      + ' icon="fa-star" groups="sales_team.group_sale_salesman"'
+      + " context=\"{'default_partner_id': active_id, 'default_type':'opportunity'}\">"
+      + '<field string="Opportunities" name="opportunity_count" widget="statinfo"/>'
+      + '</button></div><header><button type="object" name="action_start" string="Start"/></header>'
+      + '<field name="name"/></form>', null);
+  const box = sdk.ArchCompiler.buttonBox(ir);
+  assert.equal(box.className, "oe_button_box");
+  assert.equal(box.buttons.length, 1);
+  const stat = box.buttons[0];
+  assert.equal(stat.name, "action_view_opportunity");
+  assert.equal(stat.icon, "fa-star");
+  assert.equal(stat.stat.name, "opportunity_count");
+  assert.equal(stat.stat.widget, "statinfo");
+  assert.equal(stat.stat.string, "Opportunities");
+  assert.match(stat.context, /default_partner_id/);
+  assert.equal(sdk.ArchCompiler.buttons(ir, "form").length, 1,
+    "stat buttons must not leak into header buttons");
+  assert.equal(sdk.ArchCompiler.buttons(ir, "form")[0].name, "action_start");
+  assert.deepEqual(sdk.ArchCompiler.layout(ir, "form").fields.map((f) => f.name), ["name"],
+    "statinfo field must not become an editable form field");
+});

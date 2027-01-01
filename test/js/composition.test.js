@@ -2049,6 +2049,58 @@ test("Form buttons render only when a record exists", async () => {
   assert.match(runtime.renderTemplate("web.FormButtons", { id: 7 }), /data-action="save"/);
 });
 
+test("§10.4.3 form button_box renders statinfo buttons and evaluates button context on click", async () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sandbox.jodooSDK;
+  const runtime = h.sandbox.jodooRuntime;
+  const calls = [];
+  const ir = sdk.ArchCompiler.compile(
+    '<form><div name="button_box" class="oe_button_box">'
+      + '<button class="oe_stat_button o_res_partner_tip_opp" type="object"'
+      + ' name="action_view_opportunity" icon="fa-star"'
+      + " context=\"{'default_partner_id': active_id, 'default_type':'opportunity'}\">"
+      + '<field string="Opportunities" name="opportunity_count" widget="statinfo"/>'
+      + '</button></div><field name="name"/></form>', null);
+  const form = new runtime.FormView({
+    model: "res.partner", resId: 7, inline: true, dialog: false,
+    fields: {
+      name: { type: "char", string: "Name" },
+      opportunity_count: { type: "integer", string: "Opportunities" }
+    },
+    irByType: { form: ir },
+    dataset: {
+      searchRead: () => Promise.resolve({
+        records: [{ id: 7, name: "Acme", opportunity_count: 12 }], total: 1
+      }),
+      callButton: (model, name, args, kw) => {
+        calls.push({ model, name, args, kw });
+        return Promise.resolve(false);
+      }
+    },
+    client: { callKw: () => Promise.resolve(true) }
+  }, { session: { uid: 1 }, onchange: { run: () => Promise.resolve(null) }, notify: () => {} });
+  const root = h.byId("content");
+  form.mount(root);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const box = root.querySelector(".o_form_button_box");
+  assert.ok(box && box.classList.contains("oe_button_box"));
+  const stat = box.querySelector("button.oe_stat_button");
+  assert.ok(stat, "button_box must render stat buttons");
+  assert.equal(stat.querySelector(".o_stat_value").textContent, "12");
+  assert.equal(stat.querySelector(".o_stat_text").textContent, "Opportunities");
+  assert.ok(stat.querySelector(".fa-star"));
+  assert.equal(stat.getAttribute("data-object-button"), "action_view_opportunity");
+  assert.equal(root.querySelectorAll('[data-field-wrap="opportunity_count"]').length, 0,
+    "statinfo field must not render as an editable form field");
+  stat.click();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].name, "action_view_opportunity");
+  assert.deepEqual(Array.from(calls[0].args[0]), [7]);
+  assert.equal(calls[0].kw.context.default_partner_id, 7);
+  assert.equal(calls[0].kw.context.default_type, "opportunity");
+});
+
 test("Cog uses useState reactive state for effect-driven re-renders", async () => {
   const source = fs.readFileSync(
     path.join(__dirname, "../../addons/web/static/runtime/cog.js"), "utf8");

@@ -74,6 +74,30 @@ public class IrUiViewBddTest {
         isTrue(arch.contains("name") && !arch.contains("email"), arch);
     }
 
+    @Test("Given a form view with button_box and a stat button inside extension; when I combine; then the stat button and statinfo field are injected")
+    public void irUiViewButtonBoxInside() throws Exception {
+        Fixtures.Runtime r = ir();
+        Env e = irEnv(r);
+        int v1 = irView(e, "V1", "res.partner", "form",
+                "<form><div name='button_box' class='oe_button_box'/><field name='name'/></form>");
+        IrAdmin.validateAndCreate(e, IrDefs.IR_UI_VIEW,
+                Map.of("name", "V2", "inherit_id", v1,
+                        "arch", "<div name='button_box' position='inside'>"
+                                + "<button class='oe_stat_button o_res_partner_tip_opp' type='object'"
+                                + " name='action_view_opportunity' icon='fa-star'"
+                                + " groups='sales_team.group_sale_salesman'"
+                                + " context=\"{'default_partner_id': active_id, 'default_type':'opportunity'}\">"
+                                + "<field string='Opportunities' name='opportunity_count' widget='statinfo'/>"
+                                + "</button></div>"));
+        String arch = ViewService.combinedArch(e, v1);
+        isTrue(arch.contains("oe_stat_button") && arch.contains("action_view_opportunity"), arch);
+        isTrue(arch.contains("widget=\"statinfo\"") && arch.contains("Opportunities"), arch);
+        isTrue(arch.contains("groups=\"sales_team.group_sale_salesman\""), arch);
+        isTrue(arch.contains("default_partner_id"), arch);
+        Object ir = ViewService.getView(e, "res.partner", "form", null).get("ir");
+        isTrue(ir != null && String.valueOf(ir).contains("statinfo"), "compiled ir must keep statinfo");
+    }
+
     @Test("Given a base view; when I create malformed arch or a self-inheriting view; then both are rejected")
     public void irUiViewInvalidArchAndCycle() throws Exception {
         Fixtures.Runtime r = ir();

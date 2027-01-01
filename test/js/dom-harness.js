@@ -60,6 +60,7 @@ class Element {
     if (name === "checked") this._checked = true;
   }
   getAttribute(name) { return this.attributes[String(name)] !== undefined ? this.attributes[String(name)] : null; }
+  hasAttribute(name) { return this.attributes[String(name)] !== undefined; }
   removeAttribute(name) {
     delete this.attributes[String(name)];
     if (name === "checked") this._checked = false;

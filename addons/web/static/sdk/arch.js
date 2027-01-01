@@ -77,6 +77,14 @@ const sdk = { Modifier };
     for (const child of node.children || []) walk(child, visit);
   }
 
+  function walkScoped(node, visit, inButtonBox) {
+    if (!node || typeof node !== "object") return;
+    visit(node, !!inButtonBox);
+    const box = inButtonBox || (node.tag === "div"
+      && (node.attrs || {}).name === "button_box");
+    for (const child of node.children || []) walkScoped(child, visit, box);
+  }
+
   /** Compiles Odoo view XML into a flat semantic JSON IR; renderers never parse XML. */
   const ArchCompiler = {
     /** Prefers server-compiled semantic IR; falls back to client XML parsing. */
@@ -168,12 +176,13 @@ const sdk = { Modifier };
     buttons(ir, viewType) {
       const out = [];
       if (!ir || ir.tag !== viewType) return out;
-      walk(ir, (node) => {
-        if (node.tag !== "button") return;
+      walkScoped(ir, (node, inButtonBox) => {
+        if (node.tag !== "button" || (viewType === "form" && inButtonBox)) return;
         const a = node.attrs || {};
         const special = a.special || "";
         const base = { string: a.string || "", cls: a.class || "", icon: a.icon || "",
-          modifiers: node.modifiers, special: special, confirm: a.confirm || "" };
+          context: a.context || "", modifiers: node.modifiers, special: special,
+          confirm: a.confirm || "" };
         const type = a.type || "object";
         if (special === "cancel") {
           out.push(Object.assign({ type: "special", name: "", special: "cancel" }, base));
@@ -198,6 +207,39 @@ const sdk = { Modifier };
         }
       });
       return out;
+    },
+    /** §10.4.3 form button_box: stat buttons with nested statinfo field descriptors. */
+    buttonBox(ir) {
+      if (!ir || ir.tag !== "form") return null;
+      let box = null;
+      walkScoped(ir, (node, inButtonBox) => {
+        if (!box && !inButtonBox && node.tag === "div"
+            && (node.attrs || {}).name === "button_box") box = node;
+      }, false);
+      if (!box) return null;
+      const buttons = [];
+      for (const node of box.children || []) {
+        if (!node || node.tag !== "button") continue;
+        const a = node.attrs || {};
+        let stat = null;
+        for (const child of node.children || []) {
+          if (child && child.tag === "field" && (child.attrs || {}).name) {
+            const c = child.attrs;
+            stat = { name: c.name, string: c.string || "",
+              widget: c.widget || c.component || "" };
+            break;
+          }
+        }
+        const type = a.type || "object";
+        const name = a.name || "";
+        const valid = type === "object" ? /^[a-z][a-z0-9_]*$/.test(name)
+          : (type === "action" || type === "url" ? Boolean(a.action || a.url || name) : false);
+        buttons.push({ string: a.string || "", cls: a.class || "", icon: a.icon || "",
+          context: a.context || "", type: type, name: name,
+          action: type === "action" ? name : "", url: a.url || "",
+          disabled: !valid, stat: stat, modifiers: node.modifiers });
+      }
+      return { className: (box.attrs || {}).class || "", buttons: buttons };
     },
     fields(ir) {
       const out = [];
@@ -259,8 +301,9 @@ const sdk = { Modifier };
           domain: a.domain || "", context: a.context || "", onChange: a.on_change || ""
         };
       }
-      function collect(node, group) {
+      function collect(node, group, inButtonBox) {
         const a = node.attrs || {};
+        if (inButtonBox) return;
         if (node.tag === "field" && a.name) {
           const spec = fieldSpec(node);
           out.fields.push(spec);
@@ -270,12 +313,13 @@ const sdk = { Modifier };
         if (node.tag === "group" && viewType === "form") {
           const next = { label: a.string || "", fields: [] };
           out.groups.push(next);
-          for (const child of node.children || []) collect(child, next);
+          for (const child of node.children || []) collect(child, next, false);
           return;
         }
-        for (const child of node.children || []) collect(child, group);
+        for (const child of node.children || [])
+          collect(child, group, inButtonBox || (node.tag === "div" && a.name === "button_box"));
       }
-      collect(ir, null);
+      collect(ir, null, false);
       if (viewType === "form" && !out.groups.length && out.fields.length)
         out.groups.push({ label: "", fields: out.fields.slice() });
       return out;
