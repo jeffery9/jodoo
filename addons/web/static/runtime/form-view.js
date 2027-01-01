@@ -375,7 +375,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         bar.querySelectorAll("button[data-object-button], button[data-action='url-button']")
           .forEach((b) => b.remove());
         const anchor = bar.firstChild;
-        for (const b of this.visibleButtons("form", this.record)) {
+        for (const b of (this.id ? this.visibleButtons("form", this.record) : [])) {
           const button = this.buttonElement(b, this.record.id);
           if (button) bar.insertBefore(button, anchor);
         }

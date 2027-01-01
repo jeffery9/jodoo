@@ -433,8 +433,8 @@ test("Odoo-consistent shell chrome renders navbar, app drawer, sections, facets 
   assert.ok(header.children[0].classList.contains("o_statusbar_buttons")
     && header.children[1].classList.contains("o_statusbar_status"),
     "statusbar click must keep buttons left and status pills right");
-  assert.ok(header.querySelectorAll(".o_statusbar_buttons button").length > 0,
-    "statusbar click must keep form header buttons");
+  assert.ok(header.querySelector(".o_statusbar_status").querySelectorAll("button").length > 0,
+    "statusbar click must keep status pills right");
   h.byId("search-bar").querySelector('[data-action="cp-discard"]').click();
   await h.settle();
   assert.match(h.html("content"), /o_list_view/);

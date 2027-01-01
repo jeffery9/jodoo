@@ -4041,6 +4041,11 @@ public class WebClientBddTest {
         int status = templates.indexOf("<div class=\"o_statusbar_status\">");
         isTrue(buttons > 0 && status > buttons,
                 "form header buttons must sit on the left of the status bar");
+        isTrue(templates.contains("<t t-name=\"web.FormButtons\"><t t-if=\"id != None\">"),
+                "form action buttons must render only when a record exists");
+        String formViewJs = AddonPackage.text("web", "static/runtime/form-view.js");
+        isTrue(formViewJs.contains("this.id ? this.visibleButtons(\"form\", this.record) : []"),
+                "form header object buttons must render only when a record exists");
     }
 
     private static String url(String raw) {

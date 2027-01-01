@@ -605,7 +605,19 @@ test("FormView declares and renders its web.FormView template", () => {
   });
   assert.match(dialog, /class="panel o_form_view"/);
   assert.match(dialog, /data-action="cancel" aria-label="Close"/);
-  assert.match(dialog, /class="actions o_form_actions"><button type="button" data-action="cancel">Discard<\/button><button type="button" class="primary" data-action="save">Save<\/button>/);
+  assert.match(dialog, /class="actions o_form_actions"><\/div>/,
+    "dialog form actions must be empty without a record");
+  const savedDialog = runtime.renderTemplate("web.FormView", {
+    ready: true,
+    id: 7,
+    props: { dialog: true },
+    readonly: false,
+    formTitle: () => "Acme",
+    statusbarPills: () => [],
+    formGroups: () => [{ label: "", fields: [] }],
+    fieldHtml: () => ""
+  });
+  assert.match(savedDialog, /class="actions o_form_actions"><button type="button" data-action="delete">Delete<\/button><button type="button" data-action="cancel">Discard<\/button><button type="button" class="primary" data-action="save">Save<\/button>/);
   const inline = runtime.renderTemplate("web.FormView", {
     ready: true,
     props: {},

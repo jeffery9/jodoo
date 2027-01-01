@@ -2012,6 +2012,43 @@ test("FormView renders statusbar, buttons, groups, attachments and chatter from 
   assert.match(chatter, /data-action="chatter-post"/);
 });
 
+test("Form buttons render only when a record exists", async () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sandbox.jodooSDK;
+  const runtime = h.sandbox.jodooRuntime;
+  const fields = {
+    name: { type: "char", string: "Name" },
+    state: { type: "selection", string: "State", selection: [["todo", "Todo"], ["done", "Done"]] }
+  };
+  const ir = sdk.ArchCompiler.compile(
+    '<form><header><button name="action_done" string="Done" type="object"/></header>'
+      + '<group><field name="name"/><field name="state" widget="statusbar"/></group></form>', null);
+  const dataset = {
+    searchRead: () => Promise.resolve({ records: [{ id: 7, name: "Task A", state: "todo" }], total: 1 })
+  };
+  const env = { session: { uid: 1 }, onchange: { run: () => Promise.resolve(null) }, notify: () => {} };
+  const makeForm = (resId) => new runtime.FormView({
+    model: "todo.task", resId, inline: true, dialog: false,
+    fields, irByType: { form: ir }, dataset, client: { callKw: () => Promise.resolve(true) }
+  }, env);
+  const root = h.byId("content");
+  const empty = makeForm(null);
+  empty.mount(root);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(root.querySelector(".o_statusbar_buttons").querySelectorAll("button").length, 0,
+    "form header buttons must not render without a record");
+  assert.equal(runtime.renderTemplate("web.FormButtons", { id: null }).includes("data-action="), false,
+    "form action buttons must not render without a record");
+
+  while (root.firstChild) root.removeChild(root.firstChild);
+  const existing = makeForm(7);
+  existing.mount(root);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.ok(root.querySelector(".o_statusbar_buttons").querySelectorAll("button").length > 0,
+    "form header buttons must render when a record exists");
+  assert.match(runtime.renderTemplate("web.FormButtons", { id: 7 }), /data-action="save"/);
+});
+
 test("Cog uses useState reactive state for effect-driven re-renders", async () => {
   const source = fs.readFileSync(
     path.join(__dirname, "../../addons/web/static/runtime/cog.js"), "utf8");
