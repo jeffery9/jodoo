@@ -4014,6 +4014,30 @@ public class WebClientBddTest {
             isTrue(suite.contains(token), "executable suite must lock action semantics: " + token);
     }
 
+    @Test("Given the webclient status bar surfaces; when I inspect the form statusbar and shell status bar styling; then both use theme tokens, segmented pills, active-state indicators and a footer status strip without external assets")
+    public void statusBarVisualContracts() throws Exception {
+        String css = get("/web/app.css", null).body();
+        for (String token : List.of(
+                ".o_statusbar_status{display:inline-flex",
+                ".o_statusbar_pill::before",
+                ".o_statusbar_pill.active::before",
+                ".o_statusbar_pill.active.o_state_done{background:var(--odoo-green)",
+                ".o_statusbar_pill.active.o_state_cancelled{background:var(--odoo-red)",
+                ".o_form_statusbar .object-button{",
+                ".o_user_menu_menu .status{display:flex",
+                ".o_user_menu_menu .status::before",
+                "background:var(--odoo-green);box-shadow:0 0 0 3px var(--ok-bg)"))
+            isTrue(css.contains(token), "status bar styling must include: " + token);
+        isTrue(!css.contains("http://") && !css.contains("https://"),
+                "status bar styling must stay self-contained");
+        String shell = get("/web", null).body();
+        isTrue(shell.contains("id=\"status\"") && shell.contains("data-shell-surface=\"chrome.status_bar\""),
+                "shell must expose the chrome.status_bar surface");
+        String templates = AddonPackage.text("web", "static/src/xml/web_views.xml");
+        isTrue(templates.contains("<t t-name=\"web.FormStatusbar\">"),
+                "form statusbar must render from its QWeb partial");
+    }
+
     private static String url(String raw) {
         try {
             return java.net.URLEncoder.encode(raw, java.nio.charset.StandardCharsets.UTF_8.name());
