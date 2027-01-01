@@ -620,7 +620,7 @@ public class AgentHandoffPageVerificationBddTest {
             int pageId = createPage(f, "Bound page", f.operatorUid(), T0.plusSeconds(20));
             Throwable rebind = throwsOf(IllegalArgumentException.class,
                     () -> f.env().invoke(AiHandoffDefs.PAGE, List.of(pageId), "write",
-                            Map.of("operator_user_id", f.otherUid())));
+                            List.of(pageId), Map.of("operator_user_id", f.otherUid())));
             isTrue(rebind.getMessage().contains("handoff pages are updated"),
                     "page write rejected");
             eq(f.operatorUid(), intOf(f.env().read(AiHandoffDefs.PAGE, List.of(pageId),

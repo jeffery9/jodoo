@@ -4,7 +4,6 @@ import jodoo.addons.ai.models.AiDefs;
 import jodoo.core.meta.AiAgentSpec;
 import jodoo.core.meta.AiProviderConfig;
 import jodoo.core.meta.AiSkillSpec;
-import jodoo.core.meta.Call;
 import jodoo.core.orm.Env;
 
 import java.util.ArrayList;
@@ -17,8 +16,8 @@ import java.util.Map;
  * Validation and CRUD-layer hooks for {@code ai.agent}, {@code ai.agent.skill}
  * and {@code ai.provider}. Records are validated against the same
  * {@link AiSkillSpec} / {@link AiAgentSpec} / {@link AiProviderConfig}
- * contracts used by the generation AI SPI, then delegated to the base ORM
- * layer through {@link Call#superWith}.
+ * contracts used by the generation AI SPI before the JDM model class CRUD
+ * layer delegates to the base ORM through {@code invokeSuper}.
  */
 public final class AiConfigService {
     private static final List<String> SKILL_FIELDS = List.of("name", "description",
@@ -31,60 +30,59 @@ public final class AiConfigService {
 
     private AiConfigService() {}
 
-    public static Object createSkill(Call call, Object... args) throws Exception {
-        Env env = Env.of(call.env);
-        Map<String, Object> vals = call.vals();
+    /** Validates skill values and returns the values to pass to the base create layer. */
+    public static Map<String, Object> createSkill(Env env, Map<String, Object> vals) {
         Map<String, Object> row = new LinkedHashMap<>();
         for (String field : SKILL_FIELDS) row.put(field, vals.get(field));
         validateSkill(env, row, 0);
-        return call.superWith(vals);
+        return vals;
     }
 
-    public static Object writeSkill(Call call, Object... args) throws Exception {
-        Env env = Env.of(call.env);
-        Map<String, Object> vals = call.vals();
-        if (vals.isEmpty()) return call.invokeSuper(args);
-        for (int id : call.ids) validateSkill(env, merged(env, AiDefs.AGENT_SKILL, id, vals, SKILL_FIELDS), id);
-        return call.superWith(vals);
+    /** Validates skill updates and returns the values to pass to the base write layer. */
+    public static Map<String, Object> writeSkill(Env env, List<Integer> ids,
+                                                  Map<String, Object> vals) {
+        if (!vals.isEmpty())
+            for (int id : ids)
+                validateSkill(env, merged(env, AiDefs.AGENT_SKILL, id, vals, SKILL_FIELDS), id);
+        return vals;
     }
 
-    public static Object createAgent(Call call, Object... args) throws Exception {
-        Env env = Env.of(call.env);
-        Map<String, Object> vals = call.vals();
+    /** Validates agent values and returns the values to pass to the base create layer. */
+    public static Map<String, Object> createAgent(Env env, Map<String, Object> vals) {
         Map<String, Object> row = new LinkedHashMap<>();
         for (String field : AGENT_FIELDS) row.put(field, vals.get(field));
         validateAgent(env, row, 0);
-        return call.superWith(vals);
+        return vals;
     }
 
-    public static Object writeAgent(Call call, Object... args) throws Exception {
-        Env env = Env.of(call.env);
-        Map<String, Object> vals = call.vals();
-        if (vals.isEmpty()) return call.invokeSuper(args);
-        for (int id : call.ids)
-            validateAgent(env, merged(env, AiDefs.AGENT, id, vals, AGENT_FIELDS), id);
-        return call.superWith(vals);
+    /** Validates agent updates and returns the values to pass to the base write layer. */
+    public static Map<String, Object> writeAgent(Env env, List<Integer> ids,
+                                                  Map<String, Object> vals) {
+        if (!vals.isEmpty())
+            for (int id : ids)
+                validateAgent(env, merged(env, AiDefs.AGENT, id, vals, AGENT_FIELDS), id);
+        return vals;
     }
 
-    public static Object createProvider(Call call, Object... args) throws Exception {
-        Env env = Env.of(call.env);
-        Map<String, Object> vals = normalizeProvider(call.vals());
-        validateProvider(env, vals, 0);
-        return call.superWith(vals);
+    /** Normalizes and validates provider values for the base create layer. */
+    public static Map<String, Object> createProvider(Env env, Map<String, Object> vals) {
+        Map<String, Object> next = normalizeProvider(vals);
+        validateProvider(env, next, 0);
+        return next;
     }
 
-    public static Object writeProvider(Call call, Object... args) throws Exception {
-        Env env = Env.of(call.env);
-        Map<String, Object> vals = normalizeProvider(call.vals());
-        if (vals.isEmpty()) return call.invokeSuper(args);
-        for (int id : call.ids) {
-            Map<String, Object> row = merged(env, AiDefs.PROVIDER, id, vals, PROVIDER_FIELDS);
-            if (!vals.containsKey("access_token"))
-                row.put("access_token",
-                        env.sudo().read(AiDefs.PROVIDER, id, "access_token"));
-            validateProvider(env, row, id);
-        }
-        return call.superWith(vals);
+    /** Normalizes and validates provider updates for the base write layer. */
+    public static Map<String, Object> writeProvider(Env env, List<Integer> ids,
+                                                     Map<String, Object> vals) {
+        Map<String, Object> next = normalizeProvider(vals);
+        if (!next.isEmpty())
+            for (int id : ids) {
+                Map<String, Object> row = merged(env, AiDefs.PROVIDER, id, next, PROVIDER_FIELDS);
+                if (!next.containsKey("access_token"))
+                    row.put("access_token", env.sudo().read(AiDefs.PROVIDER, id, "access_token"));
+                validateProvider(env, row, id);
+            }
+        return next;
     }
 
     /** Trims or defaults validated provider text fields before validation and persistence. */

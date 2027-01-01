@@ -9,8 +9,8 @@ import jodoo.core.meta.AiSkillSpec;
 import jodoo.core.meta.AiToolSpec;
 import jodoo.core.module.AddonCode;
 import jodoo.core.orm.Query;
+import jodoo.core.orm.Record;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -31,28 +31,13 @@ public final class AiModels implements AddonCode {
     public String addon() { return "ai"; }
 
     @Override
-    public List<ModelSpec> models() {
-        List<ModelSpec> out = new ArrayList<>();
-        for (jodoo.core.meta.ModelDef d : AiDefs.defs())
-            out.add(new ModelSpec(d.name, d.recName, List.copyOf(d.fields), d.abstractModel));
-        return out;
+    public List<Class<? extends Record<?>>> modelClasses() {
+        return classes();
     }
 
-    @Override
-    public List<MethodSpec> methods() {
-        return List.of(
-                new MethodSpec(AiDefs.AGENT, "create",
-                        AiConfigService::createAgent),
-                new MethodSpec(AiDefs.AGENT, "write",
-                        AiConfigService::writeAgent),
-                new MethodSpec(AiDefs.AGENT_SKILL, "create",
-                        AiConfigService::createSkill),
-                new MethodSpec(AiDefs.AGENT_SKILL, "write",
-                        AiConfigService::writeSkill),
-                new MethodSpec(AiDefs.PROVIDER, "create",
-                        AiConfigService::createProvider),
-                new MethodSpec(AiDefs.PROVIDER, "write",
-                        AiConfigService::writeProvider));
+    public static List<Class<? extends Record<?>>> classes() {
+        return List.of(AiAgent.class, AiAgentSkill.class,
+                jodoo.addons.ai.models.AiProvider.class);
     }
 
     @Override

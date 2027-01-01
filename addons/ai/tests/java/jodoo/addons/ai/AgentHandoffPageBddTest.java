@@ -224,7 +224,7 @@ public class AgentHandoffPageBddTest {
                 "RPC create must persist through the versioned service");
         Throwable rpcWrite = throwsOf(IllegalArgumentException.class,
                 () -> f.env().invoke(AiHandoffDefs.PAGE, List.of(pageId), "write",
-                        Map.of("name", "direct")));
+                        List.of(pageId), Map.of("name", "direct")));
         isTrue(String.valueOf(rpcWrite.getMessage()).contains("versioned handoff operations"),
                 rpcWrite.getMessage());
     }
