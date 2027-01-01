@@ -6,6 +6,8 @@ import jodoo.addons.account.models.AccountPaymentService;
 import jodoo.addons.account.models.AccountPostingService;
 import jodoo.addons.account.models.AccountReconcileService;
 import jodoo.addons.account.models.AccountReportService;
+import jodoo.core.http.Controller;
+import jodoo.core.http.route;
 import jodoo.core.module.AddonCode;
 import jodoo.core.module.AddonController;
 
@@ -14,88 +16,122 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** HTTP controller routes for the {@code account} addon. */
-public final class AccountControllers implements AddonCode {
+/** Odoo-style HTTP controller routes for the {@code account} addon. */
+public final class AccountControllers extends Controller implements AddonCode {
     @Override
     public String addon() { return "account"; }
 
     @Override
-    public List<AddonController> controllers() {
-        return List.of(
-                AddonController.code("account", "/account/ping", List.of("GET"),
-                        "none", "json", null, (env, req) ->
-                                Map.of("status", "ok", "addon", "account", "engine", "java")),
-                AddonController.code("account", "/account/report/general_ledger", List.of("GET"),
-                        "user", "json", null, (env, req) ->
-                                AccountReportService.generalLedger(env, options(req))),
-                AddonController.code("account", "/account/report/trial_balance", List.of("GET"),
-                        "user", "json", null, (env, req) ->
-                                AccountReportService.trialBalance(env, options(req))),
-                AddonController.code("account", "/account/report/balance_sheet", List.of("GET"),
-                        "user", "json", null, (env, req) ->
-                                AccountReportService.balanceSheet(env, options(req))),
-                AddonController.code("account", "/account/report/profit_and_loss", List.of("GET"),
-                        "user", "json", null, (env, req) ->
-                                AccountReportService.profitAndLoss(env, options(req))),
-                AddonController.code("account", "/account/report/aged_receivable", List.of("GET"),
-                        "user", "json", null, (env, req) ->
-                                AccountReportService.agedBalances(env, true, options(req))),
-                AddonController.code("account", "/account/report/aged_payable", List.of("GET"),
-                        "user", "json", null, (env, req) ->
-                                AccountReportService.agedBalances(env, false, options(req))),
-                AddonController.code("account", "/account/report/analytic", List.of("GET"),
-                        "user", "json", null, (env, req) ->
-                                AccountReportService.analyticReport(env, options(req))),
-                AddonController.code("account", "/account/report/drill_down/<int:line_id>",
-                        List.of("GET"), "user", "json", null, (env, req) ->
-                                AccountReportService.drillDown(env, pathId(req, "line_id"))),
-                AddonController.code("account", "/account/move/<int:id>/post", List.of("POST"),
-                        "user", "json", null, (env, req) ->
-                                Map.of("move_ids", AccountPostingService.post(env,
-                                        List.of(pathId(req, "id"))))),
-                AddonController.code("account", "/account/move/<int:id>/cancel", List.of("POST"),
-                        "user", "json", null, (env, req) -> {
-                            AccountPostingService.cancel(env, List.of(pathId(req, "id")));
-                            return Map.of("cancelled", true);
-                        }),
-                AddonController.code("account", "/account/move/<int:id>/reverse", List.of("POST"),
-                        "user", "json", null, (env, req) ->
-                                AccountPostingService.reverse(env, List.of(pathId(req, "id")),
-                                        options(req))),
-                AddonController.code("account", "/account/payment/<int:id>/post", List.of("POST"),
-                        "user", "json", null, (env, req) ->
-                                Map.of("payment_ids", AccountPaymentService.post(env,
-                                        List.of(pathId(req, "id"))))),
-                AddonController.code("account", "/account/payment/<int:id>/reconcile",
-                        List.of("POST"), "user", "json", null, (env, req) ->
-                                AccountPaymentService.reconcileInvoices(env, pathId(req, "id"),
-                                        intList(options(req).get("move_ids")), options(req))),
-                AddonController.code("account", "/account/reconcile", List.of("POST"),
-                        "user", "json", null, (env, req) -> {
-                            Map<String, Object> opts = options(req);
-                            return AccountReconcileService.reconcile(env,
-                                    intList(opts.get("debit_move_ids")),
-                                    intList(opts.get("credit_move_ids")), opts);
-                        }),
-                AddonController.code("account", "/account/reconcile/unreconcile",
-                        List.of("POST"), "user", "json", null, (env, req) ->
-                                AccountReconcileService.unreconcile(env,
-                                        intList(options(req).get("partial_ids")))),
-                AddonController.code("account", "/account/bank/line/<int:id>/reconcile",
-                        List.of("POST"), "user", "json", null, (env, req) ->
-                                AccountBankService.reconcileLine(env, pathId(req, "id"),
-                                        options(req))),
-                AddonController.code("account", "/account/analytic/validate", List.of("POST"),
-                        "user", "json", null, (env, req) -> {
-                            Map<String, Object> opts = options(req);
-                            Integer company = jodoo.core.expr.Values.idsOf(
-                                    opts.get("company_id")).stream().findFirst().orElse(null);
-                            AccountAnalyticService.validateDistribution(env,
-                                    company == null ? jodoo.core.res.CompanyService.currentCompany(env)
-                                            : company,
-                                    String.valueOf(opts.get("analytic_distribution")));
-                            return Map.of("valid", true);
-                        }));
+    public List<Class<? extends Controller>> controllerClasses() {
+        return List.of(AccountControllers.class);
+    }
+
+    @route(value = "/account/ping", type = "json", auth = "none", methods = {"GET"})
+    public Object ping() {
+        return Map.of("status", "ok", "addon", "account", "engine", "java");
+    }
+
+    @route(value = "/account/report/general_ledger", type = "json", methods = {"GET"})
+    public Object generalLedger(AddonController.Request req) throws Exception {
+        return AccountReportService.generalLedger(request().env(), options(req));
+    }
+
+    @route(value = "/account/report/trial_balance", type = "json", methods = {"GET"})
+    public Object trialBalance(AddonController.Request req) throws Exception {
+        return AccountReportService.trialBalance(request().env(), options(req));
+    }
+
+    @route(value = "/account/report/balance_sheet", type = "json", methods = {"GET"})
+    public Object balanceSheet(AddonController.Request req) throws Exception {
+        return AccountReportService.balanceSheet(request().env(), options(req));
+    }
+
+    @route(value = "/account/report/profit_and_loss", type = "json", methods = {"GET"})
+    public Object profitAndLoss(AddonController.Request req) throws Exception {
+        return AccountReportService.profitAndLoss(request().env(), options(req));
+    }
+
+    @route(value = "/account/report/aged_receivable", type = "json", methods = {"GET"})
+    public Object agedReceivable(AddonController.Request req) throws Exception {
+        return AccountReportService.agedBalances(request().env(), true, options(req));
+    }
+
+    @route(value = "/account/report/aged_payable", type = "json", methods = {"GET"})
+    public Object agedPayable(AddonController.Request req) throws Exception {
+        return AccountReportService.agedBalances(request().env(), false, options(req));
+    }
+
+    @route(value = "/account/report/analytic", type = "json", methods = {"GET"})
+    public Object analyticReport(AddonController.Request req) throws Exception {
+        return AccountReportService.analyticReport(request().env(), options(req));
+    }
+
+    @route(value = "/account/report/drill_down/<int:line_id>", type = "json", methods = {"GET"})
+    public Object drillDown(AddonController.Request req) throws Exception {
+        return AccountReportService.drillDown(request().env(), pathId(req, "line_id"));
+    }
+
+    @route(value = "/account/move/<int:id>/post", type = "json", methods = {"POST"})
+    public Object postMove(AddonController.Request req) throws Exception {
+        return Map.of("move_ids", AccountPostingService.post(request().env(),
+                List.of(pathId(req, "id"))));
+    }
+
+    @route(value = "/account/move/<int:id>/cancel", type = "json", methods = {"POST"})
+    public Object cancelMove(AddonController.Request req) throws Exception {
+        AccountPostingService.cancel(request().env(), List.of(pathId(req, "id")));
+        return Map.of("cancelled", true);
+    }
+
+    @route(value = "/account/move/<int:id>/reverse", type = "json", methods = {"POST"})
+    public Object reverseMove(AddonController.Request req) throws Exception {
+        return AccountPostingService.reverse(request().env(), List.of(pathId(req, "id")),
+                options(req));
+    }
+
+    @route(value = "/account/payment/<int:id>/post", type = "json", methods = {"POST"})
+    public Object postPayment(AddonController.Request req) throws Exception {
+        return Map.of("payment_ids", AccountPaymentService.post(request().env(),
+                List.of(pathId(req, "id"))));
+    }
+
+    @route(value = "/account/payment/<int:id>/reconcile", type = "json", methods = {"POST"})
+    public Object reconcilePayment(AddonController.Request req) throws Exception {
+        Map<String, Object> opts = options(req);
+        return AccountPaymentService.reconcileInvoices(request().env(), pathId(req, "id"),
+                intList(opts.get("move_ids")), opts);
+    }
+
+    @route(value = "/account/reconcile", type = "json", methods = {"POST"})
+    public Object reconcile(AddonController.Request req) throws Exception {
+        Map<String, Object> opts = options(req);
+        return AccountReconcileService.reconcile(request().env(),
+                intList(opts.get("debit_move_ids")),
+                intList(opts.get("credit_move_ids")), opts);
+    }
+
+    @route(value = "/account/reconcile/unreconcile", type = "json", methods = {"POST"})
+    public Object unreconcile(AddonController.Request req) throws Exception {
+        return AccountReconcileService.unreconcile(request().env(),
+                intList(options(req).get("partial_ids")));
+    }
+
+    @route(value = "/account/bank/line/<int:id>/reconcile", type = "json", methods = {"POST"})
+    public Object reconcileBankLine(AddonController.Request req) throws Exception {
+        return AccountBankService.reconcileLine(request().env(), pathId(req, "id"),
+                options(req));
+    }
+
+    @route(value = "/account/analytic/validate", type = "json", methods = {"POST"})
+    public Object validateAnalytic(AddonController.Request req) throws Exception {
+        Map<String, Object> opts = options(req);
+        Integer company = jodoo.core.expr.Values.idsOf(
+                opts.get("company_id")).stream().findFirst().orElse(null);
+        AccountAnalyticService.validateDistribution(request().env(),
+                company == null ? jodoo.core.res.CompanyService.currentCompany(request().env())
+                        : company,
+                String.valueOf(opts.get("analytic_distribution")));
+        return Map.of("valid", true);
     }
 
     private static Map<String, Object> options(AddonController.Request req) {

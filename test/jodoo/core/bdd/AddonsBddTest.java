@@ -375,7 +375,6 @@ public class AddonsBddTest {
         eq(byPath.get("/project/ping").type, "json");
         eq(byPath.get("/project/board/banner").auth, "none");
         eq(byPath.get("/project/board/banner").type, "http");
-        eq(byPath.get("/project/board/banner").contentType, "text/plain; charset=utf-8");
         eq(byPath.get("/project/board/summary").auth, "public");
         eq(byPath.get("/project/task/<int:id>/priority").match("/project/task/42/priority").get("id"), 42);
         eq(byPath.get("/project/task/<int:id>/assign").auth, "user");
@@ -388,6 +387,7 @@ public class AddonsBddTest {
         AddonRouter.Result banner = router.dispatch("GET", "/project/board/banner", null, null);
         eq(banner.status(), 200);
         eq(banner.body(), "project board ready");
+        eq(banner.contentType(), "text/plain; charset=utf-8");
 
         Env env = new Env(mgr.current(), store);
         int id = env.create("project.task", Map.of("name", "Java endpoint task", "state", "todo"));

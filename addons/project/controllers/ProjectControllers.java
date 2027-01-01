@@ -1,5 +1,8 @@
 package jodoo.addons.project.controllers;
 
+import jodoo.core.http.Controller;
+import jodoo.core.http.Response;
+import jodoo.core.http.route;
 import jodoo.core.module.AddonCode;
 import jodoo.core.module.AddonController;
 import jodoo.core.orm.Env;
@@ -8,77 +11,162 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Java implementation of the {@code project} addon HTTP controller routes,
+ * Odoo-style HTTP controller routes for the {@code project} addon,
  * corresponding to Odoo's {@code controllers/*.py} directory.
  *
- * <p>Every route is backed by a compiled Java handler and dispatches through
- * {@link Env} so the caller's registry generation and three-layer ACL apply.</p>
+ * <p>Every route is a {@code @route} method on a {@link Controller} subclass and
+ * dispatches through {@link Env} so the caller's registry generation and
+ * three-layer ACL apply.</p>
  */
-public final class ProjectControllers implements AddonCode {
+public final class ProjectControllers extends Controller implements AddonCode {
     @Override
     public String addon() { return "project"; }
 
-    /** HTTP controller routes backed by Java handlers, analogous to Odoo @http.route. */
     @Override
-    public List<AddonController> controllers() {
-        return List.of(
-                AddonController.code("project", "/project/ping", List.of("GET"),
-                        "none", "json", null, (env, req) -> Map.of("status", "ok", "addon", "project")),
-                AddonController.code("project", "/project/board/banner", List.of("GET"),
-                        "none", "http", "text/plain; charset=utf-8", (env, req) -> "project board ready"),
-                AddonController.code("project", "/project/board/summary", List.of("GET"),
-                        "public", "json", null, (env, req) -> env.invoke("project.task", List.of(), "board_summary")),
-                AddonController.code("project", "/project/task/<int:id>/start", List.of("POST"),
-                        "user", "json", null, (env, req) -> invokeTask(env, req, "action_start")),
-                AddonController.code("project", "/project/task/<int:id>/reset", List.of("POST"),
-                        "user", "json", null, (env, req) -> invokeTask(env, req, "action_reset")),
-                AddonController.code("project", "/project/task/<int:id>/done", List.of("POST"),
-                        "user", "json", null, (env, req) -> invokeTask(env, req, "action_done")),
-                AddonController.code("project", "/project/task/<int:id>/star", List.of("POST"),
-                        "user", "json", null, (env, req) -> invokeTask(env, req, "action_toggle_star")),
-                AddonController.code("project", "/project/task/<int:id>/priority", List.of("POST"),
-                        "user", "json", null, (env, req) -> invokeTask(env, req,
-                                "action_set_priority", req.body().get("priority"))),
-                AddonController.code("project", "/project/code/info", List.of("GET"),
-                        "none", "json", null, (env, req) -> Map.of("addon", "project", "engine", "java")),
-                AddonController.code("project", "/project/task/<int:id>/postpone", List.of("POST"),
-                        "user", "json", null, this::postponeEndpoint),
-                AddonController.code("project", "/project/task/escalate_overdue", List.of("POST"),
-                        "user", "json", null, this::escalateEndpoint),
-                AddonController.code("project", "/project/task/<int:id>/assign", List.of("POST"),
-                        "user", "json", null, this::assignEndpoint),
-                AddonController.code("project", "/project/task/<int:id>/log_time", List.of("POST"),
-                        "user", "json", null, this::logTimeEndpoint),
-                AddonController.code("project", "/project/project/<int:id>/start", List.of("POST"),
-                        "user", "json", null, (env, req) -> invokeProject(env, req, "action_start")),
-                AddonController.code("project", "/project/project/<int:id>/complete", List.of("POST"),
-                        "user", "json", null, (env, req) -> invokeProject(env, req, "action_complete")),
-                AddonController.code("project", "/project/project/<int:id>/summary", List.of("GET"),
-                        "public", "json", null, (env, req) -> invokeProject(env, req, "project_summary")),
-                AddonController.code("project", "/project/resource/<int:id>/workload", List.of("GET"),
-                        "public", "json", null, this::workloadEndpoint),
-                AddonController.code("project", "/project/service/<int:id>/quote", List.of("GET"),
-                        "public", "json", null, this::quoteEndpoint),
-                AddonController.code("project", "/project/assignment/<int:id>/confirm", List.of("POST"),
-                        "user", "json", null, (env, req) -> invokeAssignment(env, req, "action_confirm")),
-                AddonController.code("project", "/project/assignment/<int:id>/done", List.of("POST"),
-                        "user", "json", null, (env, req) -> invokeAssignment(env, req, "action_done")),
-                AddonController.code("project", "/project/assignment/<int:id>/cancel", List.of("POST"),
-                        "user", "json", null, (env, req) -> invokeAssignment(env, req, "action_cancel")),
-                AddonController.code("project", "/project/assignment/<int:id>/reassign", List.of("POST"),
-                        "user", "json", null, this::reassignEndpoint),
-                AddonController.code("project", "/project/schedule/gantt", List.of("GET"),
-                        "user", "json", null, ProjectControllers::ganttEndpoint),
-                AddonController.code("project", "/project/schedule/validate", List.of("POST"),
-                        "user", "json", null, (env, req) -> env.invoke("project.task",
-                                List.of(), "validate_schedule", scheduleDomain(req))),
-                AddonController.code("project", "/project/schedule/run", List.of("POST"),
-                        "user", "json", null, (env, req) -> env.invoke("project.task",
-                                List.of(), "action_schedule", scheduleDomain(req))),
-                AddonController.code("project", "/project/schedule/level", List.of("POST"),
-                        "user", "json", null, (env, req) -> levelEndpoint(env, req, "action_level_resources")),
-                AddonController.code("project", "/project/schedule/smooth", List.of("POST"),
-                        "user", "json", null, (env, req) -> levelEndpoint(env, req, "action_smooth_resources")));
+    public List<Class<? extends Controller>> controllerClasses() {
+        return List.of(ProjectControllers.class);
+    }
+
+    @route(value = "/project/ping", type = "json", auth = "none", methods = {"GET"})
+    public Object ping() {
+        return Map.of("status", "ok", "addon", "project");
+    }
+
+    @route(value = "/project/board/banner", type = "http", auth = "none", methods = {"GET"})
+    public Response banner() {
+        return request().make_response("project board ready",
+                List.of(), 200, "text/plain; charset=utf-8");
+    }
+
+    @route(value = "/project/board/summary", type = "json", auth = "public", methods = {"GET"})
+    public Object boardSummary() throws Exception {
+        return request().env().invoke("project.task", List.of(), "board_summary");
+    }
+
+    @route(value = "/project/task/<int:id>/start", type = "json", methods = {"POST"})
+    public Object taskStart(AddonController.Request req) throws Exception {
+        return invokeTask(request().env(), req, "action_start");
+    }
+
+    @route(value = "/project/task/<int:id>/reset", type = "json", methods = {"POST"})
+    public Object taskReset(AddonController.Request req) throws Exception {
+        return invokeTask(request().env(), req, "action_reset");
+    }
+
+    @route(value = "/project/task/<int:id>/done", type = "json", methods = {"POST"})
+    public Object taskDone(AddonController.Request req) throws Exception {
+        return invokeTask(request().env(), req, "action_done");
+    }
+
+    @route(value = "/project/task/<int:id>/star", type = "json", methods = {"POST"})
+    public Object taskStar(AddonController.Request req) throws Exception {
+        return invokeTask(request().env(), req, "action_toggle_star");
+    }
+
+    @route(value = "/project/task/<int:id>/priority", type = "json", methods = {"POST"})
+    public Object taskPriority(AddonController.Request req) throws Exception {
+        return invokeTask(request().env(), req, "action_set_priority",
+                requestValue(req, "priority"));
+    }
+
+    @route(value = "/project/code/info", type = "json", auth = "none", methods = {"GET"})
+    public Object codeInfo() {
+        return Map.of("addon", "project", "engine", "java");
+    }
+
+    @route(value = "/project/task/<int:id>/postpone", type = "json", methods = {"POST"})
+    public Object taskPostpone(AddonController.Request req) throws Exception {
+        return postponeEndpoint(request().env(), req);
+    }
+
+    @route(value = "/project/task/escalate_overdue", type = "json", methods = {"POST"})
+    public Object taskEscalateOverdue() throws Exception {
+        return escalateEndpoint(request().env());
+    }
+
+    @route(value = "/project/task/<int:id>/assign", type = "json", methods = {"POST"})
+    public Object taskAssign(AddonController.Request req) throws Exception {
+        return assignEndpoint(request().env(), req);
+    }
+
+    @route(value = "/project/task/<int:id>/log_time", type = "json", methods = {"POST"})
+    public Object taskLogTime(AddonController.Request req) throws Exception {
+        return logTimeEndpoint(request().env(), req);
+    }
+
+    @route(value = "/project/project/<int:id>/start", type = "json", methods = {"POST"})
+    public Object projectStart(AddonController.Request req) throws Exception {
+        return invokeProject(request().env(), req, "action_start");
+    }
+
+    @route(value = "/project/project/<int:id>/complete", type = "json", methods = {"POST"})
+    public Object projectComplete(AddonController.Request req) throws Exception {
+        return invokeProject(request().env(), req, "action_complete");
+    }
+
+    @route(value = "/project/project/<int:id>/summary", type = "json", auth = "public",
+            methods = {"GET"})
+    public Object projectSummary(AddonController.Request req) throws Exception {
+        return invokeProject(request().env(), req, "project_summary");
+    }
+
+    @route(value = "/project/resource/<int:id>/workload", type = "json", auth = "public",
+            methods = {"GET"})
+    public Object resourceWorkload(AddonController.Request req) throws Exception {
+        return workloadEndpoint(request().env(), req);
+    }
+
+    @route(value = "/project/service/<int:id>/quote", type = "json", auth = "public",
+            methods = {"GET"})
+    public Object serviceQuote(AddonController.Request req) throws Exception {
+        return quoteEndpoint(request().env(), req);
+    }
+
+    @route(value = "/project/assignment/<int:id>/confirm", type = "json", methods = {"POST"})
+    public Object assignmentConfirm(AddonController.Request req) throws Exception {
+        return invokeAssignment(request().env(), req, "action_confirm");
+    }
+
+    @route(value = "/project/assignment/<int:id>/done", type = "json", methods = {"POST"})
+    public Object assignmentDone(AddonController.Request req) throws Exception {
+        return invokeAssignment(request().env(), req, "action_done");
+    }
+
+    @route(value = "/project/assignment/<int:id>/cancel", type = "json", methods = {"POST"})
+    public Object assignmentCancel(AddonController.Request req) throws Exception {
+        return invokeAssignment(request().env(), req, "action_cancel");
+    }
+
+    @route(value = "/project/assignment/<int:id>/reassign", type = "json", methods = {"POST"})
+    public Object assignmentReassign(AddonController.Request req) throws Exception {
+        return reassignEndpoint(request().env(), req);
+    }
+
+    @route(value = "/project/schedule/gantt", type = "json", methods = {"GET"})
+    public Object scheduleGantt(AddonController.Request req) throws Exception {
+        return ganttEndpoint(request().env(), req);
+    }
+
+    @route(value = "/project/schedule/validate", type = "json", methods = {"POST"})
+    public Object scheduleValidate(AddonController.Request req) throws Exception {
+        return request().env().invoke("project.task", List.of(),
+                "validate_schedule", scheduleDomain(req));
+    }
+
+    @route(value = "/project/schedule/run", type = "json", methods = {"POST"})
+    public Object scheduleRun(AddonController.Request req) throws Exception {
+        return request().env().invoke("project.task", List.of(),
+                "action_schedule", scheduleDomain(req));
+    }
+
+    @route(value = "/project/schedule/level", type = "json", methods = {"POST"})
+    public Object scheduleLevel(AddonController.Request req) throws Exception {
+        return levelEndpoint(request().env(), req, "action_level_resources");
+    }
+
+    @route(value = "/project/schedule/smooth", type = "json", methods = {"POST"})
+    public Object scheduleSmooth(AddonController.Request req) throws Exception {
+        return levelEndpoint(request().env(), req, "action_smooth_resources");
     }
 
     private static Object invokeTask(Env env, AddonController.Request req,
@@ -104,35 +192,35 @@ public final class ProjectControllers implements AddonCode {
         return value != null ? value : req.query().get(key);
     }
 
-    private Object postponeEndpoint(Env env, AddonController.Request req) throws Exception {
+    private static Object postponeEndpoint(Env env, AddonController.Request req) throws Exception {
         Object raw = requestValue(req, "days");
         Object id = req.path().get("id");
         return env.invoke("project.task", List.of(((Number) id).intValue()),
                 "action_postpone", raw);
     }
 
-    private Object escalateEndpoint(Env env, AddonController.Request req) throws Exception {
+    private static Object escalateEndpoint(Env env) throws Exception {
         return env.invoke("project.task", List.of(), "action_escalate_overdue");
     }
 
-    private Object assignEndpoint(Env env, AddonController.Request req) throws Exception {
+    private static Object assignEndpoint(Env env, AddonController.Request req) throws Exception {
         int id = ((Number) req.path().get("id")).intValue();
         return env.invoke("project.task", List.of(id), "action_assign_resource",
                 requestValue(req, "resource_id"), requestValue(req, "hours"));
     }
 
-    private Object logTimeEndpoint(Env env, AddonController.Request req) throws Exception {
+    private static Object logTimeEndpoint(Env env, AddonController.Request req) throws Exception {
         int id = ((Number) req.path().get("id")).intValue();
         return env.invoke("project.task", List.of(id), "action_log_time",
                 requestValue(req, "hours"));
     }
 
-    private Object workloadEndpoint(Env env, AddonController.Request req) throws Exception {
+    private static Object workloadEndpoint(Env env, AddonController.Request req) throws Exception {
         int id = ((Number) req.path().get("id")).intValue();
         return env.invoke("project.resource", List.of(id), "workload_summary");
     }
 
-    private Object quoteEndpoint(Env env, AddonController.Request req) throws Exception {
+    private static Object quoteEndpoint(Env env, AddonController.Request req) throws Exception {
         int id = ((Number) req.path().get("id")).intValue();
         return env.invoke("project.service", List.of(id), "calculate_cost",
                 requestValue(req, "hours"));
@@ -162,7 +250,7 @@ public final class ProjectControllers implements AddonCode {
         return env.invoke("project.project", List.of(projectId), method);
     }
 
-    private Object reassignEndpoint(Env env, AddonController.Request req) throws Exception {
+    private static Object reassignEndpoint(Env env, AddonController.Request req) throws Exception {
         int id = ((Number) req.path().get("id")).intValue();
         return env.invoke("project.assignment", List.of(id), "action_reassign",
                 requestValue(req, "resource_id"));
