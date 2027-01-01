@@ -685,8 +685,8 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       cfg.state.activeApp = app;
       const appId = app.menuId != null ? app.menuId : app.id;
       const tree = cfg.menuTree();
-      const parsed = tree.apps.find((a) => String(a.id) === String(appId)
-        || a.name === app.name);
+      const parsed = tree.apps.find((a) => String(a.id) === String(appId))
+        || tree.apps.find((a) => a.name === app.name);
       const item = tree.firstActionableItem(parsed);
       cfg.state.activeMenuId = String((item && item.id) || appId || "");
       this.$("apps").hidden = true;

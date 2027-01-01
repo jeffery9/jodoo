@@ -39,6 +39,7 @@ public final class ModuleManager {
     private final Map<String, List<DataRef>> installedData = new LinkedHashMap<>();
     private final List<Consumer<ModuleManager>> listeners = new ArrayList<>();
     private List<String> installOrder = new ArrayList<>();
+    private Set<String> skipDataOnInstall = Set.of();
 
     public ModuleManager(RegistryManager manager, Store store) {
         this.manager = manager;
@@ -124,7 +125,8 @@ public final class ModuleManager {
                     manager.bootstrapLedger());
             for (String name : fresh) {
                 List<DataRef> refs = new ArrayList<>();
-                applyRows(env, name, catalog.get(name).data, refs);
+                if (!skipDataOnInstall.contains(name))
+                    applyRows(env, name, catalog.get(name).data, refs);
                 created.put(name, refs);
             }
         } catch (Exception e) {
@@ -157,11 +159,25 @@ public final class ModuleManager {
      */
     public synchronized List<String> installAuto(Collection<String> excluded) {
         Set<String> blocked = new LinkedHashSet<>(excluded);
+        blocked.addAll(persistedInstalled());
         List<String> auto = new ArrayList<>();
         for (ModuleManifest m : catalog.values())
             if (m.autoInstall && m.installable && !installed.contains(m.name)
                     && !blocked.contains(m.name)) auto.add(m.name);
         return install(auto);
+    }
+
+    /** Module names already installed in the persisted catalog, restored without re-applying data. */
+    private Set<String> persistedInstalled() {
+        Set<String> out = new LinkedHashSet<>();
+        if (manager.current().model(IrModuleDefs.IR_MODULE_MODULE) == null) return out;
+        for (int id : store.ids(IrModuleDefs.IR_MODULE_MODULE)) {
+            Map<String, Object> row = store.get(IrModuleDefs.IR_MODULE_MODULE, id);
+            if (row == null || row.get("name") == null) continue;
+            if ("installed".equals(String.valueOf(row.get("state"))))
+                out.add(String.valueOf(row.get("name")));
+        }
+        return out;
     }
 
     /**
@@ -187,7 +203,14 @@ public final class ModuleManager {
             else disabled.add(String.valueOf(name));
         }
         if (!hasRows) return installAuto();
-        List<String> restored = install(wanted);
+        List<String> restored;
+        Set<String> previousSkip = skipDataOnInstall;
+        skipDataOnInstall = new LinkedHashSet<>(wanted);
+        try {
+            restored = install(wanted);
+        } finally {
+            skipDataOnInstall = previousSkip;
+        }
         List<String> auto = installAuto(disabled);
         if (auto.isEmpty()) return restored;
         List<String> all = new ArrayList<>(restored);

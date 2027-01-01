@@ -2521,3 +2521,33 @@ test("§10.4 SearchView exposes clearFilters, private/shared favorite groups and
   assert.match(view.html(), /o_compare_menu/);
   assert.match(view.html(), /data-action="compare-menu"/);
 });
+
+test("selectApp resolves the exact menu id before app name when duplicate apps exist", async () => {
+  const menus = {
+    root: { children: ["41", "185"] },
+    41: { id: "41", name: "Project Management", app_id: "41", children: ["42"] },
+    42: { id: "42", name: "Old Board", parent_id: 41, app_id: "41",
+      action_model: "ir.actions.act_window", action_id: 37, children: [] },
+    185: { id: "185", name: "Project Management", app_id: "185", children: ["186", "187"] },
+    186: { id: "186", name: "Task Board", parent_id: 185, app_id: "185",
+      action_model: "ir.actions.act_window", action_id: 166, children: [] },
+    187: { id: "187", name: "Projects", parent_id: 185, app_id: "185",
+      action_model: "ir.actions.act_window", action_id: 167, children: [] }
+  };
+  const apps = [
+    { id: "41", menuId: "41", name: "Project Management" },
+    { id: "185", menuId: "185", name: "Project Management" }
+  ];
+  const backend = mockBackend({ "/web/bootstrap": {
+    menus: menus, apps: apps, assets: [], generation: 3
+  } });
+  const h = createHarness({ handlers: backend });
+  await h.settle();
+  h.app.ui.selectApp(apps[1]);
+  await h.settle();
+  assert.equal(h.app.state.activeMenuId, "186",
+    "selecting app #185 must resolve its own first submenu, not the first same-named app");
+  assert.match(h.html("nav"), /data-menu="186"/);
+  assert.match(h.html("nav"), /data-menu="187"/);
+  assert.doesNotMatch(h.html("nav"), /data-menu="42"/);
+});

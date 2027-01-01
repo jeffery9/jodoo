@@ -259,6 +259,23 @@ public class ModulesBddTest {
         notNull(thirdMgr.current().model("project.task"));
     }
 
+    @Test("Given a persisted store with installed module data; when a fresh ModuleManager restores the catalog; then seeded menu and action rows are not duplicated")
+    public void restoreDoesNotDuplicateModuleData() throws Exception {
+        ProjectRuntime r = projectRuntime();
+        int menusBefore = r.store().ids("ir.ui.menu").size();
+        int actionsBefore = r.store().ids("ir.actions.act_window").size();
+        isTrue(menusBefore > 0 && actionsBefore > 0, "seeded module data must exist");
+
+        RegistryManager secondMgr = RegistryPresets.withResModels(WorkerDefs.defs());
+        new MetaAdmin(secondMgr, r.store(), jodoo.core.orm.EnvRecordOps.factory(secondMgr, r.store()));
+        ModuleManager second = new ModuleManager(secondMgr, r.store());
+        WebBackend.installAuto(second);
+        AddonPackage.registerAll(second);
+        second.restore(r.store());
+        eq(r.store().ids("ir.ui.menu").size(), menusBefore);
+        eq(r.store().ids("ir.actions.act_window").size(), actionsBefore);
+    }
+
     @Test("Given a module owning x.a and another model referencing it with set_null, cascade and restrict; "
             + "when I uninstall the module with set_null and cascade references; "
             + "then external references are cleared or cascaded while owned rows are deleted; "
