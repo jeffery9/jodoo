@@ -1294,7 +1294,8 @@ public final class WebClientProtocol {
                 "context", "sort", "user_ids", "action_id", "embedded_action_id",
                 "embedded_parent_res_id", "model_id", "user_id");
         List<Map<String, Object>> out = new ArrayList<>();
-        for (Map<String, Object> row : env.searchRead("ir.filters", List.of(), wanted)) {
+        for (Map<String, Object> row : env.searchRead("ir.filters",
+                List.of(List.of("model_id", "=", model)), wanted)) {
             if (row.get("model_id") != null && !model.equals(String.valueOf(row.get("model_id"))))
                 continue;
             if (!matchesScope(row.get("action_id"), actionId)

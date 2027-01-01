@@ -105,20 +105,20 @@ public final class XmlIds {
     /** Reverse lookup: Odoo {@code ir.model.data.get_xml_id}, preferring module xmlids. */
     public static String externalId(Env env, String model, int resId) {
         requireModel(env);
-        List<Ref> refs = all(env);
+        List<Ref> refs = env.searchRead(MODEL,
+                List.of(List.of("model", "=", model), List.of("res_id", "=", resId)),
+                List.of("module", "name", "model", "res_id")).stream()
+                .map(XmlIds::fromRow).sorted(java.util.Comparator.comparing(Ref::completeName)).toList();
         for (Ref r : refs)
-            if (r.model().equals(model) && r.resId() == resId && !MAIN_MODULE.equals(r.module()))
-                return r.completeName();
-        for (Ref r : refs)
-            if (r.model().equals(model) && r.resId() == resId)
-                return r.completeName();
-        return null;
+            if (!MAIN_MODULE.equals(r.module())) return r.completeName();
+        return refs.isEmpty() ? null : refs.get(0).completeName();
     }
 
     public static List<Ref> all(Env env) {
         requireModel(env);
         List<Ref> out = new ArrayList<>();
-        for (Map<String, Object> row : env.searchRead(MODEL, List.of(), List.of()))
+        for (Map<String, Object> row : env.searchRead(MODEL, List.of(),
+                List.of("module", "name", "model", "res_id", "noupdate")))
             out.add(fromRow(row));
         out.sort(Comparator.comparing(Ref::completeName));
         return out;

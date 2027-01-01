@@ -121,10 +121,11 @@ public final class ViewService {
         int best = 0;
         int priority = Integer.MAX_VALUE;
         String name = null;
-        for (Map<String, Object> row : env.searchRead(IrDefs.IR_UI_VIEW, List.of(), List.of())) {
+        for (Map<String, Object> row : env.searchRead(IrDefs.IR_UI_VIEW,
+                List.of(List.of("model", "=", model), List.of("type", "=", viewType)),
+                List.of("id", "priority", "name", "active", "mode"))) {
             if (!Values.bool(row.get("active"))) continue;
             if (!"primary".equals(str(row.get("mode")))) continue;
-            if (!eq(model, row.get("model")) || !eq(viewType, row.get("type"))) continue;
             int p = num(row.get("priority"));
             String n = str(row.get("name"));
             if (best == 0 || p < priority || (p == priority && compare(name, n) < 0)) {
@@ -152,7 +153,9 @@ public final class ViewService {
         // inheriting views. Each ancestor's direct children are ordered by
         // (priority, name, id); their specs are applied before those of descendants.
         Map<Integer, List<Map<String, Object>>> children = new LinkedHashMap<>();
-        for (Map<String, Object> cand : env.searchRead(IrDefs.IR_UI_VIEW, List.of(), List.of())) {
+        for (Map<String, Object> cand : env.searchRead(IrDefs.IR_UI_VIEW, List.of(),
+                List.of("id", "inherit_id", "priority", "name", "active", "mode",
+                        "arch_db", "arch", "arch_fs"))) {
             int cid = num(cand.get("id"));
             if (cid == rootId || !Values.bool(cand.get("active"))) continue;
             if (!"extension".equals(str(cand.get("mode")))) continue;

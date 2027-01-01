@@ -85,6 +85,9 @@ public final class WebApp {
     final AccessControl acl;
     private final AttachmentFilestore filestore;
     private final WebClientProtocol protocol;
+    private volatile Map<String, Object> esmBootstrap;
+    private volatile Map<String, Object> compiledBootstrap;
+    private volatile long esmBootstrapGeneration = -1;
 
     public WebApp(RegistryManager manager, Store store, ModuleManager modules, AccessControl acl) {
         this(manager, store, modules, acl, null);
@@ -277,8 +280,7 @@ public final class WebApp {
         if (version.contains("/") || !version.matches("[a-f0-9]{16}"))
             return json(404, Map.of("error", "unknown qweb bundle"));
         try {
-            List<AssetPipeline.Directive> records = assetRecords(AssetPipeline.BACKEND);
-            AssetPipeline.Bundle bundle = AssetPipeline.resolve(modules, AssetPipeline.BACKEND, records);
+            AssetPipeline.Bundle bundle = backendBundle();
             if (!bundle.version().equals(version))
                 return json(404, Map.of("error", "stale qweb bundle"));
             String templates = AssetBundleCompiler.qweb(bundle);
@@ -298,8 +300,7 @@ public final class WebApp {
         String file = path.substring(prefix.length());
         if (file.isEmpty() || file.contains("/") || file.contains(".."))
             return json(404, Map.of("error", "unknown asset"));
-        List<AssetPipeline.Directive> records = assetRecords(AssetPipeline.BACKEND);
-        AssetPipeline.Bundle bundle = AssetPipeline.resolve(modules, AssetPipeline.BACKEND, records);
+        AssetPipeline.Bundle bundle = backendBundle();
         int index = bundle.indexOf(WebBackend.NAME, dir + file, "js");
         if (index < 0)
             return json(404, Map.of("error", "unknown asset"));
@@ -310,6 +311,22 @@ public final class WebApp {
     }
 
     /** Collects all active ir.asset records associated with a bundle request. */
+    private record BundleKey(long generation, List<AssetPipeline.Directive> records) {}
+
+    private volatile BundleKey backendBundleKey;
+    private volatile AssetPipeline.Bundle cachedBackendBundle;
+
+    /** Resolves the backend bundle once per generation and ir.asset record set. */
+    private AssetPipeline.Bundle backendBundle() {
+        BundleKey key = new BundleKey(manager.generation(), assetRecords(AssetPipeline.BACKEND));
+        AssetPipeline.Bundle cached = cachedBackendBundle;
+        if (cached != null && key.equals(backendBundleKey)) return cached;
+        AssetPipeline.Bundle resolved = AssetPipeline.resolve(modules, AssetPipeline.BACKEND, key.records());
+        backendBundleKey = key;
+        cachedBackendBundle = resolved;
+        return resolved;
+    }
+
     private List<AssetPipeline.Directive> assetRecords(String bundle) {
         try {
             List<Map<String, Object>> rows = env(Env.SUPERUSER_ID).searchRead(IrDefs.IR_ASSET,
@@ -511,21 +528,29 @@ public final class WebApp {
         out.put("menus", env.reg.model(IrDefs.IR_UI_MENU) != null ? MenuService.loadMenus(env) : Map.of());
         List<AssetPipeline.Directive> records = assetRecords(AssetPipeline.BACKEND);
         out.put("assets", AssetPipeline.addonAssetDescriptors(modules, records));
-        AssetPipeline.Bundle backend = AssetPipeline.resolve(modules, AssetPipeline.BACKEND, records);
+        AssetPipeline.Bundle backend = backendBundle();
         out.put("qweb", backend.qwebUrl());
-        Map<String, AssetAttachmentService.Ref> compiled = ensureCompiled(backend, false);
-        Map<String, Object> compiledOut = new LinkedHashMap<>();
-        for (Map.Entry<String, AssetAttachmentService.Ref> e : compiled.entrySet())
-            compiledOut.put(e.getKey(), e.getValue().url());
+        Map<String, Object> compiledOut = compiledBootstrap;
+        Map<String, Object> esmOut = esmBootstrap;
+        long generation = manager.generation();
+        if (compiledOut == null || esmOut == null || esmBootstrapGeneration != generation) {
+            Map<String, AssetAttachmentService.Ref> compiled = ensureCompiled(backend, false);
+            compiledOut = new LinkedHashMap<>();
+            for (Map.Entry<String, AssetAttachmentService.Ref> e : compiled.entrySet())
+                compiledOut.put(e.getKey(), e.getValue().url());
+            Map<String, EsModuleAttachmentService.Ref> esm = EsModuleAttachmentService.ensure(
+                    env(Env.SUPERUSER_ID), modules, filestore);
+            esmOut = new LinkedHashMap<>();
+            esmOut.put("bridge", esm.get("bridge").descriptor());
+            Map<String, Object> bundles = new LinkedHashMap<>();
+            for (Map.Entry<String, EsModuleAttachmentService.Ref> e : esm.entrySet())
+                if (!"bridge".equals(e.getKey())) bundles.put(e.getKey(), e.getValue().descriptor());
+            esmOut.put("bundles", bundles);
+            compiledBootstrap = compiledOut;
+            esmBootstrap = esmOut;
+            esmBootstrapGeneration = generation;
+        }
         out.put("compiled", compiledOut);
-        Map<String, EsModuleAttachmentService.Ref> esm = EsModuleAttachmentService.ensure(
-                env(Env.SUPERUSER_ID), modules, filestore);
-        Map<String, Object> esmOut = new LinkedHashMap<>();
-        esmOut.put("bridge", esm.get("bridge").descriptor());
-        Map<String, Object> bundles = new LinkedHashMap<>();
-        for (Map.Entry<String, EsModuleAttachmentService.Ref> e : esm.entrySet())
-            if (!"bridge".equals(e.getKey())) bundles.put(e.getKey(), e.getValue().descriptor());
-        esmOut.put("bundles", bundles);
         out.put("esm", esmOut);
         return out;
     }

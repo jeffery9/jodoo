@@ -55,7 +55,9 @@ public final class ActionService {
     public static List<List<Object>> views(Env env, int actWindowId) {
         Map<String, Object> row = requireRow(env, IrDefs.IR_ACTIONS_ACT_WINDOW, actWindowId);
         List<Map<String, Object>> bindings = new ArrayList<>();
-        for (Map<String, Object> b : env.searchRead(IrDefs.IR_ACTIONS_ACT_WINDOW_VIEW, List.of(), List.of()))
+        for (Map<String, Object> b : env.searchRead(IrDefs.IR_ACTIONS_ACT_WINDOW_VIEW,
+                List.of(List.of("act_window_id", "=", actWindowId)),
+                List.of("act_window_id", "sequence", "view_mode", "view_id")))
             if (actWindowId == num(b.get("act_window_id"))) bindings.add(b);
         bindings.sort(Comparator.comparingInt((Map<String, Object> b) -> num(b.get("sequence")))
                 .thenComparingInt(b -> num(b.get("id"))));
@@ -215,18 +217,24 @@ public final class ActionService {
 
     /** Bound actions available for a res_model (Odoo binding_model_id / binding_type). */
     public static List<Map<String, Object>> bindings(Env env, String resModel, String bindingType) {
+        if (resModel == null || resModel.isBlank()) return List.of();
         Integer metaId = null;
-        for (Map<String, Object> row : env.searchRead(MetaModelDefs.IR_MODEL, List.of(), List.of()))
-            if (resModel != null && resModel.equals(row.get("model"))) metaId = num(row.get("id"));
+        for (Map<String, Object> row : env.searchRead(MetaModelDefs.IR_MODEL,
+                List.of(List.of("model", "=", resModel)), List.of("id")))
+            metaId = num(row.get("id"));
         if (metaId == null) return List.of();
+        List<Object> domain = new ArrayList<>();
+        domain.add(List.of("binding_model_id", "=", metaId));
+        if (bindingType != null && !bindingType.isBlank())
+            domain.add(List.of("binding_type", "=", bindingType));
         List<Map<String, Object>> out = new ArrayList<>();
         for (String model : actionModels(env)) {
             if (IrDefs.IR_ACTIONS_ACT_WINDOW_CLOSE.equals(model)) continue;
-            for (Map<String, Object> row : env.searchRead(model, List.of(), List.of())) {
-                if (row.get("binding_model_id") == null || metaId != num(row.get("binding_model_id"))) continue;
-                if (bindingType != null && !bindingType.equals(row.get("binding_type"))) continue;
+            jodoo.core.meta.Model m = env.reg.model(model);
+            if (m == null || !m.fields.containsKey("binding_model_id")) continue;
+            for (Map<String, Object> row : env.searchRead(model, domain,
+                    List.of("binding_model_id", "binding_type")))
                 out.add(descriptor(env, model, num(row.get("id"))));
-            }
         }
         out.sort(Comparator.comparing(d -> str(d.get("name")),
                 Comparator.nullsLast(Comparator.naturalOrder())));

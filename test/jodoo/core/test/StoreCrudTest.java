@@ -9,6 +9,10 @@ import jodoo.core.meta.Registry;
 import jodoo.core.meta.RegistryManager;
 import jodoo.core.store.Store;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.FileTime;
 import java.util.List;
 import java.util.Map;
 
@@ -43,6 +47,33 @@ public class StoreCrudTest {
         s.delete("m", 10);
         isNull(s.get("m", 10));
         eq(s.ids("m"), List.of());
+    }
+
+    @Test("FileStore serves batched and field reads from one snapshot and sees external replacements")
+    public void fileStoreSnapshots() throws Exception {
+        Path dir = Files.createTempDirectory("jodoo-file-store");
+        try {
+            jodoo.host.FileStore s = new jodoo.host.FileStore(dir);
+            s.put("m", 1, Map.of("name", "A", "v", 1));
+            s.put("m", 2, Map.of("name", "B", "v", 2));
+            eq(s.getField("m", 1, "name"), "A");
+            eq(s.ids("m"), List.of(1, 2));
+            isNull(s.getAll("m", List.of(3)).get(3));
+            eq(s.getAllOfModel("m").size(), 2);
+            Path data = dir.resolve("m.json");
+            Path tmp = dir.resolve("m.json.tmp");
+            Files.writeString(tmp, "{\"3\":{\"name\":\"C\"},\"_seq\":3}");
+            Files.setLastModifiedTime(tmp, FileTime.fromMillis(System.currentTimeMillis() + 5000));
+            Files.move(tmp, data, StandardCopyOption.REPLACE_EXISTING);
+            eq(s.getField("m", 3, "name"), "C");
+            isNull(s.getField("m", 1, "name"));
+            eq(s.ids("m"), List.of(3));
+        } finally {
+            try (java.util.stream.Stream<Path> files = Files.list(dir)) {
+                for (Path f : files.toList()) Files.deleteIfExists(f);
+            }
+            Files.deleteIfExists(dir);
+        }
     }
 
     @Test("create applies defaults, coerces values and ignores id / computed writes")
