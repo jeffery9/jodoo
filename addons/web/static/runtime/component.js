@@ -421,6 +421,48 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       return off;
     }
 
+    /** §10.4.5 state callback registry: resolves the view state manager from env or props. */
+    _viewStateManager(options) {
+      if (options && options.manager) return options.manager;
+      if (this.props && this.props.viewState) return this.props.viewState;
+      if (this.env && this.env.viewState) return this.env.viewState;
+      if (this.env && typeof this.env.get === "function") {
+        try {
+          if (!this.env.has || this.env.has("viewState")) {
+            const service = this.env.get("viewState");
+            if (service) return service;
+          }
+        } catch (e) { /* service not registered in this scope */ }
+      }
+      return null;
+    }
+
+    /** Registers one of the five state recorders; unregister is bound to this mount. */
+    useViewStateCallback(name, fn, options) {
+      const manager = this._viewStateManager(options);
+      const known = sdk && sdk.STATE_CALLBACKS;
+      if (!manager || typeof manager.register !== "function" || !known
+          || !known.includes(name) || typeof fn !== "function") return () => {};
+      const dialog = Boolean(options && options.dialog)
+        || Boolean(this.props && this.props.dialog);
+      let off = () => {};
+      try { off = manager.register(name, fn, { dialog: dialog }); }
+      catch (e) { return () => {}; }
+      this._effects.push(off);
+      return off;
+    }
+
+    /** Declarative recorder tuples registered on mount and removed on unmount. */
+    _viewStateRecorder() { return null; }
+
+    _registerViewStateCallbacks() {
+      const tuples = this._viewStateRecorder();
+      if (!Array.isArray(tuples)) return;
+      for (const entry of tuples)
+        if (Array.isArray(entry) && entry.length >= 2)
+          this.useViewStateCallback(entry[0], entry[1], entry[2]);
+    }
+
     /** Reads a validated config value from the component environment. */
     useConfig(name, validator) {
       const config = (this.env && this.env.config) || {};
@@ -610,6 +652,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       if (!this.mounted || !this.el) return;
       this.bindEvents();
       this.bindDelegates();
+      this._registerViewStateCallbacks();
       try {
         this._withActive(() => this.onMounted());
       } catch (error) {

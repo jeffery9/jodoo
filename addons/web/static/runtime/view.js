@@ -22,6 +22,40 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     get dataset() { return this.props.dataset; }
     get sdk() { return sdk; }
 
+    /** §10.4.5 view state profiles: local state export and isolated leave guard. */
+    _viewStateRecorder() {
+      const props = this.props || {};
+      const manager = this._viewStateManager();
+      const isDialog = Boolean(props.dialog);
+      const recorder = isDialog ? { dialog: true } : undefined;
+      const local = props.localState || {};
+      const resId = this.resId != null ? this.resId
+        : (this.record ? this.record.id : (props.resId != null ? props.resId : local.resId));
+      const profile = manager && typeof manager.exportViewProfile === "function"
+        ? manager.exportViewProfile(props.viewType || this.viewType || "", {
+          modelState: local.modelState,
+          activeNotebookPages: local.activeNotebookPages,
+          rendererScrollPositions: local.rendererScrollPositions,
+          activeBars: local.activeBars,
+          columnScrollTops: local.columnScrollTops,
+          scrollLeft: local.scrollLeft,
+          exportedState: local.exportedState,
+          scroll: local.scroll
+        }, { resId: resId })
+        : {};
+      return [
+        ["__getLocalState__", () => {
+          const out = Object.assign({}, profile);
+          for (const key of Object.keys(out)) if (out[key] === undefined) delete out[key];
+          return out;
+        }, recorder],
+        ["__beforeLeave__", (action, options) => {
+          if (options && options.forceLeave) return true;
+          return !(this.record && this.record.isDirty);
+        }, recorder]
+      ];
+    }
+
     fieldLabel(name) {
       const meta = this.fields[name] || {};
       return meta.string || name;
@@ -305,6 +339,27 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   class WithSearch extends Component {
     static get viewType() { return "with-search"; }
     static get template() { return "web.WithSearch"; }
+
+    /** §10.4.5 derived context and orderBy recorders installed in the search sub-env. */
+    _viewStateRecorder() {
+      const search = this.props && this.props.search;
+      const subEnv = this.env || {};
+      return [
+        ["__getContext__", () => {
+          const base = typeof subEnv.getSearchContext === "function"
+            ? subEnv.getSearchContext() : (search && search.context ? search.context : {});
+          const out = {};
+          for (const [key, value] of Object.entries(base || {}))
+            if (!/^search(?:_panel)?_default_/.test(key)) out[key] = value;
+          return out;
+        }],
+        ["__getOrderBy__", () => {
+          const order = typeof subEnv.getSearchOrderBy === "function"
+            ? subEnv.getSearchOrderBy() : (search && search.order ? search.order : "");
+          return order ? { orderBy: order } : {};
+        }]
+      ];
+    }
   }
 
   const CONTEXT_ROOT_FLAGS = ["create", "edit", "delete", "group_create",
@@ -544,7 +599,23 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       this.descr = descr;
       this.controllerProps = viewProps;
       this.controller = new Ctor(viewProps, this.env);
-      this.withSearch = new WithSearch(Object.assign({}, viewProps, { descr: descr }), this.env);
+      const subEnv = Object.create(this.env || {});
+      const resolveSearch = () => {
+        const env = this.env || {};
+        if (env.search) return env.search;
+        if (env.services && typeof env.services.get === "function")
+          return env.services.get("search");
+        return null;
+      };
+      subEnv.getSearchContext = () => {
+        const s = resolveSearch();
+        return (s && s.context) || {};
+      };
+      subEnv.getSearchOrderBy = () => {
+        const s = resolveSearch();
+        return (s && s.order) || "";
+      };
+      this.withSearch = new WithSearch(Object.assign({}, viewProps, { descr: descr }), subEnv);
       this.withSearch.add(this.controller, "controller");
       this.loadCount++;
       return Promise.resolve(descr);
@@ -640,6 +711,8 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         ? known[type].arch : "";
       const search = known.search;
       const searchArch = search && typeof search.arch === "string" ? search.arch : undefined;
+      const viewState = ctx.viewState || (this.env && this.env.viewState) || null;
+      const exported = viewState ? viewState.exportedState : null;
       const viewProps = Object.assign({}, ctx, {
         resModel: ctx.model,
         type: type,
@@ -651,7 +724,10 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         js_class: archJsClass(arch) || undefined,
         env: this.env,
         builder: this,
-        gate: this.gate
+        gate: this.gate,
+        viewState: viewState,
+        localState: exported,
+        globalState: viewState ? viewState.globalState : null
       });
       const view = new View(viewProps, this.env);
       view.willStart();

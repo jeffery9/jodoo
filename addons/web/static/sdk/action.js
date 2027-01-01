@@ -449,7 +449,417 @@ const sdk = { EventBus, registry, Domain };
     }
   }
 
+  const STATE_CLASSES = Object.freeze({
+    EXTERNAL: "external", GLOBAL: "global", LOCAL: "local",
+    PREFERENCES: "preferences", DERIVED: "derived"
+  });
+  const STATE_CALLBACKS = Object.freeze([
+    "__beforeLeave__", "__getGlobalState__", "__getLocalState__",
+    "__getContext__", "__getOrderBy__"
+  ]);
+  const SESSION_STATE_KEYS = Object.freeze(["current_action", "current_lang", "current_state"]);
+  const USER_CONTEXT_STRIP_KEYS = Object.freeze([
+    "uid", "lang", "tz", "allowed_company_ids", "user_companies", "active_test"
+  ]);
+  const PREFERENCE_DEFAULTS = Object.freeze({
+    "view_state.list_optional_fields": "[]",
+    "view_state.calendar_scale": "week",
+    "view_state.calendar_side_panel": "false",
+    "view_state.is_weekend_visible": "true",
+    "view_state.search_panel_sidebar": "true",
+    "view_state.multi_create_time_range": "[]"
+  });
+
+  /**
+   * §10.4.5 view_state_mechanism_contract: state ownership, five callback
+   * recorders, export/import lifecycle, dirty guards, view profiles, scoped
+   * preferences and invalidation. Framework-neutral and DOM-free.
+   */
+  class ViewStateManager {
+    constructor(options) {
+      const opt = options || {};
+      this.bus = opt.bus || null;
+      this.session = opt.session || {};
+      this.storage = opt.storage || null;
+      this.prefsStorage = opt.prefsStorage || null;
+      this.location = opt.location || null;
+      this.history = opt.history || null;
+      this.userContext = opt.userContext || {};
+      this.exportedState = null;
+      this.globalState = null;
+      this.autoSaveDisabled = false;
+      this.dialogRecorders = Object.create(null);
+      this._recorders = Object.create(null);
+      for (const name of STATE_CALLBACKS) this._recorders[name] = [];
+      if (this.bus && typeof this.bus.on === "function") {
+        this.bus.on("CLEAR-UNCOMMITTED-CHANGES", (payload) => {
+          const callbacks = this.collectUncommittedChanges(payload);
+          if (payload && typeof payload === "object" && typeof payload.onCallbacks === "function")
+            payload.onCallbacks(callbacks);
+          if (typeof this.bus.emit === "function")
+            this.bus.emit("CLEAR-UNCOMMITTED-CHANGES:COLLECTED", { callbacks: callbacks });
+        });
+      }
+    }
+
+    /** Registers a state callback in mount order; returns its unregister function. */
+    register(name, fn, options) {
+      if (!STATE_CALLBACKS.includes(name) || typeof fn !== "function")
+        throw new Error("invalid view state callback: " + name);
+      const target = options && options.dialog ? this.dialogRecorders : this._recorders;
+      if (!target[name]) target[name] = [];
+      target[name].push(fn);
+      return () => {
+        const list = target[name] || [];
+        const index = list.indexOf(fn);
+        if (index >= 0) list.splice(index, 1);
+      };
+    }
+
+    unregister(name, fn) {
+      const list = this._recorders[name];
+      if (!list) return this;
+      const index = list.indexOf(fn);
+      if (index >= 0) list.splice(index, 1);
+      return this;
+    }
+
+    callbacks(name, options) {
+      const list = options && options.dialog
+        ? (this.dialogRecorders[name] || []) : (this._recorders[name] || []);
+      return list.slice();
+    }
+
+    /** Merges callback results in registration order via Object.assign. */
+    merge(name, options) {
+      const out = {};
+      for (const fn of this.callbacks(name, options)) {
+        const value = fn();
+        if (value && typeof value === "object") Object.assign(out, value);
+      }
+      return out;
+    }
+
+    getLocalState(options) { return this.merge("__getLocalState__", options); }
+    getGlobalState(options) { return this.merge("__getGlobalState__", options); }
+
+    /** Derived context/orderBy strip user context and search(panel)_default_ keys. */
+    deriveContext(base, options) {
+      const out = Object.assign({}, base || {});
+      for (const key of USER_CONTEXT_STRIP_KEYS) delete out[key];
+      const user = typeof this.userContext === "function" ? this.userContext() : this.userContext;
+      for (const key of Object.keys(user || {})) delete out[key];
+      for (const key of Object.keys(out))
+        if (/^search(?:_panel)?_default_/.test(key)) delete out[key];
+      const derived = this.merge("__getContext__", options);
+      Object.assign(out, derived);
+      for (const key of Object.keys(out))
+        if (/^search(?:_panel)?_default_/.test(key)) delete out[key];
+      return out;
+    }
+
+    getOrderBy(options) {
+      const out = {};
+      for (const fn of this.callbacks("__getOrderBy__", options)) {
+        const value = fn();
+        if (typeof value === "string" && value) out.orderBy = value;
+        else if (value && typeof value === "object") Object.assign(out, value);
+      }
+      return out;
+    }
+
+    /** CLEAR-UNCOMMITTED-CHANGES collects leave callbacks from registered components. */
+    collectUncommittedChanges(options) {
+      return this.callbacks("__beforeLeave__", options);
+    }
+
+    /** Dirty guard for non-dialog transitions; returns false to abort on save error. */
+    async beforeLeave(action, options) {
+      const opt = options || {};
+      if (opt.forceLeave) return true;
+      const callbacks = this.collectUncommittedChanges(opt);
+      for (const fn of callbacks) {
+        let allowed;
+        try { allowed = await fn(action, opt); }
+        catch (e) { return false; }
+        if (allowed === false) return false;
+      }
+      const root = opt.root || (this.session && this.session.root) || null;
+      const dirty = Boolean(root && (root.isDirty || (root.record && root.record.isDirty)));
+      if (!dirty) return true;
+      if (typeof root.save !== "function") return false;
+      try {
+        const result = root.save({ reload: false });
+        if (result && typeof result.then === "function") {
+          await result;
+          return true;
+        }
+        return result !== false;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    /** Document-hidden auto-save with failure latch and x2many/dialog exclusions. */
+    async beforeVisibilityChange(hidden, options) {
+      const opt = options || {};
+      if (!hidden || this.autoSaveDisabled || opt.hasEditedX2Many || opt.hasDialog)
+        return false;
+      const root = opt.root || (this.session && this.session.root) || null;
+      const dirty = Boolean(root && (root.isDirty || (root.record && root.record.isDirty)));
+      if (!dirty) return false;
+      try {
+        if (typeof root.commit === "function") await root.commit();
+        await root.save({ reload: false });
+        return true;
+      } catch (e) {
+        this.autoSaveDisabled = true;
+        return false;
+      }
+    }
+
+    /** Unload guard: urgentSave failure returns the browser cancel prompt text. */
+    beforeUnload(options) {
+      const opt = options || {};
+      const root = opt.root || (this.session && this.session.root) || null;
+      const dirty = Boolean(root && (root.isDirty || (root.record && root.record.isDirty)));
+      if (!dirty) return null;
+      if (typeof root.urgentSave !== "function") return "Unsaved changes";
+      try {
+        const result = root.urgentSave();
+        if (result && typeof result.then === "function")
+          return result.then(() => null).catch(() => "Unsaved changes");
+        return result === false ? "Unsaved changes" : null;
+      } catch (e) {
+        return "Unsaved changes";
+      }
+    }
+
+    /** Imports local state from props.state and global state from props.globalState. */
+    importState(state, globalState) {
+      this.exportedState = state && typeof state === "object" ? state : null;
+      this.globalState = globalState && typeof globalState === "object" ? globalState : null;
+      return this;
+    }
+
+    /** Exports local and global state before a non-dialog transition. */
+    exportState(action, options) {
+      const opt = options || {};
+      if (opt.dialog) return { local: null, global: null };
+      const local = this.getLocalState(opt);
+      const global = this.getGlobalState(opt);
+      this.exportedState = local;
+      this.globalState = global;
+      if (action && typeof action === "object") action.globalState = global;
+      return { local: local, global: global };
+    }
+
+    /** Router push guard: skip when action, active_id or resId already diverged. */
+    shouldSkipPush(router) {
+      if (!router || typeof router !== "object") return false;
+      const action = router.action != null ? String(router.action) : null;
+      const current = this.session && this.session.action != null
+        ? String(this.session.action) : null;
+      return (action != null && current != null && action !== current)
+        || router.active_id != null || router.resId != null;
+    }
+
+    /** Writes current_state to sessionStorage and optionally the router URL. */
+    pushState(encodedHash, options) {
+      if (!this.storage || typeof this.storage.setItem !== "function") return false;
+      if (this.shouldSkipPush(this.session && this.session.router)) return false;
+      const state = JSON.stringify({ local: this.getLocalState(), global: this.getGlobalState() });
+      this.storage.setItem("current_state", state);
+      const updateUrl = !options || options.updateUrl !== false;
+      if (updateUrl && this.history && typeof this.history.replaceState === "function"
+          && this.location && encodedHash !== undefined) {
+        this.history.replaceState(null, "", "#" + String(encodedHash).replace(/^#/, ""));
+      }
+      return true;
+    }
+
+    /** Writes current_action and current_lang on mount. */
+    onMounted() {
+      if (!this.storage || typeof this.storage.setItem !== "function") return this;
+      if (this.session && this.session.action != null)
+        this.storage.setItem("current_action", String(this.session.action));
+      if (this.session && this.session.lang != null)
+        this.storage.setItem("current_lang", String(this.session.lang));
+      return this;
+    }
+
+    /** Clears persisted session state when sessionStorage current_lang differs from user.lang. */
+    loadState(sessionInfo) {
+      if (!this.storage || typeof this.storage.getItem !== "function") return null;
+      const user = sessionInfo || {};
+      const lang = user.lang || (user.user_context && user.user_context.lang) || "";
+      const storedLang = this.storage.getItem("current_lang");
+      if (storedLang && lang && storedLang !== lang) {
+        for (const key of SESSION_STATE_KEYS) this.storage.removeItem(key);
+        return null;
+      }
+      const raw = this.storage.getItem("current_state");
+      if (!raw) return null;
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          this.importState(parsed.local, parsed.global);
+          return parsed;
+        }
+      } catch (e) { return null; }
+      return null;
+    }
+
+    /** Copies sessionStorage keys into a new window context and restores originals. */
+    withNewWindowStorage(copy, restore, keys) {
+      const list = keys && keys.length ? keys : SESSION_STATE_KEYS;
+      const saved = {};
+      for (const key of list) {
+        saved[key] = copy && typeof copy.getItem === "function" ? copy.getItem(key) : null;
+        if (restore && typeof restore.setItem === "function"
+            && this.storage && typeof this.storage.getItem === "function") {
+          const value = this.storage.getItem(key);
+          if (value != null) restore.setItem(key, value);
+        }
+      }
+      return () => {
+        for (const key of list) {
+          if (copy && typeof copy.setItem === "function" && saved[key] != null)
+            copy.setItem(key, saved[key]);
+        }
+      };
+    }
+
+    /** Scoped user preferences with fail-closed fallback on denied storage. */
+    getPreference(key) {
+      const full = key.startsWith("view_state.") ? key : "view_state." + key;
+      if (!this.prefsStorage || typeof this.prefsStorage.getItem !== "function")
+        return PREFERENCE_DEFAULTS[full] || "";
+      try {
+        const value = this.prefsStorage.getItem(full);
+        return value == null ? (PREFERENCE_DEFAULTS[full] || "") : value;
+      } catch (e) { return PREFERENCE_DEFAULTS[full] || ""; }
+    }
+
+    setPreference(key, value) {
+      const full = key.startsWith("view_state.") ? key : "view_state." + key;
+      if (!this.prefsStorage || typeof this.prefsStorage.setItem !== "function") return false;
+      try {
+        this.prefsStorage.setItem(full, typeof value === "string" ? value : JSON.stringify(value));
+        return true;
+      } catch (e) { return false; }
+    }
+
+    /** Restores scroll positions from the exported scroll symbol. */
+    restoreScroll(root, content, small, scroll) {
+      if (!scroll || typeof scroll !== "object") return false;
+      const target = small ? root : content;
+      if (!target) return false;
+      if (typeof scroll.left === "number") target.scrollLeft = scroll.left;
+      if (typeof scroll.top === "number") target.scrollTop = scroll.top;
+      return true;
+    }
+
+    /** Exports a view-type-specific local state profile. */
+    exportViewProfile(viewType, state, options) {
+      const opt = options || {};
+      const s = state || {};
+      switch (viewType) {
+        case "form":
+          return opt.resId == null ? {} : {
+            modelState: s.modelState, resId: opt.resId,
+            activeNotebookPages: s.activeNotebookPages
+          };
+        case "list":
+          return { modelState: s.modelState, rendererScrollPositions: s.rendererScrollPositions };
+        case "kanban":
+          return { activeBars: s.activeBars, modelState: s.modelState,
+            columnScrollTops: s.columnScrollTops, scrollLeft: s.scrollLeft };
+        case "calendar":
+          return { exportedState: s.exportedState };
+        case "pivot":
+        case "graph":
+          return { scroll: s.scroll || s.rendererScrollPositions };
+        default:
+          return {};
+      }
+    }
+
+    /** Search model state profile with offline replay descriptor. */
+    exportSearchModelState(search, options) {
+      const s = search || {};
+      const opt = options || {};
+      const query = typeof s.exportQuery === "function" ? s.exportQuery()
+        : (typeof s.serialize === "function" ? s.serialize() : {});
+      const items = typeof s.exportItems === "function" ? s.exportItems()
+        : (Array.isArray(s.items) ? s.items.length : 0);
+      return { query: query, searchItems: items,
+        context: opt.context, orderBy: opt.orderBy };
+    }
+
+    importSearchModelState(search, state) {
+      if (!search || !state || typeof state !== "object") return false;
+      if (state.query && typeof search.restore === "function") {
+        search.restore(state.query);
+        return true;
+      }
+      return false;
+    }
+
+    getCurrentSearch(search) {
+      if (!search) return null;
+      return {
+        query: typeof search.exportQuery === "function" ? search.exportQuery()
+          : (typeof search.serialize === "function" ? search.serialize() : {}),
+        domain: search.domain || [],
+        context: search.context || {},
+        orderBy: search.order || ""
+      };
+    }
+
+    /** Search panel profile serialized as JSON for persistence. */
+    exportSearchPanelState(panel) {
+      const p = panel || {};
+      return JSON.stringify({
+        expanded: p.expanded !== false,
+        scrollTop: Number(p.scrollTop) || 0,
+        sidebarExpanded: p.sidebarExpanded !== false,
+        width: Number(p.width) || 0
+      });
+    }
+
+    importSearchPanelState(panel, raw) {
+      if (!panel || typeof raw !== "string") return false;
+      try {
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object") return false;
+        panel.expanded = parsed.expanded !== false;
+        panel.scrollTop = Number(parsed.scrollTop) || 0;
+        panel.sidebarExpanded = parsed.sidebarExpanded !== false;
+        panel.width = Number(parsed.width) || 0;
+        return true;
+      } catch (e) { return false; }
+    }
+
+    /** Invalidates cached view state and broadcasts CLEAR-CACHES to the RPC cache bus. */
+    invalidate() {
+      this.exportedState = null;
+      this.globalState = null;
+      this.autoSaveDisabled = false;
+      if (this.bus && typeof this.bus.emit === "function") this.bus.emit("CLEAR-CACHES", {});
+      const shared = typeof globalThis !== "undefined" ? globalThis.jodooSDK : null;
+      const rpcBus = shared && shared.rpcBus;
+      if (rpcBus && rpcBus !== this.bus && typeof rpcBus.emit === "function")
+        rpcBus.emit("CLEAR-CACHES", {});
+      return this;
+    }
+  }
+
   sdk.ActionManager = ActionManager;
+  sdk.ViewStateManager = ViewStateManager;
+  sdk.STATE_CLASSES = STATE_CLASSES;
+  sdk.STATE_CALLBACKS = STATE_CALLBACKS;
+  sdk.SESSION_STATE_KEYS = SESSION_STATE_KEYS;
   sdk.BUILTIN_ACTION_TYPES = BUILTIN_ACTION_TYPES;
   sdk.forwardActionContext = forwardActionContext;
   sdk.parseClientDict = parseClientDict;
@@ -458,5 +868,6 @@ const sdk = { EventBus, registry, Domain };
   if (window.odoo && typeof window.odoo === "object")
     Object.assign(window.odoo, { ActionManager, BUILTIN_ACTION_TYPES, forwardActionContext, makeContext });
 
-export { ActionManager, BUILTIN_ACTION_TYPES, forwardActionContext, parseClientDict, makeContext, Markup };
+export { ActionManager, ViewStateManager, STATE_CLASSES, STATE_CALLBACKS, SESSION_STATE_KEYS,
+  BUILTIN_ACTION_TYPES, forwardActionContext, parseClientDict, makeContext, Markup };
 Object.assign((globalThis.jodooSDK = globalThis.jodooSDK || {}), sdk);

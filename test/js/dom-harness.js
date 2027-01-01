@@ -479,6 +479,7 @@ function createHarness(options) {
   const document = opt.document || parseIndexHtml();
   const calls = [];
   const storage = new Map();
+  const session = new Map();
   const timers = new Set();
   const handlers = opt.handlers || {};
   const sandbox = {
@@ -488,6 +489,11 @@ function createHarness(options) {
       getItem(k) { return storage.has(k) ? storage.get(k) : null; },
       setItem(k, v) { storage.set(k, String(v)); },
       removeItem(k) { storage.delete(k); }
+    },
+    sessionStorage: {
+      getItem(k) { return session.has(k) ? session.get(k) : null; },
+      setItem(k, v) { session.set(k, String(v)); },
+      removeItem(k) { session.delete(k); }
     },
     location: Object.assign({ hash: "", pathname: "/web", search: "" }, opt.location || {}),
     history: { replaceState(_state, _title, url) {

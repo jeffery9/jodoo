@@ -4048,6 +4048,52 @@ public class WebClientBddTest {
                 "form header object buttons must render only when a record exists");
     }
 
+    @Test("Given the view state mechanism contract; when I inspect the SDK, runtime and app wiring; then state ownership, five callback recorders, lifecycle, dirty guards, profiles and invalidation are implemented")
+    public void viewStateMechanismContracts() throws Exception {
+        String actionJs = AddonPackage.text("web", "static/sdk/action.js");
+        for (String token : List.of(
+                "class ViewStateManager",
+                "STATE_CLASSES = Object.freeze({",
+                "STATE_CALLBACKS = Object.freeze([",
+                "SESSION_STATE_KEYS = Object.freeze([",
+                "__beforeLeave__", "__getGlobalState__", "__getLocalState__",
+                "__getContext__", "__getOrderBy__",
+                "CLEAR-UNCOMMITTED-CHANGES",
+                "beforeVisibilityChange", "beforeUnload",
+                "exportViewProfile", "exportSearchModelState", "importSearchModelState",
+                "getCurrentSearch", "exportSearchPanelState", "importSearchPanelState",
+                "withNewWindowStorage", "restoreScroll", "invalidate()"))
+            isTrue(actionJs.contains(token), "view state SDK must include: " + token);
+        String componentJs = AddonPackage.text("web", "static/runtime/component.js");
+        isTrue(componentJs.contains("useViewStateCallback(name, fn, options)")
+                && componentJs.contains("_registerViewStateCallbacks()"),
+                "components must register state callbacks on mount and remove them on unmount");
+        String viewJs = AddonPackage.text("web", "static/runtime/view.js");
+        isTrue(viewJs.contains("_viewStateRecorder()")
+                && viewJs.contains("subEnv.getSearchContext")
+                && viewJs.contains("subEnv.getSearchOrderBy"),
+                "View and WithSearch must install the five callback recorders");
+        String containerJs = AddonPackage.text("web", "static/runtime/action-container.js");
+        isTrue(containerJs.contains("exportState(action)")
+                && containerJs.contains("importState(state, globalState)")
+                && containerJs.contains("restoreScroll("),
+                "ActionContainer must export, import and restore view state");
+        String appJs = AddonPackage.text("web", "static/app.js");
+        for (String token : List.of("new sdk.ViewStateManager(",
+                "viewState.beforeLeave(", "viewState.beforeVisibilityChange(",
+                "viewState.beforeUnload(", "viewState.pushState(",
+                "viewState.loadState(sess)", "viewState.onMounted()",
+                "withNewWindowStorage(sessionStorage, win.sessionStorage"))
+            isTrue(appJs.contains(token), "app must wire: " + token);
+        String spec = Files.readString(Path.of("docs/WEB-CLIENT-SPEC.md"));
+        isTrue(spec.contains("view_state_mechanism_contract")
+                && spec.contains("#### 10.4.5 View state ownership, lifecycle, persistence, dirty guards and invalidation"),
+                "spec must register and elaborate view_state_mechanism_contract");
+        String conformance = Files.readString(Path.of("docs/WEB-CLIENT-CONFORMANCE.md"));
+        isTrue(conformance.contains("§10.4.5"),
+                "conformance register must record §10.4.5 evidence");
+    }
+
     private static String url(String raw) {
         try {
             return java.net.URLEncoder.encode(raw, java.nio.charset.StandardCharsets.UTF_8.name());

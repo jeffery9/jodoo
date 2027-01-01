@@ -920,3 +920,51 @@ test("§10.4 search URL sharing applies domain and reports malformed parameters"
   await bad.settle();
   assert.match(bad.html("notifications"), /malformed/i);
 });
+
+test("§10.4.5 app wires state callback recorders, session persistence, export/import and dirty guards", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  await h.app.actions.doAction({ type: "ir.actions.act_window", xmlid: "todo.action_task",
+    res_model: "todo.task", name: "Tasks" });
+  await h.settle();
+  const vsm = h.app.viewState;
+  assert.ok(vsm, "app exposes the view state manager");
+  for (const name of Array.from(h.sdk.STATE_CALLBACKS))
+    assert.ok(vsm.callbacks(name).length > 0, "mounted components register " + name);
+  assert.equal(h.sandbox.sessionStorage.getItem("current_lang"), "en_US");
+  assert.ok(h.sandbox.sessionStorage.getItem("current_action"));
+  assert.ok(h.sandbox.sessionStorage.getItem("current_state"));
+  const exported = h.app.actionContainer.exportState();
+  assert.ok(exported.global.searchModel, "global state exports the search model");
+  assert.ok(typeof exported.global.searchPanel === "string", "global state exports search panel JSON");
+  assert.equal(h.app.actionContainer.importState({ resId: 7 }, exported.global).resId, 7);
+  const collected = [];
+  h.app.bus.emit("CLEAR-UNCOMMITTED-CHANGES", { onCallbacks: (list) => collected.push(list.length) });
+  assert.ok(collected[0] > 0, "CLEAR-UNCOMMITTED-CHANGES collects leave callbacks");
+
+  const root = { isDirty: true, saves: [], save(opts) { this.saves.push(opts); } };
+  h.app.viewState.beforeVisibilityChange(true, { root: root });
+  assert.deepEqual(root.saves.map((s) => s.reload), [false]);
+  h.app.viewState.autoSaveDisabled = false;
+  h.app.viewBuilder.current().record = { isDirty: true };
+  h.sandbox.document.hidden = true;
+  h.sandbox.document.dispatch("visibilitychange", {});
+  const unload = h.sandbox.document.dispatch("beforeunload", {});
+  assert.equal(unload.defaultPrevented, true);
+  assert.equal(unload.returnValue, "Unsaved changes");
+});
+
+test("§10.4.5 persisted view state is cleared when the session language changes", async () => {
+  const h = createHarness({
+    handlers: mockBackend(),
+    onBeforeApp(sandbox) {
+      sandbox.sessionStorage.setItem("current_lang", "fr_FR");
+      sandbox.sessionStorage.setItem("current_action", "todo.action");
+      sandbox.sessionStorage.setItem("current_state", '{"local":{"resId":7},"global":{}}');
+    }
+  });
+  await h.settle();
+  assert.equal(h.sandbox.sessionStorage.getItem("current_state"), null);
+  assert.equal(h.sandbox.sessionStorage.getItem("current_action"), null);
+  assert.equal(h.sandbox.sessionStorage.getItem("current_lang"), "en_US");
+});

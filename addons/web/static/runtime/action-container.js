@@ -27,6 +27,57 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       });
     }
 
+    /** §10.4.5 main-stack recorders: leave guard and shared global state. */
+    _viewStateRecorder() {
+      const props = this.props || {};
+      return [
+        ["__beforeLeave__", (action, options) => {
+          if (options && options.forceLeave) return true;
+          for (const builder of [props.formBuilder, props.viewBuilder]) {
+            const built = builder && typeof builder.current === "function" ? builder.current() : null;
+            if (built && built.record && built.record.isDirty) return false;
+          }
+          return true;
+        }],
+        ["__getGlobalState__", () => {
+          const manager = this._viewStateManager();
+          if (!manager || !props.search) return {};
+          const search = props.search;
+          return {
+            searchModel: manager.exportSearchModelState(search, {
+              context: manager.deriveContext(search.context),
+              orderBy: manager.getOrderBy()
+            }),
+            searchPanel: manager.exportSearchPanelState(props.searchPanelProfile || {})
+          };
+        }],
+        ["__getLocalState__", () => {
+          const manager = this._viewStateManager();
+          const exported = manager && manager.exportedState;
+          return exported && typeof exported === "object" ? Object.assign({}, exported) : {};
+        }]
+      ];
+    }
+
+    /** Exports outgoing local/global state before a non-dialog transition. */
+    exportState(action) {
+      const manager = this._viewStateManager();
+      if (!manager) return null;
+      const target = action || this.action || (this.props.store && this.props.store.get("action"));
+      return manager.exportState(target, { root: this.current() });
+    }
+
+    /** Imports exported local state and action global state into the incoming controller. */
+    importState(state, globalState) {
+      const manager = this._viewStateManager();
+      if (!manager) return null;
+      manager.importState(state, globalState);
+      const global = manager.globalState || {};
+      if (global.searchPanel && typeof manager.importSearchPanelState === "function")
+        manager.importSearchPanelState(this.props.searchPanelProfile || {}, global.searchPanel);
+      return manager.exportedState;
+    }
+
     /** Resolves the live [data-slot] hosts after each template patch. */
     syncChildren() {
       if (this.el && typeof this.el.querySelectorAll === "function") {
@@ -105,6 +156,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       const dataset = props.dataset;
       const search = props.search;
       if (!store || !viewBuilder || !dataset || !search) return Promise.resolve(null);
+      if (!opt.dialog) this.exportState();
       if (this.inlineForm) this.closeForm(false);
       this.token = gate && typeof gate.next === "function" ? gate.next("view") : ++this.token;
       const token = this.token;
@@ -149,7 +201,16 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
           if (typeof props.restoreSharedSearch === "function")
             props.restoreSharedSearch(opt.hash);
           else search.restore(opt.hash);
-        } else search.reset();
+        } else {
+          search.reset();
+          const manager = this._viewStateManager();
+          const shared = manager && manager.globalState && manager.globalState.searchModel;
+          if (shared && typeof manager.importSearchModelState === "function")
+            manager.importSearchModelState(search, shared);
+        }
+        const manager = this._viewStateManager();
+        if (manager) this.importState(manager.exportedState,
+          (this.action && this.action.globalState) || manager.globalState);
         const keys = runtime.switchableViewModes(stateViews);
         const firstRequested = requested.find((mode) => keys.includes(mode));
         const mobilePreferred = opt.mobileViewMode && keys.includes(opt.mobileViewMode)
@@ -324,6 +385,12 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         runtime.patchElement(content, "");
         props.viewBuilder.mount(surface.viewType, props.viewContext(), content);
         content.dataset.shellActive = "native";
+        const manager = this._viewStateManager();
+        const scroll = manager && manager.exportedState
+          && (manager.exportedState.rendererScrollPositions || manager.exportedState.scroll);
+        if (manager && scroll && typeof manager.restoreScroll === "function")
+          manager.restoreScroll(this.el, content,
+            Boolean(props.store && props.store.get("isSmall")), scroll);
       }
       if (this.controlPanel) this.controlPanel.update({
         total: store.get("total"), form: viewType === "form",

@@ -335,3 +335,128 @@ test("JWC-ACTION-006 loadBreadcrumbs batches, caches, warns on error and drops f
     console.warn = originalWarn;
   }
 });
+
+test("§10.4.5 view_state_mechanism_contract registry, lifecycle, dirty guards, profiles and invalidation", async () => {
+  const sdk = loadSdk();
+  assert.deepEqual(Array.from(sdk.STATE_CALLBACKS), [
+    "__beforeLeave__", "__getGlobalState__", "__getLocalState__",
+    "__getContext__", "__getOrderBy__"
+  ]);
+  assert.deepEqual(Array.from(sdk.SESSION_STATE_KEYS),
+    ["current_action", "current_lang", "current_state"]);
+  const mem = () => {
+    const map = new Map();
+    return {
+      getItem: (k) => map.has(k) ? map.get(k) : null,
+      setItem: (k, v) => map.set(k, String(v)),
+      removeItem: (k) => map.delete(k)
+    };
+  };
+  const storage = mem();
+  const prefs = mem();
+  const bus = new sdk.EventBus();
+  const collected = [];
+  bus.on("CLEAR-UNCOMMITTED-CHANGES:COLLECTED", (e) => collected.push(e.callbacks.length));
+  const session = { action: "todo.action", lang: "en_US", router: { action: "todo.action" } };
+  const vsm = new sdk.ViewStateManager({ bus, session, storage: storage,
+    prefsStorage: prefs, location: { hash: "" }, history: { replaceState() {} },
+    userContext: () => ({ uid: 1, lang: "en_US", tz: "UTC" }) });
+
+  const offFirst = vsm.register("__getLocalState__", () => ({ modelState: "list" }));
+  vsm.register("__getLocalState__", () => ({ resId: 7 }));
+  vsm.register("__getGlobalState__", () => ({ searchPanel: "{}" }));
+  vsm.register("__getContext__", () => ({ search_default_open: true, team_id: 3 }));
+  vsm.register("__getOrderBy__", () => ({ orderBy: "name asc" }));
+  vsm.register("__beforeLeave__", () => true);
+  vsm.register("__getLocalState__", () => ({ dialogOnly: true }), { dialog: true });
+  assert.deepEqual(vsm.getLocalState(), { modelState: "list", resId: 7 });
+  assert.deepEqual(vsm.getLocalState({ dialog: true }), { dialogOnly: true });
+  assert.deepEqual(vsm.getGlobalState(), { searchPanel: "{}" });
+  assert.deepEqual(vsm.deriveContext({ uid: 1, lang: "en_US", search_default_open: true,
+    search_panel_default_hide: true, active_test: false, color: 2 }),
+    { color: 2, team_id: 3 });
+  assert.deepEqual(vsm.getOrderBy(), { orderBy: "name asc" });
+  offFirst();
+  assert.deepEqual(vsm.getLocalState(), { resId: 7 });
+  vsm.register("__beforeLeave__", () => true);
+  bus.emit("CLEAR-UNCOMMITTED-CHANGES", {});
+  assert.deepEqual(Array.from(collected), [2]);
+
+  vsm.onMounted();
+  assert.equal(storage.getItem("current_action"), "todo.action");
+  assert.equal(storage.getItem("current_lang"), "en_US");
+  assert.equal(vsm.pushState("action=1"), true);
+  assert.deepEqual(JSON.parse(storage.getItem("current_state")), {
+    local: { resId: 7 }, global: { searchPanel: "{}" }
+  });
+  assert.equal(vsm.shouldSkipPush({ action: "other.action" }), true);
+  assert.equal(vsm.shouldSkipPush({ active_id: 3 }), true);
+  session.router = { action: "other.action" };
+  assert.equal(vsm.pushState("action=2"), false);
+  session.router = { action: "todo.action" };
+  assert.equal(vsm.pushState("action=2", { updateUrl: false }), true);
+  const action = { id: 1 };
+  vsm.exportState(action);
+  assert.deepEqual(action.globalState, { searchPanel: "{}" });
+  vsm.importState({ resId: 9 }, { searchPanel: "{}" });
+  assert.deepEqual(vsm.exportedState, { resId: 9 });
+
+  const root = { isDirty: true, saves: [], async save(opts) { this.saves.push(opts); } };
+  assert.equal(await vsm.beforeLeave(action, { root: root }), true);
+  assert.deepEqual(root.saves.map((s) => s.reload), [false]);
+  assert.equal(await vsm.beforeLeave(action, { root: root, forceLeave: true }), true);
+  assert.equal(root.saves.length, 1);
+  const failing = { isDirty: true, async save() { throw new Error("save failed"); } };
+  assert.equal(await vsm.beforeLeave(action, { root: failing }), false);
+  assert.equal(await vsm.beforeVisibilityChange(true, { root: root }), true);
+  assert.equal(await vsm.beforeVisibilityChange(true, { root: root, hasDialog: true }), false);
+  assert.equal(await vsm.beforeVisibilityChange(true, { root: failing }), false);
+  assert.equal(vsm.autoSaveDisabled, true);
+  assert.equal(vsm.beforeUnload({ root: { isDirty: true, urgentSave: () => false } }),
+    "Unsaved changes");
+  assert.equal(vsm.beforeUnload({ root: { isDirty: false } }), null);
+
+  const search = {
+    domain: [["id", "=", 3]], context: { team_id: 3 }, order: "name asc",
+    exportQuery: () => ({ text: "alpha" }), exportItems: () => 2,
+    restore(state) { this.restored = state; }, serialize() { return { text: "beta" }; }
+  };
+  const modelState = vsm.exportSearchModelState(search);
+  assert.deepEqual(modelState, { query: { text: "alpha" }, searchItems: 2,
+    context: undefined, orderBy: undefined });
+  assert.equal(vsm.importSearchModelState(search, { query: { text: "alpha" } }), true);
+  assert.deepEqual(search.restored, { text: "alpha" });
+  assert.deepEqual(vsm.getCurrentSearch(search).domain, [["id", "=", 3]]);
+  const panel = {};
+  assert.equal(vsm.importSearchPanelState(panel,
+    vsm.exportSearchPanelState({ expanded: true, scrollTop: 12, sidebarExpanded: false, width: 240 })), true);
+  assert.equal(panel.scrollTop, 12);
+  assert.equal(panel.sidebarExpanded, false);
+  assert.equal(panel.width, 240);
+  assert.deepEqual(vsm.exportViewProfile("form", { modelState: "form", activeNotebookPages: ["a"] },
+    { resId: 7 }), { modelState: "form", resId: 7, activeNotebookPages: ["a"] });
+  assert.deepEqual(vsm.exportViewProfile("form", { activeNotebookPages: ["a"] }, {}), {});
+  assert.ok(vsm.exportViewProfile("list", { rendererScrollPositions: { left: 1, top: 2 } })
+    .rendererScrollPositions.top === 2);
+  assert.ok(vsm.exportViewProfile("kanban", { activeBars: ["b"] }).activeBars.length === 1);
+  assert.equal(vsm.getPreference("calendar_scale"), "week");
+  assert.equal(vsm.setPreference("calendar_scale", "day"), true);
+  assert.equal(vsm.getPreference("calendar_scale"), "day");
+  const scrollTarget = { scrollLeft: 0, scrollTop: 0 };
+  assert.equal(vsm.restoreScroll(scrollTarget, null, true, { left: 10, top: 20 }), true);
+  assert.equal(scrollTarget.scrollTop, 20);
+  const newCtx = mem();
+  const restore = vsm.withNewWindowStorage(storage, newCtx, ["current_action", "current_state"]);
+  assert.equal(newCtx.getItem("current_action"), "todo.action");
+  assert.ok(newCtx.getItem("current_state"));
+  restore();
+  let caches = 0;
+  sdk.rpcBus.on("CLEAR-CACHES", () => caches++);
+  vsm.invalidate();
+  assert.equal(caches, 1);
+  assert.equal(vsm.exportedState, null);
+  storage.setItem("current_lang", "fr_FR");
+  assert.equal(vsm.loadState({ lang: "en_US" }), null);
+  assert.equal(storage.getItem("current_action"), null);
+  assert.equal(storage.getItem("current_state"), null);
+});

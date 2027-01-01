@@ -534,3 +534,44 @@ test("§10.4.3 form button_box stat buttons are separated from header buttons an
   assert.deepEqual(sdk.ArchCompiler.layout(ir, "form").fields.map((f) => f.name), ["name"],
     "statinfo field must not become an editable form field");
 });
+
+test("§10.4.5 View registers state recorders on mount, removes them on unmount and isolates dialogs", () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sandbox.jodooSDK;
+  const { View } = h.sandbox.jodooRuntime;
+  const vsm = new sdk.ViewStateManager({ userContext: () => ({ uid: 1, lang: "en_US" }) });
+  const search = { context: { search_default_open: true, stage_id: 2 }, order: "name asc" };
+  const env = { viewState: vsm, search: search,
+    services: { get: () => search } };
+  const view = new View(baseProps({
+    localState: { modelState: "form", resId: 7, activeNotebookPages: ["details"] },
+    search: search
+  }), env);
+  view.willStart();
+  view.mount(h.byId("content"));
+  assert.equal(vsm.callbacks("__getLocalState__").length, 1);
+  assert.equal(vsm.callbacks("__getContext__").length, 1);
+  assert.equal(vsm.callbacks("__getOrderBy__").length, 1);
+  assert.equal(vsm.callbacks("__beforeLeave__").length, 1);
+  assert.equal(JSON.stringify(vsm.getLocalState()),
+    JSON.stringify({ modelState: "form", resId: 7, activeNotebookPages: ["details"] }));
+  assert.equal(JSON.stringify(vsm.deriveContext({ uid: 1, lang: "en_US", search_default_open: true })),
+    JSON.stringify({ stage_id: 2 }));
+  assert.equal(JSON.stringify(vsm.getOrderBy()), JSON.stringify({ orderBy: "name asc" }));
+  view.unmount();
+  for (const name of Array.from(sdk.STATE_CALLBACKS))
+    assert.equal(vsm.callbacks(name).length, 0, "unmount removes " + name);
+
+  const dialogView = new View(baseProps({ dialog: true,
+    localState: { modelState: "form", resId: 9 } }), env);
+  dialogView.willStart();
+  dialogView.mount(h.byId("content"));
+  assert.equal(vsm.callbacks("__getLocalState__").length, 0,
+    "dialog views must not create main-stack recorders");
+  assert.equal(vsm.callbacks("__beforeLeave__", { dialog: true }).length, 1,
+    "dialog views register an isolated leave recorder");
+  assert.equal(JSON.stringify(vsm.getLocalState({ dialog: true })),
+    JSON.stringify({ modelState: "form", resId: 9 }));
+  dialogView.unmount();
+  assert.equal(vsm.callbacks("__beforeLeave__", { dialog: true }).length, 0);
+});

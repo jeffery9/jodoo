@@ -137,6 +137,25 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       set: (value) => { viewStore.data[key] = value; }
     });
 
+  /** §10.4.5 view state ownership, callback recorders, lifecycle and dirty guards. */
+  const viewStateSession = {
+    get action() { return state.action; },
+    get lang() {
+      return (state.sessionInfo && state.sessionInfo.userContext
+        && state.sessionInfo.userContext.lang) || session.context().lang || "";
+    },
+    router: null
+  };
+  const viewState = new sdk.ViewStateManager({
+    bus, session: viewStateSession,
+    storage: typeof sessionStorage !== "undefined" ? sessionStorage : null,
+    prefsStorage: localStorage, location, history,
+    userContext: () => session.context()
+  });
+  services.register("viewState", () => viewState);
+  serviceAliases.add("viewState", viewState, { force: true });
+  state.searchPanelProfile = { expanded: true, scrollTop: 0, sidebarExpanded: true, width: 0 };
+
   let menuService = null;
   const uiConfig = {
     $, document, window, history, location, escapeHtml,
@@ -144,7 +163,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     clearTimeout: (id) => clearTimeout(id),
     sdk, runtime, bus, env, notifications, notification, dialog, theme, palette, drawer,
     session, search, names, orm, client, actions, gate, services, errorDispatcher,
-    state, shellStore, viewStore,
+    viewState, state, shellStore, viewStore,
     menuTree: () => menuTree,
     menuService: () => menuService,
     viewContext: () => viewContext(),
@@ -231,8 +250,21 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     }
     const download = options && options.download !== undefined
       ? !!options.download : !url.startsWith("/report/html/");
+    const href = new URL(url, window.location.href).href;
+    if (!download && typeof window.open === "function") {
+      const win = window.open(href, "_blank");
+      if (win && typeof sessionStorage !== "undefined") {
+        try {
+          const restore = viewState.withNewWindowStorage(sessionStorage, win.sessionStorage,
+            ["current_action", "current_state"]);
+          if (typeof restore === "function") restore();
+        } catch (e) { /* cross-origin new window */ }
+      }
+      notify("Report ready: " + (result.filename || (action && action.name) || "Report"), "ok");
+      return Promise.resolve(result);
+    }
     const link = document.createElement("a");
-    link.href = new URL(url, window.location.href).href;
+    link.href = href;
     link.rel = "noopener";
     if (download) link.download = result.filename || "report.pdf";
     else link.target = "_blank";
@@ -393,7 +425,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   /** Odoo action container: owns the active action and its view lifecycle. */
   actionContainer = new runtime.ActionContainer({
     store: shellStore, viewStore, gate, viewBuilder, search, names, client, dataset,
-    actions, session, sdk, chrome, searchView, controlPanel,
+    actions, session, sdk, chrome, searchView, controlPanel, viewState,
     formBuilder, viewContext: () => viewContext(),
     resolveViewSurface: runtime.resolveViewSurface,
     viewSurfaceId: runtime.viewSurfaceId,
@@ -464,6 +496,8 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     session.companyId = info.companyId;
     session.userContext = info.userContext;
     if (sess && typeof sess.lang === "string" && sess.lang) client.context.lang = sess.lang;
+    viewState.loadState(sess);
+    viewState.onMounted();
     if (window.odoo) window.odoo.info = session.odooInfo;
     const label = session.name || ("UID " + session.uid);
     const avatar = $("user-avatar");
@@ -560,6 +594,8 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       activeActions: sdk.ArchCompiler.activeActions(state.ir && state.ir[state.viewType]),
       searchMenuTypes: state.searchMenuTypes || null,
       search, names, client, dataset, actions, session, notify, fail,
+      viewState, globalState: viewState.globalState,
+      searchPanelProfile: state.searchPanelProfile,
       forceEdit: state.forceEdit,
       openForm: (model, id) => ui.openForm(model, id),
       onFormClose: () => uiConfig.onFormClose(),
@@ -576,7 +612,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     ui, sdk, runtime, bridge, viewBuilder, formBuilder,
     gate, shellStore, viewStore, chrome, navbar, actionContainer, controlPanel, cog,
     bus, actions, session, client, search, names, orm, onchangeManager,
-    errorDispatcher, registry: sdk.registry,
+    errorDispatcher, registry: sdk.registry, viewState,
     services, env, plugins: pluginManager, notification, dialog, notifications,
     shell, shellOutlets, theme, palette, drawer, wasmDomain,
     useService: runtime.useService, usePlugin: runtime.usePlugin, useBus: runtime.useBus,
@@ -668,6 +704,8 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     if (s.offset) p.set("offset", String(s.offset));
     if (s.aggregate !== "__count") p.set("aggregate", s.aggregate);
     history.replaceState(null, "", "#" + p.toString());
+    viewState.pushState(p.toString(), { updateUrl: false });
+    viewState.onMounted();
   }
   function readHash() {
     return Object.fromEntries(new URLSearchParams((location.hash || "").replace(/^#/, "")));
@@ -749,11 +787,42 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     return openTab(title, mountContent);
   }
 
-  actions.setUncommittedChangesCheck(() => {
-    for (const built of [formBuilder.current(), viewBuilder.current()])
-      if (built && built.record && built.record.isDirty) return false;
-    return true;
+  actions.setUncommittedChangesCheck((action, options) => {
+    const root = formBuilder.current() || viewBuilder.current();
+    return viewState.beforeLeave(action, Object.assign({ root: root }, options || {}));
   });
+  function activeFormRoot() {
+    return formBuilder.current() || viewBuilder.current() || null;
+  }
+  function hasEditedX2Many(root) {
+    const data = root && root.record && root.record.data;
+    if (!data) return false;
+    for (const value of Object.values(data)) {
+      const rows = value && typeof value === "object" ? value.records : null;
+      if (Array.isArray(rows) && rows.some((r) => r && r.isDirty)) return true;
+    }
+    return false;
+  }
+  if (typeof document.addEventListener === "function") {
+    document.addEventListener("visibilitychange", () => {
+      const modal = $("modal");
+      viewState.beforeVisibilityChange(document.hidden, {
+        root: activeFormRoot(),
+        hasDialog: Boolean(modal && !modal.hidden),
+        hasEditedX2Many: hasEditedX2Many(activeFormRoot())
+      });
+    });
+    document.addEventListener("beforeunload", (event) => {
+      const prompt = viewState.beforeUnload({ root: activeFormRoot() });
+      const cancel = (text) => {
+        if (!text || !event) return;
+        if (typeof event.preventDefault === "function") event.preventDefault();
+        event.returnValue = text;
+      };
+      if (prompt && typeof prompt.then === "function") prompt.then(cancel).catch(() => {});
+      else cancel(prompt);
+    });
+  }
   actions.setDispatcher((act, index, ctx) => {
     if (!act) { closeTab(state.tabs.length - 1); return; }
     switch (act.type) {
