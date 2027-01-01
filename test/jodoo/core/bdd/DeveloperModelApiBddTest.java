@@ -394,6 +394,11 @@ public class DeveloperModelApiBddTest {
                         "not-a-list", Map.of(), null));
         throwsOf(IllegalArgumentException.class,
                 () -> env.invoke("demo.order", List.of(), "action_confirm"));
+        eq(env.invoke("demo.order", List.of(order.id()), "echo_varargs", "a"), "a|0|[]");
+        eq(env.invoke("demo.order", List.of(order.id()), "echo_varargs", "a", "b", 3),
+                "a|2|[b, 3]");
+        throwsOf(IllegalArgumentException.class,
+                () -> env.invoke("demo.order", List.of(order.id()), "echo_varargs"));
 
         AclService acl = new AclService();
         RpcServer rpc = new RpcServer(mgr, store, modules, true, true, true, null, acl, null);

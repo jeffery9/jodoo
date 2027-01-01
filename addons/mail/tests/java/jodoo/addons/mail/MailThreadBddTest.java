@@ -2,6 +2,7 @@ package jodoo.addons.mail;
 
 import jodoo.addons.mail.models.MailDefs;
 import jodoo.addons.mail.models.MailInboundRouter;
+import jodoo.addons.mail.models.MailModels;
 import jodoo.addons.mail.models.MailService;
 import jodoo.addons.mail.models.MailTrackHook;
 import jodoo.core.bdd.BddSupport;
@@ -195,7 +196,7 @@ public class MailThreadBddTest {
     @Test("Given the mail addon; when ModuleManager installs and uninstalls it; then the generation-scoped tracked-diff hook is wired and withdrawn")
     public void mailAddonInstallWiresTrackHook() throws Exception {
         isTrue(AddonPackage.discover().contains("mail"));
-        eq(AddonPackage.codeMethods("mail").size(), 9);
+        eq(MailDefs.defs().stream().mapToInt(d -> d.methods.size()).sum(), 9);
 
         RegistryManager mgr = RegistryPresets.withResModels(List.of());
         Store store = new MemoryStore();
@@ -283,8 +284,8 @@ public class MailThreadBddTest {
     @Test("Given the mail addon package; when ModuleManager installs it; then mail.thread, chatter models, methods and ACL declarations are live")
     public void mailAddonInstallsThroughModuleManager() throws Exception {
         isTrue(AddonPackage.discover().contains("mail"));
-        eq(AddonPackage.codeModels("mail").size(), MailDefs.defs().size());
-        eq(AddonPackage.codeMethods("mail").size(), 9);
+        eq(AddonPackage.code("mail").get(0).modelClasses(), MailModels.classes());
+        eq(MailDefs.defs().stream().mapToInt(d -> d.methods.size()).sum(), 9);
         eq(AddonPackage.accessCsv("mail").size(), 7);
 
         RegistryManager mgr = RegistryPresets.withResModels(List.of());

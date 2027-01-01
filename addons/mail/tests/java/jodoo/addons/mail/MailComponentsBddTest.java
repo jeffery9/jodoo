@@ -1,6 +1,8 @@
 package jodoo.addons.mail;
 
+import jodoo.addons.mail.models.MailChannel;
 import jodoo.addons.mail.models.MailDefs;
+import jodoo.addons.mail.models.MailModels;
 import jodoo.core.bdd.BddSupport;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.ir.AclService;
@@ -71,10 +73,9 @@ public class MailComponentsBddTest {
     @Test("Given the mail addon package is registered with its channel model and assets; when ModuleManager installs it and then uninstalls it; then mail.channel inherits mail.thread while installed and its messages post to mail.message, the chatter, activity and discuss views, actions, menus and declared assets are live while installed, and uninstalling withdraws mail.channel and its rows")
     public void addonInstallsChannelAndWithdraws() throws Exception {
         isTrue(AddonPackage.discover().contains("mail"));
-        eq(AddonPackage.codeModels("mail").size(), MailDefs.defs().size());
+        eq(AddonPackage.code("mail").get(0).modelClasses(), MailModels.classes());
         eq(AddonPackage.accessCsv("mail").size(), 7);
-        isTrue(AddonPackage.codeModels("mail").stream()
-                .anyMatch(spec -> MailDefs.CHANNEL.equals(spec.name())),
+        isTrue(MailModels.classes().contains(MailChannel.class),
                 "mail addon must declare mail.channel");
 
         install();

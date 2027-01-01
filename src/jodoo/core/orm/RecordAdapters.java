@@ -27,9 +27,10 @@ public final class RecordAdapters {
 
     private RecordAdapters() {}
 
-    /** Compiled parameter metadata: JSON scalar, kwargs map, or typed model record/recordset. */
-    private record ParamInfo(Class<?> rawType, boolean kwargs, boolean recordParam,
-                             boolean modelSetParam, Class<? extends Record<?>> recordClass,
+    /** Compiled parameter metadata: JSON scalar, kwargs map, varargs tail, or typed model record/recordset. */
+    private record ParamInfo(Class<?> rawType, boolean kwargs, boolean varargs,
+                             boolean recordParam, boolean modelSetParam,
+                             Class<? extends Record<?>> recordClass,
                              String modelName) {}
 
     /** Builds a RECORD layer that binds the concrete model class to the call recordset. */
@@ -148,7 +149,7 @@ public final class RecordAdapters {
         int start = staticKind ? 1 : 0;
         for (int i = 0; i < params.length; i++) {
             if (i < start) {
-                infos[i] = new ParamInfo(params[i], false, false, false, null, null);
+                infos[i] = new ParamInfo(params[i], false, false, false, false, null, null);
                 continue;
             }
             boolean kwargs = false;
@@ -164,10 +165,13 @@ public final class RecordAdapters {
             }
             Class<?> param = params[i];
             if (kwargs) {
-                infos[i] = new ParamInfo(param, true, false, false, null, null);
+                infos[i] = new ParamInfo(param, true, false, false, false, null, null);
+            } else if (i == params.length - 1 && param == Object[].class && method.isVarArgs()) {
+                infos[i] = new ParamInfo(param, false, true, false, false, null, null);
             } else if (param == ModelSet.class) {
                 Class<? extends Record<?>> modelClass = modelSetType(genericTypes[i], method, i);
-                infos[i] = new ParamInfo(param, false, false, true, modelClass, modelName(modelClass));
+                infos[i] = new ParamInfo(param, false, false, false, true, modelClass,
+                        modelName(modelClass));
             } else if (param != Record.class && Record.class.isAssignableFrom(param)) {
                 @SuppressWarnings("unchecked")
                 Class<? extends Record<?>> recordClass = (Class<? extends Record<?>>) param;
@@ -175,9 +179,9 @@ public final class RecordAdapters {
                 if (modelName == null)
                     throw new IllegalArgumentException("typed record parameter must be a model class: "
                             + recordClass.getName() + " on " + method.getName());
-                infos[i] = new ParamInfo(param, false, true, false, recordClass, modelName);
+                infos[i] = new ParamInfo(param, false, false, true, false, recordClass, modelName);
             } else if (supported(param)) {
-                infos[i] = new ParamInfo(param, false, false, false, null, null);
+                infos[i] = new ParamInfo(param, false, false, false, false, null, null);
             } else {
                 throw new IllegalArgumentException("unsupported parameter type "
                         + param.getName() + " on model method " + type.getName()
@@ -231,6 +235,7 @@ public final class RecordAdapters {
         }
         int kwargsIndex = -1;
         for (int i = 0; i < infos.length; i++) if (infos[i].kwargs()) kwargsIndex = i;
+        boolean varargs = total > 0 && infos[infos.length - 1].varargs();
         if (kwargsIndex >= 0) {
             int positional = total - 1;
             if (args.length == positional) {
@@ -242,6 +247,10 @@ public final class RecordAdapters {
                 throw new IllegalArgumentException(label + " expects " + positional
                         + " argument(s), got " + args.length);
             }
+        } else if (varargs) {
+            if (args.length < total - 1)
+                throw new IllegalArgumentException(label + " expects at least "
+                        + (total - 1) + " argument(s), got " + args.length);
         } else if (args.length != total) {
             if (optionalOperator && total == 3 && args.length == 4) {
                 args = Arrays.copyOf(args, 3);
@@ -256,8 +265,20 @@ public final class RecordAdapters {
         }
         Object[] converted = new Object[params.length];
         if (staticKind) converted[0] = env;
-        for (int i = start; i < params.length; i++)
+        for (int i = start; i < params.length; i++) {
+            if (infos[i].varargs()) {
+                int offset = i - start;
+                Object[] tail = new Object[args.length - offset];
+                for (int j = 0; j < tail.length; j++) {
+                    Object arg = args[offset + j];
+                    if (!isJsonValue(arg)) throw badArg(label, offset + j, Object.class, arg);
+                    tail[j] = arg;
+                }
+                converted[i] = tail;
+                continue;
+            }
             converted[i] = convertArg(label, i - start, infos[i], args[i - start], env);
+        }
         return converted;
     }
 

@@ -2,6 +2,7 @@ package jodoo.addons.mail;
 
 import jodoo.addons.mail.models.InboundMessageService;
 import jodoo.addons.mail.models.MailDefs;
+import jodoo.addons.mail.models.MailInboundMessage;
 import jodoo.addons.mail.models.MailInboundRouter;
 import jodoo.core.http.RegistryPresets;
 import jodoo.core.integration.Neutralization;
@@ -201,8 +202,8 @@ public class InboundMessagesBddTest {
     @Test("Given the mail addon package is registered; when ModuleManager installs it and then uninstalls it; then mail.inbound.message is live with document-free inbound fields while installed and the model is withdrawn after uninstall")
     public void mailAddonInstallsPersistentInboundModel() throws Exception {
         isTrue(AddonPackage.discover().contains("mail"));
-        isTrue(AddonPackage.codeModels("mail").stream()
-                .anyMatch(m -> MailDefs.INBOUND.equals(m.name())), "mail addon must declare inbound model");
+        isTrue(AddonPackage.code("mail").get(0).modelClasses().contains(MailInboundMessage.class),
+                "mail addon must declare inbound model");
         RegistryManager manager = RegistryPresets.withResModels(List.of());
         Store memory = new MemoryStore();
         new MetaAdmin(manager, memory, EnvRecordOps.factory(manager, memory));

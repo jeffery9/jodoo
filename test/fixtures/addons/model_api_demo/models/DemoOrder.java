@@ -8,7 +8,9 @@ import jodoo.core.model.fields;
 import jodoo.core.orm.Env;
 import jodoo.core.orm.Record;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 public class DemoOrder extends Record<DemoOrder> {
     public static final String _name = "demo.order";
@@ -110,6 +112,10 @@ public class DemoOrder extends Record<DemoOrder> {
         return s + "|" + i + "|" + boxed + "|" + l + "|" + lbox + "|" + d + "|" + dbox
                 + "|" + b + "|" + bbox + "|" + (list == null ? "null" : list.size())
                 + "|" + (map == null ? "null" : map.get("k")) + "|" + any;
+    }
+
+    public String echo_varargs(Object first, Object... rest) {
+        return first + "|" + rest.length + "|" + Arrays.toString(rest);
     }
 
     private String helper_private() { return "private"; }

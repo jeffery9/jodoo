@@ -85,7 +85,14 @@ public abstract class Record<T extends Record<T>> implements Iterable<T> {
 
     final Env boundEnv() { return requireBound(); }
 
-    final String modelName() { return requireModel(); }
+    /** Model name bound to this recordset (concrete model for inherited mixins). */
+    public final String modelName() { return requireModel(); }
+
+    /** Concrete model of the active method-layer call, or the bound model when called directly. */
+    public final String activeModelName() {
+        Call call = activeCall;
+        return call != null ? call.model.name : requireModel();
+    }
 
     private Env requireBound() {
         if (env == null)
