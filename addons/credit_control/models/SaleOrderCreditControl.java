@@ -10,11 +10,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** In-place extension of {@code sale.order} enforcing credit control before invoicing. */
+/** In-place extension of {@code sale.order} enforcing the three credit control points. */
 public class SaleOrderCreditControl extends SaleOrder {
     public static final String _inherit = "sale.order";
 
-    public static final List<String> CREDIT_STATES = List.of("pass", "prepayment_required", "warn");
+    public static final List<String> CREDIT_STATES = List.of(
+            "pass", "prepayment_required", "balance_exceeded", "overdue_blocked", "warn");
+    public static final List<String> OVERDUE_STATES = List.of("none", "allow", "warn", "block");
 
     public static final Field<Integer> credit_policy_id = fields.Integer().label("Credit Policy ID");
     public static final Field<String> credit_state = fields.Selection(
@@ -32,26 +34,44 @@ public class SaleOrderCreditControl extends SaleOrder {
             .label("Projected Balance").defaultValue(0.0d);
     public static final Field<Double> credit_shortfall = fields.Float()
             .label("Credit Shortfall").defaultValue(0.0d);
+    public static final Field<Double> credit_overdue_amount = fields.Float()
+            .label("Overdue Receivables").defaultValue(0.0d);
+    public static final Field<String> credit_overdue_state = fields.Selection(
+                    OVERDUE_STATES.toArray(String[]::new))
+            .label("Overdue Status").defaultValue("none");
 
+    /** Delivery gate: prepayment, credit balance and overdue behavior are checked first. */
     @Override
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> action_deliver(Object... args) throws Exception {
+        checkCredit(env(), id(), "delivery");
+        return (Map<String, Object>) invokeSuper(args);
+    }
+
+    /** Invoicing gate: the same three controls are checked again before invoice creation. */
+    @Override
+    @SuppressWarnings("unchecked")
     public Map<String, Object> action_create_invoice() throws Exception {
-        checkCredit(env(), id());
+        checkCredit(env(), id(), "invoicing");
         return (Map<String, Object>) invokeSuper();
     }
 
+    /** Invoicing gate: the same three controls are checked again before posting. */
     @Override
+    @SuppressWarnings("unchecked")
     public Map<String, Object> action_post_invoice() throws Exception {
-        checkCredit(env(), id());
+        checkCredit(env(), id(), "invoicing");
         return (Map<String, Object>) invokeSuper();
     }
 
-    private static void checkCredit(Env env, int orderId) throws Exception {
+    private static void checkCredit(Env env, int orderId, String action) throws Exception {
         Map<String, Object> decision = CreditControlService.evaluate(env, orderId);
         if (!Boolean.TRUE.equals(decision.get("allowed"))) {
             Map<String, Object> order = AccountModels.row(env, "sale.order", orderId,
                     List.of("name"));
-            throw new IllegalArgumentException("credit control requires prepayment of "
-                    + decision.get("shortfall") + " before invoicing "
+            String reason = decision.get("reason") == null
+                    ? "credit control blocked" : String.valueOf(decision.get("reason"));
+            throw new IllegalArgumentException(reason + " before " + action + " "
                     + (order.get("name") == null ? "#" + orderId : order.get("name")));
         }
         Map<String, Object> diagnostics = new LinkedHashMap<>();
@@ -63,6 +83,8 @@ public class SaleOrderCreditControl extends SaleOrder {
         diagnostics.put("credit_balance", decision.get("credit_balance"));
         diagnostics.put("credit_projected_balance", decision.get("projected_balance"));
         diagnostics.put("credit_shortfall", decision.get("shortfall"));
+        diagnostics.put("credit_overdue_amount", decision.get("overdue_amount"));
+        diagnostics.put("credit_overdue_state", decision.get("overdue_state"));
         env.write("sale.order", List.of(orderId), diagnostics);
     }
 }

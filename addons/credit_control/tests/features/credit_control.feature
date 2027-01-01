@@ -1,5 +1,5 @@
-# credit_control: credit control policies requiring prepayment by exact percentage of order total
-# plus credit balance control (limit - open receivables - open orders) and partial fulfillment
+# credit_control: three control points before delivery and invoicing —
+# prepayment ratio, credit balance (limit - open receivables - open orders), overdue behavior.
 # Installed as a separate addon extending sale.order and sale.order.line through _inherit.
 
 Feature: sales order credit control prepayment and ratio
@@ -85,3 +85,42 @@ Feature: sales order credit control prepayment and ratio
     Given an active credit policy with a 120 credit limit and 20 percent prepayment ratio
     When I register a 20 customer prepayment on a 100 confirmed order and create the final invoice
     Then the order records an open orders amount of 100, a credit balance of 20 and a projected balance of 40
+
+  Scenario: Delivery before prepayment is blocked and the remaining deposit unblocks delivery and invoicing
+    Given an active credit policy with a 40 percent prepayment ratio and a credit limit of 200
+    When I secure 10 on a confirmed 100 order and try to deliver before paying the remaining deposit
+    Then delivery fails with a credit control error and no quantity is delivered or diagnosed
+    And paying the remaining 30 allows delivery and the final invoice
+
+  Scenario: Delivery requires the credit balance gap to be covered by a prepayment
+    Given an active credit policy with a 100 credit limit and 10 percent ratio and an earlier open order of 80
+    When I try to deliver a 60 confirmed order and then register a 40 prepayment
+    Then delivery fails until the credit balance gap is covered
+    And delivery succeeds with a projected balance of zero
+
+  Scenario: Overdue trade receivables block both delivery and invoicing
+    Given an active credit policy with block overdue action and a posted invoice due 10 days ago
+    When I evaluate and try to deliver and invoice a new confirmed 50 order
+    Then the overdue amount is 30 and credit state is overdue_blocked
+    And both delivery and invoicing fail without diagnostic writes or delivered quantities
+
+  Scenario: Overdue allow action does not block delivery or invoicing
+    Given an active credit policy with allow overdue action and a posted invoice due 10 days ago
+    When I deliver and invoice a new confirmed 50 order
+    Then delivery and invoicing succeed with overdue state allow and overdue amount 30
+
+  Scenario: Overdue warn action records diagnostics and permits delivery and invoicing
+    Given an active credit policy with warn overdue action and a posted invoice due 10 days ago
+    When I deliver and invoice a new confirmed 50 order
+    Then the order records a warning state with an overdue amount of 30 and overdue state warn
+
+  Scenario: Overdue grace days exclude invoices due within the grace window
+    Given an active credit policy with block overdue action and posted invoices due 3 and 10 days ago
+    When I set overdue grace days to 5 and then to 15
+    Then only 30 is overdue with grace 5 and blocking applies
+    And no amount is overdue with grace 15 and delivery succeeds
+
+  Scenario: The invoicing gate rechecks overdue behavior after delivery succeeded
+    Given an active credit policy with a 40 percent prepayment ratio and a 200 credit limit
+    When I secure 40, deliver a confirmed 100 order and then a posted invoice becomes 10 days overdue
+    Then delivery already succeeded but final invoice creation fails with overdue_blocked

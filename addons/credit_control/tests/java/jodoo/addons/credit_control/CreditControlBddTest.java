@@ -72,6 +72,12 @@ public class CreditControlBddTest {
 
     private int policy(String label, Integer customer, double limit, double percent,
                        String mode, String enforcement) throws Exception {
+        return policy(label, customer, limit, percent, mode, enforcement, "block", 0);
+    }
+
+    private int policy(String label, Integer customer, double limit, double percent,
+                       String mode, String enforcement, String overdueAction, int graceDays)
+            throws Exception {
         Map<String, Object> vals = new java.util.LinkedHashMap<>();
         vals.put("name", label);
         vals.put("company_id", company);
@@ -79,6 +85,8 @@ public class CreditControlBddTest {
         vals.put("prepayment_percent", percent);
         vals.put("prepayment_mode", mode);
         vals.put("enforcement", enforcement);
+        vals.put("overdue_action", overdueAction);
+        vals.put("overdue_grace_days", graceDays);
         if (customer != null) vals.put("partner_id", customer);
         return env.create("credit.control.policy", vals);
     }
@@ -111,6 +119,35 @@ public class CreditControlBddTest {
     private Map<String, Object> createInvoice(int orderId) throws Exception {
         return (Map<String, Object>) env.invoke("sale.order", List.of(orderId),
                 "action_create_invoice");
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> deliver(int orderId, Object... args) throws Exception {
+        return (Map<String, Object>) env.invoke("sale.order", List.of(orderId),
+                "action_deliver", args);
+    }
+
+    private int firstLine(int orderId) throws Exception {
+        return ((Number) env.searchRead("sale.order.line",
+                List.of(List.of("order_id", "=", orderId)), List.of("id"))
+                .get(0).get("id")).intValue();
+    }
+
+    private int dueInvoice(String dueDate, double residual) throws Exception {
+        Map<String, Object> vals = new java.util.LinkedHashMap<>();
+        vals.put("move_type", "out_invoice");
+        vals.put("journal_id", saleJournal);
+        vals.put("company_id", company);
+        vals.put("currency_id", usd);
+        vals.put("partner_id", partner);
+        vals.put("date", java.time.LocalDate.now().toString());
+        vals.put("invoice_date_due", dueDate);
+        vals.put("state", "posted");
+        vals.put("name", "SAL-OVERDUE-" + dueDate);
+        vals.put("is_down_payment", false);
+        vals.put("amount_total", residual);
+        vals.put("amount_residual", residual);
+        return env.create("account.move", vals);
     }
 
     private static double num(Object raw) {
@@ -365,6 +402,120 @@ public class CreditControlBddTest {
         eq(num(env.read("sale.order", order, "credit_projected_balance")), 40.0d);
         eq(num(env.read("sale.order", order, "credit_required_amount")), 20.0d);
         eq(num(env.read("sale.order", order, "credit_shortfall")), 0.0d);
+        eq(env.read("sale.order", order, "credit_state"), "pass");
+    }
+
+    @Test("Given an active credit policy with a 40 percent prepayment ratio and a credit limit of 200; when I secure 10 on a confirmed 100 order and try to deliver before paying the remaining deposit; then delivery fails with a credit control error and no quantity is delivered or diagnosed")
+    public void deliveryBeforePrepaymentIsBlocked() throws Exception {
+        policy("Acme Delivery", partner, 200.0d, 40.0d, "either", "block");
+        int order = order(100.0d, true);
+        int line = firstLine(order);
+        downPayment(order, 10.0d);
+        throwsOf(IllegalArgumentException.class, () -> deliver(order));
+        eq(num(env.read("sale.order.line", line, "qty_delivered")), 0.0d);
+        eq(env.read("sale.order", order, "credit_state"), "pass");
+        prepayment(order, 30.0d);
+        deliver(order, Map.of("lines", List.of(Map.of("line_id", line, "qty_delivered", 0.5d))));
+        eq(num(env.read("sale.order.line", line, "qty_delivered")), 0.5d);
+        eq(env.read("sale.order", order, "credit_state"), "pass");
+        eq(num(env.read("sale.order", order, "credit_open_orders")), 100.0d);
+        eq(num(CreditControlService.evaluate(env, order).get("open_orders")), 50.0d);
+        createInvoice(order);
+        eq(env.read("sale.order", order, "credit_state"), "pass");
+    }
+
+    @Test("Given an active credit policy with a 100 credit limit and 10 percent ratio and an earlier open order of 80; when I try to deliver a 60 confirmed order and then register a 40 prepayment; then delivery fails until the credit balance gap is covered")
+    public void deliveryRequiresCreditBalanceGap() throws Exception {
+        policy("Acme Balance Delivery", partner, 100.0d, 10.0d, "either", "block");
+        order(80.0d, true);
+        int order = order(60.0d, true);
+        Map<String, Object> before = CreditControlService.evaluate(env, order);
+        eq(num(before.get("credit_balance")), -40.0d);
+        throwsOf(IllegalArgumentException.class, () -> deliver(order));
+        eq(env.read("sale.order", order, "credit_state"), "pass");
+        prepayment(order, 40.0d);
+        deliver(order);
+        eq(num(env.read("sale.order.line", firstLine(order), "qty_delivered")), 1.0d);
+        eq(num(env.read("sale.order", order, "credit_projected_balance")), 0.0d);
+        eq(env.read("sale.order", order, "credit_state"), "pass");
+    }
+
+    @Test("Given an active credit policy with block overdue action and a posted invoice due 10 days ago; when I evaluate and try to deliver and invoice a new confirmed 50 order; then the overdue amount is 30 and credit state is overdue_blocked")
+    public void overdueBlocksDeliveryAndInvoicing() throws Exception {
+        policy("Acme Overdue Block", partner, 500.0d, 0.0d, "either", "block", "block", 0);
+        dueInvoice(java.time.LocalDate.now().minusDays(10).toString(), 30.0d);
+        int order = order(50.0d, true);
+        Map<String, Object> decision = CreditControlService.evaluate(env, order);
+        eq(num(decision.get("overdue_amount")), 30.0d);
+        eq(decision.get("overdue_state"), "block");
+        eq(decision.get("state"), "overdue_blocked");
+        eq(decision.get("allowed"), false);
+        throwsOf(IllegalArgumentException.class, () -> deliver(order));
+        throwsOf(IllegalArgumentException.class, () -> createInvoice(order));
+        eq(num(env.read("sale.order.line", firstLine(order), "qty_delivered")), 0.0d);
+        eq(env.read("sale.order", order, "credit_state"), "pass");
+        eq(env.read("sale.order", order, "credit_overdue_state"), "none");
+    }
+
+    @Test("Given an active credit policy with allow overdue action and a posted invoice due 10 days ago; when I deliver and invoice a new confirmed 50 order; then delivery and invoicing succeed with overdue state allow and overdue amount 30")
+    public void overdueAllowPermitsDeliveryAndInvoicing() throws Exception {
+        policy("Acme Overdue Allow", partner, 500.0d, 0.0d, "either", "block", "allow", 0);
+        dueInvoice(java.time.LocalDate.now().minusDays(10).toString(), 30.0d);
+        int order = order(50.0d, true);
+        Map<String, Object> decision = CreditControlService.evaluate(env, order);
+        eq(num(decision.get("overdue_amount")), 30.0d);
+        eq(decision.get("overdue_state"), "allow");
+        eq(decision.get("allowed"), true);
+        deliver(order);
+        createInvoice(order);
+        eq(env.read("sale.order", order, "credit_state"), "pass");
+        eq(env.read("sale.order", order, "credit_overdue_state"), "allow");
+        eq(num(env.read("sale.order", order, "credit_overdue_amount")), 30.0d);
+    }
+
+    @Test("Given an active credit policy with warn overdue action and a posted invoice due 10 days ago; when I deliver and invoice a new confirmed 50 order; then the order records a warning state with an overdue amount of 30 and overdue state warn")
+    public void overdueWarnRecordsDiagnostics() throws Exception {
+        policy("Acme Overdue Warn", partner, 500.0d, 0.0d, "either", "block", "warn", 0);
+        dueInvoice(java.time.LocalDate.now().minusDays(10).toString(), 30.0d);
+        int order = order(50.0d, true);
+        eq(CreditControlService.evaluate(env, order).get("state"), "warn");
+        deliver(order);
+        createInvoice(order);
+        eq(env.read("sale.order", order, "credit_state"), "warn");
+        eq(env.read("sale.order", order, "credit_overdue_state"), "warn");
+        eq(num(env.read("sale.order", order, "credit_overdue_amount")), 30.0d);
+    }
+
+    @Test("Given an active credit policy with block overdue action and posted invoices due 3 and 10 days ago; when I set overdue grace days to 5 and then to 15; then only 30 is overdue with grace 5 and blocking applies")
+    public void overdueGraceDaysExcludeRecentInvoices() throws Exception {
+        int p = policy("Acme Grace", partner, 500.0d, 0.0d, "either", "block", "block", 5);
+        dueInvoice(java.time.LocalDate.now().minusDays(3).toString(), 20.0d);
+        dueInvoice(java.time.LocalDate.now().minusDays(10).toString(), 30.0d);
+        int order = order(50.0d, true);
+        Map<String, Object> first = CreditControlService.evaluate(env, order);
+        eq(num(first.get("overdue_amount")), 30.0d);
+        eq(first.get("allowed"), false);
+        throwsOf(IllegalArgumentException.class, () -> deliver(order));
+        env.write("credit.control.policy", List.of(p), Map.of("overdue_grace_days", 15));
+        Map<String, Object> second = CreditControlService.evaluate(env, order);
+        eq(num(second.get("overdue_amount")), 0.0d);
+        eq(second.get("overdue_state"), "none");
+        eq(second.get("allowed"), true);
+        deliver(order);
+        eq(num(env.read("sale.order.line", firstLine(order), "qty_delivered")), 1.0d);
+    }
+
+    @Test("Given an active credit policy with a 40 percent prepayment ratio and a 200 credit limit; when I secure 40, deliver a confirmed 100 order and then a posted invoice becomes 10 days overdue; then delivery already succeeded but final invoice creation fails with overdue_blocked")
+    public void invoicingGateRechecksOverdueAfterDelivery() throws Exception {
+        policy("Acme Double Gate", partner, 200.0d, 40.0d, "either", "block", "block", 0);
+        int order = order(100.0d, true);
+        prepayment(order, 40.0d);
+        deliver(order);
+        eq(num(env.read("sale.order.line", firstLine(order), "qty_delivered")), 1.0d);
+        dueInvoice(java.time.LocalDate.now().minusDays(10).toString(), 20.0d);
+        Map<String, Object> decision = CreditControlService.evaluate(env, order);
+        eq(decision.get("state"), "overdue_blocked");
+        throwsOf(IllegalArgumentException.class, () -> createInvoice(order));
         eq(env.read("sale.order", order, "credit_state"), "pass");
     }
 }

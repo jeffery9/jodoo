@@ -6,15 +6,17 @@ import jodoo.core.expr.DecimalMath;
 import jodoo.core.orm.Env;
 import jodoo.core.res.CurrencyService;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Exact credit evaluation over posted accounting facts (CC-002..CC-013). */
+/** Exact credit evaluation over posted accounting facts (CC-002..CC-024). */
 public final class CreditControlService {
     private static final List<String> POLICY_FIELDS = List.of(
             "id", "company_id", "partner_id", "credit_limit", "prepayment_percent",
-            "prepayment_mode", "enforcement", "active");
+            "prepayment_mode", "enforcement", "overdue_action", "overdue_grace_days", "active");
 
     private CreditControlService() {}
 
@@ -54,6 +56,13 @@ public final class CreditControlService {
         out.put("secured_amount", 0.0d);
         out.put("shortfall", 0.0d);
         out.put("enforcement", "block");
+        out.put("overdue_amount", 0.0d);
+        out.put("overdue_action", "block");
+        out.put("overdue_grace_days", 0);
+        out.put("overdue_state", "none");
+        out.put("prepayment_state", "pass");
+        out.put("balance_state", "pass");
+        out.put("reason", null);
         out.put("state", "pass");
         out.put("allowed", true);
         if (policy == null) return out;
@@ -62,8 +71,13 @@ public final class CreditControlService {
         double percent = AccountModels.asNum(policy.get("prepayment_percent"));
         String mode = AccountModels.asText(policy.get("prepayment_mode"));
         String enforcement = AccountModels.asText(policy.get("enforcement"));
+        String overdueAction = AccountModels.asText(policy.get("overdue_action"));
         if (mode.isEmpty()) mode = "either";
         if (enforcement.isEmpty()) enforcement = "block";
+        if (overdueAction.isEmpty()) overdueAction = "block";
+        int overdueGraceDays = 0;
+        if (policy.get("overdue_grace_days") instanceof Number grace)
+            overdueGraceDays = Math.max(0, grace.intValue());
         double openAr = openReceivables(env, company, companyCurrency,
                 AccountModels.asId(order.get("partner_id")));
         double openOrders = openOrders(env, company, companyCurrency,
@@ -86,9 +100,39 @@ public final class CreditControlService {
         double required = Math.max(percentAmount, balanceGap);
         double projectedBalance = DecimalMath.add(creditBalance, secured);
         double shortfall = Math.max(0.0d, DecimalMath.subtract(required, secured));
-        boolean allowed = DecimalMath.compare(shortfall, 0.0d) <= 0 || "warn".equals(enforcement);
-        String state = DecimalMath.compare(shortfall, 0.0d) <= 0 ? "pass"
+        double overdue = overdueReceivables(env, company, companyCurrency,
+                AccountModels.asId(order.get("partner_id")), overdueGraceDays);
+        String overdueState = DecimalMath.compare(overdue, 0.0d) > 0 ? overdueAction : "none";
+        boolean prepaymentBlocking = DecimalMath.compare(shortfall, 0.0d) > 0
+                && "block".equals(enforcement);
+        boolean balanceBlocking = DecimalMath.compare(projectedBalance, 0.0d) < 0
+                && "block".equals(enforcement);
+        boolean overdueBlocking = "block".equals(overdueState);
+        String prepaymentState = DecimalMath.compare(shortfall, 0.0d) <= 0 ? "pass"
                 : "warn".equals(enforcement) ? "warn" : "prepayment_required";
+        String balanceState = DecimalMath.compare(projectedBalance, 0.0d) >= 0 ? "pass"
+                : "warn".equals(enforcement) ? "warn" : "balance_exceeded";
+        boolean allowed = !prepaymentBlocking && !balanceBlocking && !overdueBlocking;
+        String state;
+        String reason;
+        if (prepaymentBlocking) {
+            state = "prepayment_required";
+            reason = "credit control requires prepayment of " + shortfall;
+        } else if (balanceBlocking) {
+            state = "balance_exceeded";
+            reason = "credit control balance exceeds the limit by "
+                    + DecimalMath.round(DecimalMath.subtract(0.0d, projectedBalance), 2);
+        } else if (overdueBlocking) {
+            state = "overdue_blocked";
+            reason = "credit control blocks due to overdue receivables of " + overdue;
+        } else if ("warn".equals(prepaymentState) || "warn".equals(balanceState)
+                || "warn".equals(overdueState)) {
+            state = "warn";
+            reason = null;
+        } else {
+            state = "pass";
+            reason = null;
+        }
         out.put("credit_limit", creditLimit);
         out.put("open_ar", openAr);
         out.put("open_orders", openOrders);
@@ -100,6 +144,13 @@ public final class CreditControlService {
         out.put("secured_amount", secured);
         out.put("shortfall", shortfall);
         out.put("enforcement", enforcement);
+        out.put("overdue_amount", overdue);
+        out.put("overdue_action", overdueAction);
+        out.put("overdue_grace_days", overdueGraceDays);
+        out.put("overdue_state", overdueState);
+        out.put("prepayment_state", prepaymentState);
+        out.put("balance_state", balanceState);
+        out.put("reason", reason);
         out.put("state", state);
         out.put("allowed", allowed);
         return out;
@@ -140,6 +191,38 @@ public final class CreditControlService {
                         List.of("company_id", "=", company),
                         List.of("state", "=", "posted")),
                 List.of("currency_id", "date", "amount_residual"))) {
+            Integer currency = AccountModels.asId(move.get("currency_id"));
+            total = DecimalMath.add(total, convert(env,
+                    AccountModels.asNum(move.get("amount_residual")),
+                    currency == null ? companyCurrency : currency,
+                    companyCurrency, AccountModels.asText(move.get("date")), company));
+        }
+        return AccountModels.roundMoney(total);
+    }
+
+    /** Residual of posted trade receivables whose due date is older than today minus grace days.
+     *  Down payment invoices are excluded: they are the deposit instrument itself and their
+     *  unpaid residual already affects open_ar and credit_balance. */
+    private static double overdueReceivables(Env env, int company, int companyCurrency,
+                                             Integer partner, int graceDays) throws Exception {
+        if (partner == null) return 0.0d;
+        LocalDate cutoff = LocalDate.now().minusDays(graceDays);
+        double total = 0.0d;
+        for (Map<String, Object> move : env.searchRead("account.move",
+                List.of(
+                        List.of("move_type", "=", "out_invoice"),
+                        List.of("partner_id", "=", partner),
+                        List.of("company_id", "=", company),
+                        List.of("state", "=", "posted"),
+                        List.of("is_down_payment", "=", false)),
+                List.of("currency_id", "date", "amount_residual", "invoice_date_due"))) {
+            String due = AccountModels.asText(move.get("invoice_date_due"));
+            if (due == null || due.isEmpty()) continue;
+            try {
+                if (!LocalDate.parse(due).isBefore(cutoff)) continue;
+            } catch (DateTimeParseException e) {
+                continue;
+            }
             Integer currency = AccountModels.asId(move.get("currency_id"));
             total = DecimalMath.add(total, convert(env,
                     AccountModels.asNum(move.get("amount_residual")),

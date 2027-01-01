@@ -73,6 +73,73 @@ public class SaleOrder extends Record<SaleOrder> {
         return setState("cancel");
     }
 
+    /** Marks order lines delivered, either fully or by explicit per-line delivery quantities. */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> action_deliver(Object... args) throws Exception {
+        Env env = env();
+        int orderId = id();
+        Map<String, Object> order = AccountBridgeSupport.row(env, "sale.order", orderId,
+                List.of("name", "state"));
+        if (order.isEmpty()) throw new IllegalArgumentException("unknown sale.order #" + orderId);
+        if (!"confirmed".equals(order.get("state")) && !"done".equals(order.get("state")))
+            throw new IllegalArgumentException("sales order must be confirmed before delivery");
+        Map<String, Object> options = Map.of();
+        if (args != null && args.length > 0 && args[0] instanceof Map<?, ?> raw)
+            options = (Map<String, Object>) raw;
+        List<Map<String, Object>> lines = env.searchRead("sale.order.line",
+                List.of(List.of("order_id", "=", orderId)),
+                List.of("id", "quantity", "qty_delivered", "will_fulfill"));
+        Map<Integer, Map<String, Object>> updates = new LinkedHashMap<>();
+        if (options.get("lines") instanceof List<?> requested) {
+            for (Object item : requested) {
+                if (!(item instanceof Map<?, ?> rawLine))
+                    throw new IllegalArgumentException("delivery lines must be objects");
+                Map<String, Object> spec = (Map<String, Object>) rawLine;
+                Object lineIdRaw = spec.get("line_id");
+                if (!(lineIdRaw instanceof Number))
+                    throw new IllegalArgumentException("delivery line requires line_id");
+                int lineId = ((Number) lineIdRaw).intValue();
+                Map<String, Object> line = null;
+                for (Map<String, Object> candidate : lines) {
+                    if (((Number) candidate.get("id")).intValue() == lineId) {
+                        line = candidate;
+                        break;
+                    }
+                }
+                if (line == null)
+                    throw new IllegalArgumentException("delivery line #" + lineId
+                            + " does not belong to sales order #" + orderId);
+                Map<String, Object> patch = new LinkedHashMap<>();
+                double current = AccountModels.asNum(line.get("qty_delivered"));
+                double quantity = AccountModels.asNum(line.get("quantity"));
+                if (spec.get("qty_delivered") != null) {
+                    double delivered = AccountModels.num(spec.get("qty_delivered"), "delivered quantity");
+                    if (!Double.isFinite(delivered) || delivered < current || delivered > quantity)
+                        throw new IllegalArgumentException("delivered quantity out of range for line #" + lineId);
+                    patch.put("qty_delivered", delivered);
+                } else {
+                    patch.put("qty_delivered", quantity);
+                }
+                if (spec.get("will_fulfill") != null)
+                    patch.put("will_fulfill", AccountModels.asBool(spec.get("will_fulfill")));
+                updates.put(lineId, patch);
+            }
+        } else {
+            for (Map<String, Object> line : lines) {
+                if (!AccountModels.asBool(line.get("will_fulfill"))) continue;
+                int lineId = ((Number) line.get("id")).intValue();
+                updates.put(lineId, Map.of("qty_delivered",
+                        AccountModels.asNum(line.get("quantity"))));
+            }
+        }
+        for (Map.Entry<Integer, Map<String, Object>> entry : updates.entrySet())
+            env.write("sale.order.line", List.of(entry.getKey()), entry.getValue());
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("order_id", orderId);
+        out.put("line_ids", List.copyOf(updates.keySet()));
+        return out;
+    }
+
     /** Creates one draft customer invoice from this confirmed sales order. */
     public Map<String, Object> action_create_invoice() throws Exception {
         Env env = env();

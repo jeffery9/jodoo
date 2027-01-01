@@ -18,6 +18,7 @@ public class CreditControlPolicy extends Record<CreditControlPolicy> {
     public static final List<String> MODES = List.of(
             "down_payment_invoice", "customer_prepayment", "either");
     public static final List<String> ENFORCEMENTS = List.of("block", "warn");
+    public static final List<String> OVERDUE_ACTIONS = List.of("allow", "warn", "block");
 
     public static final Field<String> name = fields.Char().label("Name").required();
     public static final Field<Integer> company_id = fields.Many2one("res.company")
@@ -34,10 +35,16 @@ public class CreditControlPolicy extends Record<CreditControlPolicy> {
     public static final Field<String> enforcement = fields.Selection(
                     ENFORCEMENTS.toArray(String[]::new))
             .label("Enforcement").defaultValue("block");
+    public static final Field<String> overdue_action = fields.Selection(
+                    OVERDUE_ACTIONS.toArray(String[]::new))
+            .label("Overdue Action").defaultValue("block");
+    public static final Field<Integer> overdue_grace_days = fields.Integer()
+            .label("Overdue Grace Days").defaultValue(0);
     public static final Field<Boolean> active = fields.Boolean().label("Active")
             .defaultValue(true);
 
-    @Constraint({"name", "company_id", "partner_id", "credit_limit", "prepayment_percent"})
+    @Constraint({"name", "company_id", "partner_id", "credit_limit", "prepayment_percent",
+            "prepayment_mode", "enforcement", "overdue_action", "overdue_grace_days"})
     public void _check_policy() {
         if (get(name) == null || get(name).trim().isEmpty())
             throw new IllegalArgumentException("credit control policy name is required");
@@ -53,6 +60,11 @@ public class CreditControlPolicy extends Record<CreditControlPolicy> {
             throw new IllegalArgumentException("invalid prepayment mode: " + get(prepayment_mode));
         if (get(enforcement) != null && !ENFORCEMENTS.contains(get(enforcement)))
             throw new IllegalArgumentException("invalid enforcement: " + get(enforcement));
+        if (get(overdue_action) != null && !OVERDUE_ACTIONS.contains(get(overdue_action)))
+            throw new IllegalArgumentException("invalid overdue action: " + get(overdue_action));
+        Integer grace = get(overdue_grace_days);
+        if (grace != null && grace < 0)
+            throw new IllegalArgumentException("overdue grace days must be non-negative");
     }
 
     @Constraint({"company_id", "partner_id", "active"})

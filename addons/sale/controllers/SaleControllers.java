@@ -14,6 +14,9 @@ public final class SaleControllers implements AddonCode {
     @Override
     public List<AddonController> controllers() {
         return List.of(
+                AddonController.code("sale", "/sale/order/<int:id>/deliver", List.of("POST"),
+                        "user", "json", null, (env, req) ->
+                                invoke(env, req, "action_deliver", body(req))),
                 AddonController.code("sale", "/sale/order/<int:id>/create_invoice", List.of("POST"),
                         "user", "json", null, (env, req) ->
                                 invoke(env, req, "action_create_invoice")),

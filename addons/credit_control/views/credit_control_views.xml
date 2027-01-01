@@ -5,14 +5,14 @@
     <field name="model">credit.control.policy</field>
     <field name="type">list</field>
     <field name="mode">primary</field>
-    <field name="arch"><list><field name="name"/><field name="company_id"/><field name="partner_id"/><field name="credit_limit"/><field name="prepayment_percent"/><field name="prepayment_mode"/><field name="enforcement"/><field name="active"/></list></field>
+    <field name="arch"><list><field name="name"/><field name="company_id"/><field name="partner_id"/><field name="credit_limit"/><field name="prepayment_percent"/><field name="prepayment_mode"/><field name="enforcement"/><field name="overdue_action"/><field name="overdue_grace_days"/><field name="active"/></list></field>
   </record>
   <record id="view_credit_control_policy_form" model="ir.ui.view">
     <field name="name">Credit Control Policies Form</field>
     <field name="model">credit.control.policy</field>
     <field name="type">form</field>
     <field name="mode">primary</field>
-    <field name="arch"><form><field name="name"/><field name="company_id"/><field name="partner_id"/><field name="credit_limit"/><field name="prepayment_percent"/><field name="prepayment_mode"/><field name="enforcement"/><field name="active"/></form></field>
+    <field name="arch"><form><field name="name"/><field name="company_id"/><field name="partner_id"/><field name="credit_limit"/><field name="prepayment_percent"/><field name="prepayment_mode"/><field name="enforcement"/><field name="overdue_action"/><field name="overdue_grace_days"/><field name="active"/></form></field>
   </record>
   <record id="view_sale_order_form_credit_control" model="ir.ui.view">
     <field name="name">Sales Orders Form Credit Control</field>
@@ -20,7 +20,7 @@
     <field name="type">form</field>
     <field name="mode">extension</field>
     <field name="inherit_id" ref="sale.view_sale_order_form"/>
-    <field name="arch"><xpath expr="//field[@name='amount_total']" position="after"><field name="credit_state"/><field name="credit_required_amount"/><field name="credit_secured_amount"/><field name="credit_open_orders"/><field name="credit_balance"/><field name="credit_projected_balance"/><field name="credit_shortfall"/></xpath></field>
+    <field name="arch"><xpath expr="//field[@name='amount_total']" position="after"><field name="credit_state"/><field name="credit_required_amount"/><field name="credit_secured_amount"/><field name="credit_open_orders"/><field name="credit_balance"/><field name="credit_projected_balance"/><field name="credit_shortfall"/><field name="credit_overdue_amount"/><field name="credit_overdue_state"/></xpath></field>
   </record>
   <record id="view_sale_order_line_list_credit_control" model="ir.ui.view">
     <field name="name">Sales Order Lines List Credit Control</field>
