@@ -91,6 +91,25 @@ const sdk = { EventBus, Expression, Domain, ArchCompiler };
   }
 
   /** Custom filter domains use plain JSON leaves so no user text is ever evaluated. */
+  const CUSTOM_FILTER_OPERATOR_LABELS = Object.freeze({
+    ilike: "contains", "not ilike": "does not contain"
+  });
+
+  function customFilterLabel(meta, operator, value) {
+    const op = CUSTOM_FILTER_OPERATOR_LABELS[operator] || operator;
+    const show = (v) => {
+      if (meta.type === "boolean") return v ? "True" : "False";
+      if (meta.type === "selection" && Array.isArray(meta.selection)) {
+        const match = meta.selection.find((s) =>
+          String(Array.isArray(s) ? s[0] : s.value) === String(v));
+        if (match) return String(Array.isArray(match)
+          ? match[1] || match[0] : match.label || match.value);
+      }
+      return String(v);
+    };
+    return (meta.string || meta.name) + " " + op + " "
+      + (Array.isArray(value) ? value.map(show).join(", ") : show(value));
+  }
 
   /**
    * JWC-SURF-002 / §8.3 `search_query_state`, `search_menu_types`:
@@ -557,9 +576,7 @@ const sdk = { EventBus, Expression, Domain, ArchCompiler };
       if (!meta || !CUSTOM_FILTER_OPERATORS.has(operator)) return null;
       const value = coerceCustomFilterValue(meta, operator, r.value);
       if (value === undefined) return null;
-      const label = String(r.label || "").trim()
-        || (meta.string || field) + " " + operator + " "
-          + (Array.isArray(value) ? value.join(", ") : String(value));
+      const label = String(r.label || "").trim() || customFilterLabel(meta, operator, value);
       const id = "custom_filter_" + (++this._customFilterSeq);
       const descriptor = { id: id, label: label, domain: [field, operator, value],
         field: field, operator: operator, value: value };
@@ -573,6 +590,16 @@ const sdk = { EventBus, Expression, Domain, ArchCompiler };
     removeCustomFilter(id) {
       if (!this.customFilters[id]) return false;
       delete this.customFilters[id];
+      this._syncExtraDomain();
+      this.offset = 0;
+      this.emit();
+      return true;
+    }
+
+    /** Removes an external/shared domain leaf set while keeping custom filters intact. */
+    removeExtraDomain() {
+      if (!this._baseExtraDomain.length) return false;
+      this._baseExtraDomain = [];
       this._syncExtraDomain();
       this.offset = 0;
       this.emit();
@@ -706,7 +733,7 @@ const sdk = { EventBus, Expression, Domain, ArchCompiler };
         if (value === undefined || JSON.stringify(value) !== JSON.stringify(rawValue)) continue;
         this.customFilters[String(d.id)] = {
           id: String(d.id), label: String(d.label || "").trim().slice(0, 120)
-            || (meta.string || field) + " " + operator + " " + String(rawValue),
+            || customFilterLabel(meta, String(operator), value),
           domain: [field, String(operator), value], field: field,
           operator: String(operator), value: value
         };
@@ -814,6 +841,11 @@ const sdk = { EventBus, Expression, Domain, ArchCompiler };
       for (const d of Object.values(this.customFilters))
         out.push({ label: "Filter", value: d.label, action: "remove-custom-filter",
           filter: d.id, type: "filter" });
+      if (this._baseExtraDomain.length) {
+        const text = JSON.stringify(this._baseExtraDomain);
+        out.push({ label: "Domain", value: text.length > 80 ? text.slice(0, 77) + "..." : text,
+          action: "remove-extra-domain", filter: null, type: "filter" });
+      }
       for (const item of this.items.values()) {
         if (item.type === "groupBy") {
           const found = this.spec.groupbys.find((g) => g.name === item.groupBy);

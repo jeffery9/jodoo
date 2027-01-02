@@ -93,9 +93,14 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       return this.search.aggregate === "__count" ? "Count" : this.search.aggregate;
     }
 
+    groupValue(field, value) {
+      return value === null || value === undefined || value === ""
+        ? "Undefined" : this.formatValue(field, value);
+    }
+
     groupKey(row) {
       const groups = this.state.groupFields || [];
-      return groups.map((g) => this.formatValue(g, row[g])).join(" / ");
+      return groups.map((g) => this.groupValue(g, row[g])).join(" / ");
     }
 
     isGroupExpanded(key) {

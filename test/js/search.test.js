@@ -372,11 +372,13 @@ test("custom filters validate field metadata, coerce values and AND into extraDo
 
   const title = model.addCustomFilter({ field: "name", operator: "ilike", value: "  Alpha " });
   assert.deepEqual(title.domain, ["name", "ilike", "Alpha"]);
-  assert.equal(title.label, "Title ilike Alpha");
+  assert.equal(title.label, "Title contains Alpha");
   const state = model.addCustomFilter({ field: "state", operator: "=", value: "Done" });
   assert.deepEqual(state.domain, ["state", "=", "done"]);
+  assert.equal(state.label, "Status = Done");
   const active = model.addCustomFilter({ field: "active", operator: "=", value: "yes" });
   assert.deepEqual(active.domain, ["active", "=", true]);
+  assert.equal(active.label, "Active = True");
   const ids = model.addCustomFilter({ field: "priority", operator: "in", value: "1, 2, 3" });
   assert.deepEqual(ids.domain, ["priority", "in", [1, 2, 3]]);
 
@@ -447,4 +449,32 @@ test("restore rejects forged custom filters and applyFavorite preserves arch dom
   assert.ok(custom);
   assert.deepEqual(model.extraDomain,
     ["&", ["priority", "=", 7], ["name", "ilike", "Alpha"]]);
+});
+
+test("shared base domain is exposed as a removable facet and clearFilters removes it", () => {
+  const { model } = customModel();
+  model.restore({ domain: [["state", "=", "done"]] });
+  assert.equal(JSON.stringify(model.extraDomain), JSON.stringify([["state", "=", "done"]]));
+  const facet = model.facetContribution().find((f) => f.action === "remove-extra-domain");
+  assert.ok(facet, "a shared domain must be visible as a facet");
+  assert.match(facet.value, /state/);
+  model.addCustomFilter({ field: "name", operator: "ilike", value: "Alpha" });
+  assert.equal(model.removeExtraDomain(), true);
+  assert.equal(JSON.stringify(model.extraDomain),
+    JSON.stringify([["name", "ilike", "Alpha"]]));
+  assert.equal(model.removeExtraDomain(), false);
+  assert.equal(model.facetContribution().some((f) => f.action === "remove-extra-domain"), false);
+  model.restore({ domain: [["state", "=", "done"]] });
+  model.clearFilters();
+  assert.deepEqual(model._baseExtraDomain, []);
+  assert.deepEqual(model.extraDomain, []);
+});
+
+test("custom filter facets use human-readable operators and selection labels", () => {
+  const { model } = customModel();
+  const states = model.addCustomFilter({ field: "state", operator: "in", value: "Draft, Done" });
+  assert.deepEqual(states.domain, ["state", "in", ["draft", "done"]]);
+  assert.equal(states.label, "Status in Draft, Done");
+  const contains = model.addCustomFilter({ field: "name", operator: "not ilike", value: "test" });
+  assert.equal(contains.label, "Title does not contain test");
 });

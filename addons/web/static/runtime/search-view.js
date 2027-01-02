@@ -71,6 +71,11 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       return ["ilike", "not ilike", "=", "!=", "in", "not in"];
     }
 
+    customFilterOperatorLabel(operator) {
+      return operator === "ilike" ? "contains"
+        : (operator === "not ilike" ? "does not contain" : operator);
+    }
+
     _dialogHost() {
       const doc = this.el && this.el.ownerDocument;
       return doc ? doc.getElementById("modal") : null;
@@ -106,6 +111,18 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       host.hidden = false;
       for (const btn of host.querySelectorAll('[data-action="custom-dialog-close"]'))
         btn.addEventListener("click", close);
+      host.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          close();
+        } else if (event.key === "Enter" && event.target && event.target.tagName === "INPUT") {
+          const apply = host.querySelector(".actions .btn-primary");
+          if (apply) {
+            event.preventDefault();
+            apply.click();
+          }
+        }
+      });
       return host;
     }
 
@@ -118,12 +135,30 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       const fieldSelect = runtime.dom.create("select", { name: "field", "aria-label": "Field" },
         choices.map((f) => runtime.dom.create("option", { value: f.name, text: f.label })));
       const operatorSelect = runtime.dom.create("select", { name: "operator", "aria-label": "Operator" });
-      const valueInput = runtime.dom.create("input", { type: "text", name: "value",
-        "aria-label": "Value", placeholder: "Value" });
+      const valueHost = runtime.dom.create("span", { class: "o_custom_filter_value_host" });
+      let valueControl = null;
+      const syncValueControl = () => {
+        const meta = choices.find((f) => f.name === fieldSelect.value);
+        const listOp = operatorSelect.value === "in" || operatorSelect.value === "not in";
+        let options = null;
+        if (!listOp && meta && meta.type === "boolean")
+          options = [["", "Select a value"], ["true", "True"], ["false", "False"]];
+        else if (!listOp && meta && meta.type === "selection" && Array.isArray(meta.selection))
+          options = [["", "Select a value"]].concat(meta.selection.map((s) => Array.isArray(s)
+            ? [String(s[0]), String(s[1] || s[0])]
+            : [String(s && s.value), String((s && s.label) || (s && s.value))]));
+        valueControl = options
+          ? runtime.dom.create("select", { name: "value", "aria-label": "Value" },
+            options.map(([value, text]) => runtime.dom.create("option", { value: value, text: text })))
+          : runtime.dom.create("input", { type: "text", name: "value",
+            "aria-label": "Value", placeholder: "Value" });
+        runtime.dom.replace(valueHost, [valueControl]);
+      };
       const syncOperators = () => {
         const meta = choices.find((f) => f.name === fieldSelect.value);
         runtime.dom.replace(operatorSelect, this.customFilterOperators(meta).map((op) =>
-          runtime.dom.create("option", { value: op, text: op })));
+          runtime.dom.create("option", { value: op, text: this.customFilterOperatorLabel(op) })));
+        syncValueControl();
       };
       const host = this._openCustomDialog("Add custom filter", [
         runtime.dom.create("label", { class: "o_custom_filter_row" }, [
@@ -133,19 +168,20 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
           runtime.dom.text("Operator"), operatorSelect
         ]),
         runtime.dom.create("label", { class: "o_custom_filter_row" }, [
-          runtime.dom.text("Value"), valueInput
+          runtime.dom.text("Value"), valueHost
         ])
       ]);
       if (!host) return;
       syncOperators();
       fieldSelect.addEventListener("change", syncOperators);
+      operatorSelect.addEventListener("change", syncValueControl);
       const apply = runtime.dom.create("button", { type: "button", class: "btn-primary",
         "data-action": "custom-filter-apply", text: "Add" });
       const actions = host.querySelector(".actions");
       if (actions) actions.appendChild(apply);
       apply.addEventListener("click", () => {
         const added = this.search.addCustomFilter({
-          field: fieldSelect.value, operator: operatorSelect.value, value: valueInput.value
+          field: fieldSelect.value, operator: operatorSelect.value, value: valueControl.value
         });
         if (!added) {
           this.notify("Invalid custom filter value", "warn");
@@ -230,13 +266,15 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
     hasClear() {
       const search = this.search;
-      return Boolean(search.activeFilters.length || search.text || search.groupby);
+      return Boolean(search.activeFilters.length || search.text || search.groupby
+        || Object.keys(search.customFilters).length || search._baseExtraDomain.length);
     }
 
     /** §10.4 search_facet_contribution: clearFilters removes only non-groupBy facets. */
     hasNonGroupByFacets() {
       const search = this.search;
-      return Boolean(search.text || search.activeItems.some((i) => i.type !== "groupBy"));
+      return Boolean(search.text || search._baseExtraDomain.length
+        || search.activeItems.some((i) => i.type !== "groupBy"));
     }
 
     menuValue(target) {
@@ -266,6 +304,10 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
           break;
         case "remove-custom-filter":
           search.removeCustomFilter(target.dataset.filter);
+          this.refreshActiveView();
+          break;
+        case "remove-extra-domain":
+          search.removeExtraDomain();
           this.refreshActiveView();
           break;
         case "add-custom-filter":

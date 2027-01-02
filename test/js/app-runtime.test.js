@@ -763,29 +763,40 @@ test("Add custom filter dialog validates input, applies a domain leaf and remove
   assert.equal(modal.querySelector('[data-action="custom-filter-apply"]').textContent, "Add");
   const field = modal.querySelector('select[name="field"]');
   const operator = modal.querySelector('select[name="operator"]');
-  const value = modal.querySelector('input[name="value"]');
+  const value = () => modal.querySelector('[name="value"]');
   assert.deepEqual(Array.from(field.querySelectorAll("option"), (o) => o.value), ["name", "state"]);
-  assert.ok(Array.from(operator.querySelectorAll("option"), (o) => o.value).includes("ilike"));
+  const optionByValue = (select, val) => Array.from(select.querySelectorAll("option"))
+    .find((o) => o.value === val);
+  assert.equal(optionByValue(operator, "ilike").textContent, "contains");
+  assert.equal(optionByValue(operator, "not ilike").textContent, "does not contain");
 
   field.value = "state";
   field.fireChange();
   assert.deepEqual(Array.from(operator.querySelectorAll("option"), (o) => o.value),
     ["=", "!=", "in", "not in"]);
-  operator.value = "=";
+  operator.value = "in";
   operator.fireChange();
-  value.value = "Invalid Status";
-  value.fireInput();
+  assert.equal(value().tagName, "INPUT", "list operators accept comma-separated text values");
+  value().value = "Invalid Status";
+  value().fireInput();
   modal.querySelector('[data-action="custom-filter-apply"]').click();
   assert.equal(modal.hidden, false, "invalid custom filter value keeps the dialog open");
   assert.match(h.html("notifications"), /Invalid custom filter value/);
 
-  value.value = "Done";
-  value.fireInput();
+  operator.value = "=";
+  operator.fireChange();
+  assert.equal(value().tagName, "SELECT", "selection fields expose choice values");
+  assert.deepEqual(Array.from(value().querySelectorAll("option"), (o) => o.value),
+    ["", "todo", "done"]);
+  assert.deepEqual(Array.from(value().querySelectorAll("option"), (o) => o.textContent),
+    ["Select a value", "Todo", "Done"]);
+  value().value = "done";
+  value().fireChange();
   modal.querySelector('[data-action="custom-filter-apply"]').click();
   await h.settle();
   assert.equal(modal.hidden, true);
   assert.equal(JSON.stringify(h.app.search.extraDomain), JSON.stringify([["state", "=", "done"]]));
-  assert.match(h.html("search-bar"), /Status = done/);
+  assert.match(h.html("search-bar"), /Status = Done/);
   const read = h.calls.filter((c) => c.route === "/web/dataset/search_read").pop();
   const readDomain = read && (read.params && read.params.domain || read.body && read.body.domain);
   assert.ok(readDomain && String(readDomain).includes('"state","=","done"'));
@@ -1381,6 +1392,12 @@ test("§10.4 search URL sharing applies domain and reports malformed parameters"
   await h.settle();
   assert.equal(h.app.search.groupby, "state");
   assert.ok(JSON.stringify(h.app.search.domain).includes('"state","=","done"'));
+  assert.match(h.html("search-bar"), /data-action="remove-extra-domain"/,
+    "a shared domain must be visible as a removable facet");
+  assert.ok(h.byId("search-bar").querySelector("#clear-filters"));
+  h.byId("search-bar").querySelector('[data-action="remove-extra-domain"]').click();
+  await h.settle();
+  assert.equal(JSON.stringify(h.app.search.extraDomain), "[]");
   const bad = createHarness({
     location: { hash: "model=todo.task&domain=" + encodeURIComponent("not-a-domain") },
     handlers: mockBackend()
@@ -1741,4 +1758,27 @@ test("selecting a row inside an expanded group keeps reactive effects alive and 
     "select-all in grouped mode selects every loaded record");
   assert.equal(h.app.controlPanel.selectedIds().length, 2,
     "control panel stays reactive after grouped selection");
+});
+
+test("custom filter dialog closes on Escape and applies on Enter in the value input", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  h.openApp();
+  await h.settle();
+  const modal = h.byId("modal");
+  const open = () => h.byId("search-bar")
+    .querySelector('.o_filters_menu [data-action="add-custom-filter"]').click();
+  open();
+  assert.equal(modal.hidden, false);
+  modal.dispatch("keydown", { key: "Escape" });
+  assert.equal(modal.hidden, true, "Escape dismisses the custom filter dialog");
+
+  open();
+  const value = modal.querySelector('[name="value"]');
+  value.value = "Alpha";
+  value.dispatch("keydown", { key: "Enter" });
+  await h.settle();
+  assert.equal(modal.hidden, true, "Enter applies the custom filter dialog");
+  assert.equal(JSON.stringify(h.app.search.extraDomain),
+    JSON.stringify([["name", "ilike", "Alpha"]]));
 });

@@ -2360,7 +2360,7 @@ test("ListView renders grouped and expanded state from reactive useState", async
     total: 1, expandedGroups: new Set(), calendarMonth: null
   };
   const props = {
-    model: "todo.task", fields: { name: { type: "char" }, stage: { type: "selection" } },
+    model: "todo.task", fields: { name: { type: "char" }, stage: { type: "selection", string: "Stage" } },
     ir: { fields: [] }, search: search, domain: [], state: state,
     names: new h.sdk.DisplayNames(null),
     dataset: {
@@ -2378,12 +2378,22 @@ test("ListView renders grouped and expanded state from reactive useState", async
   const expandedRows = () => h.byId("content").querySelectorAll("tr.group-items");
   assert.equal(groups().length, 1, "grouped rows render after async readGroup");
   assert.equal(expandedRows().length, 0, "collapsed group has no expanded row");
+  const headerCells = () => h.byId("content").querySelectorAll("thead th");
+  assert.equal(headerCells().length, groups()[0].querySelectorAll("td").length,
+    "grouped header must have the same column count as a group row");
+  assert.deepEqual(Array.from(headerCells(), (th) => th.textContent.trim()),
+    ["", "Stage", "Count", ""],
+    "grouped header must render group fields instead of list arch columns");
+  assert.equal(list.groupValue("stage", ""), "Undefined");
+  assert.equal(list.groupValue("stage", "todo"), "todo");
 
   const toggle = () => groups()[0].querySelector(".o_group_toggle");
   list.onAction("expand", {}, toggle());
   await h.settle();
   assert.equal(state.expandedGroups.size, 1, "expansion stays in shared view state");
   assert.equal(expandedRows().length, 1, "expanded group renders its items row");
+  assert.equal(Number(expandedRows()[0].querySelector("td").getAttribute("colspan")),
+    headerCells().length, "expanded group items must span every header column");
   assert.match(h.byId("content").querySelector(".inner-table").textContent, /Expanded/);
   assert.ok(h.byId("content").querySelector('input[data-action="select-all"]'),
     "grouped list must expose the select-all checkbox");

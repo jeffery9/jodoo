@@ -1412,6 +1412,7 @@ public class WebClientBddTest {
                 ".o_app_drawer_open", ".o_app_icon", ".o_menu_section",
                 ".o_menu_section_dropdown",
                 ".o_searchview_facets", ".o_dropdown_menu",
+                "#clear-search,#clear-filters", ".o_facet_value{padding:2px 7px;color:var(--ink)}",
                 ".o_list_table", ".o_form_statusbar", ".o_statusbar_pill",
                 ".o_dialog_header", ".o_kanban_view"))
             isTrue(css.contains(token), "missing Odoo design token: " + token);
