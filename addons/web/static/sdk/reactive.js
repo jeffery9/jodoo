@@ -174,8 +174,16 @@ const sdk = {};
     return PROXY_TO_RAW.has(value) ? PROXY_TO_RAW.get(value) : value;
   }
 
+  /** Brand-checked built-ins reject a Proxy receiver, so never wrap them. */
+  function isOpaqueBuiltIn(value) {
+    if (!value || typeof value !== "object") return false;
+    const tag = Object.prototype.toString.call(value);
+    return tag !== "[object Object]" && tag !== "[object Array]";
+  }
+
   function reactive(target) {
     if (!target || typeof target !== "object") return target;
+    if (isOpaqueBuiltIn(target)) return target;
     if (PROXY_TO_RAW.has(target)) return target;
     if (RAW_TO_PROXY.has(target)) return RAW_TO_PROXY.get(target);
     const keys = new Map();
@@ -190,7 +198,7 @@ const sdk = {};
         track(keyOf(prop));
         const value = Reflect.get(obj, prop, receiver);
         return value && typeof value === "object" && !PROXY_TO_RAW.has(value)
-          ? reactive(value) : value;
+          && !isOpaqueBuiltIn(value) ? reactive(value) : value;
       },
       set(obj, prop, value, receiver) {
         const raw = toRaw(value);

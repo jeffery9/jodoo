@@ -443,6 +443,28 @@ test("required field validation marks the invalid control and clears on input", 
   assert.equal(h.calls.filter((c) => c.body && c.body.method === "create").length, createsBefore + 1);
 });
 
+test("saving a newly created inline form returns to the list view", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  h.openApp();
+  await h.settle();
+  h.byId("search-bar").querySelector('[data-action="cp-create"]').click();
+  await h.settle();
+  assert.ok(h.byId("content").querySelector(".o_form_sheet_bg"));
+  const name = h.byId("content").querySelector('[name="name"]');
+  name.value = "Fresh Inline Task";
+  name.fireInput();
+  await h.settle();
+  h.byId("search-bar").querySelector('[data-action="cp-save"]').click();
+  await h.settle();
+  assert.equal(h.byId("content").querySelector(".o_form_sheet_bg"), null,
+    "inline form closes after creating the record");
+  assert.match(h.html("content"), /o_list_view/);
+  const created = h.calls.filter((c) => c.body && c.body.method === "create");
+  assert.equal(created.length, 1);
+  assert.equal(created[0].body.args[0].name, "Fresh Inline Task");
+});
+
 test("deep link to a menu without an action informs the user and highlights the section", async () => {
   const backend = mockBackend({
     "/web/bootstrap": {
@@ -849,6 +871,54 @@ test("My Profile menu opens and saves the current user's profile", async () => {
     "profile form must not invoke model onchange RPCs");
 });
 
+test("My Profile save omits disabled fields and surfaces server errors", async () => {
+  const backend = mockBackend();
+  const editable = new Set(["name", "email", "phone", "lang", "tz", "function", "signature"]);
+  let failNext = false;
+  backend["/web/profile"] = (entry) => {
+    if (entry.method === "POST") {
+      for (const key of Object.keys(entry.body.values || {}))
+        if (!editable.has(key)) return { error: "profile field not allowed: " + key };
+      if (failNext) return { error: "profile save rejected by server" };
+      return { ok: true };
+    }
+    return {
+      uid: 1, id: 1, name: "Administrator", login: "admin", email: "", phone: "",
+      company_id: "", lang: "en_US", tz: "UTC", function: "",
+      arch: '<form><group><field name="name"/><field name="login"/>'
+        + '<field name="company_id"/><field name="function"/></group></form>',
+      fields: {
+        name: { type: "char", string: "Name", required: true },
+        login: { type: "char", string: "Login", readonly: true },
+        company_id: { type: "many2one", string: "Company", readonly: true },
+        function: { type: "char", string: "Job Position" }
+      }
+    };
+  };
+  const h = createHarness({ handlers: backend });
+  await h.settle();
+  h.byId("user-menu").querySelector('[data-action="my-profile"]').click();
+  await h.settle();
+  const job = h.byId("modal").querySelector('[name="function"]');
+  assert.ok(job);
+  job.value = "QA Lead";
+  job.fireInput();
+  h.byId("modal").querySelector('[data-action="save"]').click();
+  await h.settle();
+  const posts = h.calls.filter((c) => c.route === "/web/profile" && c.method === "POST");
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].body.values["function"], "QA Lead");
+  assert.equal(posts[0].body.values.company_id, undefined, "disabled company_id must not be posted");
+  assert.equal(posts[0].body.values.login, undefined, "readonly login must not be posted");
+  failNext = true;
+  job.value = "Another Role";
+  job.fireInput();
+  h.byId("modal").querySelector('[data-action="save"]').click();
+  await h.settle();
+  assert.match(h.html("notifications"), /profile save rejected by server/,
+    "profile save errors must be visible to the user");
+});
+
 test("view switching excludes the search view", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();
@@ -924,6 +994,33 @@ test("a deep link honours the linked action view_mode instead of a hardcoded vie
   await h.settle();
   assert.equal(h.app.state.viewType, "kanban",
     "the deep-linked action opens its first view_mode");
+  assert.match(h.html("content"), /o_kanban_view/);
+});
+
+test("a numeric action deep link loads by action_id instead of xmlid", async () => {
+  const backend = mockBackend();
+  const loaded = backend["/web/dataset/load_views"];
+  backend["/web/dataset/load_views"] = {
+    views: Object.assign({
+      kanban: { arch: '<kanban default_group_by="state"><field name="name"/>'
+        + '<field name="state"/></kanban>' }
+    }, loaded.views),
+    fields: loaded.fields,
+    generation: 3
+  };
+  backend["/web/action/load"] = (entry) => {
+    if (entry.params.xmlid) return { error: "external ID not found: " + entry.params.xmlid };
+    return { type: "ir.actions.act_window", id: 37, name: "Task Board",
+      res_model: "todo.task", view_mode: "kanban,list,form" };
+  };
+  const h = createHarness({ handlers: backend,
+    location: { hash: "#action=37&model=todo.task&view=kanban" } });
+  await h.settle();
+  const loads = h.calls.filter((c) => c.route === "/web/action/load");
+  assert.ok(loads.length > 0, "the numeric action hash must load the action");
+  assert.equal(loads[0].params.action_id, "37");
+  assert.equal(loads[0].params.xmlid, undefined, "a numeric id is not an external xmlid");
+  assert.equal(h.app.state.actionName, "Task Board");
   assert.match(h.html("content"), /o_kanban_view/);
 });
 

@@ -5,6 +5,10 @@ import { RuntimeRegistry } from "./registry.js";
 const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   const escapeHtml = runtime.escapeHtml;
 
+  /** Whitelist mirrored from /web/profile PROFILE_EDITABLE on the server. */
+  const PROFILE_EDITABLE_FIELDS = new Set(
+    ["name", "email", "phone", "lang", "tz", "function", "signature"]);
+
   /** Progressive shell surface identifiers modelled on apps/web-client. */
   const SHELL_SURFACES = Object.freeze({
     NAVBAR: "chrome.navbar",
@@ -794,10 +798,20 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         ctx.dataset = Object.assign({}, cfg.dataset, {
           searchRead: () => Promise.resolve({ records: [data], total: 1 })
         });
+        const profileFields = data.fields || {};
+        const editableValues = (raw) => {
+          const out = {};
+          for (const [key, value] of Object.entries(raw || {})) {
+            const meta = profileFields[key];
+            if (PROFILE_EDITABLE_FIELDS.has(key) && !(meta && meta.readonly)) out[key] = value;
+          }
+          return out;
+        };
         ctx.client = Object.assign({}, cfg.client, {
           callKw: (model, method, args, kwargs) => method === "write"
             ? cfg.client.request("/web/profile",
-              { uid: cfg.session.uid, values: (args && args[1]) || {} }, "POST")
+              { uid: cfg.session.uid, values: editableValues(args && args[1]) }, "POST")
+              .catch((e) => { this.notify(e && e.message ? e.message : e, "error"); throw e; })
             : cfg.client.callKw(model, method, args, kwargs)
         });
         this.profileBuilder.mount("form", ctx, modal);

@@ -604,7 +604,13 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       searchPanelProfile: state.searchPanelProfile,
       forceEdit: state.forceEdit,
       openForm: (model, id) => ui.openForm(model, id),
-      onFormCreated: (id) => ui.openForm(state.model, id),
+      onFormCreated: (id) => {
+        if (actionContainer && actionContainer.inlineForm) {
+          actionContainer.closeForm();
+          return;
+        }
+        ui.openForm(state.model, id);
+      },
       onFormClose: () => uiConfig.onFormClose(),
       openAction: loadAction,
       renderActiveView: () => actionContainer.inlineForm
@@ -1203,7 +1209,10 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         act && act.icon);
     };
     if (h.action) {
-      actions.loadAction({ xmlid: h.action, uid: session.uid })
+      const actionParams = /^\d+$/.test(String(h.action))
+        ? { action_id: h.action, uid: session.uid }
+        : { xmlid: h.action, uid: session.uid };
+      actions.loadAction(actionParams)
         .then((act) => open((act && act.name) || h.model, act))
         .catch(() => open(h.model));
     } else open(h.model);

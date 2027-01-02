@@ -1672,3 +1672,24 @@ test("MenuTree preserves nested entries that reuse an action id and their xmlids
   assert.equal(items[1].name, "Second");
   assert.equal(items[1].xmlid, "demo.menu_second");
 });
+
+test("Reactive leaves brand-checked built-ins unwrapped so Set and Date methods keep working", () => {
+  const h = createHarness({ deferApp: true });
+  const { Reactive } = h.sandbox.jodooSDK;
+  const expanded = new Set(["Draft", "Done"]);
+  const month = new Date(2026, 0, 15);
+  const state = Reactive.reactive({
+    expandedGroups: expanded,
+    calendarMonth: month,
+    counts: new Map([["Draft", 3]])
+  });
+  assert.equal(state.expandedGroups, expanded, "Set must not be proxied");
+  assert.equal(state.expandedGroups.has("Draft"), true);
+  assert.equal(state.expandedGroups.has("Missing"), false);
+  assert.equal(state.calendarMonth, month, "Date must not be proxied");
+  assert.equal(state.calendarMonth.getFullYear(), 2026);
+  assert.equal(state.calendarMonth.getMonth(), 0);
+  assert.equal(state.counts.get("Draft"), 3, "Map must not be proxied");
+  state.expandedGroups.add("Cancelled");
+  assert.equal(expanded.has("Cancelled"), true);
+});

@@ -1591,7 +1591,8 @@ public class WebClientBddTest {
         String app = WebBackend.js();
         for (String token : List.of("appRootId",
                 "viewSwitcher: chrome.regions.viewSwitcher",
-                "loadAction({ xmlid: h.action"))
+                "loadAction(actionParams)",
+                "/^\\d+$/.test(String(h.action))"))
             isTrue(app.contains(token), "missing Odoo navbar or view switcher wiring: " + token);
         String list = get("/web/runtime/list-view.js", null).body();
         String listTemplates = list + AddonPackage.text("web", "static/src/xml/web_views.xml");
