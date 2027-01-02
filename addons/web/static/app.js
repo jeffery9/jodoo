@@ -173,6 +173,10 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     session, search, names, orm, client, actions, gate, services, errorDispatcher,
     viewState, state, shellStore, viewStore,
     confirmLeaveDirty: null,
+    clearWorkspaceOnError: () => {
+      if (!offlineBlocked)
+        clearWorkspace("The selected action could not be loaded from the server.", "Action unavailable");
+    },
     menuTree: () => menuTree,
     menuService: () => menuService,
     viewContext: () => viewContext(),
@@ -194,6 +198,50 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   const ui = new runtime.ShellUi(uiConfig);
   const notify = (m, l) => ui.notify(m, l);
   const fail = (e) => ui.fail(e);
+
+  let offlineBlocked = false;
+  function clearWorkspace(message, title) {
+    const content = $("content");
+    if (content) {
+      runtime.dom.replace(content, [runtime.dom.create("div",
+        { class: "empty-state o_offline_state", role: "alert" }, [
+          runtime.dom.create("strong", { text: title }),
+          runtime.dom.create("p", { text: message })
+        ])]);
+      content.dataset.shellActive = "offline";
+    }
+    const bar = $("search-bar");
+    if (bar) runtime.patchElement(bar, "");
+  }
+  /** Server disconnect is fail-closed: no cached action, view or menu stays open. */
+  function enterOffline() {
+    if (offlineBlocked) return;
+    offlineBlocked = true;
+    sdk.rpc.offline = true;
+    if (actionContainer) actionContainer.close();
+    clearWorkspace(
+      "The server is unreachable. Cached pages cannot be opened; reconnect and reload to continue.",
+      "Server disconnected");
+    const nav = $("nav");
+    if (nav) runtime.patchElement(nav, "");
+    if ($("apps")) $("apps").hidden = true;
+    if ($("modal")) $("modal").hidden = true;
+    notify("Server disconnected; cached pages are unavailable", "error");
+  }
+  function leaveOffline() {
+    if (!offlineBlocked) return;
+    offlineBlocked = false;
+    sdk.rpc.offline = false;
+    if (window.location && typeof window.location.reload === "function")
+      window.location.reload();
+  }
+  bus.on("session:connection", (offline) => (offline ? enterOffline() : leaveOffline()));
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("offline", () => enterOffline());
+    window.addEventListener("online", () => {
+      session.pingVersion().then((ok) => { if (ok) leaveOffline(); }).catch(() => {});
+    });
+  }
   /** Odoo ir.actions.report output: download or open the generated /report/... document. */
   function openReportResult(result, action, options) {
     const url = result && typeof result.url === "string" ? result.url : "";
@@ -244,8 +292,11 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   /** Composable shell chrome: child components own their own DOM regions. */
   const chrome = new runtime.ShellChrome({
     store: shellStore,
-    onSelectApp: (app) => ui.selectApp(app),
+    onSelectApp: (app) => {
+      if (!offlineBlocked) ui.selectApp(app);
+    },
     onOpenMenu: (menu) => {
+      if (offlineBlocked) return;
       if (menu) {
         const appRef = menu.app_id || menu.menuId
           || (menu.appID !== undefined && menu.appID !== false ? menu.appID : null);
@@ -995,6 +1046,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     }
   }
   function loadAction(xmlid, ids) {
+    if (offlineBlocked) return Promise.resolve(null);
     state.action = xmlid;
     actions.loadAction({ xmlid: xmlid, uid: session.uid, active_ids: ids || [] },
       { context: session.context() })
@@ -1095,6 +1147,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   }
 
   function applyHash() {
+    if (offlineBlocked) return false;
     const h = readHash();
     if (h.menu_id && !h.model) {
       const entry = menuTree.findMenuItemById(h.menu_id);
@@ -1209,21 +1262,27 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       controlPanel.update({ model: state.model, mode: "read", title: state.model,
         total: Number(payload.total) || 0 });
     }
-    return loadAssets(payload.assets || [], payload).then(() => {
-      ui.setAppDrawer(!payload.model);
-      chrome.refresh();
-      mountIslands(payload);
-      ui.registerShellCommands();
-      ui.bindHydratedDom();
-      const hash = readHash();
-      if (payload.model && ["text", "filters", "groupby", "groupby2", "order", "offset", "limit", "aggregate", "domain"]
-          .some((key) => hash[key] !== undefined)) {
-        restoreSharedSearch(hash);
-        ui.renderActiveView(false);
-      } else if (!payload.model) {
-        applyHash();
+    return session.pingVersion().then((reachable) => {
+      if (!reachable) {
+        enterOffline();
+        return null;
       }
-      bus.emit("shell:ready", state);
+      return loadAssets(payload.assets || [], payload).then(() => {
+        ui.setAppDrawer(!payload.model);
+        chrome.refresh();
+        mountIslands(payload);
+        ui.registerShellCommands();
+        ui.bindHydratedDom();
+        const hash = readHash();
+        if (payload.model && ["text", "filters", "groupby", "groupby2", "order", "offset", "limit", "aggregate", "domain"]
+            .some((key) => hash[key] !== undefined)) {
+          restoreSharedSearch(hash);
+          ui.renderActiveView(false);
+        } else if (!payload.model) {
+          applyHash();
+        }
+        bus.emit("shell:ready", state);
+      });
     });
   }
 
@@ -1300,7 +1359,10 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
             applyHash();
           });
         });
-    }).catch(fail);
+    }).catch((e) => {
+      enterOffline();
+      fail(e);
+    });
   }
 
   boot();

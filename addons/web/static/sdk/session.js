@@ -260,7 +260,10 @@ const sdk = { EventBus, rpcBus, ConnectionLostError };
       if (!this.client || typeof this.client.versionInfo !== "function") return false;
       try {
         await this.client.versionInfo();
-        this.offline = false;
+        if (this.offline) {
+          this.offline = false;
+          this.bus.emit("session:connection", false);
+        }
         return true;
       } catch (error) {
         if (error instanceof sdk.ConnectionLostError) this.offline = true;

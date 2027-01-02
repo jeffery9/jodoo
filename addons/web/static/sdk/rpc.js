@@ -293,7 +293,8 @@ const sdk = { EventBus };
     const data = { url: fullUrl,
       params: verb === "GET" ? {} : (params && typeof params === "object" ? params : {}) };
     emitRequest(data, clean);
-    const cache = clean.cache && !isRouterCacheDisabled() && rpc.cache ? rpc.cache : null;
+    const cache = clean.cache && !isRouterCacheDisabled() && !rpc.offline && rpc.cache
+      ? rpc.cache : null;
     const cacheKey = cache
       ? (typeof cache.key === "function" ? cache.key(data.url, data.params)
         : RPCCache.key(data.url, data.params)) : null;
@@ -312,9 +313,11 @@ const sdk = { EventBus };
         if (settled) return;
         settled = true;
         if (error) {
+          if (error instanceof ConnectionLostError) rpc.offline = true;
           emitResponse(data, clean, { error: error });
           reject(error);
         } else {
+          rpc.offline = false;
           if (cache) Promise.resolve(cache.set(cacheKey, result)).catch(() => {});
           notifyCacheCallback(result);
           emitResponse(data, clean, { result: result });
@@ -400,6 +403,7 @@ const sdk = { EventBus };
     }
     return promise;
   }
+  rpc.offline = false;
   rpc.cache = new RPCCache();
   rpc.setCache = function setCache(cache) {
     rpc.cache = cache || null;

@@ -724,7 +724,10 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       };
       if (action.action_path) params.action_path = action.action_path;
       cfg.client.request("/web/action/load", params)
-        .then((act) => cfg.actions.doAction(act)).catch((e) => this.fail(e));
+        .then((act) => cfg.actions.doAction(act)).catch((e) => {
+          if (typeof cfg.clearWorkspaceOnError === "function") cfg.clearWorkspaceOnError();
+          this.fail(e);
+        });
     }
 
     openMenu(menu) {

@@ -1290,3 +1290,62 @@ test("search Clear resets the visible input value along with the domain", async 
   assert.equal(h.byId("search-bar").querySelector("#search-input").value, "",
     "Clear must empty the visible search input, not only the underlying search model");
 });
+
+test("a server disconnect blocks cached pages and clears the stale action view", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  h.openApp();
+  await h.settle();
+  assert.match(h.html("content"), /Task A/);
+  const sdk = h.app.sdk;
+  sdk.rpc.setCache(new sdk.RPCCache({ storage: "ram", update: "once" }));
+  const cachedUrl = "/web/dataset/load_views?model=todo.task&views=list&uid=1";
+  await sdk.rpc(cachedUrl, {}, { cache: { type: "ram" } });
+  assert.equal(sdk.rpc.offline, false);
+
+  const realFetch = h.sandbox.fetch;
+  let reloaded = 0;
+  h.sandbox.location.reload = () => { reloaded += 1; };
+  h.sandbox.fetch = () => Promise.reject(new TypeError("Failed to fetch"));
+  await assert.rejects(() => sdk.rpc("/web/webclient/version_info", {}),
+    /connection lost|unreachable|fetch/i,
+    "a failed server request must mark the connection lost");
+  await assert.rejects(() => sdk.rpc(cachedUrl, {}, { cache: { type: "ram" } }),
+    /connection lost|unreachable|fetch/i,
+    "cached RPC responses must not be served once the connection is lost");
+  await h.settle();
+  assert.equal(h.html("content").includes("Task A"), false,
+    "cached records must not remain visible after a disconnect");
+  assert.match(h.html("content"), /Server disconnected/);
+  assert.equal(h.byId("nav").textContent.trim(), "", "menus must be cleared while disconnected");
+  assert.equal(h.byId("apps").hidden, true, "app launcher must be closed while disconnected");
+  h.document.dispatch("hashchange");
+  await h.settle();
+  assert.match(h.html("content"), /Server disconnected/,
+    "hash navigation must not reopen a cached action while disconnected");
+
+  h.sandbox.fetch = realFetch;
+  h.app.bus.emit("session:connection", false);
+  assert.equal(reloaded, 1, "reconnecting reloads from the server instead of serving cache");
+});
+
+test("a failed menu action load clears stale content instead of leaving the previous view", async () => {
+  const backend = mockBackend();
+  backend["/web/action/load"] = (entry) => {
+    const params = Object.assign({}, entry.params || {}, entry.body || {});
+    if (String(params.action_id) === "3")
+      return { ok: false, status: 400, error: "missing action: 3" };
+    return { type: "ir.actions.act_window", name: "Tasks", res_model: "todo.task",
+      view_mode: "list,form,search" };
+  };
+  const h = createHarness({ handlers: backend });
+  await h.settle();
+  h.openApp();
+  await h.settle();
+  assert.match(h.html("content"), /Task A/);
+  h.app.ui.openMenu({ id: 3, name: "Models", action_model: "ir.actions.act_window", action_id: 3 });
+  await h.settle();
+  assert.equal(h.html("content").includes("Task A"), false,
+    "a failed action load must not leave the previous action's records on screen");
+  assert.match(h.html("content"), /Action unavailable/);
+});

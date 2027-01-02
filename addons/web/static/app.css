@@ -643,3 +643,5 @@ html,body{max-width:100%;overflow-x:clip}
 .o_gantt_load_table th,.o_gantt_load_table td{border:1px solid var(--border);padding:4px 8px;text-align:left}
 .o_gantt_load_table th{background:var(--surface-alt);color:var(--muted)}
 .o_gantt_load_row.o_gantt_conflict{background:var(--warn-bg);color:var(--warn)}
+.o_offline_state{border:1px solid var(--danger);background:var(--error-bg);color:var(--danger);max-width:520px;margin:48px auto;padding:20px;text-align:center}
+.o_offline_state strong{display:block;font-size:15px;margin-bottom:8px}
