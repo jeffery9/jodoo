@@ -247,6 +247,7 @@ test("MenuTree normalizes Odoo load_menus envelopes for shell navigation", async
   assert.equal(h.byId("nav").querySelector("[data-menu]"), null,
     "home navbar leaves sections empty until an application is selected");
   h.openApp();
+  await h.settle();
   assert.match(h.html("nav"), /data-menu="4"/);
   h.byId("nav").querySelector('button[data-menu="4"]').click();
   await h.settle();

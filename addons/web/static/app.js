@@ -297,15 +297,21 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     },
     onOpenMenu: (menu) => {
       if (offlineBlocked) return;
-      if (menu) {
-        const appRef = menu.app_id || menu.menuId
-          || (menu.appID !== undefined && menu.appID !== false ? menu.appID : null);
-        const root = appRef != null && state.menus[String(appRef)];
-        if (root) state.activeApp = root;
-        state.activeMenuId = menu.id;
-      }
-      ui.openMenu(menu);
-      chrome.refresh();
+      const proceed = () => {
+        if (menu) {
+          const appRef = menu.app_id || menu.menuId
+            || (menu.appID !== undefined && menu.appID !== false ? menu.appID : null);
+          const root = appRef != null && state.menus[String(appRef)];
+          if (root) state.activeApp = root;
+          state.activeMenuId = menu.id;
+        }
+        ui.openMenu(menu);
+        chrome.refresh();
+      };
+      const allowed = guardNavigation();
+      if (allowed && typeof allowed.then === "function")
+        allowed.then((ok) => { if (ok) proceed(); });
+      else if (allowed !== false) proceed();
     },
     onSwitchView: (mode) => actionContainer.switchView(mode)
   }, env);
@@ -907,7 +913,11 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       runtime.dom.replace(modal, [runtime.dom.create("div",
         { class: "panel o_leave_confirm" }, [header, body, footer])]);
       modal.querySelector('[data-leave="cancel"]').addEventListener("click", () => finish(false));
-      modal.querySelector('[data-leave="discard"]').addEventListener("click", () => finish(true));
+      modal.querySelector('[data-leave="discard"]').addEventListener("click", () => {
+        if (root && root.record && typeof root.record.discard === "function")
+          root.record.discard();
+        finish(true);
+      });
       modal.querySelector('[data-leave="save"]').addEventListener("click", () => {
         const saved = typeof root.save === "function" ? root.save({ reload: false }) : false;
         Promise.resolve(saved).then((result) => finish(result !== false), () => finish(false));
@@ -917,6 +927,13 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     });
   }
   uiConfig.confirmLeaveDirty = confirmLeaveDirty;
+  /** Unified guard for navigation entry points that mutate shell/menu state. */
+  function guardNavigation() {
+    if (typeof actions.beforeLeave === "function")
+      return actions.beforeLeave(null, { root: activeFormRoot() });
+    return confirmLeaveDirty();
+  }
+  uiConfig.guardNavigation = guardNavigation;
   actions.setUncommittedChangesCheck((action, options) => {
     if (options && options.forceLeave) return true;
     return viewState.beforeLeave(action,
@@ -1152,7 +1169,24 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     return islands;
   }
 
+  /** Guards manual hash navigation so Stay keeps the URL and shell state aligned. */
   function applyHash() {
+    const allowed = guardNavigation();
+    const run = () => applyHashNow();
+    if (allowed && typeof allowed.then === "function")
+      return allowed.then((ok) => {
+        if (ok) return run();
+        encodeHash();
+        return false;
+      });
+    if (allowed === false) {
+      encodeHash();
+      return false;
+    }
+    return run();
+  }
+
+  function applyHashNow() {
     if (offlineBlocked) return false;
     const h = readHash();
     if (h.menu_id && !h.model) {

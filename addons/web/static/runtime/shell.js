@@ -699,20 +699,33 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
     selectApp(app, item) {
       const cfg = this.cfg;
-      cfg.state.activeApp = app;
-      const appId = app.menuId != null ? app.menuId : app.id;
-      const tree = cfg.menuTree();
-      const parsed = tree.apps.find((a) => String(a.id) === String(appId))
-        || tree.apps.find((a) => a.name === app.name);
-      const chosen = item || tree.firstActionableItem(parsed);
-      cfg.state.activeMenuId = String((chosen && chosen.id) || appId || "");
-      cfg.state.breadcrumbs = [];
-      cfg.state.activeBreadcrumb = null;
-      this.$("apps").hidden = true;
-      this.setAppDrawer(false);
-      cfg.actionContainer.setAction(null, app.shortDesc || app.name);
-      cfg.chrome.refresh();
-      if (chosen && chosen.action) this.openMenuAction(chosen.action, chosen.name);
+      const proceed = () => {
+        cfg.state.activeApp = app;
+        const appId = app.menuId != null ? app.menuId : app.id;
+        const tree = cfg.menuTree();
+        const parsed = tree.apps.find((a) => String(a.id) === String(appId))
+          || tree.apps.find((a) => a.name === app.name);
+        const chosen = item || tree.firstActionableItem(parsed);
+        cfg.state.activeMenuId = String((chosen && chosen.id) || appId || "");
+        cfg.state.breadcrumbs = [];
+        cfg.state.activeBreadcrumb = null;
+        this.$("apps").hidden = true;
+        this.setAppDrawer(false);
+        cfg.actionContainer.setAction(null, app.shortDesc || app.name);
+        cfg.chrome.refresh();
+        if (chosen && chosen.action) this.openMenuAction(chosen.action, chosen.name);
+      };
+      const guard = typeof cfg.guardNavigation === "function"
+        ? cfg.guardNavigation : cfg.confirmLeaveDirty;
+      if (typeof guard === "function") {
+        const allowed = guard();
+        if (allowed && typeof allowed.then === "function") {
+          allowed.then((ok) => { if (ok) proceed(); });
+          return;
+        }
+        if (allowed === false) return;
+      }
+      proceed();
     }
 
     openMenuAction(action, label) {

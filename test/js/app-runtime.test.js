@@ -250,6 +250,103 @@ test("unsaved edits prompt consistently on action, Home and breadcrumb navigatio
   assert.equal(h.app.state.breadcrumbs.length, 0);
 });
 
+test("staying in a dirty form keeps the navbar brand, menus and active app unchanged", async () => {
+  const backend = mockBackend({
+    "/web/bootstrap": {
+      menus: {
+        root: { children: [1, 2] },
+        1: { id: 1, name: "Todo", xmlid: "todo.menu_todo", children: [4, 5] },
+        2: { id: 2, name: "Meta Models", xmlid: "base.menu_meta_model", children: [3] },
+        3: { id: 3, name: "Models", xmlid: "base.menu_models",
+          actionID: 11, actionModel: "ir.actions.act_window", children: [] },
+        4: { id: 4, name: "Tasks", xmlid: "todo.menu_tasks",
+          actionID: 10, actionModel: "ir.actions.act_window", children: [] },
+        5: { id: 5, name: "Reports", xmlid: "todo.menu_reports",
+          actionID: 12, actionModel: "ir.actions.act_window", children: [] }
+      },
+      apps: [
+        { id: "1", name: "Todo", menuId: 1, xmlid: "todo.menu_todo" },
+        { id: "2", name: "Meta Models", menuId: 2, xmlid: "base.menu_meta_model" }
+      ],
+      assets: [], generation: 3
+    }
+  });
+  const h = createHarness({ handlers: backend });
+  await h.settle();
+  h.openApp(0);
+  await h.settle();
+  assert.equal(h.byId("menu-brand").textContent.trim(), "Todo");
+
+  h.byId("content").querySelector('tr[data-action="edit"][data-id="1"]').click();
+  await h.settle();
+  h.byId("search-bar").querySelector('[data-action="cp-edit"]').click();
+  const name = h.byId("content").querySelector('[name="name"]');
+  name.value = "Unsaved draft";
+  name.fireInput();
+  assert.equal(h.app.formBuilder.current().record.isDirty, true);
+
+  h.byId("apps-toggle").click();
+  await h.settle();
+  assert.equal(h.byId("modal").hidden, false, "app switch must use the unified dirty guard");
+  h.byId("modal").querySelector('[data-leave="cancel"]').click();
+  await h.settle();
+  assert.equal(h.byId("menu-brand").textContent.trim(), "Todo",
+    "Stay must keep the active application brand");
+  assert.equal(h.app.state.activeApp.name, "Todo");
+  assert.equal(h.app.formBuilder.current().record.isDirty, true,
+    "Stay must keep the unsaved record");
+
+  h.byId("apps-toggle").click();
+  await h.settle();
+  h.byId("apps").querySelectorAll('[data-action="select-app"]')[1].click();
+  await h.settle();
+  assert.equal(h.byId("modal").hidden, false, "selecting another app must ask before leaving");
+  h.byId("modal").querySelector('[data-leave="cancel"]').click();
+  await h.settle();
+  assert.equal(h.byId("menu-brand").textContent.trim(), "Todo",
+    "Stay after app card selection must not switch navbar brand");
+  assert.equal(h.app.state.activeApp.name, "Todo");
+  assert.equal(h.app.formBuilder.current().record.isDirty, true);
+
+  const reports = Array.from(h.byId("nav").querySelectorAll("[data-menu]"))
+    .find((el) => el.textContent.includes("Reports"));
+  assert.ok(reports, "navbar lists sibling menus of the active app");
+  const beforeMenu = String(h.app.state.activeMenuId);
+  reports.click();
+  await h.settle();
+  assert.equal(h.byId("modal").hidden, false, "navbar menu selection must ask before leaving");
+  h.byId("modal").querySelector('[data-leave="cancel"]').click();
+  await h.settle();
+  assert.equal(String(h.app.state.activeMenuId), beforeMenu,
+    "Stay must not switch the active menu in the navbar");
+  assert.match(h.html("content"), /o_form_view o_form_editable/);
+  assert.equal(h.app.formBuilder.current().record.isDirty, true);
+
+  const hashBefore = String(h.sandbox.location.hash);
+  h.sandbox.location.hash = "#model=todo.task&view=list";
+  h.document.dispatch("hashchange");
+  await h.settle();
+  assert.equal(h.byId("modal").hidden, false, "hash navigation must ask before leaving");
+  h.byId("modal").querySelector('[data-leave="cancel"]').click();
+  await h.settle();
+  assert.equal(String(h.sandbox.location.hash), hashBefore,
+    "Stay must restore the URL of the unsaved record");
+  assert.equal(h.app.state.activeApp.name, "Todo");
+  const dirtyRecord = h.app.formBuilder.current().record;
+  assert.equal(dirtyRecord.isDirty, true);
+
+  h.sandbox.location.hash = "#model=todo.task&view=list";
+  h.document.dispatch("hashchange");
+  await h.settle();
+  assert.equal(h.byId("modal").hidden, false);
+  h.byId("modal").querySelector('[data-leave="discard"]').click();
+  await h.settle();
+  assert.equal(dirtyRecord.isDirty, false,
+    "Discard changes must clear the unsaved record so downstream guards do not re-prompt");
+  assert.equal(h.byId("modal").hidden, true, "no second confirmation dialog");
+  assert.equal(h.app.state.model, "todo.task");
+});
+
 test("leaving an inline form through the breadcrumb restores the active list instead of blank content", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();
