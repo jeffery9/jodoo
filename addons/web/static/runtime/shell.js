@@ -1112,6 +1112,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
   /** Odoo-style fallback filters and group-bys derived from field metadata. */
   function enrichSearchSpec(search, fields) {
     const meta = fields || {};
+    if (typeof search.setFieldMeta === "function") search.setFieldMeta(meta);
     if (!search.spec.filters.length) {
       for (const [name, field] of Object.entries(meta)) {
         if (!field || field.type !== "selection" || !Array.isArray(field.selection)) continue;

@@ -786,7 +786,13 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     }
     search.restore(shared);
     const skipped = search.lastRestoreSkipped.slice();
-    const groupBys = (search.spec && search.spec.groupbys) || [];
+    let groupBys = (search.spec && search.spec.groupbys) || [];
+    if (shared.groupby && !groupBys.some((g) => g.name === shared.groupby)
+        && search.addCustomGroupBy(shared.groupby)) {
+      groupBys = (search.spec && search.spec.groupbys) || [];
+      for (const key of ["groupby", "groupby2"])
+        if (skipped.includes(String(shared[key]))) skipped.splice(skipped.indexOf(String(shared[key])), 1);
+    }
     for (const key of ["groupby", "groupby2"]) {
       const value = shared[key];
       if (value && !groupBys.some((g) => g.name === value)

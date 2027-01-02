@@ -1533,8 +1533,9 @@ test("JWC-COMP-004 view templates own search, list, kanban, graph, map and menu 
   assert.equal(h.byId("search-bar").querySelectorAll('[data-action="filter"]').length, 4,
     "three filter chips plus the active filter facet remove render from the template");
   assert.equal(h.byId("search-bar").querySelector(".o_filters_menu")
-    .querySelectorAll(".o_dropdown_divider").length, 1,
-    "only separator changes render a divider");
+    .querySelectorAll(".o_dropdown_divider").length, 2,
+    "separator changes and the custom filter entry render dividers");
+  assert.ok(h.byId("search-bar").querySelector('.o_filters_menu [data-action="add-custom-filter"]'));
   assert.ok(h.byId("search-bar").querySelector(".o_favorite_empty"),
     "empty favorites state renders from the template");
 

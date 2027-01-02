@@ -370,6 +370,8 @@ th[data-sort]:hover{color:var(--accent-ink)}
 .modal .o_dialog_header h3{margin:0;font-size:16px;font-weight:700}
 .modal .o_dialog_close{border:0;background:transparent;color:var(--muted);font-size:20px;line-height:1;padding:2px 6px}
 .modal .o_dialog_body{padding:18px 22px}
+.o_custom_filter_row{display:flex;align-items:center;gap:10px;margin-bottom:10px;font-size:13px;font-weight:600;color:var(--ink)}
+.o_custom_filter_row select,.o_custom_filter_row input{flex:1;min-width:0;padding:6px 10px;border:1px solid var(--border);border-radius:var(--radius-pill);background:var(--surface);color:var(--ink);font-size:13px;font-weight:400}
 .o_about_details{display:grid;grid-template-columns:max-content 1fr;gap:8px 18px;margin:0;font-size:13px}
 .o_about_details dt{color:var(--muted);font-weight:600}
 .o_about_details dd{margin:0;color:var(--ink)}

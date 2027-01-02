@@ -56,6 +56,134 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       }));
     }
 
+    /** Field metadata and operators shared by the custom filter/group-by dialogs. */
+    customFieldChoices() {
+      return this.search.customFieldChoices();
+    }
+
+    customFilterOperators(meta) {
+      const type = meta && meta.type;
+      if (type === "boolean") return ["=", "!="];
+      if (["integer", "float", "monetary", "date", "datetime"].includes(type))
+        return ["=", "!=", "<", ">", "<=", ">=", "in", "not in"];
+      if (["selection", "many2one", "many2one_reference"].includes(type))
+        return ["=", "!=", "in", "not in"];
+      return ["ilike", "not ilike", "=", "!=", "in", "not in"];
+    }
+
+    _dialogHost() {
+      const doc = this.el && this.el.ownerDocument;
+      return doc ? doc.getElementById("modal") : null;
+    }
+
+    _closeCustomDialog() {
+      const host = this._dialogHost();
+      if (!host) return;
+      host.hidden = true;
+      runtime.dom.replace(host, []);
+    }
+
+    _openCustomDialog(title, rows) {
+      const host = this._dialogHost();
+      if (!host) return null;
+      if (this.el && this.el.querySelectorAll)
+        for (const menu of this.el.querySelectorAll("details.o_dropdown[open]"))
+          menu.removeAttribute("open");
+      const close = () => this._closeCustomDialog();
+      const panel = runtime.dom.create("div", { class: "panel" }, [
+        runtime.dom.create("div", { class: "o_dialog_header" }, [
+          runtime.dom.create("h3", { text: title }),
+          runtime.dom.create("button", { type: "button", class: "o_dialog_close",
+            "data-action": "custom-dialog-close", "aria-label": "Close", text: "\u00d7" })
+        ]),
+        runtime.dom.create("div", { class: "o_dialog_body" }, rows),
+        runtime.dom.create("div", { class: "actions" }, [
+          runtime.dom.create("button", { type: "button",
+            "data-action": "custom-dialog-close", text: "Cancel" })
+        ])
+      ]);
+      runtime.dom.replace(host, [panel]);
+      host.hidden = false;
+      for (const btn of host.querySelectorAll('[data-action="custom-dialog-close"]'))
+        btn.addEventListener("click", close);
+      return host;
+    }
+
+    openCustomFilterDialog() {
+      const choices = this.customFieldChoices();
+      if (!choices.length) {
+        this.notify("No fields available for a custom filter", "warn");
+        return;
+      }
+      const fieldSelect = runtime.dom.create("select", { name: "field", "aria-label": "Field" },
+        choices.map((f) => runtime.dom.create("option", { value: f.name, text: f.label })));
+      const operatorSelect = runtime.dom.create("select", { name: "operator", "aria-label": "Operator" });
+      const valueInput = runtime.dom.create("input", { type: "text", name: "value",
+        "aria-label": "Value", placeholder: "Value" });
+      const syncOperators = () => {
+        const meta = choices.find((f) => f.name === fieldSelect.value);
+        runtime.dom.replace(operatorSelect, this.customFilterOperators(meta).map((op) =>
+          runtime.dom.create("option", { value: op, text: op })));
+      };
+      const host = this._openCustomDialog("Add custom filter", [
+        runtime.dom.create("label", { class: "o_custom_filter_row" }, [
+          runtime.dom.text("Field"), fieldSelect
+        ]),
+        runtime.dom.create("label", { class: "o_custom_filter_row" }, [
+          runtime.dom.text("Operator"), operatorSelect
+        ]),
+        runtime.dom.create("label", { class: "o_custom_filter_row" }, [
+          runtime.dom.text("Value"), valueInput
+        ])
+      ]);
+      if (!host) return;
+      syncOperators();
+      fieldSelect.addEventListener("change", syncOperators);
+      const apply = runtime.dom.create("button", { type: "button", class: "btn-primary",
+        "data-action": "custom-filter-apply", text: "Add" });
+      const actions = host.querySelector(".actions");
+      if (actions) actions.appendChild(apply);
+      apply.addEventListener("click", () => {
+        const added = this.search.addCustomFilter({
+          field: fieldSelect.value, operator: operatorSelect.value, value: valueInput.value
+        });
+        if (!added) {
+          this.notify("Invalid custom filter value", "warn");
+          return;
+        }
+        this._closeCustomDialog();
+        this.refreshActiveView();
+      });
+    }
+
+    openCustomGroupByDialog() {
+      const choices = this.customFieldChoices();
+      if (!choices.length) {
+        this.notify("No fields available for a custom group by", "warn");
+        return;
+      }
+      const fieldSelect = runtime.dom.create("select", { name: "groupby", "aria-label": "Group by field" },
+        choices.map((f) => runtime.dom.create("option", { value: f.name, text: f.label })));
+      const host = this._openCustomDialog("Add custom group by", [
+        runtime.dom.create("label", { class: "o_custom_filter_row" }, [
+          runtime.dom.text("Field"), fieldSelect
+        ])
+      ]);
+      if (!host) return;
+      const apply = runtime.dom.create("button", { type: "button", class: "btn-primary",
+        "data-action": "custom-groupby-apply", text: "Apply" });
+      const actions = host.querySelector(".actions");
+      if (actions) actions.appendChild(apply);
+      apply.addEventListener("click", () => {
+        if (!this.search.addCustomGroupBy(fieldSelect.value)) {
+          this.notify("Invalid custom group by field", "warn");
+          return;
+        }
+        this._closeCustomDialog();
+        this.refreshActiveView();
+      });
+    }
+
     favorites() {
       const search = this.search;
       return search.favorites.map((f) => {
@@ -135,6 +263,18 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
           search.toggleFilter(target.dataset.filter);
           this.closeDropdown(target);
           this.refreshActiveView();
+          break;
+        case "remove-custom-filter":
+          search.removeCustomFilter(target.dataset.filter);
+          this.refreshActiveView();
+          break;
+        case "add-custom-filter":
+          this.closeDropdown(target);
+          this.openCustomFilterDialog();
+          break;
+        case "add-custom-group-by":
+          this.closeDropdown(target);
+          this.openCustomGroupByDialog();
           break;
         case "clear":
           search.reset();

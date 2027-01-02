@@ -747,7 +747,78 @@ test("Group By menu renders each group-by option once without a duplicate group-
   assert.equal(buttons[0].dataset.value, "state");
   assert.equal(menu.querySelectorAll('[data-action="group-by2"]').length, 0,
     "Group By must not repeat options in a second group-by2 block");
-  assert.equal(menu.querySelectorAll(".o_dropdown_divider").length, 0);
+  assert.equal(menu.querySelectorAll(".o_dropdown_divider").length, 1,
+    "only the divider before Add custom group by is rendered");
+  assert.ok(menu.querySelector('[data-action="add-custom-group-by"]'));
+});
+
+test("Add custom filter dialog validates input, applies a domain leaf and removes its facet", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  h.openApp();
+  await h.settle();
+  const modal = h.byId("modal");
+  h.byId("search-bar").querySelector('.o_filters_menu [data-action="add-custom-filter"]').click();
+  assert.equal(modal.hidden, false);
+  assert.equal(modal.querySelector('[data-action="custom-filter-apply"]').textContent, "Add");
+  const field = modal.querySelector('select[name="field"]');
+  const operator = modal.querySelector('select[name="operator"]');
+  const value = modal.querySelector('input[name="value"]');
+  assert.deepEqual(Array.from(field.querySelectorAll("option"), (o) => o.value), ["name", "state"]);
+  assert.ok(Array.from(operator.querySelectorAll("option"), (o) => o.value).includes("ilike"));
+
+  field.value = "state";
+  field.fireChange();
+  assert.deepEqual(Array.from(operator.querySelectorAll("option"), (o) => o.value),
+    ["=", "!=", "in", "not in"]);
+  operator.value = "=";
+  operator.fireChange();
+  value.value = "Invalid Status";
+  value.fireInput();
+  modal.querySelector('[data-action="custom-filter-apply"]').click();
+  assert.equal(modal.hidden, false, "invalid custom filter value keeps the dialog open");
+  assert.match(h.html("notifications"), /Invalid custom filter value/);
+
+  value.value = "Done";
+  value.fireInput();
+  modal.querySelector('[data-action="custom-filter-apply"]').click();
+  await h.settle();
+  assert.equal(modal.hidden, true);
+  assert.equal(JSON.stringify(h.app.search.extraDomain), JSON.stringify([["state", "=", "done"]]));
+  assert.match(h.html("search-bar"), /Status = done/);
+  const read = h.calls.filter((c) => c.route === "/web/dataset/search_read").pop();
+  const readDomain = read && (read.params && read.params.domain || read.body && read.body.domain);
+  assert.ok(readDomain && String(readDomain).includes('"state","=","done"'));
+  const facet = h.byId("search-bar").querySelector('[data-action="remove-custom-filter"]');
+  assert.ok(facet);
+  facet.click();
+  await h.settle();
+  assert.equal(JSON.stringify(h.app.search.extraDomain), "[]");
+  assert.equal(h.byId("search-bar").querySelector('[data-action="remove-custom-filter"]'), null);
+});
+
+test("Add custom group by dialog adds a menu entry, facet and active grouping", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  h.openApp();
+  await h.settle();
+  const modal = h.byId("modal");
+  h.byId("search-bar").querySelector('.o_group_by_menu [data-action="add-custom-group-by"]').click();
+  assert.equal(modal.hidden, false);
+  assert.equal(modal.querySelector('[data-action="custom-groupby-apply"]').textContent, "Apply");
+  const field = modal.querySelector('select[name="groupby"]');
+  assert.deepEqual(Array.from(field.querySelectorAll("option"), (o) => o.value), ["name", "state"]);
+  field.value = "name";
+  field.fireChange();
+  modal.querySelector('[data-action="custom-groupby-apply"]').click();
+  await h.settle();
+  assert.equal(modal.hidden, true);
+  assert.equal(h.app.search.groupby, "name");
+  const menu = h.byId("search-bar").querySelector(".o_group_by_menu");
+  assert.equal(menu.querySelectorAll('[data-action="group-by"][data-value="name"]').length, 1);
+  assert.ok(menu.querySelector('[data-action="group-by"][data-value="name"].active'));
+  assert.match(h.html("search-bar"), /<span class="o_facet_label">Group By<\/span><span class="o_facet_value">Name<\/span>/);
+  assert.ok(h.calls.some((c) => c.route === "/web/dataset/read_group"));
 });
 
 test("app routes actions through the action container, control panel and cog menu", async () => {
@@ -1324,6 +1395,17 @@ test("§10.4 search URL sharing applies domain and reports malformed parameters"
   assert.equal(unknownGroup.app.search.groupby, null,
     "unknown group-by deep link parameters must be ignored");
   assert.match(unknownGroup.html("notifications"), /shared search filters were ignored/i);
+});
+
+test("shared groupby deep link creates a custom group by for a valid non-arch field", async () => {
+  const h = createHarness({
+    location: { hash: "model=todo.task&view=list&groupby=name" },
+    handlers: mockBackend()
+  });
+  await h.settle();
+  assert.equal(h.app.search.groupby, "name");
+  assert.ok(h.app.search.spec.groupbys.some((g) => g.name === "name" && g.custom));
+  assert.equal(h.html("notifications").includes("Some shared search filters were ignored"), false);
 });
 
 test("§10.4.5 app wires state callback recorders, session persistence, export/import and dirty guards", async () => {

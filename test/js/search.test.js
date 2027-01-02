@@ -341,3 +341,110 @@ test("SearchModel drops model-scoped filters and groupbys when switching models"
   assert.equal(model.spec.groupbys.length, 0);
   assert.equal(model.activeFilters.length, 0);
 });
+
+const CUSTOM_FIELDS = [
+  { name: "name", string: "Title", type: "char" },
+  { name: "state", string: "Status", type: "selection",
+    selection: [["draft", "Draft"], ["done", "Done"]] },
+  { name: "priority", string: "Priority", type: "integer" },
+  { name: "active", string: "Active", type: "boolean" },
+  { name: "date_deadline", string: "Deadline", type: "date" },
+  { name: "stage_id", string: "Stage", type: "many2one" },
+  { name: "image", string: "Image", type: "binary" }
+];
+
+function customModel() {
+  const sdk = loadSdk();
+  const model = new sdk.SearchModel({ uid: 1 });
+  model.setModel("todo.task");
+  model.setSearchIR(sdk.ArchCompiler.compile(SEARCH_XML));
+  model.setFieldMeta(Object.fromEntries(CUSTOM_FIELDS.map((f) => [f.name, f])));
+  return { sdk, model };
+}
+
+test("custom filters validate field metadata, coerce values and AND into extraDomain", () => {
+  const { model } = customModel();
+  assert.equal(model.addCustomFilter({ field: "unknown", value: "x" }), null);
+  assert.equal(model.addCustomFilter({ field: "name", operator: "in; drop", value: "x" }), null);
+  assert.equal(model.addCustomFilter({ field: "priority", operator: "=", value: "abc" }), null);
+  assert.equal(model.addCustomFilter({ field: "state", operator: "=", value: "Closed" }), null);
+  assert.equal(model.addCustomFilter({ field: "date_deadline", operator: "=", value: "tomorrow" }), null);
+
+  const title = model.addCustomFilter({ field: "name", operator: "ilike", value: "  Alpha " });
+  assert.deepEqual(title.domain, ["name", "ilike", "Alpha"]);
+  assert.equal(title.label, "Title ilike Alpha");
+  const state = model.addCustomFilter({ field: "state", operator: "=", value: "Done" });
+  assert.deepEqual(state.domain, ["state", "=", "done"]);
+  const active = model.addCustomFilter({ field: "active", operator: "=", value: "yes" });
+  assert.deepEqual(active.domain, ["active", "=", true]);
+  const ids = model.addCustomFilter({ field: "priority", operator: "in", value: "1, 2, 3" });
+  assert.deepEqual(ids.domain, ["priority", "in", [1, 2, 3]]);
+
+  assert.deepEqual(model.extraDomain, ["&", "&", "&",
+    ["name", "ilike", "Alpha"], ["state", "=", "done"],
+    ["active", "=", true], ["priority", "in", [1, 2, 3]]]);
+  const facets = model.facetContribution().filter((f) => f.action === "remove-custom-filter");
+  assert.equal(facets.length, 4);
+  assert.equal(facets[0].filter, title.id);
+  assert.equal(model.removeCustomFilter(title.id), true);
+  assert.equal(model.removeCustomFilter(title.id), false);
+  assert.equal(model.facetContribution().filter((f) => f.action === "remove-custom-filter").length, 3);
+  assert.ok(model.extraDomain.some((d) => JSON.stringify(d) === JSON.stringify(["state", "=", "done"])));
+  assert.ok(!model.extraDomain.some((d) => JSON.stringify(d) === JSON.stringify(["name", "ilike", "Alpha"])));
+  model.clearFilters();
+  assert.deepEqual(model.extraDomain, []);
+  assert.equal(Object.keys(model.customFilters).length, 0);
+});
+
+test("custom group by appears in menu, facets and active group by, and round-trips state", () => {
+  const { model } = customModel();
+  const choices = model.customFieldChoices();
+  assert.deepEqual(choices.map((c) => c.name),
+    ["name", "state", "priority", "active", "date_deadline", "stage_id"]);
+  assert.equal(model.addCustomGroupBy("unknown"), null);
+  assert.equal(model.addCustomGroupBy("image"), null, "binary fields cannot be grouped");
+  const added = model.addCustomGroupBy("date_deadline");
+  assert.equal(added.groupby, "date_deadline");
+  assert.equal(model.groupby, "date_deadline");
+  assert.ok(model.spec.groupbys.some((g) => g.name === "date_deadline" && g.custom));
+  assert.equal(model.spec.groupbys.filter((g) => g.name === "date_deadline").length, 1);
+  assert.ok(model.facetContribution().some((f) =>
+    f.label === "Group By" && f.value === "Deadline"));
+
+  const state = model.serialize();
+  assert.equal(state.customGroupBys.length, 1);
+  const restored = customModel().model;
+  restored.restore(state);
+  assert.equal(restored.groupby, "date_deadline");
+  assert.ok(restored.spec.groupbys.some((g) => g.name === "date_deadline" && g.custom));
+  restored.reset();
+  assert.equal(restored.groupby, null);
+  assert.ok(!restored.spec.groupbys.some((g) => g.name === "date_deadline"));
+});
+
+test("restore rejects forged custom filters and applyFavorite preserves arch domain with custom filters", () => {
+  const { model } = customModel();
+  model.restore({
+    customFilters: [
+      { id: "custom_filter_1", label: "Forged", domain: ["nope", "ilike", "x"] },
+      { id: "custom_filter_2", label: "Forged priority", domain: ["priority", "=", "not-a-number"] },
+      { id: "custom_filter_3", label: "Legit", domain: ["priority", "=", 7] }
+    ],
+    customGroupBys: [{ name: "unknown" }, { name: "stage_id" }],
+    domain: [["priority", "=", 7]]
+  });
+  assert.deepEqual(Object.keys(model.customFilters), ["custom_filter_3"]);
+  assert.equal(model._customFilterSeq, 3);
+  assert.deepEqual(model.extraDomain, [["priority", "=", 7]]);
+  assert.ok(model.spec.groupbys.some((g) => g.name === "stage_id" && g.custom));
+  assert.ok(!model.spec.groupbys.some((g) => g.name === "unknown"));
+
+  const favId = model.saveFavorite("Arch Favorite");
+  model.reset();
+  model.applyFavorite(favId);
+  assert.deepEqual(model.extraDomain, [["priority", "=", 7]]);
+  const custom = model.addCustomFilter({ field: "name", operator: "ilike", value: "Alpha" });
+  assert.ok(custom);
+  assert.deepEqual(model.extraDomain,
+    ["&", ["priority", "=", 7], ["name", "ilike", "Alpha"]]);
+});
