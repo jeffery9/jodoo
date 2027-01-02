@@ -116,15 +116,15 @@ The 243 arches contain **1,735** `<field>` tags and **75** `<button type="object
 | Attribute | Occurrences | Where interpreted |
 | --- | --- | --- |
 | `readonly` | 25 | `sdk/arch.js` → `modifiers.js` → `FormView.prepareField` (client) |
+| `states` | 45 | `Modifier.compile` (`states` → `state not in ...`) via `View.visibleButtons` |
+| `attrs` | 21 | `Modifier.compile` (`attrs` domain / expression) via `View.visibleButtons` |
 | `invisible` | 2 | `Modifier.compile` expression (`state != 'uninstalled'` on `ir.module.module` list buttons) |
 | `widget` | 4 | Field component registry resolution |
 | `required` | 0 | No view-level required overrides; model metadata supplies `required` |
 | `groups` | 0 | `ViewService.postprocessArch` supports it, but no XML arch uses it |
-| `attrs` | 0 | `Modifier.compile` supports it, but no XML arch uses it |
-| `states` | 0 | `Modifier.compile` supports it, but no XML arch uses it |
 | `force_save` / `password` / `column_invisible` | 0 | Not declared in XML |
 
-All 75 object buttons lack a `groups` attribute; the only button-level restrictions in XML are the two dynamic `invisible` expressions in `base.view_module_list`, plus the `base.group_system` check in `WebClientProtocol.moduleRpc` for `ir.module*` lifecycle methods.
+**68 of 75** object buttons declare a state-dependent visibility modifier (`states` 45, `attrs` 21, `invisible` 2); the remaining 7 are genuinely state-independent actions (priority/star toggles, archiving child tasks, and access-row revocation). None of the 75 buttons declares `groups`; the only server-side button restrictions in XML are the `base.group_system` check in `WebClientProtocol.moduleRpc` for `ir.module*` lifecycle methods. Client-side button filtering runs through `View.visibleButtons` (form header, list rows, kanban cards) and `FormView.buttonBoxButtons` (button_box stat buttons), both evaluating `Modifier.evaluate(..., { record }).invisible`.
 
 The complete 243-row view catalog is in [Appendix C](#appendix-c-view-catalog).
 
@@ -142,7 +142,7 @@ The complete 243-row view catalog is in [Appendix C](#appendix-c-view-catalog).
 | Explicit `readonly()` | **Not enforced on write**; server accepts caller-supplied values | `fieldsGet` reports `readonly`, form disables control | **6** field declarations (`document.document` / `document.version`: `checksum`, `file_size`, `mimetype`) |
 | Arch `readonly="1"` | **Not enforced**; `ViewIrCompiler` preserves raw attrs, `postprocessArch` only strips `groups` | `sdk/arch.js` + `Modifier.evaluate` + `FormView.prepareField` | **25** field tags (11 model-backed computed, 14 presentation-only) |
 | Audit fields | `Env.checkAuditWritable` rejects caller-supplied `create_uid`/`create_date`/`write_uid`/`write_date` for non-superuser on `logAccess` models | Not rendered as editable | 4 protected audit fields |
-| Object buttons | `WebClientProtocol.callButtonPath` → `MethodDispatcher.dispatch` blocks `@Private` methods; no model/record ACL check at the button boundary | Button rendered from view arch | **75** object buttons, **0** `groups` gates |
+| Object buttons | `WebClientProtocol.callButtonPath` → `MethodDispatcher.dispatch` blocks `@Private` methods; no model/record ACL check at the button boundary | `View.visibleButtons` and `FormView.buttonBoxButtons` filter `Modifier.evaluate(...).invisible` | **75** object buttons (68 state-conditional), **0** `groups` gates |
 
 Key conclusion: **write protection is model-ACL + field-group based, not field-readonly based.** A non-superuser who passes `ir.model.access` can submit values for a field rendered `readonly` in the form, unless that field is computed, an audit field, or separately protected by a method/service check.
 

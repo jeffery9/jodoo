@@ -47,14 +47,14 @@
     <field name="model">account.move</field>
     <field name="type">list</field>
     <field name="mode">primary</field>
-    <field name="arch"><list><field name="name"/><field name="date"/><field name="move_type"/><field name="partner_id"/><field name="journal_id"/><field name="amount_total"/><field name="amount_residual"/><field name="state"/><field name="payment_state"/><button type="object" name="action_post" string="Post"/><button type="object" name="action_cancel" string="Cancel"/></list></field>
+    <field name="arch"><list><field name="name"/><field name="date"/><field name="move_type"/><field name="partner_id"/><field name="journal_id"/><field name="amount_total"/><field name="amount_residual"/><field name="state"/><field name="payment_state"/><button type="object" name="action_post" string="Post" states="draft"/><button type="object" name="action_cancel" string="Cancel" states="draft,posted"/></list></field>
   </record>
   <record id="view_move_form" model="ir.ui.view">
     <field name="name">Journal Entries Form</field>
     <field name="model">account.move</field>
     <field name="type">form</field>
     <field name="mode">primary</field>
-    <field name="arch"><form><field name="name"/><field name="date"/><field name="invoice_date_due"/><field name="move_type"/><field name="journal_id"/><field name="partner_id"/><field name="currency_id"/><field name="amount_untaxed"/><field name="amount_tax"/><field name="amount_total"/><field name="amount_residual"/><field name="state"/><field name="payment_state"/><field name="ref"/><field name="narration"/><button type="object" name="action_post" string="Post" class="btn-primary"/><button type="object" name="action_reverse" string="Reverse"/></form></field>
+    <field name="arch"><form><field name="name"/><field name="date"/><field name="invoice_date_due"/><field name="move_type"/><field name="journal_id"/><field name="partner_id"/><field name="currency_id"/><field name="amount_untaxed"/><field name="amount_tax"/><field name="amount_total"/><field name="amount_residual"/><field name="state"/><field name="payment_state"/><field name="ref"/><field name="narration"/><button type="object" name="action_post" string="Post" class="btn-primary" states="draft"/><button type="object" name="action_reverse" string="Reverse" states="posted"/></form></field>
   </record>
   <record id="view_move_search" model="ir.ui.view">
     <field name="name">Journal Entries Search</field>
@@ -75,14 +75,14 @@
     <field name="model">account.payment</field>
     <field name="type">list</field>
     <field name="mode">primary</field>
-    <field name="arch"><list><field name="name"/><field name="date"/><field name="payment_type"/><field name="partner_id"/><field name="amount"/><field name="currency_id"/><field name="state"/><field name="residual"/><button type="object" name="action_post" string="Post"/></list></field>
+    <field name="arch"><list><field name="name"/><field name="date"/><field name="payment_type"/><field name="partner_id"/><field name="amount"/><field name="currency_id"/><field name="state"/><field name="residual"/><button type="object" name="action_post" string="Post" states="draft"/></list></field>
   </record>
   <record id="view_payment_form" model="ir.ui.view">
     <field name="name">Payments Form</field>
     <field name="model">account.payment</field>
     <field name="type">form</field>
     <field name="mode">primary</field>
-    <field name="arch"><form><field name="name"/><field name="date"/><field name="payment_type"/><field name="partner_type"/><field name="partner_id"/><field name="amount"/><field name="currency_id"/><field name="journal_id"/><field name="payment_method_id"/><field name="payment_reference"/><field name="state"/><button type="object" name="action_post" string="Post" class="btn-primary"/><button type="object" name="action_reverse" string="Reverse"/></form></field>
+    <field name="arch"><form><field name="name"/><field name="date"/><field name="payment_type"/><field name="partner_type"/><field name="partner_id"/><field name="amount"/><field name="currency_id"/><field name="journal_id"/><field name="payment_method_id"/><field name="payment_reference"/><field name="state"/><button type="object" name="action_post" string="Post" class="btn-primary" states="draft"/><button type="object" name="action_reverse" string="Reverse" states="posted"/></form></field>
   </record>
   <record id="view_bank_statement_list" model="ir.ui.view">
     <field name="name">Bank Statements List</field>

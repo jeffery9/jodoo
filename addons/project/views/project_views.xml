@@ -5,14 +5,14 @@
     <field name="model">project.task</field>
     <field name="type">list</field>
     <field name="mode">primary</field>
-    <field name="arch"><list><field name="name"/><field name="state"/><field name="priority"/><field name="due_date"/><field name="project_id"/><field name="service_id"/><field name="planned_hours"/><field name="effective_hours"/><field name="is_starred"/><button type="object" name="action_start" string="Start"/><button type="object" name="action_done" string="Complete"/><button type="object" name="action_mark_high" string="Mark High"/></list></field>
+    <field name="arch"><list><field name="name"/><field name="state"/><field name="priority"/><field name="due_date"/><field name="project_id"/><field name="service_id"/><field name="planned_hours"/><field name="effective_hours"/><field name="is_starred"/><button type="object" name="action_start" string="Start" states="todo"/><button type="object" name="action_done" string="Complete" attrs="{'invisible': [('state', 'in', ['done', 'cancelled'])]}"/><button type="object" name="action_mark_high" string="Mark High"/></list></field>
   </record>
   <record id="view_task_form" model="ir.ui.view">
     <field name="name">Tasks Form</field>
     <field name="model">project.task</field>
     <field name="type">form</field>
     <field name="mode">primary</field>
-    <field name="arch"><form><field name="name"/><field name="description"/><field name="state"/><field name="priority"/><field name="due_date"/><field name="is_starred"/><field name="project_id"/><field name="service_id"/><field name="planned_hours"/><field name="effective_hours"/><button type="object" name="action_start" string="Start" class="btn-primary"/><button type="object" name="action_done" string="Complete"/><button type="object" name="action_mark_high" string="Mark High"/><button type="object" name="action_archive" string="Archive"/></form></field>
+    <field name="arch"><form><field name="name"/><field name="description"/><field name="state"/><field name="priority"/><field name="due_date"/><field name="is_starred"/><field name="project_id"/><field name="service_id"/><field name="planned_hours"/><field name="effective_hours"/><button type="object" name="action_start" string="Start" class="btn-primary" states="todo"/><button type="object" name="action_done" string="Complete" attrs="{'invisible': [('state', 'in', ['done', 'cancelled'])]}"/><button type="object" name="action_mark_high" string="Mark High"/><button type="object" name="action_archive" string="Archive" attrs="{'invisible': [('active', '=', False)]}"/></form></field>
   </record>
   <record id="view_task_search" model="ir.ui.view">
     <field name="name">Tasks Search</field>
@@ -26,7 +26,7 @@
     <field name="model">project.task</field>
     <field name="type">kanban</field>
     <field name="mode">primary</field>
-    <field name="arch"><kanban js_class="project_board" default_group_by="state"><field name="name"/><field name="state"/><field name="priority"/><field name="due_date"/><field name="project_id"/><field name="service_id"/><field name="is_starred"/><button type="object" name="action_toggle_star" string="Star"/><button type="object" name="action_start" string="Start"/><button type="object" name="action_done" string="Complete"/><button type="object" name="action_reset" string="Reopen"/></kanban></field>
+    <field name="arch"><kanban js_class="project_board" default_group_by="state"><field name="name"/><field name="state"/><field name="priority"/><field name="due_date"/><field name="project_id"/><field name="service_id"/><field name="is_starred"/><button type="object" name="action_toggle_star" string="Star"/><button type="object" name="action_start" string="Start" states="todo"/><button type="object" name="action_done" string="Complete" attrs="{'invisible': [('state', 'in', ['done', 'cancelled'])]}"/><button type="object" name="action_reset" string="Reopen" states="done,cancelled"/></kanban></field>
   </record>
   <record id="view_task_gantt" model="ir.ui.view">
     <field name="name">Tasks Gantt</field>
@@ -47,7 +47,7 @@
     <field name="model">project.project</field>
     <field name="type">form</field>
     <field name="mode">primary</field>
-    <field name="arch"><form><field name="name"/><field name="code"/><field name="description"/><field name="state"/><field name="priority"/><field name="date_start"/><field name="date_end"/><field name="budget"/><field name="manager_id"/><field name="color"/><field name="active"/><button type="object" name="action_start" string="Start" class="btn-primary"/><button type="object" name="action_complete" string="Complete"/><button type="object" name="action_cancel" string="Cancel"/><button type="object" name="action_reset" string="Reset"/><button type="object" name="action_archive_tasks" string="Archive Tasks"/></form></field>
+    <field name="arch"><form><field name="name"/><field name="code"/><field name="description"/><field name="state"/><field name="priority"/><field name="date_start"/><field name="date_end"/><field name="budget"/><field name="manager_id"/><field name="color"/><field name="active"/><button type="object" name="action_start" string="Start" class="btn-primary" attrs="{'invisible': [('state', 'in', ['done', 'in_progress'])]}"/><button type="object" name="action_complete" string="Complete" attrs="{'invisible': [('state', 'in', ['done', 'cancelled'])]}"/><button type="object" name="action_cancel" string="Cancel" attrs="{'invisible': [('state', 'in', ['done', 'cancelled'])]}"/><button type="object" name="action_reset" string="Reset" states="cancelled"/><button type="object" name="action_archive_tasks" string="Archive Tasks"/></form></field>
   </record>
   <record id="view_project_search" model="ir.ui.view">
     <field name="name">Projects Search</field>
@@ -61,14 +61,14 @@
     <field name="model">project.service</field>
     <field name="type">list</field>
     <field name="mode">primary</field>
-    <field name="arch"><list><field name="name"/><field name="code"/><field name="category"/><field name="unit"/><field name="rate"/><field name="billable"/><field name="active"/><button type="object" name="action_archive" string="Archive"/></list></field>
+    <field name="arch"><list><field name="name"/><field name="code"/><field name="category"/><field name="unit"/><field name="rate"/><field name="billable"/><field name="active"/><button type="object" name="action_archive" string="Archive" attrs="{'invisible': [('active', '=', False)]}"/></list></field>
   </record>
   <record id="view_service_form" model="ir.ui.view">
     <field name="name">Services Form</field>
     <field name="model">project.service</field>
     <field name="type">form</field>
     <field name="mode">primary</field>
-    <field name="arch"><form><field name="name"/><field name="code"/><field name="category"/><field name="unit"/><field name="rate"/><field name="billable"/><field name="description"/><field name="active"/><button type="object" name="action_archive" string="Archive"/><button type="object" name="action_restore" string="Restore"/></form></field>
+    <field name="arch"><form><field name="name"/><field name="code"/><field name="category"/><field name="unit"/><field name="rate"/><field name="billable"/><field name="description"/><field name="active"/><button type="object" name="action_archive" string="Archive" attrs="{'invisible': [('active', '=', False)]}"/><button type="object" name="action_restore" string="Restore" attrs="{'invisible': [('active', '=', True)]}"/></form></field>
   </record>
   <record id="view_service_search" model="ir.ui.view">
     <field name="name">Services Search</field>
@@ -82,14 +82,14 @@
     <field name="model">project.resource</field>
     <field name="type">list</field>
     <field name="mode">primary</field>
-    <field name="arch"><list><field name="name"/><field name="code"/><field name="resource_type"/><field name="calendar_id"/><field name="resource_id"/><field name="capacity"/><field name="cost_rate"/><field name="active"/><button type="object" name="action_archive" string="Archive"/></list></field>
+    <field name="arch"><list><field name="name"/><field name="code"/><field name="resource_type"/><field name="calendar_id"/><field name="resource_id"/><field name="capacity"/><field name="cost_rate"/><field name="active"/><button type="object" name="action_archive" string="Archive" attrs="{'invisible': [('active', '=', False)]}"/></list></field>
   </record>
   <record id="view_resource_form" model="ir.ui.view">
     <field name="name">Resources Form</field>
     <field name="model">project.resource</field>
     <field name="type">form</field>
     <field name="mode">primary</field>
-    <field name="arch"><form><field name="name"/><field name="code"/><field name="resource_type"/><field name="calendar_id"/><field name="resource_id"/><field name="capacity"/><field name="cost_rate"/><field name="service_ids"/><field name="description"/><field name="active"/><button type="object" name="action_archive" string="Archive"/><button type="object" name="action_restore" string="Restore"/></form></field>
+    <field name="arch"><form><field name="name"/><field name="code"/><field name="resource_type"/><field name="calendar_id"/><field name="resource_id"/><field name="capacity"/><field name="cost_rate"/><field name="service_ids"/><field name="description"/><field name="active"/><button type="object" name="action_archive" string="Archive" attrs="{'invisible': [('active', '=', False)]}"/><button type="object" name="action_restore" string="Restore" attrs="{'invisible': [('active', '=', True)]}"/></form></field>
   </record>
   <record id="view_resource_search" model="ir.ui.view">
     <field name="name">Resources Search</field>
@@ -103,14 +103,14 @@
     <field name="model">project.assignment</field>
     <field name="type">list</field>
     <field name="mode">primary</field>
-    <field name="arch"><list><field name="name"/><field name="task_id"/><field name="project_id"/><field name="resource_id"/><field name="service_id"/><field name="hours"/><field name="state"/><field name="date_start"/><field name="date_end"/><button type="object" name="action_confirm" string="Confirm"/><button type="object" name="action_done" string="Done"/></list></field>
+    <field name="arch"><list><field name="name"/><field name="task_id"/><field name="project_id"/><field name="resource_id"/><field name="service_id"/><field name="hours"/><field name="state"/><field name="date_start"/><field name="date_end"/><button type="object" name="action_confirm" string="Confirm" states="planned"/><button type="object" name="action_done" string="Done" states="confirmed"/></list></field>
   </record>
   <record id="view_assignment_form" model="ir.ui.view">
     <field name="name">Allocations Form</field>
     <field name="model">project.assignment</field>
     <field name="type">form</field>
     <field name="mode">primary</field>
-    <field name="arch"><form><field name="name"/><field name="task_id"/><field name="project_id"/><field name="resource_id"/><field name="service_id"/><field name="hours"/><field name="date_start"/><field name="date_end"/><field name="state"/><field name="description"/><button type="object" name="action_confirm" string="Confirm" class="btn-primary"/><button type="object" name="action_done" string="Done"/><button type="object" name="action_cancel" string="Cancel"/><button type="object" name="action_reset" string="Reset"/></form></field>
+    <field name="arch"><form><field name="name"/><field name="task_id"/><field name="project_id"/><field name="resource_id"/><field name="service_id"/><field name="hours"/><field name="date_start"/><field name="date_end"/><field name="state"/><field name="description"/><button type="object" name="action_confirm" string="Confirm" class="btn-primary" states="planned"/><button type="object" name="action_done" string="Done" states="confirmed"/><button type="object" name="action_cancel" string="Cancel" attrs="{'invisible': [('state', 'in', ['done', 'cancelled'])]}"/><button type="object" name="action_reset" string="Reset" attrs="{'invisible': [('state', 'in', ['done', 'planned'])]}"/></form></field>
   </record>
   <record id="view_assignment_search" model="ir.ui.view">
     <field name="name">Allocations Search</field>

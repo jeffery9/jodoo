@@ -5,14 +5,14 @@
     <field name="model">document.document</field>
     <field name="type">list</field>
     <field name="mode">primary</field>
-    <field name="arch"><list><field name="name"/><field name="doc_number"/><field name="doc_type"/><field name="state"/><field name="workflow_state"/><field name="security_level"/><field name="urgency"/><field name="owner_id"/><field name="author_unit_id"/><field name="version_no"/><button type="object" name="action_activate" string="Activate"/><button type="object" name="action_archive" string="Archive"/></list></field>
+    <field name="arch"><list><field name="name"/><field name="doc_number"/><field name="doc_type"/><field name="state"/><field name="workflow_state"/><field name="security_level"/><field name="urgency"/><field name="owner_id"/><field name="author_unit_id"/><field name="version_no"/><button type="object" name="action_activate" string="Activate" states="draft"/><button type="object" name="action_archive" string="Archive" states="draft,active"/></list></field>
   </record>
   <record id="view_document_document_form" model="ir.ui.view">
     <field name="name">Documents Form</field>
     <field name="model">document.document</field>
     <field name="type">form</field>
     <field name="mode">primary</field>
-    <field name="arch"><form><field name="workflow_state" widget="statusbar"/><group><field name="name"/><field name="doc_number"/><field name="description"/><field name="doc_type"/><field name="state"/><field name="security_level"/><field name="urgency"/><field name="access_scope"/><field name="owner_id"/><field name="author_unit_id"/></group><group><field name="version_no"/><field name="checksum"/><field name="file_size"/><field name="mimetype"/><field name="review_round"/><field name="published_on"/><field name="res_model"/><field name="res_id"/></group><button type="object" name="action_activate" string="Activate" class="btn-primary"/><button type="object" name="action_archive" string="Archive"/><button type="object" name="create_share" string="Create Share"/></form></field>
+    <field name="arch"><form><field name="workflow_state" widget="statusbar"/><group><field name="name"/><field name="doc_number"/><field name="description"/><field name="doc_type"/><field name="state"/><field name="security_level"/><field name="urgency"/><field name="access_scope"/><field name="owner_id"/><field name="author_unit_id"/></group><group><field name="version_no"/><field name="checksum"/><field name="file_size"/><field name="mimetype"/><field name="review_round"/><field name="published_on"/><field name="res_model"/><field name="res_id"/></group><button type="object" name="action_activate" string="Activate" class="btn-primary" states="draft"/><button type="object" name="action_archive" string="Archive" states="draft,active"/><button type="object" name="create_share" string="Create Share" states="draft,active"/></form></field>
   </record>
   <record id="view_document_document_search" model="ir.ui.view">
     <field name="name">Documents Search</field>
@@ -49,14 +49,14 @@
     <field name="model">document.share</field>
     <field name="type">list</field>
     <field name="mode">primary</field>
-    <field name="arch"><list><field name="document_id"/><field name="token"/><field name="expires_on"/><field name="revoked"/><button type="object" name="action_revoke" string="Revoke"/></list></field>
+    <field name="arch"><list><field name="document_id"/><field name="token"/><field name="expires_on"/><field name="revoked"/><button type="object" name="action_revoke" string="Revoke" attrs="{'invisible': [('revoked', '=', True)]}"/></list></field>
   </record>
   <record id="view_document_share_form" model="ir.ui.view">
     <field name="name">Document Shares Form</field>
     <field name="model">document.share</field>
     <field name="type">form</field>
     <field name="mode">primary</field>
-    <field name="arch"><form><group><field name="document_id"/><field name="token"/><field name="expires_on"/><field name="revoked"/></group><button type="object" name="action_revoke" string="Revoke"/></form></field>
+    <field name="arch"><form><group><field name="document_id"/><field name="token"/><field name="expires_on"/><field name="revoked"/></group><button type="object" name="action_revoke" string="Revoke" attrs="{'invisible': [('revoked', '=', True)]}"/></form></field>
   </record>
 
   <record id="view_document_access_list" model="ir.ui.view">
@@ -79,14 +79,14 @@
     <field name="model">document.review</field>
     <field name="type">list</field>
     <field name="mode">primary</field>
-    <field name="arch"><list><field name="document_id"/><field name="reviewer_id"/><field name="version_id"/><field name="round"/><field name="state"/><field name="opinion"/><field name="decided_on"/><button type="object" name="approve" string="Approve"/><button type="object" name="reject" string="Reject"/></list></field>
+    <field name="arch"><list><field name="document_id"/><field name="reviewer_id"/><field name="version_id"/><field name="round"/><field name="state"/><field name="opinion"/><field name="decided_on"/><button type="object" name="approve" string="Approve" states="pending"/><button type="object" name="reject" string="Reject" states="pending"/></list></field>
   </record>
   <record id="view_document_review_form" model="ir.ui.view">
     <field name="name">Document Reviews Form</field>
     <field name="model">document.review</field>
     <field name="type">form</field>
     <field name="mode">primary</field>
-    <field name="arch"><form><group><field name="document_id"/><field name="reviewer_id"/><field name="version_id"/><field name="round"/><field name="state"/><field name="opinion"/><field name="decided_on"/></group><button type="object" name="approve" string="Approve" class="btn-primary"/><button type="object" name="reject" string="Reject"/></form></field>
+    <field name="arch"><form><group><field name="document_id"/><field name="reviewer_id"/><field name="version_id"/><field name="round"/><field name="state"/><field name="opinion"/><field name="decided_on"/></group><button type="object" name="approve" string="Approve" class="btn-primary" states="pending"/><button type="object" name="reject" string="Reject" states="pending"/></form></field>
   </record>
   <record id="view_document_review_search" model="ir.ui.view">
     <field name="name">Document Reviews Search</field>
@@ -101,14 +101,14 @@
     <field name="model">document.distribution</field>
     <field name="type">list</field>
     <field name="mode">primary</field>
-    <field name="arch"><list><field name="document_id"/><field name="unit_id"/><field name="state"/><field name="note"/><field name="updated_at"/><button type="object" name="action_receive" string="Receive"/><button type="object" name="action_execute" string="Execute"/><button type="object" name="action_complete" string="Complete"/></list></field>
+    <field name="arch"><list><field name="document_id"/><field name="unit_id"/><field name="state"/><field name="note"/><field name="updated_at"/><button type="object" name="action_receive" string="Receive" states="pending"/><button type="object" name="action_execute" string="Execute" states="received"/><button type="object" name="action_complete" string="Complete" states="executing"/></list></field>
   </record>
   <record id="view_document_distribution_form" model="ir.ui.view">
     <field name="name">Document Distributions Form</field>
     <field name="model">document.distribution</field>
     <field name="type">form</field>
     <field name="mode">primary</field>
-    <field name="arch"><form><group><field name="document_id"/><field name="unit_id"/><field name="state"/><field name="note"/><field name="updated_at"/></group><button type="object" name="action_receive" string="Receive"/><button type="object" name="action_execute" string="Execute"/><button type="object" name="action_complete" string="Complete"/></form></field>
+    <field name="arch"><form><group><field name="document_id"/><field name="unit_id"/><field name="state"/><field name="note"/><field name="updated_at"/></group><button type="object" name="action_receive" string="Receive" states="pending"/><button type="object" name="action_execute" string="Execute" states="received"/><button type="object" name="action_complete" string="Complete" states="executing"/></form></field>
   </record>
   <record id="view_document_distribution_search" model="ir.ui.view">
     <field name="name">Document Distributions Search</field>

@@ -2144,6 +2144,79 @@ test("§10.4.3 form button_box renders statinfo buttons and evaluates button con
   assert.equal(calls[0].kw.context.default_type, "opportunity");
 });
 
+test("§10.4.3 form button_box stat buttons honor arch invisibility modifiers", async () => {
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sandbox.jodooSDK;
+  const runtime = h.sandbox.jodooRuntime;
+  const ir = sdk.ArchCompiler.compile(
+    '<form><div name="button_box" class="oe_button_box">'
+      + '<button class="oe_stat_button" type="object" name="action_revoke"'
+      + ' attrs="{&#39;invisible&#39;: [(&#39;revoked&#39;, &#39;=&#39;, True)]}"'
+      + ' icon="fa-unlink"><field name="revoked" widget="statinfo"/></button>'
+      + '</div><field name="name"/></form>', null);
+  const fields = {
+    name: { type: "char", string: "Name" },
+    revoked: { type: "boolean", string: "Revoked" }
+  };
+  const makeForm = (revoked) => new runtime.FormView({
+    model: "document.share", resId: 7, inline: true, dialog: false,
+    fields: fields,
+    irByType: { form: ir },
+    dataset: {
+      searchRead: () => Promise.resolve({
+        records: [{ id: 7, name: "Share", revoked: revoked }], total: 1
+      }),
+      callButton: () => Promise.resolve(false)
+    },
+    client: { callKw: () => Promise.resolve(true) }
+  }, { session: { uid: 1 }, onchange: { run: () => Promise.resolve(null) }, notify: () => {} });
+  const activeRoot = h.byId("content");
+  makeForm(false).mount(activeRoot);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(activeRoot.querySelectorAll(".o_form_button_box button.oe_stat_button").length, 1,
+    "button_box stat button must render when its invisibility modifier is false");
+  const revokedRoot = h.sandbox.document.createElement("div");
+  h.sandbox.document.body.appendChild(revokedRoot);
+  makeForm(true).mount(revokedRoot);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(revokedRoot.querySelectorAll(".o_form_button_box button.oe_stat_button").length, 0,
+    "button_box stat button must honor attrs invisible modifier");
+});
+
+test("XML object buttons declare state-dependent visibility modifiers", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const root = path.join(__dirname, "../..");
+  const h = createHarness({ deferApp: true });
+  const sdk = h.sandbox.jodooSDK;
+  const buttonNames = (file, viewId, viewType, record) => {
+    const text = fs.readFileSync(path.join(root, file), "utf8");
+    const start = text.indexOf('<record id="' + viewId + '"');
+    assert.ok(start >= 0, viewId + " must exist in " + file);
+    const block = text.slice(start, text.indexOf("</record>", start));
+    const match = block.match(/<field name="arch"[^>]*>([\s\S]*?)<\/field>/);
+    assert.ok(match, viewId + " must declare an arch");
+    const ir = sdk.ArchCompiler.compile(match[1], null);
+    return sdk.ArchCompiler.buttons(ir, viewType)
+      .filter((b) => !b.modifiers
+        || !sdk.Modifier.evaluate(b.modifiers, record, {}).invisible)
+      .map((b) => b.name).filter(Boolean);
+  };
+  const draft = buttonNames("addons/sale/views/sale_views.xml",
+    "view_sale_order_form", "form", { state: "draft", invoice_state: "none" });
+  const confirmed = buttonNames("addons/sale/views/sale_views.xml",
+    "view_sale_order_form", "form", { state: "confirmed", invoice_state: "none" });
+  assert.ok(draft.includes("action_confirm") && !draft.includes("action_deliver"),
+    "draft sale order must only offer Confirm");
+  assert.ok(!confirmed.includes("action_confirm") && confirmed.includes("action_deliver")
+    && confirmed.includes("action_create_invoice"),
+  "confirmed sale order must offer Deliver and Create Invoice but not Confirm");
+  const posted = buttonNames("addons/account/views/account_views.xml",
+    "view_move_form", "form", { state: "posted" });
+  assert.ok(posted.includes("action_reverse") && !posted.includes("action_post"),
+    "posted account move must offer Reverse but not Post");
+});
+
 test("Cog uses useState reactive state for effect-driven re-renders", async () => {
   const source = fs.readFileSync(
     path.join(__dirname, "../../addons/web/static/runtime/cog.js"), "utf8");

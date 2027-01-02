@@ -5,14 +5,14 @@
     <field name="model">purchase.order</field>
     <field name="type">list</field>
     <field name="mode">primary</field>
-    <field name="arch"><list><field name="name"/><field name="partner_id"/><field name="date"/><field name="amount_total"/><field name="state"/><field name="invoice_state"/><button type="object" name="action_confirm" string="Confirm"/></list></field>
+    <field name="arch"><list><field name="name"/><field name="partner_id"/><field name="date"/><field name="amount_total"/><field name="state"/><field name="invoice_state"/><button type="object" name="action_confirm" string="Confirm" states="draft"/></list></field>
   </record>
   <record id="view_purchase_order_form" model="ir.ui.view">
     <field name="name">Purchase Orders Form</field>
     <field name="model">purchase.order</field>
     <field name="type">form</field>
     <field name="mode">primary</field>
-    <field name="arch"><form><field name="name"/><field name="partner_id"/><field name="date"/><field name="currency_id"/><field name="amount_untaxed"/><field name="amount_tax"/><field name="amount_total"/><field name="state"/><field name="invoice_state"/><field name="analytic_distribution"/><button type="object" name="action_confirm" string="Confirm" class="btn-primary"/><button type="object" name="action_create_bill" string="Create Bill"/><button type="object" name="action_post_bill" string="Post Bill"/><button type="object" name="action_register_payment" string="Register Payment"/><button type="object" name="action_reconcile_payments" string="Reconcile Payments"/></form></field>
+    <field name="arch"><form><field name="name"/><field name="partner_id"/><field name="date"/><field name="currency_id"/><field name="amount_untaxed"/><field name="amount_tax"/><field name="amount_total"/><field name="state"/><field name="invoice_state"/><field name="analytic_distribution"/><button type="object" name="action_confirm" string="Confirm" class="btn-primary" states="draft"/><button type="object" name="action_create_bill" string="Create Bill" states="confirmed"/><button type="object" name="action_post_bill" string="Post Bill" attrs="{'invisible': [('invoice_state', '!=', 'draft')]}"/><button type="object" name="action_register_payment" string="Register Payment" states="confirmed,done"/><button type="object" name="action_reconcile_payments" string="Reconcile Payments" attrs="{'invisible': [('state', 'in', ['draft', 'cancel'])]}"/></form></field>
   </record>
   <record id="view_purchase_order_line_list" model="ir.ui.view">
     <field name="name">Purchase Order Lines List</field>

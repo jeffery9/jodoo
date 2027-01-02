@@ -52,14 +52,14 @@
     <field name="model">mail.activity</field>
     <field name="type">list</field>
     <field name="mode">primary</field>
-    <field name="arch"><list><field name="res_model"/><field name="res_id"/><field name="activity_type_id"/><field name="summary"/><field name="date_deadline"/><field name="user_id"/><field name="state"/><button type="object" name="action_done" string="Done"/><button type="object" name="action_cancel" string="Cancel"/></list></field>
+    <field name="arch"><list><field name="res_model"/><field name="res_id"/><field name="activity_type_id"/><field name="summary"/><field name="date_deadline"/><field name="user_id"/><field name="state"/><button type="object" name="action_done" string="Done" states="planned"/><button type="object" name="action_cancel" string="Cancel" states="planned"/></list></field>
   </record>
   <record id="view_mail_activity_form" model="ir.ui.view">
     <field name="name">Activities Form</field>
     <field name="model">mail.activity</field>
     <field name="type">form</field>
     <field name="mode">primary</field>
-    <field name="arch"><form><field name="state" widget="statusbar"/><group><field name="res_model"/><field name="res_id"/><field name="activity_type_id"/><field name="summary"/><field name="date_deadline"/><field name="user_id"/></group><group><field name="note"/></group><button type="object" name="action_done" string="Done" class="btn-primary"/><button type="object" name="action_cancel" string="Cancel"/></form></field>
+    <field name="arch"><form><field name="state" widget="statusbar"/><group><field name="res_model"/><field name="res_id"/><field name="activity_type_id"/><field name="summary"/><field name="date_deadline"/><field name="user_id"/></group><group><field name="note"/></group><button type="object" name="action_done" string="Done" class="btn-primary" states="planned"/><button type="object" name="action_cancel" string="Cancel" states="planned"/></form></field>
   </record>
   <record id="view_mail_activity_search" model="ir.ui.view">
     <field name="name">Activities Search</field>

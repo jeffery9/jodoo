@@ -139,7 +139,9 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       const box = sdk.ArchCompiler.buttonBox(ir);
       if (!box) return [];
       const id = this.record.id;
-      return box.buttons.map((b) => {
+      return box.buttons.filter((b) => !b.modifiers
+        || !sdk.Modifier.evaluate(b.modifiers, this.record, this.modifierEnv(this.record)).invisible)
+        .map((b) => {
         const meta = b.stat ? (this.fields[b.stat.name] || {}) : {};
         const value = b.stat ? this.record.get(b.stat.name) : null;
         return {
