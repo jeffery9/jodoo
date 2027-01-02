@@ -134,6 +134,15 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         section: chosen ? chosen.id : null };
     }
 
+    /** Active application title shown beside the Home Menu switcher. */
+    brandName() {
+      const state = this.navState();
+      const root = state.menus[String(state.section)];
+      if (root && root.name) return root.name;
+      const active = this.props.store && this.props.store.get("activeApp");
+      return String((active && (active.shortDesc || active.name)) || "");
+    }
+
     /** Ancestor ids of the expanded menu so nested flyouts keep parent dropdowns visible. */
     openPath() {
       const menus = (this.props.store && this.props.store.get("menus")) || {};
@@ -437,6 +446,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     mount(hosts) {
       if (this.mounted) return this;
       this.mounted = true;
+      this.hosts = hosts || {};
       if (hosts.apps) this.regions.apps.mountInto(hosts.apps);
       if (hosts.nav) this.regions.nav.mountInto(hosts.nav);
       if (hosts.viewSwitcher) this.regions.viewSwitcher.mountInto(hosts.viewSwitcher);
@@ -446,6 +456,12 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
 
     refresh() {
       for (const region of Object.values(this.regions)) region.render();
+      const brand = this.hosts && this.hosts.brand;
+      if (brand) {
+        const name = this.regions.nav.brandName();
+        brand.textContent = name;
+        brand.hidden = !name;
+      }
       return this;
     }
 

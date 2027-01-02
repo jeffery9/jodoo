@@ -310,7 +310,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     onSwitchView: (mode) => actionContainer.switchView(mode)
   }, env);
   chrome.mount({
-    apps: $("apps"), nav: $("nav")
+    apps: $("apps"), brand: $("menu-brand"), nav: $("nav")
   });
   uiConfig.chrome = chrome;
 

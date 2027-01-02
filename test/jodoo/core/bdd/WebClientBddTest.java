@@ -1438,8 +1438,8 @@ public class WebClientBddTest {
             isTrue(ssr.contains(token), "missing Odoo SSR markup: " + token);
         isTrue(!ssr.contains("</div data-ssr=") && !ssr.contains("</nav data-ssr="),
                 "SSR must inject data-ssr into the opening tag");
-        isTrue(!ssr.contains("id=\"crumb\"") && !ssr.contains("o_menu_brand"),
-                "SSR shell must omit the redundant navbar app title");
+        isTrue(!ssr.contains("id=\"crumb\"") && ssr.contains("id=\"menu-brand\""),
+                "SSR shell must keep the navbar brand slot without a submenu breadcrumb");
     }
 
     @Test("Given the webclient source tree and the executable browser application harness; when I boot a model action in the real shell; then the action container owns the active action, view switching and view lifecycle")
@@ -2346,14 +2346,15 @@ public class WebClientBddTest {
                 "form sheet must use Odoo CE white card and horizontal label grid");
     }
 
-    @Test("Given the webclient source tree and the executable browser application harness; when I render the navbar, hierarchical menus and the application drawer; then the navbar shows only the nine-dot app switcher and menu sections without a redundant app title breadcrumb, menu sections mark the active item with aria-current and render nested submenus that keep ancestor sections open and close on Escape, and the app drawer provides a search filter over applications")
+    @Test("Given the webclient source tree and the executable browser application harness; when I render the navbar, hierarchical menus and the application drawer; then the navbar shows the active application as o_menu_brand beside the nine-dot app switcher before menu sections without a submenu breadcrumb, menu sections mark the active item with aria-current and render nested submenus that keep ancestor sections open and close on Escape, and the app drawer provides a search filter over applications")
     public void odooShellAndNavigationSemantics() throws Exception {
         String shell = get("/web", null).body();
         isTrue(!shell.contains("id=\"crumb\"") && !shell.contains("id=\"navbar-breadcrumbs\"")
-                && !shell.contains("o_menu_brand"),
-                "navbar must omit the redundant application title breadcrumb");
-        isTrue(shell.indexOf("id=\"apps-toggle\"") < shell.indexOf("id=\"nav\""),
-                "the nine-dot Home Menu switcher must precede menu sections");
+                && shell.contains("id=\"menu-brand\" class=\"o_menu_brand\""),
+                "navbar must show the current application brand without a submenu breadcrumb");
+        isTrue(shell.indexOf("id=\"apps-toggle\"") < shell.indexOf("id=\"menu-brand\"")
+                && shell.indexOf("id=\"menu-brand\"") < shell.indexOf("id=\"nav\""),
+                "the nine-dot switcher, active application brand and menu sections must appear in order");
         isTrue(shell.contains("o_app_switcher_dots") && shell.contains("id=\"nav\"")
                 && shell.contains("aria-controls=\"apps\""),
                 "navbar must keep the nine-dot switcher and menu sections");
