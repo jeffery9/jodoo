@@ -156,6 +156,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       const dataset = props.dataset;
       const search = props.search;
       if (!store || !viewBuilder || !dataset || !search) return Promise.resolve(null);
+      if (typeof search.setModel === "function") search.setModel(model);
       if (!opt.dialog) this.exportState();
       if (this.inlineForm) this.closeForm(false);
       this.token = gate && typeof gate.next === "function" ? gate.next("view") : ++this.token;

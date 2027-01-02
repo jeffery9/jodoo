@@ -236,7 +236,7 @@ public class DeveloperModelApiBddTest {
         isFalse(baseDef.required);
         isTrue(requiredDef.required);
         eq(requiredDef.label, "Required");
-        eq(baseDef.label, "base_field");
+        eq(baseDef.label, "Base Field");
         isTrue(grouped.toDef("grouped").groups.contains("base.group_system"));
 
         Field<String> shared = fields.Char();

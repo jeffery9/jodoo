@@ -795,10 +795,16 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
           return this.notify(message, "warn");
         }
       }
-      this.record.save(this.service("session").context()).then(() => {
+      const created = !this.id;
+      this.record.save(this.service("session").context()).then((id) => {
         this.syncControls();
+        if (created && id != null && typeof this.props.onFormCreated === "function") {
+          this.props.onFormCreated(id);
+          this.notify("Created", "ok");
+          return;
+        }
         this.close();
-        this.notify(this.id ? "Saved" : "Created", "ok");
+        this.notify(this.id || id ? "Saved" : "Created", "ok");
         if (this.props.dialog) this.refreshActiveView();
       }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
     }

@@ -2279,7 +2279,7 @@ test("Chart, pivot, calendar and dashboard views render from reactive useState u
   pivot.unmount();
 
   const calendar = new runtime.CalendarView(Object.assign({}, base, {
-    state: { calendarMonth: new Date(2026, 0, 1) }
+    state: { calendarMonth: { year: 2026, month: 0 } }
   }), env);
   calendar.mount(h.byId("content"));
   await h.settle();
@@ -2292,6 +2292,18 @@ test("Chart, pivot, calendar and dashboard views render from reactive useState u
   await h.settle();
   assert.equal(day0() && day0().querySelectorAll("p").length, 0);
   calendar.unmount();
+
+  const reactiveState = new runtime.ViewStore({ calendarMonth: { year: 2026, month: 0 } });
+  const reactiveCalendar = new runtime.CalendarView(Object.assign({}, base, {
+    store: reactiveState, state: reactiveState.data
+  }), env);
+  reactiveCalendar.mount(h.byId("content"));
+  await h.settle();
+  h.byId("content").querySelector('[data-action="next"]').click();
+  await h.settle();
+  assert.equal(h.byId("content").textContent.trim(), "Calendar (due_date)Prev2026-02Next12345678910111213141516171819202122232425262728",
+    "calendar next month must render through a reactive ViewStore without a Date proxy error");
+  reactiveCalendar.unmount();
 
   const dashboard = new runtime.DashboardView(base, env);
   dashboard.mount(h.byId("content"));

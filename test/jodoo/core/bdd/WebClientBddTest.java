@@ -657,6 +657,19 @@ public class WebClientBddTest {
         notNull(out.get("groupby"));
     }
 
+    @Test("Given a model without ir.ui.view rows; when I request /web/dataset/load_views; then usable list, form and search arches are synthesized from visible fields")
+    public void datasetLoadViewsFallbackArch() throws Exception {
+        WebApp.Response r = get("/web/dataset/load_views",
+                "model=" + ResDefs.RES_PARTNER + "&views=list,form,search");
+        eq(r.status(), 200);
+        Map<?, ?> views = (Map<?, ?>) json(r).get("views");
+        for (String type : List.of("list", "form", "search")) {
+            Map<?, ?> desc = (Map<?, ?>) views.get(type);
+            String arch = String.valueOf(desc.get("arch"));
+            isTrue(arch.contains("name"), "fallback " + type + " arch must include visible fields: " + arch);
+        }
+    }
+
     @Test("Given partner records; when I request /web/dataset/read_group; then grouped counts are returned")
     public void datasetReadGroup() throws Exception {
         partnerFixtures();

@@ -75,6 +75,19 @@ public class ResMiscBddTest {
         eq(e.read(ResDefs.RES_USERS_APIKEYS, key, "name"), "cli");
     }
 
+    @Test("Given a field declared without an explicit label; when its metadata is inspected; then the label is humanized from the technical name")
+    public void defaultFieldLabelIsHumanized() {
+        jodoo.core.meta.FieldDef plain = jodoo.core.meta.FieldDef.of(
+                "hours_per_day", jodoo.core.meta.FieldType.FLOAT).build();
+        eq(plain.label, "Hours Per Day");
+        jodoo.core.meta.FieldDef explicit = jodoo.core.meta.FieldDef.of(
+                "hours_per_day", jodoo.core.meta.FieldType.FLOAT).label("Daily Hours").build();
+        eq(explicit.label, "Daily Hours");
+        jodoo.core.meta.FieldDef relation = jodoo.core.meta.FieldDef.of(
+                "company_id", jodoo.core.meta.FieldType.MANY2ONE).build();
+        eq(relation.label, "Company");
+    }
+
     @Test("Given a res-enabled server; when I inspect core field metadata; then every core field has a human-readable label")
     public void resFieldLabels() {
         for (jodoo.core.meta.ModelDef def : ResDefs.defs()) {

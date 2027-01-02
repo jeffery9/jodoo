@@ -116,8 +116,10 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
           run: (c) => this.props.onExport && this.props.onExport(c) },
         { id: "unlink", string: "Delete", group: "actions", icon: "\u00d7", sequence: 40,
           visible: (c) => c.ids.length > 0,
-          run: (c) => this.call("unlink", c.ids, undefined,
-            "Deleted " + c.ids.length + " record(s)") },
+          run: (c) => typeof this.props.onDelete === "function"
+            ? this.props.onDelete(c)
+            : this.call("unlink", c.ids, undefined,
+              "Deleted " + c.ids.length + " record(s)") },
         { id: "archive", string: "Archive", group: "actions", icon: "\u2612", sequence: 50,
           visible: (c) => c.ids.length > 0 && c.hasActive && selectionActive(c, true),
           run: (c) => this.call("write", c.ids, { active: false },

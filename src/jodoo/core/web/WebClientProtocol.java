@@ -11,9 +11,11 @@ import jodoo.core.ir.IrModuleDefs;
 import jodoo.core.ir.MenuService;
 import jodoo.core.ir.ReportService;
 import jodoo.core.ir.ServerActionService;
+import jodoo.core.ir.ViewIrCompiler;
 import jodoo.core.ir.ViewService;
 import jodoo.core.meta.MetaAdmin;
 import jodoo.core.meta.MetaModelDefs;
+import jodoo.core.meta.FieldDef;
 import jodoo.core.meta.Model;
 import jodoo.core.meta.ModelIntrospector;
 import jodoo.core.module.ModuleManager;
@@ -322,6 +324,10 @@ public final class WebClientProtocol {
                 break;
             }
         }
+        if (name == null) name = "Administrator";
+        if (login == null) login = "admin";
+        user.put("name", name);
+        user.put("login", login);
         boolean superuser = uid == Env.SUPERUSER_ID;
         boolean internal = superuser;
         boolean system = superuser;
@@ -601,32 +607,64 @@ public final class WebClientProtocol {
             if (!PROFILE_EDITABLE.contains(key))
                 throw new IllegalArgumentException("profile field not allowed: " + key);
         Env root = root(manager, store);
+        boolean virtual = root.reg.model(ResDefs.RES_USERS) == null
+                || root.store.get(ResDefs.RES_USERS, uid) == null;
+        if (virtual) {
+            Map<String, Object> synthetic = profilePayload(root, uid);
+            for (String key : values.keySet())
+                if (PROFILE_FIELDS.contains(key)) synthetic.put(key, values.get(key));
+            return json(200, synthetic);
+        }
         root.write(ResDefs.RES_USERS, List.of(uid), values);
         return json(200, profilePayload(root, uid));
     }
 
     private Map<String, Object> profilePayload(Env root, int uid) throws Exception {
-        if (root.reg.model(ResDefs.RES_USERS) == null || root.store.get(ResDefs.RES_USERS, uid) == null)
-            throw new IllegalArgumentException("unknown profile user: " + uid);
+        boolean hasUser = root.reg.model(ResDefs.RES_USERS) != null
+                && root.store.get(ResDefs.RES_USERS, uid) != null;
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("uid", uid);
         out.put("id", uid);
-        for (String field : PROFILE_FIELDS)
-            out.put(field, root.read(ResDefs.RES_USERS, uid, field));
-        Map<String, Object> all = ModelIntrospector.fieldsGet(root.reg, ResDefs.RES_USERS);
+        for (String field : PROFILE_FIELDS) {
+            if (hasUser) out.put(field, root.read(ResDefs.RES_USERS, uid, field));
+            else out.put(field, virtualProfileValue(field));
+        }
         Map<String, Object> fields = new LinkedHashMap<>();
-        for (String field : PROFILE_FIELDS)
-            if (all.get(field) != null) fields.put(field, all.get(field));
+        if (root.reg.model(ResDefs.RES_USERS) != null) {
+            Map<String, Object> all = ModelIntrospector.fieldsGet(root.reg, ResDefs.RES_USERS);
+            for (String field : PROFILE_FIELDS)
+                if (all.get(field) != null) fields.put(field, all.get(field));
+        }
+        if (fields.isEmpty() || !hasUser) {
+            for (String field : PROFILE_FIELDS)
+                fields.putIfAbsent(field, Map.of("type", "char",
+                        "string", FieldDef.humanize(field), "readonly", !PROFILE_EDITABLE.contains(field)));
+        }
         out.put("fields", fields);
         try {
             Map<String, Object> view = ViewService.getView(root, ResDefs.RES_USERS, "form", null);
             out.put("arch", view.get("arch"));
             out.put("ir", view.get("ir"));
         } catch (IllegalArgumentException missing) {
-            out.put("arch", "");
+            StringBuilder arch = new StringBuilder("<form><sheet><group>");
+            for (String field : PROFILE_FIELDS)
+                arch.append("<field name=\"").append(field).append("\"/>");
+            arch.append("</group></sheet></form>");
+            out.put("arch", arch.toString());
             out.put("ir", null);
         }
         return out;
+    }
+
+    /** Defaults for the virtual superuser identity when no res.users row is installed. */
+    private static Object virtualProfileValue(String field) {
+        return switch (field) {
+            case "name" -> "Administrator";
+            case "login" -> "admin";
+            case "lang" -> "en_US";
+            case "tz" -> "UTC";
+            default -> "";
+        };
     }
 
     /** JWC-MENU-001: Odoo /web/webclient/load_menus endpoint returning the web_menus map. */
@@ -1211,6 +1249,12 @@ public final class WebClientProtocol {
                 descriptor = Map.of("id", 0, "model", model, "type", type, "arch", "");
             }
             Map<String, Object> desc = new LinkedHashMap<>(descriptor);
+            String arch = desc.get("arch") instanceof String a ? a : "";
+            if (arch.isBlank()) {
+                arch = fallbackArch(type, visible);
+                desc.put("arch", arch);
+                desc.put("ir", ViewIrCompiler.compile(arch));
+            }
             if (explicitId != null) desc.put("custom_view_id", explicitId);
             Map<String, Object> viewModels = new LinkedHashMap<>();
             viewModels.put(model, new ArrayList<>(visible));
@@ -1237,6 +1281,22 @@ public final class WebClientProtocol {
         out.put("chatter", env.reg.model(model) != null
                 && env.reg.model(model).mixins().contains("mail.thread"));
         return json(200, out);
+    }
+
+    /** Synthesizes a usable arch from visible field metadata when no ir.ui.view exists. */
+    private static String fallbackArch(String type, java.util.Collection<String> visible) {
+        int limit = "form".equals(type) ? 12 : 8;
+        StringBuilder arch = new StringBuilder("<").append(type).append(">");
+        if ("form".equals(type)) arch.append("<sheet><group>");
+        int count = 0;
+        for (String field : visible) {
+            if (count >= limit) break;
+            if ("id".equals(field) || "__last_update".equals(field)) continue;
+            arch.append("<field name=\"").append(field.replace("\"", "&quot;")).append("\"/>");
+            count++;
+        }
+        if ("form".equals(type)) arch.append("</group></sheet>");
+        return arch.append("</").append(type).append(">").toString();
     }
 
     /** JWC-VIEW-004: only context.lang and *_view_ref keys reach the backend view loader. */

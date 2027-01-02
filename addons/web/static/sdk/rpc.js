@@ -151,10 +151,21 @@ const sdk = { EventBus };
       this._storeName = opt.store || "rpc";
       this._db = null;
       this._opening = null;
+      this.namespace = opt.namespace == null ? "" : String(opt.namespace);
     }
 
     static key(url, params) {
       return String(url) + "|" + JSON.stringify(params || {});
+    }
+
+    key(url, params) {
+      const base = RPCCache.key(url, params);
+      return this.namespace ? this.namespace + "|" + base : base;
+    }
+
+    setNamespace(value) {
+      this.namespace = value == null ? "" : String(value);
+      return this;
     }
 
     async get(key) {
@@ -283,7 +294,9 @@ const sdk = { EventBus };
       params: verb === "GET" ? {} : (params && typeof params === "object" ? params : {}) };
     emitRequest(data, clean);
     const cache = clean.cache && !isRouterCacheDisabled() && rpc.cache ? rpc.cache : null;
-    const cacheKey = cache ? RPCCache.key(data.url, data.params) : null;
+    const cacheKey = cache
+      ? (typeof cache.key === "function" ? cache.key(data.url, data.params)
+        : RPCCache.key(data.url, data.params)) : null;
     const updatePolicy = (clean.cache && typeof clean.cache === "object" && clean.cache.update)
       || (cache ? cache.update : "once");
     let settled = false;

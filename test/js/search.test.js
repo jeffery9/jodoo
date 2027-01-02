@@ -321,3 +321,23 @@ test("§10.4 favorite scope, facet contribution and clearFilters", () => {
   restored.restore({ filters: ["missing-filter"], text: "x" });
   assert.ok(restored.lastRestoreSkipped.includes("missing-filter"));
 });
+
+test("SearchModel drops model-scoped filters and groupbys when switching models", () => {
+  const sdk = loadSdk();
+  const model = new sdk.SearchModel({ uid: 1 });
+  model.setModel("ir.model");
+  model.setSearchIR(sdk.ArchCompiler.compile('<search>'
+    + '<group><filter name="by_company" string="Company" context="{\'group_by\':\'company_id\'}"/></group>'
+    + '<filter name="archived" string="Archived" domain="[(\'active\',\'=\',False)]"/>'
+    + '</search>'));
+  assert.ok(model.spec.groupbys.some((g) => g.name === "company_id"));
+  model.toggleFilter("archived");
+  model.setModel("project.task");
+  model.setSearchIR(sdk.ArchCompiler.compile('<search><field name="name"/></search>'));
+  assert.equal(model.extraGroupBys.length, 0,
+    "groupbys from the previous model must not leak into the new model");
+  assert.equal(model.extraFilters.length, 0,
+    "filters from the previous model must not leak into the new model");
+  assert.equal(model.spec.groupbys.length, 0);
+  assert.equal(model.activeFilters.length, 0);
+});

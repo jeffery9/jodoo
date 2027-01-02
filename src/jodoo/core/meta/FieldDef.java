@@ -127,7 +127,9 @@ public final class FieldDef {
             throw new IllegalArgumentException("context must not be blank: " + b.name);
         this.name = b.name;
         this.type = b.type;
-        this.label = b.label != null ? b.label : b.name;
+        String defaultLabel = b.type == FieldType.MANY2ONE && b.name.endsWith("_id")
+                ? humanize(b.name.substring(0, b.name.length() - 3)) : humanize(b.name);
+        this.label = b.label != null ? b.label : defaultLabel;
         this.required = b.required;
         this.readonly = b.readonly;
         this.comodel = b.comodel;

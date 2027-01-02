@@ -113,7 +113,7 @@ public class MetaModelTest {
         eq(modelRow(e, partnerId).get("state"), "base");
         Map<String, Object> email = fieldRow(e, partnerId, "email");
         eq(email.get("ttype"), "char");
-        eq(email.get("field_description"), "email");
+        eq(email.get("field_description"), "Email");
         r.meta.sync();
         size(e.searchRead(MetaModelDefs.IR_MODEL, List.of(), List.of()), models.size());
         size(e.searchRead(MetaModelDefs.IR_MODEL_FIELD, List.of(), List.of()), fields.size());

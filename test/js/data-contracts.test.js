@@ -104,6 +104,21 @@ test("WCR-ORM-001/002 rpc(url, params, settings) enforces settings, cache, abort
   assert.equal(fetchCount, 5, "CLEAR-CACHES must invalidate the rpc cache");
   sdk.rpc.setCache(null);
 
+  // A generation/registry namespace isolates cached metadata across deployments
+  let versionedFetches = 0;
+  global.fetch = () => { versionedFetches += 1;
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ result: { string: "New Label" } }) }); };
+  const namespaced = new sdk.RPCCache({ storage: "ram", update: "once" });
+  namespaced.setNamespace("2:hash-a");
+  sdk.rpc.setCache(namespaced);
+  const viewsUrl = "/web/dataset/load_views?model=demo.order";
+  const first = await sdk.rpc(viewsUrl, {}, { cache: { type: "ram" } });
+  namespaced.setNamespace("3:hash-b");
+  const second = await sdk.rpc(viewsUrl, {}, { cache: { type: "ram" } });
+  assert.equal(versionedFetches, 2, "changing the cache namespace must bypass stale metadata");
+  assert.deepEqual(first, second);
+  sdk.rpc.setCache(null);
+
   // abort rejects with ConnectionAbortedError and broadcasts the outcome
   global.fetch = () => new Promise(() => {});
   const pending = sdk.rpc("/web/slow", { a: 1 });

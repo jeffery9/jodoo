@@ -32,7 +32,7 @@ public class MetadataTest {
         FieldDef f = FieldDef.of("x_total", FieldType.INTEGER)
                 .compute("qty * 2", "qty").defaultValue(0).build();
         eq(f.name, "x_total");
-        eq(f.label, "x_total");
+        eq(f.label, "X Total");
         isTrue(f.readonly);
         eq(f.compute, "qty * 2");
         eq(f.depends, List.of("qty"));
@@ -109,7 +109,7 @@ public class MetadataTest {
         isTrue(user.isProxyField("email"));
         isFalse(user.isProxyField("name"));
         eq(user.fields.get("email").type, FieldType.CHAR);
-        eq(user.fields.get("email").label, "email");
+        eq(user.fields.get("email").label, "Email");
         eq(user.fields.get("name").type, FieldType.CHAR);
     }
 

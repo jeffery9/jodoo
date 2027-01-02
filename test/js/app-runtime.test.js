@@ -695,6 +695,33 @@ test("select-then-act gates control panel edit and cog without a duplicate list 
     "edit mode exposes Save in the control panel");
 });
 
+test("cog Delete asks for confirmation before unlinking records", async () => {
+  const backend = mockBackend();
+  const h = createHarness({ handlers: backend });
+  await h.settle();
+  h.openApp();
+  await h.settle();
+  const first = h.byId("content").querySelector('input[data-id="1"]');
+  first.checked = true;
+  first.fireChange();
+  assert.ok(h.byId("search-bar").querySelector('[data-item="unlink"]'));
+  h.byId("search-bar").querySelector('[data-item="unlink"]').click();
+  assert.equal(h.byId("modal").hidden, false, "Delete must open a confirmation dialog");
+  assert.match(h.html("modal"), /Delete 1 record/);
+  assert.equal(h.calls.filter((c) => c.body && c.body.method === "unlink").length, 0,
+    "no unlink RPC before confirmation");
+  h.byId("modal").querySelector('[data-delete="cancel"]').click();
+  assert.equal(h.byId("modal").hidden, true);
+  assert.equal(h.calls.filter((c) => c.body && c.body.method === "unlink").length, 0,
+    "Cancel must not unlink");
+  h.byId("search-bar").querySelector('[data-item="unlink"]').click();
+  h.byId("modal").querySelector('[data-delete="confirm"]').click();
+  await h.settle();
+  const unlinks = h.calls.filter((c) => c.body && c.body.method === "unlink");
+  assert.equal(unlinks.length, 1, "Confirm must unlink once");
+  assert.deepEqual(unlinks[0].body.args[0], [1]);
+});
+
 test("computed fields are read-only and react to onchange", async () => {
   const backend = mockBackend();
   const views = backend["/web/dataset/load_views"];
@@ -1031,6 +1058,28 @@ test("form pager steps through the current search results without showing the se
     "search view stays hidden while stepping through form records");
 });
 
+test("notification badge tracks plugin alerts and model-only hash clears stale menu context", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  h.openApp();
+  await h.settle();
+  assert.equal(String(h.app.state.activeMenuId), "1");
+  const close = h.app.notification.add("Plugin alert", { type: "info", autocloseDelay: 0 });
+  assert.equal(h.byId("notification-count").textContent, "1");
+  close();
+  assert.equal(h.byId("notification-count").textContent, "0");
+
+  h.sandbox.location.hash = "#model=todo.task&view=list";
+  h.document.dispatch("hashchange");
+  await h.settle();
+  assert.equal(h.app.state.activeMenuId, null,
+    "a model-only deep link must not keep the previous menu id");
+  assert.equal(h.app.state.activeApp, null,
+    "a model-only deep link must not keep the previous application");
+  assert.equal(h.sandbox.location.hash.includes("menu_id="), false,
+    "encodeHash must not reintroduce a stale menu_id");
+});
+
 test("§10.4 search URL sharing applies domain and reports malformed parameters", async () => {
   const domain = encodeURIComponent('[["state","=","done"]]');
   const h = createHarness({
@@ -1175,6 +1224,54 @@ test("direct form actions show Save/Discard and save through the live form", asy
     "Save must reach the active form view, not report that no form exists");
   assert.equal(h.calls.some((c) => c.route.startsWith("/web/dataset/call_kw/")), true,
     "Save on a direct form must persist through the dataset");
+});
+
+test("saving a new direct form binds the created record instead of creating again", async () => {
+  const writes = [];
+  let seq = 40;
+  const backend = mockBackend({
+    "/web/action/load": () => ({ type: "ir.actions.act_window", name: "General Settings",
+      res_model: "res.config.settings", view_mode: "form" }),
+    "/web/dataset/search_read": (entry) => {
+      const payload = Object.assign({}, entry.params || {}, entry.body || {});
+      let domain = payload.domain || [];
+      if (typeof domain === "string") {
+        try { domain = JSON.parse(domain); } catch (e) { domain = []; }
+      }
+      const idLeaf = Array.isArray(domain) && domain.find((t) =>
+        Array.isArray(t) && t[0] === "id" && t[1] === "=");
+      return idLeaf
+        ? { records: [{ id: idLeaf[2], name: "New settings", state: "todo" }], total: 1, generation: 3 }
+        : { records: [], total: 0, generation: 3 };
+    },
+    "/web/dataset/call_kw": (entry) => {
+      const body = entry.body || {};
+      if (body.method === "create") return { result: ++seq, generation: 3 };
+      if (body.method === "write") { writes.push(body.args); return { result: true, generation: 3 }; }
+      return { result: true, generation: 3 };
+    }
+  });
+  const h = createHarness({ handlers: backend,
+    location: { hash: "action=base.action_res_config_settings&model=res.config.settings&view=form" } });
+  await h.settle();
+  const nameInput = h.byId("content").querySelector('[name="name"]');
+  nameInput.value = "New settings";
+  nameInput.fireInput();
+  h.byId("search-bar").querySelector('[data-action="cp-save"]').click();
+  await h.settle();
+  assert.equal(h.app.actionContainer.formResId, 41,
+    "the created record must remain bound to the form");
+  assert.equal(h.byId("search-bar").querySelector('[data-action="cp-save"]'), null,
+    "a saved record opens in readonly mode instead of an editable create form");
+  h.byId("search-bar").querySelector('[data-action="cp-edit"]').click();
+  const edited = h.byId("content").querySelector('[name="name"]');
+  edited.value = "Updated settings";
+  edited.fireInput();
+  h.byId("search-bar").querySelector('[data-action="cp-save"]').click();
+  await h.settle();
+  assert.equal(h.calls.filter((c) => c.body && c.body.method === "create").length, 1,
+    "a later Save must write the bound record instead of creating a duplicate");
+  assert.deepEqual(writes[0][0], [41], "the later Save must target the created id");
 });
 
 test("search Clear resets the visible input value along with the domain", async () => {

@@ -118,8 +118,11 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       return this._calendarState.dateField || this.dateField();
     }
     monthInfo() {
-      const month = this.props.state.calendarMonth || new Date();
-      return { year: month.getFullYear(), month: month.getMonth() };
+      const stored = this.props.state.calendarMonth;
+      if (stored && Number.isFinite(stored.year) && Number.isFinite(stored.month))
+        return { year: stored.year, month: stored.month };
+      const now = new Date();
+      return { year: now.getFullYear(), month: now.getMonth() };
     }
     monthLabel(month) {
       const pad = (n) => (n < 10 ? "0" : "") + n;
@@ -147,9 +150,10 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       return out;
     }
     onAction(action) {
-      const month = this.props.state.calendarMonth || new Date();
+      const month = this.monthInfo();
       const delta = action === "prev" ? -1 : 1;
-      this.props.state.calendarMonth = new Date(month.getFullYear(), month.getMonth() + delta, 1);
+      const next = new Date(month.year, month.month + delta, 1);
+      this.props.state.calendarMonth = { year: next.getFullYear(), month: next.getMonth() };
       this.refreshActiveView();
     }
   }

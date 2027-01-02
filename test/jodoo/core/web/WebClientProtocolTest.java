@@ -87,6 +87,25 @@ public class WebClientProtocolTest {
                 "{\"uid\":1,\"values\":{\"name\":\"Self\"}}").status(), 400);
     }
 
+    @Test("The profile endpoint serves a virtual superuser identity when no res.users row exists")
+    public void virtualSuperuserProfile() throws Exception {
+        WebApp a = app();
+        WebApp.Response read = a.handle("GET", "/web/profile", "uid=1", null);
+        eq(read.status(), 200);
+        Map<String, Object> profile = Json.object(read.body());
+        eq(profile.get("uid"), 1);
+        isTrue("Administrator".equals(profile.get("name")),
+                "virtual superuser must expose a friendly display name");
+        isTrue(String.valueOf(profile.get("arch")).contains("name"),
+                "virtual superuser profile must still provide an editable form arch");
+        WebApp.Response write = a.handle("POST", "/web/profile", "uid=1",
+                "{\"uid\":1,\"values\":{\"name\":\"Chief Admin\",\"email\":\"admin@example.com\"}}");
+        eq(write.status(), 200);
+        Map<String, Object> updated = Json.object(write.body());
+        eq(updated.get("name"), "Chief Admin");
+        eq(updated.get("email"), "admin@example.com");
+    }
+
     @Test("Dataset call_kw uses the shared method dispatcher for metadata, defaults and name search")
     public void callKwSharedDispatch() throws Exception {
         WebApp a = app();
