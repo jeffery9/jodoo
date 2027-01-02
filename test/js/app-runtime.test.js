@@ -735,6 +735,21 @@ test("control panel derives Odoo-style filters and group-bys from field metadata
   assert.equal(h.app.search.domain[0][0], "state");
 });
 
+test("Group By menu renders each group-by option once without a duplicate group-by2 section", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  h.openApp();
+  await h.settle();
+  const menu = h.byId("search-bar").querySelector(".o_group_by_menu");
+  assert.ok(menu, "search bar exposes the Group By menu");
+  const buttons = menu.querySelectorAll('[data-action="group-by"]');
+  assert.equal(buttons.length, 1);
+  assert.equal(buttons[0].dataset.value, "state");
+  assert.equal(menu.querySelectorAll('[data-action="group-by2"]').length, 0,
+    "Group By must not repeat options in a second group-by2 block");
+  assert.equal(menu.querySelectorAll(".o_dropdown_divider").length, 0);
+});
+
 test("app routes actions through the action container, control panel and cog menu", async () => {
   const h = createHarness({ handlers: mockBackend() });
   await h.settle();

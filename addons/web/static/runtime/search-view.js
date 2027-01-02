@@ -48,12 +48,11 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       });
     }
 
-    groupItems(second) {
+    groupItems() {
       const search = this.search;
-      const current = second ? search.groupby2 : search.groupby;
       return search.spec.groupbys.map((g) => ({
-        name: g.name, label: g.string, active: current === g.name,
-        action: second ? "group-by2" : "group-by"
+        name: g.name, label: g.string, active: search.groupby === g.name,
+        action: "group-by"
       }));
     }
 
@@ -161,11 +160,6 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
           break;
         case "group-by":
           search.setGroupBy(this.menuValue(target));
-          this.closeDropdown(target);
-          this.refreshActiveView();
-          break;
-        case "group-by2":
-          search.setGroupBy2(this.menuValue(target));
           this.closeDropdown(target);
           this.refreshActiveView();
           break;
