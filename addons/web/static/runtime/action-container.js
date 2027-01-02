@@ -284,6 +284,10 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         this.controlPanel.update({ title: action ? action + " / " + title : title });
       };
       content.classList.add("o_form_sheet_container");
+      const listView = props.viewBuilder ? props.viewBuilder.current() : null;
+      if (listView && listView.props && listView.props.state
+          && listView.props.state.expandedGroups instanceof Set)
+        this._expandedGroups = new Set(listView.props.state.expandedGroups);
       if (props.viewBuilder) props.viewBuilder.destroy();
       this.inlineForm = true;
       this.formResId = id == null || id === "" ? null : Number(id);
@@ -398,7 +402,13 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       }
       if (content) {
         runtime.patchElement(content, "");
-        props.viewBuilder.mount(surface.viewType, props.viewContext(), content);
+        const restored = props.viewBuilder.mount(surface.viewType, props.viewContext(), content);
+        if (this._expandedGroups && restored && restored.props && restored.props.state
+            && restored.props.state.expandedGroups instanceof Set) {
+          for (const key of this._expandedGroups) restored.props.state.expandedGroups.add(key);
+          if (this._expandedGroups.size && typeof restored.loadGroupItems === "function")
+            restored.loadGroupItems();
+        }
         content.dataset.shellActive = "native";
         const manager = this._viewStateManager();
         const scroll = manager && manager.exportedState

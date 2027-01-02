@@ -11,6 +11,7 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       super(props, env);
       this.state = this.useState({ mode: "records", groups: [], groupFields: [] });
       this._listState = this.useState({ expandedRevision: 0 });
+      this._groupRecords = [];
       this.useEffect(() => {
         if (this._listState.expandedRevision > 0) this.loadGroupItems();
       }, () => [this._listState.expandedRevision]);
@@ -23,6 +24,10 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     /** Keeps row highlight, select-all and the shell selection in sync after every render. */
     afterRender() {
       this.syncToolbar();
+      if (this.state.mode === "groups" && !this._groupLoadPending
+          && this.props.state.expandedGroups.size
+          && this.el && this.el.querySelector("tr.group-items .skeleton"))
+        this.loadGroupItems();
     }
 
     /** Select -> Act: highlight selected rows and publish the selection to the shell. */
@@ -39,13 +44,21 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         all.checked = rows.length > 0 && ids.length === rows.length;
         all.indeterminate = ids.length > 0 && ids.length < rows.length;
       }
-      this.emit("selection-change", { ids: ids });
+      const key = ids.join(",");
+      if (key !== this._selectionKey) {
+        this._selectionKey = key;
+        const emit = () => this.emit("selection-change", { ids: ids });
+        const reactive = globalThis.jodooSDK && globalThis.jodooSDK.Reactive;
+        if (reactive && typeof reactive.untrack === "function") reactive.untrack(emit);
+        else emit();
+      }
     }
 
     onMounted() { this.load(); }
 
     load() {
       const token = this.renderToken;
+      this._groupRecords = [];
       const groups = this.search.groupby
         ? [this.search.groupby].concat(this.search.groupby2 ? [this.search.groupby2] : []) : [];
       if (groups.length) return this.loadGroups(groups, token);
@@ -185,7 +198,13 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
     loadGroupItems() {
       const token = this.renderToken;
       const groups = this.state.groupFields || [];
-      this.el.querySelectorAll("tr.group-items").forEach((el) => {
+      const targets = this.el ? Array.from(this.el.querySelectorAll("tr.group-items")) : [];
+      if (!targets.length) return;
+      this._groupLoadPending = targets.length;
+      const done = () => {
+        if (token === this.renderToken) this._groupLoadPending = Math.max(0, this._groupLoadPending - 1);
+      };
+      targets.forEach((el) => {
         const domain = JSON.parse(el.dataset.domain || "[]");
         const key = el.dataset.key;
         this.dataset.searchRead(this.model, domain,
@@ -196,8 +215,13 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
           const table = runtime.dom.create("table", { class: "o_list_table inner-table" });
           const tbody = runtime.dom.create("tbody");
           for (const rec of data.records || []) {
+            this._groupRecords.push(rec);
             const row = runtime.dom.create("tr", { class: "o_data_row",
               "data-action": "edit", "data-id": String(rec.id) });
+            row.appendChild(runtime.dom.create("td", { class: "o_list_record_selector" }, [
+              runtime.dom.create("input", { type: "checkbox", "data-action": "select-row",
+                "data-id": String(rec.id), "aria-label": "Select record " + rec.id })
+            ]));
             for (const c of cols)
               row.appendChild(runtime.dom.create("td",
                 { text: this.formatValue(c, rec[c]) }));
@@ -206,8 +230,13 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
           }
           table.appendChild(tbody);
           runtime.dom.replace(el, [runtime.dom.create("td",
-            { colspan: String(groups.length + 2) }, [table])]);
-        }).catch((e) => this.notify(e && e.message ? e.message : e, "error"));
+            { colspan: String(groups.length + 3) }, [table])]);
+          if (typeof this.syncToolbar === "function") this.syncToolbar();
+          done();
+        }).catch((e) => {
+          done();
+          this.notify(e && e.message ? e.message : e, "error");
+        });
       });
     }
 
@@ -216,9 +245,16 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       const cols = this.irFieldNames("list") || this.visibleFieldNames().slice(0, 8);
       const quote = (v) => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
       const selected = Array.isArray(ids) ? ids.map(Number) : null;
+      const source = [];
+      const seen = new Set();
+      for (const rec of (this.props.state.records || []).concat(this._groupRecords || [])) {
+        if (!rec || seen.has(Number(rec.id))) continue;
+        seen.add(Number(rec.id));
+        source.push(rec);
+      }
       const rows = selected
-        ? (this.props.state.records || []).filter((r) => selected.includes(Number(r.id)))
-        : (this.props.state.records || []);
+        ? source.filter((r) => selected.includes(Number(r.id)))
+        : source;
       const lines = [cols.map((c) => quote(this.fieldLabel(c))).join(",")];
       for (const row of rows)
         lines.push(cols.map((c) => quote(this.formatValue(c, row[c]))).join(","));

@@ -843,6 +843,27 @@ test("CommandPalette ranks registered commands and executes selection", () => {
   assert.throws(() => palette.register({ id: "bad" }), /invalid command/);
 });
 
+test("CommandPalette keeps the focused input node across searches", async () => {
+  const h = createHarness({ handlers: mockBackend() });
+  await h.settle();
+  const palette = h.app.ui.cfg.palette;
+  palette.register({ id: "todo", title: "Open To-Do", category: "Apps", run: () => {} });
+  palette.register({ id: "theme", title: "Toggle Theme", category: "Settings", run: () => {} });
+  palette.open();
+  const input = h.byId("command-palette").querySelector(".palette-input");
+  input.value = "dark";
+  input.dispatch("input", { bubbles: true });
+  assert.equal(h.byId("command-palette").querySelector(".palette-input"), input,
+    "typing must not replace the focused input node");
+  assert.equal(palette.queryText, "dark", "palette query must follow the typed value");
+  assert.match(h.html("command-palette"), /data-command="shell:theme"/);
+  palette.search("open");
+  assert.equal(h.byId("command-palette").querySelector(".palette-input"), input,
+    "re-rendering options must keep the same input node");
+  assert.equal(input.value, "open");
+  palette.close();
+});
+
 test("Theme persists selection in runtime and Drawer renders escaped accessible content", () => {
   const h = createHarness({ deferApp: true });
   const runtime = h.sandbox.jodooRuntime;
@@ -2325,6 +2346,8 @@ test("ListView renders grouped and expanded state from reactive useState", async
     "ListView must not call render() manually");
 
   const h = createHarness({ deferApp: true });
+  const reactiveErrors = [];
+  h.sdk.Reactive.setErrorHandler((err) => reactiveErrors.push(err));
   const runtime = h.sandbox.jodooRuntime;
   const search = new h.sdk.SearchManager(null, { uid: 1, storage: h.sandbox.localStorage });
   search.setModel("todo.task");
@@ -2362,6 +2385,29 @@ test("ListView renders grouped and expanded state from reactive useState", async
   assert.equal(state.expandedGroups.size, 1, "expansion stays in shared view state");
   assert.equal(expandedRows().length, 1, "expanded group renders its items row");
   assert.match(h.byId("content").querySelector(".inner-table").textContent, /Expanded/);
+  assert.ok(h.byId("content").querySelector('input[data-action="select-all"]'),
+    "grouped list must expose the select-all checkbox");
+  const selection = [];
+  env.bus.on("selection-change", (payload) => selection.push(payload.ids.slice()));
+  const rowCheck = h.byId("content").querySelector('.inner-table input[data-action="select-row"]');
+  assert.ok(rowCheck, "expanded group rows must expose record checkboxes");
+  rowCheck.checked = true;
+  rowCheck.fireChange();
+  assert.deepEqual(Array.from(selection[selection.length - 1]), [7],
+    "checking a grouped row publishes selected ids to the shell");
+  assert.equal(h.byId("content").querySelector('input[data-action="select-all"]').checked, true,
+    "select-all reflects the grouped selection");
+  const downloads = [];
+  list.on("download", (payload) => downloads.push(payload));
+  list.exportCsv([7]);
+  assert.equal(downloads.length, 1);
+  assert.match(downloads[0].content, /Expanded/,
+    "Export of a grouped selection includes the selected group record");
+
+  assert.equal(reactiveErrors.length, 0,
+    "grouped expansion must not trigger reactive effect cycles");
+  assert.ok(selection.length <= 2,
+    "unchanged selection must not broadcast selection-change on every render");
 
   list.onAction("expand", {}, toggle());
   await h.settle();

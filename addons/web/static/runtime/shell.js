@@ -509,6 +509,20 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       if (!root || !this.opened) return;
       this.root = root;
       const matches = this.query(this.queryText);
+      let input = root.querySelector(".palette-input");
+      let list = root.querySelector("#command-palette-list");
+      if (!input || !list) {
+        input = runtime.dom.create("input", {
+          class: "palette-input", type: "search", role: "combobox",
+          "aria-expanded": "true", "aria-controls": "command-palette-list",
+          placeholder: "Search commands...", value: this.queryText
+        });
+        list = runtime.dom.create("div",
+          { id: "command-palette-list", class: "palette-list", role: "listbox" });
+        runtime.dom.replace(root, [runtime.dom.create("div",
+          { class: "palette-dialog" }, [input, list])]);
+      }
+      if (input.value !== this.queryText) input.value = this.queryText;
       const options = matches.map((cmd, i) => runtime.dom.create("button", {
         type: "button", role: "option", "aria-selected": String(i === this.activeIndex),
         class: "palette-item" + (i === this.activeIndex ? " active" : ""),
@@ -517,20 +531,11 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
         runtime.dom.create("span", { text: cmd.title }),
         runtime.dom.create("small", { text: cmd.category || "" })
       ]));
-      const list = runtime.dom.create("div",
-        { id: "command-palette-list", class: "palette-list", role: "listbox" },
-        options.length ? options : [runtime.dom.create("div",
-          { class: "empty-state", text: "No matching commands" })]);
-      const input = runtime.dom.create("input", {
-        class: "palette-input", type: "search", role: "combobox",
-        "aria-expanded": "true", "aria-controls": "command-palette-list",
-        placeholder: "Search commands...", value: this.queryText
-      });
-      runtime.dom.replace(root, [runtime.dom.create("div",
-        { class: "palette-dialog" }, [input, list])]);
+      runtime.dom.replace(list, options.length ? options : [runtime.dom.create("div",
+        { class: "empty-state", text: "No matching commands" })]);
       root.hidden = false;
-      const focusInput = root.querySelector(".palette-input");
-      if (focusInput && typeof focusInput.focus === "function") focusInput.focus();
+      if (typeof input.focus === "function" && root.ownerDocument
+          && root.ownerDocument.activeElement !== input) input.focus();
     }
   }
 
@@ -824,6 +829,16 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
           callKw: (model, method, args, kwargs) => method === "write"
             ? cfg.client.request("/web/profile",
               { uid: cfg.session.uid, values: editableValues(args && args[1]) }, "POST")
+              .then((res) => {
+                const name = res && res.name;
+                if (name) {
+                  const label = this.$("user-name");
+                  if (label) label.textContent = String(name);
+                  const initial = this.$("user-avatar-initial");
+                  if (initial) initial.textContent = String(name).trim().slice(0, 1).toUpperCase();
+                }
+                return res;
+              })
               .catch((e) => { this.notify(e && e.message ? e.message : e, "error"); throw e; })
             : cfg.client.callKw(model, method, args, kwargs)
         });

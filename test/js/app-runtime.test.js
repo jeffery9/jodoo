@@ -951,7 +951,7 @@ test("My Profile menu opens and saves the current user's profile", async () => {
   backend["/web/profile"] = (entry) => {
     if (entry.method === "POST") {
       profile = Object.assign({}, profile, entry.body.values || {});
-      return { profile: profile, generation: 3 };
+      return Object.assign({ generation: 3 }, profile);
     }
     return profile;
   };
@@ -971,6 +971,10 @@ test("My Profile menu opens and saves the current user's profile", async () => {
   const posts = h.calls.filter((c) => c.route === "/web/profile" && c.method === "POST");
   assert.equal(posts.length, 1);
   assert.equal(posts[0].body.values.name, "Admin Profile");
+  assert.equal(h.byId("user-name").textContent, "Admin Profile",
+    "saving a profile refreshes the navbar user name");
+  assert.equal(h.byId("user-avatar-initial").textContent, "A",
+    "saving a profile refreshes the avatar initial");
   assert.equal(h.calls.some((c) => c.route.startsWith("/web/dataset/call_kw/")
     && c.body.method === "onchange"), false,
     "profile form must not invoke model onchange RPCs");
@@ -1297,6 +1301,14 @@ test("§10.4 search URL sharing applies domain and reports malformed parameters"
   });
   await bad.settle();
   assert.match(bad.html("notifications"), /malformed/i);
+  const unknownGroup = createHarness({
+    location: { hash: "model=todo.task&view=list&groupby=nonexistent_field" },
+    handlers: mockBackend()
+  });
+  await unknownGroup.settle();
+  assert.equal(unknownGroup.app.search.groupby, null,
+    "unknown group-by deep link parameters must be ignored");
+  assert.match(unknownGroup.html("notifications"), /shared search filters were ignored/i);
 });
 
 test("§10.4.5 app wires state callback recorders, session persistence, export/import and dirty guards", async () => {
@@ -1550,4 +1562,86 @@ test("a failed menu action load clears stale content instead of leaving the prev
   assert.equal(h.html("content").includes("Task A"), false,
     "a failed action load must not leave the previous action's records on screen");
   assert.match(h.html("content"), /Action unavailable/);
+});
+
+test("opening and closing an inline form preserves expanded group state", async () => {
+  const backend = mockBackend();
+  const views = backend["/web/dataset/load_views"].views;
+  views.search.arch = '<search><groupby name="state" string="Status"/></search>';
+  views.search.ir = { tag: "search", attrs: {}, children: [
+    { tag: "groupby", attrs: { name: "state", string: "Status" } }
+  ] };
+  backend["/web/dataset/read_group"] = () => ({
+    groups: [{ state: "todo", __count: 1, __domain: [["state", "=", "todo"]] }], generation: 3
+  });
+  backend["/web/dataset/search_read"] = (entry) => {
+    const body = entry.body || {};
+    const domain = body.domain || [];
+    const text = JSON.stringify(domain);
+    const records = text.includes('"todo"')
+      ? [{ id: 1, name: "Task A", state: "todo" }]
+      : [{ id: 1, name: "Task A", state: "todo" }, { id: 2, name: "Task B", state: "done" }];
+    return { records: records, total: records.length, generation: 3 };
+  };
+  const h = createHarness({ handlers: backend });
+  await h.settle();
+  h.openApp();
+  await h.settle();
+  h.byId("search-bar").querySelector('[data-action="group-by"][data-value="state"]').click();
+  await h.settle();
+  assert.equal(h.byId("content").querySelectorAll("tr.o_group_row").length, 1);
+  h.byId("content").querySelector(".o_group_toggle").click();
+  await h.settle();
+  assert.match(h.html("content"), /Task A/, "expanded group loads its records");
+  h.byId("content").querySelector('.inner-table tr[data-action="edit"]').click();
+  await h.settle();
+  assert.equal(h.app.actionContainer.inlineForm, true);
+  h.byId("search-bar").querySelector('[data-action="cp-breadcrumb"]').click();
+  await h.settle();
+  assert.equal(h.app.actionContainer.inlineForm, false);
+  assert.equal(h.byId("content").querySelectorAll("tr.o_group_row").length, 1);
+  assert.match(h.html("content"), /Task A/,
+    "closing the inline form restores the expanded group and its records");
+});
+
+test("selecting a row inside an expanded group keeps reactive effects alive and enables Edit", async () => {
+  const backend = mockBackend();
+  const views = backend["/web/dataset/load_views"].views;
+  views.search.arch = '<search><groupby name="state" string="Status"/></search>';
+  views.search.ir = { tag: "search", attrs: {}, children: [
+    { tag: "groupby", attrs: { name: "state", string: "Status" } }
+  ] };
+  backend["/web/dataset/read_group"] = () => ({
+    groups: [{ state: "todo", __count: 1, __domain: [["state", "=", "todo"]] }], generation: 3
+  });
+  backend["/web/dataset/search_read"] = (entry) => {
+    const domain = JSON.stringify((entry.body || {}).domain || []);
+    const records = domain.includes('"todo"')
+      ? [{ id: 1, name: "Task A", state: "todo" }]
+      : [{ id: 1, name: "Task A", state: "todo" }, { id: 2, name: "Task B", state: "done" }];
+    return { records: records, total: records.length, generation: 3 };
+  };
+  const h = createHarness({ handlers: backend });
+  await h.settle();
+  h.openApp();
+  await h.settle();
+  h.byId("search-bar").querySelector('[data-action="group-by"][data-value="state"]').click();
+  await h.settle();
+  h.byId("content").querySelector(".o_group_toggle").click();
+  await h.settle();
+  const rowCheck = h.byId("content").querySelector('.inner-table input[data-action="select-row"]');
+  rowCheck.checked = true;
+  rowCheck.fireChange();
+  await h.settle();
+  assert.equal(h.byId("search-bar").querySelector('[data-action="cp-edit"]').disabled, false,
+    "a single grouped selection enables Edit");
+  assert.equal(h.app.cog.context().ids.length, 1);
+  const selectAll = h.byId("content").querySelector('input[data-action="select-all"]');
+  selectAll.checked = true;
+  selectAll.fireChange();
+  await h.settle();
+  assert.equal(h.app.cog.context().ids.length, 2,
+    "select-all in grouped mode selects every loaded record");
+  assert.equal(h.app.controlPanel.selectedIds().length, 2,
+    "control panel stays reactive after grouped selection");
 });

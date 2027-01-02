@@ -785,7 +785,15 @@ const runtime = globalThis.jodooRuntime = globalThis.jodooRuntime || {};
       }
     }
     search.restore(shared);
-    if (search.lastRestoreSkipped.length)
+    const skipped = search.lastRestoreSkipped.slice();
+    const groupBys = (search.spec && search.spec.groupbys) || [];
+    for (const key of ["groupby", "groupby2"]) {
+      const value = shared[key];
+      if (value && !groupBys.some((g) => g.name === value)
+          && !skipped.includes(String(value)))
+        skipped.push(String(value));
+    }
+    if (skipped.length)
       notify("Some shared search filters were ignored", "warn");
     syncSearchState();
     return search;
